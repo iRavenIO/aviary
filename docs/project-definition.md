@@ -128,6 +128,7 @@ Considered for later, not planned yet:
 | 13 Nov 2026 | The repository is `koushamad/aviary` on GitLab. | [ADR 0002](adr/0002-repository-on-gitlab.md) |
 | 13 Nov 2026 | A spike phase comes before milestone M0. | [ADR 0005](adr/0005-spike-phase-before-m0.md) |
 | 13 Nov 2026 | The first version is a cut of the specification. | [ADR 0006](adr/0006-first-version-scope.md) |
+| 13 Nov 2026 | Minimal behaviour after a crash, sleep, a full disk and a gateway crash (parts of TODO-1, 2, 3, 5, 6 and 8). | [ADR 0007](adr/0007-minimal-failure-behaviour.md) |
 
 Every other decision of the specification (D2 to D16) stands. ADR 0006 limits D3, D5, D6, D7 and D9 for the first version only.
 
@@ -213,11 +214,10 @@ From the specification (spec 18.3), for the owner:
 | OD-4 | One guest OS per project, or both | One per project |
 | OD-5 | Saved machine state for faster starts | Never |
 
-The specification also lists nineteen TODOs (spec 18.1 and 18.2) for behaviour that is undecided, mostly failure handling. Nothing marked TODO may be filled in without a decision record.
+The specification also lists nineteen TODOs (spec 18.1 and 18.2) for behaviour that is undecided, about half of it failure handling. Nothing marked TODO may be filled in without a decision record. ADR 0007 decides the minimum for six of them.
 
 From the design review (v1 amendments):
 
-- Part D proposes minimal behaviour for TODO-1, 2, 3, 5, 6 and 8 (crash, sleep, disk full, gateway crash). It waits for the owner's yes.
 - Whether the network stack and the proxy run as one process per run or two (amendments, C3). To settle after spike 1.
 
 New, from this definition:

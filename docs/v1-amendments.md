@@ -11,7 +11,7 @@ Names follow ADR 0001 (`aviaryd`, `av-proxy`, `~/.aviary/`). Section and test nu
 Status of each part:
 
 - Part A, B and C: accepted corrections.
-- Part D: **proposed, waiting for the owner.** These fill in behaviour the specification marks TODO, which needs the owner's yes (spec 18).
+- Part D: accepted by the owner on 13 November 2026 and recorded in [ADR 0007](adr/0007-minimal-failure-behaviour.md). These fill in behaviour the specification marks TODO, which needs the owner's yes (spec 18).
 - Part E: deferred by ADR 0006, listed so nothing is mistaken for a gap.
 
 ## Part A: guarantees stated more strongly than the mechanism supports
@@ -204,7 +204,9 @@ Rules for every step:
 
 The review suggests one gateway process per run (network stack and proxy together) plus the injector, which would remove a multiplexed protocol between two helpers. The guarantee that matters is that the injector never sees VM bytes, and that holds either way. Open question for the owner, to settle after spike 1 and before M3.
 
-## Part D: minimal decisions for open TODOs (proposed, waiting for the owner)
+## Part D: minimal decisions for open TODOs (ADR 0007)
+
+A summary; the decision record is the authority.
 
 | TODO | Proposed behaviour for v1 |
 |---|---|

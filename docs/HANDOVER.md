@@ -9,7 +9,7 @@ Definition phase. There is no code.
 | Item | State |
 |---|---|
 | Local repository `~/Sites/Gitlab/koushamad/aviary`, branch `main` | Exists; the documents are committed locally (13 November 2026) |
-| `README.md`, `docs/project-definition.md`, `docs/v1-amendments.md`, `docs/adr/0001`, `0002`, `0005`, `0006`, `docs/development-agent-prompt.md`, `docs/briefs/`, this file | Committed locally |
+| `README.md`, `docs/project-definition.md`, `docs/v1-amendments.md`, `docs/adr/0001`, `0002`, `0005`, `0006`, `0007`, `docs/development-agent-prompt.md`, `docs/briefs/`, this file | Committed locally |
 | `docs/agentbox-build-specification-r2.pdf` (166 pages), `docs/negahban-research-proposal.pdf` (41 pages) | Committed locally; identical to the originals in `~/Downloads`. Decide before the first push whether they belong in a public repository |
 | GitLab project `koushamad/aviary` | **Does not exist.** No remote is set. Nothing has been pushed. |
 | Design review | Done on 13 November 2026; its results are in the v1 amendments |
@@ -25,7 +25,8 @@ All on 13 November 2026, by Kousha Ghodsizad.
 3. **Spikes come before M0.** Three throwaway experiments after the amendment. ADR 0005.
 4. **The first version is a cut of the specification:** Linux guest, Claude Code, the unprivileged user, Isolated workspace with manual apply, HTTP and HTTPS only, a host-observed record. ADR 0006. His wish: find the flaws and fix them to a reasonable extent without piling on detail; a first product that works, where a few exceptions may stay TODO.
 5. **The corrections of the design review may be written into the documents.** Done: the v1 amendments and the edits to the definition, the README and ADRs 0001 and 0005.
-6. **The work is divided.** Research, planning and project management stay with the managing session. A separate development agent does the building, started by the owner with the text in `docs/development-agent-prompt.md`.
+6. **Minimal behaviour for six failure cases** (crash, sleep, full disk, gateway crash). ADR 0007.
+7. **The work is divided.** Research, planning and project management stay with the managing session. A separate development agent does the building, started by the owner with the text in `docs/development-agent-prompt.md`.
 
 His earlier instruction "for now just document and define the project" still holds for everything that is not a document: no spike, no code, no download and no VM starts without his yes for that step.
 
@@ -33,9 +34,8 @@ His earlier instruction "for now just document and define the project" still hol
 
 Ask these one at a time, in this order. Do not act on any of them without a yes.
 
-1. Part D of the v1 amendments: accept the proposed behaviour for TODO-1, 2, 3, 5, 6 and 8?
-2. Create the GitLab project and push? Private or public, and under which licence? If public, do the two PDFs stay in the repository?
-3. Start spike 1? It writes throwaway code under `spikes/s1-netdoor/`, downloads the Ubuntu 24.04 arm64 cloud image (about 600 MB) and Go modules, and boots one local Linux VM.
+1. Create the GitLab project and push? Private or public, and under which licence? If public, do the two PDFs stay in the repository?
+2. Start spike 1? It writes throwaway code under `spikes/s1-netdoor/`, downloads the Ubuntu 24.04 arm64 cloud image (about 600 MB) and Go modules, and boots one local Linux VM.
 
 Further open questions are in section 12 of the project definition.
 
@@ -59,9 +59,9 @@ The result is about 8,000 lines. Section starts: 1 at line 12, 2 at 221, 3 at 59
 
 - The specification is the source of truth for behaviour. For the first version the v1 amendments win where they differ. Where the research proposal differs, the specification wins (section 11 of the project definition lists the differences).
 - Every open choice is already made in the specification's Decisions table (D1 to D16). Do not reopen one without the owner's approval and a decision record. D1 is replaced (ADR 0001); D3, D5, D6, D7 and D9 are limited for the first version (ADR 0006).
-- Nothing marked TODO-n may be filled in by an implementer. It needs the owner's yes and a decision record first. Part D of the amendments is a proposal, not a decision.
+- Nothing marked TODO-n may be filled in by an implementer. It needs the owner's yes and a decision record first. ADR 0007 decides the minimum for six of them and lists what stays open.
 - Every MUST in the specification maps to a test in section 17. A step is done only when its named tests pass.
-- Decision records go in `docs/adr/NNNN-title.md`. Numbers **0003** and **0004** are reserved by the specification itself (0003: the sandbox launcher, spec 15.5; 0004: the JSON Schema validator, spec 15.2). The next free number is **0007**.
+- Decision records go in `docs/adr/NNNN-title.md`. Numbers **0003** and **0004** are reserved by the specification itself (0003: the sandbox launcher, spec 15.5; 0004: the JSON Schema validator, spec 15.2). The next free number is **0008**.
 
 ## 6. Names
 
@@ -99,11 +99,10 @@ His own global instructions are the authority; this is a reminder of the ones th
 
 In order, each after the owner's yes:
 
-1. Settle part D of the amendments.
-2. Decide private or public and the licence; check the name; create the GitLab project; push.
-3. The development agent runs spike 1 and writes its finding to `docs/spikes/`; the manager judges it.
-4. Spikes 2 and 3 as in ADR 0005. Spike 3 uses a real credential and needs its own approval.
-5. The manager reads the sections for M0 in full and writes its plan, with the repository layout of spec 15.3 under the Aviary names.
+1. Decide private or public and the licence; check the name; create the GitLab project; push.
+2. The development agent runs spike 1 and writes its finding to `docs/spikes/`; the manager judges it.
+3. Spikes 2 and 3 as in ADR 0005. Spike 3 uses a real credential and needs its own approval.
+4. The manager reads the sections for M0 in full and writes its plan, with the repository layout of spec 15.3 under the Aviary names.
 
 ## 11. Managing the project with the owner
 
