@@ -11,7 +11,7 @@ Definition phase. There is no code.
 | Local repository `~/Sites/Gitlab/koushamad/aviary`, branch `main` | Exists; the documents are committed locally (13 November 2026) |
 | `README.md`, `docs/project-definition.md`, `docs/v1-amendments.md`, `docs/adr/0001`, `0002`, `0005`, `0006`, `0007`, `docs/development-agent-prompt.md`, `docs/briefs/`, this file | Committed locally |
 | `docs/agentbox-build-specification-r2.pdf` (166 pages), `docs/negahban-research-proposal.pdf` (41 pages) | Committed locally; identical to the originals in `~/Downloads`. Decide before the first push whether they belong in a public repository |
-| GitLab project `koushamad/aviary` | **Does not exist.** No remote is set. Nothing has been pushed. |
+| GitLab project `koushamad/aviary` | Created on 13 November 2026, **private**, no licence yet. `main` is pushed. The remote `origin` is the SSH address, like the sibling repositories; on this Mac `gitlab.com` is not a known SSH host, so the push went over HTTPS with the token from Vault (`kv/platform/gitlab`), which is stored nowhere in the repository. |
 | Design review | Done on 13 November 2026; its results are in the v1 amendments |
 | Spike phase (ADR 0005) | Accepted by the owner, **not started** |
 | Milestones | Not started |
@@ -34,8 +34,8 @@ His earlier instruction "for now just document and define the project" still hol
 
 Ask these one at a time, in this order. Do not act on any of them without a yes.
 
-1. Create the GitLab project and push? Private or public, and under which licence? If public, do the two PDFs stay in the repository?
-2. Start spike 1? It writes throwaway code under `spikes/s1-netdoor/`, downloads the Ubuntu 24.04 arm64 cloud image (about 600 MB) and Go modules, and boots one local Linux VM.
+1. Start spike 1?
+2. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository. It writes throwaway code under `spikes/s1-netdoor/`, downloads the Ubuntu 24.04 arm64 cloud image (about 600 MB) and Go modules, and boots one local Linux VM.
 
 Further open questions are in section 12 of the project definition.
 
@@ -99,7 +99,7 @@ His own global instructions are the authority; this is a reminder of the ones th
 
 In order, each after the owner's yes:
 
-1. Decide private or public and the licence; check the name; create the GitLab project; push.
+1. Before going public: decide the licence, check the name, decide about the PDFs.
 2. The development agent runs spike 1 and writes its finding to `docs/spikes/`; the manager judges it.
 3. Spikes 2 and 3 as in ADR 0005. Spike 3 uses a real credential and needs its own approval.
 4. The manager reads the sections for M0 in full and writes its plan, with the repository layout of spec 15.3 under the Aviary names.
