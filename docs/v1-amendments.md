@@ -1,0 +1,231 @@
+# Aviary v1: amendments to the specification
+
+Date: 13 November 2026. Owner: Kousha Ghodsizad.
+
+The build specification (`agentbox-build-specification-r2.pdf`) stays the source of truth for behaviour. This document lists where v1 differs from it. Read the specification section first, then the amendment that names it. Where the two disagree, this document wins for v1.
+
+The amendments come from a design review of 13 November 2026: five reviewers read the specification and the research proposal in full, and the findings behind amendments A1, A2, A3, A4, A6, B1, B2, B4, B5, B7 and C1 were checked again against the specification's text. Nothing here was tested in a real VM; the spikes (ADR 0005) and the milestones do that.
+
+Names follow ADR 0001 (`aviaryd`, `av-proxy`, `~/.aviary/`). Section and test numbers are the specification's.
+
+Status of each part:
+
+- Part A, B and C: accepted corrections.
+- Part D: **proposed, waiting for the owner.** These fill in behaviour the specification marks TODO, which needs the owner's yes (spec 18).
+- Part E: deferred by ADR 0006, listed so nothing is mistaken for a gap.
+
+## Part A: guarantees stated more strongly than the mechanism supports
+
+By decision D4 an overstated guarantee is a defect. Each item changes the mechanism where that is cheap, and the wording where it is not.
+
+### A1. The guest must not be able to pose as Aviary's guest agent (spec 8.2, 14.3)
+
+The specification has the guest connect to the host on vsock ports 1024 to 1027. On Linux any unprivileged process can open such a connection, so the agent could send control messages, terminal data or files as if it were `aviary-guest`.
+
+Change: `aviary-guest` listens on vsock ports below 1024, which only root can bind in the guest, and `aviaryd` connects in. The host opens each channel once per boot. A test in the security suite has an unprivileged guest process try to open or serve each channel and fail.
+
+### A2. The daemon reads VM output without a sandbox (spec 6.1, 7.5, 7.7, 14.3)
+
+Spec 7.5 says every host component that reads VM output is sandboxed and holds no long-lived secret. `aviaryd` is not sandboxed, reads the Keychain and can write every project, and it parses vsock frames, the console, model API bodies and file trees sent back from the guest.
+
+Change:
+
+- Spec 7.5 and 7.13 name `aviaryd` as the exception, and state the consequence: a bug in a host component that reads VM output, together with a sandbox escape where one applies, gives the attacker the user's account, including Aviary's configuration and records.
+- Files received from the guest (saved agent state) are a flat list of relative path, mode and bytes. The host writes regular files only, below a fixed folder opened by descriptor, without following links, with no `..`, under a per-run limit on count and bytes.
+- Model API decoding runs in the sandboxed `av-proxy`, which sends structured events to `aviaryd`. If that proves costly, it stays in `aviaryd` and the exception above covers it; decide in M5.
+
+### A3. Model API events are not all host-observed (spec 11.1, D12, 2.6)
+
+The host sees every request and response, but the content of a request (system prompt, user messages, tool results) is written inside the VM. Only the response side (assistant text, tool calls, stop reason, usage) comes from outside.
+
+Change: response-derived events keep trust class `host`. Request-derived events are shown as "sent by the agent, seen by the host", with their own glyph, and never read as a fact the host verified.
+
+### A4. What the hash chain proves (spec 7.11)
+
+Any process running as the user can rewrite the event store and recompute the chain.
+
+Change of wording only: "The chain detects accidental damage, and any change made after a chain head that was exported or copied elsewhere. It does not protect the record against software running as the user." The chain stays; it is cheap.
+
+### A5. Excluded secret files and git history (spec 9.1, 9.3, 9.11, 7.8)
+
+Excluded files are removed from the workspace's working tree, but `.git` is copied whole, so `git show HEAD:.env` brings a tracked secret back.
+
+Change: the wording becomes "excluded files are removed from the working tree; their content in git history stays readable by the agent". The workspace engine reads `.git/index` itself (no git on the host, MC-8 holds) and lists tracked paths that match an excluded pattern before the run and in Info. The cleaning of `.git/config` in 9.3 applies to every `config` file under `.git`. The same holds for MC-4: it covers credentials in Aviary's store, not secrets the user left in the project or put into an image.
+
+### A6. Saved agent state crosses runs (spec 8, 8.7, 12.1)
+
+`~/.claude/projects` and similar folders are saved at run end and restored into the next run, so text written in one run is model context in every later one. "Nothing a run does to its VM survives it" is true for the disk only.
+
+Change: the wording says so. Info and the run banner show that saved agent state is restored, with its size and time, and the run can be started without it. Files received are written under the rules of A2.
+
+### A7. Addresses that reach the Mac (spec 10.4, MC-7)
+
+The block list misses forms that reach local services.
+
+Change: the list is exact. Blocked always: `0.0.0.0/8`, `127.0.0.0/8`, `169.254.0.0/16`, `224.0.0.0/4`, `240.0.0.0/4`, `255.255.255.255`, `::`, `::1`, `fe80::/10`, `ff00::/8` and the Mac's own addresses, read again at each connect. IPv4-mapped and IPv4-compatible IPv6 addresses are unmapped before the check; NAT64 and 6to4 prefixes are decoded and checked as IPv4. Private ranges stay blocked unless a project lists them. Test NP-11 gains cases for `0.0.0.0` and `::ffff:127.0.0.1`. A name that resolves to the home router's public address (hairpin NAT) is an accepted limitation.
+
+The macOS system proxy is not used in v1 (deferred, part E): behind a proxy the host never sees the real destination, so MC-7 could not be enforced. `aviary doctor` says so when a system proxy is set.
+
+### A8. Forbidden share and apply roots are compared by identity (spec 9.8, 9.13, MC-3, MC-12)
+
+A lexical path check passes when `~/.aviary` is a symbolic link into a project folder; the agent could then change its own policy through Apply.
+
+Change: each forbidden folder (the home folder, `~/.aviary`, the data folder, system folders) is opened at check time. A project root is refused when the root, an ancestor, or a folder below it found by a scan that follows no links, is the same device and inode as a forbidden folder. Apply refuses to write into those identities, opens existing files without following links and without blocking, and refuses anything that is not a regular file.
+
+### A9. Other wording (spec 2.6, 7.13)
+
+- 2.6, containment: escaping needs a guest-kernel bug and a hypervisor bug, or one bug in a host component that reads VM output (see A2).
+- 7.13: add "data encoded in requests to allowed destinations", mitigated by narrow rules. Test S-1 is narrowed to the channels it lists.
+- 7.13: injected credentials are the user's own long-lived tokens. The credential sheet recommends fine-grained, read-only, expiring tokens; nothing mints short-lived ones.
+
+## Part B: things that do not work as written
+
+### B1. Pipe mode (spec 14.2, 14.3, 14.5, 3.3)
+
+The guest always runs the agent on a pseudo-terminal with one merged output stream, so `claude -p` in a script does not read piped input, gets carriage returns in JSON output and cannot separate stdout from stderr.
+
+Change: the start message carries whether stdin, stdout and stderr are terminals on the Mac. The guest uses a pseudo-terminal only for the ends that are, and pipes for the others, with a separate frame type for stderr. Signals received by the shim are forwarded; death by signal maps to exit code 128 plus the signal number. A short fixed list of non-secret variables is forwarded (`TERM`, `COLORTERM`, `LANG`, `LC_*`, `TZ`, `NO_COLOR`). A JSON round trip in pipe mode is part of the M2 gate.
+
+### B2. The path pattern grammar and the GitHub rules (spec 10.4)
+
+The grammar allows exact paths or a prefix ending in `*`, but the default GitHub rule is `/*/info/refs`.
+
+Change: in a path pattern `*` matches exactly one segment and `**` matches the remainder. The GitHub fetch rule becomes `GET /*/*/info/refs` and `POST /*/*/git-upload-pack`. The downloads rule gains `GET /*/*/releases/download/**` on `github.com` and the release asset host GitHub redirects to (confirm the host name against a live redirect in M3). Tests run `git clone`, `git fetch` and a release download through the default rules.
+
+### B3. Git remotes over SSH (spec 9.3, 10.4, 10.8)
+
+Most projects have `git@github.com:` remotes, and the VM holds no SSH key.
+
+Change: the guest's system git configuration rewrites `git@github.com:` and `ssh://git@github.com/` to `https://github.com/`, so fetches use the inspected HTTPS rule and the read token. The credential helper is registered for `https://github.com` only. For basic authentication the injector decodes the header and compares the password field with the placeholder.
+
+### B4. A blocked host must produce a blocked request (spec 10.3, 10.11)
+
+In allowlist mode an unlisted name gets NXDOMAIN, so no request is ever recorded and the Allow offer has nothing to show for a new host.
+
+Change: in both modes every A query gets a synthetic address; nothing leaves the Mac either way. Refusal happens in `av-proxy`, with a 403 that explains itself for HTTP and a reset otherwise, and the block is recorded with name, method and path. HTTPS and SVCB queries get an empty answer in both modes.
+
+### B5. One injector per run (spec 6.1, 6.4, 14.4)
+
+A shared long-lived `av-injector` cannot receive a new run's sockets when sockets are passed only at spawn.
+
+Change: `av-injector` runs once per run, starts and stops with that run's other helpers, and holds only that run's credentials.
+
+### B6. Sandbox profiles (spec 6.1, 15.5, S-9)
+
+"No files" stops a Go binary from starting, and the sandbox cannot filter by host name.
+
+Change: every profile is deny-by-default plus a shared base (execute its own binary, read system libraries and the shared cache). `av-injector` adds only the lookups it needs for certificate trust and name resolution. Restrictions by host are enforced in the helper's code (the checks of 10.4), not by the profile. S-9 tests what the sandbox can enforce: files, inbound and outbound network. The exact rules are found by building them in M3.
+
+### B7. Defaults that fit a 16 GB Mac (spec 8.11, 3.1, 8.3)
+
+The default VM takes 12 GB and the budget is 75% of memory, so one VM fills a 16 GB Mac and a build blocks every run.
+
+Change: the Standard profile's memory is the smaller of 12 GB and 40% of physical memory (6 GB on a 16 GB Mac). Builds use the Small profile. Setup builds a base image only for an agent that has a credential.
+
+### B8. The shims must not fail silently (spec 3.1, 12.8)
+
+For bash the block lands in a file a login shell never reads; for fish and after later shell edits the shim can be shadowed. `claude` then runs on the Mac while the user believes it runs in a VM.
+
+Change: write `~/.bash_profile` for bash (creating it to source `~/.bashrc` if absent) and the end of `config.fish` for fish. Verify with the user's own shell as a login shell. `aviary doctor` and the app repeat the check at every launch and warn when a shim is shadowed. Setup ends by asking for a new terminal window.
+
+### B9. Access to protected folders (spec 6.1, 9.3, 9.13, 3.12)
+
+Projects under Documents, Desktop, Downloads or iCloud Drive are protected by macOS privacy controls, and no section says who asks for access.
+
+Change: setup has a "Folder access" step that triggers the prompts from the app while the user is present. A denied folder refuses the run with a message that names the folder and where to grant access, before any VM boots. Which process the prompt is attributed to is verified in M2.
+
+### B10. Terminal filter default (spec 7.7)
+
+Sequences in neither the pass list nor the drop list are undefined, and full-screen programs depend on some of them.
+
+Change: CSI sequences pass by default except the listed report sequences. OSC, DCS, APC, PM and SOS are dropped by default except the listed titles and http or https links. Claude Code's paste and focus handling are part of the M2 gate.
+
+### B11. Request forwarding (spec 10.7, 10.4)
+
+Forwarding the canonical path changes signed URLs, and a 1 MiB limit with full buffering breaks uploads and streams in open mode.
+
+Change: policy matches on the canonical form; the forwarded request keeps the original target after strict validation. Bodies stream, except model API bodies, which are buffered up to their rule's limit. Requests that no rule matches have no size limit in open mode.
+
+### B12. Conversations inside one run (spec 11.3)
+
+Claude Code interleaves several request streams (subagents, small side calls, token counting, compaction), which breaks matching "against the previous request".
+
+Change: a request extends the thread whose last request is a prefix of its own (with cache markers stripped); otherwise it starts a new thread. Threads with a different system prompt are shown collapsed as side calls. A lost prefix with the same session is recorded as one "conversation compacted" event.
+
+### B13. Smaller corrections
+
+- Workspace build (9.3, MC-11): build the workspace in a folder that is never shared, delete excluded files, then rename it into the share folder.
+- Checkpoint (9.5): freeze the run's processes in the guest before the flush, so no file is caught half-written.
+- Clones (9.3, 9.4): build the baseline and the workspace with a walk that skips the VM-local folder names, so the host's `node_modules` is not cloned. The banner says "dependency folders start empty each run".
+- Image clones (8.4): after a clone, clear the immutable flag and set mode 0600; retention clears flags before deleting. The guest grows the partition and file system when the disk grew.
+- MC-2 wording (8.2, 8.3): the base build's read-only seed disk, which carries `aviary-guest`, is the one host-written device a build VM has.
+- Precedence (D11, 13.3): in v1 the levels are defaults, Global, Project, Run.
+- Keychain (7.8, 12.7): the login keychain with access limited to `aviaryd`; the items are created by `aviaryd`. The "this device only" attributes of 12.7 do not apply to that keychain and are dropped.
+- Guest protocol (14): the guest's hello carries a protocol number; the host accepts the current and the previous one, and an older guest waits for an image rebuild.
+- Subscription login (3.1, 12.3): setup shows the exact command to run on the Mac, outside Aviary, to obtain the long-lived token. The credential test runs for API keys only.
+- `anthropic-account` (12.1, 7.9): the rule is defined from the host and path inventory recorded in spike 3.
+
+## Part C: the build plan for v1
+
+### C1. Faults in spec 16
+
+- Gate B needs the scripted sessions of 17.9, which need the decoders of M5 and the agents of M8, yet gate B blocks M4 and M5.
+- M3 closes on Claude Code behaviour that 12.3 verifies only in M8.
+- M2 and M3 close on suites with cases that need screens, record events or monitor rules from later milestones.
+- The terminal filter, the sandbox profiles and the denial of server-side tools are scheduled in M7 but needed from the first run.
+- Release is blocked by the macOS guest gate.
+
+### C2. The v1 order
+
+Spikes first (ADR 0005), then:
+
+| Step | Content | Spec sections, trimmed by ADR 0006 |
+|---|---|---|
+| M0 | Foundations: repository layout under the Aviary names, configuration (Global, Project, schemas, precedence with origins, frozen effective configuration), database, design tokens, app shell | 4, 13, 15 |
+| M1 | Linux VM and images: image builder, the Claude Code base image, project images, VM manager, the Linux guest agent with the vsock direction of A1 | 8.1 to 8.8 |
+| M2 | Run path: XPC, the shims and CLI, the terminal relay with the filter and pipe mode, Isolated workspace, share boundary, folder access, Claude Code bring-up | 3.1 to 3.4, 9.1 to 9.4, 9.13, 12.3, 12.8, 14 |
+| M3 | Gateway: `av-netstack`, `av-proxy`, `av-injector`, each with its sandbox profile; both modes for HTTP and HTTPS; the run CA; credential slots; model API request checks; build network policy | 10, 7.7, 7.8, 7.9 |
+| M4 | Changes: checkpoints, `av-diff`, Review, the apply engine with journal, conflicts and undo | 3.5 to 3.8, 9.5 to 9.8, 9.10, 9.11 |
+| M5 | Record: the Anthropic decoder, flow and file events, trust labels of A3, the event store and chain, Timeline | 11.1 to 11.3, 11.5, 11.7 |
+| M6 | Screens of ADR 0006 | 4, 5 |
+| M7 | Verification: the security suite for v1, fuzzing, traceability | 17.10, 7 |
+| M11 | Release: signing, notarization, the disk image, setup, uninstall | 15.5, 15.6, 16.12 |
+
+The numbers are the specification's, so a step can be looked up there. M8, M9 and M10 are not part of v1.
+
+Rules for every step:
+
+- Each mandatory control is closed by the step that builds its feature, with its test, not in M7.
+- A step's plan names the test IDs of spec 17 that can pass at that point; later steps re-run all earlier ones. A case that needs a later piece is marked with the step where it first runs.
+- Before a step is planned, the sections it implements are read in full.
+- Measurable closing conditions replace vague ones: a scripted terminal recording compared after a resize; a scroll test over 100,000 rows with a frame-time limit; install-to-first-run measured with downloads cached, on a fresh macOS user account.
+
+### C3. Whether to merge the network helpers
+
+The review suggests one gateway process per run (network stack and proxy together) plus the injector, which would remove a multiplexed protocol between two helpers. The guarantee that matters is that the injector never sees VM bytes, and that holds either way. Open question for the owner, to settle after spike 1 and before M3.
+
+## Part D: minimal decisions for open TODOs (proposed, waiting for the owner)
+
+| TODO | Proposed behaviour for v1 |
+|---|---|
+| TODO-5, disk full | A build does not start when free space is below the base image's target plus 5 GB; a run does not start below 5 GB. Running VMs are paused below 2 GB. Running out of space during Apply is handled like a crash: the journal restores the state before Apply. |
+| TODO-1, TODO-2, TODO-6, VM or daemon crash, incomplete checkpoint | On restart the workspace as it stands becomes a change set marked incomplete. Manual Apply is allowed with a warning that the last writes may be missing. Reattaching a run stays TODO. |
+| TODO-3, sleep and wake | Before the Mac sleeps every VM is paused and a host event records it; on wake the VMs resume and heartbeat timers reset. The warning before shutdown stays TODO. |
+| TODO-8, gateway crash | The run ends as a Stop does: the final checkpoint is taken and the changes go to review. The run is marked Interrupted with the reason. Restarting helpers stays TODO. |
+
+## Part E: deferred, not gaps
+
+Deferred by ADR 0006, with the review findings that go with them and must be handled when each returns:
+
+- **macOS guest.** The per-run certificate authority cannot be trusted without an interactive administrator step; a nested sandbox breaks Swift and Xcode tools, so the guest Seatbelt profile is dropped from the design until solved.
+- **Direct mount.** Goal G2 and spec 2.6 must exclude it ("anything your own tools later run from the folder runs on your Mac as you, even during the run"); hard links reach files outside the project; empty mount-point folders appear in the real project.
+- **Root and declared users.** The `guest-root` class; behaviour of Claude Code under root.
+- **Guest sensor.** The audit rules can stall the agent's processes when the kernel queue fills; `sendto` must leave the rules.
+- **Codex and Droid.** Codex may use a WebSocket transport by default, which the rule and decoder do not cover.
+- **Registry guard.** The cooldown removes versions a project's own lockfile pins; it needs full package metadata.
+- **Opaque protocols.** Stream identification waits forever on protocols where the server speaks first.
+- **System proxy.** Cannot be combined with MC-7 as specified.
+- **Warm VMs.** Spec TODO-15 goes with them.
+- **Configuration extras, deferred screens, S-13 and S-14.**
+
+Still open from the specification and untouched here: TODO-4, 9, 10, 13, 14, 16, 17, 18, 19 and OD-1 to OD-5.
