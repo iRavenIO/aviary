@@ -1,0 +1,2 @@
+~/.aviary/config.yaml:1:9: error: schema: This file was written by a newer Aviary (schema 2; this version reads schema 1)
+  hint: update Aviary, or use a file written for schema 1

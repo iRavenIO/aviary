@@ -1,0 +1,4 @@
+~/.aviary/config.yaml:4:3: error: changes.autoApprove: a revision-1 key, replaced by run.changes.apply
+  hint: use run.changes.apply
+~/.aviary/config.yaml:6:3: error: vm.defaultGuest: a revision-1 key, replaced by image.os
+  hint: use image.os

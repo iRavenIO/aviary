@@ -1,0 +1,7 @@
+# A Global file inside a repository, with relaxed settings. Never read (MC-12, FS-17).
+schema: 1
+kind: Global
+run:
+  profile: open-network
+  network:
+    mode: open

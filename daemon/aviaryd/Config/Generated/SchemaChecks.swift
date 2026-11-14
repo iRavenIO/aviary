@@ -762,7 +762,9 @@ enum SchemaChecks {
             case "allow":
                 checkDefsImageBuildNetworkAllow(&c, entry.value, child, nil)
             case "mode":
-                c.oneOf(entry.value, child, ["allowlist", "open"], hint: nil)
+                c.oneOf(
+                    entry.value, child, ["allowlist", "open"],
+                    hint: "deny-by-default is \"allowlist\"")
             default:
                 c.unknownKey(entry, child, known: Self.keysDefsImageBuildNetwork)
             }
@@ -1342,7 +1344,9 @@ enum SchemaChecks {
                 guard c.permits(entry, child, [.agent, .project]) else { continue }
                 checkDefsRunNetworkDisable(&c, entry.value, child, nil)
             case "mode":
-                c.oneOf(entry.value, child, ["allowlist", "open"], hint: nil)
+                c.oneOf(
+                    entry.value, child, ["allowlist", "open"],
+                    hint: "deny-by-default is \"allowlist\"")
             case "quic":
                 c.boolean(entry.value, child, hint: nil)
             case "recordBodies":

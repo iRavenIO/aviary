@@ -1,0 +1,18 @@
+# A project that tries to remove the Global deny entry and the built-in exclude patterns
+# (test CF-6): an empty deny list, a later profile, open mode, a disable entry and an empty
+# exclude list. None of them removes anything.
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  profile: open-network
+  network:
+    mode: open
+    deny: []
+    disable:
+      - tracker-example
+  security:
+    exclude: []

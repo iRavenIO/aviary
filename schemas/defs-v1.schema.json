@@ -77,6 +77,7 @@
         "allowlist",
         "open"
       ],
+      "x-aviary-hint": "deny-by-default is \"allowlist\"",
       "x-aviary-spec": "10.4"
     },
     "changeApply": {

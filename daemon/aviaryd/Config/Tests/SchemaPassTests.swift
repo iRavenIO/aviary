@@ -121,7 +121,7 @@ import Testing
         #expect(
             enumMiss.last
                 == "F:10:11: error: run.network.mode: \"deny\" is not one of allowlist, open\n"
-                + "  hint: use one of the listed values")
+                + "  hint: deny-by-default is \"allowlist\"")
         #expect(
             enumMiss.first
                 == "F:8:12: error: run.profile: \"strickt\" is not one of strict, open-network, "

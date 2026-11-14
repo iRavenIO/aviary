@@ -1364,7 +1364,7 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "allowlist",
-            hint: nil
+            hint: "deny-by-default is \"allowlist\""
         ),
         ConfigKeyInfo(
             path: "run.network.quic",
@@ -1849,7 +1849,7 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "allowlist",
-            hint: nil
+            hint: "deny-by-default is \"allowlist\""
         ),
         ConfigKeyInfo(
             path: "run.network.quic",
@@ -2284,7 +2284,7 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "allowlist",
-            hint: nil
+            hint: "deny-by-default is \"allowlist\""
         ),
         ConfigKeyInfo(
             path: "agents.*.run.network.quic",
@@ -2418,7 +2418,7 @@ public enum ConfigKeyTable {
             keyClass: .image,
             levels: [],
             defaultValue: "allowlist",
-            hint: nil
+            hint: "deny-by-default is \"allowlist\""
         ),
         ConfigKeyInfo(
             path: "image.disk",
@@ -2753,7 +2753,7 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "allowlist",
-            hint: nil
+            hint: "deny-by-default is \"allowlist\""
         ),
         ConfigKeyInfo(
             path: "run.network.quic",

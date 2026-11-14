@@ -1,0 +1,30 @@
+# YAML 1.1 traps and the YAML 1.2 core schema: what each plain scalar becomes.
+# The YAML pass test checks every key; see YAMLPassTests.coreSchemaFixture.
+yes: yes
+no: no
+on: on
+off: off
+y: y
+True: True
+FALSE: FALSE
+null-lower: null
+null-upper: NULL
+tilde: ~
+empty:
+decimal: 010
+mode: 0755
+octal: 0o755
+hex: 0x1F
+binary: 0b101
+underscore: 1_000
+sexagesimal: 1:20
+exponent: 1e3
+fraction: .5
+infinity: -.inf
+not-a-number: .nan
+signed: +12
+size-text: 16GB
+size-quoted: "16GB"
+number: 16
+number-quoted: "16"
+date: 2026-11-14

@@ -11,6 +11,11 @@ let package = Package(
         .library(name: "AviaryDesignSystem", targets: ["AviaryDesignSystem"]),
         .executable(name: "aviary", targets: ["aviary"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/jpsim/Yams", exact: "5.4.0"),
+        .package(url: "https://github.com/groue/GRDB.swift", exact: "7.12.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser", exact: "1.8.2"),
+    ],
     targets: [
         .target(
             name: "AviaryKit",
@@ -23,7 +28,7 @@ let package = Package(
         ),
         .target(
             name: "AviaryConfig",
-            dependencies: ["AviaryKit"],
+            dependencies: ["AviaryKit", .product(name: "Yams", package: "Yams")],
             path: "daemon/aviaryd/Config",
             exclude: ["Tests"]
         ),
@@ -34,7 +39,7 @@ let package = Package(
         ),
         .target(
             name: "AviaryStorage",
-            dependencies: ["AviaryKit"],
+            dependencies: ["AviaryKit", .product(name: "GRDB", package: "GRDB.swift")],
             path: "daemon/aviaryd/Storage",
             exclude: ["Tests"]
         ),
@@ -56,6 +61,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "aviary",
+            dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")],
             path: "cli/aviary",
             exclude: ["Tests"]
         ),

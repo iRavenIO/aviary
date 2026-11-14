@@ -1,0 +1,2 @@
+~/.aviary/projects/web-app-91c2e0/config.yaml:9:9: error: YAML syntax error: mapping values are not allowed in this context
+  hint: check the indentation, quoting and punctuation at this point

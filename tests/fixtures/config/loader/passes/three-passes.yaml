@@ -1,0 +1,13 @@
+# Errors in three passes (spec 13.7). Each pass stops the next, so loading shows the YAML
+# error first; the test fixes it and loads again to reach the schema error, then the meaning
+# error.
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/missing-folder
+run:
+  netwrok:
+    mode: open
+  profile open-network

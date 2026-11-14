@@ -1,0 +1,11 @@
+# A file a repository carries, with relaxed settings. Never read (MC-12, FS-17, TODO-19).
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  profile: open-network
+  network:
+    mode: open

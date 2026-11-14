@@ -1,0 +1,16 @@
+# Three schema errors of test CF-3 in one file: an unknown key, a value out of range and a
+# value of the wrong type. All are reported, since they belong to the same pass.
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  netwrok:
+    mode: open
+  vm:
+    cpus: 0
+image:
+  disk: 100GB
+  rosetta: 3

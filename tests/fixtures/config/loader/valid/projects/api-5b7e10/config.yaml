@@ -1,0 +1,9 @@
+# A second project, so the lookup has to choose.
+schema: 1
+kind: Project
+project:
+  id: api-5b7e10
+  name: api
+  path: /Users/test/Projects/api
+run:
+  profile: open-network

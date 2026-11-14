@@ -1,0 +1,31 @@
+# The first message of spec 13.7, reproduced at the same file, line and column:
+# ~/.aviary/projects/web-app-91c2e0/config.yaml:31:13 (run.network.mode, value "deny").
+# This file indents by three spaces, so the value starts at column 13.
+schema: 1
+kind: Project
+project:
+   id: web-app-91c2e0
+   name: web-app
+   path: /Users/test/Projects/web-app
+# filler line 10
+# filler line 11
+# filler line 12
+# filler line 13
+# filler line 14
+# filler line 15
+# filler line 16
+# filler line 17
+# filler line 18
+# filler line 19
+# filler line 20
+# filler line 21
+# filler line 22
+# filler line 23
+# filler line 24
+# filler line 25
+run:
+   changes:
+      protected:
+         - .env
+   network:
+      mode: deny

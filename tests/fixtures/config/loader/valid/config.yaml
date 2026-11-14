@@ -1,0 +1,13 @@
+# The Global file of the end-to-end loader test (plan task 27).
+schema: 1
+kind: Global
+run:
+  profile: strict
+  network:
+    deny:
+      - "*.tracker.example"
+  vm:
+    cpus: 4
+    memory: 8GB
+vm:
+  memoryBudgetPercent: 60

@@ -1,0 +1,13 @@
+schema: 1
+kind: Project
+# The second message of spec 13.7, at the same line and column (9:5, naming line 6).
+run:
+  filesystem:
+    mode: direct
+  changes:
+    review: run-end
+    apply: manual
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app

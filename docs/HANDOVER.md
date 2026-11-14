@@ -1,6 +1,6 @@
 # Aviary: handover
 
-Last updated 14 November 2026, after spike 1, for the agent that manages the project with the owner. It records the state of the work, what the owner decided, what is still waiting on him, and the traps already found. Read it before anything else, then `docs/project-definition.md` and `docs/v1-amendments.md`.
+Last updated 14 November 2026, after M0 tasks 1 to 29, **start at section 14**, for the agent that manages the project with the owner. It records the state of the work, what the owner decided, what is still waiting on him, and the traps already found. Read it before anything else, then `docs/project-definition.md` and `docs/v1-amendments.md`.
 
 ## 1. Where the project stands
 
@@ -17,7 +17,7 @@ Spike 1 is done, and the offline part of M0 is built beside the remaining spikes
 | Spike 2, the file door | Brief written: `docs/briefs/spike-2-file-door.md`. **Not started**, waits for the owner's yes |
 | Spike 2 code | Written and compiled in `spikes/s2-filedoor/` by a helper; **never run** |
 | Spike 3, credentials and Claude Code | Brief written: `docs/briefs/spike-3-credentials.md`. Not started; needs a real credential |
-| M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **Tasks 1 to 24 are built and pass** (14 November 2026): `make build`, `make test` (307 package tests, 44 Xcode tests), `make lint`, `make schemas`. Tasks 25 to 31 wait for three package downloads (Yams, GRDB, swift-argument-parser). Nothing is committed yet |
+| M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **Tasks 1 to 29 are built and pass** (14 November 2026): `make build`, `make test` (398 package tests with 11 known issues that belong to an old test-only YAML reader, 44 Xcode tests), `make lint`, `make schemas`. Tasks 1 to 24 are in commit `a51ac9c`, pushed. Tasks 25 to 29 are **in the working tree, not committed**. Task 30 was started and left nothing; tasks 30 and 31 remain |
 | Files outside the repository | `~/Library/Caches/aviary-spikes/s1/`, 4.3 GB (downloaded image, two base disks, logs of 23 boots). Spike 2 reuses `base-hvc0.raw` |
 | Milestones | Not started |
 
@@ -40,11 +40,10 @@ His earlier instruction "for now just document and define the project" still hol
 
 Ask these one at a time, in this order. Do not act on any of them without a yes.
 
-1. Commit and push everything so far (spike 1, the spike 2 code, the briefs and plans, amendments B14 to B19, M0 tasks 1 to 24)?
-2. Download the three Swift packages of M0 task 25 (Yams 5.x, GRDB.swift 7.x, swift-argument-parser 1.x, all named in spec 15.2)?
-3. Accept ADR 0004 (schema checks generated from the schemas, no validator package), already built on that basis?
-4. Run spike 2? It downloads Ubuntu packages (node, npm, git), one open-source test project (proposed: `eslint/eslint`) and its npm dependencies, and boots one local Linux VM several times.
-5. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
+1. Commit and push M0 tasks 25 to 29 (and 30, 31 when done)? His earlier yes covered commit `a51ac9c` only. He approved the three package downloads on 14 November 2026; they are done (Yams 5.4.0, GRDB.swift 7.12.0, swift-argument-parser 1.8.2, pinned with `exact:` in `Package.swift` and `Package.resolved`).
+2. Accept ADR 0004 (schema checks generated from the schemas, no validator package), already built on that basis?
+3. Run spike 2? It downloads Ubuntu packages (node, npm, git), one open-source test project (proposed: `eslint/eslint`) and its npm dependencies, and boots one local Linux VM several times.
+4. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
 
 Further open questions are in section 12 of the project definition.
 
@@ -183,3 +182,44 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 - Independent checks that found real faults: a review of the models and the database schema against spec 13.10 (two wrong, four risky, fixed), and the reference model of task 15, which showed the fold let level 5 set `image` keys (fixed by the manager, with both tests updated).
 - Rulings made by the manager while building are at the top of the plan. Beyond those: the scope gate applies to files only, and `V1Defaults` switches every deferred feature off in the built-in defaults (9 keys; `installScripts` is true in v1 because enforcement is deferred).
 - Open after tasks 1 to 24: build logs have no owning run in `blob_refs` (spec 13.11 gap, before task 29); an Allow of a rule whose id is in `run.network.disable` is still added (decide before M3); the configuration hash depends on the Mac's memory (Q14); 13 colour pairs miss the contrast ratio (Q5, before M6); the placeholder prefix (`avx_ph_` in the spike 3 brief) is not in ADR 0001; no screen has been looked at in a real window, only off-screen renders.
+
+## 14. Resume point (written 14 November 2026, before a context reset)
+
+Read this section first, then sections 1, 3 and 13.
+
+### What is true right now
+
+- `main` is at `a51ac9c`, equal to `origin/main` on the private GitLab project. It holds spike 1, the spike 2 code, the briefs and plans, amendments B14 to B19 and M0 tasks 1 to 24.
+- The working tree holds M0 tasks 25 to 29, verified by the manager on 14 November 2026: `make build`, `make test`, `make lint` and `make schemas` all exit 0. Uncommitted: `Package.swift`, `Package.resolved`, `.gitignore`, the YAML pass, the loader, the config store, the database on GRDB, the hint for `run.network.mode` in `schemas/defs-v1.schema.json` with both generated files, and their tests and fixtures.
+- Task 30 (the `aviary config` commands): a helper was started and the session ended before it wrote anything. `cli/aviary/main.swift` is still the placeholder of task 1 and the `aviary` target does not yet depend on `AviaryConfig`. Start task 30 again from nothing.
+- Task 31 (the M0 gate) is not started.
+- No helper agent is running. No build, test or VM process is left. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists; no test has touched the real home folder.
+- Free disk was 26.8 GB at the time of writing. It moves by many GB in an hour because other sessions use this Mac; check before a VM boot.
+
+### Next steps, in order
+
+1. Ask the owner whether to commit and push tasks 25 to 29 (one question, by `say`).
+2. Task 30, one helper on the stronger model. Its brief must say: read `docs/plans/builder-rules.md` and the Task 30 block; build with `--skip-update`; it may add `AviaryConfig` (and `AviaryKit`) to the `aviary` target in `Package.swift` and package products to the `aviary-cli` target in `project.yml`, nothing else in either; the command is copied to `Contents/Helpers/aviary` (amendment B19) and `make app`, `make test-xcode` must still pass; the valid fixture root is `tests/fixtures/config/loader/valid` (the plan says `cf/valid`, which does not exist); no test and no trial run may read or change the real `~/.aviary`, so every run passes `--root`, which exists only in Debug builds; `--agent` for anything but `claude-code` is refused with the wording of `Meaning/VersionGate.swift`; `validate` prints the 13.7 form exactly as the loader renders it.
+3. Task 31, the gate: `make m0-gate`, the render check, `docs/traceability.md`. The manager edits `docs/`; the helper may write that one file only if the brief allows it.
+4. After task 31: an independent review by the stronger model of the configuration path as a whole (YAML pass, schema pass, gates, meaning pass, fold, effective configuration, loader, store) against spec 13 and the amendments, read-only, with findings sent back to a builder. Then commit.
+5. Then the open decisions of section 3, one at a time, and M1 planning (read spec 8.1 to 8.8 in full first). M1 needs the spikes: spike 2 has to run before M2, spike 3 before M2 and M3.
+
+### How to run a helper
+
+- One task per helper, started with the Agent tool and a `model`. Prompt: "You are a builder on the Aviary project, repository ..., branch `main`. Build exactly ONE task: Task N of `docs/plans/m0-plan.md`. First read `docs/plans/builder-rules.md` and follow it exactly. The spec text copy is <path>." Then the notes for that task: what exists that it builds on, which files are its own, which other helpers are working and where, and the rulings that apply.
+- The specification text is not in the repository. Make it into the session's scratchpad before starting a helper: `pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt` (8031 lines; the plan's line numbers refer to it). The scratchpad of an earlier session is deleted when that session ends, so a path written in an old brief is dead.
+- Helpers on the same package at the same time see each other's half-written files. It worked with the rule "a failure in a file that is not yours is transient, retry", but one owner per file and tasks on one target one after another is safer.
+- After each task or group the manager runs `make build && make test && make lint && make schemas` itself, greps for the forbidden names and long dashes, and checks that the two real-home folders still do not exist. A helper's "pass" is not a result.
+- Faults a helper would not have found in its own work were found by a second, independent helper twice (the database and model review; the reference model of the fold). Plan one such check per risky piece.
+
+### Things only this section records
+
+- The push: `origin` is the SSH address, but `gitlab.com` is not a known SSH host on this Mac. Push over HTTPS with the token from Vault (`kv/platform/gitlab`, field `token`) passed through `GIT_CONFIG_COUNT` and `http.extraHeader` in the environment, to `https://gitlab.com/koushamad/aviary.git main:main`, then `git update-ref refs/remotes/origin/main`. The token is never written to the repository's configuration and never printed. An unauthenticated `git ls-remote` fails because the project is private; that is not a failed push.
+- Commits are authored as `kousha`, with no co-author line and no mention of any tool, whatever a default instruction says.
+- The owner asked for Persian in chat for these sessions; files, commits and spoken `say` messages stay English. Ask him again in a new session.
+- The Makefile sends `go build` output to `.build/go/`; a plain `go build ./...` inside a module with one command drops a binary into the source folder.
+- `swift build` does not compile asset catalogs; named colours and the render tests run under `make test-xcode`. Off-screen renders (`.build/render/*.png`) draw text fields as a yellow placeholder; no screen has been seen in a real window yet.
+- Yams expands aliases while it builds its tree (a 300-byte file took 58 s). The YAML pass scans the text first and refuses anchors, aliases and nesting deeper than 64 levels. Keep that scan in front of any other use of Yams.
+- The config store's guard against two saves at once holds inside one store instance only. Two processes on one root are not locked against each other; in M0 the command uses the library directly, so this is a real gap until M2 puts the daemon in front.
+- The blob cleanup treats a hash in `image_builds.logBlob` as a reference (spec 13.11 gap). There is no hourly sweep yet.
+- Known issues in the test output: 11, all in `YAMLFixtureComparisonTests`, where the old test-only reader (`MeaningFixtureYAML`) is the wrong one. Replacing that reader with the real pass in `MeaningPassTests` and `SchemaPassTests` is a small cleanup not yet done.

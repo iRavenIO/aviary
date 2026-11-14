@@ -1,0 +1,21 @@
+# The Project file of the end-to-end loader test (plan task 27).
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  packages:
+    apt:
+      - jq
+run:
+  network:
+    allow:
+      - id: npm
+        host: registry.npmjs.org
+        paths:
+          - /**
+  changes:
+    protected:
+      - .env
