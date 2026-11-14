@@ -1,0 +1,22 @@
+schema: 1
+kind: Global
+run:
+  network:
+    allow:
+      - id: api
+        host: api.example.com
+        paths:
+          - /v1/*/items
+          - /v1/messages*
+          - /**/x
+          - v1/x
+          - /a//b
+          - /releases/**
+          - /
+          - /a/b c
+# Path patterns follow amendment B2: * is one whole segment, ** only at the end.
+# expect: 10:13 run.network.allow[0].paths[1]
+# expect: 11:13 run.network.allow[0].paths[2]
+# expect: 12:13 run.network.allow[0].paths[3]
+# expect: 13:13 run.network.allow[0].paths[4]
+# expect: 16:13 run.network.allow[0].paths[7]

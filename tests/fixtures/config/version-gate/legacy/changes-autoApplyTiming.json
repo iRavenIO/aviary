@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "changes": {
+    "autoApplyTiming": "run-end"
+  }
+}

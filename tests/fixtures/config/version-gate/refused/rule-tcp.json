@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "run": {
+    "network": {
+      "allow": [
+        {
+          "id": "example-api",
+          "host": "api.example.com",
+          "methods": [
+            "GET"
+          ],
+          "paths": [
+            "/**"
+          ]
+        },
+        {
+          "id": "database",
+          "host": "db.example.com",
+          "protocol": "tcp",
+          "port": 5432
+        }
+      ]
+    }
+  }
+}

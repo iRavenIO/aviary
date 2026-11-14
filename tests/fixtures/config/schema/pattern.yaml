@@ -1,0 +1,25 @@
+schema: 1
+kind: Project
+project:
+  id: Web_App
+  name: web-app
+  path: Projects/web-app
+image:
+  tools:
+    - name: helm
+      url: https://get.helm.sh/helm.tar.gz
+      sha256: abc123
+      install: tar -xzf helm.tar.gz
+run:
+  network:
+    allow:
+      - id: github
+        host: "*.github.com"
+        methods:
+          - get
+        paths:
+          - "/api/*"
+# expect: 4:7 project.id
+# expect: 6:9 project.path
+# expect: 11:15 image.tools[0].sha256
+# expect: 19:13 run.network.allow[0].methods[0]

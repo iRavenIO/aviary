@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "images": {
+    "concurrentBuilds": 2
+  }
+}

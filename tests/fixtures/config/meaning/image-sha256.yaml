@@ -1,0 +1,23 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  tools:
+    - name: short
+      url: https://example.com/short.tar.gz
+      sha256: abc123
+      install: tar xf $DOWNLOAD
+    - name: good
+      url: https://example.com/good
+      sha256: 0123456789abcdef0123456789ABCDEF0123456789abcdef0123456789abcdef
+      install: cp $DOWNLOAD /usr/local/bin/good
+    - name: wrong-letter
+      url: https://example.com/wrong
+      sha256: g123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      install: cp $DOWNLOAD /usr/local/bin/wrong
+# Every sha256 is 64 hex characters.
+# expect: 11:15 image.tools[0].sha256
+# expect: 19:15 image.tools[2].sha256

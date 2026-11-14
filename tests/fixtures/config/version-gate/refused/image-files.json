@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "web-app-91c2e0",
+    "name": "web-app",
+    "path": "/Users/example/Projects/web-app"
+  },
+  "image": {
+    "files": [
+      {
+        "from": "~/certs/company-root-ca.pem",
+        "to": "/usr/local/share/ca-certificates/company-root-ca.crt",
+        "mode": "0644"
+      }
+    ]
+  }
+}

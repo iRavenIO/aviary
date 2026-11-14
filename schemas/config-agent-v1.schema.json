@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-agent-v1.schema.json",
+  "x-aviary-spec": "13.2",
+  "x-aviary-note": "An Agent file, ~/.aviary/agents/<agent-id>.yaml: the Agent level (A) of 13.3 for one agent, and a custom agent's definition (section 12.2). Version 1 refuses this kind (ADR 0006).",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Agent"
+    },
+    "id": {
+      "$ref": "defs-v1.schema.json#/$defs/agentId",
+      "x-aviary-note": "Equal to the file name without .yaml; checked in the meaning pass."
+    },
+    "run": {
+      "$ref": "defs-v1.schema.json#/$defs/run"
+    },
+    "baseImage": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "x-aviary-note": "Spec is silent on the form of baseImage: 12.2 says only that it pins a base image version. Read as a version number, in the same form as run.image.version."
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-spec": "12.2"
+    },
+    "definition": {
+      "type": "object",
+      "additionalProperties": true,
+      "x-aviary-spec": "12.1",
+      "x-aviary-note": "A custom agent's definition (custom agents only). Left open here: its schema is agent-definition.schema.json (section 12.1, 15.3), milestone M8."
+    }
+  },
+  "required": [
+    "schema",
+    "kind",
+    "id"
+  ],
+  "additionalProperties": false,
+  "x-aviary-note": "Spec is silent on whether id is required; it is, because the file holds the level of one named agent."
+}

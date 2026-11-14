@@ -1,6 +1,6 @@
 # ADR 0005: a spike phase before milestone M0
 
-Date: 13 November 2026. Status: accepted, not started. Amended the same day after the design review (see the end). Decided by: Kousha Ghodsizad.
+Date: 13 November 2026. Status: accepted; spike 1 done on 14 November 2026, spikes 2 and 3 not started. Amended the same day after the design review (see the end). Decided by: Kousha Ghodsizad.
 
 ## Context
 
@@ -31,3 +31,11 @@ Numbers 0003 and 0004 are not used here: the specification reserves ADR 0003 for
 
 - The former spike 3 (replacing the share of a running VM, spec TODO-15) is dropped: warm VMs and Direct mount are deferred by ADR 0006.
 - The former spike 4 is now spike 3. It names the token from `claude setup-token`, which spec 12.3 already chooses, in place of an open question about subscription login, and it takes over the first-run facts about Claude Code that the run path depends on.
+
+## Result of spike 1 (14 November 2026)
+
+Passed: the guest works on the userspace stack, and with the host process killed it has no network while the VM keeps running. Finding: `docs/spikes/s1-network-door.md`. It led to amendments B14 to B18; the specification's network design stands. Two runs ended with a corrupt guest; the likely cause and the changed disk settings are in amendment B14.
+
+## Change of order (14 November 2026)
+
+The owner asked for development to go on while the runs of spikes 2 and 3 wait for his approval of their downloads, VM boots and credential. M0 therefore starts beside them. M0 (repository, configuration, database, design tokens, app shell) does not depend on what spikes 2 and 3 test, and the assumption with the widest reach, the network door, has passed. M1 and later still wait for the spikes they depend on.

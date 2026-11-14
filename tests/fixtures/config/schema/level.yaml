@@ -1,0 +1,14 @@
+schema: 1
+kind: Global
+run:
+  network:
+    disable:
+      - github
+    allowPrivate:
+      - 10.0.0.0/8
+  env:
+    DEBUG: "1"
+# 13.4: network.disable and env are Agent and Project keys; allowPrivate is Project only.
+# expect: 5:5 run.network.disable
+# expect: 7:5 run.network.allowPrivate
+# expect: 9:3 run.env

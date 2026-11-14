@@ -14,7 +14,7 @@ Aviary is part of the iRaven product family:
 
 ## Status
 
-Definition phase. There is no code yet. The project is defined by the documents below; the next phase is a set of three technical spikes, then the milestones of the build specification, cut to a first version (ADR 0006).
+Spike phase. There is no product code yet, only throwaway experiments under `spikes/`. The first of three technical spikes is done (the network door, `docs/spikes/s1-network-door.md`); after the spikes come the milestones of the build specification, cut to a first version (ADR 0006).
 
 ## Documents
 

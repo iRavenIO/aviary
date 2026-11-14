@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/rule.schema.json",
+  "x-aviary-spec": "10.4",
+  "type": "object",
+  "properties": {
+    "id": {
+      "$ref": "defs-v1.schema.json#/$defs/identifier"
+    },
+    "name": {
+      "$ref": "defs-v1.schema.json#/$defs/nonEmptyString"
+    },
+    "protocol": {
+      "type": "string",
+      "enum": [
+        "http",
+        "tcp"
+      ],
+      "default": "http",
+      "x-aviary-note": "http is HTTP or HTTPS; tcp is an opaque stream to one host and port and can't carry a credential."
+    },
+    "host": {
+      "$ref": "defs-v1.schema.json#/$defs/hostPattern"
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "methods": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z]+$",
+        "x-aviary-hint": "write the method in capitals, such as GET"
+      }
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "$ref": "defs-v1.schema.json#/$defs/pathPattern"
+      }
+    },
+    "credential": {
+      "$ref": "defs-v1.schema.json#/$defs/identifier",
+      "x-aviary-note": "A credential slot, or absent."
+    },
+    "maxRequestBytes": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 1048576,
+      "x-aviary-note": "1 MiB unless the rule says otherwise."
+    },
+    "websocket": {
+      "type": "boolean"
+    },
+    "schema": {
+      "$ref": "defs-v1.schema.json#/$defs/identifier",
+      "x-aviary-note": "A request schema the body must match (section 7.9)."
+    }
+  },
+  "required": [
+    "id",
+    "host"
+  ],
+  "additionalProperties": false
+}

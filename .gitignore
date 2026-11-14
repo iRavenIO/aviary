@@ -1,0 +1,4 @@
+.build/
+Aviary.xcodeproj/
+DerivedData/
+*.xcresult

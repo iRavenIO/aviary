@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "web-app-91c2e0",
+    "name": "web-app",
+    "path": "/Users/example/Projects/web-app"
+  },
+  "image": {
+    "tools": [
+      {
+        "name": "protoc",
+        "url": "https://example.com/protoc.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "install": "unzip -o $DOWNLOAD -d /usr/local"
+      }
+    ]
+  }
+}

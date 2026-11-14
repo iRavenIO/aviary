@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "web-app-91c2e0",
+    "name": "web-app",
+    "path": "/Users/kousha/Projects/web-app"
+  },
+  "image": {
+    "os": "linux",
+    "disk": "160GB",
+    "rosetta": true,
+    "packages": {
+      "apt": ["openjdk-17-jdk-headless", "unzip"]
+    },
+    "runtimes": {
+      "node": "22.11.0",
+      "pnpm": "9.12.3",
+      "python": "3.12.7"
+    },
+    "env": {
+      "ANDROID_HOME": "/opt/android-sdk"
+    },
+    "steps": [
+      {
+        "name": "Playwright browsers",
+        "run": "npx -y playwright@1.48.2 install --with-deps chromium"
+      },
+      {
+        "name": "Android SDK",
+        "run": "/usr/local/libexec/install-android-sdk.sh"
+      }
+    ],
+    "files": [
+      {
+        "from": "~/.aviary/projects/web-app-91c2e0/install-android-sdk.sh",
+        "to": "/usr/local/libexec/install-android-sdk.sh",
+        "mode": "0755"
+      }
+    ],
+    "verify": [
+      "node --version",
+      "pnpm --version",
+      "python3 --version",
+      "npx playwright --version"
+    ],
+    "build": {
+      "network": {
+        "mode": "open"
+      }
+    }
+  },
+  "run": {
+    "profile": "full-access"
+  },
+  "agents": {
+    "codex": {
+      "run": {
+        "guest": {
+          "user": "agent"
+        }
+      }
+    }
+  }
+}

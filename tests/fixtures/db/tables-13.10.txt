@@ -1,0 +1,21 @@
+# Generated from the DDL in Migration0001.swift; checked against spec 13.10 by a separate review on 14 November 2026.
+app_state key:TEXT value:TEXT
+projects id:TEXT path:TEXT name:TEXT volumeId:TEXT fileId:TEXT configHash:TEXT configValid:INTEGER createdAt:INTEGER lastRunAt:INTEGER
+credentials id:TEXT label:TEXT header:TEXT format:TEXT hosts:TEXT createdAt:INTEGER lastUsedAt:INTEGER
+images id:TEXT kind:TEXT baseDefinition:TEXT projectId:TEXT agentId:TEXT guest:TEXT version:INTEGER imageKey:TEXT digest:TEXT baseImageId:TEXT configSchema:INTEGER configHash:TEXT state:TEXT current:INTEGER path:TEXT sizeBytes:INTEGER builtAt:INTEGER buildId:TEXT manifest:TEXT
+image_builds id:TEXT kind:TEXT projectId:TEXT agentId:TEXT baseDefinition:TEXT trigger:TEXT state:TEXT imageKey:TEXT startedAt:INTEGER endedAt:INTEGER failedStep:TEXT logBlob:TEXT imageId:TEXT
+vms id:TEXT kind:TEXT imageId:TEXT guest:TEXT profile:TEXT state:TEXT runId:TEXT buildId:TEXT createdAt:INTEGER startedAt:INTEGER stoppedAt:INTEGER deleteAfter:INTEGER
+runs id:TEXT projectId:TEXT agentId:TEXT agentVersion:TEXT vmId:TEXT state:TEXT exitCode:INTEGER startedAt:INTEGER endedAt:INTEGER cwd:TEXT argv:TEXT imageId:TEXT imageVersion:INTEGER imageDigest:TEXT profile:TEXT filesystemMode:TEXT guestUser:TEXT guestUid:INTEGER guestPrivileged:INTEGER networkMode:TEXT changeApply:TEXT changeStatus:TEXT snapshotTaken:INTEGER effectiveConfig:TEXT configOrigins:TEXT configHash:TEXT coverage:TEXT gapCount:INTEGER chainHead:TEXT stats:TEXT
+events runId:TEXT id:INTEGER ts:INTEGER endTs:INTEGER kind:TEXT source:TEXT trust:TEXT parentId:INTEGER toolUseId:TEXT summary:TEXT status:TEXT attrs:TEXT blobs:TEXT prevHash:TEXT hash:TEXT
+connections runId:TEXT id:INTEGER startTs:INTEGER endTs:INTEGER protocol:TEXT visibility:TEXT name:TEXT address:TEXT port:INTEGER sni:TEXT alpn:TEXT bytesUp:INTEGER bytesDown:INTEGER packetsUp:INTEGER packetsDown:INTEGER status:TEXT ruleId:TEXT reason:TEXT pid:INTEGER pidTrust:TEXT
+exchanges runId:TEXT id:INTEGER connectionId:INTEGER ts:INTEGER method:TEXT host:TEXT path:TEXT status:INTEGER bytesUp:INTEGER bytesDown:INTEGER durationMs:INTEGER ruleId:TEXT blocked:INTEGER reason:TEXT requestBlob:TEXT responseBlob:TEXT timings:TEXT tls:TEXT
+drop_counters runId:TEXT kind:TEXT packets:INTEGER firstTs:INTEGER lastTs:INTEGER
+metrics runId:TEXT ts:INTEGER cpu:REAL memUsed:INTEGER memTotal:INTEGER diskUsed:INTEGER diskTotal:INTEGER ioRead:INTEGER ioWrite:INTEGER netIn:INTEGER netOut:INTEGER
+logs runId:TEXT seq:INTEGER ts:INTEGER level:TEXT source:TEXT line:TEXT
+checkpoints runId:TEXT n:INTEGER ts:INTEGER trigger:TEXT complete:INTEGER path:TEXT
+changesets id:TEXT runId:TEXT checkpointN:INTEGER state:TEXT incomplete:INTEGER stats:TEXT createdAt:INTEGER decidedAt:INTEGER
+changes changesetId:TEXT path:TEXT kind:TEXT flags:TEXT baseHash:TEXT agentHash:TEXT mode:INTEGER decision:TEXT
+applies id:TEXT runId:TEXT changesetId:TEXT mode:TEXT ts:INTEGER files:TEXT undoneAt:INTEGER
+direct_changes runId:TEXT path:TEXT kind:TEXT hostSeen:INTEGER guestAttributed:INTEGER flags:TEXT
+blob_refs sha:TEXT runId:TEXT
+events_fts runId eventId summary content

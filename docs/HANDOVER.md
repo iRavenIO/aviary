@@ -1,10 +1,10 @@
 # Aviary: handover
 
-Last updated 13 November 2026, after the design review, for the agent that manages the project with the owner. It records the state of the work, what the owner decided, what is still waiting on him, and the traps already found. Read it before anything else, then `docs/project-definition.md` and `docs/v1-amendments.md`.
+Last updated 14 November 2026, after spike 1, for the agent that manages the project with the owner. It records the state of the work, what the owner decided, what is still waiting on him, and the traps already found. Read it before anything else, then `docs/project-definition.md` and `docs/v1-amendments.md`.
 
 ## 1. Where the project stands
 
-Definition phase. There is no code.
+Spike 1 is done, and the offline part of M0 is built beside the remaining spikes (ADR 0005, change of order).
 
 | Item | State |
 |---|---|
@@ -13,7 +13,12 @@ Definition phase. There is no code.
 | `docs/agentbox-build-specification-r2.pdf` (166 pages), `docs/negahban-research-proposal.pdf` (41 pages) | Committed locally; identical to the originals in `~/Downloads`. Decide before the first push whether they belong in a public repository |
 | GitLab project `koushamad/aviary` | Created on 13 November 2026, **private**, no licence yet. `main` is pushed. The remote `origin` is the SSH address, like the sibling repositories; on this Mac `gitlab.com` is not a known SSH host, so the push went over HTTPS with the token from Vault (`kv/platform/gitlab`), which is stored nowhere in the repository. |
 | Design review | Done on 13 November 2026; its results are in the v1 amendments |
-| Spike phase (ADR 0005) | Accepted by the owner, **not started** |
+| Spike 1, the network door | **Done and passed** on 14 November 2026. Code in `spikes/s1-netdoor/`, finding in `docs/spikes/s1-network-door.md`, judged by the manager (section 12). Not committed yet |
+| Spike 2, the file door | Brief written: `docs/briefs/spike-2-file-door.md`. **Not started**, waits for the owner's yes |
+| Spike 2 code | Written and compiled in `spikes/s2-filedoor/` by a helper; **never run** |
+| Spike 3, credentials and Claude Code | Brief written: `docs/briefs/spike-3-credentials.md`. Not started; needs a real credential |
+| M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **Tasks 1 to 24 are built and pass** (14 November 2026): `make build`, `make test` (307 package tests, 44 Xcode tests), `make lint`, `make schemas`. Tasks 25 to 31 wait for three package downloads (Yams, GRDB, swift-argument-parser). Nothing is committed yet |
+| Files outside the repository | `~/Library/Caches/aviary-spikes/s1/`, 4.3 GB (downloaded image, two base disks, logs of 23 boots). Spike 2 reuses `base-hvc0.raw` |
 | Milestones | Not started |
 
 ## 2. What the owner decided
@@ -27,6 +32,7 @@ All on 13 November 2026, by Kousha Ghodsizad.
 5. **The corrections of the design review may be written into the documents.** Done: the v1 amendments and the edits to the definition, the README and ADRs 0001 and 0005.
 6. **Minimal behaviour for six failure cases** (crash, sleep, full disk, gateway crash). ADR 0007.
 7. **The work is divided.** Research, planning and project management stay with the managing session. A separate development agent does the building, started by the owner with the text in `docs/development-agent-prompt.md`.
+8. **The managing session runs the work itself from 14 November 2026.** His words: take the work over, cut it into small tasks, give them to helper models with effort that fits each task, and carry on until it is done. The manager now starts the builders as helper agents with a brief each, instead of the owner carrying messages. Read as a go-ahead for the work inside the repository; commits, pushes, downloads, VM boots and real credentials are still asked.
 
 His earlier instruction "for now just document and define the project" still holds for everything that is not a document: no spike, no code, no download and no VM starts without his yes for that step.
 
@@ -34,8 +40,11 @@ His earlier instruction "for now just document and define the project" still hol
 
 Ask these one at a time, in this order. Do not act on any of them without a yes.
 
-1. Start spike 1?
-2. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository. It writes throwaway code under `spikes/s1-netdoor/`, downloads the Ubuntu 24.04 arm64 cloud image (about 600 MB) and Go modules, and boots one local Linux VM.
+1. Commit and push everything so far (spike 1, the spike 2 code, the briefs and plans, amendments B14 to B19, M0 tasks 1 to 24)?
+2. Download the three Swift packages of M0 task 25 (Yams 5.x, GRDB.swift 7.x, swift-argument-parser 1.x, all named in spec 15.2)?
+3. Accept ADR 0004 (schema checks generated from the schemas, no validator package), already built on that basis?
+4. Run spike 2? It downloads Ubuntu packages (node, npm, git), one open-source test project (proposed: `eslint/eslint`) and its npm dependencies, and boots one local Linux VM several times.
+5. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
 
 Further open questions are in section 12 of the project definition.
 
@@ -45,7 +54,7 @@ Be honest about this with the owner.
 
 - **By the review:** five reviewers (a model one tier below the lead) read the specification and the proposal in full between them, each a part, and checked some facts about macOS and the agents on the web. Their reports were not committed; their findings are in the v1 amendments.
 - **By the lead:** specification sections 1, 7.1 to 7.7, 15, 16, 18 and 19 in full, and the passages behind amendments A1, A2, A3, A4, A6, B1, B2, B4, B5, B7 and C1.
-- **Tested in a real VM:** nothing. Several amendments carry "verify in" notes for that reason.
+- **Tested in a real VM:** the network door only (spike 1, 23 boots). The other amendments of the review still carry "verify in" notes.
 
 Before planning or building a step, read every section it implements in full (the list is in part C of the amendments).
 
@@ -76,8 +85,8 @@ The name "Aviary" has not been checked against existing tools, command names or 
 
 ## 8. The development Mac, as of 13 November 2026
 
-- Apple silicon, macOS 26.5.2, 16 GB of memory, about 22 GB of free disk.
-- Xcode 26.6, Swift 6.3.3, Go 1.27.1, XcodeGen and `qemu-img` are installed and meet spec 15.1. An Apple Development signing identity is present. (Recorded by the first session; not checked again.)
+- Apple silicon (M1 Pro), macOS 26.5.2, 16 GB of memory. Free disk moves a lot: 4 GB on the morning of 14 November 2026, 20 GB after the owner cleared the Go build cache (`go clean -cache`, 15 GB). Check it before every step that boots a VM; other sessions on this Mac fill it again.
+- Xcode 26.6, Swift 6.3.3, XcodeGen and `qemu-img` are installed and meet spec 15.1. Go 1.27.1 is Homebrew's; the `go` first on the PATH is 1.22.0 in `/usr/local/go`, so call Homebrew's by its full path. An Apple Development signing identity is present. (Recorded by the first session; not checked again.)
 - The specification's defaults do not fit this Mac; the amendments change them (B7). A macOS guest with Xcode does not fit at all.
 - The owner also runs another VM on this Mac at times, so expect one or two Linux guests at once.
 - Never use Docker Desktop or any `docker` command on this Mac (owner's standing rule).
@@ -99,10 +108,11 @@ His own global instructions are the authority; this is a reminder of the ones th
 
 In order, each after the owner's yes:
 
-1. Before going public: decide the licence, check the name, decide about the PDFs.
-2. The development agent runs spike 1 and writes its finding to `docs/spikes/`; the manager judges it.
-3. Spikes 2 and 3 as in ADR 0005. Spike 3 uses a real credential and needs its own approval.
+1. Commit spike 1.
+2. Spike 2 from its brief, built by a helper agent; the manager judges the finding.
+3. The brief for spike 3, then spike 3. It uses a real credential and needs its own approval. It also compares one gateway process with two (C3).
 4. The manager reads the sections for M0 in full and writes its plan, with the repository layout of spec 15.3 under the Aviary names.
+5. Before going public: decide the licence, check the name, decide about the PDFs.
 
 ## 11. Managing the project with the owner
 
@@ -142,7 +152,8 @@ The managing agent is the project's manager, working with the owner. The owner d
 
 | Risk | Effect | Where it is tested or decided |
 |---|---|---|
-| The file-handle network device on a userspace stack does not behave as the specification assumes | The network door has to be redesigned | Spike 1 |
+| Guest corruption with the disk settings of spec 8.2 | A run dies or, worse, writes bad files into the workspace | Amendment B14 changes the settings; every later boot carries a checksum check |
+| Free disk on the development Mac falls during a step | A VM stalls or an image is damaged | Check before each boot; ADR 0007 thresholds |
 | virtio-fs is too slow for real projects with many small files, or shows host edits late | Isolated workspace needs another approach for heavy folders | Spike 2 |
 | Claude Code's first-run behaviour in a fresh VM cannot be pre-answered, or it rejects a placeholder | The run path of M2 and M3 changes | Spike 3 |
 | The corrections of the design review were made from reading, not from tests | An amendment turns out wrong when built | Each carries its step; the development agent reports any that fail |
@@ -153,4 +164,22 @@ The managing agent is the project's manager, working with the owner. The owner d
 
 ### What "moving forward" means right now
 
-The project is waiting on the owner at section 3, question 1. The manager's next job is to get him through the pending questions in order, then hand spike 1 to the development agent.
+The project is waiting on the owner at section 3, question 1. After his yes the manager starts spike 2 with a helper agent.
+
+## 12. The manager's judgement of spike 1
+
+Made on 14 November 2026 from the code, the finding and an audit of the logs of all 23 boots (by a helper model, with scripts; the lead read the code and the finding).
+
+- **Verdict: passed.** The launcher has one network device, on the socket pair. In both kill runs every network check failed and the VM kept running; in the control runs that reached phase B cleanly, 7 of 7, the same checks passed. Counts, boot times and throughput in the finding match the logs.
+- **Corrections to the finding** (it is the builder's document and was left as written): the HTTPS fetch took 0.053 to 0.173 s, not 0.06 to 0.13 s; one boot took 33.6 s and is not mentioned; "checks 1 to 4 passed in all 8 loaded runs" holds for phase A only, since the two corrupt runs returned program crashes in phase B; the logs show the disk settings only from the eighth boot on, so for the first seven, the two corrupt ones included, the settings are known from the code's default and not from a log line.
+- **The corrupt guest.** In the second corrupt run the gateway still answered ping, the link was up and the counters showed no errors, so the network door was healthy while the guest was not. The symptoms match the known corruption of Linux guests with automatic disk caching (sources in amendment B14). Ruling: change the settings (B14), carry a checksum check in every later boot, and do not spend a day reproducing the fault. This is a likely cause, not a proven one.
+- **Not tested, carried forward:** a kill under traffic and a helper that hangs (M3), default socket buffers, upload and UDP, IPv6, more than one VM.
+- **One step outside the approved list:** the builder ran `networkQuality` once and said so.
+
+## 13. How M0 is being built
+
+- One task per helper agent, from `docs/plans/m0-plan.md`, under the rules in `docs/plans/builder-rules.md`. Tasks of one group run at the same time; after each group the manager runs `make build`, `make test`, `make lint` and `make schemas` itself and reads what the helpers reported as deviations.
+- Model per task: the cheaper model for direct translation of specification tables and for views; the stronger one for validation, the precedence fold, the scope gate, the generator and every review.
+- Independent checks that found real faults: a review of the models and the database schema against spec 13.10 (two wrong, four risky, fixed), and the reference model of task 15, which showed the fold let level 5 set `image` keys (fixed by the manager, with both tests updated).
+- Rulings made by the manager while building are at the top of the plan. Beyond those: the scope gate applies to files only, and `V1Defaults` switches every deferred feature off in the built-in defaults (9 keys; `installScripts` is true in v1 because enforcement is deferred).
+- Open after tasks 1 to 24: build logs have no owning run in `blob_refs` (spec 13.11 gap, before task 29); an Allow of a rule whose id is in `run.network.disable` is still added (decide before M3); the configuration hash depends on the Mac's memory (Q14); 13 colour pairs miss the contrast ratio (Q5, before M6); the placeholder prefix (`avx_ph_` in the spike 3 brief) is not in ADR 0001; no screen has been looked at in a real window, only off-screen renders.

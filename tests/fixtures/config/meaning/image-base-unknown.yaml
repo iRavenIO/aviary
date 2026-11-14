@@ -1,0 +1,10 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  base: debian-12
+# image.base names no known base definition.
+# expect: 8:9 image.base

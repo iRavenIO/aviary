@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "kind": "BaseImage",
+  "name": "company-base",
+  "os": "linux",
+  "from": "ubuntu-24.04",
+  "agents": ["claude-code", "codex"],
+  "packages": {
+    "apt": ["jq", "make"]
+  },
+  "files": [
+    {
+      "from": "~/certs/company-root-ca.pem",
+      "to": "/usr/local/share/ca-certificates/company-root-ca.crt",
+      "mode": "0644"
+    }
+  ],
+  "steps": [
+    {
+      "name": "Trust company CA",
+      "run": "update-ca-certificates"
+    }
+  ]
+}

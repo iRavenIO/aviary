@@ -1,0 +1,8 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users
+# project.path contains ~/.aviary (spec 9.13, MC-3).
+# expect: 6:9 project.path

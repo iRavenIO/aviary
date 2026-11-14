@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "payments-api-3f9a2c",
+    "name": "payments-api",
+    "path": "/Users/kousha/Projects/payments-api"
+  },
+  "image": {
+    "os": "linux",
+    "packages": {
+      "apt": ["postgresql-client-16", "redis-tools"]
+    },
+    "runtimes": {
+      "go": "1.23.4"
+    },
+    "tools": [
+      {
+        "name": "terraform",
+        "url": "https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_arm64.zip",
+        "sha256": "<published SHA-256 of the zip>",
+        "install": "unzip -o \"$DOWNLOAD\" -d /usr/local/bin"
+      },
+      {
+        "name": "helm",
+        "url": "https://get.helm.sh/helm-v3.16.2-linux-arm64.tar.gz",
+        "sha256": "<published SHA-256 of the archive>",
+        "install": "tar -xzf \"$DOWNLOAD\" -C /usr/local/bin --strip-components=1 linux-arm64/helm"
+      }
+    ],
+    "verify": [
+      "go version",
+      "terraform version",
+      "helm version",
+      "psql --version",
+      "redis-cli --version"
+    ]
+  },
+  "run": {
+    "vm": {
+      "profile": "large"
+    },
+    "network": {
+      "allow": [
+        {
+          "id": "terraform-registry",
+          "host": "registry.terraform.io",
+          "methods": ["GET"],
+          "paths": ["/*"]
+        }
+      ]
+    }
+  }
+}

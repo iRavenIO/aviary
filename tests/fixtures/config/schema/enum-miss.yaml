@@ -1,0 +1,13 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  profile: strickt
+  network:
+    mode: deny
+# The 13.7 example: "deny" is not one of allowlist, open.
+# expect: 8:12 run.profile
+# expect: 10:11 run.network.mode

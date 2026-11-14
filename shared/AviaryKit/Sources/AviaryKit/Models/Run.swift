@@ -1,0 +1,134 @@
+import Foundation
+
+/// Spec 4.3 (the run states; Queued carries its reason in the UI, not in the state).
+public enum RunState: String, Sendable, Codable, CaseIterable {
+    case queued, starting, running, paused, completed, failed, interrupted
+}
+
+/// Spec 7.2, `run.filesystem.mode`. `direct` is deferred in v1 but kept in the model.
+public enum FilesystemMode: String, Sendable, Codable, CaseIterable {
+    case isolated, direct
+}
+
+/// Spec 7.2, `run.network.mode`.
+public enum NetworkMode: String, Sendable, Codable, CaseIterable {
+    case allowlist, open
+}
+
+/// Spec 7.2, `run.changes.apply`. `automatic` is deferred in v1 but kept in the model.
+public enum ChangeApplyMode: String, Sendable, Codable, CaseIterable {
+    case manual, automatic
+}
+
+/// Spec 4.3, the change status chip.
+public enum RunChangeStatus: String, Sendable, Codable, CaseIterable {
+    case none, pending, partial, applied, discarded, direct
+}
+
+/// Spec 7.2, `run.guest.user`: `agent`, `root`, or a declared user name. Only `agent` is
+/// accepted in v1, and that is a validation matter (task 12), not a matter of this type.
+public struct GuestUser: Sendable, Hashable, Codable, ExpressibleByStringLiteral {
+    public static let agent = GuestUser("agent")
+    public static let root = GuestUser("root")
+
+    public let name: String
+
+    public init(_ name: String) { self.name = name }
+    public init(stringLiteral value: String) { self.name = value }
+
+    public var isAgent: Bool { name == "agent" }
+    public var isRoot: Bool { name == "root" }
+
+    public init(from decoder: Decoder) throws {
+        name = try decoder.singleValueContainer().decode(String.self)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(name)
+    }
+}
+
+/// Spec 13.10, table `runs`.
+public struct Run: Sendable, Equatable, Codable {
+    public var id: RunID
+    public var projectId: String
+    public var agentId: String
+    public var agentVersion: String?
+    public var vmId: VMID?
+    public var state: RunState
+    public var exitCode: Int?
+    public var startedAt: EpochMicroseconds?
+    public var endedAt: EpochMicroseconds?
+    public var cwd: String
+    /// Redacted before it is stored.
+    public var argv: [String]
+    public var imageId: AnyImageID?
+    public var imageVersion: Int?
+    public var imageDigest: String?
+    public var profile: String
+    public var filesystemMode: FilesystemMode
+    public var guestUser: GuestUser
+    public var guestUid: Int?
+    public var guestPrivileged: Bool
+    public var networkMode: NetworkMode
+    /// Nil when the filesystem mode is `direct` (not applicable, spec 7.2: only meaningful with
+    /// isolated).
+    public var changeApply: ChangeApplyMode?
+    public var changeStatus: RunChangeStatus
+    public var snapshotTaken: Bool
+    public var effectiveConfig: RecordJSON?
+    public var configOrigins: RecordJSON?
+    public var configHash: String?
+    public var coverage: RecordJSON?
+    public var gapCount: Int
+    public var chainHead: String?
+    public var stats: RecordJSON?
+
+    public init(
+        id: RunID, projectId: String, agentId: String, agentVersion: String? = nil,
+        vmId: VMID? = nil, state: RunState, exitCode: Int? = nil,
+        startedAt: EpochMicroseconds? = nil,
+        endedAt: EpochMicroseconds? = nil, cwd: String, argv: [String] = [],
+        imageId: AnyImageID? = nil,
+        imageVersion: Int? = nil, imageDigest: String? = nil, profile: String,
+        filesystemMode: FilesystemMode, guestUser: GuestUser, guestUid: Int? = nil,
+        guestPrivileged: Bool = false, networkMode: NetworkMode,
+        changeApply: ChangeApplyMode? = nil,
+        changeStatus: RunChangeStatus = .none, snapshotTaken: Bool = false,
+        effectiveConfig: RecordJSON? = nil, configOrigins: RecordJSON? = nil,
+        configHash: String? = nil, coverage: RecordJSON? = nil, gapCount: Int = 0,
+        chainHead: String? = nil, stats: RecordJSON? = nil
+    ) {
+        self.id = id
+        self.projectId = projectId
+        self.agentId = agentId
+        self.agentVersion = agentVersion
+        self.vmId = vmId
+        self.state = state
+        self.exitCode = exitCode
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.cwd = cwd
+        self.argv = argv
+        self.imageId = imageId
+        self.imageVersion = imageVersion
+        self.imageDigest = imageDigest
+        self.profile = profile
+        self.filesystemMode = filesystemMode
+        self.guestUser = guestUser
+        self.guestUid = guestUid
+        self.guestPrivileged = guestPrivileged
+        self.networkMode = networkMode
+        self.changeApply = changeApply
+        self.changeStatus = changeStatus
+        self.snapshotTaken = snapshotTaken
+        self.effectiveConfig = effectiveConfig
+        self.configOrigins = configOrigins
+        self.configHash = configHash
+        self.coverage = coverage
+        self.gapCount = gapCount
+        self.chainHead = chainHead
+        self.stats = stats
+    }
+}

@@ -1,0 +1,333 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-global-v1.schema.json",
+  "x-aviary-spec": "13.2",
+  "x-aviary-note": "The Global file, ~/.aviary/config.yaml.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Global"
+    },
+    "app": {
+      "type": "object",
+      "properties": {
+        "launchAtLogin": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "menuBarIcon": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "terminalApp": {
+          "type": "string",
+          "enum": [
+            "terminal",
+            "iterm2"
+          ],
+          "default": "terminal",
+          "x-aviary-hint": "use terminal or iterm2",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "banner": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        }
+      },
+      "additionalProperties": false
+    },
+    "run": {
+      "$ref": "defs-v1.schema.json#/$defs/run"
+    },
+    "images": {
+      "type": "object",
+      "properties": {
+        "autoRebuild": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "maxAgeDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 14,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "keepVersions": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "concurrentBuilds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        }
+      },
+      "additionalProperties": false
+    },
+    "vm": {
+      "type": "object",
+      "properties": {
+        "profiles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "cpus": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "memory": {
+                "$ref": "defs-v1.schema.json#/$defs/size"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "cpus",
+              "memory"
+            ]
+          },
+          "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
+          "default": {
+            "small": {
+              "cpus": 2,
+              "memory": "4GB"
+            },
+            "standard": {
+              "cpus": 4,
+              "memory": "12GB"
+            },
+            "large": {
+              "cpus": 8,
+              "memory": "24GB"
+            }
+          },
+          "x-aviary-note": "Section 8.11. Amendment B7: the built-in standard profile's memory is the smaller of 12GB and 40% of physical memory.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "memoryBudgetPercent": {
+          "type": "integer",
+          "minimum": 25,
+          "maximum": 90,
+          "default": 75,
+          "x-aviary-hint": "use a value from 25 to 90",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "warm": {
+          "type": "object",
+          "properties": {
+            "linux": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 1,
+              "x-aviary-levels": [
+                "G"
+              ],
+              "x-aviary-spec": "5.16"
+            },
+            "macos": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "x-aviary-levels": [
+                "G"
+              ],
+              "x-aviary-spec": "5.16"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "security": {
+      "type": "object",
+      "properties": {
+        "terminalFilter": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "canaries": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "pauseOnCanary": {
+          "type": "boolean",
+          "default": true,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        }
+      },
+      "additionalProperties": false
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "$ref": "defs-v1.schema.json#/$defs/macPath",
+          "default": "~/Library/Application Support/Aviary",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "keepRunsDays": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "x-aviary-note": "0 keeps runs forever.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "bodyRetentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "workspaceRetentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 7,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "undoRetentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 30,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        }
+      },
+      "additionalProperties": false
+    },
+    "agents": {
+      "type": "object",
+      "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true,
+            "x-aviary-levels": [
+              "G"
+            ],
+            "x-aviary-spec": "5.16"
+          }
+        },
+        "additionalProperties": false
+      },
+      "x-aviary-note": "One entry per agent id, such as claude-code, codex or droid."
+    },
+    "integrations": {
+      "type": "object",
+      "properties": {
+        "otlpEndpoint": {
+          "$ref": "defs-v1.schema.json#/$defs/url",
+          "x-aviary-note": "Absent means events are not forwarded.",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        }
+      },
+      "additionalProperties": false
+    },
+    "advanced": {
+      "type": "object",
+      "properties": {
+        "logLevel": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info",
+            "debug"
+          ],
+          "default": "info",
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        },
+        "keepVM": {
+          "type": "boolean",
+          "default": false,
+          "x-aviary-levels": [
+            "G"
+          ],
+          "x-aviary-spec": "5.16"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema",
+    "kind"
+  ],
+  "additionalProperties": false
+}

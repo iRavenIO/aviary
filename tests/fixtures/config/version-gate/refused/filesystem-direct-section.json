@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "run": {
+    "filesystem": {
+      "mode": "isolated",
+      "direct": {
+        "snapshot": false
+      }
+    }
+  }
+}

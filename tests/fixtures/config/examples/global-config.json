@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "app": {
+    "terminalApp": "terminal"
+  },
+  "run": {
+    "profile": "strict",
+    "vm": {
+      "profile": "standard"
+    },
+    "network": {
+      "deny": []
+    }
+  },
+  "images": {
+    "autoRebuild": true,
+    "maxAgeDays": 14,
+    "keepVersions": 2
+  },
+  "vm": {
+    "memoryBudgetPercent": 75,
+    "warm": {
+      "linux": 1,
+      "macos": 0
+    }
+  },
+  "storage": {
+    "root": "~/Library/Application Support/Aviary"
+  }
+}

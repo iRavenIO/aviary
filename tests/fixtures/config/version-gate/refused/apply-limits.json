@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "run": {
+    "changes": {
+      "limits": {
+        "maxFiles": 100
+      }
+    }
+  }
+}

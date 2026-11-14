@@ -1,0 +1,56 @@
+# Key reference, specification section 13.4, copied by hand with Aviary names.
+# Levels: G Global, A Agent, P Project (including agents.<id>.run), R Run; "-" means the
+# level may not set the key. Keys under image may be set only in a Project or BaseImage file.
+#
+# One key per line, five fields separated by " | ":
+#   key | levels (G A P R, "-" where the level may not set the key)
+#       | default as JSON, or "-" when 13.4 gives no single default
+#       | values as written in 13.4 | notes as written in 13.4
+# Where one row of 13.4 names two keys (run.vm.cpus, run.vm.memory), each gets its own line.
+# Readings that are not literal in 13.4 are marked [reading] in the notes field.
+
+run.profile | G A P R | "strict" | strict, open-network, direct, full-access (strict) | Expands to the four dimensions (section 7.3)
+run.filesystem.mode | G A P R | "isolated" | isolated, direct (isolated) | Section 9.1
+run.filesystem.direct.snapshot | G - P - | true | Boolean (true) | Start snapshot, section 9.12
+run.filesystem.vmLocal | G - P - | ["node_modules", ".venv", "venv", "target", ".gradle", "DerivedData", "__pycache__", ".pytest_cache"] | Folder names (section 9.4 list) | Replaces the list [reading: the default is the 9.4 list]
+run.guest.user | G A P R | "agent" | agent, root or a name in image.users (agent) | Linux only for values other than agent (OD-3)
+run.network.mode | G A P R | "allowlist" | allowlist, open (allowlist) | Section 10.4
+run.network.allow | G A P R | - | Rules (section 10.4) | Union; R adds with --allow host[:port]
+run.network.disable | - A P - | - | Rule ids | Union; can't drop the agent definition's own rules
+run.network.deny | G A P R | [] | Host patterns (empty) | Union; applies in both modes
+run.network.tlsPassthrough | G A P - | [] | Host patterns (empty) | Union; open mode only
+run.network.allowPrivate | - - P - | [] | CIDR ranges within the private ranges of 10.4 (empty) | Union
+run.network.quic | G A P R | false | Boolean (false) | Open mode only
+run.network.recordBodies | G - P - | true | Boolean (true) | Metadata is always recorded
+run.network.registry.cooldownDays | G - P - | 7 | Integer (7) | Section 10.9
+run.network.registry.installScripts | G - P - | false | Boolean (false) | Section 10.9
+run.changes.apply | G A P R | "manual" | manual, automatic (manual) | Isolated workspace only
+run.changes.review | G - P - | "run-end" | run-end (run-end) | turn-end is reserved and refused in version 1
+run.changes.openReviewWindow | G - P - | true | Boolean (true) |
+run.changes.protected | G - P - | - | Patterns | Union, added to the section 9.7 defaults
+run.changes.protectedDefaults | G - - - | true | Boolean (true) |
+run.changes.limits | G - P - | {"maxFiles": 200, "maxBytes": "20 MB", "maxDeletions": 50, "maxDeletionPercent": 20} | maxFiles 200, maxBytes 20 MB, maxDeletions 50, maxDeletionPercent 20 | Section 9.9
+run.vm.profile | G A P R | "standard" | A name in vm.profiles (standard) |
+run.vm.cpus | G A P R | - | Integer | Override the profile's values
+run.vm.memory | G A P R | - | Size such as 16GB | Override the profile's values
+run.env | - A P R | - | Map of names to strings | Merged; never secrets, which belong in credential slots
+run.agent.args | - A P R | - | List of strings | Added before the user's own arguments
+run.agent.skipPermissions | - A P - | false | Boolean (false) | Section 12.1
+run.agent.importSettings | - A P - | false | Boolean (false) | Section 12.1
+run.security.exclude | G - P - | - | Patterns | Union, added to the built-in list
+run.image.version | - - - R | - | An image version number | Pins a retained Ready version (--image v3)
+image.os | - - P - | "linux" | linux, macos (linux) |
+image.distro | - - P - | - | ubuntu-24.04 | Linux only
+image.arch | - - P - | - | arm64 | The only VM architecture; x86-64 binaries need image.rosetta
+image.base | - - P - | - | A base definition name (ubuntu-24.04, or the default macOS base) | Its OS must equal image.os
+image.disk | - - P - | "100GB" | Size (100GB) |
+image.rosetta | - - P - | false | Boolean (false) | Linux only
+image.packages | - - P - | - | apt or brew: list of package names, optionally name=version |
+image.runtimes | - - P - | - | Map of mise tool names to exact versions |
+image.tools | - - P - | - | List of name, url, sha256, install | $DOWNLOAD holds the downloaded file's path
+image.users | - - P - | - | List of name, uid, sudo (false) | agent and root always exist
+image.env | - - P - | - | Map, written to /etc/environment |
+image.files | - - P - | - | List of from (a path on the Mac), to, mode | Copied at build time; from can't be inside a project
+image.steps | - - P - | - | List of name, run, optional timeout | Run as root, in order
+image.verify | - - P - | - | List of commands |
+image.build.network | - - P - | {"mode": "allowlist"} | mode and allow as for runs (allowlist) | Defaults add the OS archive and the hosts of runtimes and tools [reading: the default names the mode]

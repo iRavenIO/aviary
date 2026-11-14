@@ -1,0 +1,13 @@
+schema: 1
+kind: Global
+run:
+  network:
+    allow:
+      - id: npm
+        host: registry.npmjs.org
+      - id: pypi
+        host: pypi.org
+      - id: npm
+        host: registry.yarnpkg.com
+# Rule ids are unique within one rule list.
+# expect: 10:13 run.network.allow[2].id related 6

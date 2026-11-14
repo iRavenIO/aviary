@@ -1,0 +1,10 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  base: macos-15
+# image.os is not written, so it is linux (spec 13.4); the base is a macOS one.
+# expect: 8:9 image.base

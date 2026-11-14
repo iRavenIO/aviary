@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "agents": {
+    "claude-code": {
+      "enabled": true
+    },
+    "codex": {
+      "enabled": true
+    }
+  }
+}

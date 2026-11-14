@@ -1,0 +1,12 @@
+schema: 1
+kind: Global
+run:
+  network:
+    quic: yes
+  vm:
+    cpus: four
+    memory: 16
+# YAML 1.2 reads yes as a string, not a boolean.
+# expect: 5:11 run.network.quic
+# expect: 7:11 run.vm.cpus
+# expect: 8:13 run.vm.memory

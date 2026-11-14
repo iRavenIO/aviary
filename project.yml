@@ -1,0 +1,133 @@
+name: Aviary
+
+options:
+  bundleIdPrefix: com.iraven.aviary
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    # Xcode drops the runtime option when signing ad hoc, so it is passed explicitly.
+    OTHER_CODE_SIGN_FLAGS: "--options=runtime"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "0"
+
+packages:
+  Aviary:
+    path: .
+
+targets:
+  Aviary:
+    type: application
+    platform: macOS
+    sources:
+      - path: apps/Aviary/App
+        excludes: ["**/.gitkeep"]
+      - path: apps/Aviary/Features
+        excludes: ["**/.gitkeep"]
+      - path: apps/Aviary/Resources
+        excludes: ["**/.gitkeep"]
+    settings:
+      base:
+        PRODUCT_NAME: Aviary
+        PRODUCT_BUNDLE_IDENTIFIER: com.iraven.aviary
+        INFOPLIST_FILE: apps/Aviary/Info.plist
+        CODE_SIGN_ENTITLEMENTS: packaging/Aviary.entitlements
+        ENABLE_DEBUG_DYLIB: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: Aviary
+        product: AviaryKit
+      - package: Aviary
+        product: AviaryConfig
+      - package: Aviary
+        product: AviaryStorage
+      - package: Aviary
+        product: AviaryDesignSystem
+      - target: aviaryd
+        embed: true
+        codeSign: false
+        copy:
+          destination: executables
+      # The aviary command goes to Contents/Helpers: in Contents/MacOS it would
+      # overwrite the app executable Aviary on a case-insensitive volume (amendment B19).
+      - target: aviary-cli
+        embed: true
+        link: false
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+
+  # Task 23: the view sources are compiled into this test bundle (no host app, so no window
+  # is launched) and rendered with ImageRenderer.
+  AviaryAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: apps/Aviary/Features
+        excludes: ["**/.gitkeep"]
+      - path: apps/Aviary/Tests/AviaryAppTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.iraven.aviary.apptests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - package: Aviary
+        product: AviaryDesignSystem
+
+  aviaryd:
+    type: tool
+    platform: macOS
+    sources:
+      - path: daemon/aviaryd/main.swift
+    settings:
+      base:
+        PRODUCT_NAME: aviaryd
+        PRODUCT_BUNDLE_IDENTIFIER: com.iraven.aviary.daemon
+        CODE_SIGN_ENTITLEMENTS: packaging/aviaryd.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+  aviary-cli:
+    type: tool
+    platform: macOS
+    sources:
+      - path: cli/aviary
+        excludes: ["Tests/**", "**/.gitkeep"]
+    settings:
+      base:
+        PRODUCT_NAME: aviary
+        PRODUCT_BUNDLE_IDENTIFIER: com.iraven.aviary.cli
+        CODE_SIGN_ENTITLEMENTS: packaging/cli.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        SKIP_INSTALL: YES
+
+schemes:
+  Aviary:
+    build:
+      targets:
+        Aviary: all
+        aviaryd: all
+        aviary-cli: all
+        AviaryAppTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - package: Aviary/AviaryDesignSystemTests
+        - AviaryAppTests
+    archive:
+      config: Release

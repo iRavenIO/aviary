@@ -1,0 +1,1057 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/defs-v1.schema.json",
+  "x-aviary-note": "Shared definitions for configuration schema 1.",
+  "$defs": {
+    "size": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]* ?(MB|GB)$",
+      "x-aviary-note": "Binary units: 1 MB is 1024 * 1024 bytes, 1 GB is 1024 MB. Units are case-sensitive; one optional space before the unit.",
+      "x-aviary-hint": "write a whole number and MB or GB, for example 16GB or 20 MB"
+    },
+    "hostPattern": {
+      "type": "string",
+      "pattern": "^(\\*\\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+      "x-aviary-spec": "10.4",
+      "x-aviary-note": "An exact host name, or *.example.com for every subdomain of example.com but not example.com itself.",
+      "x-aviary-hint": "write an exact host such as api.example.com, or *.example.com"
+    },
+    "pathPattern": {
+      "type": "string",
+      "pattern": "^/(([^/*\\s]+|\\*)/)*([^/*\\s]*|\\*|\\*\\*)$",
+      "x-aviary-spec": "10.4, amendment B2",
+      "x-aviary-note": "Matched against the canonical path. * matches exactly one segment; ** matches the remainder and may only end the pattern.",
+      "x-aviary-hint": "start with /; use * for one whole segment and ** only at the end"
+    },
+    "cidr": {
+      "type": "string",
+      "pattern": "^(((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))$",
+      "x-aviary-note": "An IPv4 or IPv6 range in prefix form. Whether it lies in the private ranges of 10.4 is checked in the meaning pass.",
+      "x-aviary-hint": "write a range such as 10.0.0.0/8 or fd00::/8"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9A-Fa-f]{64}$",
+      "x-aviary-hint": "write the SHA-256 as 64 hexadecimal characters"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "x-aviary-note": "Rule ids, credential slot names and request schema names.",
+      "x-aviary-hint": "use lowercase letters, digits and hyphens"
+    },
+    "agentId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "x-aviary-note": "Built-in agents are claude-code, codex and droid (5.16)."
+    },
+    "securityProfile": {
+      "type": "string",
+      "enum": [
+        "strict",
+        "open-network",
+        "direct",
+        "full-access"
+      ],
+      "x-aviary-spec": "7.3",
+      "x-aviary-hint": "use strict or open-network"
+    },
+    "vmProfileName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "x-aviary-spec": "8.11",
+      "x-aviary-note": "A name in vm.profiles.",
+      "x-aviary-hint": "use a profile name from vm.profiles, such as small, standard or large"
+    },
+    "filesystemMode": {
+      "type": "string",
+      "enum": [
+        "isolated",
+        "direct"
+      ],
+      "x-aviary-spec": "9.1"
+    },
+    "networkMode": {
+      "type": "string",
+      "enum": [
+        "allowlist",
+        "open"
+      ],
+      "x-aviary-spec": "10.4"
+    },
+    "changeApply": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "automatic"
+      ],
+      "x-aviary-spec": "9.8"
+    },
+    "changeReview": {
+      "type": "string",
+      "enum": [
+        "run-end",
+        "turn-end"
+      ],
+      "x-aviary-note": "turn-end is reserved and refused in version 1."
+    },
+    "guestOS": {
+      "type": "string",
+      "enum": [
+        "linux",
+        "macos"
+      ]
+    },
+    "guestUser": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+      "x-aviary-note": "agent, root, or a name declared in image.users.",
+      "x-aviary-hint": "use agent, root or a user declared in image.users"
+    },
+    "folderName": {
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}$)[^/]+$",
+      "x-aviary-hint": "write a folder name without a slash"
+    },
+    "filePattern": {
+      "type": "string",
+      "pattern": "^\\S(.*\\S)?$",
+      "x-aviary-note": "A file pattern as in 9.7 and 9.11, such as .claude/** or *.pem."
+    },
+    "envMap": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "x-aviary-key-pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "macPath": {
+      "type": "string",
+      "pattern": "^(/|~/).*$",
+      "x-aviary-hint": "write an absolute path, or one that starts with ~/"
+    },
+    "guestPath": {
+      "type": "string",
+      "pattern": "^/.*$",
+      "x-aviary-hint": "write an absolute path in the guest"
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https?://\\S+$"
+    },
+    "nonEmptyString": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "$ref": "#/$defs/securityProfile",
+          "default": "strict",
+          "x-aviary-note": "Expands to the four dimensions (section 7.3).",
+          "x-aviary-levels": [
+            "G",
+            "A",
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-spec": "13.4"
+        },
+        "filesystem": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/filesystemMode",
+              "default": "isolated",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "direct": {
+              "type": "object",
+              "properties": {
+                "snapshot": {
+                  "type": "boolean",
+                  "default": true,
+                  "x-aviary-note": "Start snapshot, section 9.12.",
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "13.4"
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
+            },
+            "vmLocal": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/folderName"
+              },
+              "default": [
+                "node_modules",
+                ".venv",
+                "venv",
+                "target",
+                ".gradle",
+                "DerivedData",
+                "__pycache__",
+                ".pytest_cache"
+              ],
+              "x-aviary-note": "Replaces the list of section 9.4.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "guest": {
+          "type": "object",
+          "properties": {
+            "user": {
+              "$ref": "#/$defs/guestUser",
+              "default": "agent",
+              "x-aviary-note": "Linux only for values other than agent (OD-3).",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "network": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "$ref": "#/$defs/networkMode",
+              "default": "allowlist",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "allow": {
+              "type": "array",
+              "items": {
+                "$ref": "rule.schema.json"
+              },
+              "x-aviary-note": "Union across levels; Run adds with --allow host[:port].",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "disable": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/identifier"
+              },
+              "x-aviary-note": "Union; lists allow-rule ids to drop; can't drop the agent definition's own rules.",
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "deny": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/hostPattern"
+              },
+              "default": [],
+              "x-aviary-note": "Union; applies in both modes.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "tlsPassthrough": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/hostPattern"
+              },
+              "default": [],
+              "x-aviary-note": "Union; open mode only.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "allowPrivate": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/cidr"
+              },
+              "default": [],
+              "x-aviary-note": "Union; CIDR ranges within the private ranges of 10.4.",
+              "x-aviary-levels": [
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "quic": {
+              "type": "boolean",
+              "default": false,
+              "x-aviary-note": "Open mode only.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "recordBodies": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-note": "Metadata is always recorded.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "registry": {
+              "type": "object",
+              "properties": {
+                "cooldownDays": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 7,
+                  "x-aviary-note": "Section 10.9.",
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "13.4"
+                },
+                "installScripts": {
+                  "type": "boolean",
+                  "default": false,
+                  "x-aviary-note": "Section 10.9.",
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "13.4"
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "apply": {
+              "$ref": "#/$defs/changeApply",
+              "default": "manual",
+              "x-aviary-note": "Isolated workspace only.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "review": {
+              "$ref": "#/$defs/changeReview",
+              "default": "run-end",
+              "x-aviary-hint": "use run-end",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "openReviewWindow": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "protected": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/filePattern"
+              },
+              "x-aviary-note": "Union, added to the section 9.7 defaults.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "protectedDefaults": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-levels": [
+                "G"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "maxFiles": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 200,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "9.9"
+                },
+                "maxBytes": {
+                  "$ref": "#/$defs/size",
+                  "default": "20 MB",
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "9.9"
+                },
+                "maxDeletions": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 50,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "9.9"
+                },
+                "maxDeletionPercent": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "default": 20,
+                  "x-aviary-levels": [
+                    "G",
+                    "P"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "9.9"
+                }
+              },
+              "additionalProperties": false,
+              "default": {
+                "maxFiles": 200,
+                "maxBytes": "20 MB",
+                "maxDeletions": 50,
+                "maxDeletionPercent": 20
+              },
+              "x-aviary-note": "Section 9.9.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "vm": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "$ref": "#/$defs/vmProfileName",
+              "default": "standard",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "cpus": {
+              "type": "integer",
+              "minimum": 1,
+              "x-aviary-note": "Overrides the profile's value.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "memory": {
+              "$ref": "#/$defs/size",
+              "x-aviary-note": "Overrides the profile's value.",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "env": {
+          "$ref": "#/$defs/envMap",
+          "x-aviary-note": "Merged; never secrets, which belong in credential slots.",
+          "x-aviary-levels": [
+            "A",
+            "P",
+            "R"
+          ],
+          "x-aviary-class": "run",
+          "x-aviary-spec": "13.4"
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "x-aviary-note": "Added before the user's own arguments.",
+              "x-aviary-levels": [
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "skipPermissions": {
+              "type": "boolean",
+              "default": false,
+              "x-aviary-note": "Section 12.1.",
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            },
+            "importSettings": {
+              "type": "boolean",
+              "default": false,
+              "x-aviary-note": "Section 12.1.",
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "security": {
+          "type": "object",
+          "properties": {
+            "exclude": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/filePattern"
+              },
+              "x-aviary-note": "Union, added to the built-in list of section 9.11.",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
+        "image": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "integer",
+              "minimum": 1,
+              "x-aviary-note": "Pins a retained Ready version (--image v3).",
+              "x-aviary-levels": [
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-class": "run",
+      "x-aviary-allowed-keys": {
+        "G": [
+          "run.profile",
+          "run.filesystem.mode",
+          "run.filesystem.direct.snapshot",
+          "run.filesystem.vmLocal",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.quic",
+          "run.network.recordBodies",
+          "run.network.registry.cooldownDays",
+          "run.network.registry.installScripts",
+          "run.changes.apply",
+          "run.changes.review",
+          "run.changes.openReviewWindow",
+          "run.changes.protected",
+          "run.changes.protectedDefaults",
+          "run.changes.limits",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.security.exclude"
+        ],
+        "A": [
+          "run.profile",
+          "run.filesystem.mode",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.disable",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.quic",
+          "run.changes.apply",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.env",
+          "run.agent.args",
+          "run.agent.skipPermissions",
+          "run.agent.importSettings"
+        ],
+        "P": [
+          "run.profile",
+          "run.filesystem.mode",
+          "run.filesystem.direct.snapshot",
+          "run.filesystem.vmLocal",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.disable",
+          "run.network.deny",
+          "run.network.tlsPassthrough",
+          "run.network.allowPrivate",
+          "run.network.quic",
+          "run.network.recordBodies",
+          "run.network.registry.cooldownDays",
+          "run.network.registry.installScripts",
+          "run.changes.apply",
+          "run.changes.review",
+          "run.changes.openReviewWindow",
+          "run.changes.protected",
+          "run.changes.limits",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.env",
+          "run.agent.args",
+          "run.agent.skipPermissions",
+          "run.agent.importSettings",
+          "run.security.exclude"
+        ],
+        "R": [
+          "run.profile",
+          "run.filesystem.mode",
+          "run.guest.user",
+          "run.network.mode",
+          "run.network.allow",
+          "run.network.deny",
+          "run.network.quic",
+          "run.changes.apply",
+          "run.vm.profile",
+          "run.vm.cpus",
+          "run.vm.memory",
+          "run.env",
+          "run.agent.args",
+          "run.image.version"
+        ]
+      },
+      "x-aviary-note": "The run section shared by every kind. Each key carries the levels of 13.4 that may set it; a key set at another level is refused after the schema pass."
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "os": {
+          "$ref": "#/$defs/guestOS",
+          "default": "linux",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "distro": {
+          "type": "string",
+          "enum": [
+            "ubuntu-24.04"
+          ],
+          "x-aviary-note": "Linux only.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "arch": {
+          "type": "string",
+          "enum": [
+            "arm64"
+          ],
+          "x-aviary-note": "The only VM architecture; x86-64 binaries need image.rosetta.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "x-aviary-note": "A base definition name; its OS must equal image.os. Default: ubuntu-24.04, or the default macOS base.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "disk": {
+          "$ref": "#/$defs/size",
+          "default": "100GB",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "rosetta": {
+          "type": "boolean",
+          "default": false,
+          "x-aviary-note": "Linux only.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "packages": {
+          "type": "object",
+          "properties": {
+            "apt": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9+._@/-]*(=\\S+)?$"
+              },
+              "x-aviary-class": "image"
+            },
+            "brew": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9+._@/-]*(=\\S+)?$"
+              },
+              "x-aviary-class": "image"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-note": "Package names, optionally name=version.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "runtimes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z][0-9A-Za-z._+-]*$"
+          },
+          "x-aviary-key-pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
+          "x-aviary-note": "Map of mise tool names to exact versions.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "url": {
+                "$ref": "#/$defs/url"
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "install": {
+                "$ref": "#/$defs/nonEmptyString"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "url",
+              "sha256",
+              "install"
+            ]
+          },
+          "x-aviary-note": "$DOWNLOAD holds the downloaded file's path.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/guestUser"
+              },
+              "uid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "sudo": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ]
+          },
+          "x-aviary-note": "agent and root always exist.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "env": {
+          "$ref": "#/$defs/envMap",
+          "x-aviary-note": "Written to /etc/environment.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/macPath"
+              },
+              "to": {
+                "$ref": "#/$defs/guestPath"
+              },
+              "mode": {
+                "type": "string",
+                "pattern": "^[0-7]{3,4}$",
+                "x-aviary-hint": "quote the mode, for example \"0755\""
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "x-aviary-note": "Copied at build time; from can't be inside a project.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "run": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "timeout": {
+                "type": "string",
+                "pattern": "^[1-9][0-9]*(s|m|h)$",
+                "x-aviary-note": "Default 30 minutes (section 8.4).",
+                "x-aviary-hint": "write a duration such as 45m or 2h"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "run"
+            ]
+          },
+          "x-aviary-note": "Run as root, in order.",
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "verify": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          },
+          "x-aviary-levels": [
+            "P"
+          ],
+          "x-aviary-class": "image",
+          "x-aviary-spec": "13.4"
+        },
+        "build": {
+          "type": "object",
+          "properties": {
+            "network": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "$ref": "#/$defs/networkMode",
+                  "default": "allowlist",
+                  "x-aviary-class": "image"
+                },
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "rule.schema.json"
+                  },
+                  "x-aviary-class": "image"
+                }
+              },
+              "additionalProperties": false,
+              "default": {
+                "mode": "allowlist"
+              },
+              "x-aviary-note": "mode and allow as for runs. Defaults add the OS archive and the hosts of runtimes and tools.",
+              "x-aviary-levels": [
+                "P"
+              ],
+              "x-aviary-class": "image",
+              "x-aviary-spec": "13.4"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "image"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-class": "image",
+      "x-aviary-allowed-keys": {
+        "G": [],
+        "A": [],
+        "P": [
+          "image.os",
+          "image.distro",
+          "image.arch",
+          "image.base",
+          "image.disk",
+          "image.rosetta",
+          "image.packages",
+          "image.runtimes",
+          "image.tools",
+          "image.users",
+          "image.env",
+          "image.files",
+          "image.steps",
+          "image.verify",
+          "image.build.network"
+        ],
+        "R": []
+      },
+      "x-aviary-note": "Build settings, set only in a Project or BaseImage file."
+    }
+  }
+}

@@ -1,0 +1,29 @@
+# Rules for a builder working on one task
+
+You build exactly one task from a plan in `docs/plans/`. The managing session gave you its number.
+
+## Read first
+
+1. The plan's rulings table (if it has one), its layout and conventions section, and the block of your task.
+2. In full, everything your task block lists under "Read". Spec line ranges refer to the text made with `pdftotext -layout docs/agentbox-build-specification-r2.pdf`; the managing session tells you where its copy is.
+3. `docs/adr/0001-product-name-aviary.md` (names) and, when your task touches scope, `docs/adr/0006-first-version-scope.md`.
+4. The code already in the tree that your task builds on.
+
+## Limits
+
+- No network: no package fetch, no `go get`, no `brew`. No VM. No sudo. No `docker`. Do not launch the app's window.
+- No commit, no push, no branch.
+- Create or edit only the files your task block lists. Never touch `docs/`, `spikes/` or `README.md`. `Package.swift`, `Makefile` and `project.yml` only when your task block or the managing session says so.
+- Other builders work in the same tree at the same time. Never edit or delete their files. If a build fails in a file that is not yours, it is probably half written: wait a minute and retry, up to five times, before you report it. Waiting on a build lock is normal.
+- Go is `/opt/homebrew/bin/go` with `GOTOOLCHAIN=local`.
+- Every name, key, value and default comes from the specification text, not from a guess. Where the specification is silent or unclear, take the plainest reading, mark it in the code with a comment starting `Spec is silent:`, and list it in your reply.
+- English only. No em dashes. Nothing that names a tool that wrote the code, no co-author lines. No file, type or identifier containing `agentbox` or `ab-`; the specification's old names map to Aviary names by ADR 0001.
+- If the task cannot be done as written, do not design around it. Build the rest and report.
+
+## Done
+
+Every acceptance command of your task block exits 0 from the repository root, `make lint` is clean for your files, and you have run them yourself.
+
+## Reply, at most 15 lines
+
+Files created or edited; each acceptance command with pass or fail and the test count; what you could not do; every place the specification was silent and what you chose; every deviation from the plan with its reason.

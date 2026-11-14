@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "kind": "BaseImage",
+  "name": "company-base",
+  "os": "linux",
+  "from": "ubuntu-24.04"
+}

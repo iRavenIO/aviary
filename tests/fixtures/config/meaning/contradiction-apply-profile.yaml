@@ -1,0 +1,8 @@
+schema: 1
+kind: Global
+run:
+  profile: full-access
+  changes:
+    apply: manual
+# A profile that sets filesystem mode direct (spec 7.3) makes run.changes.apply meaningless too.
+# expect: 6:5 run.changes.apply related 4

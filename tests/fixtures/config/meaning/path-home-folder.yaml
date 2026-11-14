@@ -1,0 +1,8 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/..
+# project.path is the home folder once .. is resolved (spec 9.13).
+# expect: 6:9 project.path

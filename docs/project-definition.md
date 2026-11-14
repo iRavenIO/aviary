@@ -218,7 +218,7 @@ The specification also lists nineteen TODOs (spec 18.1 and 18.2) for behaviour t
 
 From the design review (v1 amendments):
 
-- Whether the network stack and the proxy run as one process per run or two (amendments, C3). To settle after spike 1.
+- Whether the network stack and the proxy run as one process per run or two (amendments, C3). Spike 1 did not decide it; to settle in spike 3.
 
 New, from this definition:
 

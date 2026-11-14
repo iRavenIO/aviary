@@ -4,7 +4,7 @@ Date: 13 November 2026. Owner: Kousha Ghodsizad.
 
 The build specification (`agentbox-build-specification-r2.pdf`) stays the source of truth for behaviour. This document lists where v1 differs from it. Read the specification section first, then the amendment that names it. Where the two disagree, this document wins for v1.
 
-The amendments come from a design review of 13 November 2026: five reviewers read the specification and the research proposal in full, and the findings behind amendments A1, A2, A3, A4, A6, B1, B2, B4, B5, B7 and C1 were checked again against the specification's text. Nothing here was tested in a real VM; the spikes (ADR 0005) and the milestones do that.
+The amendments come from a design review of 13 November 2026: five reviewers read the specification and the research proposal in full, and the findings behind amendments A1, A2, A3, A4, A6, B1, B2, B4, B5, B7 and C1 were checked again against the specification's text. Nothing in the review was tested in a real VM; the spikes (ADR 0005) and the milestones do that. Amendments B14 to B18 were added on 14 November 2026 from the finding of spike 1 (`docs/spikes/s1-network-door.md`), and B19 from building M0.
 
 Names follow ADR 0001 (`aviaryd`, `av-proxy`, `~/.aviary/`). Section and test numbers are the specification's.
 
@@ -165,6 +165,33 @@ Change: a request extends the thread whose last request is a prefix of its own (
 - Subscription login (3.1, 12.3): setup shows the exact command to run on the Mac, outside Aviary, to obtain the long-lived token. The credential test runs for API keys only.
 - `anthropic-account` (12.1, 7.9): the rule is defined from the host and path inventory recorded in spike 3.
 
+### B14. Disk caching of the root disk (spec 8.2)
+
+Spec 8.2 attaches the root disk with caching automatic and synchronization none. v1 uses caching **cached** and synchronization **fsync**, and keeps the balloon.
+
+Reason: spike 1 lost 2 of 8 loaded runs to a guest whose loaded libraries and kernel went bad without any disk error. Corruption of Linux guests under Virtualization.framework with automatic caching is reported by UTM (issue 4840), Lima (issue 1957, fixed in its pull request 2026), Tart (issue 675), vfkit (issue 76) and Apple's own `container` tool (issues 614 and 867) up to macOS 26.2; each settled on cached. The spike did not prove this is what it saw. Verify in: every later spike and M1 run with these settings and a guest check that compares checksums of loaded system files; a repeat of the fault under them reopens the question.
+
+### B15. The guest console (spec 8.2)
+
+- The base image build sets `console=hvc0` on the kernel command line. The stock Ubuntu image logs to `tty1` and `ttyS0`, so without this a kernel panic leaves no trace.
+- No login prompt runs on `hvc0` (`serial-getty@hvc0.service` is masked). A getty there hangs up every other writer on the console, and their output stops without an error.
+
+### B16. Noticing that a gateway helper died (spec 6.4, ADR 0007)
+
+The framework's callback for a disconnected network attachment did not fire when the network process was killed. `aviaryd` learns of a helper's death by watching the helper process, and treats that as the gateway crash of ADR 0007. The process that creates the socket pair closes its own copy of the helper's end after the helper starts; otherwise the pair outlives the helper and the guest keeps its link.
+
+### B17. What `av-netstack` takes from gvisor-tap-vsock (spec 10.2, 15.2)
+
+Used whole, the library relays UDP to the internet, forwards DNS to the Mac's resolver, answers with real addresses and connects to any address, the Mac's own included; none of that is a setting. `av-netstack` reuses its switch, frame handling and DHCP only, and supplies its own DNS (B4) and its own TCP handling (A7). Nothing leaves for a destination except through the proxy.
+
+### B18. A slow Mac looks like a hung guest (spec 8, ADR 0007)
+
+With the Mac saturated, a guest printed nothing for minutes while its state stayed "running". Timeouts for boot and for the guest agent's heartbeat must not end a run on their own; the first version reports "no response from the VM" and lets the person wait or stop. Exact timeouts stay open until M1 measures them.
+
+### B19. Where the `aviary` command lives in the app (spec 15.4)
+
+Spec 15.4 puts the command beside the app's executable in `Contents/MacOS`. On the Mac's default case-insensitive volume `aviary` and `Aviary` are one file name, so the command overwrites the app. The command is `Contents/Helpers/aviary`; the shims and the path set up for the shell point there. `aviaryd` stays in `Contents/MacOS`.
+
 ## Part C: the build plan for v1
 
 ### C1. Faults in spec 16
@@ -203,6 +230,8 @@ Rules for every step:
 ### C3. Whether to merge the network helpers
 
 The review suggests one gateway process per run (network stack and proxy together) plus the injector, which would remove a multiplexed protocol between two helpers. The guarantee that matters is that the injector never sees VM bytes, and that holds either way. Open question for the owner, to settle after spike 1 and before M3.
+
+Spike 1 adds one fact: a listener inside the network stack, in the same process, served the guest at about 2 Gbit/s. It did not measure a hand-off to a second process, so it does not decide the question. Spike 3 builds the interception and is the place to compare.
 
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 

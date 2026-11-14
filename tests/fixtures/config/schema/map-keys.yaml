@@ -1,0 +1,12 @@
+schema: 1
+kind: Global
+agents:
+  Codex:
+    enabled: true
+vm:
+  profiles:
+    big_one:
+      cpus: 8
+      memory: 32GB
+# expect: 4:3 agents.Codex
+# expect: 8:5 vm.profiles.big_one

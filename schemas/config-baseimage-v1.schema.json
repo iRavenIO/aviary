@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-baseimage-v1.schema.json",
+  "x-aviary-spec": "13.2",
+  "x-aviary-note": "A BaseImage file, ~/.aviary/bases/<base-name>.yaml: a base definition shared by several projects, which name it in image.base. Every key is a build setting. Version 1 refuses this kind (ADR 0006). Spec is silent on which keys of image are the provisioning keys; read as the keys of the Provision step of 8.4 (packages, runtimes, tools, users, env, files, steps), so verify, build.network and the platform keys (os, distro, arch, base, disk, rosetta) are not here. Spec is silent on which keys are required; name, os and from are, because the example of 13.5 sets them and the meaning pass needs the OS and the starting point.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "BaseImage"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "x-aviary-note": "The base definition name that image.base refers to; equal to the file name without .yaml. Same pattern as image.base.",
+      "x-aviary-hint": "use lowercase letters, digits, dots, hyphens and underscores"
+    },
+    "os": {
+      "$ref": "defs-v1.schema.json#/$defs/guestOS",
+      "x-aviary-class": "image"
+    },
+    "from": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "x-aviary-class": "image",
+      "x-aviary-spec": "2.7, 8.1",
+      "x-aviary-note": "The base definition this one starts from: ubuntu-24.04, a macOS base made by the wizard, or another BaseImage file. Same pattern as image.base.",
+      "x-aviary-hint": "write a base definition name such as ubuntu-24.04"
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "$ref": "defs-v1.schema.json#/$defs/agentId"
+      },
+      "x-aviary-class": "image",
+      "x-aviary-note": "The agents a base image is built for from this definition. Spec is silent on what an absent list means."
+    },
+    "packages": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/packages"
+    },
+    "runtimes": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/runtimes"
+    },
+    "tools": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/tools"
+    },
+    "users": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/users"
+    },
+    "env": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/env"
+    },
+    "files": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/files"
+    },
+    "steps": {
+      "$ref": "defs-v1.schema.json#/$defs/image/properties/steps"
+    }
+  },
+  "required": [
+    "schema",
+    "kind",
+    "name",
+    "os",
+    "from"
+  ],
+  "additionalProperties": false
+}

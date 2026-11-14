@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "security": {
+    "canaries": false,
+    "pauseOnCanary": true
+  }
+}

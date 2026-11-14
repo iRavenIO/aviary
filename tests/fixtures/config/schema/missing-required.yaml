@@ -1,0 +1,13 @@
+kind: Project
+project:
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  network:
+    allow:
+      - id: no-host
+        methods:
+          - GET
+# expect: 1:1 -
+# expect: 3:3 project
+# expect: 8:9 run.network.allow[0]

@@ -1,0 +1,25 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+image:
+  base: company-base
+  users:
+    - name: dev
+      uid: 1001
+run:
+  guest:
+    user: deploy
+agents:
+  codex:
+    run:
+      guest:
+        user: builder
+  claude:
+    run:
+      guest:
+        user: dev
+# deploy comes from the base definition, dev from image.users; builder is neither.
+# expect: 19:15 agents.codex.run.guest.user

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "ios-app-77d1b4",
+    "name": "ios-app",
+    "path": "/Users/kousha/Projects/ios-app"
+  },
+  "image": {
+    "os": "macos",
+    "base": "macos-26-xcode-26",
+    "packages": {
+      "brew": ["swiftlint", "xcbeautify"]
+    },
+    "verify": ["xcodebuild -version", "swiftlint version"]
+  },
+  "run": {
+    "vm": {
+      "profile": "large"
+    },
+    "changes": {
+      "apply": "automatic"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+schema: 1
+kind: Global
+run:
+  profile: strict
+  filesystem:
+    mode: direct
+  changes:
+    review: run-end
+    apply: manual
+# The example of spec 13.7: run.changes.apply beside run.filesystem.mode: direct. The explicit
+# mode at line 6 overrides the profile at line 4, as in the fold of 13.3.
+# expect: 9:5 run.changes.apply related 6

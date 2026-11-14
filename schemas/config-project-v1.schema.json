@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://iraven.io/aviary/schemas/config-project-v1.schema.json",
+  "x-aviary-spec": "13.2",
+  "x-aviary-note": "A Project file, ~/.aviary/projects/<project-id>/config.yaml. Its run section and every agents.<agent-id>.run section are the Project level (P) of 13.3; image keys are build settings.",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "minimum": 0,
+      "x-aviary-note": "Currently 1; the version gate handles other values."
+    },
+    "kind": {
+      "type": "string",
+      "const": "Project"
+    },
+    "project": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[^/]+-[0-9a-f]{6}$",
+          "x-aviary-spec": "13.1",
+          "x-aviary-note": "The folder name plus 6 hex characters of a hash of its path at creation, such as payments-api-3f9a2c. Spec is silent: the folder name's character set and the case of the hex digits; lowercase hex is read from the examples. The hash itself is open question Q13.",
+          "x-aviary-hint": "write the project id, such as payments-api-3f9a2c"
+        },
+        "name": {
+          "$ref": "defs-v1.schema.json#/$defs/nonEmptyString"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/.*$",
+          "x-aviary-spec": "13.1",
+          "x-aviary-note": "The project's folder on the Mac; the project is found by this path (TODO-10 for moved folders). Whether it exists and is a folder 9.13 allows is checked in the meaning pass.",
+          "x-aviary-hint": "write the project folder's absolute path"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "path"
+      ],
+      "x-aviary-note": "Spec is silent on which project keys are required; all three are, because the examples of 13.5 set all three and the project is found by its path."
+    },
+    "image": {
+      "$ref": "defs-v1.schema.json#/$defs/image"
+    },
+    "run": {
+      "$ref": "defs-v1.schema.json#/$defs/run"
+    },
+    "agents": {
+      "type": "object",
+      "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "defs-v1.schema.json#/$defs/run"
+          }
+        },
+        "additionalProperties": false
+      },
+      "x-aviary-spec": "13.3",
+      "x-aviary-note": "One entry per agent id: the Project level for that agent only (13.3 level 5), with the run keys the Project level may set. Version 1 refuses this section (amendment B13)."
+    }
+  },
+  "required": [
+    "schema",
+    "kind",
+    "project"
+  ],
+  "additionalProperties": false
+}
