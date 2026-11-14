@@ -17,7 +17,7 @@ Spike 1 is done, and the offline part of M0 is built beside the remaining spikes
 | Spike 2, the file door | Brief written: `docs/briefs/spike-2-file-door.md`. **Not started**, waits for the owner's yes |
 | Spike 2 code | Written and compiled in `spikes/s2-filedoor/` by a helper; **never run** |
 | Spike 3, credentials and Claude Code | Brief written: `docs/briefs/spike-3-credentials.md`. Not started; needs a real credential |
-| M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **Tasks 1 to 29 are built and pass** (14 November 2026): `make build`, `make test` (398 package tests with 11 known issues that belong to an old test-only YAML reader, 44 Xcode tests), `make lint`, `make schemas`. Tasks 1 to 24 are in commit `a51ac9c`, pushed. Tasks 25 to 29 are **in the working tree, not committed**. Task 30 was started and left nothing; tasks 30 and 31 remain |
+| M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **Tasks 1 to 29 are built and pass** (14 November 2026): `make build`, `make test` (398 package tests with 11 known issues that belong to an old test-only YAML reader, 44 Xcode tests), `make lint`, `make schemas`. Tasks 1 to 24 are in commit `a51ac9c` and tasks 25 to 29 in `cc37821`, both pushed. Task 30 was started and left nothing; tasks 30 and 31 remain |
 | Files outside the repository | `~/Library/Caches/aviary-spikes/s1/`, 4.3 GB (downloaded image, two base disks, logs of 23 boots). Spike 2 reuses `base-hvc0.raw` |
 | Milestones | Not started |
 
@@ -40,7 +40,7 @@ His earlier instruction "for now just document and define the project" still hol
 
 Ask these one at a time, in this order. Do not act on any of them without a yes.
 
-1. Commit and push M0 tasks 25 to 29 (and 30, 31 when done)? His earlier yes covered commit `a51ac9c` only. He approved the three package downloads on 14 November 2026; they are done (Yams 5.4.0, GRDB.swift 7.12.0, swift-argument-parser 1.8.2, pinned with `exact:` in `Package.swift` and `Package.resolved`).
+1. Commit and push tasks 30 and 31 when they are done? Each commit so far had its own yes (`a51ac9c`, `cc37821`). He approved the three package downloads on 14 November 2026; they are done (Yams 5.4.0, GRDB.swift 7.12.0, swift-argument-parser 1.8.2, pinned with `exact:` in `Package.swift` and `Package.resolved`).
 2. Accept ADR 0004 (schema checks generated from the schemas, no validator package), already built on that basis?
 3. Run spike 2? It downloads Ubuntu packages (node, npm, git), one open-source test project (proposed: `eslint/eslint`) and its npm dependencies, and boots one local Linux VM several times.
 4. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
@@ -189,8 +189,7 @@ Read this section first, then sections 1, 3 and 13.
 
 ### What is true right now
 
-- `main` is at `a51ac9c`, equal to `origin/main` on the private GitLab project. It holds spike 1, the spike 2 code, the briefs and plans, amendments B14 to B19 and M0 tasks 1 to 24.
-- The working tree holds M0 tasks 25 to 29, verified by the manager on 14 November 2026: `make build`, `make test`, `make lint` and `make schemas` all exit 0. Uncommitted: `Package.swift`, `Package.resolved`, `.gitignore`, the YAML pass, the loader, the config store, the database on GRDB, the hint for `run.network.mode` in `schemas/defs-v1.schema.json` with both generated files, and their tests and fixtures.
+- `main` is at the commit after `cc37821` (this note), equal to `origin/main` on the private GitLab project, with a clean working tree. It holds spike 1, the spike 2 code, the briefs and plans, amendments B14 to B19 and M0 tasks 1 to 29, verified by the manager on 14 November 2026: `make build`, `make test`, `make lint` and `make schemas` all exit 0.
 - Task 30 (the `aviary config` commands): a helper was started and the session ended before it wrote anything. `cli/aviary/main.swift` is still the placeholder of task 1 and the `aviary` target does not yet depend on `AviaryConfig`. Start task 30 again from nothing.
 - Task 31 (the M0 gate) is not started.
 - No helper agent is running. No build, test or VM process is left. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists; no test has touched the real home folder.
@@ -198,11 +197,10 @@ Read this section first, then sections 1, 3 and 13.
 
 ### Next steps, in order
 
-1. Ask the owner whether to commit and push tasks 25 to 29 (one question, by `say`).
-2. Task 30, one helper on the stronger model. Its brief must say: read `docs/plans/builder-rules.md` and the Task 30 block; build with `--skip-update`; it may add `AviaryConfig` (and `AviaryKit`) to the `aviary` target in `Package.swift` and package products to the `aviary-cli` target in `project.yml`, nothing else in either; the command is copied to `Contents/Helpers/aviary` (amendment B19) and `make app`, `make test-xcode` must still pass; the valid fixture root is `tests/fixtures/config/loader/valid` (the plan says `cf/valid`, which does not exist); no test and no trial run may read or change the real `~/.aviary`, so every run passes `--root`, which exists only in Debug builds; `--agent` for anything but `claude-code` is refused with the wording of `Meaning/VersionGate.swift`; `validate` prints the 13.7 form exactly as the loader renders it.
-3. Task 31, the gate: `make m0-gate`, the render check, `docs/traceability.md`. The manager edits `docs/`; the helper may write that one file only if the brief allows it.
-4. After task 31: an independent review by the stronger model of the configuration path as a whole (YAML pass, schema pass, gates, meaning pass, fold, effective configuration, loader, store) against spec 13 and the amendments, read-only, with findings sent back to a builder. Then commit.
-5. Then the open decisions of section 3, one at a time, and M1 planning (read spec 8.1 to 8.8 in full first). M1 needs the spikes: spike 2 has to run before M2, spike 3 before M2 and M3.
+1. Task 30, one helper on the stronger model. Its brief must say: read `docs/plans/builder-rules.md` and the Task 30 block; build with `--skip-update`; it may add `AviaryConfig` (and `AviaryKit`) to the `aviary` target in `Package.swift` and package products to the `aviary-cli` target in `project.yml`, nothing else in either; the command is copied to `Contents/Helpers/aviary` (amendment B19) and `make app`, `make test-xcode` must still pass; the valid fixture root is `tests/fixtures/config/loader/valid` (the plan says `cf/valid`, which does not exist); no test and no trial run may read or change the real `~/.aviary`, so every run passes `--root`, which exists only in Debug builds; `--agent` for anything but `claude-code` is refused with the wording of `Meaning/VersionGate.swift`; `validate` prints the 13.7 form exactly as the loader renders it.
+2. Task 31, the gate: `make m0-gate`, the render check, `docs/traceability.md`. The manager edits `docs/`; the helper may write that one file only if the brief allows it.
+3. After task 31: an independent review by the stronger model of the configuration path as a whole (YAML pass, schema pass, gates, meaning pass, fold, effective configuration, loader, store) against spec 13 and the amendments, read-only, with findings sent back to a builder. Then commit.
+4. Then the open decisions of section 3, one at a time, and M1 planning (read spec 8.1 to 8.8 in full first). M1 needs the spikes: spike 2 has to run before M2, spike 3 before M2 and M3.
 
 ### How to run a helper
 
