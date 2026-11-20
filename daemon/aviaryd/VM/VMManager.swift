@@ -148,6 +148,29 @@ public struct StartedVM: Sendable {
     public let macAddress: String
     /// The B14 disk modes and the balloon, as written at the top of the console log.
     public let configurationSummary: String
+    let faultNote: VMFaultNote
+
+    /// Why something outside the guest stopped the VM, when `VMManager.stop(_:fault:)` asked
+    /// for the stop before the VM had stopped. Nil otherwise. It stays readable after the VM is
+    /// gone, so the VM's owner can say why it failed (ADR 0007: "network gateway stopped").
+    public var fault: String? { faultNote.message }
+}
+
+/// The fault of one VM, shared by the manager's entry and the `StartedVM` it returned. Set once.
+final class VMFaultNote: Sendable {
+    private let value = Mutex<String?>(nil)
+
+    var message: String? { value.withLock { $0 } }
+
+    /// Keeps the first message. Returns true when this call set it.
+    @discardableResult
+    func set(_ message: String) -> Bool {
+        value.withLock { value in
+            guard value == nil else { return false }
+            value = message
+            return true
+        }
+    }
 }
 
 /// Why a VM stopped.
@@ -550,6 +573,7 @@ public actor VMManager {
         let driver: any VMDriver
         let channels: GuestChannels
         let signal: StopSignal
+        let fault: VMFaultNote
         var started = false
         var pausedForDisk = false
         /// When the current pause for disk space began, on the manager's clock.
@@ -563,7 +587,7 @@ public actor VMManager {
             id: VMID, role: LinuxVMRole, keepVM: Bool, folder: URL, disk: URL,
             reservation: MemoryReservation, console: ConsoleCapture, pair: NetworkSocketPair,
             network: any VMNetworkAttachment, driver: any VMDriver, channels: GuestChannels,
-            signal: StopSignal
+            signal: StopSignal, fault: VMFaultNote
         ) {
             self.id = id
             self.role = role
@@ -577,6 +601,7 @@ public actor VMManager {
             self.driver = driver
             self.channels = channels
             self.signal = signal
+            self.fault = fault
         }
     }
 
@@ -779,10 +804,11 @@ public actor VMManager {
             handlers: handlers)
         made.channels = channels
 
+        let fault = VMFaultNote()
         let entry = Entry(
             id: id, role: role, keepVM: request.keepVM, folder: vmFolder, disk: disk,
             reservation: reservation, console: console, pair: pair, network: attachment,
-            driver: driver, channels: channels, signal: signal)
+            driver: driver, channels: channels, signal: signal, fault: fault)
         entries[id] = entry
 
         try await driver.start()
@@ -802,7 +828,8 @@ public actor VMManager {
         return StartedVM(
             id: id, role: role, folder: vmFolder, disk: disk, consoleLog: consoleLog,
             channels: channels, machineIdentifier: configuration.machineIdentifier,
-            macAddress: configuration.macAddress, configurationSummary: configuration.summary)
+            macAddress: configuration.macAddress, configurationSummary: configuration.summary,
+            faultNote: fault)
     }
 
     private func checkRequest(_ request: VMStartRequest) throws(AviaryError) {
@@ -892,6 +919,31 @@ public actor VMManager {
         return try await task.value.get()
     }
 
+    /// Stops a VM because something outside the guest failed, such as the death of its
+    /// `av-netstack` (ADR 0007, amendment B16). The stop is the one of `stop(_:)`, the same
+    /// `poweroff` and grace, and joins a stop already under way.
+    ///
+    /// When `fault` comes before the VM has stopped, it is kept: `StartedVM.fault` returns it,
+    /// `console.log` gets a line, and the stop never counts as clean. A guest that powers off
+    /// within the grace still gives `.forced`, so a build never seals the disk of a VM whose
+    /// steps may have lost the network. A fault that comes after the VM stopped is not kept:
+    /// nothing in the VM could need the network any more. Only the first fault is kept.
+    @discardableResult
+    public func stop(_ id: VMID, fault: String) async throws(AviaryError) -> VMStopReason {
+        guard let entry = entries[id] else {
+            throw AviaryError(.notFound, message: "No VM \(id.rawValue) runs here.")
+        }
+        if entry.signal.value == nil, entry.fault.set(fault) {
+            entry.console.logOnly("aviaryd: stopping \(id.rawValue): \(fault)")
+        }
+        return try await stop(id)
+    }
+
+    /// The fault VM `id` is being stopped for (see `stop(_:fault:)`), while it is known here.
+    public func fault(of id: VMID) -> String? {
+        entries[id]?.fault.message
+    }
+
     /// Waits until the VM has stopped and been cleaned up. Returns at once for an unknown id.
     /// Has no time limit (B18).
     /// Returns early when the task is cancelled, or when a stop failed and the VM may still run.
@@ -961,8 +1013,15 @@ public actor VMManager {
                 reason = .forced
             }
         }
-        await finish(entry, reason: reason)
-        return .success(reason)
+        let outcome = Self.reason(reason, fault: entry.fault.message)
+        await finish(entry, reason: outcome)
+        return .success(outcome)
+    }
+
+    /// A stop asked for because of a fault is never a clean power-off (see `stop(_:fault:)`).
+    static func reason(_ reason: VMStopReason, fault: String?) -> VMStopReason {
+        guard fault != nil, reason == .poweredOff else { return reason }
+        return .forced
     }
 
     /// True when the driver reports a stop within `grace`.

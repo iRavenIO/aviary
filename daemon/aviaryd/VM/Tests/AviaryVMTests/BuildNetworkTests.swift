@@ -178,6 +178,7 @@ private final class NetworkHarness: Sendable {
     let manager: VMManager
     let sourceDisk: URL
     let messages = Messages()
+    let events = EventLog()
 
     init() throws {
         home = FileManager.default.temporaryDirectory
@@ -198,7 +199,7 @@ private final class NetworkHarness: Sendable {
             folder: folder, records: records, driverFactory: factory,
             config: LinuxConfig(rosettaAvailability: { .installed }, validator: { _ in }),
             budget: MemoryBudget(totalBytes: 64 << 30), network: network.attacher,
-            freeBytes: { 50 << 30 })
+            freeBytes: { 50 << 30 }, events: events.handler)
         network.stopsVMs(of: manager)
     }
 
@@ -238,7 +239,14 @@ private final class NetworkHarness: Sendable {
         let reports = h.messages.all.filter { $0.hasPrefix("report: ") }
         #expect(reports.count == 1)
         #expect(reports.first?.contains("network gateway stopped") == true)
-        #expect(h.factory.drivers.first?.fake.received == [.poweroff], "it ends as a Stop does")
+        #expect(
+            await eventually { h.factory.drivers.first?.fake.received == [.poweroff] },
+            "it ends as a Stop does")
+        // The fake guest powers off at once, yet the stop is forced, never clean, and carries
+        // the reason for the build (ADR 0007: the person sees "network gateway stopped").
+        #expect(h.events.stopReason(vm.id) == .forced)
+        #expect(vm.fault?.hasPrefix("network gateway stopped") == true, "\(vm.fault ?? "none")")
+        #expect(vm.fault?.contains("signal 9") == true)
         await h.remove()
     }
 

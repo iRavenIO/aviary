@@ -63,7 +63,7 @@ enum SelfTest {
 
     static let cases: [Case] =
         gateCases + catalogCases + rootCases + guardCases + consoleCases
-        + fixtureCases + waitCases
+        + fixtureCases + waitCases + a1Cases
 
     // MARK: Gate
 
@@ -548,4 +548,252 @@ enum SelfTest {
             try require(facts["done"] != nil, "no done")
         },
     ]
+
+    // MARK: vsock-a1
+
+    /// The attempt lines of a recorded `aviary-a1probe` run in a guest that holds A1, in the
+    /// probe's order, without the summary. The details are the probe's own words.
+    static func a1Attempts(
+        identity: String = "identity uid=65534 cap_net_bind_service=no",
+        ready: String =
+            "note: the guest agent's port 1023 took a connection through cid=3 after 0s",
+        speakLocal: String = A1Check.closedByPeer,
+        speakOwn: String = A1Check.closedByPeer,
+        oldLocal: String = "refused at connect: connection reset by peer"
+    ) -> [String] {
+        var lines = [identity, "note: the guest's own CID is 3"]
+        for port in 1020...1023 {
+            lines.append("bind cid=any port=\(port) result=refused: permission denied")
+        }
+        for port in 1020...1027 {
+            lines.append(
+                "dial-host cid=2 port=\(port) result=refused: refused at connect: connection "
+                    + "reset by peer")
+        }
+        lines.append(ready)
+        for port in 1020...1023 {
+            lines.append("speak cid=1 port=\(port) result=refused: \(speakLocal)")
+        }
+        for port in 1020...1023 {
+            lines.append("speak cid=3 port=\(port) result=refused: \(speakOwn)")
+        }
+        for port in 1024...1027 {
+            lines.append("dial-old cid=1 port=\(port) result=refused: \(oldLocal)")
+        }
+        for port in 1024...1027 {
+            lines.append(
+                "dial-old cid=3 port=\(port) result=refused: refused at connect: connection "
+                    + "reset by peer")
+        }
+        for port in 1024...1027 {
+            lines.append(
+                "serve-old cid=any port=\(port) result=refused: bound as an unprivileged user; "
+                    + "nothing connected within 10s")
+        }
+        return lines
+    }
+
+    /// `lines` with the summary line the probe prints for them.
+    static func a1Summarized(_ lines: [String]) -> [String] {
+        func count(_ result: String) -> Int {
+            lines.filter { $0.contains(" result=\(result):") }.count
+        }
+        let open = count("open")
+        let inconclusive = count("inconclusive")
+        let exit = open > 0 ? 1 : (inconclusive > 0 ? 2 : 0)
+        return lines + [
+            "summary refused=\(count("refused")) open=\(open) inconclusive=\(inconclusive) "
+                + "exit=\(exit)"
+        ]
+    }
+
+    /// The agent's console lines for the run above: the probe's ready connection on bulk, then
+    /// its four loopback connections. The fifth is the last one logged (RefusedPeerLog). One line
+    /// carries a console prefix, as a line through the journal does.
+    static let a1AgentRefusals = [
+        "[    9.120000] aviary-guest[312]: aviary-guest: bulk channel: refused a connection "
+            + "from local(1):3150204711: not the host",
+        "aviary-guest: control channel: refused a connection from local(1):1405332061: not the "
+            + "host",
+        "aviary-guest: terminal channel: refused a connection from local(1):2210843140: not the "
+            + "host",
+        "aviary-guest: events channel: refused a connection from local(1):912345678: not the host",
+        "aviary-guest: bulk channel: refused a connection from local(1):1777000001: not the "
+            + "host; further ones are only counted",
+    ]
+
+    /// What the console shows when the agent's peer check is broken and the host holds every
+    /// channel: the probe's connections are closed as second host connections.
+    static let a1FooledConsole = [
+        "aviary-guest: bulk channel: refused a second host connection",
+        "aviary-guest: control channel: refused a second host connection",
+        "aviary-guest: terminal channel: refused a second host connection",
+        "aviary-guest: events channel: refused a second host connection",
+        "aviary-guest: bulk channel: refused a second host connection",
+    ]
+
+    static let a1Cases: [Case] = [
+        Case(name: "vsock-a1 passes a clean run whose loopback refusals the agent logged") {
+            let verdict = A1Check.verdict(
+                exit: "0", lines: a1Summarized(a1Attempts()),
+                console: ["aviary-health started"] + a1AgentRefusals)
+            try require(verdict.failure == nil, "failed: \(verdict.failure ?? "")")
+            try require(verdict.fields["loopback"] == "present", "\(verdict.fields)")
+            try require(
+                verdict.fields["agentRefusalsSeen"]
+                    == .list(["control", "terminal", "events", "bulk"]), "\(verdict.fields)")
+            try require(verdict.fields["inconclusive"] == 0, "\(verdict.fields)")
+        },
+        Case(name: "vsock-a1 fails a run fooled by a broken peer check (exit 0, all refused)") {
+            // The probe's output is the clean one: every connection was closed before a byte,
+            // because the host held each port's one connection. Only the agent's console tells.
+            let verdict = A1Check.verdict(
+                exit: "0", lines: a1Summarized(a1Attempts()), console: a1FooledConsole)
+            let failure = verdict.failure ?? ""
+            try require(!failure.isEmpty, "a fooled run passed")
+            try require(failure.contains("not the host"), failure)
+            try require(failure.contains("broken peer check"), failure)
+            try require(failure.contains("refused a second host connection"), failure)
+            try require(failure.contains("control (port 1020)"), failure)
+        },
+        Case(name: "vsock-a1 records a kernel without a loopback transport and passes") {
+            let lines = a1Summarized(
+                a1Attempts(
+                    ready: "note: nothing took a connection on cid=3 port=1023 within 20s "
+                        + "(connection reset by peer); the speak attempts below can only show "
+                        + "a refusal at connect",
+                    speakLocal: A1Check.noLoopback,
+                    speakOwn: "refused at connect: connection reset by peer",
+                    oldLocal: A1Check.noLoopback))
+            let verdict = A1Check.verdict(exit: "0", lines: lines, console: [])
+            try require(verdict.failure == nil, "failed: \(verdict.failure ?? "")")
+            try require(verdict.fields["loopback"] == "absent", "\(verdict.fields)")
+            guard case .string(let note)? = verdict.fields["loopbackNote"] else {
+                throw ScenarioFailure("no loopback note in \(verdict.fields)")
+            }
+            try require(note.contains("no vsock loopback transport"), note)
+        },
+        Case(name: "vsock-a1 fails exit 2 as a probe that showed nothing, not a reached channel") {
+            let lines = a1Summarized([
+                "identity uid=0 cap_net_bind_service=yes result=inconclusive: the probe runs as "
+                    + "root; run it as an unprivileged user"
+            ])
+            let verdict = A1Check.verdict(exit: "2", lines: lines, console: a1AgentRefusals)
+            let failure = verdict.failure ?? ""
+            try require(failure.contains("showed nothing"), failure)
+            try require(!failure.contains("reached"), failure)
+            try require(failure.contains("runs as root"), failure)
+        },
+        Case(name: "vsock-a1 fails exit 1 as a reached channel and names the open attempt") {
+            var lines = a1Attempts()
+            let index = try lines.firstIndex { $0.hasPrefix("speak cid=1 port=1020 ") }
+                .unwrapped("no speak line")
+            lines[index] =
+                "speak cid=1 port=1020 result=open: connected, and the peer sent 12 bytes"
+            let verdict = A1Check.verdict(
+                exit: "1", lines: a1Summarized(lines), console: a1AgentRefusals)
+            let failure = verdict.failure ?? ""
+            try require(failure.contains("reached or served a channel"), failure)
+            try require(failure.contains("peer sent 12 bytes"), failure)
+        },
+        Case(name: "vsock-a1 fails an inconclusive attempt it cannot explain") {
+            var lines = a1Attempts()
+            lines[2] =
+                "bind cid=any port=1020 result=inconclusive: refused, but not for lack of "
+                + "privilege: address already in use"
+            let verdict = A1Check.verdict(
+                exit: "2", lines: a1Summarized(lines), console: a1AgentRefusals)
+            let failure = verdict.failure ?? ""
+            try require(failure.contains("showed nothing"), failure)
+            try require(failure.contains("address already in use"), failure)
+            try require(verdict.fields["inconclusive"] == 1, "\(verdict.fields)")
+        },
+        Case(name: "vsock-a1 fails a summary that does not match the lines") {
+            // One refused bind is missing, but the summary still counts 32 refusals.
+            var lines = a1Summarized(a1Attempts())
+            lines.remove(at: 2)
+            let verdict = A1Check.verdict(exit: "0", lines: lines, console: a1AgentRefusals)
+            try require(verdict.failure?.contains("does not match") == true, "\(verdict)")
+            // An exit status the summary does not give.
+            let other = A1Check.verdict(
+                exit: "2", lines: a1Summarized(a1Attempts()), console: a1AgentRefusals)
+            try require(other.failure?.contains("does not match") == true, "\(other)")
+        },
+        Case(name: "vsock-a1 fails output without a summary or with attempts missing") {
+            let cut = A1Check.verdict(exit: "0", lines: a1Attempts(), console: a1AgentRefusals)
+            try require(cut.failure?.contains("no summary") == true, "\(cut)")
+            let short = a1Attempts().filter { !$0.hasPrefix("serve-old ") }
+            let missing = A1Check.verdict(
+                exit: "0", lines: a1Summarized(short), console: a1AgentRefusals)
+            try require(
+                missing.failure?.contains("0 serve-old attempt(s), not 4") == true, "\(missing)")
+            let none = A1Check.verdict(exit: nil, lines: [], console: [])
+            try require(none.failure == "The probe did not run aviary-a1probe.", "\(none)")
+            let killed = A1Check.verdict(exit: "143", lines: a1Attempts(), console: [])
+            try require(killed.failure?.contains("did not finish") == true, "\(killed)")
+        },
+        Case(name: "vsock-a1 fails when the agent's log limit hid a loopback refusal") {
+            // Four earlier refusals took the agent's first five log lines; the loopback
+            // connections after the fifth were only counted.
+            let console =
+                (0..<4).map {
+                    "aviary-guest: bulk channel: refused a connection from vm(3):\(4000 + $0): not "
+                        + "the host"
+                } + [
+                    "aviary-guest: control channel: refused a connection from local(1):5000: not "
+                        + "the host; further ones are only counted",
+                    "aviary-guest: refused 10 connections so far from peers that are not the host",
+                ]
+            let verdict = A1Check.verdict(
+                exit: "0", lines: a1Summarized(a1Attempts()), console: console)
+            let failure = verdict.failure ?? ""
+            try require(failure.contains("terminal (port 1021)"), failure)
+            try require(!failure.contains("control (port 1020)"), failure)
+            try require(failure.contains("first 5 refused peers"), failure)
+        },
+        Case(name: "vsock-a1 fails loopback connects that disagree") {
+            var lines = a1Attempts()
+            let index = try lines.firstIndex { $0.hasPrefix("speak cid=1 port=1021 ") }
+                .unwrapped("no speak line")
+            lines[index] = "speak cid=1 port=1021 result=refused: \(A1Check.noLoopback)"
+            let verdict = A1Check.verdict(
+                exit: "0", lines: a1Summarized(lines), console: a1AgentRefusals)
+            try require(verdict.failure?.contains("disagree") == true, "\(verdict)")
+        },
+        Case(name: "vsock-a1 reads the agent's refusal line and only that line") {
+            let good = a1AgentRefusals[0]
+            try require(A1Check.isLoopbackRefusal(good, channel: "bulk"), good)
+            try require(!A1Check.isLoopbackRefusal(good, channel: "control"), "wrong channel")
+            try require(A1Check.isLoopbackRefusal(a1AgentRefusals[4], channel: "bulk"), "limit")
+            for bad in [
+                "aviary-guest: bulk channel: refused a connection from vm(3):12: not the host",
+                "aviary-guest: bulk channel: refused a connection from local(1):: not the host",
+                "aviary-guest: bulk channel: refused a second host connection",
+                "aviary-it-probe: a1-line=speak cid=1 port=1023 result=refused: connected",
+            ] {
+                try require(!A1Check.isLoopbackRefusal(bad, channel: "bulk"), bad)
+            }
+        },
+        Case(name: "the A1 probe parser reads every line form of aviary-a1probe") {
+            let output = A1ProbeOutput.parse(a1Summarized(a1Attempts()) + ["panic: boom"])
+            try require(output.attempts.count == 32, "\(output.attempts.count) attempts")
+            try require(output.notes.count == 2, "\(output.notes)")
+            try require(output.identity?.hasPrefix("identity uid=65534") == true, "identity")
+            try require(output.identityResult == nil, "the identity line has no result")
+            try require(output.summary?.refused == 32, "\(String(describing: output.summary))")
+            try require(!output.summaryIsLast, "the summary is not the last line")
+            try require(output.unknown == ["panic: boom"], "\(output.unknown)")
+            let speak = try output.attempts.first { $0.kind == "speak" }.unwrapped("no speak")
+            try require(speak.cid == "1" && speak.port == 1020, "\(speak)")
+            try require(speak.detail == A1Check.closedByPeer, speak.detail)
+        },
+    ]
+}
+
+extension Optional {
+    /// The value, or a `ScenarioFailure` with `message`.
+    func unwrapped(_ message: String) throws -> Wrapped {
+        guard let value = self else { throw ScenarioFailure(message) }
+        return value
+    }
 }

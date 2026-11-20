@@ -259,6 +259,11 @@ final class RunnerBuildVM: BuildVMSession {
         }
     }
 
+    /// A dead `av-netstack` stops the VM with "network gateway stopped" as its fault (B16).
+    func stopFault() async -> String? {
+        vm.fault
+    }
+
     private func finish() {
         steps.flush()
         watch.close()

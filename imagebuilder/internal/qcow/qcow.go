@@ -105,6 +105,18 @@ func CheckHeader(ra io.ReaderAt) error {
 	if uint64(v2.L1Size)*8 > maxL1Bytes || v2.NbSnapshots > maxSnapshots {
 		return fmt.Errorf("%w: L1 table of %d entries, %d snapshots", ErrUnsupported, v2.L1Size, v2.NbSnapshots)
 	}
+	// The reader turns these offsets into signed file positions. A value above the largest
+	// signed 64-bit number becomes negative there and makes the reader panic (found by
+	// FuzzOpen), so such a header is refused here.
+	const maxOffset = uint64(1)<<63 - 1
+	if v2.L1TableOffset > maxOffset || v2.RefcountTableOffset > maxOffset || v2.SnapshotsOffset > maxOffset {
+		return fmt.Errorf("%w: a table offset beyond the largest file position", ErrUnsupported)
+	}
+	// The image Aviary converts is a stock cloud image, which holds no snapshots. An image
+	// with snapshots is refused, so the reader never parses a snapshot table.
+	if v2.NbSnapshots != 0 {
+		return fmt.Errorf("%w: the image holds %d snapshots", ErrUnsupported, v2.NbSnapshots)
+	}
 	return checkExtensions(ra, headerLength, uint64(1)<<v2.ClusterBits)
 }
 
@@ -146,6 +158,18 @@ func checkExtensions(ra io.ReaderAt, start, clusterSize uint64) error {
 	return fmt.Errorf("%w: the header extensions have no end", ErrUnsupported)
 }
 
+// openGuarded calls the reader and turns a panic inside it into an error. The header checks
+// above refuse the inputs known to make it panic; this guard is for the ones not yet known,
+// so a malformed download can fail a conversion but never crash the helper.
+func openGuarded(ra io.ReaderAt, backing func(io.ReaderAt, image.Type) (image.Image, error)) (img *qcow2.Qcow2, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			img, err = nil, fmt.Errorf("%w: the reader failed on this image: %v", ErrUnsupported, r)
+		}
+	}()
+	return qcow2.Open(ra, backing)
+}
+
 // Open checks the header and opens the image for reading. The caller keeps ra open while
 // it uses the image.
 func Open(ra io.ReaderAt) (*qcow2.Qcow2, error) {
@@ -153,7 +177,7 @@ func Open(ra io.ReaderAt) (*qcow2.Qcow2, error) {
 		return nil, err
 	}
 	refuse := func(io.ReaderAt, image.Type) (image.Image, error) { return nil, errBackingOpened }
-	img, err := qcow2.Open(readerOnly{ra}, refuse)
+	img, err := openGuarded(readerOnly{ra}, refuse)
 	if err != nil {
 		if errors.Is(err, qcow2.ErrNotQcow2) {
 			return nil, fmt.Errorf("%w: %v", ErrNotQcow2, err)

@@ -67,12 +67,17 @@ public protocol BuildVMSession: Sendable {
     /// the host has not acknowledged (spec 14.3). For output a `stepResult` named that does not
     /// come.
     func reconnectEvents() async
+    /// Why something outside the guest stopped the VM, such as "network gateway stopped"
+    /// (ADR 0007, B16), when it did. The driver gives it as the build's reason, since the
+    /// step itself only sees a VM that went away.
+    func stopFault() async -> String?
 }
 
 extension BuildVMSession {
     public func pausedTime() async -> Duration { .zero }
     public func eventProgress() async -> BuildEventProgress? { nil }
     public func reconnectEvents() async {}
+    public func stopFault() async -> String? { nil }
 }
 
 /// The state of a build VM's events channel (spec 14.3: step output travels there, apart from
@@ -189,6 +194,10 @@ final class ManagedBuildVM: BuildVMSession {
 
     func reconnectEvents() async {
         await vm.channels.reconnectEvents()
+    }
+
+    func stopFault() async -> String? {
+        vm.fault
     }
 }
 
@@ -1127,10 +1136,23 @@ public final class BuildDriver: Sendable {
         _ job: BuildJob, stop: BuildStop, log: BuildLog, buildFolder: URL,
         session: (any BuildVMSession)?, storedLog: String?
     ) async -> BuildReport {
+        // ADR 0007: the person sees the real reason. A VM stopped from outside the guest (a dead
+        // network gateway, B16) makes the step see only a VM that went away, so the fault is the
+        // build's reason and the step's own words follow it in the log.
+        var adjusted = stop
+        var sawItself: String?
+        if !stop.cancelled, let fault = await session?.stopFault() {
+            sawItself = stop.message
+            adjusted.message = fault
+        }
+        let stop = adjusted
         if stop.cancelled {
             log.note("The build was cancelled at step \"\(stop.step)\".")
         } else {
             log.note("The build failed at step \"\(stop.step)\": \(stop.message)")
+        }
+        if let sawItself {
+            log.note("What step \"\(stop.step)\" saw itself: \(sawItself)")
         }
         log.note("Nothing else changed: the previous version, if any, stays current.")
         if job.keepVM {

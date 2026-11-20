@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration
 
 build: build-go build-swift app
 
@@ -133,3 +133,50 @@ m0-gate:
 check-release-network:
 	tests/security/release-network.sh --self-test
 	tests/security/release-network.sh
+
+# The M1 gate (plan task 28). Everything the M0 gate runs, with the Go module proxy off (the
+# modules are pinned and in the cache), then the release network guard, the integration runner
+# build, its self-test and its one scenario that boots nothing, and fuzzing of each Go parser.
+# It never boots a VM and never sets AVIARY_ALLOW_VM. The scenario writes under
+# ~/Library/Caches/aviary-m1/; this target removes that folder, the projects folder beside it and
+# .build/release-check afterwards, also when a step failed.
+M1_CACHE := $(HOME)/Library/Caches/aviary-m1
+M1_PROJECTS := $(HOME)/Library/Caches/aviary-m1-projects
+FUZZTIME ?= 30s
+# Each entry is module:package:target.
+FUZZ_TARGETS := guest/linux:./internal/proto:FuzzFrame guest/linux:./internal/proto:FuzzControl \
+	imagebuilder:./internal/sums:FuzzSums imagebuilder:./internal/seed:FuzzReadISO \
+	imagebuilder:./internal/verify:FuzzVerify imagebuilder:./internal/qcow:FuzzOpen
+
+m1-gate:
+	@status=0; \
+	{ GOPROXY=off $(MAKE) m0-gate \
+	&& GOPROXY=off $(MAKE) check-release-network \
+	&& GOPROXY=off $(MAKE) integration-build \
+	&& "$$(swift build --show-bin-path)/aviary-integration" --self-test \
+	&& "$$(swift build --show-bin-path)/aviary-integration" config-validate \
+	&& GOPROXY=off $(MAKE) m1-fuzz; } || status=$$?; \
+	rm -rf "$(M1_CACHE)" "$(M1_PROJECTS)" .build/release-check; \
+	if [ $$status -eq 0 ]; then echo "m1-gate: passed"; else echo "m1-gate: failed" >&2; fi; \
+	exit $$status
+
+# Go fuzzing runs one target at a time. Each Go parser gets FUZZTIME.
+m1-fuzz:
+	@set -e; for t in $(FUZZ_TARGETS); do \
+		mod=$${t%%:*}; rest=$${t#*:}; pkg=$${rest%%:*}; name=$${rest##*:}; \
+		echo "fuzz $$mod $$pkg $$name $(FUZZTIME)"; \
+		(cd $$mod && $(GO) test -run '^$$' -fuzz "^$$name$$" -fuzztime $(FUZZTIME) $$pkg); \
+	done
+
+# The VM scenarios of plan tasks 29 to 31, in order. They boot VMs, so this target refuses
+# without AVIARY_ALLOW_VM=1. The managing session runs it at the approval points B1 to B3.
+M1_SCENARIOS := smoke build-base boot-hello stop-deletes vsock-a1 two-boots seal-digest golden \
+	failures status-sequence retention rebuild-timing rosetta
+
+m1-integration:
+	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m1-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }
+	$(MAKE) integration-build
+	@set -e; for s in $(M1_SCENARIOS); do \
+		echo "m1-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
+	done
+	@echo "m1-integration: passed"

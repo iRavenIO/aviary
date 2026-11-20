@@ -19,7 +19,9 @@ private final class ProtocolGuest: Sendable {
     private let fd: Int32
     private let received = Mutex<[HostControlMessage]>([])
 
-    init(fd: Int32, onPoweroff: @escaping @Sendable () -> Void) {
+    /// With `answersSteps` false the guest takes each step and never answers, as a guest whose
+    /// step hangs on the network.
+    init(fd: Int32, answersSteps: Bool, onPoweroff: @escaping @Sendable () -> Void) {
         self.fd = fd
         let hello = GuestControlMessage.hello(
             GuestHello(
@@ -43,6 +45,7 @@ private final class ProtocolGuest: Sendable {
                     case .configureBuild:
                         Self.write(.ready, to: fd)
                     case .provisionStep(let step):
+                        guard answersSteps else { break }
                         Self.write(
                             .stepResult(StepResult(index: step.index, exitCode: 0, durationMs: 3)),
                             to: fd)
@@ -82,9 +85,11 @@ private final class ProtocolGuest: Sendable {
 
 private final class ProtocolConnector: GuestConnector {
     private let onPoweroff: @Sendable () -> Void
+    private let answersSteps: Bool
     private let guests = Mutex<[ProtocolGuest]>([])
 
-    init(onPoweroff: @escaping @Sendable () -> Void) {
+    init(answersSteps: Bool = true, onPoweroff: @escaping @Sendable () -> Void) {
+        self.answersSteps = answersSteps
         self.onPoweroff = onPoweroff
     }
 
@@ -115,7 +120,7 @@ private final class ProtocolConnector: GuestConnector {
             }
             return FileDescriptorConnection(adopting: fds[0])
         }
-        let guest = ProtocolGuest(fd: fds[1], onPoweroff: onPoweroff)
+        let guest = ProtocolGuest(fd: fds[1], answersSteps: answersSteps, onPoweroff: onPoweroff)
         guests.withLock { $0.append(guest) }
         return FileDescriptorConnection(adopting: fds[0])
     }
@@ -128,12 +133,30 @@ private final class ProtocolDriver: VMDriver {
     private let stops = Mutex(0)
 
     /// With `ignoresPoweroff` the guest takes `poweroff` and never powers off.
-    init(ignoresPoweroff: Bool, onStop: @escaping @Sendable (VMDriverStop) -> Void) {
+    init(
+        ignoresPoweroff: Bool, answersSteps: Bool,
+        onStop: @escaping @Sendable (VMDriverStop) -> Void
+    ) {
         self.onStop = onStop
-        fake = ProtocolConnector(onPoweroff: { if !ignoresPoweroff { onStop(.guestStopped) } })
+        fake = ProtocolConnector(
+            answersSteps: answersSteps,
+            onPoweroff: { if !ignoresPoweroff { onStop(.guestStopped) } })
     }
 
     var stopCalls: Int { stops.withLock { $0 } }
+
+    /// The guest powers off by itself, as after a `poweroff` it took late.
+    func guestStops() {
+        onStop(.guestStopped)
+    }
+
+    /// The name of the first step the guest received.
+    var firstStepName: String? {
+        for message in fake.received {
+            if case .provisionStep(let step) = message { return step.name }
+        }
+        return nil
+    }
 
     func start() async throws(AviaryError) {}
 
@@ -158,9 +181,11 @@ private final class ProtocolDriverFactory: VMDriverFactory {
     private let seen = Mutex<[SeenConfiguration]>([])
     private let drivers = Mutex<[ProtocolDriver]>([])
     private let ignoresPoweroff: Bool
+    private let answersSteps: Bool
 
-    init(ignoresPoweroff: Bool = false) {
+    init(ignoresPoweroff: Bool = false, answersSteps: Bool = true) {
         self.ignoresPoweroff = ignoresPoweroff
+        self.answersSteps = answersSteps
     }
 
     /// The `poweroff` messages every guest received.
@@ -182,7 +207,8 @@ private final class ProtocolDriverFactory: VMDriverFactory {
                     storageDevices: config.storageDevices.count,
                     networkDevices: config.networkDevices.count))
         }
-        let driver = ProtocolDriver(ignoresPoweroff: ignoresPoweroff, onStop: onStop)
+        let driver = ProtocolDriver(
+            ignoresPoweroff: ignoresPoweroff, answersSteps: answersSteps, onStop: onStop)
         drivers.withLock { $0.append(driver) }
         return driver
     }
@@ -303,6 +329,98 @@ private final class ProtocolDriverFactory: VMDriverFactory {
         #expect(report.failedStep == "poweroff")
         #expect(await manager.runningVMs.isEmpty)
         #expect(h.children(h.folder.buildingImages).isEmpty)
+        await h.remove()
+    }
+
+    /// ADR 0007 and B16 on the build path: a dead network gateway stops the build VM through
+    /// the VM manager with its fault, and the build's report, its row and its log say that the
+    /// gateway stopped, at the step the build was on. Before, the reason was only "The build VM
+    /// stopped before it answered."
+    @Test func aDeadGatewayMidStepFailsTheBuildWithItsReasonAtThatStep() async throws {
+        let h = try await BuildHarness()
+        let factory = ProtocolDriverFactory(answersSteps: false)
+        let manager = VMManager(
+            folder: h.folder, records: DatabaseVMRecords(database: h.database),
+            driverFactory: factory,
+            config: LinuxConfig(rosettaAvailability: { .installed }, validator: { _ in }),
+            budget: MemoryBudget(totalBytes: 64 * gib), freeBytes: { 50 * gib })
+        let driver = BuildDriver(
+            folder: h.folder, database: h.database, host: VMManagerBuildHost(manager: manager),
+            freeBytes: h.free.function)
+        let builder = GoldenImageBuilder(driver: driver, guest: h.guest)
+        let request = h.request(image: try BuildHarness.image())
+        let build = Task { try await builder.build(request) }
+
+        #expect(await eventually { factory.all.first?.firstStepName != nil })
+        let step = try #require(factory.all.first?.firstStepName)
+        let vm = try #require(await manager.runningVMs.first)
+        let fault = "network gateway stopped: av-netstack of \(vm.rawValue) ended (signal 9)."
+        #expect(try await manager.stop(vm, fault: fault) == .forced)
+
+        guard case .built(let report) = try await build.value else {
+            Issue.record("Expected a build report")
+            await h.remove()
+            return
+        }
+        #expect(report.outcome == .failed)
+        #expect(report.failedStep == step)
+        #expect(report.message == fault, "\(report.message ?? "none")")
+        let row = try #require(try await h.build(report.buildId))
+        #expect(row.state == .failed)
+        #expect(row.failedStep == step)
+        let log = try h.logText(row.logBlob)
+        #expect(log.contains("The build failed at step \"\(step)\": \(fault)"), "\(log)")
+        #expect(log.contains("saw itself: The build VM stopped before it answered."))
+        #expect(try await h.versions().isEmpty)
+        #expect(h.children(h.folder.buildingImages).isEmpty)
+        await h.remove()
+    }
+
+    /// Item 2 of the B16 follow-up: the gateway dies after `cleanImage`, while the VM manager
+    /// waits out the grace of the build's `poweroff`, and the guest then powers off by itself.
+    /// The build still fails and seals nothing, since aviaryd cannot know whether the guest
+    /// still needed the network. Before, the build sealed.
+    @Test func aDeadGatewayAfterCleanImageStillFailsTheBuild() async throws {
+        let h = try await BuildHarness()
+        let factory = ProtocolDriverFactory(ignoresPoweroff: true)
+        let clock = TestClock()
+        let manager = VMManager(
+            folder: h.folder, records: DatabaseVMRecords(database: h.database),
+            driverFactory: factory,
+            config: LinuxConfig(rosettaAvailability: { .installed }, validator: { _ in }),
+            budget: MemoryBudget(totalBytes: 64 * gib), freeBytes: { 50 * gib }, clock: clock)
+        let driver = BuildDriver(
+            folder: h.folder, database: h.database, host: VMManagerBuildHost(manager: manager),
+            freeBytes: h.free.function)
+        let builder = GoldenImageBuilder(driver: driver, guest: h.guest)
+        let request = h.request(image: try BuildHarness.image())
+        let build = Task { try await builder.build(request) }
+
+        #expect(
+            await eventually {
+                factory.poweroffs == 1 && clock.sleepers(atLeast: VMManager.poweroffGrace) == 1
+            }, "the build passed cleanImage and the grace of its poweroff began")
+        let vm = try #require(await manager.runningVMs.first)
+        let fault = "network gateway stopped: av-netstack of \(vm.rawValue) ended (exit status 1)."
+        let faulted = Task { try await manager.stop(vm, fault: fault) }
+        #expect(await eventually { await manager.fault(of: vm) != nil })
+        try #require(factory.all.first).guestStops()
+
+        #expect(try await faulted.value == .forced)
+        guard case .built(let report) = try await build.value else {
+            Issue.record("Expected a build report")
+            await h.remove()
+            return
+        }
+        #expect(report.outcome == .failed, "a gateway death before the VM stopped fails it")
+        #expect(report.failedStep == "poweroff")
+        #expect(report.message == fault, "\(report.message ?? "none")")
+        #expect(report.image == nil)
+        #expect(try #require(factory.all.first).stopCalls == 0, "the guest stopped by itself")
+        #expect(try await h.versions().isEmpty, "nothing was sealed")
+        #expect(h.children(h.folder.buildingImages).isEmpty)
+        let log = try h.logText(try #require(try await h.build(report.buildId)).logBlob)
+        #expect(log.contains("The build failed at step \"poweroff\": \(fault)"), "\(log)")
         await h.remove()
     }
 

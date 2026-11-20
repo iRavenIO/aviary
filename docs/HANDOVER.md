@@ -1,26 +1,26 @@
 # Aviary: handover
 
-Last updated 14 November 2026, after M0 tasks 1 to 29, **start at section 14**, for the agent that manages the project with the owner. It records the state of the work, what the owner decided, what is still waiting on him, and the traps already found. Read it before anything else, then `docs/project-definition.md` and `docs/v1-amendments.md`.
+Last updated 20 November 2026, with M0 built and the code of M1 built but never run in a VM. **Start at section 14**, then read `.claude/rules/project.md`. This file is for the agent that manages the project with the owner. It records the state of the work, what the owner decided, what is still waiting on him, and the traps already found. Then read `docs/project-definition.md` and `docs/v1-amendments.md`.
 
 ## 1. Where the project stands
 
-Spike 1 is done, and the offline part of M0 is built beside the remaining spikes (ADR 0005, change of order).
+Spike 1 is done. M0 is built. The code of M1 is built (28 of 32 tasks); its last four tasks boot real VMs and have not run. M2 to M7 and the release step are not planned yet.
 
 | Item | State |
 |---|---|
-| Local repository `~/Sites/Gitlab/koushamad/aviary`, branch `main` | Exists; the documents are committed locally (13 November 2026) |
-| `README.md`, `docs/project-definition.md`, `docs/v1-amendments.md`, `docs/adr/0001`, `0002`, `0005`, `0006`, `0007`, `docs/development-agent-prompt.md`, `docs/briefs/`, this file | Committed locally |
+| Local repository `~/Sites/Gitlab/koushamad/aviary`, branch `main` | Everything is committed and pushed; `main` equals `origin/main` (check with `git status` and `git log -1`) |
+| Documents | `README.md`, `docs/project-definition.md`, `docs/v1-amendments.md` (A1 to A9, B1 to B20, C, D, E), ADRs 0001, 0002, 0005, 0006, 0007, 0008, the plans `docs/plans/m0-plan.md` and `m1-plan.md`, `docs/plans/builder-rules.md`, `docs/traceability.md`, `docs/owner-test-plan.md`, `.claude/rules/project.md`. ADR 0003 and 0004 are numbers without a file |
 | `docs/agentbox-build-specification-r2.pdf` (166 pages), `docs/negahban-research-proposal.pdf` (41 pages) | Committed locally; identical to the originals in `~/Downloads`. Decide before the first push whether they belong in a public repository |
 | GitLab project `koushamad/aviary` | Created on 13 November 2026, **private**, no licence yet. `main` is pushed. The remote `origin` is the SSH address, like the sibling repositories; on this Mac `gitlab.com` is not a known SSH host, so the push went over HTTPS with the token from Vault (`kv/platform/gitlab`), which is stored nowhere in the repository. |
 | Design review | Done on 13 November 2026; its results are in the v1 amendments |
-| Spike 1, the network door | **Done and passed** on 14 November 2026. Code in `spikes/s1-netdoor/`, finding in `docs/spikes/s1-network-door.md`, judged by the manager (section 12). Not committed yet |
+| Spike 1, the network door | **Done and passed** on 14 November 2026. Code in `spikes/s1-netdoor/`, finding in `docs/spikes/s1-network-door.md`, judged by the manager (section 12) |
 | Spike 2, the file door | Brief written: `docs/briefs/spike-2-file-door.md`. **Not started**, waits for the owner's yes |
 | Spike 2 code | Written and compiled in `spikes/s2-filedoor/` by a helper; **never run** |
 | Spike 3, credentials and Claude Code | Brief written: `docs/briefs/spike-3-credentials.md`. Not started; needs a real credential |
-| M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **All 31 tasks are built and `make m0-gate` passes** (20 November 2026): lint, build, test (package tests in five bundles: 49, 69, 41, 260 with 12 known issues that belong to an old test-only YAML reader, 32 for the command; 44 Xcode tests), schemas, and six fresh render images. Tasks 1 to 24 are in commit `a51ac9c`, 25 to 29 in `cc37821`, both pushed. Tasks 30 and 31 and the fixes from the configuration review are in the working tree until the owner approves the commit. `docs/traceability.md` holds the M0 rows |
-| M1, Linux VM and images | Plan of record: `docs/plans/m1-plan.md` (32 tasks, rulings in its section 1). **Tasks 1 to 23 (all offline tasks) are built**, two independent reviews are done and their 21 findings are fixed (20 November 2026, last commit `7b32568`). `make m0-gate` passes. No VM has been booted and nothing was downloaded up to that commit. Task 24 (approval point D1: Go modules and the Ubuntu signing key) is the next step; then tasks 25 to 28, then the boots B1 to B3 |
-| Files outside the repository | `~/Library/Caches/aviary-spikes/s1/`, 4.3 GB (downloaded image, two base disks, logs of 23 boots). Spike 2 reuses `base-hvc0.raw` |
-| Milestones | Not started |
+| M0, foundations | **Built, reviewed and committed** (`2f63f54`, 20 November 2026). Plan `docs/plans/m0-plan.md`, 31 tasks. An independent review found 15 faults; 14 fixed, one closed by the owner (L7). `docs/traceability.md` holds its rows |
+| M1, Linux VM and images | **Code built, never run in a VM.** Plan `docs/plans/m1-plan.md`, 32 tasks; tasks 1 to 28 are built and committed, two independent reviews are done and their 21 findings fixed, approval point D1 (Go modules, the Ubuntu key) is passed. `make m1-gate` passes. Tasks 29 to 32 (approval points B1 to B4) boot VMs and are the next work: section 14 |
+| Files outside the repository | None that the project needs. The spike 1 cache `~/Library/Caches/aviary-spikes/` no longer exists. The Go module cache holds the pinned modules (about 930 MB in all). Integration runs will use `~/Library/Caches/aviary-m1/` and `aviary-m1-projects/` |
+| M2 to M7, M11 | Not planned, not started. Order and content: amendment C2 |
 
 ## 2. What the owner decided
 
@@ -35,19 +35,21 @@ All on 13 November 2026, by Kousha Ghodsizad.
 7. **The work is divided.** Research, planning and project management stay with the managing session. A separate development agent does the building, started by the owner with the text in `docs/development-agent-prompt.md`.
 8. **The managing session runs the work itself from 14 November 2026.** His words: take the work over, cut it into small tasks, give them to helper models with effort that fits each task, and carry on until it is done. The manager now starts the builders as helper agents with a brief each, instead of the owner carrying messages. Read as a go-ahead for the work inside the repository; commits, pushes, downloads, VM boots and real credentials are still asked.
 
-His earlier instruction "for now just document and define the project" still holds for everything that is not a document: no spike, no code, no download and no VM starts without his yes for that step.
+9. **Standing go-ahead of 20 November 2026.** His words, in short: plan and carry the project forward yourself, step by step, decide open points from the specification, the standards and the goals, report at every step but do not wait for me, bring the whole project to an acceptable state, and have a complete test plan ready so I can test and then approve or correct. The rule text is `.claude/rules/project.md`: commits, pushes, the downloads a plan names and local VM boots are covered; anything destructive, irreversible or outward-facing, real credentials not in Vault, `sudo` and system settings are still asked. He also changed his global rules that day: no voice at all (never `say`), everything in text; replies in English unless he asks for another language in that conversation (he asked for Persian in the session of 20 November; ask again in a new one).
+10. **Answers on M1 of 20 November 2026:** the build VM's network is our own netstack, never NAT; Ubuntu's signature is checked with `ProtonMail/go-crypto` (ADR 0008); Claude Code enters the base image natively, not by npm (amendment B20); Rosetta stays in v1; `images.autoRebuild` stays on; the image builder's sandbox comes in M3. They are in section 1 of the M1 plan with the manager's own rulings.
+
+The instruction of 13 November "for now just document and define the project" is replaced by items 8 and 9.
 
 ## 3. Waiting on the owner
 
-Ask these one at a time, in this order. Do not act on any of them without a yes.
+Nothing blocks the work. These wait for him; ask one at a time when he is there, and go on meanwhile.
 
-1. Commit and push tasks 30 and 31 and the review fixes? They are built and pass the gate (20 November 2026). Each commit so far had its own yes (`a51ac9c`, `cc37821`).
-2. Accept ADR 0004 (schema checks generated from the schemas, no validator package), already built on that basis?
-3. Run spike 2? It downloads Ubuntu packages (node, npm, git), one open-source test project (proposed: `eslint/eslint`) and its npm dependencies, and boots one local Linux VM several times.
-4. Answered on 20 November 2026: `images.autoRebuild` stays on and ungated (finding L7 closed). The other answers on M1 are in the rulings at the end of section 1 of `docs/plans/m1-plan.md`.
-5. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
-
-Further open questions are in section 12 of the project definition.
+1. Confirm the Ubuntu signing key fingerprint in ADR 0008 against Ubuntu's own page (it is also in `docs/owner-test-plan.md`). The manager checked it from the key itself and from a good signature over Ubuntu's published checksums.
+2. Accept ADR 0004 (schema checks generated from the schemas, no validator package)? M0 is built on that basis; the ADR file is not written.
+3. Go through `docs/owner-test-plan.md` and approve or correct.
+4. Spike 3 and anything in M3 that needs a real Claude credential: look in Vault first; if it is not there, he has to provide it.
+5. Before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
+6. Before M3: whether an Allow for a rule whose id is in `run.network.disable` is still added. Before M6: the 13 colour pairs that miss the contrast ratio.
 
 ## 4. How much of the source documents was actually read
 
@@ -96,9 +98,9 @@ The name "Aviary" has not been checked against existing tools, command names or 
 
 His own global instructions are the authority; this is a reminder of the ones that mattered here.
 
-- Step by step: say what you intend, wait for approval, do only what was approved, verify, report. Silence is not approval. One question at a time.
+- Under the standing go-ahead (section 2, item 9, and `.claude/rules/project.md`) the manager works step by step without waiting and reports each step in text. For what the go-ahead does not cover, the older rule holds: say what you intend, wait for approval, do only what was approved, verify, report; silence is not approval; one question at a time.
 - Read-only work, local file changes and anything outward-facing (creating the GitLab project, pushing, downloads, real credentials) are separate approvals.
-- Speak each update and each question aloud with the macOS `say` command, one at a time, in the foreground, kept short; the detail goes in text.
+- No voice. His global rules of 20 November 2026 forbid `say` and every other spoken output; everything is text.
 - All files, comments, commit messages and documents are in English. Chat replies are in English by his global rule; he may ask for Persian for one session, as he did twice on 13 November 2026, so ask him.
 - Work on `main`. No feature branches, no merge requests.
 - Nothing produced may carry a signature of an AI tool: no co-author trailers, no "generated with" lines, no em dashes, no boilerplate phrasing. Commits are authored as Kousha alone.
@@ -185,25 +187,36 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 - Rulings made by the manager while building are at the top of the plan. Beyond those: the scope gate applies to files only, and `V1Defaults` switches every deferred feature off in the built-in defaults (9 keys; `installScripts` is true in v1 because enforcement is deferred).
 - Open after tasks 1 to 24: build logs have no owning run in `blob_refs` (spec 13.11 gap, before task 29); an Allow of a rule whose id is in `run.network.disable` is still added (decide before M3); the configuration hash depends on the Mac's memory (Q14); 13 colour pairs miss the contrast ratio (Q5, before M6); the placeholder prefix (`avx_ph_` in the spike 3 brief) is not in ADR 0001; no screen has been looked at in a real window, only off-screen renders.
 
-## 14. Resume point (written 20 November 2026, during M1)
+## 14. Resume point (written 20 November 2026, before a restart of the Mac)
 
-Read `.claude/rules/project.md` first (the owner's standing go-ahead: carry the project forward without waiting, report each step, keep `docs/owner-test-plan.md` up to date), then this section, then sections 1, 3 and 13.
+The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
 ### What is true right now
 
-- M0 is built and committed (`2f63f54`). M1 tasks 1 to 23 and the fixes of both M1 reviews are built and committed; the last commit of that work is `7b32568`, pushed. `make m0-gate` exits 0, run by the manager after every group.
-- M1 so far, all tested with fakes and never against a real VM: the vsock message layer in Swift and Go with 132 shared contract fixtures; the image key, step format and manifest; storage records; image status and retention; the Linux VM configuration with its inspection; disk operations; the helper supervisor; the image builder's download and checksum; the base seed template; the guest (manifest, clean, disk grow, health loop, Rosetta, session, provisioning); the host's guest channels; `VMManager`; the Golden Image build driver and queue; the base image build; `aviaryd` foreground mode with `aviary image build, status, list, logs`; the integration runner with 15 scenarios (`aviary-integration --list`); the Release build network guard.
-- Decisions made while building are in section 1 of the M1 plan (rulings, later rulings, pin sources). The ones a reader would not guess: the build VM's network is our own netstack, never NAT; Claude Code enters the base image as the native binary from `downloads.claude.ai` at a pinned version with a pinned SHA-256 (amendment B20), not through the upstream install script; build VMs get no Rosetta share; the guest protocol number stays 1 until something ships; health reports go to the console only.
-- Not verified by anyone: every code path that needs Linux or root in the guest, the real Virtualization.framework driver, the real vsock connector, the image builder's convert and seed commands (task 25), the build network (task 27). The first real boot is task 29.
-- Tests that failed once under load were made independent of timing: three in the helper supervisor and VM manager tests, one in the memory budget test, one in the data folder lock test. If another appears, fix the test's race, do not raise a timeout blindly.
-- The commit script of this session runs the gate first and refuses to commit when it fails, when a changed file holds a long dash or an old product name, or when a real-home folder exists. One commit (`c59e17a`) went out while the gate was red because of a racy test; the next commit fixed the test.
+- `main` equals `origin/main` and the working tree is clean. The last commit is the one that holds this text. No helper agent, build, test or VM process is running. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists; no test has touched the real home folder.
+- `make m1-gate` exits 0, run by the manager on that commit. It runs the M0 gate with the Go proxy off, the Release build network guard, the integration runner's build, self-test (46 checks) and its one no-boot scenario, and 30 seconds of fuzzing on each of six Go parsers.
+- M1's code is complete for tasks 1 to 28. Everything was tested with fakes. **No VM has been booted and no image downloaded.** Expect real faults at the first boots.
+- What exists, by folder: `shared/AviaryKit/.../Guest/` and `guest/linux/internal/proto` (the vsock messages, 132 shared contract fixtures in `tests/fixtures/vsock/`, made by a scratch generator that is not in the repository); `daemon/aviaryd/Storage`, `Images` (key, steps, manifest, status, retention, build driver and queue, base build), `VM` (configuration, disk operations, `VMManager`, build network), `Telemetry` (guest channels), `Gateway` (helper supervisor), `Daemon` (foreground mode); `imagebuilder/` (fetch, signature, qcow2 to RAW, seed); `guest/linux/` (agent, provisioning, vsock listener, the A1 probe); `gateway/` (`av-netstack` with a Debug-only relay); `cli/aviary/` (`config` and `image` commands); `tests/integration/runner/` (15 scenarios, `aviary-integration --list`); `tests/security/release-network.sh`.
+- Pins: Ubuntu `release-20261017` and its key are in the code; Node.js 22.23.5 is pinned in `imagebuilder/internal/seed/pins.go`; **Claude Code is not pinned yet**, so a base build refuses to start until B2 sets `ClaudeCodeVersion` and `ClaudeCodeSHA256` there and `install.version` in `apps/Aviary/Resources/agents/claude-code.json` (a Go test fails if the two differ). The sources are in the M1 plan, section 1, "Pin sources".
 
 ### Next steps, in order
 
-1. Task 24 (D1): fetch and pin the Go modules and the Ubuntu key; the fingerprint and the signature check go into ADR 0008 and the owner's test plan.
-2. Tasks 25, 26, 27 (signature check, qcow2 to RAW and the seed ISO; the guest's vsock listener and the A1 probe; the build network), then task 28 (the M1 gate and traceability rows).
-3. B1, B2, B3 (tasks 29 to 31): the Ubuntu image download and smoke boots, the base image build, the VM and Golden Image suite. Before each: free disk against ADR 0007 and the load average below the CPU count. Before B2: read the Claude Code version from the release base and pin it with its digest (plan section 1, pin sources).
-4. Update `docs/owner-test-plan.md` with the M1 steps, then spike 2, then plan M2 like M1.
+1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.
+2. **B1, task 29:** `AVIARY_ALLOW_VM=1 .build/debug/aviary-integration smoke` after `make integration-build`. It downloads the Ubuntu image (588 MB) with the signature check, converts it and boots it with a smoke seed. Two known risks show here: the image may be compressed with zstd, which the pinned qcow2 reader does not decompress (then choose: add a zstd module with an ADR, or convert on the Mac with a tool that exists); and cloud-init must find `user-data` and `meta-data` on a plain ISO 9660 seed without Rock Ridge (if it does not, write the seed with `hdiutil makehybrid` as the smoke scenario does, or add Rock Ridge).
+3. **B2, task 30:** read the Claude Code version from `https://downloads.claude.ai/claude-code-releases/latest`, its digest from that version's `manifest.json`, check the manifest's signature against the fingerprint in the plan, set the pins, commit, then run `build-base`. At least 13 GB free.
+4. **B3, task 31:** `AVIARY_ALLOW_VM=1 make m1-integration` (about 38 boots, about two hours on a quiet Mac). `tests/fixtures/images/projects/gi1.yaml` holds `PIN-ME` values (a Lua source tarball and an `shfmt` binary with their SHA-256): pin them first. Update the statuses in `docs/traceability.md` after each real run. B4 (task 32, timing under load) is optional.
+5. Fix what the real runs show, one fault at a time, each with a test. Then write the M1 section of `docs/owner-test-plan.md`.
+6. Spike 2 (the file door; its brief and code exist, it needs the Ubuntu image that B1 downloads), then plan M2 the way M1 was planned (read spec 3.1 to 3.4, 9.1 to 9.4, 9.13, 12.3, 12.8 and 14 in full first), build it, and so on through amendment C2. Spike 3 needs a real credential: Vault first.
+
+### Open points the next session must not lose
+
+- **The load rule of the integration runner.** It refuses to boot when the load average is above the CPU count (8). On 20 November the load was 40 to 110 all day from the owner's own apps, so no boot was possible. If the Mac is still loaded after the restart, change the rule to a recorded warning: boot anyway, and record the timing checks (hello within 10 s, rebuild within 3 minutes) as measured under load and not judged; put them into the owner's test plan to repeat on a quiet Mac. This decision is made but not built.
+- The fuzz step of the gate found a real fault on 20 November: the qcow2 reader panics on a header whose table offset is above the largest signed number. The header check now refuses it, images with snapshots are refused, and the reader runs behind a guard that turns a panic into an error. The failing input is kept in `imagebuilder/internal/qcow/testdata/fuzz/`.
+- The module cache grew by about 456 MB at D1, not the 35 MB the plan estimated; part of it is second copies of `golang.org/x` modules that are probably unneeded.
+- Tests that depended on timing failed under load six times in all and were each fixed at the cause (a race in the test, never a longer timeout). If another fails once, read the test before running it again.
+- One commit (`c59e17a`) went out while the gate was red, because the commit was not tied to the gate's result. The session's script then ran the gate first and refused to commit on a red gate, on a long dash or an old product name in a changed file, or when a real-home folder exists. That script lived in the scratchpad and is gone; write it again (gate, scans, then the push of "Things only this section records").
+- Builders leave a stray `aviary-guest` binary beside the sources when they cross-build by hand; `.gitignore` now covers those names.
+- Known limits recorded in the plan and not to be "fixed" by accident: build VMs get no Rosetta share; the guest protocol number stays 1 until something ships; health reports go to the console only; a Release build refuses to start the image builder and has no build network; `ImageStatus` is a name in both `AviaryImages` and the design system (it will clash when M6 imports both).
 
 ### How to run a helper
 
@@ -217,7 +230,7 @@ Read `.claude/rules/project.md` first (the owner's standing go-ahead: carry the 
 
 - The push: `origin` is the SSH address, but `gitlab.com` is not a known SSH host on this Mac. Push over HTTPS with the token from Vault (`kv/platform/gitlab`, field `token`) passed through `GIT_CONFIG_COUNT` and `http.extraHeader` in the environment, to `https://gitlab.com/koushamad/aviary.git main:main`, then `git update-ref refs/remotes/origin/main`. The token is never written to the repository's configuration and never printed. An unauthenticated `git ls-remote` fails because the project is private; that is not a failed push.
 - Commits are authored as `kousha`, with no co-author line and no mention of any tool, whatever a default instruction says.
-- The owner asked for Persian in chat for these sessions; files, commits and spoken `say` messages stay English. Ask him again in a new session.
+- The owner asked for Persian in chat in the session of 20 November 2026; files and commits stay English. His global rules now forbid any voice output. Ask him about the language again in a new session.
 - The Makefile sends `go build` output to `.build/go/`; a plain `go build ./...` inside a module with one command drops a binary into the source folder.
 - `swift build` does not compile asset catalogs; named colours and the render tests run under `make test-xcode`. Off-screen renders (`.build/render/*.png`) draw text fields as a yellow placeholder; no screen has been seen in a real window yet.
 - Yams expands aliases while it builds its tree (a 300-byte file took 58 s). The YAML pass scans the text first and refuses anchors, aliases and nesting deeper than 64 levels. Keep that scan in front of any other use of Yams.

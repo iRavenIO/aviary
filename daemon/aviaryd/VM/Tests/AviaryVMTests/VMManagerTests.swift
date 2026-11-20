@@ -100,7 +100,8 @@ private func exists(_ url: URL) -> Bool {
         #expect(row.deleteAfter == nil)
         #expect(h.log.stopReason(vm.id) == .poweredOff)
         #expect(h.driver(0).stopCalls == 0, "a guest that powers off is not forced")
-        #expect(h.driver(0).fake.received == [.poweroff])
+        // The fake guest reads its socket on its own thread, so the check waits for it.
+        #expect(await eventually { h.driver(0).fake.received == [.poweroff] })
         await h.remove()
     }
 
@@ -130,6 +131,75 @@ private func exists(_ url: URL) -> Bool {
         #expect(h.log.stopReason(vm.id) == .forced)
         #expect(try await h.row(vm.id)?.state == .stopped)
         await h.remove()
+    }
+
+    /// ADR 0007 and B16: a stop for a fault, such as a dead network gateway, is never clean,
+    /// even when the guest powers off within the grace. Its fault stays readable after the VM is
+    /// gone and is a line in `console.log`.
+    @Test func aStopForAFaultIsNeverClean() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request(keepVM: true))
+        #expect(await eventually { h.records.states(of: vm.id).contains(.running) })
+        let fault = "network gateway stopped: test"
+
+        let reason = try await h.manager.stop(vm.id, fault: fault)
+        #expect(reason == .forced, "a fault stop must not read as a clean power-off")
+        #expect(h.log.stopReason(vm.id) == .forced)
+        #expect(vm.fault == fault, "the fault outlives the VM")
+        #expect(await h.manager.fault(of: vm.id) == nil, "the manager forgets the stopped VM")
+        let driver = h.driver(0)
+        #expect(
+            await eventually { driver.fake.received == [.poweroff] },
+            "it ends as a Stop does: one poweroff")
+        #expect(driver.stopCalls == 0, "the guest powered off by itself")
+        let console = try String(contentsOf: vm.consoleLog, encoding: .utf8)
+        #expect(console.contains("aviaryd: stopping \(vm.id.rawValue): \(fault)"))
+        await h.remove()
+    }
+
+    /// A fault that comes while another stop waits out its grace joins that stop and makes it
+    /// forced, though the guest then powers off by itself (item 2: a gateway death after the
+    /// last network use still fails the build).
+    @Test func aFaultDuringTheGraceOfAStopMakesItForced() async throws {
+        let h = try Harness()
+        h.factory.set(behaviour: GuestBehaviour(sayHello: true, obeyPoweroff: false))
+        let vm = try await h.manager.start(h.request())
+        #expect(await eventually { h.records.states(of: vm.id).contains(.running) })
+        let stopping = Task { try await h.manager.stop(vm.id) }
+        let driver = h.driver(0)
+        #expect(await eventually { driver.fake.received == [.poweroff] })
+        #expect(await eventually { h.clock.hasSleeper(until: .seconds(10)) })
+
+        let faulted = Task { try await h.manager.stop(vm.id, fault: "network gateway stopped") }
+        #expect(await eventually { await h.manager.fault(of: vm.id) != nil })
+        driver.guestStops()
+
+        #expect(try await stopping.value == .forced)
+        #expect(try await faulted.value == .forced)
+        #expect(driver.fake.received == [.poweroff], "no second poweroff")
+        #expect(driver.stopCalls == 0, "the guest stopped by itself inside the grace")
+        #expect(vm.fault == "network gateway stopped")
+        await h.remove()
+    }
+
+    @Test func aFaultAfterTheVMStoppedIsNotKept() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request())
+        #expect(await eventually { h.records.states(of: vm.id).contains(.running) })
+        try await h.manager.stop(vm.id)
+        await #expect(throws: AviaryError.self) {
+            try await h.manager.stop(vm.id, fault: "network gateway stopped")
+        }
+        #expect(vm.fault == nil, "nothing in a stopped VM could need the network")
+        #expect(h.log.stopReason(vm.id) == .poweredOff)
+        await h.remove()
+    }
+
+    @Test func onlyAFaultTurnsACleanPowerOffIntoAForcedOne() {
+        #expect(VMManager.reason(.poweredOff, fault: nil) == .poweredOff)
+        #expect(VMManager.reason(.poweredOff, fault: "x") == .forced)
+        #expect(VMManager.reason(.guestStopped, fault: "x") == .guestStopped)
+        #expect(VMManager.reason(.error("e"), fault: "x") == .error("e"))
     }
 
     @Test func aGuestThatNeverSaidHelloIsStoppedAtOnce() async throws {
@@ -197,7 +267,8 @@ private func exists(_ url: URL) -> Bool {
         #expect(try await first.value == .forced)
         #expect(try await second.value == .forced, "the second caller learns the same reason")
         #expect(h.driver(0).stopCalls == 1)
-        #expect(h.driver(0).fake.received == [.poweroff])
+        // The fake guest reads its socket on its own thread, so the check waits for it.
+        #expect(await eventually { h.driver(0).fake.received == [.poweroff] })
         #expect(h.records.states(of: vm.id).filter { $0 == .stopped }.count == 1)
         await #expect(throws: AviaryError.self) { try await h.manager.stop(vm.id) }
         await h.remove()

@@ -61,6 +61,20 @@ These are recorded where they belong; this list is for you to confirm or change.
 | Build VMs get no Rosetta share (MC-2 read strictly) | same |
 | The Ubuntu signing key fingerprint is checked by the managing session from two sources; please confirm it | ADR 0008 (filled in at approval point D1) |
 
-## 3. M1 and later
+## 3. M1, Linux VM and images
+
+State on 20 November 2026: the code is built and `make m1-gate` passes, but no VM has been booted. The steps below are what you can check now. The steps on real VMs are added after the managing session has run approval points B1 to B3.
+
+| Step | Command | Expected |
+|---|---|---|
+| 3.1 | `make m1-gate` | Ends with `m1-gate: passed`, exit 0 (about 15 minutes; it builds a Release `aviaryd` and fuzzes six parsers for 30 seconds each) |
+| 3.2 | `.build/debug/aviary-integration --list` | 15 scenarios; 14 say "boots VMs" |
+| 3.3 | `.build/debug/aviary-integration boot-hello; echo $?` | Refuses: it boots VMs only with `AVIARY_ALLOW_VM=1`; exit 64 |
+| 3.4 | `gpg --show-keys --with-fingerprint imagebuilder/keys/ubuntu-cloud-images.asc` | `D2EB 4462 6FDD C30B 513D 5BB7 1A5D 6C4C 7DB8 7C81`, `UEC Image Automatic Signing Key <cdimage@ubuntu.com>`. Compare it with the cloud image key on Ubuntu's security FAQ page (`wiki.ubuntu.com/SecurityTeam/FAQ`). This is the one check only you can close |
+| 3.5 | `ls .build/xcode/Build/Products/Debug/Aviary.app/Contents/Helpers` | `aviary`, `avx-imagebuilder`, `av-netstack` |
+
+Not verified by anyone yet: every boot, the base image build, the guest on real Linux, the vsock channels on a real VM, the build network, Rosetta in a run VM, cloud-init reading the seed, and all timings.
+
+## 4. M2 and later
 
 Added as each milestone is built.

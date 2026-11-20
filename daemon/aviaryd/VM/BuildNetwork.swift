@@ -89,7 +89,12 @@ public final class BuildNetwork: Sendable {
     static let stopRetryDelay: Duration = .milliseconds(100)
 
     /// ADR 0007, gateway crash: the VM loses its network and ends as a Stop does. For a build VM
-    /// that fails the build at the step it was on.
+    /// that fails the build at the step it was on. The stop carries the message as its fault, so
+    /// the build reads "network gateway stopped" as its reason, and the stop is never clean.
+    ///
+    /// Spec is silent, and ADR 0007 and B16 do not say when a gateway death stops mattering. The
+    /// safe reading: a death at any time before the VM has stopped fails the build, also after
+    /// `cleanImage`, since aviaryd cannot know whether the guest still needed the network.
     private func gatewayStopped(_ vm: VMID, _ message: String) {
         report(message)
         let manager = self.manager.withLock { $0.value }
@@ -101,7 +106,7 @@ public final class BuildNetwork: Sendable {
         Task {
             for attempt in 1...Self.stopTries {
                 do throws(AviaryError) {
-                    try await manager.stop(vm)
+                    try await manager.stop(vm, fault: message)
                     return
                 } catch  where error.code == .notFound {
                     // The netstack died while the VM was still starting, before the manager
