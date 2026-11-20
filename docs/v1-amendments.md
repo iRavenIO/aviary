@@ -4,7 +4,7 @@ Date: 13 November 2026. Owner: Kousha Ghodsizad.
 
 The build specification (`agentbox-build-specification-r2.pdf`) stays the source of truth for behaviour. This document lists where v1 differs from it. Read the specification section first, then the amendment that names it. Where the two disagree, this document wins for v1.
 
-The amendments come from a design review of 13 November 2026: five reviewers read the specification and the research proposal in full, and the findings behind amendments A1, A2, A3, A4, A6, B1, B2, B4, B5, B7 and C1 were checked again against the specification's text. Nothing in the review was tested in a real VM; the spikes (ADR 0005) and the milestones do that. Amendments B14 to B18 were added on 14 November 2026 from the finding of spike 1 (`docs/spikes/s1-network-door.md`), and B19 from building M0.
+The amendments come from a design review of 13 November 2026: five reviewers read the specification and the research proposal in full, and the findings behind amendments A1, A2, A3, A4, A6, B1, B2, B4, B5, B7 and C1 were checked again against the specification's text. Nothing in the review was tested in a real VM; the spikes (ADR 0005) and the milestones do that. Amendments B14 to B18 were added on 14 November 2026 from the finding of spike 1 (`docs/spikes/s1-network-door.md`), and B19 from building M0. B20 and the port numbers of A1 come from M1 planning on 20 November 2026 (`docs/plans/m1-plan.md`).
 
 Names follow ADR 0001 (`aviaryd`, `av-proxy`, `~/.aviary/`). Section and test numbers are the specification's.
 
@@ -23,6 +23,8 @@ By decision D4 an overstated guarantee is a defect. Each item changes the mechan
 The specification has the guest connect to the host on vsock ports 1024 to 1027. On Linux any unprivileged process can open such a connection, so the agent could send control messages, terminal data or files as if it were `aviary-guest`.
 
 Change: `aviary-guest` listens on vsock ports below 1024, which only root can bind in the guest, and `aviaryd` connects in. The host opens each channel once per boot. A test in the security suite has an unprivileged guest process try to open or serve each channel and fail.
+
+Ports, from M1 planning: control 1020, terminal 1021, events 1022, bulk 1023. The guest serves one host connection per channel at a time and takes a new one only after the old one has closed. That is how "once per boot" is read, so the resend after a reconnect in spec 14.3 still works. The heartbeat is a control message (spec 14.3), not an event.
 
 ### A2. The daemon reads VM output without a sandbox (spec 6.1, 7.5, 7.7, 14.3)
 
@@ -191,6 +193,14 @@ With the Mac saturated, a guest printed nothing for minutes while its state stay
 ### B19. Where the `aviary` command lives in the app (spec 15.4)
 
 Spec 15.4 puts the command beside the app's executable in `Contents/MacOS`. On the Mac's default case-insensitive volume `aviary` and `Aviary` are one file name, so the command overwrites the app. The command is `Contents/Helpers/aviary`; the shims and the path set up for the shell point there. `aviaryd` stays in `Contents/MacOS`.
+
+### B20. Claude Code enters the base image by its native installer (spec 8.3, 12.1, 12.3)
+
+Spec 12.1 gives Claude Code's install script as `npm install -g @anthropic-ai/claude-code@${version}`, and 12.3 installs the npm package at a pinned version. Spec 8.3 step 4 lets the build VM reach the npm registry and the agent's download hosts; step 5 installs Node.js 22 LTS and then the agent at its pinned version.
+
+Change, decided by the owner on 20 November 2026: the base image build installs Claude Code with its native installer, not with npm. The version is pinned on the day the base build is approved. The build checks the downloaded binary against a SHA-256 written into the base image template in the same commit. The installer's address, its checksum source and its download host are read from Claude Code's official documentation before that build, not written from memory; the download host is the one the build rules of 8.3 step 4 allow for the agent. The agent no longer needs the npm registry. Node.js 22 stays in the base image, because 8.3 step 5 lists it apart from the agent. The verify command stays `claude --version`.
+
+Verify in: the M1 base image build, which checks the binary's SHA-256 and the version it reports.
 
 ## Part C: the build plan for v1
 

@@ -43,7 +43,7 @@ Ask these one at a time, in this order. Do not act on any of them without a yes.
 1. Commit and push tasks 30 and 31 and the review fixes? They are built and pass the gate (20 November 2026). Each commit so far had its own yes (`a51ac9c`, `cc37821`).
 2. Accept ADR 0004 (schema checks generated from the schemas, no validator package), already built on that basis?
 3. Run spike 2? It downloads Ubuntu packages (node, npm, git), one open-source test project (proposed: `eslint/eslint`) and its npm dependencies, and boots one local Linux VM several times.
-4. Is `images.autoRebuild` deferred in v1 (finding L7 of the configuration review)? If yes it gets a gate row and a `V1Defaults` row.
+4. Answered on 20 November 2026: `images.autoRebuild` stays on and ungated (finding L7 closed). The other answers on M1 are in the rulings at the end of section 1 of `docs/plans/m1-plan.md`.
 5. Later, before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
 
 Further open questions are in section 12 of the project definition.
@@ -204,7 +204,7 @@ Read this section first, then sections 1, 3 and 13.
 1. Ask the owner to commit and push tasks 30, 31 and the review fixes.
 2. The open decisions of section 3, one at a time.
 3. Look at the six images of `.build/render/` and open `Aviary.app` once in dark and once in light (the person's check of task 31).
-4. M1 planning: read spec 8.1 to 8.8 in full first, then write `docs/plans/m1-plan.md` like the M0 plan. M1 boots VMs and downloads a base image, so its build needs its own approvals. Spike 2 has to run before M2, spike 3 before M2 and M3.
+4. M1: the plan is drafted in `docs/plans/m1-plan.md` (20 November 2026, 32 tasks, 23 of them offline, 5 approval points). The manager ruled on eleven of its questions (table at the end of its section 1); Q1, Q4, Q5, Q11, Q14 and Q16 wait for the owner, asked one at a time. The spike 1 cache `~/Library/Caches/aviary-spikes/` no longer exists, so spike 2 and M1 both need the Ubuntu image downloaded again. Earlier wording of this step: read spec 8.1 to 8.8 in full first, then write the plan like the M0 plan. M1 boots VMs and downloads a base image, so its build needs its own approvals. Spike 2 has to run before M2, spike 3 before M2 and M3.
 
 ### How to run a helper
 

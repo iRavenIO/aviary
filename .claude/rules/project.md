@@ -1,0 +1,41 @@
+# Aviary project rules
+
+Rules for every session in this repository. The state of the work is in `docs/HANDOVER.md`
+(read its section 14 first).
+
+## Standing go-ahead (owner, 20 November 2026)
+
+The owner asked the managing session to carry the project forward by itself, step by step, to an
+acceptable finished state, and not to wait for him. He is away and will test at the end.
+
+- Plan and build each milestone without asking. Decide open points yourself, from the
+  specification, the amendments, the ADRs and the project's goals. Record each decision where it
+  belongs (plan rulings, an amendment, an ADR).
+- Covered without asking: local file changes, commits and pushes to the private GitLab project,
+  the downloads a plan's approval point names, and booting local VMs on this Mac.
+- Report after every step in text. Do not wait for an answer.
+- Manage the Mac's resources. Check free disk before every download, build and VM boot. Keep to
+  the thresholds of ADR 0007. Delete caches and build output you made once a step no longer
+  needs them. Leave no process running after a step.
+- Keep one test plan for the owner up to date: `docs/owner-test-plan.md`. It lists what he
+  should test by hand, step by step, with the expected result, and what was not verified.
+
+Still stop and ask, even under this go-ahead:
+
+- Anything destructive, irreversible or outward-facing: making the project public, a licence,
+  publishing a release, deleting data outside this repository and its own caches.
+- Real credentials. Spike 3 and anything else that needs a real account or key: look in Vault
+  first; if it is not there, leave the step, record it in the test plan and go on.
+- `sudo`, system settings, and any change to the Mac's network that the repository has not
+  already documented and tested.
+
+## Fixed rules
+
+- Use the Aviary names everywhere (ADR 0001), never `agentbox` or `ab-`.
+- Do not reopen a decision of the specification silently. A change to it is an amendment in
+  `docs/v1-amendments.md` with its reason.
+- No test and no trial run may read or change the real `~/.aviary` or
+  `~/Library/Application Support/Aviary`.
+- Builders follow `docs/plans/builder-rules.md`. One owner per file. The managing session runs
+  the checks itself after every task or group and never reports a builder's claim as a result.
+- Anything subtle or security-relevant gets an independent review before its commit.
