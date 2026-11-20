@@ -128,6 +128,34 @@ public struct DataFolder: Sendable, Equatable {
         return folder
     }
 
+    /// Opens a data folder that already exists, for reading only (ruling Q2: the CLI reads the
+    /// data folder and never changes it). Creates nothing and changes no mode. Returns nil when
+    /// nothing is at `root`. Refuses a root that is a symbolic link or not a folder, as `open`
+    /// does. Subfolders may be missing; a reader treats a missing one as empty.
+    public static func openReadOnly(root: URL) throws -> DataFolder? {
+        let path = root.path
+        var info = stat()
+        guard lstat(path, &info) == 0 else {
+            if errno == ENOENT { return nil }
+            throw AviaryError(
+                .internal,
+                message:
+                    "The data folder at \(path) could not be read: \(String(cString: strerror(errno)))"
+            )
+        }
+        switch info.st_mode & S_IFMT {
+        case S_IFDIR:
+            return DataFolder(root: URL(fileURLWithPath: path, isDirectory: true))
+        case S_IFLNK:
+            throw AviaryError(
+                .invalidState,
+                message: "The data folder at \(path) is a symbolic link. Aviary refuses it.")
+        default:
+            throw AviaryError(
+                .invalidState, message: "The data folder at \(path) exists and is not a folder.")
+        }
+    }
+
     /// Creates `url` (and missing parents with default modes) and sets its mode. A symbolic
     /// link or a file in its place is an error.
     static func ensureDirectory(_ url: URL, mode: mode_t, label: String) throws {

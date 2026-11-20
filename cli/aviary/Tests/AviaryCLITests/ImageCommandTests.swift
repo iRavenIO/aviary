@@ -296,6 +296,7 @@ struct ImageSandbox {
         try await fixture.database.close()
         let before = try Data(contentsOf: fixture.database.url)
         let entries = try FileManager.default.contentsOfDirectory(atPath: fixture.dataRoot).sorted()
+        let everything = Self.tree(fixture.dataRoot)
         for command in [["image", "status"], ["image", "list"], ["image", "logs"]] {
             let result = await fixture.run(command)
             #expect(result.status == ExitStatus.valid)
@@ -304,7 +305,18 @@ struct ImageSandbox {
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: fixture.dataRoot).sorted()
                 == entries)
+        #expect(Self.tree(fixture.dataRoot) == everything, "no path or mode changed anywhere")
         fixture.sandbox.remove()
+    }
+
+    /// Every path under `root` with its mode.
+    private static func tree(_ root: String) -> [String: mode_t] {
+        var result: [String: mode_t] = [:]
+        var info = stat()
+        for path in (try? FileManager.default.subpathsOfDirectory(atPath: root)) ?? [] {
+            if lstat(root + "/" + path, &info) == 0 { result[path] = info.st_mode }
+        }
+        return result
     }
 
     // MARK: list

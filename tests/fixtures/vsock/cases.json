@@ -78,7 +78,7 @@
       "channel": "control",
       "direction": "guestToHost",
       "expect": "value",
-      "reason": "manifest with packages, runtimes and setuid files"
+      "reason": "manifest with packages and their architectures, runtimes, and setuid and setgid files with modes"
     },
     {
       "name": "manifest-empty",
@@ -87,6 +87,14 @@
       "direction": "guestToHost",
       "expect": "value",
       "reason": "manifest with empty lists"
+    },
+    {
+      "name": "manifest-setuid-and-setgid",
+      "file": "manifest-setuid-and-setgid",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a file with both special bits"
     },
     {
       "name": "configure-build",
@@ -566,7 +574,7 @@
       "channel": "control",
       "direction": "guestToHost",
       "expect": "refuseMessage",
-      "reason": "an unknown entry field"
+      "reason": "an unknown package field"
     },
     {
       "name": "manifest-entry-empty-name",
@@ -577,12 +585,148 @@
       "reason": "an empty package name"
     },
     {
-      "name": "manifest-setuid-not-string",
-      "file": "manifest-setuid-not-string",
+      "name": "manifest-setuid-not-object",
+      "file": "manifest-setuid-not-object",
       "channel": "control",
       "direction": "guestToHost",
       "expect": "refuseMessage",
-      "reason": "a number in a path list"
+      "reason": "a number where a setuid entry belongs"
+    },
+    {
+      "name": "manifest-setuid-bare-path",
+      "file": "manifest-setuid-bare-path",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a bare path without its mode"
+    },
+    {
+      "name": "manifest-package-no-architecture",
+      "file": "manifest-package-no-architecture",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a package without its architecture"
+    },
+    {
+      "name": "manifest-package-empty-architecture",
+      "file": "manifest-package-empty-architecture",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty architecture"
+    },
+    {
+      "name": "manifest-package-architecture-space",
+      "file": "manifest-package-architecture-space",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an architecture with a space"
+    },
+    {
+      "name": "manifest-package-architecture-too-long",
+      "file": "manifest-package-architecture-too-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an architecture of 257 bytes"
+    },
+    {
+      "name": "manifest-package-architecture-number",
+      "file": "manifest-package-architecture-number",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number as the architecture"
+    },
+    {
+      "name": "manifest-entry-runtime-architecture",
+      "file": "manifest-entry-runtime-architecture",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a runtime takes no architecture"
+    },
+    {
+      "name": "manifest-setuid-no-mode",
+      "file": "manifest-setuid-no-mode",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a setuid entry without its mode"
+    },
+    {
+      "name": "manifest-setuid-no-path",
+      "file": "manifest-setuid-no-path",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a setuid entry without its path"
+    },
+    {
+      "name": "manifest-setuid-extra-field",
+      "file": "manifest-setuid-extra-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown setuid field"
+    },
+    {
+      "name": "manifest-setuid-mode-number",
+      "file": "manifest-setuid-mode-number",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number as the mode"
+    },
+    {
+      "name": "manifest-setuid-mode-short",
+      "file": "manifest-setuid-mode-short",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode of three digits"
+    },
+    {
+      "name": "manifest-setuid-mode-long",
+      "file": "manifest-setuid-mode-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode of five digits"
+    },
+    {
+      "name": "manifest-setuid-mode-not-octal",
+      "file": "manifest-setuid-mode-not-octal",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode with the digit 8"
+    },
+    {
+      "name": "manifest-setuid-mode-empty",
+      "file": "manifest-setuid-mode-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty mode"
+    },
+    {
+      "name": "manifest-setuid-mode-no-special-bit",
+      "file": "manifest-setuid-mode-no-special-bit",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode without setuid or setgid"
+    },
+    {
+      "name": "manifest-setuid-mode-sticky-only",
+      "file": "manifest-setuid-mode-sticky-only",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a mode with the sticky bit only"
     },
     {
       "name": "configure-build-empty-id",

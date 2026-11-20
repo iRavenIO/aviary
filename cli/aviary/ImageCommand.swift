@@ -68,10 +68,9 @@ struct ImageSession {
 
     var context: CLIContext { session.context }
 
-    /// The name of the live build log inside `images/.building/<build-id>/`.
-    // Spec is silent on the file name (ruling R9 says "one file"). The build driver of task 17
-    // writes this name.
-    static let liveLogName = "build.log"
+    /// The name of the live build log inside `images/.building/<build-id>/`, as the build driver
+    /// writes it.
+    static let liveLogName = BuildLog.fileName
 
     /// Loads the configuration. Returns `nil` after printing the reason when it is invalid.
     /// With `needsProject`, a folder with no project is refused (usage); without it, the
@@ -147,36 +146,17 @@ struct ImageSession {
     /// `nil` when neither exists yet.
     func logBytes(of build: ImageBuild) throws -> Data? {
         if let hash = build.logBlob {
-            return try Self.readBlob(hash: hash, in: dataRoot)
+            // Read-only (ruling Q2): this opens the data folder without creating anything.
+            guard let folder = try DataFolder.openReadOnly(root: dataRoot) else {
+                throw AviaryError(.notFound, message: "The log blob \(hash) is missing.")
+            }
+            return try BlobReader(folder: folder).get(hash: hash)
         }
         let live = dataRoot.appendingPathComponent(
             "images/.building/\(build.id)/\(Self.liveLogName)")
         // The build id comes from the database or the command line; it must not leave the folder.
         guard !build.id.contains("/"), !build.id.contains("..") else { return nil }
         return try? Data(contentsOf: live)
-    }
-
-    /// Reads a blob of spec 13.11 without opening the data folder for writing, so the read-only
-    /// rule of Q2 holds (`BlobStore` needs a `DataFolder`, which only `open` can make, and
-    /// `open` creates folders).
-    static func readBlob(hash: String, in root: URL) throws -> Data {
-        guard ContentHash.isSHA256Hex(hash) else {
-            throw AviaryError(.invalidState, message: "\"\(hash)\" is not a blob hash.")
-        }
-        let characters = Array(hash)
-        let url = root.appendingPathComponent("blobs", isDirectory: true)
-            .appendingPathComponent(String(characters[0...1]), isDirectory: true)
-            .appendingPathComponent(String(characters[2...3]), isDirectory: true)
-            .appendingPathComponent("\(hash).lz4", isDirectory: false)
-        guard let stored = try? Data(contentsOf: url) else {
-            throw AviaryError(.notFound, message: "The log blob \(hash) is missing.")
-        }
-        guard let data = try? (stored as NSData).decompressed(using: .lz4) as Data,
-            ContentHash.sha256Hex(data) == hash
-        else {
-            throw AviaryError(.internal, message: "The log blob \(hash) is damaged.")
-        }
-        return data
     }
 
     /// Prints `error` and returns its exit status.

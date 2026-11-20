@@ -1,1 +1,1 @@
-{"packages":[{"arch":"arm64","name":"bash","version":"5.2.21-2ubuntu4"}],"runtimeVersions":[{"name":"node","version":"22.11.0"}],"setuidFiles":["/usr/bin/passwd","/usr/bin/su"],"type":"manifest"}
+{"packages":[{"arch":"arm64","architecture":"arm64","name":"bash","version":"5.2.21-2ubuntu4"}],"runtimeVersions":[{"name":"node","version":"22.11.0"}],"setuidFiles":[{"mode":"2755","path":"/usr/bin/chage"},{"mode":"4755","path":"/usr/bin/passwd"},{"mode":"4755","path":"/usr/bin/su"}],"type":"manifest"}

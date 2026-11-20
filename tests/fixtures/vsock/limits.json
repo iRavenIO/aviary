@@ -26,6 +26,7 @@
   "runtimeVersions": 256,
   "scriptBytes": 524288,
   "setuidFiles": 4096,
+  "setuidModeDigits": 4,
   "stateBytes": 64,
   "stepIndexMax": 9999,
   "stepNameBytes": 256,

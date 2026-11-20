@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -406,10 +407,11 @@ func TestBuildSession(t *testing.T) {
 	if !ok {
 		t.Fatalf("collectManifest answered %#v", m)
 	}
-	if len(man.Packages) != 2 || man.Packages[0] != (proto.ManifestEntry{Name: "bash", Version: "5.2.21-2ubuntu4"}) {
+	if len(man.Packages) != 2 || man.Packages[0] != (proto.ManifestPackage{Name: "bash", Version: "5.2.21-2ubuntu4", Architecture: "arm64"}) {
 		t.Fatalf("packages %+v", man.Packages)
 	}
-	if len(man.RuntimeVersions) != 0 || len(man.SetuidFiles) != 1 || man.SetuidFiles[0] != "/usr/bin/su" {
+	if len(man.RuntimeVersions) != 0 || len(man.SetuidFiles) != 1 || man.SetuidFiles[0].Path != "/usr/bin/su" ||
+		!proto.ValidSetuidMode(man.SetuidFiles[0].Mode) || man.SetuidFiles[0].Mode[0] != '4' {
 		t.Fatalf("manifest %+v", man)
 	}
 
@@ -854,11 +856,18 @@ func TestServeNeedsControlAndEvents(t *testing.T) {
 func TestManifestFrom(t *testing.T) {
 	got := ManifestFrom(manifest.Manifest{
 		Packages: []manifest.Package{{Name: "bash", Version: "5.2", Architecture: "arm64"}},
-		Setuid:   []manifest.SpecialFile{{Path: "/usr/bin/su", Mode: "4755", Setuid: true}},
+		Setuid: []manifest.SpecialFile{
+			{Path: "/usr/bin/su", Mode: "4755", Setuid: true},
+			{Path: "/usr/bin/chage", Mode: "2755", Setgid: true},
+		},
 	})
-	if len(got.Packages) != 1 || got.Packages[0] != (proto.ManifestEntry{Name: "bash", Version: "5.2"}) ||
-		len(got.SetuidFiles) != 1 || got.SetuidFiles[0] != "/usr/bin/su" || got.RuntimeVersions == nil {
+	if len(got.Packages) != 1 || got.Packages[0] != (proto.ManifestPackage{Name: "bash", Version: "5.2", Architecture: "arm64"}) ||
+		got.RuntimeVersions == nil {
 		t.Fatalf("manifest %+v", got)
+	}
+	want := []proto.SetuidFile{{Path: "/usr/bin/su", Mode: "4755"}, {Path: "/usr/bin/chage", Mode: "2755"}}
+	if !reflect.DeepEqual(got.SetuidFiles, want) {
+		t.Fatalf("setuid files %+v", got.SetuidFiles)
 	}
 	if err := got.Validate(); err != nil {
 		t.Fatal(err)

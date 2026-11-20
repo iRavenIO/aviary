@@ -205,7 +205,18 @@ import Testing
             .heartbeat(GuestHeartbeat(sequence: -1, time: 0)),
             .heartbeat(GuestHeartbeat(sequence: GuestLimits.maxSafeInteger + 1, time: 0)),
             .stepResult(StepResult(index: 0, exitCode: 300, durationMs: 0)),
-            .manifest(GuestManifest(packages: [], runtimeVersions: [], setuidFiles: ["x"])),
+            .manifest(
+                GuestManifest(
+                    packages: [], runtimeVersions: [],
+                    setuidFiles: [ManifestSetuidFile(path: "x", mode: "4755")])),
+            .manifest(
+                GuestManifest(
+                    packages: [], runtimeVersions: [],
+                    setuidFiles: [ManifestSetuidFile(path: "/x", mode: "0755")])),
+            .manifest(
+                GuestManifest(
+                    packages: [ManifestPackage(name: "a", version: "1", architecture: "")],
+                    runtimeVersions: [], setuidFiles: [])),
         ]
         for message in guest {
             #expect(throws: AviaryError.self) { try message.payload() }
@@ -268,10 +279,12 @@ import Testing
 
     @Test func largeManifestFitsInAFrame() throws {
         let packages = (0..<4_000).map {
-            ManifestEntry(name: "package-\($0)", version: "1.2.3-4ubuntu5")
+            ManifestPackage(name: "package-\($0)", version: "1.2.3-4ubuntu5", architecture: "arm64")
         }
         let message = GuestControlMessage.manifest(
-            GuestManifest(packages: packages, runtimeVersions: [], setuidFiles: ["/usr/bin/su"]))
+            GuestManifest(
+                packages: packages, runtimeVersions: [],
+                setuidFiles: [ManifestSetuidFile(path: "/usr/bin/su", mode: "4755")]))
         #expect(try GuestControlMessage.decode(frame: message.frame()) == message)
     }
 
@@ -402,6 +415,7 @@ import Testing
             "runtimeVersions": GuestLimits.runtimeVersions,
             "manifestFieldBytes": GuestLimits.manifestFieldBytes,
             "setuidFiles": GuestLimits.setuidFiles,
+            "setuidModeDigits": GuestLimits.setuidModeDigits,
             "stepOutputBytes": GuestLimits.stepOutputBytes,
             "portControl": Int(GuestPort.control.rawValue),
             "portTerminal": Int(GuestPort.terminal.rawValue),
@@ -526,6 +540,11 @@ enum GuestFixtures {
     static let hello = GuestHello(
         protocolNumber: 1, guestVersion: "0.1.0+0123456789ab", os: "Ubuntu 24.04.3 LTS",
         bootTime: 1_763_625_600_000_000, imageId: "img_" + ulid)
+    static let manifestPackages = [
+        ManifestPackage(name: "bash", version: "5.2.21-2ubuntu4", architecture: "arm64"),
+        ManifestPackage(name: "nodejs", version: "22.11.0", architecture: "arm64"),
+        ManifestPackage(name: "tzdata", version: "2024a-3ubuntu1.1", architecture: "all"),
+    ]
 
     static let expected: [String: Message] = {
         var noImage = hello
@@ -547,12 +566,19 @@ enum GuestFixtures {
             "manifest": .guest(
                 .manifest(
                     GuestManifest(
-                        packages: [
-                            ManifestEntry(name: "bash", version: "5.2.21-2ubuntu4"),
-                            ManifestEntry(name: "nodejs", version: "22.11.0"),
-                        ],
+                        packages: manifestPackages,
                         runtimeVersions: [ManifestEntry(name: "node", version: "22.11.0")],
-                        setuidFiles: ["/usr/bin/passwd", "/usr/bin/su"]))),
+                        setuidFiles: [
+                            ManifestSetuidFile(path: "/usr/bin/chage", mode: "2755"),
+                            ManifestSetuidFile(path: "/usr/bin/passwd", mode: "4755"),
+                            ManifestSetuidFile(path: "/usr/bin/su", mode: "4755"),
+                        ]))),
+            "manifest-setuid-and-setgid": .guest(
+                .manifest(
+                    GuestManifest(
+                        packages: manifestPackages,
+                        runtimeVersions: [ManifestEntry(name: "node", version: "22.11.0")],
+                        setuidFiles: [ManifestSetuidFile(path: "/usr/lib/demo", mode: "6750")]))),
             "manifest-empty": .guest(
                 .manifest(GuestManifest(packages: [], runtimeVersions: [], setuidFiles: []))),
             "configure-build": .host(

@@ -84,32 +84,36 @@ extension GRDB.Database {
         return (highest ?? 0) + 1
     }
 
-    /// A ready version of a line with this image key, newest first. The build driver uses it to
-    /// skip a build whose result already exists (spec 8.4 step 1).
-    public func readyImage(withKey key: String, in line: ImageLine) throws -> Image? {
+    /// The versions of a line with this image key that may become current again, newest first
+    /// (spec 8.4 step 1: "a Ready version with that key ... becomes current"). These are the
+    /// versions in state `ready` or `superseded`; both count as Ready (spec 8.6). A version in
+    /// state `deleting` is never one. The caller still checks that the version's folder exists.
+    public func reusableImages(withKey key: String, in line: ImageLine) throws -> [Image] {
         let (clause, arguments) = line.predicate
-        return try Image.fetchOne(
+        return try Image.fetchAll(
             self,
             sql: """
-                SELECT * FROM images WHERE \(clause) AND imageKey = ? AND state = 'ready'
-                ORDER BY version DESC LIMIT 1
+                SELECT * FROM images WHERE \(clause) AND imageKey = ?
+                AND state IN ('ready', 'superseded')
+                ORDER BY version DESC
                 """,
             arguments: arguments + [key])
     }
 
-    /// Makes the ready version `id` the current one of its line and marks the version that was
-    /// current `superseded`, in the caller's transaction. Either both changes are kept or, when
-    /// the transaction is rolled back, neither.
+    /// Makes version `id` the current one of its line and marks the version that was current
+    /// `superseded`, in the caller's transaction. Either both changes are kept or, when the
+    /// transaction is rolled back, neither. A `superseded` version becomes `ready` again, so a
+    /// configuration changed back reuses its earlier version (spec 8.4 step 1).
     ///
     /// `betweenSteps` runs after the old version is demoted and before the new one is promoted.
     /// Tests use it to cut the activation in the middle.
     ///
-    /// Throws `.notFound` for an unknown id and `.invalidState` for a version that is not ready.
+    /// Throws `.notFound` for an unknown id and `.invalidState` for a version being deleted.
     public func activateImage(id: String, betweenSteps: (() throws -> Void)? = nil) throws {
         guard let image = try image(id: id) else {
             throw AviaryError(.notFound, message: "The image \(id) does not exist.")
         }
-        guard image.state == .ready else {
+        guard image.state == .ready || image.state == .superseded else {
             throw AviaryError(
                 .invalidState,
                 message: "The image \(id) is \(image.state.rawValue), so it cannot become current.")
@@ -120,7 +124,8 @@ extension GRDB.Database {
                 "UPDATE images SET current = 0, state = 'superseded' WHERE \(clause) AND current = 1 AND id <> ?",
             arguments: arguments + [id])
         try betweenSteps?()
-        try execute(sql: "UPDATE images SET current = 1 WHERE id = ?", arguments: [id])
+        try execute(
+            sql: "UPDATE images SET current = 1, state = 'ready' WHERE id = ?", arguments: [id])
     }
 
     // MARK: Builds

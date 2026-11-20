@@ -97,6 +97,12 @@ var fixtureHello = Hello{
 	BootTime: 1_763_625_600_000_000, ImageID: "img_" + fixtureULID,
 }
 
+var fixturePackages = []ManifestPackage{
+	{Name: "bash", Version: "5.2.21-2ubuntu4", Architecture: "arm64"},
+	{Name: "nodejs", Version: "22.11.0", Architecture: "arm64"},
+	{Name: "tzdata", Version: "2024a-3ubuntu1.1", Architecture: "all"},
+}
+
 // expectedValues are the values of the Swift test's GuestFixtures.expected.
 func expectedValues() map[string]Message {
 	noImage := fixtureHello
@@ -112,15 +118,21 @@ func expectedValues() map[string]Message {
 		"step-result-failed": StepResult{Index: 2, ExitCode: 1, DurationMs: 812},
 		"step-result-killed": StepResult{Index: 3, ExitCode: -1, DurationMs: 1_800_000},
 		"manifest": Manifest{
-			Packages: []ManifestEntry{
-				{Name: "bash", Version: "5.2.21-2ubuntu4"},
-				{Name: "nodejs", Version: "22.11.0"},
-			},
+			Packages:        fixturePackages,
 			RuntimeVersions: []ManifestEntry{{Name: "node", Version: "22.11.0"}},
-			SetuidFiles:     []string{"/usr/bin/passwd", "/usr/bin/su"},
+			SetuidFiles: []SetuidFile{
+				{Path: "/usr/bin/chage", Mode: "2755"},
+				{Path: "/usr/bin/passwd", Mode: "4755"},
+				{Path: "/usr/bin/su", Mode: "4755"},
+			},
 		},
 		"manifest-empty": Manifest{
-			Packages: []ManifestEntry{}, RuntimeVersions: []ManifestEntry{}, SetuidFiles: []string{},
+			Packages: []ManifestPackage{}, RuntimeVersions: []ManifestEntry{}, SetuidFiles: []SetuidFile{},
+		},
+		"manifest-setuid-and-setgid": Manifest{
+			Packages:        fixturePackages,
+			RuntimeVersions: []ManifestEntry{{Name: "node", Version: "22.11.0"}},
+			SetuidFiles:     []SetuidFile{{Path: "/usr/lib/demo", Mode: "6750"}},
 		},
 		"configure-build": ConfigureBuild{
 			BuildID: "build_" + fixtureULID, CACertificate: "",
@@ -161,8 +173,8 @@ func expectedValues() map[string]Message {
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 106 {
-		t.Errorf("cases.json has %d cases, want 106", len(cases))
+	if len(cases) != 124 {
+		t.Errorf("cases.json has %d cases, want 124", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}
@@ -402,6 +414,7 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"runtimeVersions":       RuntimeVersions,
 		"manifestFieldBytes":    ManifestFieldBytes,
 		"setuidFiles":           SetuidFiles,
+		"setuidModeDigits":      SetuidModeDigits,
 		"stepOutputBytes":       StepOutputBytes,
 		"portControl":           int64(PortControl),
 		"portTerminal":          int64(PortTerminal),

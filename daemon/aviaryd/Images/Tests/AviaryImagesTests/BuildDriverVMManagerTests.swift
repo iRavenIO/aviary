@@ -50,8 +50,15 @@ private final class ProtocolGuest: Sendable {
                         Self.write(
                             .manifest(
                                 GuestManifest(
-                                    packages: [ManifestEntry(name: "git", version: "1:2.43.0")],
-                                    runtimeVersions: [], setuidFiles: ["/usr/bin/su"])),
+                                    packages: [
+                                        ManifestPackage(
+                                            name: "git", version: "1:2.43.0",
+                                            architecture: "arm64")
+                                    ],
+                                    runtimeVersions: [],
+                                    setuidFiles: [
+                                        ManifestSetuidFile(path: "/usr/bin/su", mode: "4755")
+                                    ])),
                             to: fd)
                     case .cleanImage:
                         Self.write(.status(GuestStatus(state: "cleaned")), to: fd)
@@ -103,9 +110,10 @@ private final class ProtocolDriver: VMDriver {
     private let onStop: @Sendable (VMDriverStop) -> Void
     private let stops = Mutex(0)
 
-    init(onStop: @escaping @Sendable (VMDriverStop) -> Void) {
+    /// With `ignoresPoweroff` the guest takes `poweroff` and never powers off.
+    init(ignoresPoweroff: Bool, onStop: @escaping @Sendable (VMDriverStop) -> Void) {
         self.onStop = onStop
-        fake = ProtocolConnector(onPoweroff: { onStop(.guestStopped) })
+        fake = ProtocolConnector(onPoweroff: { if !ignoresPoweroff { onStop(.guestStopped) } })
     }
 
     var stopCalls: Int { stops.withLock { $0 } }
@@ -132,6 +140,14 @@ private struct SeenConfiguration: Sendable {
 private final class ProtocolDriverFactory: VMDriverFactory {
     private let seen = Mutex<[SeenConfiguration]>([])
     private let drivers = Mutex<[ProtocolDriver]>([])
+    private let ignoresPoweroff: Bool
+
+    init(ignoresPoweroff: Bool = false) {
+        self.ignoresPoweroff = ignoresPoweroff
+    }
+
+    /// The `poweroff` messages every guest received.
+    var poweroffs: Int { all.flatMap(\.fake.received).filter { $0 == .poweroff }.count }
 
     var configurations: [SeenConfiguration] { seen.withLock { $0 } }
     var all: [ProtocolDriver] { drivers.withLock { $0 } }
@@ -149,7 +165,7 @@ private final class ProtocolDriverFactory: VMDriverFactory {
                     storageDevices: config.storageDevices.count,
                     networkDevices: config.networkDevices.count))
         }
-        let driver = ProtocolDriver(onStop: onStop)
+        let driver = ProtocolDriver(ignoresPoweroff: ignoresPoweroff, onStop: onStop)
         drivers.withLock { $0.append(driver) }
         return driver
     }
@@ -202,6 +218,8 @@ private final class ProtocolDriverFactory: VMDriverFactory {
             fromFolder: try ImageStore(folder: h.folder).versionFolder(of: version))
         #expect(manifest.packages.installed.map(\.name) == ["git"])
         #expect(manifest.setuid.map(\.path) == ["/usr/bin/su"])
+        #expect(manifest.packages.installed.map(\.architecture) == ["arm64"])
+        #expect(manifest.setuid.map(\.mode) == ["4755"], "the mode crossed the wire")
         let vms = try await h.database.read { db in try db.vms(in: .stopped) }
         #expect(vms.count == 1)
         #expect(vms.first?.kind == .build)
@@ -209,5 +227,72 @@ private final class ProtocolDriverFactory: VMDriverFactory {
         #expect(h.children(h.folder.vms).isEmpty, "the VM manager deleted the VM's folder")
         #expect(h.children(h.folder.buildingImages).isEmpty)
         await h.remove()
+    }
+
+    /// Spec 8.4 step 8 and 8.8 step 10 on the build path: one `poweroff`, a grace of 10
+    /// seconds, then the framework's `stop()`, and the build fails at step `poweroff` because
+    /// the VM was forced. Before the fix the adapter sent its own `poweroff`, waited 10 seconds
+    /// and then called the manager's `stop`, which sent a second one and waited 10 more.
+    @Test func aGuestThatIgnoresPoweroffIsAskedOnceAndForcedAfterTheGrace() async throws {
+        let h = try await BuildHarness()
+        let factory = ProtocolDriverFactory(ignoresPoweroff: true)
+        let clock = TestClock()
+        let manager = VMManager(
+            folder: h.folder, records: DatabaseVMRecords(database: h.database),
+            driverFactory: factory,
+            config: LinuxConfig(rosettaAvailability: { .installed }, validator: { _ in }),
+            budget: MemoryBudget(totalBytes: 64 * gib), freeBytes: { 50 * gib }, clock: clock)
+        let driver = BuildDriver(
+            folder: h.folder, database: h.database, host: VMManagerBuildHost(manager: manager),
+            freeBytes: h.free.function)
+        let builder = GoldenImageBuilder(driver: driver, guest: h.guest)
+        let request = h.request(image: try BuildHarness.image())
+        let done = Mutex<GoldenBuildOutcome?>(nil)
+        let build = Task {
+            let outcome = try await builder.build(request)
+            done.withLock { $0 = outcome }
+        }
+
+        let grace = VMManager.poweroffGrace
+        #expect(
+            await eventually {
+                factory.poweroffs == 1 && clock.sleepers(atLeast: grace) == 1
+            }, "the build reached poweroff and the grace began")
+        clock.advance(by: grace - .seconds(1))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try #require(factory.all.first).stopCalls == 0, "no stop() inside the grace")
+        clock.advance(by: .seconds(1))
+
+        // A second poweroff with a second grace is the fault; let it run out so the test ends.
+        var extraRounds = 0
+        while done.withLock({ $0 }) == nil {
+            if factory.poweroffs > 1 + extraRounds, clock.sleepers(atLeast: .seconds(1)) > 0 {
+                extraRounds += 1
+                clock.advance(by: grace)
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try await build.value
+        #expect(extraRounds == 0, "the build waited for more than one grace")
+        #expect(factory.poweroffs == 1, "poweroff is sent once")
+        #expect(try #require(factory.all.first).stopCalls == 1, "stop() once, after the grace")
+
+        guard case .built(let report)? = done.withLock({ $0 }) else {
+            Issue.record("Expected a build report")
+            await h.remove()
+            return
+        }
+        #expect(report.outcome == .failed)
+        #expect(report.failedStep == "poweroff")
+        #expect(await manager.runningVMs.isEmpty)
+        #expect(h.children(h.folder.buildingImages).isEmpty)
+        await h.remove()
+    }
+
+    @Test func onlyACleanPowerOffCountsAsClean() {
+        #expect(ManagedBuildVM.outcome(of: .poweredOff) == .clean)
+        #expect(ManagedBuildVM.outcome(of: .forced) == .forced)
+        #expect(ManagedBuildVM.outcome(of: .guestStopped) == .forced)
+        #expect(ManagedBuildVM.outcome(of: .error("x")) == .forced)
     }
 }

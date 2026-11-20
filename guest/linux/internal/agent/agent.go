@@ -160,19 +160,23 @@ func New(cfg Config) (*Agent, error) {
 }
 
 // ManifestFrom turns what the manifest package collects into the manifest
-// message. v1 has no runtimes section (ADR 0006), so runtimeVersions is
-// empty. The package architecture is not part of the message.
+// message: each package with its architecture, each setuid or setgid file
+// with its mode. v1 has no runtimes section (ADR 0006), so runtimeVersions
+// is empty. The setuid and setgid flags of the collector are not sent: the
+// host reads them from the mode.
 func ManifestFrom(m manifest.Manifest) proto.Manifest {
 	out := proto.Manifest{
-		Packages:        make([]proto.ManifestEntry, 0, len(m.Packages)),
+		Packages:        make([]proto.ManifestPackage, 0, len(m.Packages)),
 		RuntimeVersions: []proto.ManifestEntry{},
-		SetuidFiles:     make([]string, 0, len(m.Setuid)),
+		SetuidFiles:     make([]proto.SetuidFile, 0, len(m.Setuid)),
 	}
 	for _, p := range m.Packages {
-		out.Packages = append(out.Packages, proto.ManifestEntry{Name: p.Name, Version: p.Version})
+		out.Packages = append(out.Packages, proto.ManifestPackage{
+			Name: p.Name, Version: p.Version, Architecture: p.Architecture,
+		})
 	}
 	for _, f := range m.Setuid {
-		out.SetuidFiles = append(out.SetuidFiles, f.Path)
+		out.SetuidFiles = append(out.SetuidFiles, proto.SetuidFile{Path: f.Path, Mode: f.Mode})
 	}
 	return out
 }

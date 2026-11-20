@@ -16,7 +16,9 @@ import Foundation
 
 /// The guest protocol number (amendment B13). `aviary-guest` sends it in `hello`.
 public enum GuestProtocol {
-    /// The number this build speaks. Raise it on any change of a message or a frame rule.
+    /// The number this build speaks. Raise it on any change of a message or a frame rule once
+    /// a guest has shipped. No guest has shipped yet, so the protocol is still 1: no image with
+    /// an older form of a message exists for the host to accept (B13).
     public static let current = 1
 
     /// The message for a guest older than the previous protocol.
@@ -93,10 +95,12 @@ public enum GuestLimits {
     public static let packages = 16_384
     /// Entries of `runtimeVersions` in `manifest`.
     public static let runtimeVersions = 256
-    /// `name` and `version` of a manifest entry.
+    /// `name` and `version` of a manifest entry, and a package's `architecture`.
     public static let manifestFieldBytes = 256
     /// Entries of `setuidFiles` in `manifest`.
     public static let setuidFiles = 4_096
+    /// The octal digits of a setuid entry's `mode`: special bits, then owner, group, other.
+    public static let setuidModeDigits = 4
     /// Output bytes in one `stepOutput` event, before base64.
     public static let stepOutputBytes = 64 * 1024
 }
@@ -175,16 +179,55 @@ public struct ManifestEntry: Sendable, Equatable, Hashable {
     }
 }
 
+/// One installed package, as `dpkg-query` reports it (spec 8.6 `packages`).
+public struct ManifestPackage: Sendable, Equatable, Hashable {
+    public var name: String
+    public var version: String
+    /// The package's architecture, for example `arm64` or `all`.
+    public var architecture: String
+
+    public init(name: String, version: String, architecture: String) {
+        self.name = name
+        self.version = version
+        self.architecture = architecture
+    }
+}
+
+/// One file with the setuid or setgid bit (spec 8.6 `setuid`, for 7.13).
+public struct ManifestSetuidFile: Sendable, Equatable, Hashable {
+    /// The absolute path inside the image.
+    public var path: String
+    /// The mode as four octal digits, special bits first (`4755`). The first digit has the
+    /// setuid bit (4), the setgid bit (2) or both.
+    public var mode: String
+
+    public init(path: String, mode: String) {
+        self.path = path
+        self.mode = mode
+    }
+
+    /// True when the mode has the setuid bit.
+    public var setuid: Bool { specialDigit & 4 != 0 }
+    /// True when the mode has the setgid bit.
+    public var setgid: Bool { specialDigit & 2 != 0 }
+
+    private var specialDigit: UInt8 {
+        guard let first = mode.utf8.first, (0x30...0x37).contains(first) else { return 0 }
+        return first - 0x30
+    }
+}
+
 /// `manifest`, the answer to `collectManifest` (spec 14.3, 8.6).
 public struct GuestManifest: Sendable, Equatable, Hashable {
     /// The installed packages, from `dpkg-query`, in the order the guest sends them.
-    public var packages: [ManifestEntry]
+    public var packages: [ManifestPackage]
     public var runtimeVersions: [ManifestEntry]
-    /// Absolute paths of files with the setuid or setgid bit.
-    public var setuidFiles: [String]
+    /// The files with the setuid or setgid bit, with their modes.
+    public var setuidFiles: [ManifestSetuidFile]
 
     public init(
-        packages: [ManifestEntry], runtimeVersions: [ManifestEntry], setuidFiles: [String]
+        packages: [ManifestPackage], runtimeVersions: [ManifestEntry],
+        setuidFiles: [ManifestSetuidFile]
     ) {
         self.packages = packages
         self.runtimeVersions = runtimeVersions
@@ -352,10 +395,11 @@ extension GuestControlMessage: GuestWireMessage {
                 members, type, keys: ["packages", "runtimeVersions", "setuidFiles"])
             message = .manifest(
                 GuestManifest(
-                    packages: try f.entries("packages", limit: GuestLimits.packages),
+                    packages: try f.packages("packages", limit: GuestLimits.packages),
                     runtimeVersions: try f.entries(
                         "runtimeVersions", limit: GuestLimits.runtimeVersions),
-                    setuidFiles: try f.strings("setuidFiles", limit: GuestLimits.setuidFiles)))
+                    setuidFiles: try f.setuidFiles(
+                        "setuidFiles", limit: GuestLimits.setuidFiles)))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -385,9 +429,9 @@ extension GuestControlMessage: GuestWireMessage {
             members["exitCode"] = WireJSON.integer(result.exitCode)
             members["durationMs"] = WireJSON.integer(result.durationMs)
         case .manifest(let manifest):
-            members["packages"] = WireJSON.entries(manifest.packages)
+            members["packages"] = WireJSON.packages(manifest.packages)
             members["runtimeVersions"] = WireJSON.entries(manifest.runtimeVersions)
-            members["setuidFiles"] = .array(manifest.setuidFiles.map { .string($0) })
+            members["setuidFiles"] = WireJSON.setuidFiles(manifest.setuidFiles)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -418,8 +462,8 @@ extension GuestControlMessage: GuestWireMessage {
             try check.integer(result.durationMs, "durationMs", 0...GuestLimits.maxSafeInteger)
         case .manifest(let manifest):
             try check.count(manifest.packages.count, "packages", GuestLimits.packages)
-            for entry in manifest.packages {
-                try check.entry(entry, "packages")
+            for package in manifest.packages {
+                try check.package(package, "packages")
             }
             try check.count(
                 manifest.runtimeVersions.count, "runtimeVersions", GuestLimits.runtimeVersions)
@@ -427,8 +471,8 @@ extension GuestControlMessage: GuestWireMessage {
                 try check.entry(entry, "runtimeVersions")
             }
             try check.count(manifest.setuidFiles.count, "setuidFiles", GuestLimits.setuidFiles)
-            for path in manifest.setuidFiles {
-                try check.string(path, "setuidFiles", .absolutePath, GuestLimits.pathBytes)
+            for file in manifest.setuidFiles {
+                try check.setuidFile(file, "setuidFiles")
             }
         }
     }
@@ -585,6 +629,20 @@ enum WireJSON {
 
     static func entries(_ entries: [ManifestEntry]) -> JSONValue {
         .array(entries.map { .object(["name": .string($0.name), "version": .string($0.version)]) })
+    }
+
+    static func packages(_ packages: [ManifestPackage]) -> JSONValue {
+        .array(
+            packages.map {
+                .object([
+                    "name": .string($0.name), "version": .string($0.version),
+                    "architecture": .string($0.architecture),
+                ])
+            })
+    }
+
+    static func setuidFiles(_ files: [ManifestSetuidFile]) -> JSONValue {
+        .array(files.map { .object(["path": .string($0.path), "mode": .string($0.mode)]) })
     }
 
     static func encode(_ value: JSONValue) throws(AviaryError) -> [UInt8] {
@@ -899,24 +957,43 @@ struct WireFields {
         return elements
     }
 
-    func strings(_ key: String, limit: Int) throws(AviaryError) -> [String] {
-        var result: [String] = []
+    /// The objects of a list, each read with the exact set of names it must have.
+    private func objects(_ key: String, limit: Int, keys: Set<String>) throws(AviaryError)
+        -> [WireFields]
+    {
+        var result: [WireFields] = []
         for element in try array(key, limit: limit) {
-            guard case .string(let text) = element else {
-                throw wrongKind(key, element, "a list of strings")
+            guard case .object(let members) = element else {
+                throw wrongKind(key, element, "a list of objects")
             }
-            result.append(text)
+            result.append(try WireFields(members, "\(context) \(key)", keys: keys))
+        }
+        return result
+    }
+
+    func packages(_ key: String, limit: Int) throws(AviaryError) -> [ManifestPackage] {
+        var result: [ManifestPackage] = []
+        for f in try objects(key, limit: limit, keys: ["name", "version", "architecture"]) {
+            result.append(
+                ManifestPackage(
+                    name: try f.string("name"), version: try f.string("version"),
+                    architecture: try f.string("architecture")))
+        }
+        return result
+    }
+
+    func setuidFiles(_ key: String, limit: Int) throws(AviaryError) -> [ManifestSetuidFile] {
+        var result: [ManifestSetuidFile] = []
+        for f in try objects(key, limit: limit, keys: ["path", "mode"]) {
+            result.append(
+                ManifestSetuidFile(path: try f.string("path"), mode: try f.string("mode")))
         }
         return result
     }
 
     func entries(_ key: String, limit: Int) throws(AviaryError) -> [ManifestEntry] {
         var result: [ManifestEntry] = []
-        for element in try array(key, limit: limit) {
-            guard case .object(let members) = element else {
-                throw wrongKind(key, element, "a list of objects")
-            }
-            let f = try WireFields(members, "\(context) \(key)", keys: ["name", "version"])
+        for f in try objects(key, limit: limit, keys: ["name", "version"]) {
             result.append(
                 ManifestEntry(name: try f.string("name"), version: try f.string("version")))
         }
@@ -979,6 +1056,30 @@ struct WireCheck {
     func entry(_ entry: ManifestEntry, _ field: String) throws(AviaryError) {
         try string(entry.name, field, .singleLine, GuestLimits.manifestFieldBytes)
         try string(entry.version, field, .singleLine, GuestLimits.manifestFieldBytes)
+    }
+
+    func package(_ package: ManifestPackage, _ field: String) throws(AviaryError) {
+        try string(package.name, field, .singleLine, GuestLimits.manifestFieldBytes)
+        try string(package.version, field, .singleLine, GuestLimits.manifestFieldBytes)
+        // Spec is silent: dpkg architectures are words such as `arm64` and `all`, so the
+        // identifier characters are enough.
+        try string(package.architecture, field, .identifier, GuestLimits.manifestFieldBytes)
+    }
+
+    func setuidFile(_ file: ManifestSetuidFile, _ field: String) throws(AviaryError) {
+        try string(file.path, field, .absolutePath, GuestLimits.pathBytes)
+        let digits = Array(file.mode.utf8)
+        guard digits.count == GuestLimits.setuidModeDigits,
+            digits.allSatisfy({ (0x30...0x37).contains($0) })
+        else {
+            throw GuestWireError.message(
+                context,
+                "\"\(field)\" has a mode that is not \(GuestLimits.setuidModeDigits) octal digits")
+        }
+        guard file.setuid || file.setgid else {
+            throw GuestWireError.message(
+                context, "\"\(field)\" has a mode with neither the setuid nor the setgid bit")
+        }
     }
 
     func string(

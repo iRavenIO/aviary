@@ -25,7 +25,9 @@ const (
 
 // ProtocolNumber is the guest protocol number this build speaks (amendment
 // B13). The guest sends it in hello. Raise it on any change of a message or
-// a frame rule. The host accepts the current number and the previous one.
+// a frame rule once a guest has shipped. The host accepts the current number
+// and the previous one. No guest has shipped yet, so the protocol is still
+// 1: no image with an older form of a message exists.
 const ProtocolNumber = 1
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
@@ -81,10 +83,14 @@ const (
 	Packages = 16_384
 	// RuntimeVersions limits the entries of runtimeVersions in manifest.
 	RuntimeVersions = 256
-	// ManifestFieldBytes limits name and version of a manifest entry.
+	// ManifestFieldBytes limits name and version of a manifest entry, and a
+	// package's architecture.
 	ManifestFieldBytes = 256
 	// SetuidFiles limits the entries of setuidFiles in manifest.
 	SetuidFiles = 4_096
+	// SetuidModeDigits is the number of octal digits of a setuid entry's
+	// mode: special bits, then owner, group, other.
+	SetuidModeDigits = 4
 	// StepOutputBytes limits the output bytes in one stepOutput event,
 	// before base64.
 	StepOutputBytes = 64 * 1024

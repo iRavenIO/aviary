@@ -74,8 +74,18 @@ private func status(_ h: BuildHarness, key: String) async throws -> ImageStatus 
         #expect(manifest.guestVersion == "0.1.0+cccccccccccc")
         #expect(manifest.agentVersion == "2.1.0", "the agent version comes from the base image")
         #expect(manifest.packages.installed.map(\.name) == ["bash", "zlib1g"])
+        #expect(manifest.packages.installed.map(\.architecture) == ["arm64", "arm64"])
         #expect(manifest.packages.runtimes == ["node": "22.11.0"])
-        #expect(manifest.setuid.map(\.path) == ["/usr/bin/passwd", "/usr/bin/sudo"])
+        // The real modes and bits from the guest, not a placeholder.
+        #expect(
+            manifest.setuid == [
+                ImageManifest.SetuidFile(
+                    path: "/usr/bin/crontab", mode: "2755", setuid: false, setgid: true),
+                ImageManifest.SetuidFile(
+                    path: "/usr/bin/passwd", mode: "4755", setuid: true, setgid: false),
+                ImageManifest.SetuidFile(
+                    path: "/usr/bin/sudo", mode: "4755", setuid: true, setgid: false),
+            ])
         #expect(manifest.log == built.logBlob)
         let stored = try #require(version.manifest)
         #expect(
@@ -168,6 +178,103 @@ private func status(_ h: BuildHarness, key: String) async throws -> ImageStatus 
         #expect(h.host.sessions.count == 1, "no second VM")
         #expect(try await h.builds().count == 1, "no second build row")
         #expect(try await h.versions().count == 1)
+        await h.remove()
+    }
+
+    /// Builds version 1 with the default image, then version 2 with another verify command.
+    /// Version 1 is superseded afterwards.
+    private func buildTwoVersions(_ h: BuildHarness) async throws -> (Image, Image) {
+        let first = try await buildFirstVersion(h)
+        let second = try #require(
+            report(
+                try await h.builder.build(
+                    h.request(image: BuildHarness.image(verify: ["other"]), keepVersions: 5))))
+        #expect(second.outcome == .built)
+        let versions = try await h.versions()
+        #expect(versions.first { $0.id == first.id }?.state == .superseded)
+        return (first, try #require(second.image))
+    }
+
+    @Test func aConfigurationChangedBackMakesTheEarlierVersionCurrentAgain() async throws {
+        let h = try await BuildHarness()
+        let (first, second) = try await buildTwoVersions(h)
+        let again = try await h.builder.build(h.request(image: BuildHarness.image()))
+        guard case .reused(let reused) = again else {
+            Issue.record("Expected version 1 to be reused, got \(again)")
+            await h.remove()
+            return
+        }
+        #expect(reused.id == first.id)
+        #expect(reused.current)
+        #expect(reused.state == .ready)
+        let versions = try await h.versions()
+        #expect(versions.first { $0.id == first.id }?.current == true)
+        #expect(versions.first { $0.id == first.id }?.state == .ready)
+        #expect(versions.first { $0.id == second.id }?.current == false)
+        #expect(versions.first { $0.id == second.id }?.state == .superseded)
+        #expect(versions.count == 2, "nothing was built")
+        #expect(h.host.sessions.count == 2, "no third VM")
+        await h.remove()
+    }
+
+    @Test func aQueuedBuildReusesASupersededVersionAtItsTurn() async throws {
+        let h = try await BuildHarness()
+        let request = h.request(image: try BuildHarness.image(), keepVersions: 5)
+        guard case .build(let first) = try await h.builder.resolve(request),
+            case .build(let late) = try await h.builder.resolve(request)
+        else {
+            Issue.record("Both requests resolve to a build while nothing is built")
+            await h.remove()
+            return
+        }
+        let built = try await h.driver.submit(first)
+        #expect(built.outcome == .built)
+        let other = try #require(
+            report(
+                try await h.builder.build(
+                    h.request(image: BuildHarness.image(verify: ["other"]), keepVersions: 5))))
+        #expect(other.outcome == .built)
+        // Version 1 is superseded now. The late job's turn comes and the driver itself reuses it.
+        let skipped = try await h.driver.submit(late)
+        #expect(skipped.outcome == .reused)
+        #expect(skipped.image?.id == built.image?.id)
+        #expect(h.host.sessions.count == 2, "no third VM")
+        let current = try await h.versions().first(where: \.current)
+        #expect(current?.id == built.image?.id)
+        #expect(current?.state == .ready)
+        await h.remove()
+    }
+
+    @Test func aSupersededVersionWhoseFolderIsGoneIsRebuilt() async throws {
+        let h = try await BuildHarness()
+        let (first, _) = try await buildTwoVersions(h)
+        try DiskOps.deleteFolder(at: try ImageStore(folder: h.folder).versionFolder(of: first))
+        let again = try #require(
+            report(try await h.builder.build(h.request(image: BuildHarness.image()))))
+        #expect(again.outcome == .built)
+        #expect(again.image?.id != first.id)
+        #expect(h.host.sessions.count == 3)
+        await h.remove()
+    }
+
+    @Test func aVersionBeingDeletedIsNeverReused() async throws {
+        let h = try await BuildHarness()
+        let (first, _) = try await buildTwoVersions(h)
+        let id = first.id
+        try await h.database.write { db in
+            try db.execute(
+                sql: "UPDATE images SET state = 'deleting' WHERE id = ?", arguments: [id])
+        }
+        let again = try #require(
+            report(
+                try await h.builder.build(
+                    h.request(image: BuildHarness.image(), keepVersions: 5))))
+        #expect(again.outcome == .built)
+        #expect(again.image?.id != first.id)
+        // Retention after the build finishes the deletion that was under way.
+        let left = try await h.versions().first { $0.id == id }
+        #expect(left == nil || left?.state == .deleting)
+        #expect(try await h.versions().first(where: \.current)?.id == again.image?.id)
         await h.remove()
     }
 

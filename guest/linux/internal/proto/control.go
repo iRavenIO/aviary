@@ -136,14 +136,34 @@ type ManifestEntry struct {
 	Version string
 }
 
+// ManifestPackage is one installed package, as dpkg-query reports it (spec
+// 8.6 packages).
+type ManifestPackage struct {
+	Name    string
+	Version string
+	// Architecture is the package's architecture, for example arm64 or all.
+	Architecture string
+}
+
+// SetuidFile is one file with the setuid or setgid bit (spec 8.6 setuid,
+// for 7.13).
+type SetuidFile struct {
+	// Path is the absolute path inside the image.
+	Path string
+	// Mode is four octal digits, special bits first ("4755"). The first
+	// digit has the setuid bit (4), the setgid bit (2) or both.
+	Mode string
+}
+
 // Manifest answers collectManifest (spec 14.3, 8.6).
 type Manifest struct {
 	// Packages are the installed packages from dpkg-query, in the order the
 	// guest sends them.
-	Packages        []ManifestEntry
+	Packages        []ManifestPackage
 	RuntimeVersions []ManifestEntry
-	// SetuidFiles are absolute paths of files with the setuid or setgid bit.
-	SetuidFiles []string
+	// SetuidFiles are the files with the setuid or setgid bit, with their
+	// modes.
+	SetuidFiles []SetuidFile
 }
 
 func (Hello) Type() string      { return "hello" }
@@ -199,15 +219,34 @@ func entriesValue(entries []ManifestEntry) value {
 	return arrayValue(out)
 }
 
-func (m Manifest) members() map[string]value {
-	paths := make([]value, 0, len(m.SetuidFiles))
-	for _, p := range m.SetuidFiles {
-		paths = append(paths, stringValue(p))
+func packagesValue(packages []ManifestPackage) value {
+	out := make([]value, 0, len(packages))
+	for _, p := range packages {
+		out = append(out, objectValue(map[string]value{
+			"name":         stringValue(p.Name),
+			"version":      stringValue(p.Version),
+			"architecture": stringValue(p.Architecture),
+		}))
 	}
+	return arrayValue(out)
+}
+
+func setuidFilesValue(files []SetuidFile) value {
+	out := make([]value, 0, len(files))
+	for _, f := range files {
+		out = append(out, objectValue(map[string]value{
+			"path": stringValue(f.Path),
+			"mode": stringValue(f.Mode),
+		}))
+	}
+	return arrayValue(out)
+}
+
+func (m Manifest) members() map[string]value {
 	return map[string]value{
-		"packages":        entriesValue(m.Packages),
+		"packages":        packagesValue(m.Packages),
 		"runtimeVersions": entriesValue(m.RuntimeVersions),
-		"setuidFiles":     arrayValue(paths),
+		"setuidFiles":     setuidFilesValue(m.SetuidFiles),
 	}
 }
 
@@ -250,8 +289,8 @@ func (m Manifest) Validate() error {
 	if err := c.count(len(m.Packages), "packages", Packages); err != nil {
 		return err
 	}
-	for _, e := range m.Packages {
-		if err := c.entry(e, "packages"); err != nil {
+	for _, p := range m.Packages {
+		if err := c.pkg(p, "packages"); err != nil {
 			return err
 		}
 	}
@@ -266,8 +305,8 @@ func (m Manifest) Validate() error {
 	if err := c.count(len(m.SetuidFiles), "setuidFiles", SetuidFiles); err != nil {
 		return err
 	}
-	for _, p := range m.SetuidFiles {
-		if err := c.str(p, "setuidFiles", absolutePath, PathBytes, false); err != nil {
+	for _, f := range m.SetuidFiles {
+		if err := c.setuidFile(f, "setuidFiles"); err != nil {
 			return err
 		}
 	}
@@ -436,9 +475,9 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 	case "manifest":
 		f := newFields(members, typ, "packages", "runtimeVersions", "setuidFiles")
 		m = Manifest{
-			Packages:        f.entries("packages", Packages),
+			Packages:        f.packages("packages", Packages),
 			RuntimeVersions: f.entries("runtimeVersions", RuntimeVersions),
-			SetuidFiles:     f.strings("setuidFiles", SetuidFiles),
+			SetuidFiles:     f.setuidFiles("setuidFiles", SetuidFiles),
 		}
 		err = f.err
 	default:
@@ -614,40 +653,60 @@ func (f *fields) array(key string, limit int) []value {
 	return v.arr
 }
 
-func (f *fields) strings(key string, limit int) []string {
+// objects reads the objects of a list, calling read with the fields of each,
+// read with the exact set of names it must have. It stops at the first error.
+func (f *fields) objects(key string, limit int, keys []string, read func(g *fields)) {
 	elements := f.array(key, limit)
 	if f.err != nil {
-		return nil
+		return
 	}
-	out := make([]string, 0, len(elements))
 	for _, e := range elements {
-		if e.kind != kindString {
-			f.wrongKind(key, e, "a list of strings")
-			return nil
+		if e.kind != kindObject {
+			f.wrongKind(key, e, "a list of objects")
+			return
 		}
-		out = append(out, e.s)
+		g := newFields(e.obj, f.context+" "+key, keys...)
+		read(g)
+		if g.err != nil {
+			f.err = g.err
+			return
+		}
+	}
+}
+
+func (f *fields) entries(key string, limit int) []ManifestEntry {
+	out := []ManifestEntry{}
+	f.objects(key, limit, []string{"name", "version"}, func(g *fields) {
+		out = append(out, ManifestEntry{Name: g.string("name"), Version: g.string("version")})
+	})
+	if f.err != nil {
+		return nil
 	}
 	return out
 }
 
-func (f *fields) entries(key string, limit int) []ManifestEntry {
-	elements := f.array(key, limit)
+func (f *fields) packages(key string, limit int) []ManifestPackage {
+	out := []ManifestPackage{}
+	f.objects(key, limit, []string{"name", "version", "architecture"}, func(g *fields) {
+		out = append(out, ManifestPackage{
+			Name:         g.string("name"),
+			Version:      g.string("version"),
+			Architecture: g.string("architecture"),
+		})
+	})
 	if f.err != nil {
 		return nil
 	}
-	out := make([]ManifestEntry, 0, len(elements))
-	for _, e := range elements {
-		if e.kind != kindObject {
-			f.wrongKind(key, e, "a list of objects")
-			return nil
-		}
-		g := newFields(e.obj, f.context+" "+key, "name", "version")
-		entry := ManifestEntry{Name: g.string("name"), Version: g.string("version")}
-		if g.err != nil {
-			f.err = g.err
-			return nil
-		}
-		out = append(out, entry)
+	return out
+}
+
+func (f *fields) setuidFiles(key string, limit int) []SetuidFile {
+	out := []SetuidFile{}
+	f.objects(key, limit, []string{"path", "mode"}, func(g *fields) {
+		out = append(out, SetuidFile{Path: g.string("path"), Mode: g.string("mode")})
+	})
+	if f.err != nil {
+		return nil
 	}
 	return out
 }
@@ -731,6 +790,43 @@ func (c check) entry(e ManifestEntry, field string) error {
 		c.str(e.Name, field, singleLine, ManifestFieldBytes, false),
 		c.str(e.Version, field, singleLine, ManifestFieldBytes, false),
 	)
+}
+
+// pkg checks one package. Spec is silent: dpkg architectures are words such
+// as arm64 and all, so the identifier characters are enough.
+func (c check) pkg(p ManifestPackage, field string) error {
+	return firstError(
+		c.str(p.Name, field, singleLine, ManifestFieldBytes, false),
+		c.str(p.Version, field, singleLine, ManifestFieldBytes, false),
+		c.str(p.Architecture, field, identifier, ManifestFieldBytes, false),
+	)
+}
+
+// setuidFile checks one setuid entry: an absolute path and a mode of four
+// octal digits whose first digit has the setuid or the setgid bit.
+func (c check) setuidFile(f SetuidFile, field string) error {
+	if err := c.str(f.Path, field, absolutePath, PathBytes, false); err != nil {
+		return err
+	}
+	if !ValidSetuidMode(f.Mode) {
+		return refuse(c.context, "%q has a mode that is not %d octal digits with the setuid or setgid bit",
+			field, SetuidModeDigits)
+	}
+	return nil
+}
+
+// ValidSetuidMode reports whether mode is SetuidModeDigits octal digits
+// whose first digit has the setuid bit (4), the setgid bit (2) or both.
+func ValidSetuidMode(mode string) bool {
+	if len(mode) != SetuidModeDigits {
+		return false
+	}
+	for i := 0; i < len(mode); i++ {
+		if mode[i] < '0' || mode[i] > '7' {
+			return false
+		}
+	}
+	return (mode[0]-'0')&6 != 0
 }
 
 // str checks one string. A string that is not valid UTF-8 is refused too: a

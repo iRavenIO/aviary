@@ -49,8 +49,9 @@ public protocol BuildVMSession: Sendable {
     /// the guest's protocol is refused, or the task is cancelled.
     func waitForHello() async throws(AviaryError) -> GuestHello
     func send(_ message: HostControlMessage) async throws(AviaryError)
-    /// Sends `poweroff` and waits for the guest to power off (spec 8.4 step 8). A guest that
-    /// does not do so within the grace of spec 8.8 step 10 is stopped by the framework.
+    /// Has the guest power off (spec 8.4 step 8): `poweroff`, then the grace of spec 8.8
+    /// step 10, then the framework's `stop()`. Sends `poweroff` once. Says whether the guest
+    /// powered off by itself or the framework stopped it.
     func powerOff() async -> BuildVMStop
     /// Stops the VM after a failure or a cancel: `poweroff`, 10 seconds, then the framework's
     /// `stop()`. Returns what went wrong, if anything; a VM that is already gone is fine.
@@ -63,21 +64,19 @@ public protocol BuildVMHost: Sendable {
         -> any BuildVMSession
 }
 
-/// The real host: the VM manager of task 16.
+/// The real host: the VM manager of task 16. The poweroff grace runs on the manager's clock.
 public struct VMManagerBuildHost: BuildVMHost {
     public let manager: VMManager
-    public let clock: any TelemetryClock
 
-    public init(manager: VMManager, clock: any TelemetryClock = SuspendingTelemetryClock()) {
+    public init(manager: VMManager) {
         self.manager = manager
-        self.clock = clock
     }
 
     public func startBuildVM(_ request: VMStartRequest, sinks: VMSinks) async throws(AviaryError)
         -> any BuildVMSession
     {
         let vm = try await manager.start(request, sinks: sinks)
-        return ManagedBuildVM(manager: manager, vm: vm, clock: clock)
+        return ManagedBuildVM(manager: manager, vm: vm)
     }
 }
 
@@ -85,12 +84,10 @@ public struct VMManagerBuildHost: BuildVMHost {
 final class ManagedBuildVM: BuildVMSession {
     let manager: VMManager
     let vm: StartedVM
-    let clock: any TelemetryClock
 
-    init(manager: VMManager, vm: StartedVM, clock: any TelemetryClock) {
+    init(manager: VMManager, vm: StartedVM) {
         self.manager = manager
         self.vm = vm
-        self.clock = clock
     }
 
     var vmID: VMID { vm.id }
@@ -105,32 +102,32 @@ final class ManagedBuildVM: BuildVMSession {
         try await vm.channels.send(message)
     }
 
+    /// The VM manager is the one party that sends `poweroff`: its `stop` asks the guest, waits
+    /// the 10 seconds of spec 8.8 step 10 and only then calls the framework's `stop()`. Its
+    /// answer says which of the two ended the VM.
     func powerOff() async -> BuildVMStop {
+        let reason: VMStopReason
         do {
-            try await vm.channels.send(.poweroff)
+            reason = try await manager.stop(vm.id)
         } catch {
-            _ = await stop()
+            // The VM is gone already (it stopped before it was asked, so nobody knows whether
+            // its disk is complete) or the framework's stop failed. Either way the power-off
+            // was not the clean one of spec 8.4 step 8.
             return .forced
         }
-        let manager = self.manager
-        let id = vm.id
-        let clock = self.clock
-        _ = await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                await manager.waitUntilStopped(id)
-                return true
-            }
-            group.addTask {
-                try? await clock.sleep(for: VMManager.poweroffGrace)
-                return false
-            }
-            let first = await group.next() ?? false
-            group.cancelAll()
-            return first
+        return Self.outcome(of: reason)
+    }
+
+    /// How a build reads the reason a VM stopped.
+    static func outcome(of reason: VMStopReason) -> BuildVMStop {
+        switch reason {
+        case .poweredOff:
+            return .clean
+        case .guestStopped, .forced, .error:
+            // Spec is silent on a guest that stopped before it was asked. Nothing says its
+            // disk is complete, so it counts as forced, as a VM already gone does above.
+            return .forced
         }
-        if !(await manager.runningVMs.contains(id)) { return .clean }
-        _ = await stop()
-        return .forced
     }
 
     func stop() async -> String? {
@@ -470,10 +467,11 @@ public final class BuildDriver: Sendable {
         let message = "A ready version with the same image key exists, so nothing is built."
         let log = BuildLog.appending(message, to: Data(), time: now)
         let blobs = self.blobs
+        let store = self.store
         let found: Image? = try await write("reuse the ready version") { db in
-            guard var ready = try db.readyImage(withKey: key, in: line) else { return nil }
-            if !ready.current { try db.activateImage(id: ready.id) }
-            ready.current = true
+            guard let ready = try store.reuseVersion(db, withKey: key, in: line) else {
+                return nil
+            }
             let hash = try blobs.put(log)
             try Self.endBuild(
                 db, id: id, state: .succeeded, endedAt: now, failedStep: nil, logBlob: hash,
@@ -864,11 +862,18 @@ public final class BuildDriver: Sendable {
                 keepVersions: job.keepVersions)
             for id in plan.delete {
                 guard let image = versions.first(where: { $0.id == id }) else { continue }
-                try await write("mark \(id) for deletion") { db in
+                // A superseded version can become current again (spec 8.4 step 1) after the
+                // versions above were read. Such a version is not marked, so it is kept.
+                let marked = try await write("mark \(id) for deletion") { db -> Bool in
                     try db.execute(
-                        sql: "UPDATE images SET state = 'deleting', current = 0 WHERE id = ?",
+                        sql: """
+                            UPDATE images SET state = 'deleting', current = 0
+                            WHERE id = ? AND current = 0
+                            """,
                         arguments: [id])
+                    return db.changesCount > 0
                 }
+                guard marked else { continue }
                 try store.deleteVersionFolder(of: image)
                 // Spec is silent on the row of a deleted version: it goes with its folder.
                 try await write("delete the row of \(id)") { db in
@@ -1115,26 +1120,24 @@ public final class BuildDriver: Sendable {
         }
     }
 
-    /// The installed packages of the guest's manifest.
-    // Spec is silent, and the wire manifest of tasks 2 and 12 carries a name and a version
-    // only, so the architecture is recorded empty.
+    /// The installed packages of the guest's manifest, each with its architecture.
     static func packages(_ manifest: GuestManifest) -> ImageManifest.Packages {
         var runtimes: [String: String] = [:]
         for entry in manifest.runtimeVersions { runtimes[entry.name] = entry.version }
         return ImageManifest.Packages(
             installed: manifest.packages.map {
-                ImageManifest.Package(name: $0.name, version: $0.version, architecture: "")
+                ImageManifest.Package(
+                    name: $0.name, version: $0.version, architecture: $0.architecture)
             },
             runtimes: runtimes)
     }
 
-    /// The setuid and setgid files of the guest's manifest.
-    // Spec is silent, and the wire manifest names each file without its mode or which of the
-    // two bits it has. Spec 7.13 needs the list; each file is recorded with both bits as
-    // possible (mode 6000), the reading that never hides a privileged file.
+    /// The setuid and setgid files of the guest's manifest, with the modes the guest read. The
+    /// two bits come from the mode, which the wire message has already checked.
     static func setuid(_ manifest: GuestManifest) -> [ImageManifest.SetuidFile] {
         manifest.setuidFiles.map {
-            ImageManifest.SetuidFile(path: $0, mode: "6000", setuid: true, setgid: true)
+            ImageManifest.SetuidFile(
+                path: $0.path, mode: $0.mode, setuid: $0.setuid, setgid: $0.setgid)
         }
     }
 
@@ -1305,11 +1308,9 @@ public struct GoldenImageBuilder: Sendable {
             ImageKey.Inputs(
                 image: image, baseImageDigest: baseDigest, guestBinarySHA256: guest.sha256))
         let line = ImageLine.project(projectId: request.projectId, agentId: agentId, guest: .linux)
+        let store = driver.store
         let reused: Image? = try await driver.write("reuse the ready version") { db in
-            guard var ready = try db.readyImage(withKey: key, in: line) else { return nil }
-            if !ready.current { try db.activateImage(id: ready.id) }
-            ready.current = true
-            return ready
+            try store.reuseVersion(db, withKey: key, in: line)
         }
         if let reused { return .reused(reused) }
 

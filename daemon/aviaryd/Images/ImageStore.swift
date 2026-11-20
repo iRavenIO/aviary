@@ -77,6 +77,31 @@ public struct ImageStore: Sendable {
             VMManager.diskFileName, isDirectory: false)
     }
 
+    /// True when the folder of `image` exists and holds its disk as a plain file. A version
+    /// whose folder is gone, or whose row names a folder that is not its own, cannot be used.
+    public func hasDisk(_ image: Image) -> Bool {
+        guard let disk = try? disk(of: image) else { return false }
+        var info = stat()
+        return lstat(disk.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
+    }
+
+    /// Spec 8.4 step 1 in the caller's write transaction: the newest version of `line` with
+    /// `key` that is `ready` or `superseded` and whose disk is still in its folder becomes
+    /// current. Returns it, with `current` and `state` as now stored, or nil when there is none.
+    /// A version in state `deleting` or with no folder is never reused.
+    public func reuseVersion(
+        _ db: GRDB.Database, withKey key: String, in line: ImageLine
+    ) throws -> Image? {
+        for candidate in try db.reusableImages(withKey: key, in: line) where hasDisk(candidate) {
+            if !candidate.current { try db.activateImage(id: candidate.id) }
+            var image = candidate
+            image.current = true
+            image.state = .ready
+            return image
+        }
+        return nil
+    }
+
     // MARK: Install and delete
 
     /// Moves a finished build folder into place as version `id` and seals it (spec 8.4 step 9).

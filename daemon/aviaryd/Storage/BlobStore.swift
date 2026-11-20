@@ -7,26 +7,21 @@ import Foundation
 /// No reference counting here: the `blob_refs` side is task 29.
 public struct BlobStore: Sendable {
     public let folder: DataFolder
+    /// The read side, which `BlobReader` alone owns.
+    private let reader: BlobReader
 
     public init(folder: DataFolder) {
         self.folder = folder
+        self.reader = BlobReader(folder: folder)
     }
 
     /// The path a blob with this hash lives at. Throws for anything but 64 lowercase hex.
     public func path(forHash hash: String) throws -> URL {
-        guard ContentHash.isSHA256Hex(hash) else {
-            throw AviaryError(.invalidState, message: "\"\(hash)\" is not a blob hash.")
-        }
-        let characters = Array(hash)
-        return folder.blobs
-            .appendingPathComponent(String(characters[0...1]), isDirectory: true)
-            .appendingPathComponent(String(characters[2...3]), isDirectory: true)
-            .appendingPathComponent("\(hash).lz4", isDirectory: false)
+        try reader.path(forHash: hash)
     }
 
     public func contains(hash: String) throws -> Bool {
-        var info = stat()
-        return lstat(try path(forHash: hash).path, &info) == 0
+        try reader.contains(hash: hash)
     }
 
     /// Stores `data` and returns its SHA-256. Storing the same bytes again changes nothing.
@@ -88,6 +83,51 @@ public struct BlobStore: Sendable {
     /// The uncompressed bytes of the blob. A missing blob is `notFound`; a blob that does not
     /// decompress or whose hash differs from its name is `internal`.
     public func get(hash: String) throws -> Data {
+        try reader.get(hash: hash)
+    }
+
+    /// Removes the blob. Returns false when there was none. Empty shard folders stay.
+    @discardableResult
+    public func delete(hash: String) throws -> Bool {
+        let target = try path(forHash: hash)
+        if unlink(target.path) == 0 { return true }
+        if errno == ENOENT { return false }
+        throw AviaryError(
+            .internal,
+            message: "The blob \(hash) could not be deleted: \(String(cString: strerror(errno)))")
+    }
+}
+
+/// The read side of the blob store: paths, presence and content, and nothing that writes.
+/// The CLI reads build logs with it from a folder opened by `DataFolder.openReadOnly` (ruling
+/// Q2), so a read never creates a folder or a file.
+public struct BlobReader: Sendable {
+    public let folder: DataFolder
+
+    public init(folder: DataFolder) {
+        self.folder = folder
+    }
+
+    /// The path a blob with this hash lives at. Throws for anything but 64 lowercase hex.
+    public func path(forHash hash: String) throws -> URL {
+        guard ContentHash.isSHA256Hex(hash) else {
+            throw AviaryError(.invalidState, message: "\"\(hash)\" is not a blob hash.")
+        }
+        let characters = Array(hash)
+        return folder.blobs
+            .appendingPathComponent(String(characters[0...1]), isDirectory: true)
+            .appendingPathComponent(String(characters[2...3]), isDirectory: true)
+            .appendingPathComponent("\(hash).lz4", isDirectory: false)
+    }
+
+    public func contains(hash: String) throws -> Bool {
+        var info = stat()
+        return lstat(try path(forHash: hash).path, &info) == 0
+    }
+
+    /// The uncompressed bytes of the blob. A missing blob is `notFound`; a blob that does not
+    /// decompress or whose hash differs from its name is `internal`.
+    public func get(hash: String) throws -> Data {
         let source = try path(forHash: hash)
         let stored: Data
         do {
@@ -113,16 +153,5 @@ public struct BlobStore: Sendable {
                 message: "The blob \(hash) is damaged: its content does not match its hash.")
         }
         return data
-    }
-
-    /// Removes the blob. Returns false when there was none. Empty shard folders stay.
-    @discardableResult
-    public func delete(hash: String) throws -> Bool {
-        let target = try path(forHash: hash)
-        if unlink(target.path) == 0 { return true }
-        if errno == ENOENT { return false }
-        throw AviaryError(
-            .internal,
-            message: "The blob \(hash) could not be deleted: \(String(cString: strerror(errno)))")
     }
 }

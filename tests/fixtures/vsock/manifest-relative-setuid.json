@@ -1,1 +1,1 @@
-{"packages":[{"name":"bash","version":"5.2.21-2ubuntu4"},{"name":"nodejs","version":"22.11.0"}],"runtimeVersions":[{"name":"node","version":"22.11.0"}],"setuidFiles":["usr/bin/su"],"type":"manifest"}
+{"packages":[{"architecture":"arm64","name":"bash","version":"5.2.21-2ubuntu4"},{"architecture":"arm64","name":"nodejs","version":"22.11.0"},{"architecture":"all","name":"tzdata","version":"2024a-3ubuntu1.1"}],"runtimeVersions":[{"name":"node","version":"22.11.0"}],"setuidFiles":[{"mode":"4755","path":"usr/bin/su"}],"type":"manifest"}

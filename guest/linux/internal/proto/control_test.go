@@ -228,8 +228,11 @@ func TestEncodingRefusesInvalidValues(t *testing.T) {
 		Heartbeat{Sequence: MaxSafeInteger + 1},
 		StepResult{Index: 0, ExitCode: 300},
 		StepResult{Index: -1},
-		Manifest{SetuidFiles: []string{"x"}},
-		Manifest{Packages: []ManifestEntry{{Name: "a", Version: ""}}},
+		Manifest{SetuidFiles: []SetuidFile{{Path: "x", Mode: "4755"}}},
+		Manifest{SetuidFiles: []SetuidFile{{Path: "/x", Mode: "0755"}}},
+		Manifest{SetuidFiles: []SetuidFile{{Path: "/x", Mode: "755"}}},
+		Manifest{Packages: []ManifestPackage{{Name: "a", Version: "", Architecture: "arm64"}}},
+		Manifest{Packages: []ManifestPackage{{Name: "a", Version: "1", Architecture: ""}}},
 		Manifest{RuntimeVersions: []ManifestEntry{{Name: "a\nb", Version: "1"}}},
 		ConfigureBuild{BuildID: ""},
 		ConfigureBuild{BuildID: "b", Environment: map[string]string{"A=B": "c"}},
@@ -367,11 +370,16 @@ func TestEnvironmentLimit(t *testing.T) {
 }
 
 func TestLargeManifestFitsInAFrame(t *testing.T) {
-	packages := make([]ManifestEntry, 0, 4000)
+	packages := make([]ManifestPackage, 0, 4000)
 	for i := range 4000 {
-		packages = append(packages, ManifestEntry{Name: "package-" + strconv.Itoa(i), Version: "1.2.3-4ubuntu5"})
+		packages = append(packages, ManifestPackage{
+			Name: "package-" + strconv.Itoa(i), Version: "1.2.3-4ubuntu5", Architecture: "arm64",
+		})
 	}
-	m := Manifest{Packages: packages, RuntimeVersions: []ManifestEntry{}, SetuidFiles: []string{"/usr/bin/su"}}
+	m := Manifest{
+		Packages: packages, RuntimeVersions: []ManifestEntry{},
+		SetuidFiles: []SetuidFile{{Path: "/usr/bin/su", Mode: "4755"}},
+	}
 	got, err := DecodeGuestControlFrame(frameOf(t, m))
 	if err != nil || !reflect.DeepEqual(got, m) {
 		t.Fatalf("%v", err)
@@ -382,7 +390,7 @@ func TestLargeManifestFitsInAFrame(t *testing.T) {
 		over[i] = intValue(0)
 	}
 	f := &fields{m: map[string]value{"packages": arrayValue(over)}, context: "test"}
-	if f.entries("packages", Packages); !isMessageError(f.err) {
+	if f.packages("packages", Packages); !isMessageError(f.err) {
 		t.Fatal("too many packages read")
 	}
 }

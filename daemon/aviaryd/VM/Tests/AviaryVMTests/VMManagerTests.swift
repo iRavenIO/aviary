@@ -87,7 +87,8 @@ private func exists(_ url: URL) -> Bool {
         #expect(
             await eventually { h.records.states(of: vm.id).contains(.running) },
             "the guest's hello makes the VM running")
-        try await h.manager.stop(vm.id)
+        let reason = try await h.manager.stop(vm.id)
+        #expect(reason == .poweredOff, "stop says the guest powered off by itself")
 
         #expect(h.records.states(of: vm.id) == [.booting, .booting, .running, .stopping, .stopped])
         let row = try #require(try await h.row(vm.id))
@@ -193,8 +194,8 @@ private func exists(_ url: URL) -> Bool {
         let second = Task { try await h.manager.stop(vm.id) }
         try await Task.sleep(for: .milliseconds(50))
         h.clock.advance(by: .seconds(10))
-        try await first.value
-        try await second.value
+        #expect(try await first.value == .forced)
+        #expect(try await second.value == .forced, "the second caller learns the same reason")
         #expect(h.driver(0).stopCalls == 1)
         #expect(h.driver(0).fake.received == [.poweroff])
         #expect(h.records.states(of: vm.id).filter { $0 == .stopped }.count == 1)

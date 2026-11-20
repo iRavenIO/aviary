@@ -539,7 +539,7 @@ public actor VMManager {
         var started = false
         var pausedForDisk = false
         var helloTask: Task<Void, Never>?
-        var finishTask: Task<Result<Void, AviaryError>, Never>?
+        var finishTask: Task<Result<VMStopReason, AviaryError>, Never>?
 
         init(
             id: VMID, role: LinuxVMRole, keepVM: Bool, folder: URL, disk: URL,
@@ -840,18 +840,24 @@ public actor VMManager {
     /// Spec is silent: a paused VM cannot answer, so it is stopped at once.
     ///
     /// Stopping a VM that is already stopping waits for that stop. An unknown id is refused.
-    public func stop(_ id: VMID) async throws(AviaryError) {
+    ///
+    /// Returns why the VM stopped: `.poweredOff` when the guest powered off within the grace,
+    /// `.forced` when the framework had to stop it. This is the only place that sends
+    /// `poweroff`, so a caller that needs a clean power-off (a build, spec 8.4 step 8) reads
+    /// the reason instead of asking the guest itself.
+    @discardableResult
+    public func stop(_ id: VMID) async throws(AviaryError) -> VMStopReason {
         guard let entry = entries[id] else {
             throw AviaryError(.notFound, message: "No VM \(id.rawValue) runs here.")
         }
-        let task: Task<Result<Void, AviaryError>, Never>
+        let task: Task<Result<VMStopReason, AviaryError>, Never>
         if let running = entry.finishTask {
             task = running
         } else {
             task = Task { await self.performStop(entry) }
             entry.finishTask = task
         }
-        try await task.value.get()
+        return try await task.value.get()
     }
 
     /// Waits until the VM has stopped and been cleaned up. Returns at once for an unknown id.
@@ -871,7 +877,7 @@ public actor VMManager {
         }
     }
 
-    private func performStop(_ entry: Entry) async -> Result<Void, AviaryError> {
+    private func performStop(_ entry: Entry) async -> Result<VMStopReason, AviaryError> {
         do throws(AviaryError) {
             try await records.updateVM(
                 id: entry.id, state: .stopping, startedAt: nil, stoppedAt: nil, deleteAfter: nil)
@@ -919,7 +925,7 @@ public actor VMManager {
             }
         }
         await finish(entry, reason: reason)
-        return .success(())
+        return .success(reason)
     }
 
     /// True when the driver reports a stop within `grace`.
@@ -943,8 +949,9 @@ public actor VMManager {
         entry.signal.set(stop)
         guard entry.started, entry.finishTask == nil else { return }
         entry.finishTask = Task {
-            await self.finish(entry, reason: Self.reason(stop))
-            return .success(())
+            let reason = Self.reason(stop)
+            await self.finish(entry, reason: reason)
+            return .success(reason)
         }
     }
 

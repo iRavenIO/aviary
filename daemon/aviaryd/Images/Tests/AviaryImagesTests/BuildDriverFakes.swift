@@ -139,11 +139,15 @@ struct GuestScript: Sendable {
     var stalledSteps: Set<String> = []
     var manifest = GuestManifest(
         packages: [
-            ManifestEntry(name: "zlib1g", version: "1:1.3"),
-            ManifestEntry(name: "bash", version: "5.2.21-2ubuntu4"),
+            ManifestPackage(name: "zlib1g", version: "1:1.3", architecture: "arm64"),
+            ManifestPackage(name: "bash", version: "5.2.21-2ubuntu4", architecture: "arm64"),
         ],
         runtimeVersions: [ManifestEntry(name: "node", version: "22.11.0")],
-        setuidFiles: ["/usr/bin/sudo", "/usr/bin/passwd"])
+        setuidFiles: [
+            ManifestSetuidFile(path: "/usr/bin/sudo", mode: "4755"),
+            ManifestSetuidFile(path: "/usr/bin/passwd", mode: "4755"),
+            ManifestSetuidFile(path: "/usr/bin/crontab", mode: "2755"),
+        ])
     var manifestAnswer: GuestControlMessage?
     var cleanAnswer = "cleaned"
     var poweroff: BuildVMStop = .clean

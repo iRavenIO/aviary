@@ -140,22 +140,41 @@ import Testing
         await fixture.remove()
     }
 
-    @Test func readyImageWithSameKeyIsFoundOnlyWhenReady() async throws {
+    @Test func reusableVersionsAreReadyOrSupersededNeverDeleting() async throws {
         let fixture = try Fixture()
         try await fixture.database.write { db in
             try self.image("img_old", version: 1, key: "k1", state: .superseded).insert(db)
             try self.image("img_cur", version: 2, key: "k2", current: true).insert(db)
+            try self.image("img_gone", version: 3, key: "k1", state: .deleting).insert(db)
+            try self.image("img_mid", version: 4, key: "k1", state: .superseded).insert(db)
         }
         let (hit, superseded, miss) = try await fixture.database.read { db in
             (
-                try db.readyImage(withKey: "k2", in: Self.line)?.id,
-                try db.readyImage(withKey: "k1", in: Self.line)?.id,
-                try db.readyImage(withKey: "zz", in: Self.line)?.id
+                try db.reusableImages(withKey: "k2", in: Self.line).map(\.id),
+                try db.reusableImages(withKey: "k1", in: Self.line).map(\.id),
+                try db.reusableImages(withKey: "zz", in: Self.line).map(\.id)
             )
         }
-        #expect(hit == "img_cur")
-        #expect(superseded == nil)
-        #expect(miss == nil)
+        #expect(hit == ["img_cur"])
+        #expect(superseded == ["img_mid", "img_old"], "newest first, the deleting one left out")
+        #expect(miss.isEmpty)
+        await fixture.remove()
+    }
+
+    @Test func aSupersededVersionCanBecomeCurrentAgain() async throws {
+        let fixture = try Fixture()
+        try await fixture.database.write { db in
+            try self.image("img_1", version: 1, state: .superseded).insert(db)
+            try self.image("img_2", version: 2, current: true).insert(db)
+            try db.activateImage(id: "img_1")
+        }
+        let (one, two) = try await fixture.database.read { db in
+            (try db.image(id: "img_1"), try db.image(id: "img_2"))
+        }
+        #expect(one?.current == true)
+        #expect(one?.state == .ready)
+        #expect(two?.current == false)
+        #expect(two?.state == .superseded)
         await fixture.remove()
     }
 
@@ -237,18 +256,18 @@ import Testing
         await fixture.remove()
     }
 
-    @Test func activationRefusesAnUnknownOrNotReadyImage() async throws {
+    @Test func activationRefusesAnUnknownOrDeletingImage() async throws {
         let fixture = try Fixture()
         try await fixture.database.write { db in
             try self.image("img_1", version: 1, current: true).insert(db)
-            try self.image("img_s", version: 2, state: .superseded).insert(db)
+            try self.image("img_d", version: 2, state: .deleting).insert(db)
         }
-        for id in ["img_missing", "img_s"] {
+        for id in ["img_missing", "img_d"] {
             do {
                 try await fixture.database.write { db in try db.activateImage(id: id) }
                 Issue.record("\(id) was activated")
             } catch let error as AviaryError {
-                #expect(error.code == (id == "img_s" ? .invalidState : .notFound))
+                #expect(error.code == (id == "img_d" ? .invalidState : .notFound))
             }
         }
         let current = try await fixture.database.read { try $0.currentImage(in: Self.line)?.id }

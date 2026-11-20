@@ -70,6 +70,10 @@ No question of section 8 is open.
 - **The guest's path** is `/usr/local/libexec/aviary-guest` (spec 8.3 step 6) in the unit file, the seed and the health list.
 - **`validate()` needs the virtualization entitlement**, so the cases where the framework accepts a configuration run in the entitled integration runner (task 20), not in `make test`.
 
+- **The manifest on the wire** carries each package's architecture and each setuid file's mode (found while building task 17). The guest protocol number stays 1: no guest and no image has shipped, so there is no earlier form to accept under B13. From the first released build on, any change to a message raises the number.
+- **An earlier version with the same image key** is made current again when its folder still exists (spec 8.4 step 1), including a version in state `superseded`.
+- **One sender of `poweroff`**: `VMManager.stop`. A guest that stopped before it was asked, or that had to be stopped by force, fails the build at step `poweroff`, because nothing shows its disk is complete.
+
 ## 2. What M1 contains, and what v1 trims
 
 Per amendment C2, M1 is "Linux VM and images: image builder, the Claude Code base image, project images, VM manager, the Linux guest agent with the vsock direction of A1", spec 8.1 to 8.8. Spec 16.2 (L6645-6666) lists:
