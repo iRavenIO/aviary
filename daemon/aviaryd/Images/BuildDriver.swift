@@ -1,0 +1,1456 @@
+import AviaryConfig
+import AviaryKit
+import AviaryStorage
+import AviaryTelemetry
+import AviaryVM
+import Darwin
+import Foundation
+import GRDB
+import Synchronization
+
+// The image build driver of spec 8.4 for v1, shared by Golden Image builds and base image
+// builds (ruling R6).
+//
+// `BuildDriver` runs one `BuildJob`: queue, free space, build VM, `configureBuild`, the numbered
+// steps, `collectManifest`, `cleanImage`, `poweroff`, seal, move, activate. What differs between
+// a Golden Image and a base image is in the job: the disk it clones, the seed (base builds only),
+// the steps, the project path for the clean, and the line of versions it adds to.
+// `GoldenImageBuilder` makes the job of a Golden Image (spec 8.4 step 1); task 18 makes the job
+// of a base image.
+//
+// No boot or heartbeat timeout fails a build on its own (amendment B18, ruling Q9): the wait for
+// `hello` has no time limit, and "no response from the VM" only goes to the log. The step timeout
+// still fails the build. The guest kills a step at its timeout and answers with exit code -1; the
+// host gives it `stepAnswerGrace` more and then fails the step itself, since a control channel
+// that died mid-step brings no `stepResult`.
+//
+// A failed, cancelled or interrupted build stops at the failing step, keeps its log, deletes its
+// folder (or keeps it 24 hours with `advanced.keepVM`) and changes nothing else. There is no
+// automatic retry (spec 8.4).
+
+// MARK: Build VMs
+
+/// How a build VM ended after the `poweroff` message.
+public enum BuildVMStop: Sendable, Equatable {
+    /// The guest powered off by itself within the grace.
+    case clean
+    /// The VM had to be stopped by the framework: its disk may be incomplete.
+    case forced
+}
+
+/// One running build VM, as the driver talks to it.
+public protocol BuildVMSession: Sendable {
+    var vmID: VMID { get }
+    /// The VM's disk: `images/.building/<build-id>/disk.raw` (spec 8.4 step 3).
+    var disk: URL { get }
+    /// The guest's control answers: `ready`, `status`, `stepResult`, `manifest`. One reader only.
+    var inbound: AsyncStream<GuestControlMessage> { get }
+    /// Waits for the guest's `hello` with no time limit (B18). Throws when the VM stops first,
+    /// the guest's protocol is refused, or the task is cancelled.
+    func waitForHello() async throws(AviaryError) -> GuestHello
+    func send(_ message: HostControlMessage) async throws(AviaryError)
+    /// Sends `poweroff` and waits for the guest to power off (spec 8.4 step 8). A guest that
+    /// does not do so within the grace of spec 8.8 step 10 is stopped by the framework.
+    func powerOff() async -> BuildVMStop
+    /// Stops the VM after a failure or a cancel: `poweroff`, 10 seconds, then the framework's
+    /// `stop()`. Returns what went wrong, if anything; a VM that is already gone is fine.
+    func stop() async -> String?
+}
+
+/// What starts build VMs. `VMManagerBuildHost` in the daemon; a fake in tests.
+public protocol BuildVMHost: Sendable {
+    func startBuildVM(_ request: VMStartRequest, sinks: VMSinks) async throws(AviaryError)
+        -> any BuildVMSession
+}
+
+/// The real host: the VM manager of task 16.
+public struct VMManagerBuildHost: BuildVMHost {
+    public let manager: VMManager
+    public let clock: any TelemetryClock
+
+    public init(manager: VMManager, clock: any TelemetryClock = SuspendingTelemetryClock()) {
+        self.manager = manager
+        self.clock = clock
+    }
+
+    public func startBuildVM(_ request: VMStartRequest, sinks: VMSinks) async throws(AviaryError)
+        -> any BuildVMSession
+    {
+        let vm = try await manager.start(request, sinks: sinks)
+        return ManagedBuildVM(manager: manager, vm: vm, clock: clock)
+    }
+}
+
+/// A build VM of the VM manager.
+final class ManagedBuildVM: BuildVMSession {
+    let manager: VMManager
+    let vm: StartedVM
+    let clock: any TelemetryClock
+
+    init(manager: VMManager, vm: StartedVM, clock: any TelemetryClock) {
+        self.manager = manager
+        self.vm = vm
+        self.clock = clock
+    }
+
+    var vmID: VMID { vm.id }
+    var disk: URL { vm.disk }
+    var inbound: AsyncStream<GuestControlMessage> { vm.channels.inbound }
+
+    func waitForHello() async throws(AviaryError) -> GuestHello {
+        try await vm.channels.waitForHello()
+    }
+
+    func send(_ message: HostControlMessage) async throws(AviaryError) {
+        try await vm.channels.send(message)
+    }
+
+    func powerOff() async -> BuildVMStop {
+        do {
+            try await vm.channels.send(.poweroff)
+        } catch {
+            _ = await stop()
+            return .forced
+        }
+        let manager = self.manager
+        let id = vm.id
+        let clock = self.clock
+        _ = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await manager.waitUntilStopped(id)
+                return true
+            }
+            group.addTask {
+                try? await clock.sleep(for: VMManager.poweroffGrace)
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
+        }
+        if !(await manager.runningVMs.contains(id)) { return .clean }
+        _ = await stop()
+        return .forced
+    }
+
+    func stop() async -> String? {
+        do {
+            try await manager.stop(vm.id)
+            return nil
+        } catch  where error.code == .notFound {
+            return nil
+        } catch {
+            return error.message
+        }
+    }
+}
+
+/// The memory and processors of a build VM. Builds use the Small profile (amendment B7).
+public struct BuildVMProfile: Sendable, Equatable {
+    public var name: String
+    public var cpus: Int
+    public var memoryBytes: UInt64
+
+    public init(name: String, cpus: Int, memoryBytes: UInt64) {
+        self.name = name
+        self.cpus = cpus
+        self.memoryBytes = memoryBytes
+    }
+
+    /// The built-in Small profile of spec 8.11: 2 processors, 4 GB. Its values do not depend on
+    /// the Mac's memory (only Standard does, B7).
+    public static let small: BuildVMProfile = {
+        let profile =
+            BuiltInDefaults.vmProfiles(physicalMemory: 16 << 30).first { $0.name == "small" }
+            ?? BuiltInVMProfile(name: "small", cpus: 2, memoryGB: 4)
+        return BuildVMProfile(
+            name: profile.name, cpus: profile.cpus, memoryBytes: UInt64(profile.memoryGB) << 30)
+    }()
+
+    /// The `vms.profile` column of the build VM.
+    var record: RecordJSON {
+        .object([
+            "name": .string(name), "cpus": .int(Int64(cpus)),
+            "memoryBytes": .int(Int64(clamping: memoryBytes)),
+        ])
+    }
+}
+
+// MARK: Jobs and reports
+
+/// One build for the driver: what to clone, what to run, and where the version goes.
+public struct BuildJob: Sendable {
+    public var buildId: BuildID
+    /// The line the new version joins.
+    public var line: ImageLine
+    public var trigger: BuildTrigger
+    public var imageKey: String
+    /// The id the new version gets: `img_` for a Golden Image, `base_` for a base image.
+    public var imageId: AnyImageID
+    /// The VM's role: `goldenBuild` or `baseBuild`.
+    public var role: LinuxVMRole
+    /// The image the build VM boots from, for the `vms` row.
+    public var vmImageId: AnyImageID
+    /// The RAW disk the build clones (spec 8.4 step 3).
+    public var sourceDisk: URL
+    /// Grow the clone to this size: `image.disk`.
+    public var diskBytes: UInt64?
+    /// The cloud-init seed. Base builds only (B13).
+    public var seedDisk: URL?
+    /// Every step, in order, with the agent's verify command last.
+    public var steps: [ProvisionStepPlan]
+    /// Sends `configureBuild` first. Its CA and environment are always empty in M1.
+    public var sendsConfigureBuild: Bool
+    /// The project's absolute path for `cleanImage`; empty for a base build.
+    public var cleanPath: String
+    /// The base image of a Golden Image; nil for a base image.
+    public var base: ImageManifest.BaseReference?
+    public var configSchema: Int?
+    public var configHash: String?
+    /// `GuestBinary.version` of the guest the image carries.
+    public var guestVersion: String
+    public var agentVersion: String
+    /// `advanced.keepVM`.
+    public var keepVM: Bool
+    /// `images.keepVersions`, for retention after a Golden Image build.
+    public var keepVersions: Int
+    public var profile: BuildVMProfile
+    /// Spec 8.4 step 1: when a Ready version with the same key exists by the time the build's
+    /// turn comes, it becomes current and nothing is built.
+    public var skipIfKeyExists: Bool
+
+    public init(
+        buildId: BuildID, line: ImageLine, trigger: BuildTrigger, imageKey: String,
+        imageId: AnyImageID, role: LinuxVMRole, vmImageId: AnyImageID, sourceDisk: URL,
+        diskBytes: UInt64?, seedDisk: URL? = nil, steps: [ProvisionStepPlan],
+        sendsConfigureBuild: Bool = true, cleanPath: String,
+        base: ImageManifest.BaseReference?, configSchema: Int?, configHash: String?,
+        guestVersion: String, agentVersion: String, keepVM: Bool,
+        keepVersions: Int = ImageSettings.defaultKeepVersions,
+        profile: BuildVMProfile = .small, skipIfKeyExists: Bool = true
+    ) {
+        self.buildId = buildId
+        self.line = line
+        self.trigger = trigger
+        self.imageKey = imageKey
+        self.imageId = imageId
+        self.role = role
+        self.vmImageId = vmImageId
+        self.sourceDisk = sourceDisk
+        self.diskBytes = diskBytes
+        self.seedDisk = seedDisk
+        self.steps = steps
+        self.sendsConfigureBuild = sendsConfigureBuild
+        self.cleanPath = cleanPath
+        self.base = base
+        self.configSchema = configSchema
+        self.configHash = configHash
+        self.guestVersion = guestVersion
+        self.agentVersion = agentVersion
+        self.keepVM = keepVM
+        self.keepVersions = keepVersions
+        self.profile = profile
+        self.skipIfKeyExists = skipIfKeyExists
+    }
+
+    /// The name of the step that runs the agent's own verify command (spec 8.4 step 6).
+    // Spec is silent on the step's name; it is shown in the log and stored as `failedStep`.
+    public static let agentVerifyStepName = "agent.verify"
+
+    /// The step that runs `agent`'s verify command, numbered `index`.
+    // Spec is silent on its timeout; it gets the step default of 30 minutes.
+    public static func agentVerifyStep(_ agent: AgentDefinition, index: Int) -> ProvisionStepPlan {
+        ProvisionStepPlan(
+            index: index, name: agentVerifyStepName, script: agent.install.verify,
+            timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .verify)
+    }
+
+    /// Throws `internal` for a job whose parts do not fit together.
+    func validate() throws(AviaryError) {
+        func fail(_ problem: String) -> AviaryError {
+            AviaryError(.internal, message: "The build job \(buildId.rawValue) \(problem).")
+        }
+        guard role.isBuild else { throw fail("does not use a build VM") }
+        switch (line.kind, imageId, role) {
+        case (.project, .golden, .goldenBuild), (.base, .base, .baseBuild):
+            break
+        default:
+            throw fail("mixes a Golden Image and a base image")
+        }
+        guard seedDisk == nil || role == .baseBuild else {
+            throw fail("gives a seed to a Golden Image build")
+        }
+        guard ContentHash.isSHA256Hex(imageKey) else { throw fail("has no image key") }
+        var seen = Set<Int>()
+        for step in steps {
+            guard seen.insert(step.index).inserted else { throw fail("numbers two steps alike") }
+        }
+    }
+}
+
+/// How one build ended.
+public struct BuildReport: Sendable, Equatable {
+    public enum Outcome: String, Sendable, Equatable {
+        /// A new version was built and is current.
+        case built
+        /// A Ready version with the same key existed and became current (spec 8.4 step 1).
+        case reused
+        case failed
+        case cancelled
+    }
+
+    public var buildId: BuildID
+    public var outcome: Outcome
+    /// The version that is current now: the new one, or the reused one.
+    public var image: Image?
+    public var failedStep: String?
+    /// Why the build failed or was cancelled.
+    public var message: String?
+    /// The blob of the build log.
+    public var logBlob: String?
+
+    public init(
+        buildId: BuildID, outcome: Outcome, image: Image? = nil, failedStep: String? = nil,
+        message: String? = nil, logBlob: String? = nil
+    ) {
+        self.buildId = buildId
+        self.outcome = outcome
+        self.image = image
+        self.failedStep = failedStep
+        self.message = message
+        self.logBlob = logBlob
+    }
+}
+
+/// Why a build stopped before its seal.
+struct BuildStop: Error {
+    var step: String
+    var message: String
+    var cancelled: Bool
+
+    static func cancelled(at step: String) -> BuildStop {
+        BuildStop(step: step, message: "The build was cancelled.", cancelled: true)
+    }
+}
+
+// MARK: Driver
+
+/// Runs builds one at a time through the queue (spec 8.4 steps 2 to 10).
+public final class BuildDriver: Sendable {
+    /// How much longer than a step's timeout the host waits for its `stepResult` before it
+    /// fails the step itself.
+    // Spec is silent: the guest ends the step at its timeout and answers at once; 60 seconds
+    // covers a slow Mac (B18) without leaving a dead control channel waiting for ever.
+    public static let stepAnswerGrace: Duration = .seconds(60)
+    /// Spec is silent on a time limit for `configureBuild`, `collectManifest` and `cleanImage`;
+    /// each gets the step default of 30 minutes.
+    public static let messageAnswerTimeout: Duration = .seconds(StepFormat.defaultTimeoutSeconds)
+    /// Spec 8.4: with `advanced.keepVM` a failed build's folder is kept 24 hours.
+    public static let keepBuildFolderMicroseconds = VMManager.keepVMMicroseconds
+    /// Ruling Q15: the reason of a build cut by a daemon death.
+    // Spec is silent: `image_builds` has no reason column, so the reason of a build that did not
+    // fail in a step of its own goes to `failedStep`, and to the end of the log.
+    public static let interruptedReason = "interrupted: aviaryd stopped"
+    /// `failedStep` of a build refused at its turn for lack of space.
+    public static let freeSpaceStep = "free space"
+
+    public let folder: DataFolder
+    public let database: AviaryDatabase
+    public let host: any BuildVMHost
+    public let queue: BuildQueue
+    public let store: ImageStore
+    let blobs: BlobStore
+    let freeBytes: @Sendable () throws(AviaryError) -> UInt64
+    let clock: any TelemetryClock
+    let wallClock: @Sendable () -> EpochMicroseconds
+    let notes: @Sendable (String) -> Void
+
+    /// - Parameters:
+    ///   - folder: the data folder.
+    ///   - database: the database of the same folder.
+    ///   - host: starts build VMs; `VMManagerBuildHost` in the daemon.
+    ///   - queue: the build queue; one slot in v1.
+    ///   - freeBytes: the free space of the data folder's volume (ADR 0007).
+    ///   - clock: for the step timeouts; stands still during sleep.
+    ///   - wallClock: the times written to the database and the log.
+    ///   - notes: what cannot go to a build log, such as a failed retention delete.
+    public init(
+        folder: DataFolder, database: AviaryDatabase, host: any BuildVMHost,
+        queue: BuildQueue = BuildQueue(),
+        freeBytes: (@Sendable () throws(AviaryError) -> UInt64)? = nil,
+        clock: any TelemetryClock = SuspendingTelemetryClock(),
+        wallClock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
+        notes: @escaping @Sendable (String) -> Void = { _ in }
+    ) {
+        self.folder = folder
+        self.database = database
+        self.host = host
+        self.queue = queue
+        self.store = ImageStore(folder: folder)
+        self.blobs = BlobStore(folder: folder)
+        if let freeBytes {
+            self.freeBytes = freeBytes
+        } else {
+            let root = folder.root
+            @Sendable func volumeFreeBytes() throws(AviaryError) -> UInt64 {
+                try FreeSpace.freeBytes(at: root)
+            }
+            self.freeBytes = volumeFreeBytes
+        }
+        self.clock = clock
+        self.wallClock = wallClock
+        self.notes = notes
+    }
+
+    /// Refuses a build when the volume has less than 13 GB free (ADR 0007).
+    public func checkFreeSpace() throws(AviaryError) {
+        try FreeSpace.checkBuild(freeBytes: try freeBytes())
+    }
+
+    // MARK: Submit
+
+    /// Records the build as queued, waits for its turn and runs it. Returns how it ended; throws
+    /// only when nothing could be recorded. Cancelling the task cancels the build: one waiting
+    /// in the queue ends as cancelled, one running stops at its current step.
+    public func submit(_ job: BuildJob) async throws(AviaryError) -> BuildReport {
+        try job.validate()
+        let row = ImageBuild(
+            id: job.buildId.rawValue, kind: job.line.kind, projectId: job.line.projectId,
+            agentId: job.line.agentId, baseDefinition: job.line.baseDefinition,
+            trigger: job.trigger, state: .queued, imageKey: job.imageKey)
+        try await write("record the build") { db in try row.insert(db) }
+        guard await queue.acquire() else {
+            return await detached {
+                await self.endWithoutVM(
+                    job, state: .cancelled, step: nil,
+                    message: "The build was cancelled while it waited in the queue.")
+            }
+        }
+        let report = await turn(job)
+        await queue.release()
+        return report
+    }
+
+    /// The build's turn in the queue.
+    private func turn(_ job: BuildJob) async -> BuildReport {
+        if Task.isCancelled {
+            return await detached {
+                await self.endWithoutVM(
+                    job, state: .cancelled, step: nil,
+                    message: "The build was cancelled before it started.")
+            }
+        }
+        if job.skipIfKeyExists {
+            do {
+                if let reused = try await reuseReadyVersion(job) { return reused }
+            } catch {
+                return await detached {
+                    await self.endWithoutVM(
+                        job, state: .failed, step: "resolve", message: error.message)
+                }
+            }
+        }
+        do {
+            try checkFreeSpace()
+        } catch {
+            return await detached {
+                await self.endWithoutVM(
+                    job, state: .failed, step: Self.freeSpaceStep, message: error.message)
+            }
+        }
+        return await run(job)
+    }
+
+    /// Spec 8.4 step 1 at the build's turn: a Ready version with the key becomes current.
+    private func reuseReadyVersion(_ job: BuildJob) async throws(AviaryError) -> BuildReport? {
+        let now = wallClock()
+        let line = job.line
+        let key = job.imageKey
+        let id = job.buildId.rawValue
+        let message = "A ready version with the same image key exists, so nothing is built."
+        let log = BuildLog.appending(message, to: Data(), time: now)
+        let blobs = self.blobs
+        let found: Image? = try await write("reuse the ready version") { db in
+            guard var ready = try db.readyImage(withKey: key, in: line) else { return nil }
+            if !ready.current { try db.activateImage(id: ready.id) }
+            ready.current = true
+            let hash = try blobs.put(log)
+            try Self.endBuild(
+                db, id: id, state: .succeeded, endedAt: now, failedStep: nil, logBlob: hash,
+                imageId: ready.id, startedAt: now)
+            return ready
+        }
+        guard let found else { return nil }
+        return BuildReport(
+            buildId: job.buildId, outcome: .reused, image: found, message: message,
+            logBlob: ContentHash.sha256Hex(log))
+    }
+
+    // MARK: Run
+
+    /// Steps 3 to 10 of spec 8.4.
+    private func run(_ job: BuildJob) async -> BuildReport {
+        let startedAt = wallClock()
+        let buildFolder = folder.buildFolder(job.buildId)
+        let log: BuildLog
+        do {
+            try Self.makeBuildFolder(buildFolder)
+            log = try BuildLog(folder: buildFolder, now: wallClock)
+            let id = job.buildId.rawValue
+            try await write("mark the build running") { db in
+                try db.execute(
+                    sql: "UPDATE image_builds SET state = 'running', startedAt = ? WHERE id = ?",
+                    arguments: [startedAt, id])
+            }
+        } catch {
+            try? DiskOps.deleteFolder(at: buildFolder)
+            return await detached {
+                await self.endWithoutVM(
+                    job, state: .failed, step: "start", message: error.message)
+            }
+        }
+        log.note(
+            "Build \(job.buildId.rawValue) of \(Self.describe(job.line)) started (trigger "
+                + "\(job.trigger.rawValue), image key \(job.imageKey)).")
+
+        var session: (any BuildVMSession)?
+        do throws(BuildStop) {
+            session = try await startVM(job, log: log)
+            let guest = try await converse(job, session: session!, log: log)
+            if Task.isCancelled { throw BuildStop.cancelled(at: "seal") }
+            let ended = session
+            return await detached {
+                await self.seal(
+                    job, log: log, buildFolder: buildFolder, startedAt: startedAt,
+                    guest: guest, session: ended)
+            }
+        } catch {
+            let failed = session
+            return await detached {
+                await self.fail(
+                    job, stop: error, log: log, buildFolder: buildFolder, session: failed,
+                    storedLog: nil)
+            }
+        }
+    }
+
+    private func startVM(_ job: BuildJob, log: BuildLog) async throws(BuildStop)
+        -> any BuildVMSession
+    {
+        let request = VMStartRequest(
+            role: job.role, imageId: job.vmImageId, sourceDisk: job.sourceDisk,
+            buildId: job.buildId, diskSize: job.diskBytes, seedDisk: job.seedDisk,
+            // A build VM never gets the Rosetta share (MC-2, plan section 1).
+            rosetta: false, cpuCount: job.profile.cpus, memorySize: job.profile.memoryBytes,
+            keepVM: job.keepVM, profile: job.profile.record)
+        let sinks = VMSinks(
+            console: { line in log.console(line) },
+            guest: GuestChannelHandlers(
+                record: { record in
+                    if let text = Self.describe(record) { log.note(text) }
+                },
+                stepOutput: { output in log.stepOutput(output) },
+                eventGap: { gap in
+                    log.note(
+                        "Step output events \(gap.lowerBound) to \(gap.upperBound) were lost.")
+                }))
+        log.note(
+            "Starting the \(job.role.displayName): \(job.profile.name) profile, "
+                + "\(job.profile.cpus) processors, \(job.profile.memoryBytes >> 30) GB, "
+                + "no shared folder.")
+        do {
+            let session = try await host.startBuildVM(request, sinks: sinks)
+            log.note("The build VM \(session.vmID.rawValue) started.")
+            return session
+        } catch {
+            if Task.isCancelled { throw .cancelled(at: "start VM") }
+            throw BuildStop(step: "start VM", message: error.message, cancelled: false)
+        }
+    }
+
+    /// What the guest reported, for the manifest.
+    struct GuestResult: Sendable {
+        var hello: GuestHello
+        var manifest: GuestManifest
+    }
+
+    /// Steps 5 to 8: hello, `configureBuild`, the steps, verify, `collectManifest`,
+    /// `cleanImage`, `poweroff`.
+    private func converse(
+        _ job: BuildJob, session: any BuildVMSession, log: BuildLog
+    ) async throws(BuildStop) -> GuestResult {
+        let answers = GuestAnswers(clock: clock)
+        let pump = Task {
+            for await message in session.inbound { answers.put(message) }
+            answers.finish()
+        }
+        defer { pump.cancel() }
+
+        log.note("Waiting for the guest's hello. No time limit applies (amendment B18).")
+        let hello: GuestHello
+        do {
+            hello = try await session.waitForHello()
+        } catch {
+            if Task.isCancelled { throw .cancelled(at: "hello") }
+            throw BuildStop(step: "hello", message: error.message, cancelled: false)
+        }
+        log.note(
+            "The guest said hello: aviary-guest \(hello.guestVersion), \(hello.os), "
+                + "protocol \(hello.protocolNumber).")
+
+        if job.sendsConfigureBuild {
+            // No CA and no credential: the build CA comes with M3, and build VMs never receive
+            // credentials (spec 7.8, TODO-14).
+            let configure = ConfigureBuild(
+                buildId: job.buildId.rawValue, caCertificate: "", environment: [:])
+            try await send(.configureBuild(configure), step: "configureBuild", session, log)
+            try await answer(
+                answers, step: "configureBuild", timeout: Self.messageAnswerTimeout, log
+            ) { (message: GuestControlMessage) -> Match<Void> in
+                switch message {
+                case .ready:
+                    return .done(())
+                case .status(let status) where status.state == "configureFailed":
+                    return .failed("The guest could not take the build's configuration.")
+                default:
+                    return .ignore
+                }
+            }
+            log.note("The guest took the build's configuration.")
+        }
+
+        for step in job.steps {
+            if Task.isCancelled { throw .cancelled(at: step.name) }
+            try await runStep(step, answers: answers, session: session, log: log)
+        }
+        // Spec 8.4 step 6, "the guest agent answers": it answered every step above, the
+        // agent's verify command last. Spec is silent on a separate check. Declared users
+        // (image.users) are not in v1.
+        log.note("Every step and verify command passed, and the guest agent answers.")
+
+        if Task.isCancelled { throw .cancelled(at: "collectManifest") }
+        try await send(.collectManifest, step: "collectManifest", session, log)
+        let manifest: GuestManifest = try await answer(
+            answers, step: "collectManifest", timeout: Self.messageAnswerTimeout, log
+        ) { (message: GuestControlMessage) -> Match<GuestManifest> in
+            switch message {
+            case .manifest(let manifest):
+                return .done(manifest)
+            case .status(let status) where status.state == "manifestFailed":
+                return .failed("The guest could not collect the manifest.")
+            default:
+                return .ignore
+            }
+        }
+        log.note(
+            "Manifest: \(manifest.packages.count) packages, \(manifest.setuidFiles.count) "
+                + "setuid or setgid files.")
+
+        if Task.isCancelled { throw .cancelled(at: "cleanImage") }
+        try await send(
+            .cleanImage(CleanImage(projectPath: job.cleanPath)), step: "cleanImage", session, log)
+        try await answer(
+            answers, step: "cleanImage", timeout: Self.messageAnswerTimeout, log
+        ) { (message: GuestControlMessage) -> Match<Void> in
+            switch message {
+            case .status(let status) where status.state == "cleaned":
+                return .done(())
+            case .status(let status) where status.state == "cleanFailed":
+                return .failed(
+                    "The guest could not clean the image, or a path under the project's folder "
+                        + "exists in it (spec 8.4 step 7). The console lines above say which.")
+            default:
+                return .ignore
+            }
+        }
+        log.note("The guest cleaned the image.")
+
+        if Task.isCancelled { throw .cancelled(at: "poweroff") }
+        log.note("Powering the build VM off.")
+        switch await session.powerOff() {
+        case .clean:
+            log.note("The build VM powered off.")
+        case .forced:
+            throw BuildStop(
+                step: "poweroff",
+                message: "The build VM did not power off by itself and was stopped, so its "
+                    + "disk may be incomplete.",
+                cancelled: false)
+        }
+        return GuestResult(hello: hello, manifest: manifest)
+    }
+
+    private func runStep(
+        _ step: ProvisionStepPlan, answers: GuestAnswers, session: any BuildVMSession,
+        log: BuildLog
+    ) async throws(BuildStop) {
+        let (timeoutMs, overflow) = step.timeoutSeconds.multipliedReportingOverflow(by: 1000)
+        guard !overflow, step.timeoutSeconds > 0 else {
+            throw BuildStop(
+                step: step.name, message: "The step's timeout is out of range.", cancelled: false)
+        }
+        log.note(
+            "Step \(step.index) \"\(step.name)\" started (timeout "
+                + "\(Self.describeSeconds(step.timeoutSeconds))).")
+        try await send(
+            .provisionStep(
+                ProvisionStep(
+                    index: step.index, name: step.name, script: step.script,
+                    timeoutMs: timeoutMs)),
+            step: step.name, session, log)
+        let wait = Duration.seconds(step.timeoutSeconds) + Self.stepAnswerGrace
+        let result: StepResult = try await answer(answers, step: step.name, timeout: wait, log) {
+            (message: GuestControlMessage) -> Match<StepResult> in
+            if case .stepResult(let result) = message, result.index == step.index {
+                return .done(result)
+            }
+            return .ignore
+        }
+        log.endStep(step.index)
+        guard result.exitCode == 0 else {
+            throw BuildStop(
+                step: step.name, message: Self.describeExit(result), cancelled: false)
+        }
+        log.note("Step \(step.index) \"\(step.name)\" passed in \(result.durationMs) ms.")
+    }
+
+    private func send(
+        _ message: HostControlMessage, step: String, _ session: any BuildVMSession, _ log: BuildLog
+    ) async throws(BuildStop) {
+        do {
+            try await session.send(message)
+        } catch {
+            if Task.isCancelled { throw .cancelled(at: step) }
+            // Spec is silent on a send that fails: the message may not have reached the guest,
+            // and sending it twice could run a step twice, so the step fails.
+            throw BuildStop(
+                step: step, message: "The guest could not be reached: \(error.message)",
+                cancelled: false)
+        }
+    }
+
+    private enum Match<T> {
+        case done(T)
+        case failed(String)
+        case ignore
+    }
+
+    /// Waits for the answer `match` accepts, until `timeout` has passed.
+    private func answer<T>(
+        _ answers: GuestAnswers, step: String, timeout: Duration, _ log: BuildLog,
+        _ match: (GuestControlMessage) -> Match<T>
+    ) async throws(BuildStop) -> T {
+        let deadline = clock.now() + timeout
+        while true {
+            switch await answers.next(timeout: deadline - clock.now()) {
+            case .message(let message):
+                switch match(message) {
+                case .done(let value):
+                    return value
+                case .failed(let reason):
+                    throw BuildStop(step: step, message: reason, cancelled: false)
+                case .ignore:
+                    // Spec is silent: an answer to something else (an answer held across a
+                    // reconnect, a status nobody asked for) is logged and passed over.
+                    log.note("Passed over \(Self.describe(message)) while waiting for \(step).")
+                }
+            case .ended:
+                throw BuildStop(
+                    step: step, message: "The build VM stopped before it answered.",
+                    cancelled: false)
+            case .timedOut:
+                throw BuildStop(
+                    step: step,
+                    message: "No answer came within \(Self.describe(timeout)).",
+                    cancelled: false)
+            case .cancelled:
+                throw .cancelled(at: step)
+            }
+        }
+    }
+
+    // MARK: Seal and activate
+
+    /// Steps 9 and 10, run where a cancel no longer reaches: once the VM has powered off, the
+    /// build finishes or fails as a whole.
+    private func seal(
+        _ job: BuildJob, log: BuildLog, buildFolder: URL, startedAt: EpochMicroseconds,
+        guest: GuestResult, session: (any BuildVMSession)?
+    ) async -> BuildReport {
+        var storedLog: String?
+        var installed: URL?
+        var step = "seal"
+        do {
+            let disk = buildFolder.appendingPathComponent(VMManager.diskFileName)
+            let digest = try DiskOps.sha256Hex(of: disk)
+            let line = job.line
+            let version = try await read("read the next version") { db in
+                try db.nextImageVersion(in: line)
+            }
+            let builtAt = wallClock()
+            var manifest = ImageManifest(
+                id: job.imageId.rawValue, version: version, digest: digest,
+                imageKey: job.imageKey, base: job.base, configSchema: job.configSchema,
+                configHash: job.configHash, builtAt: builtAt, buildId: job.buildId.rawValue,
+                durationMs: max(0, (builtAt - startedAt) / 1000), guestVersion: job.guestVersion,
+                agentVersion: job.agentVersion,
+                packages: Self.packages(guest.manifest), setuid: Self.setuid(guest.manifest),
+                log: String(repeating: "0", count: 64))
+            // Every field but the log is final: check them before the log is closed, so a fault
+            // is still written to it.
+            try manifest.validate()
+            log.note(
+                "Sealing version \(version) as \(job.imageId.rawValue): disk digest \(digest).")
+            let hash = try log.store(in: blobs)
+            storedLog = hash
+            let id = job.buildId.rawValue
+            try await write("record the build log") { db in
+                try db.execute(
+                    sql: "UPDATE image_builds SET logBlob = ? WHERE id = ?", arguments: [hash, id])
+            }
+            unlink(log.url.path)
+            manifest.log = hash
+            try manifest.write(toFolder: buildFolder)
+            let target = try store.install(buildFolder: buildFolder, as: job.imageId)
+            installed = target
+
+            step = "activate"
+            let image = Image(
+                id: job.imageId.rawValue, kind: line.kind, baseDefinition: line.baseDefinition,
+                projectId: line.projectId, agentId: line.agentId, guest: line.guest,
+                version: version, imageKey: job.imageKey, digest: digest,
+                baseImageId: job.base?.id, configSchema: job.configSchema,
+                configHash: job.configHash, state: .ready, current: false,
+                path: ImageStore.relativePath(of: job.imageId),
+                sizeBytes: ImageStore.allocatedBytes(
+                    of: target.appendingPathComponent(VMManager.diskFileName)),
+                builtAt: builtAt, buildId: job.buildId.rawValue,
+                manifest: try Self.record(of: manifest))
+            let endedAt = wallClock()
+            try await write("activate the new version") { db in
+                try image.insert(db)
+                try db.activateImage(id: image.id)
+                try Self.endBuild(
+                    db, id: id, state: .succeeded, endedAt: endedAt, failedStep: nil,
+                    logBlob: hash, imageId: image.id, startedAt: nil)
+            }
+            var current = image
+            current.current = true
+            if line.kind == .project { await applyRetention(job, built: current) }
+            return BuildReport(
+                buildId: job.buildId, outcome: .built, image: current, logBlob: hash)
+        } catch {
+            let message = (error as? AviaryError)?.message ?? "\(error)"
+            if let installed { try? DiskOps.deleteFolder(at: installed) }
+            return await fail(
+                job, stop: BuildStop(step: step, message: message, cancelled: false), log: log,
+                buildFolder: buildFolder, session: session, storedLog: storedLog)
+        }
+    }
+
+    /// Retention after a Golden Image build (spec 8.6): keep the current version, the previous
+    /// `keepVersions - 1` and every version in use; delete the rest.
+    private func applyRetention(_ job: BuildJob, built: Image) async {
+        let line = job.line
+        do {
+            let (versions, vms) = try await read("read the versions") { db in
+                (try db.images(in: line), try db.vmsLeftRunning())
+            }
+            let build = ImageBuild(
+                id: job.buildId.rawValue, kind: line.kind, trigger: job.trigger,
+                state: .succeeded, imageId: built.id)
+            let plan = Retention.afterBuild(
+                build, versions: versions, inUse: ImageUse.versionsInUse(vms: vms),
+                keepVersions: job.keepVersions)
+            for id in plan.delete {
+                guard let image = versions.first(where: { $0.id == id }) else { continue }
+                try await write("mark \(id) for deletion") { db in
+                    try db.execute(
+                        sql: "UPDATE images SET state = 'deleting', current = 0 WHERE id = ?",
+                        arguments: [id])
+                }
+                try store.deleteVersionFolder(of: image)
+                // Spec is silent on the row of a deleted version: it goes with its folder.
+                try await write("delete the row of \(id)") { db in
+                    try db.execute(sql: "DELETE FROM images WHERE id = ?", arguments: [id])
+                }
+            }
+        } catch {
+            notes("Retention after build \(job.buildId.rawValue) stopped: \(error)")
+        }
+    }
+
+    // MARK: Failure
+
+    /// Ends a build that stopped: stops the VM, keeps the log, deletes the folder (or keeps it
+    /// 24 hours with `advanced.keepVM`), records the end. Nothing else changes.
+    private func fail(
+        _ job: BuildJob, stop: BuildStop, log: BuildLog, buildFolder: URL,
+        session: (any BuildVMSession)?, storedLog: String?
+    ) async -> BuildReport {
+        if stop.cancelled {
+            log.note("The build was cancelled at step \"\(stop.step)\".")
+        } else {
+            log.note("The build failed at step \"\(stop.step)\": \(stop.message)")
+        }
+        log.note("Nothing else changed: the previous version, if any, stays current.")
+        if job.keepVM {
+            log.note("The build's disk is kept for 24 hours (advanced.keepVM).")
+        }
+        if let session, let problem = await session.stop() {
+            log.note("Stopping the build VM failed: \(problem)")
+        }
+        var hash: String?
+        do {
+            hash = try log.store(in: blobs)
+        } catch {
+            notes("The log of build \(job.buildId.rawValue) could not be stored: \(error.message)")
+        }
+        if !job.keepVM {
+            do {
+                try DiskOps.deleteFolder(at: buildFolder)
+            } catch {
+                notes(
+                    "The folder of build \(job.buildId.rawValue) could not be deleted: "
+                        + "\(error.message)")
+            }
+        }
+        let state: BuildState = stop.cancelled ? .cancelled : .failed
+        let id = job.buildId.rawValue
+        let endedAt = wallClock()
+        let finalLog = hash ?? storedLog
+        do {
+            try await write("record the end of the build") { db in
+                try Self.endBuild(
+                    db, id: id, state: state, endedAt: endedAt, failedStep: stop.step,
+                    logBlob: finalLog, imageId: nil, startedAt: nil)
+            }
+        } catch {
+            notes("The end of build \(id) could not be recorded: \(error.message)")
+        }
+        if let storedLog, let hash, storedLog != hash {
+            _ = try? await BlobRefs(database: database, store: blobs).deleteIfUnreferenced(
+                storedLog)
+        }
+        return BuildReport(
+            buildId: job.buildId, outcome: stop.cancelled ? .cancelled : .failed,
+            failedStep: stop.step, message: stop.message, logBlob: hash ?? storedLog)
+    }
+
+    /// Ends a build that never started a VM, with a log of one line.
+    private func endWithoutVM(
+        _ job: BuildJob, state: BuildState, step: String?, message: String
+    ) async -> BuildReport {
+        let now = wallClock()
+        let data = BuildLog.appending(message, to: Data(), time: now)
+        let hash = try? blobs.put(data)
+        let id = job.buildId.rawValue
+        do {
+            try await write("record the end of the build") { db in
+                try Self.endBuild(
+                    db, id: id, state: state, endedAt: now, failedStep: step, logBlob: hash,
+                    imageId: nil, startedAt: nil)
+            }
+        } catch {
+            notes("The end of build \(id) could not be recorded: \(error.message)")
+        }
+        return BuildReport(
+            buildId: job.buildId, outcome: state == .cancelled ? .cancelled : .failed,
+            failedStep: step, message: message, logBlob: hash)
+    }
+
+    static func endBuild(
+        _ db: GRDB.Database, id: String, state: BuildState, endedAt: EpochMicroseconds,
+        failedStep: String?, logBlob: String?, imageId: String?, startedAt: EpochMicroseconds?
+    ) throws {
+        guard var build = try db.imageBuild(id: id) else {
+            throw AviaryError(.notFound, message: "The build \(id) is not recorded.")
+        }
+        build.state = state
+        build.endedAt = endedAt
+        build.failedStep = failedStep
+        if let logBlob { build.logBlob = logBlob }
+        build.imageId = imageId
+        if build.startedAt == nil, let startedAt { build.startedAt = startedAt }
+        try build.update(db)
+    }
+
+    // MARK: Restart
+
+    /// At start-up, before any build (spec 6.4, ruling Q15): every build a dead daemon left
+    /// queued or running is marked `failed` with the reason "interrupted: aviaryd stopped", its
+    /// log is kept as a blob with the reason at its end, and its folder is deleted. Then version
+    /// folders with no row (a crash between the move and the activation) and expired build
+    /// folders are deleted. Returns the builds marked failed.
+    public func recoverAfterRestart() async throws(AviaryError) -> [String] {
+        let cut = try await read("read the builds") { db in
+            try db.imageBuilds(in: .running) + db.imageBuilds(in: .queued)
+        }
+        var marked: [String] = []
+        for build in cut {
+            let now = wallClock()
+            let buildID = BuildID(rawValue: build.id)
+            var data = Data()
+            if let old = build.logBlob, let stored = try? blobs.get(hash: old) {
+                data = stored
+            } else if let buildID {
+                let live = folder.buildFolder(buildID).appendingPathComponent(BuildLog.fileName)
+                data = (try? Data(contentsOf: live)) ?? Data()
+            }
+            data = BuildLog.appending(Self.interruptedReason, to: data, time: now)
+            let hash: String
+            do {
+                hash = try blobs.put(data)
+            } catch {
+                throw ImageStore.mapped(error, "store the log of build \(build.id)")
+            }
+            if let buildID {
+                try DiskOps.deleteFolder(at: folder.buildFolder(buildID))
+            }
+            let id = build.id
+            try await write("record the end of build \(id)") { db in
+                try Self.endBuild(
+                    db, id: id, state: .failed, endedAt: now, failedStep: Self.interruptedReason,
+                    logBlob: hash, imageId: nil, startedAt: nil)
+            }
+            if let old = build.logBlob, old != hash {
+                _ = try? await BlobRefs(database: database, store: blobs).deleteIfUnreferenced(old)
+            }
+            marked.append(build.id)
+        }
+        try await deleteVersionFoldersWithoutRow()
+        _ = try await sweepBuildFolders()
+        return marked
+    }
+
+    /// Deletes the folders under `images/.building/` that no build needs any more: those of
+    /// builds that ended, unless the build ended less than 24 hours ago (a folder kept with
+    /// `advanced.keepVM`), and those with no build row. Returns the deleted folders' names.
+    // Spec is silent on a folder whose name is not a build id: it is not Aviary's, so it stays.
+    @discardableResult
+    public func sweepBuildFolders() async throws(AviaryError) -> [String] {
+        let now = wallClock()
+        var deleted: [String] = []
+        for name in try Self.children(of: folder.buildingImages) {
+            guard let id = BuildID(rawValue: name) else { continue }
+            let build = try await read("read build \(name)") { db in
+                try db.imageBuild(id: name)
+            }
+            if let build {
+                switch build.state {
+                case .queued, .running:
+                    continue
+                case .succeeded, .failed, .cancelled, .interrupted:
+                    if let ended = build.endedAt, now - ended < Self.keepBuildFolderMicroseconds {
+                        continue
+                    }
+                }
+            }
+            try DiskOps.deleteFolder(at: folder.buildFolder(id))
+            deleted.append(name)
+        }
+        return deleted.sorted()
+    }
+
+    /// Deletes version folders that have no `images` row: what a crash between the move into
+    /// place and the activation transaction leaves.
+    private func deleteVersionFoldersWithoutRow() async throws(AviaryError) {
+        for parent in [folder.projectImages, folder.baseImages] {
+            for name in try Self.children(of: parent) {
+                guard let id = AnyImageID(rawValue: name) else { continue }
+                let row = try await read("read image \(name)") { db in try db.image(id: name) }
+                if row == nil {
+                    try DiskOps.deleteFolder(at: store.versionFolder(id))
+                    notes("Deleted the folder of \(name), which no image version records.")
+                }
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    /// Runs `body` where the caller's cancel does not reach, for the work that must finish:
+    /// recording the end of a build and cleaning up after it.
+    private func detached(
+        _ body: @escaping @Sendable () async -> BuildReport
+    ) async -> BuildReport {
+        await Task { await body() }.value
+    }
+
+    func write<T: Sendable>(
+        _ action: String, _ body: @escaping @Sendable (GRDB.Database) throws -> T
+    ) async throws(AviaryError) -> T {
+        do {
+            return try await database.write(body)
+        } catch {
+            throw ImageStore.mapped(error, action)
+        }
+    }
+
+    func read<T: Sendable>(
+        _ action: String, _ body: @escaping @Sendable (GRDB.Database) throws -> T
+    ) async throws(AviaryError) -> T {
+        do {
+            return try await database.read(body)
+        } catch {
+            throw ImageStore.mapped(error, action)
+        }
+    }
+
+    private static func makeBuildFolder(_ url: URL) throws(AviaryError) {
+        guard mkdir(url.path, 0o700) == 0 else {
+            throw AviaryError(
+                errno == EEXIST ? .conflict : .internal,
+                message: "Aviary could not create the build folder \(url.lastPathComponent): "
+                    + "\(String(cString: strerror(errno))).")
+        }
+    }
+
+    private static func children(of folder: URL) throws(AviaryError) -> [String] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+        } catch {
+            throw AviaryError(
+                .internal, message: "Aviary could not list \(folder.lastPathComponent): \(error)")
+        }
+    }
+
+    /// The installed packages of the guest's manifest.
+    // Spec is silent, and the wire manifest of tasks 2 and 12 carries a name and a version
+    // only, so the architecture is recorded empty.
+    static func packages(_ manifest: GuestManifest) -> ImageManifest.Packages {
+        var runtimes: [String: String] = [:]
+        for entry in manifest.runtimeVersions { runtimes[entry.name] = entry.version }
+        return ImageManifest.Packages(
+            installed: manifest.packages.map {
+                ImageManifest.Package(name: $0.name, version: $0.version, architecture: "")
+            },
+            runtimes: runtimes)
+    }
+
+    /// The setuid and setgid files of the guest's manifest.
+    // Spec is silent, and the wire manifest names each file without its mode or which of the
+    // two bits it has. Spec 7.13 needs the list; each file is recorded with both bits as
+    // possible (mode 6000), the reading that never hides a privileged file.
+    static func setuid(_ manifest: GuestManifest) -> [ImageManifest.SetuidFile] {
+        manifest.setuidFiles.map {
+            ImageManifest.SetuidFile(path: $0, mode: "6000", setuid: true, setgid: true)
+        }
+    }
+
+    /// The manifest as the `manifest` column holds it.
+    static func record(of manifest: ImageManifest) throws -> RecordJSON {
+        try JSONDecoder().decode(RecordJSON.self, from: manifest.canonicalJSON())
+    }
+
+    static func describe(_ line: ImageLine) -> String {
+        switch line.kind {
+        case .project:
+            "the Golden Image of project \(line.projectId ?? "-") for \(line.agentId ?? "-")"
+        case .base:
+            "the base image \(line.baseDefinition ?? "-") for \(line.agentId ?? "-")"
+        }
+    }
+
+    static func describe(_ record: GuestChannelRecord) -> String? {
+        switch record {
+        case .connected, .disconnected, .hello, .responding:
+            nil
+        case .incompatibleGuest(let message):
+            message
+        case .refused(let port, let message):
+            "The host refused what the guest sent on port \(port.rawValue): \(message)"
+        case .noResponse:
+            // Q9: reported, never a failure of its own.
+            "\(GuestChannels.noResponseMessage) The build goes on waiting (amendment B18)."
+        case .rateLimited(let port):
+            "The guest went over its rate limit on port \(port.rawValue)."
+        case .eventGap(let gap):
+            "Step output events \(gap.lowerBound) to \(gap.upperBound) were lost."
+        }
+    }
+
+    static func describe(_ message: GuestControlMessage) -> String {
+        switch message {
+        case .status(let status): "status \"\(status.state)\""
+        case .stepResult(let result): "the result of step \(result.index)"
+        default: message.typeName
+        }
+    }
+
+    static func describeExit(_ result: StepResult) -> String {
+        switch result.exitCode {
+        case -1: "The step was killed or ran past its timeout."
+        case 127: "The step could not start (exit code 127)."
+        default: "The step exited with code \(result.exitCode)."
+        }
+    }
+
+    static func describeSeconds(_ seconds: Int) -> String {
+        if seconds % 3600 == 0 { return "\(seconds / 3600) h" }
+        if seconds % 60 == 0 { return "\(seconds / 60) min" }
+        return "\(seconds) s"
+    }
+
+    static func describe(_ duration: Duration) -> String {
+        describeSeconds(Int(duration.components.seconds))
+    }
+}
+
+// MARK: Golden Images
+
+/// What one Golden Image build of a project needs.
+public struct GoldenBuildRequest: Sendable {
+    public var projectId: String
+    /// The agent the image is for; its verify command runs last (spec 8.4 step 6).
+    public var agent: AgentDefinition
+    /// The project's absolute path on the Mac: `cleanImage` checks that nothing under it exists
+    /// in the image (spec 8.4 step 7, ruling Q17).
+    public var projectPath: String
+    /// The project's image section with defaults applied, or nil when the project has no image
+    /// section. Then the base image is used and nothing is built (GI-14).
+    public var image: EffectiveImage?
+    /// The configuration schema version of the project file.
+    public var configSchema: Int
+    /// The `configHash` of the configuration the build read.
+    public var configHash: String
+    public var trigger: BuildTrigger
+    /// `advanced.keepVM`.
+    public var keepVM: Bool
+    /// `images.keepVersions`.
+    public var keepVersions: Int
+    public var profile: BuildVMProfile
+
+    public init(
+        projectId: String, agent: AgentDefinition, projectPath: String, image: EffectiveImage?,
+        configSchema: Int, configHash: String, trigger: BuildTrigger = .manual,
+        keepVM: Bool = false, keepVersions: Int = ImageSettings.defaultKeepVersions,
+        profile: BuildVMProfile = .small
+    ) {
+        self.projectId = projectId
+        self.agent = agent
+        self.projectPath = projectPath
+        self.image = image
+        self.configSchema = configSchema
+        self.configHash = configHash
+        self.trigger = trigger
+        self.keepVM = keepVM
+        self.keepVersions = keepVersions
+        self.profile = profile
+    }
+}
+
+/// What a Golden Image request led to.
+public enum GoldenBuildOutcome: Sendable, Equatable {
+    /// The project has no image section: its VMs use this base image, and nothing is built.
+    case usesBase(Image)
+    /// A Ready version with the key exists and is current now; nothing is built (8.4 step 1).
+    case reused(Image)
+    /// A build ran.
+    case built(BuildReport)
+}
+
+/// Step 1 of spec 8.4 for a project: resolve, then hand the build to the driver.
+public struct GoldenImageBuilder: Sendable {
+    public let driver: BuildDriver
+    /// The guest binary in the app bundle; its digest is part of the key (Q12).
+    public let guest: GuestBinary
+    let ids: ULIDGenerator
+
+    public init(driver: BuildDriver, guest: GuestBinary, ids: ULIDGenerator = ULIDGenerator()) {
+        self.driver = driver
+        self.guest = guest
+        self.ids = ids
+    }
+
+    /// What step 1 decides.
+    public enum Resolution: Sendable {
+        case usesBase(Image)
+        case reused(Image)
+        case build(BuildJob)
+    }
+
+    /// Resolves the request (spec 8.4 step 1) and builds when needed.
+    ///
+    /// Throws, recording nothing, when there is no base image, when the image section uses a
+    /// section v1 cannot build, and when the volume has less than 13 GB free (ADR 0007).
+    public func build(_ request: GoldenBuildRequest) async throws(AviaryError)
+        -> GoldenBuildOutcome
+    {
+        switch try await resolve(request) {
+        case .usesBase(let base): return .usesBase(base)
+        case .reused(let image): return .reused(image)
+        case .build(let job): return .built(try await driver.submit(job))
+        }
+    }
+
+    /// Spec 8.4 step 1: read the base image's current Ready version, compute the key, and make
+    /// a Ready version with that key current when one exists.
+    public func resolve(_ request: GoldenBuildRequest) async throws(AviaryError) -> Resolution {
+        let baseName = request.image?.base ?? EffectiveImage.linuxBase
+        let agentId = request.agent.id
+        let baseLine = ImageLine.base(baseDefinition: baseName, agentId: agentId, guest: .linux)
+        let found = try await driver.read("read the base image") { db in
+            try db.currentImage(in: baseLine)
+        }
+        guard let base = found, base.state == .ready,
+            let baseDigest = ImageStore.plainDigest(base.digest),
+            let baseID = BaseImageID(rawValue: base.id)
+        else {
+            throw AviaryError(.imageMissing, message: ImageStore.noBaseMessage)
+        }
+        guard let image = request.image else { return .usesBase(base) }
+
+        let key = try ImageKey.compute(
+            ImageKey.Inputs(
+                image: image, baseImageDigest: baseDigest, guestBinarySHA256: guest.sha256))
+        let line = ImageLine.project(projectId: request.projectId, agentId: agentId, guest: .linux)
+        let reused: Image? = try await driver.write("reuse the ready version") { db in
+            guard var ready = try db.readyImage(withKey: key, in: line) else { return nil }
+            if !ready.current { try db.activateImage(id: ready.id) }
+            ready.current = true
+            return ready
+        }
+        if let reused { return .reused(reused) }
+
+        var steps = try StepFormat.plan(for: image)
+        steps.append(BuildJob.agentVerifyStep(request.agent, index: steps.count + 1))
+        guard request.projectPath.hasPrefix("/") else {
+            throw AviaryError(
+                .internal, message: "The project path \"\(request.projectPath)\" is not absolute.")
+        }
+        try driver.checkFreeSpace()
+        guard image.diskBytes > 0 else {
+            throw AviaryError(.configInvalid, message: "image.disk must be larger than zero.")
+        }
+        let job = BuildJob(
+            buildId: BuildID(generator: ids), line: line, trigger: request.trigger,
+            imageKey: key, imageId: .golden(ImageID(generator: ids)), role: .goldenBuild,
+            vmImageId: .base(baseID), sourceDisk: try driver.store.disk(of: base),
+            diskBytes: UInt64(image.diskBytes), steps: steps, cleanPath: request.projectPath,
+            base: ImageManifest.BaseReference(
+                id: base.id, version: base.version, digest: baseDigest),
+            configSchema: request.configSchema, configHash: request.configHash,
+            guestVersion: guest.version,
+            agentVersion: Self.agentVersion(of: base, agent: request.agent),
+            keepVM: request.keepVM, keepVersions: request.keepVersions,
+            profile: request.profile)
+        return .build(job)
+    }
+
+    /// The agent's version inside a Golden Image: the one its base image recorded.
+    // Spec is silent: the agent is installed in the base image (8.3 step 5) and a Golden Image
+    // inherits it. When the base's manifest cannot be read, the definition's pinned version is
+    // used.
+    static func agentVersion(of base: Image, agent: AgentDefinition) -> String {
+        if let record = base.manifest, let data = try? JSONEncoder().encode(record),
+            let manifest = try? ImageManifest.decode(data)
+        {
+            return manifest.agentVersion
+        }
+        return agent.install.version
+    }
+}
+
+// MARK: Guest answers
+
+/// The guest's control answers, read by one pump task and taken by the driver one at a time,
+/// with a deadline that loses no message: only one of the answer, the deadline and the cancel
+/// ever resumes a waiter.
+final class GuestAnswers: Sendable {
+    enum Next: Sendable {
+        case message(GuestControlMessage)
+        /// The VM's channels closed: no answer comes any more.
+        case ended
+        case timedOut
+        case cancelled
+    }
+
+    private struct Waiter {
+        var id: Int
+        var continuation: CheckedContinuation<Next, Never>
+    }
+
+    private struct State {
+        var queue: [GuestControlMessage] = []
+        var finished = false
+        var waiter: Waiter?
+        var nextID = 0
+        /// The wait whose deadline passed before it began to wait.
+        var expired: Int?
+    }
+
+    private let state = Mutex(State())
+    private let clock: any TelemetryClock
+
+    init(clock: any TelemetryClock) {
+        self.clock = clock
+    }
+
+    func put(_ message: GuestControlMessage) {
+        let waiter = state.withLock { state -> Waiter? in
+            if let waiter = state.waiter {
+                state.waiter = nil
+                return waiter
+            }
+            state.queue.append(message)
+            return nil
+        }
+        waiter?.continuation.resume(returning: .message(message))
+    }
+
+    func finish() {
+        let waiter = state.withLock { state -> Waiter? in
+            state.finished = true
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.continuation.resume(returning: .ended)
+    }
+
+    /// The next answer, waiting at most `timeout`.
+    func next(timeout: Duration) async -> Next {
+        let id = state.withLock { state -> Int in
+            defer { state.nextID += 1 }
+            return state.nextID
+        }
+        let clock = self.clock
+        let timer = Task { [weak self] in
+            do {
+                try await clock.sleep(for: max(timeout, .zero))
+            } catch {
+                return
+            }
+            self?.resume(id, with: .timedOut)
+        }
+        defer { timer.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Next, Never>) in
+                let ready = state.withLock { state -> Next? in
+                    if !state.queue.isEmpty { return .message(state.queue.removeFirst()) }
+                    if state.finished { return .ended }
+                    if Task.isCancelled { return .cancelled }
+                    if state.expired == id { return .timedOut }
+                    state.waiter = Waiter(id: id, continuation: continuation)
+                    return nil
+                }
+                if let ready { continuation.resume(returning: ready) }
+            }
+        } onCancel: {
+            self.resume(id, with: .cancelled)
+        }
+    }
+
+    private func resume(_ id: Int, with value: Next) {
+        let waiter = state.withLock { state -> Waiter? in
+            guard let waiter = state.waiter, waiter.id == id else {
+                // The deadline came before the wait began: the wait ends at once when it does.
+                if case .timedOut = value { state.expired = id }
+                return nil
+            }
+            state.waiter = nil
+            return waiter
+        }
+        waiter?.continuation.resume(returning: value)
+    }
+}

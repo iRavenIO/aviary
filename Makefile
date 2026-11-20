@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network
 
 build: build-go build-swift app
 
@@ -121,3 +121,9 @@ m0-gate:
 		test -s $(RENDER_DIR)/$$f.png || { echo "m0-gate: $(RENDER_DIR)/$$f.png is missing or empty" >&2; exit 1; }; \
 	done
 	@echo "m0-gate: passed"
+
+# Release network guard (plan task 21): no NAT or bridged attachment in any aviaryd build, and no
+# development relay in the Release av-netstack.
+check-release-network:
+	tests/security/release-network.sh --self-test
+	tests/security/release-network.sh
