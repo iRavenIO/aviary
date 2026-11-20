@@ -1,0 +1,28 @@
+# The image key fixture of plan task 3: the v1 form of GI-1 (question Q8).
+kind: Project
+image:
+  disk: 64 GB
+  rosetta: true
+  packages:
+    apt:
+      - git
+      - curl=8.5.0-2ubuntu10
+  steps:
+    - name: Install a runtime
+      run: |
+        echo "runtime"
+    - name: Install a tool
+      run: echo tool
+      timeout: 10m
+  verify:
+    - git --version
+  build:
+    network:
+      allow:
+        - id: gh
+          host: github.com
+          port: 443
+run:
+  network:
+    deny:
+      - bad.example.com

@@ -66,6 +66,10 @@ No question of section 8 is open.
 - **The npm registry in build rules** (spec 8.3 step 4) is decided with the build network policy in M3.
 - **Approval points.** Under the standing go-ahead the managing session passes D1, B1, B2, B3 and B4 itself, after checking free disk against ADR 0007 and that the load average is below the CPU count before any VM boot.
 
+- **Health reports** (R10, found while building tasks 2 and 11). The checksum health loop of the integration guest writes its reports to the console only. The events channel keeps its M1 set (`stepOutput`); the integration runner reads the console log for a health report.
+- **The guest's path** is `/usr/local/libexec/aviary-guest` (spec 8.3 step 6) in the unit file, the seed and the health list.
+- **`validate()` needs the virtualization entitlement**, so the cases where the framework accepts a configuration run in the entitled integration runner (task 20), not in `make test`.
+
 ## 2. What M1 contains, and what v1 trims
 
 Per amendment C2, M1 is "Linux VM and images: image builder, the Claude Code base image, project images, VM manager, the Linux guest agent with the vsock direction of A1", spec 8.1 to 8.8. Spec 16.2 (L6645-6666) lists:

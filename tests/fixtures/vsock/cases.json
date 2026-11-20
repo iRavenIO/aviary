@@ -1,0 +1,852 @@
+{
+  "cases": [
+    {
+      "name": "hello",
+      "file": "hello",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "hello with every field"
+    },
+    {
+      "name": "hello-no-image",
+      "file": "hello-no-image",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a guest without /etc/aviary/image.json"
+    },
+    {
+      "name": "ready",
+      "file": "ready",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "ready has no fields"
+    },
+    {
+      "name": "status",
+      "file": "status",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "status with one state word"
+    },
+    {
+      "name": "heartbeat",
+      "file": "heartbeat",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "heartbeat"
+    },
+    {
+      "name": "heartbeat-max",
+      "file": "heartbeat-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "the largest safe integer"
+    },
+    {
+      "name": "step-result",
+      "file": "step-result",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step that passed"
+    },
+    {
+      "name": "step-result-failed",
+      "file": "step-result-failed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step that exited 1"
+    },
+    {
+      "name": "step-result-killed",
+      "file": "step-result-killed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step ended by its timeout"
+    },
+    {
+      "name": "manifest",
+      "file": "manifest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "manifest with packages, runtimes and setuid files"
+    },
+    {
+      "name": "manifest-empty",
+      "file": "manifest-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "manifest with empty lists"
+    },
+    {
+      "name": "configure-build",
+      "file": "configure-build",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "configureBuild without a CA (M1)"
+    },
+    {
+      "name": "configure-build-ca",
+      "file": "configure-build-ca",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "configureBuild with a CA and no environment"
+    },
+    {
+      "name": "provision-step",
+      "file": "provision-step",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "the apt step"
+    },
+    {
+      "name": "provision-step-escapes",
+      "file": "provision-step-escapes",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "quotes, a backslash, controls, DEL and characters beyond ASCII"
+    },
+    {
+      "name": "collect-manifest",
+      "file": "collect-manifest",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "collectManifest has no fields"
+    },
+    {
+      "name": "clean-image",
+      "file": "clean-image",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "cleanImage with the project path"
+    },
+    {
+      "name": "clean-image-base",
+      "file": "clean-image-base",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "cleanImage for a base build"
+    },
+    {
+      "name": "poweroff",
+      "file": "poweroff",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "poweroff has no fields"
+    },
+    {
+      "name": "step-output",
+      "file": "step-output",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "step output on stdout"
+    },
+    {
+      "name": "step-output-stderr",
+      "file": "step-output-stderr",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "binary step output on stderr"
+    },
+    {
+      "name": "ack",
+      "file": "ack",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an acknowledgement"
+    },
+    {
+      "name": "ack-zero",
+      "file": "ack-zero",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an acknowledgement of nothing"
+    },
+    {
+      "name": "frame-oversize",
+      "file": "frame-oversize",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "1 MiB plus one byte, header only"
+    },
+    {
+      "name": "frame-length-max",
+      "file": "frame-length-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the largest length field"
+    },
+    {
+      "name": "frame-short-header",
+      "file": "frame-short-header",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the stream ends in the header"
+    },
+    {
+      "name": "frame-short-payload",
+      "file": "frame-short-payload",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "the stream ends in the payload"
+    },
+    {
+      "name": "frame-unknown-type",
+      "file": "frame-unknown-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x02 on the control channel"
+    },
+    {
+      "name": "frame-type-zero",
+      "file": "frame-type-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x00 on the control channel"
+    },
+    {
+      "name": "frame-unknown-type-events",
+      "file": "frame-unknown-type-events",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseFrame",
+      "reason": "frame type 0x05 on the events channel"
+    },
+    {
+      "name": "unknown-type",
+      "file": "unknown-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown message type"
+    },
+    {
+      "name": "missing-type",
+      "file": "missing-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "no type member"
+    },
+    {
+      "name": "type-not-string",
+      "file": "type-not-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "type is a number"
+    },
+    {
+      "name": "not-object",
+      "file": "not-object",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a list, not an object"
+    },
+    {
+      "name": "empty-payload",
+      "file": "empty-payload",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty payload"
+    },
+    {
+      "name": "run-vm-agent-exited",
+      "file": "run-vm-agent-exited",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "run-vm-sensor-state",
+      "file": "run-vm-sensor-state",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "run-vm-flushed",
+      "file": "run-vm-flushed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "run-vm-configure-run",
+      "file": "run-vm-configure-run",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "run-vm-start-agent",
+      "file": "run-vm-start-agent",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "run-vm-collect-state",
+      "file": "run-vm-collect-state",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a run-VM message, M2"
+    },
+    {
+      "name": "wrong-direction-poweroff",
+      "file": "poweroff",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a host message sent by the guest"
+    },
+    {
+      "name": "wrong-direction-hello",
+      "file": "hello",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a guest message sent by the host"
+    },
+    {
+      "name": "wrong-channel-heartbeat",
+      "file": "heartbeat",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a control message on the events channel"
+    },
+    {
+      "name": "wrong-channel-step-output",
+      "file": "step-output",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an event on the control channel"
+    },
+    {
+      "name": "unknown-field",
+      "file": "unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "unknown-field-case",
+      "file": "unknown-field-case",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a field name in the wrong case"
+    },
+    {
+      "name": "missing-field",
+      "file": "missing-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a missing field"
+    },
+    {
+      "name": "ready-with-field",
+      "file": "ready-with-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "ready takes no fields"
+    },
+    {
+      "name": "duplicate-key",
+      "file": "duplicate-key",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a duplicate member name"
+    },
+    {
+      "name": "duplicate-type",
+      "file": "duplicate-type",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a duplicate type member"
+    },
+    {
+      "name": "wrong-kind",
+      "file": "wrong-kind",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a string where a number belongs"
+    },
+    {
+      "name": "null-field",
+      "file": "null-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "null where a number belongs"
+    },
+    {
+      "name": "number-fraction",
+      "file": "number-fraction",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a fraction"
+    },
+    {
+      "name": "number-integral-fraction",
+      "file": "number-integral-fraction",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "1.0 is not a whole number"
+    },
+    {
+      "name": "number-exponent",
+      "file": "number-exponent",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an exponent"
+    },
+    {
+      "name": "number-leading-zero",
+      "file": "number-leading-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a leading zero"
+    },
+    {
+      "name": "number-negative",
+      "file": "number-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative sequence"
+    },
+    {
+      "name": "number-too-large",
+      "file": "number-too-large",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "2^53"
+    },
+    {
+      "name": "number-huge",
+      "file": "number-huge",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number that overflows 64 bits"
+    },
+    {
+      "name": "status-too-long",
+      "file": "status-too-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a state of 65 bytes"
+    },
+    {
+      "name": "status-not-word",
+      "file": "status-not-word",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a state with a space"
+    },
+    {
+      "name": "hello-version-space",
+      "file": "hello-version-space",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a version with a space"
+    },
+    {
+      "name": "hello-protocol-zero",
+      "file": "hello-protocol-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "protocol number 0"
+    },
+    {
+      "name": "hello-image-id-path",
+      "file": "hello-image-id-path",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an image id with a slash"
+    },
+    {
+      "name": "hello-os-empty",
+      "file": "hello-os-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty os"
+    },
+    {
+      "name": "hello-os-newline",
+      "file": "hello-os-newline",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a line break in os"
+    },
+    {
+      "name": "hello-os-c1-control",
+      "file": "hello-os-c1-control",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a C1 control in os"
+    },
+    {
+      "name": "step-result-exit-256",
+      "file": "step-result-exit-256",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "exit code 256"
+    },
+    {
+      "name": "manifest-relative-setuid",
+      "file": "manifest-relative-setuid",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a relative setuid path"
+    },
+    {
+      "name": "manifest-entry-extra-field",
+      "file": "manifest-entry-extra-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown entry field"
+    },
+    {
+      "name": "manifest-entry-empty-name",
+      "file": "manifest-entry-empty-name",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty package name"
+    },
+    {
+      "name": "manifest-setuid-not-string",
+      "file": "manifest-setuid-not-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a number in a path list"
+    },
+    {
+      "name": "configure-build-empty-id",
+      "file": "configure-build-empty-id",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty build id"
+    },
+    {
+      "name": "configure-build-env-name",
+      "file": "configure-build-env-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an environment name that starts with a digit"
+    },
+    {
+      "name": "configure-build-env-nul",
+      "file": "configure-build-env-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in an environment value"
+    },
+    {
+      "name": "configure-build-env-not-string",
+      "file": "configure-build-env-not-string",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a number as an environment value"
+    },
+    {
+      "name": "provision-step-nul",
+      "file": "provision-step-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a NUL in a script"
+    },
+    {
+      "name": "provision-step-timeout-zero",
+      "file": "provision-step-timeout-zero",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a timeout of 0"
+    },
+    {
+      "name": "provision-step-index-too-large",
+      "file": "provision-step-index-too-large",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "step index 10000"
+    },
+    {
+      "name": "provision-step-empty-name",
+      "file": "provision-step-empty-name",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty step name"
+    },
+    {
+      "name": "clean-image-relative",
+      "file": "clean-image-relative",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a relative project path"
+    },
+    {
+      "name": "invalid-utf8",
+      "file": "invalid-utf8",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a byte that is not UTF-8"
+    },
+    {
+      "name": "utf8-surrogate",
+      "file": "utf8-surrogate",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a surrogate written as UTF-8"
+    },
+    {
+      "name": "utf8-overlong",
+      "file": "utf8-overlong",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an overlong UTF-8 form"
+    },
+    {
+      "name": "lone-surrogate-escape",
+      "file": "lone-surrogate-escape",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unpaired surrogate escape"
+    },
+    {
+      "name": "raw-control-in-string",
+      "file": "raw-control-in-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a raw tab inside a string"
+    },
+    {
+      "name": "bad-escape",
+      "file": "bad-escape",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an invalid escape"
+    },
+    {
+      "name": "trailing-data",
+      "file": "trailing-data",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a second value"
+    },
+    {
+      "name": "trailing-comma",
+      "file": "trailing-comma",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a trailing comma"
+    },
+    {
+      "name": "deep-nesting",
+      "file": "deep-nesting",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "nesting deeper than 8"
+    },
+    {
+      "name": "byte-order-mark",
+      "file": "byte-order-mark",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a byte order mark"
+    },
+    {
+      "name": "single-quotes",
+      "file": "single-quotes",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "single quotes"
+    },
+    {
+      "name": "unterminated",
+      "file": "unterminated",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a missing closing brace"
+    },
+    {
+      "name": "event-unknown-type",
+      "file": "event-unknown-type",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "guest metrics are not in M1"
+    },
+    {
+      "name": "event-sequence-zero",
+      "file": "event-sequence-zero",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "event sequence 0"
+    },
+    {
+      "name": "event-unknown-stream",
+      "file": "event-unknown-stream",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an unknown stream"
+    },
+    {
+      "name": "event-base64-noncanonical",
+      "file": "event-base64-noncanonical",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 with stray low bits"
+    },
+    {
+      "name": "event-base64-no-padding",
+      "file": "event-base64-no-padding",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 without padding"
+    },
+    {
+      "name": "event-base64-newline",
+      "file": "event-base64-newline",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "base64 with a line break"
+    },
+    {
+      "name": "event-base64-url",
+      "file": "event-base64-url",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "the URL-safe alphabet"
+    },
+    {
+      "name": "event-empty-data",
+      "file": "event-empty-data",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty chunk"
+    },
+    {
+      "name": "event-missing-sequence",
+      "file": "event-missing-sequence",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an event without a sequence number"
+    },
+    {
+      "name": "ack-negative",
+      "file": "ack-negative",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a negative acknowledgement"
+    },
+    {
+      "name": "ack-extra-field",
+      "file": "ack-extra-field",
+      "channel": "events",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an unknown field"
+    },
+    {
+      "name": "ack-from-guest",
+      "file": "ack",
+      "channel": "events",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an acknowledgement sent by the guest"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+    "id": "claude-code",
+    "name": "Claude Code",
+    "command": "claude",
+    "color": "#5EC15C",
+    "install": {
+        "script": "/usr/local/libexec/aviary-install-claude-code ${version}",
+        "version": "<pinned>",
+        "verify": "claude --version"
+    },
+    "launch": {
+        "argv": ["claude"],
+        "skipPermissionsArgs": ["--dangerously-skip-permissions"],
+        "rootEnv": { "IS_SANDBOX": "1" }
+    },
+    "guests": ["linux", "macos"],
+    "credentials": [
+        { "slot": "anthropic", "choices": [
+            { "env": "ANTHROPIC_API_KEY", "header": "x-api-key", "format": "{secret}" },
+            { "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}" }
+        ] }
+    ],
+    "rules": ["anthropic-messages", "anthropic-account"],
+    "decoder": "anthropic-messages",
+    "hooks": "claude-code",
+    "turnEnd": ["gateway", "hook:Stop"],
+    "configFiles": [
+        { "path": "/etc/claude-code/managed-settings.json", "template": "claude-code-managed.json", "owner": "root", "mode": "0644" }
+    ],
+    "importFromHost": ["~/.claude/CLAUDE.md", "~/.claude/settings.json", "~/.claude/commands", "~/.claude/agents", "~/.claude/skills"],
+    "persist": ["~/.claude/projects", "~/.claude/todos"]
+}

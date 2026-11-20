@@ -1,0 +1,178 @@
+#cloud-config
+# Aviary base image base-fixture-1.
+# Claude Code 0.0.1 by its native installer (amendment B20).
+# Claude Code checksum source: https://installer-fixture.example/checksums-fixture
+# Claude Code download host: downloads-fixture.example
+# Node.js 22.0.1 for linux-arm64.
+
+# No default user. uid 1000 belongs to agent (spec 8.3 step 6). No sudo.
+users:
+  - name: agent
+    uid: 1000
+    shell: /bin/bash
+    lock_passwd: true
+
+bootcmd:
+  # A login prompt on hvc0 hangs up every other writer on the console (B15).
+  - systemctl mask serial-getty@hvc0.service
+
+write_files:
+  # The kernel logs to hvc0, so a panic leaves a trace in the console log (B15).
+  - path: /etc/default/grub.d/99-aviary-console.cfg
+    owner: root:root
+    permissions: '0644'
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="console=tty1 console=hvc0"
+  # Minimal managed settings until spike 3 has run (plan Q6). Root owned (spec 11.8, 7.5).
+  - path: /etc/claude-code/managed-settings.json
+    owner: root:root
+    permissions: '0644'
+    content: |
+      {
+        "env": {
+          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+        }
+      }
+  # The image id the guest sends in hello.
+  - path: /etc/aviary/image.json
+    owner: root:root
+    permissions: '0644'
+    content: |
+      {"imageId": "base-fixture-1"}
+  - path: /etc/systemd/system/aviary-guest.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Fixture guest unit
+
+      [Service]
+      ExecStart=/usr/local/libexec/aviary-guest
+  - path: /usr/local/libexec/aviary-install-node
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs Node.js 22.0.1 from the official linux-arm64 tarball and checks its
+      # SHA-256 before anything is unpacked (spec 8.3 step 5).
+      set -euo pipefail
+      url='https://node-fixture.example/node-fixture-linux-arm64.tar.xz'
+      want='abababababababababababababababababababababababababababababababab'
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+        --location --output "$stage/node.tar" "$url"
+      got=$(sha256sum "$stage/node.tar" | cut -d ' ' -f 1)
+      if [ "$got" != "$want" ]; then
+        echo "aviary-install-node: the tarball's SHA-256 is $got, expected $want" >&2
+        exit 1
+      fi
+      install -d -o root -g root -m 0755 /opt/nodejs
+      tar -xf "$stage/node.tar" -C /opt/nodejs --strip-components=1 --no-same-owner
+      for bin in /opt/nodejs/bin/*; do
+        ln -sf "$bin" /usr/local/bin/
+      done
+      version=$(node --version)
+      if [ "$version" != 'v22.0.1' ]; then
+        echo "aviary-install-node: node reports $version, expected v22.0.1" >&2
+        exit 1
+      fi
+  - path: /usr/local/libexec/aviary-install-claude-code
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs Claude Code with its native installer at the pinned version and checks the
+      # binary's SHA-256 before it is installed (amendment B20).
+      # Installer: https://installer-fixture.example/install-fixture
+      # Checksum source: https://installer-fixture.example/checksums-fixture
+      # Download host: downloads-fixture.example
+      # The installer runs with a home folder of its own, which is deleted afterwards. The binary
+      # goes to /usr/local/bin/claude, owned by root, so agent cannot change it.
+      set -euo pipefail
+      pinned='0.0.1'
+      if [ "$#" -ne 1 ] || [ "$1" != "$pinned" ]; then
+        echo "aviary-install-claude-code: expected version $pinned, got ${1:-none}" >&2
+        exit 2
+      fi
+      url='https://installer-fixture.example/install-fixture'
+      want='cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd'
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+        --location --output "$stage/installer" "$url"
+      mkdir "$stage/home"
+      HOME="$stage/home" bash "$stage/installer" '--fixture-version' '0.0.1'
+      bin="$stage/home/"'fixture/bin/claude'
+      if [ ! -f "$bin" ]; then
+        echo "aviary-install-claude-code: the installer left no binary at $bin" >&2
+        exit 1
+      fi
+      got=$(sha256sum "$bin" | cut -d ' ' -f 1)
+      if [ "$got" != "$want" ]; then
+        echo "aviary-install-claude-code: the binary's SHA-256 is $got, expected $want" >&2
+        exit 1
+      fi
+      install -o root -g root -m 0755 "$bin" /usr/local/bin/claude
+  - path: /usr/local/libexec/aviary-base-build
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # The base image build, run once by cloud-init (spec 8.3 steps 5 to 7, plan R6).
+      # Every line goes to the console, which the host keeps as the build log (plan R9).
+      # On success aviary-guest starts last and the host takes over over vsock.
+      # On a failure the VM powers off, so the build ends without a hello.
+      # Spec is silent: how a failed base build is reported.
+      set -euo pipefail
+      step() { echo "aviary-base: $*"; }
+      failed() {
+        echo "aviary-base: failed at line $1 with exit code $2"
+        sync
+        systemctl poweroff --force
+      }
+      trap 'failed "$LINENO" "$?"' ERR
+      exec > /dev/hvc0 2>&1
+      export DEBIAN_FRONTEND=noninteractive
+
+      # Spec is silent: no upgrade of the stock packages and no recommended packages.
+      step "packages"
+      apt-get update
+      apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep
+
+      step "Node.js"
+      /usr/local/libexec/aviary-install-node
+
+      step "Claude Code"
+      /usr/local/libexec/aviary-install-claude-code '0.0.1'
+
+      step "kernel console"
+      update-grub
+
+      step "aviary-guest"
+      seed=$(mktemp -d)
+      mount -o ro /dev/disk/by-label/cidata "$seed"
+      install -o root -g root -m 0755 "$seed/aviary-guest" /usr/local/libexec/aviary-guest
+      umount "$seed"
+      rmdir "$seed"
+      systemctl daemon-reload
+      systemctl enable aviary-guest.service
+
+      step "removing packages"
+      apt-get purge -y openssh-server snapd unattended-upgrades
+      apt-get autoremove -y --purge
+
+      step "apport"
+      systemctl mask apport.service
+      if [ -f /etc/default/apport ]; then
+        sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
+      fi
+
+      step "cloud-init off for later boots"
+      touch /etc/cloud/cloud-init.disabled
+
+      step "starting aviary-guest"
+      systemctl start --no-block aviary-guest.service
+
+runcmd:
+  - [/usr/local/libexec/aviary-base-build]

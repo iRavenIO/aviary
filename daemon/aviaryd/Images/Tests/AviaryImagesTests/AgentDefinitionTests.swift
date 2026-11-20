@@ -1,0 +1,167 @@
+import AviaryKit
+import Foundation
+import Testing
+
+@testable import AviaryImages
+
+@Suite struct AgentDefinitionTests {
+    /// The definition that ships in the app.
+    static let bundledURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // AviaryImagesTests
+        .deletingLastPathComponent()  // Tests
+        .deletingLastPathComponent()  // Images
+        .deletingLastPathComponent()  // aviaryd
+        .deletingLastPathComponent()  // daemon
+        .deletingLastPathComponent()  // repository root
+        .appendingPathComponent("apps/Aviary/Resources/agents/claude-code.json")
+
+    static let minimal = """
+        {"id": "a", "name": "A", "command": "a",
+         "install": {"script": "install-a ${version}", "version": "1.2.3", "verify": "a --version"}}
+        """
+
+    private func decode(_ json: String) throws -> AgentDefinition {
+        try AgentDefinition.decode(Data(json.utf8))
+    }
+
+    private func expectInvalid(_ json: String, mentioning text: String) {
+        do {
+            _ = try decode(json)
+            Issue.record("decoded, but it should be refused")
+        } catch let error as AviaryError {
+            #expect(error.code == .internal)
+            #expect(error.message.contains(text), "message: \(error.message)")
+        } catch {
+            Issue.record("unexpected error \(error)")
+        }
+    }
+
+    @Test func bundledClaudeCodeDecodes() throws {
+        let definition = try AgentDefinition.load(contentsOf: Self.bundledURL)
+        #expect(definition.id == "claude-code")
+        #expect(definition.name == "Claude Code")
+        #expect(definition.command == "claude")
+        #expect(definition.install.verify == "claude --version")
+    }
+
+    @Test func bundledClaudeCodeUsesTheNativeInstaller() throws {
+        let definition = try AgentDefinition.load(contentsOf: Self.bundledURL)
+        let script = definition.install.script
+        #expect(!script.contains("npm"))
+        #expect(script == "/usr/local/libexec/aviary-install-claude-code ${version}")
+        let raw = try String(contentsOf: Self.bundledURL, encoding: .utf8)
+        #expect(!raw.contains("npm install"))
+    }
+
+    @Test func bundledVersionIsPinnedOrThePlaceholder() throws {
+        let install = try AgentDefinition.load(contentsOf: Self.bundledURL).install
+        if install.version == AgentDefinition.Install.unpinnedVersion {
+            #expect(!install.isPinned)
+            #expect(throws: AviaryError.self) { try install.resolvedScript() }
+        } else {
+            #expect(install.isPinned, "version \(install.version) is neither pinned nor <pinned>")
+        }
+    }
+
+    @Test func bundledDefinitionKeepsTheTopLevelKeysOfSpec12_1() throws {
+        let data = try Data(contentsOf: Self.bundledURL)
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let spec: Set<String> = [
+            "id", "name", "command", "color", "install", "launch", "guests", "credentials",
+            "rules", "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist",
+        ]
+        #expect(Set(object.keys) == spec)
+    }
+
+    @Test func minimalDefinitionDecodes() throws {
+        let definition = try decode(Self.minimal)
+        #expect(
+            definition
+                == AgentDefinition(
+                    id: "a", name: "A", command: "a",
+                    install: .init(
+                        script: "install-a ${version}", version: "1.2.3", verify: "a --version")))
+    }
+
+    @Test func resolvedScriptPutsInTheVersion() throws {
+        let install = try decode(Self.minimal).install
+        #expect(try install.resolvedScript() == "install-a 1.2.3")
+    }
+
+    @Test func unknownTopLevelKeyIsRefused() {
+        let json = Self.minimal.replacingOccurrences(
+            of: "\"id\": \"a\"", with: "\"id\": \"a\", \"extra\": 1")
+        expectInvalid(json, mentioning: "\"extra\"")
+    }
+
+    @Test func serverToolsIsAKnownKey() throws {
+        let json = Self.minimal.replacingOccurrences(
+            of: "\"id\": \"a\"", with: "\"id\": \"a\", \"serverTools\": []")
+        #expect(try decode(json).id == "a")
+    }
+
+    @Test func unknownInstallKeyIsRefused() {
+        let json = Self.minimal.replacingOccurrences(
+            of: "\"verify\": \"a --version\"", with: "\"verify\": \"a --version\", \"sha\": \"x\"")
+        expectInvalid(json, mentioning: "install.sha")
+    }
+
+    @Test func missingInstallIsRefused() {
+        expectInvalid(#"{"id": "a", "name": "A", "command": "a"}"#, mentioning: "\"install\"")
+    }
+
+    @Test func missingOrEmptyInstallFieldsAreRefused() throws {
+        for field in ["script", "version", "verify"] {
+            let entry = try Regex("\"\(field)\": \"[^\"]*\",?\\s*")
+            let without = Self.minimal.replacing(entry, with: "")
+            #expect(without != Self.minimal)
+            expectInvalid(without, mentioning: "install.\(field)")
+            let value = try Regex("\"\(field)\": \"[^\"]*\"")
+            let empty = Self.minimal.replacing(value, with: "\"\(field)\": \" \"")
+            #expect(empty != Self.minimal)
+            expectInvalid(empty, mentioning: "install.\(field)")
+        }
+    }
+
+    @Test func nonStringFieldIsRefused() {
+        let json = Self.minimal.replacingOccurrences(of: "\"1.2.3\"", with: "123")
+        expectInvalid(json, mentioning: "install.version")
+    }
+
+    @Test func notJSONIsRefused() {
+        expectInvalid("not json", mentioning: "not JSON")
+        expectInvalid("[1]", mentioning: "not a JSON object")
+    }
+
+    @Test func missingFileIsNotFound() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aviary-no-such-\(UUID().uuidString).json")
+        #expect(
+            throws: AviaryError(
+                .notFound, message: "The agent definition \(url.lastPathComponent) cannot be read.")
+        ) {
+            try AgentDefinition.load(contentsOf: url)
+        }
+    }
+
+    @Test(arguments: [
+        ("1.2.3", true), ("10.20.30-beta.1", true), ("1.2.3+build5", true),
+        ("<pinned>", false), ("latest", false), ("stable", false), ("1.2", false),
+        ("v1.2.3", false), ("1.2.3 ", false), ("", false),
+    ])
+    func pinnedVersionFormat(version: String, pinned: Bool) {
+        let install = AgentDefinition.Install(script: "x ${version}", version: version, verify: "x")
+        #expect(install.isPinned == pinned)
+    }
+
+    @Test func unpinnedVersionCannotResolve() {
+        let install = AgentDefinition.Install(
+            script: "x ${version}", version: AgentDefinition.Install.unpinnedVersion, verify: "x")
+        #expect(throws: AviaryError.self) { try install.resolvedScript() }
+    }
+
+    @Test func scriptWithoutVersionCannotResolve() {
+        let install = AgentDefinition.Install(script: "x latest", version: "1.2.3", verify: "x")
+        #expect(throws: AviaryError.self) { try install.resolvedScript() }
+    }
+}

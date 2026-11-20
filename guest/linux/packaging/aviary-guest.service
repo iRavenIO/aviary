@@ -1,0 +1,23 @@
+[Unit]
+Description=Aviary guest agent
+# The guest serves vsock only. It needs no network, so it does not wait for one.
+DefaultDependencies=no
+After=local-fs.target systemd-remount-fs.service
+Before=basic.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+# Spec is silent on the install path. The base image seed puts the binary here.
+ExecStart=/usr/local/libexec/aviary-guest
+User=root
+Restart=always
+RestartSec=1
+# The console is hvc0 (amendment B15), so a crash leaves a trace on it.
+StandardOutput=journal+console
+StandardError=journal+console
+# The guest runs provisioning steps as children. The kernel should stop them before it.
+OOMScoreAdjust=-900
+
+[Install]
+WantedBy=basic.target

@@ -86,6 +86,12 @@ targets:
           codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/avx-imagebuilder"
           cp "${go_out}/aviary-guest" "${app}/Resources/guest/aviary-guest-linux-arm64"
           rsync -a --exclude .gitkeep "${SRCROOT}/imagebuilder/templates/" "${app}/Resources/cloud-init/"
+          cp "${SRCROOT}/guest/linux/packaging/aviary-guest.service" "${app}/Resources/guest/aviary-guest.service"
+          # Agent definitions live in Contents/Resources/agents (spec 12.1); Xcode copies
+          # resources flat, so the flat copy is removed.
+          mkdir -p "${app}/Resources/agents"
+          rsync -a --exclude .gitkeep --include '*.json' --exclude '*' "${SRCROOT}/apps/Aviary/Resources/agents/" "${app}/Resources/agents/"
+          rm -f "${app}/Resources/claude-code.json"
 
   # Task 23: the view sources are compiled into this test bundle (no host app, so no window
   # is launched) and rendered with ImageRenderer.

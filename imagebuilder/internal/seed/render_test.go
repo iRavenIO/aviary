@@ -1,0 +1,673 @@
+package seed
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files in testdata")
+
+// templatesDir is the real templates folder, which ships in the app.
+const templatesDir = "../../templates"
+
+// The packages of spec 8.3 step 5 without mise (plan Q6).
+var basePackages = []string{
+	"git", "build-essential", "curl", "ca-certificates", "python3", "python3-venv",
+	"python3-pip", "unzip", "jq", "ripgrep",
+}
+
+const fixtureUnit = `[Unit]
+Description=Fixture guest unit
+
+[Service]
+ExecStart=/usr/local/libexec/aviary-guest
+`
+
+// fixtureValues are obviously fake values. The real ones are read from the official
+// documentation before approval point B2.
+func fixtureValues() Values {
+	return Values{
+		ImageID:    "base-fixture-1",
+		InstanceID: "build_01FIXTURE",
+		GuestUnit:  fixtureUnit,
+		Node: Node{
+			Version:    "22.0.1",
+			TarballURL: "https://node-fixture.example/node-fixture-linux-arm64.tar.xz",
+			SHA256:     strings.Repeat("ab", 32),
+		},
+		ClaudeCode: ClaudeCode{
+			Version:        "0.0.1",
+			InstallerURL:   "https://installer-fixture.example/install-fixture",
+			InstallerArgs:  []string{"--fixture-version", "${version}"},
+			ChecksumSource: "https://installer-fixture.example/checksums-fixture",
+			DownloadHost:   "downloads-fixture.example",
+			BinaryPath:     "fixture/bin/claude",
+			BinarySHA256:   strings.Repeat("cd", 32),
+		},
+	}
+}
+
+func render(t *testing.T, v Values) Seed {
+	t.Helper()
+	s, err := Render(os.DirFS(templatesDir), v)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	return s
+}
+
+func TestGolden(t *testing.T) {
+	s := render(t, fixtureValues())
+	for _, g := range []struct {
+		file string
+		got  []byte
+	}{{"user-data.golden", s.UserData}, {"meta-data.golden", s.MetaData}} {
+		p := filepath.Join("testdata", g.file)
+		if *update {
+			if err := os.WriteFile(p, g.got, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s (run go test -update to write it): %v", p, err)
+		}
+		if !bytes.Equal(g.got, want) {
+			t.Errorf("%s differs from the rendered output; run go test -update and review the diff", p)
+		}
+	}
+}
+
+func TestMetaData(t *testing.T) {
+	s := render(t, fixtureValues())
+	want := "instance-id: build_01FIXTURE\nlocal-hostname: aviary\n"
+	if string(s.MetaData) != want {
+		t.Errorf("meta-data = %q, want %q", s.MetaData, want)
+	}
+}
+
+// writeFile returns the content, owner and permissions of a write_files entry.
+func writeFile(t *testing.T, userData []byte, path string) (content, owner, perms string) {
+	t.Helper()
+	lines := strings.Split(string(userData), "\n")
+	start := -1
+	for i, l := range lines {
+		if l == "  - path: "+path {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatalf("write_files has no entry for %s", path)
+	}
+	var body []string
+	inContent := false
+	for _, l := range lines[start+1:] {
+		if inContent {
+			if l == "" || strings.HasPrefix(l, "      ") {
+				body = append(body, strings.TrimPrefix(l, "      "))
+				continue
+			}
+			break
+		}
+		switch {
+		case strings.HasPrefix(l, "    owner: "):
+			owner = strings.TrimPrefix(l, "    owner: ")
+		case strings.HasPrefix(l, "    permissions: "):
+			perms = strings.TrimPrefix(l, "    permissions: ")
+		case l == "    content: |":
+			inContent = true
+		case !strings.HasPrefix(l, "    "):
+			t.Fatalf("entry %s has no content", path)
+		}
+	}
+	for len(body) > 0 && body[len(body)-1] == "" {
+		body = body[:len(body)-1]
+	}
+	return strings.Join(body, "\n") + "\n", owner, perms
+}
+
+// section returns the lines of a top-level YAML key up to the next top-level key.
+func section(t *testing.T, userData []byte, key string) string {
+	t.Helper()
+	lines := strings.Split(string(userData), "\n")
+	var out []string
+	in := false
+	for _, l := range lines {
+		if in {
+			if l != "" && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "#") {
+				break
+			}
+			out = append(out, l)
+			continue
+		}
+		if l == key+":" {
+			in = true
+		}
+	}
+	if !in {
+		t.Fatalf("user-data has no %s section", key)
+	}
+	return strings.Join(out, "\n")
+}
+
+// commands returns the script's lines without comments, blank lines and the shebang.
+func commands(script string) []string {
+	var out []string
+	for _, l := range strings.Split(script, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func indexOf(t *testing.T, lines []string, want string) int {
+	t.Helper()
+	for i, l := range lines {
+		if l == want {
+			return i
+		}
+	}
+	t.Fatalf("the script has no line %q", want)
+	return -1
+}
+
+func TestEveryItemIsPresent(t *testing.T) {
+	v := fixtureValues()
+	s := render(t, v)
+	ud := s.UserData
+
+	if !bytes.HasPrefix(ud, []byte("#cloud-config\n")) {
+		t.Fatal("user-data does not start with #cloud-config")
+	}
+
+	t.Run("getty masked in bootcmd", func(t *testing.T) {
+		if !strings.Contains(section(t, ud, "bootcmd"), "- systemctl mask serial-getty@hvc0.service") {
+			t.Error("bootcmd does not mask serial-getty@hvc0.service")
+		}
+	})
+
+	t.Run("only user agent, uid 1000, bash, no sudo", func(t *testing.T) {
+		users := section(t, ud, "users")
+		want := "  - name: agent\n    uid: 1000\n    shell: /bin/bash\n    lock_passwd: true"
+		if strings.TrimSpace(users) != strings.TrimSpace(want) {
+			t.Errorf("users section = %q, want %q", users, want)
+		}
+		if strings.Contains(users, "default") || strings.Contains(users, "sudo") || strings.Contains(users, "groups") {
+			t.Error("users section has a default user, sudo or groups")
+		}
+	})
+
+	build, owner, perms := writeFile(t, ud, BaseBuildScript)
+	if owner != "root:root" || perms != "'0755'" {
+		t.Errorf("base build script owner %s mode %s", owner, perms)
+	}
+	cmds := commands(build)
+
+	t.Run("runcmd runs the base build", func(t *testing.T) {
+		if strings.TrimSpace(section(t, ud, "runcmd")) != "- ["+BaseBuildScript+"]" {
+			t.Errorf("runcmd = %q", section(t, ud, "runcmd"))
+		}
+		if !strings.HasPrefix(build, "#!/bin/bash\n") {
+			t.Error("the base build script has no bash shebang on its first line")
+		}
+		indexOf(t, cmds, "set -euo pipefail")
+		indexOf(t, cmds, "exec > /dev/hvc0 2>&1")
+	})
+
+	t.Run("packages of 8.3 step 5", func(t *testing.T) {
+		var line string
+		for _, c := range cmds {
+			if strings.HasPrefix(c, "apt-get install ") {
+				line = c
+			}
+		}
+		fields := strings.Fields(line)
+		for _, p := range basePackages {
+			found := false
+			for _, f := range fields {
+				found = found || f == p
+			}
+			if !found {
+				t.Errorf("apt-get install does not install %s", p)
+			}
+		}
+	})
+
+	t.Run("Node.js from the pinned tarball", func(t *testing.T) {
+		script, _, perms := writeFile(t, ud, NodeInstallScript)
+		if perms != "'0755'" {
+			t.Errorf("mode %s", perms)
+		}
+		for _, want := range []string{
+			"url='" + v.Node.TarballURL + "'",
+			"want='" + v.Node.SHA256 + "'",
+			`if [ "$version" != 'v22.0.1' ]; then`,
+		} {
+			indexOf(t, commands(script), want)
+		}
+		indexOf(t, cmds, NodeInstallScript)
+	})
+
+	t.Run("Claude Code by the native installer", func(t *testing.T) {
+		script, _, perms := writeFile(t, ud, ClaudeInstallWrapper)
+		if perms != "'0755'" {
+			t.Errorf("mode %s", perms)
+		}
+		sc := commands(script)
+		for _, want := range []string{
+			"pinned='0.0.1'",
+			"url='" + v.ClaudeCode.InstallerURL + "'",
+			"want='" + v.ClaudeCode.BinarySHA256 + "'",
+			`HOME="$stage/home" bash "$stage/installer" '--fixture-version' '0.0.1'`,
+			`bin="$stage/home/"'fixture/bin/claude'`,
+			`install -o root -g root -m 0755 "$bin" /usr/local/bin/claude`,
+		} {
+			indexOf(t, sc, want)
+		}
+		for _, want := range []string{v.ClaudeCode.ChecksumSource, v.ClaudeCode.DownloadHost} {
+			if !strings.Contains(script, want) {
+				t.Errorf("the wrapper does not record %s", want)
+			}
+		}
+		indexOf(t, cmds, ClaudeInstallWrapper+" '0.0.1'")
+	})
+
+	t.Run("console=hvc0 and update-grub", func(t *testing.T) {
+		grub, owner, _ := writeFile(t, ud, "/etc/default/grub.d/99-aviary-console.cfg")
+		if !regexp.MustCompile(`(?m)^GRUB_CMDLINE_LINUX_DEFAULT=".*\bconsole=hvc0\b.*"$`).MatchString(grub) || owner != "root:root" {
+			t.Errorf("grub drop-in = %q", grub)
+		}
+		indexOf(t, cmds, "update-grub")
+	})
+
+	t.Run("aviary-guest from the seed with its unit enabled", func(t *testing.T) {
+		unit, owner, perms := writeFile(t, ud, "/etc/systemd/system/aviary-guest.service")
+		if unit != fixtureUnit || owner != "root:root" || perms != "'0644'" {
+			t.Errorf("unit = %q owner %s mode %s", unit, owner, perms)
+		}
+		mount := indexOf(t, cmds, `mount -o ro /dev/disk/by-label/`+SeedLabel+` "$seed"`)
+		inst := indexOf(t, cmds, `install -o root -g root -m 0755 "$seed/`+GuestFileName+`" `+GuestPath)
+		enable := indexOf(t, cmds, "systemctl enable aviary-guest.service")
+		if mount >= inst || inst >= enable {
+			t.Error("the guest is not mounted, installed and enabled in that order")
+		}
+	})
+
+	t.Run("minimal managed settings, root owned 0644", func(t *testing.T) {
+		content, owner, perms := writeFile(t, ud, "/etc/claude-code/managed-settings.json")
+		if owner != "root:root" || perms != "'0644'" {
+			t.Errorf("managed settings owner %s mode %s", owner, perms)
+		}
+		var got map[string]any
+		if err := json.Unmarshal([]byte(content), &got); err != nil {
+			t.Fatalf("managed settings are not JSON: %v", err)
+		}
+		want := map[string]any{"env": map[string]any{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}}
+		gotJSON, _ := json.Marshal(got)
+		wantJSON, _ := json.Marshal(want)
+		if !bytes.Equal(gotJSON, wantJSON) {
+			t.Errorf("managed settings = %s, want %s", gotJSON, wantJSON)
+		}
+	})
+
+	t.Run("image id for hello", func(t *testing.T) {
+		content, _, _ := writeFile(t, ud, "/etc/aviary/image.json")
+		var got map[string]string
+		if err := json.Unmarshal([]byte(content), &got); err != nil || got["imageId"] != v.ImageID || len(got) != 1 {
+			t.Errorf("image.json = %q (%v)", content, err)
+		}
+	})
+
+	t.Run("removals, apport and cloud-init", func(t *testing.T) {
+		indexOf(t, cmds, "apt-get purge -y openssh-server snapd unattended-upgrades")
+		indexOf(t, cmds, "systemctl mask apport.service")
+		indexOf(t, cmds, "touch /etc/cloud/cloud-init.disabled")
+	})
+
+	t.Run("aviary-guest starts last", func(t *testing.T) {
+		if last := cmds[len(cmds)-1]; last != "systemctl start --no-block aviary-guest.service" {
+			t.Errorf("last command = %q", last)
+		}
+	})
+
+	t.Run("steps in the order of 8.3", func(t *testing.T) {
+		order := []string{
+			"apt-get update",
+			NodeInstallScript,
+			ClaudeInstallWrapper + " '0.0.1'",
+			"update-grub",
+			"systemctl enable aviary-guest.service",
+			"apt-get purge -y openssh-server snapd unattended-upgrades",
+			"touch /etc/cloud/cloud-init.disabled",
+			"systemctl start --no-block aviary-guest.service",
+		}
+		prev := -1
+		for _, c := range order {
+			i := indexOf(t, cmds, c)
+			if i <= prev {
+				t.Errorf("%q is out of order", c)
+			}
+			prev = i
+		}
+	})
+}
+
+var miseWord = regexp.MustCompile(`(?i)mise`)
+
+func TestNoNpmInstallAndNoMise(t *testing.T) {
+	s := render(t, fixtureValues())
+	sources := map[string][]byte{"user-data": s.UserData, "meta-data": s.MetaData}
+	for _, name := range []string{UserDataTemplate, MetaDataTemplate} {
+		b, err := os.ReadFile(filepath.Join(templatesDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[name] = b
+	}
+	for name, b := range sources {
+		if bytes.Contains(b, []byte("npm install")) || bytes.Contains(b, []byte("npm i ")) {
+			t.Errorf("%s contains an npm install", name)
+		}
+		if miseWord.Match(b) {
+			t.Errorf("%s mentions mise", name)
+		}
+	}
+}
+
+func TestUnsetValueFails(t *testing.T) {
+	cases := map[string]func(*Values){
+		"ImageID":                   func(v *Values) { v.ImageID = "" },
+		"InstanceID":                func(v *Values) { v.InstanceID = "" },
+		"GuestUnit":                 func(v *Values) { v.GuestUnit = "" },
+		"Node.Version":              func(v *Values) { v.Node.Version = "" },
+		"Node.TarballURL":           func(v *Values) { v.Node.TarballURL = "" },
+		"Node.SHA256":               func(v *Values) { v.Node.SHA256 = "" },
+		"ClaudeCode.Version":        func(v *Values) { v.ClaudeCode.Version = "" },
+		"ClaudeCode.InstallerURL":   func(v *Values) { v.ClaudeCode.InstallerURL = "" },
+		"ClaudeCode.InstallerArgs":  func(v *Values) { v.ClaudeCode.InstallerArgs = nil },
+		"ClaudeCode.ChecksumSource": func(v *Values) { v.ClaudeCode.ChecksumSource = "" },
+		"ClaudeCode.DownloadHost":   func(v *Values) { v.ClaudeCode.DownloadHost = "" },
+		"ClaudeCode.BinaryPath":     func(v *Values) { v.ClaudeCode.BinaryPath = "" },
+		"ClaudeCode.BinarySHA256":   func(v *Values) { v.ClaudeCode.BinarySHA256 = "" },
+	}
+	for field, unset := range cases {
+		t.Run(field, func(t *testing.T) {
+			v := fixtureValues()
+			unset(&v)
+			_, err := Render(os.DirFS(templatesDir), v)
+			if err == nil || !strings.Contains(err.Error(), field+" is not set") {
+				t.Errorf("Render with %s unset: err = %v", field, err)
+			}
+		})
+	}
+	if _, err := Render(os.DirFS(templatesDir), Values{}); err == nil {
+		t.Error("Render with no values succeeded")
+	}
+}
+
+func TestBadValuesAreRefused(t *testing.T) {
+	cases := map[string]func(*Values){
+		"Node over http":                  func(v *Values) { v.Node.TarballURL = "http://node-fixture.example/n.tar.xz" },
+		"Node 20":                         func(v *Values) { v.Node.Version = "20.1.0" },
+		"Node with a leading v":           func(v *Values) { v.Node.Version = "v22.0.1" },
+		"short Node SHA-256":              func(v *Values) { v.Node.SHA256 = "abcd" },
+		"upper case SHA-256":              func(v *Values) { v.ClaudeCode.BinarySHA256 = strings.Repeat("AB", 32) },
+		"unpinned Claude Code":            func(v *Values) { v.ClaudeCode.Version = "<pinned>" },
+		"Claude Code latest":              func(v *Values) { v.ClaudeCode.Version = "latest" },
+		"installer over http":             func(v *Values) { v.ClaudeCode.InstallerURL = "http://installer-fixture.example/i" },
+		"installer with a quote":          func(v *Values) { v.ClaudeCode.InstallerURL = "https://installer-fixture.example/i'x" },
+		"installer args without version":  func(v *Values) { v.ClaudeCode.InstallerArgs = []string{"--fixture"} },
+		"installer arg with a newline":    func(v *Values) { v.ClaudeCode.InstallerArgs = []string{"${version}\nreboot"} },
+		"checksum source over two lines":  func(v *Values) { v.ClaudeCode.ChecksumSource = "a\nb" },
+		"download host with a scheme":     func(v *Values) { v.ClaudeCode.DownloadHost = "https://downloads-fixture.example" },
+		"absolute binary path":            func(v *Values) { v.ClaudeCode.BinaryPath = "/usr/bin/claude" },
+		"binary path out of the home":     func(v *Values) { v.ClaudeCode.BinaryPath = "../claude" },
+		"binary path with a space":        func(v *Values) { v.ClaudeCode.BinaryPath = "a b/claude" },
+		"image id with a quote":           func(v *Values) { v.ImageID = `base"1` },
+		"instance id with a newline":      func(v *Values) { v.InstanceID = "build\nx" },
+		"guest unit without an ExecStart": func(v *Values) { v.GuestUnit = "[Unit]\n" },
+		"guest unit with another binary": func(v *Values) {
+			v.GuestUnit = "[Service]\nExecStart=/usr/local/bin/aviary-guest\n"
+		},
+		"guest unit with a longer path": func(v *Values) {
+			v.GuestUnit = "[Service]\nExecStart=" + GuestPath + "-old\n"
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := fixtureValues()
+			change(&v)
+			if _, err := Render(os.DirFS(templatesDir), v); err == nil {
+				t.Error("Render accepted the value")
+			}
+		})
+	}
+}
+
+func TestMissingKeyFails(t *testing.T) {
+	fsys := fstest.MapFS{
+		UserDataTemplate: {Data: []byte("#cloud-config\n{{.NoSuchValue}}\n")},
+		MetaDataTemplate: {Data: []byte("instance-id: {{.InstanceID}}\n")},
+	}
+	if _, err := Render(fsys, fixtureValues()); err == nil {
+		t.Error("a template that uses an unknown value rendered")
+	}
+	if _, err := Render(fstest.MapFS{}, fixtureValues()); err == nil {
+		t.Error("Render without templates succeeded")
+	}
+}
+
+// TestAgentDefinitionCallsTheWrapper checks the seam with the agent definition that ships in
+// the app: its install script calls the wrapper this seed writes, with the version.
+func TestAgentDefinitionCallsTheWrapper(t *testing.T) {
+	b, err := os.ReadFile("../../../apps/Aviary/Resources/agents/claude-code.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var def struct {
+		Install struct {
+			Script string `json:"script"`
+			Verify string `json:"verify"`
+		} `json:"install"`
+	}
+	if err := json.Unmarshal(b, &def); err != nil {
+		t.Fatal(err)
+	}
+	if def.Install.Script != ClaudeInstallWrapper+" "+VersionPlaceholder {
+		t.Errorf("install.script = %q, want %q", def.Install.Script, ClaudeInstallWrapper+" "+VersionPlaceholder)
+	}
+	if bytes.Contains(b, []byte("npm")) {
+		t.Error("the agent definition still mentions npm")
+	}
+	if def.Install.Verify != "claude --version" {
+		t.Errorf("install.verify = %q", def.Install.Verify)
+	}
+}
+
+// TestUserDataIsYAML parses the output with a YAML parser when the Mac has one.
+func TestUserDataIsYAML(t *testing.T) {
+	s := render(t, fixtureValues())
+	p := filepath.Join(t.TempDir(), "user-data")
+	if err := os.WriteFile(p, s.UserData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parsers := [][]string{
+		{"ruby", "-ryaml", "-e", "d = YAML.safe_load(File.read(ARGV[0])); exit(d.is_a?(Hash) && d['users'][0]['uid'] == 1000 && d['write_files'].length == 7 ? 0 : 3)", p},
+		{"python3", "-c", "import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); sys.exit(0 if d['users'][0]['uid'] == 1000 and len(d['write_files']) == 7 else 3)", p},
+	}
+	for _, args := range parsers {
+		if _, err := exec.LookPath(args[0]); err != nil {
+			continue
+		}
+		out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+		if err == nil {
+			return
+		}
+		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 3 {
+			t.Fatalf("%s parsed user-data to an unexpected value", args[0])
+		}
+		if strings.Contains(string(out), "No module named") || strings.Contains(string(out), "cannot load such file") {
+			continue
+		}
+		t.Fatalf("%s could not parse user-data: %v\n%s", args[0], err, out)
+	}
+	t.Skip("no YAML parser on this Mac")
+}
+
+// stubs makes a folder of fake commands for running an install script on the Mac. Each stub
+// appends its name and arguments to the log.
+func stubs(t *testing.T, scripts map[string]string) (dir, log string) {
+	t.Helper()
+	dir = t.TempDir()
+	log = filepath.Join(dir, "calls.log")
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/bash\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// sha256sum is not on macOS; shasum prints the same format.
+	write("sha256sum", `exec shasum -a 256 "$@"`+"\n")
+	for _, name := range []string{"install", "tar", "ln"} {
+		write(name, `echo "`+name+` $*" >> "$STUB_LOG"`+"\n")
+	}
+	for name, body := range scripts {
+		write(name, body)
+	}
+	return dir, log
+}
+
+// curlStub writes the file named by $STUB_DOWNLOAD to the path after --output.
+const curlStub = `out=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --output ]; then out=$2; shift; fi
+  shift
+done
+echo "curl" >> "$STUB_LOG"
+cp "$STUB_DOWNLOAD" "$out"
+`
+
+func runScript(t *testing.T, script, stubDir, log, download string, args ...string) (string, error) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/bash", append([]string{p}, args...)...)
+	cmd.Env = []string{
+		"PATH=" + stubDir + ":/usr/bin:/bin",
+		"STUB_LOG=" + log,
+		"STUB_DOWNLOAD=" + download,
+		"TMPDIR=" + t.TempDir(),
+	}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func sha256Hex(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func readLog(t *testing.T, log string) string {
+	t.Helper()
+	b, err := os.ReadFile(log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestClaudeInstallScript(t *testing.T) {
+	binary := []byte("fixture claude binary\n")
+	// The fake installer writes the binary where BinaryPath says and records its arguments.
+	installer := filepath.Join(t.TempDir(), "installer")
+	fake := "mkdir -p \"$HOME/fixture/bin\"\nprintf 'fixture claude binary\\n' > \"$HOME/fixture/bin/claude\"\necho \"installer $*\" >> \"$STUB_LOG\"\n"
+	if err := os.WriteFile(installer, []byte(fake), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name      string
+		sha       string
+		arg       []string
+		wantOK    bool
+		installed bool
+	}{
+		{"matching SHA-256", sha256Hex(binary), []string{"0.0.1"}, true, true},
+		{"SHA-256 differs", sha256Hex([]byte("another binary")), []string{"0.0.1"}, false, false},
+		{"another version", sha256Hex(binary), []string{"0.0.2"}, false, false},
+		{"no version", sha256Hex(binary), nil, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v := fixtureValues()
+			v.ClaudeCode.BinarySHA256 = c.sha
+			script, _, _ := writeFile(t, render(t, v).UserData, ClaudeInstallWrapper)
+			dir, log := stubs(t, map[string]string{"curl": curlStub})
+			out, err := runScript(t, script, dir, log, installer, c.arg...)
+			if (err == nil) != c.wantOK {
+				t.Fatalf("exit error = %v, want success %v\n%s", err, c.wantOK, out)
+			}
+			calls := readLog(t, log)
+			if got := strings.Contains(calls, "install -o root -g root -m 0755 ") && strings.Contains(calls, " /usr/local/bin/claude"); got != c.installed {
+				t.Errorf("binary installed = %v, want %v\ncalls:\n%s", got, c.installed, calls)
+			}
+			if c.wantOK && !strings.Contains(calls, "installer --fixture-version 0.0.1\n") {
+				t.Errorf("the installer did not get the pinned version\ncalls:\n%s", calls)
+			}
+		})
+	}
+}
+
+func TestNodeInstallScript(t *testing.T) {
+	tarball := filepath.Join(t.TempDir(), "node.tar")
+	content := []byte("fixture node tarball\n")
+	if err := os.WriteFile(tarball, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name     string
+		sha      string
+		reports  string
+		wantOK   bool
+		unpacked bool
+	}{
+		{"matching SHA-256", sha256Hex(content), "v22.0.1", true, true},
+		{"SHA-256 differs", sha256Hex([]byte("another tarball")), "v22.0.1", false, false},
+		{"node reports another version", sha256Hex(content), "v22.0.2", false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			v := fixtureValues()
+			v.Node.SHA256 = c.sha
+			script, _, _ := writeFile(t, render(t, v).UserData, NodeInstallScript)
+			dir, log := stubs(t, map[string]string{"curl": curlStub, "node": "echo " + c.reports + "\n"})
+			out, err := runScript(t, script, dir, log, tarball)
+			if (err == nil) != c.wantOK {
+				t.Fatalf("exit error = %v, want success %v\n%s", err, c.wantOK, out)
+			}
+			calls := readLog(t, log)
+			if got := strings.Contains(calls, "tar -xf "); got != c.unpacked {
+				t.Errorf("tarball unpacked = %v, want %v\ncalls:\n%s", got, c.unpacked, calls)
+			}
+			if c.unpacked && !strings.Contains(calls, "--no-same-owner") {
+				t.Error("tar keeps the tarball's owners, so agent could own Node.js files")
+			}
+		})
+	}
+}

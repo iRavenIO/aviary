@@ -1,0 +1,1037 @@
+import Foundation
+
+// The control messages of spec 14.3 for M1, on port 1020 (amendment A1).
+//
+// Every message is one JSON object in one frame of type `MessageFrameType.json`. The object has
+// a `type` member with the message name and one member per field, named in camelCase from the
+// words of spec 14.3 (plan ruling R1). Every field is required. A missing field, an unknown
+// field, an unknown type and a value of the wrong kind are refused. The host writes canonical
+// JSON (RFC 8785) and reads any valid JSON. The fixtures in `tests/fixtures/vsock/` bind the
+// Swift and Go sides.
+//
+// Run-VM messages of spec 14.3 (`agentExited`, `flushed`, `sensorState`, `configureRun`,
+// `startAgent`, `signal`, `flush`, `collectState`) are M2. In M1 they are refused as unknown.
+
+// MARK: Protocol number
+
+/// The guest protocol number (amendment B13). `aviary-guest` sends it in `hello`.
+public enum GuestProtocol {
+    /// The number this build speaks. Raise it on any change of a message or a frame rule.
+    public static let current = 1
+
+    /// The message for a guest older than the previous protocol.
+    public static let olderGuestMessage =
+        "This image was built with an older Aviary guest agent. Rebuild the image to use it."
+
+    /// The message for a guest newer than this build.
+    public static let newerGuestMessage =
+        "This image's guest agent is newer than this version of Aviary. Update Aviary or "
+        + "rebuild the image."
+
+    /// True when the host accepts `number`: the current protocol or the previous one (B13).
+    public static func accepts(_ number: Int, current: Int = GuestProtocol.current) -> Bool {
+        number >= 1 && (number == current || number == current - 1)
+    }
+
+    /// Throws unless the host accepts `number`. An older guest waits for an image rebuild.
+    public static func check(
+        _ number: Int,
+        current: Int = GuestProtocol.current
+    ) throws(AviaryError) {
+        if accepts(number, current: current) { return }
+        // Spec is silent: a guest newer than the host. It cannot be used either.
+        let message = number > current ? newerGuestMessage : olderGuestMessage
+        throw AviaryError(.invalidState, message: message)
+    }
+}
+
+// MARK: Limits
+
+/// Length and range limits of the guest protocol (spec 7.7: strict schema).
+///
+/// Spec is silent: every number here. They are mirrored in `tests/fixtures/vsock/limits.json`,
+/// which the Swift and Go tests both check. String lengths count UTF-8 bytes.
+public enum GuestLimits {
+    /// The largest integer JSON carries exactly in an IEEE 754 double (2^53 - 1).
+    public static let maxSafeInteger = 9_007_199_254_740_991
+    /// Containers nested deeper than this are refused. The top-level object is depth 1.
+    public static let jsonDepth = 8
+    /// Values (scalars and containers) in one message.
+    public static let jsonValues = 100_000
+
+    /// `protocolNumber` in `hello`.
+    public static let protocolNumber: ClosedRange<Int> = 1...65_535
+    /// Build ids and image ids.
+    public static let identifierBytes = 128
+    /// `guestVersion` in `hello`.
+    public static let versionBytes = 128
+    /// `os` in `hello`.
+    public static let osBytes = 256
+    /// `state` in `status`.
+    public static let stateBytes = 64
+    /// A step's `index`.
+    public static let stepIndex: ClosedRange<Int> = 0...9_999
+    /// A step's `name`.
+    public static let stepNameBytes = 256
+    /// A step's `script`.
+    public static let scriptBytes = 512 * 1024
+    /// A step's `timeoutMs`: up to 24 hours.
+    public static let timeoutMs: ClosedRange<Int> = 1...86_400_000
+    /// `exitCode` in `stepResult`. The guest sends -1 for a step ended by a signal or a timeout.
+    public static let exitCode: ClosedRange<Int> = -1...255
+    /// `caCertificate` in `configureBuild`, PEM text.
+    public static let caCertificateBytes = 64 * 1024
+    /// Entries of `environment` in `configureBuild`.
+    public static let environmentEntries = 256
+    /// An environment variable's name.
+    public static let environmentNameBytes = 256
+    /// An environment variable's value.
+    public static let environmentValueBytes = 32 * 1024
+    /// An absolute path: `projectPath` and each of `setuidFiles`.
+    public static let pathBytes = 4_096
+    /// Entries of `packages` in `manifest`.
+    public static let packages = 16_384
+    /// Entries of `runtimeVersions` in `manifest`.
+    public static let runtimeVersions = 256
+    /// `name` and `version` of a manifest entry.
+    public static let manifestFieldBytes = 256
+    /// Entries of `setuidFiles` in `manifest`.
+    public static let setuidFiles = 4_096
+    /// Output bytes in one `stepOutput` event, before base64.
+    public static let stepOutputBytes = 64 * 1024
+}
+
+// MARK: Messages, guest to host
+
+/// `hello`, the guest's first control message after the host connects (spec 14.3, B13).
+public struct GuestHello: Sendable, Equatable, Hashable {
+    /// The guest protocol number (B13).
+    public var protocolNumber: Int
+    /// The `aviary-guest` version.
+    public var guestVersion: String
+    /// The guest system, for example the `PRETTY_NAME` of `/etc/os-release`.
+    public var os: String
+    /// When the guest booted, in microseconds since the epoch, by the guest's clock.
+    public var bootTime: EpochMicroseconds
+    /// The image id the guest reads from `/etc/aviary/image.json`. Information only (spec 14.3).
+    /// Spec is silent: a guest without that file sends an empty string.
+    public var imageId: String
+
+    public init(
+        protocolNumber: Int, guestVersion: String, os: String, bootTime: EpochMicroseconds,
+        imageId: String
+    ) {
+        self.protocolNumber = protocolNumber
+        self.guestVersion = guestVersion
+        self.os = os
+        self.bootTime = bootTime
+        self.imageId = imageId
+    }
+}
+
+/// `status`. Spec is silent on its fields: one short camelCase word for the guest's state.
+public struct GuestStatus: Sendable, Equatable, Hashable {
+    public var state: String
+
+    public init(state: String) {
+        self.state = state
+    }
+}
+
+/// `heartbeat` (spec 14.3, 11.4), every 2 seconds on the control channel (Q3).
+public struct GuestHeartbeat: Sendable, Equatable, Hashable {
+    public var sequence: Int
+    /// The guest's clock, in microseconds since the epoch.
+    public var time: EpochMicroseconds
+
+    public init(sequence: Int, time: EpochMicroseconds) {
+        self.sequence = sequence
+        self.time = time
+    }
+}
+
+/// `stepResult`, the answer to `provisionStep` (spec 14.3, 14.5).
+public struct StepResult: Sendable, Equatable, Hashable {
+    public var index: Int
+    public var exitCode: Int
+    /// Spec 8.6 names the manifest's duration `durationMs`; the same unit is used here.
+    public var durationMs: Int
+
+    public init(index: Int, exitCode: Int, durationMs: Int) {
+        self.index = index
+        self.exitCode = exitCode
+        self.durationMs = durationMs
+    }
+}
+
+/// A name and a version: one installed package or one runtime.
+public struct ManifestEntry: Sendable, Equatable, Hashable {
+    public var name: String
+    public var version: String
+
+    public init(name: String, version: String) {
+        self.name = name
+        self.version = version
+    }
+}
+
+/// `manifest`, the answer to `collectManifest` (spec 14.3, 8.6).
+public struct GuestManifest: Sendable, Equatable, Hashable {
+    /// The installed packages, from `dpkg-query`, in the order the guest sends them.
+    public var packages: [ManifestEntry]
+    public var runtimeVersions: [ManifestEntry]
+    /// Absolute paths of files with the setuid or setgid bit.
+    public var setuidFiles: [String]
+
+    public init(
+        packages: [ManifestEntry], runtimeVersions: [ManifestEntry], setuidFiles: [String]
+    ) {
+        self.packages = packages
+        self.runtimeVersions = runtimeVersions
+        self.setuidFiles = setuidFiles
+    }
+}
+
+/// A control message from the guest to the host (spec 14.3, M1 set).
+///
+/// `ready` and `status` are part of the M1 set as spec 14.3 lists them; spec 14.3 does not say
+/// when the guest sends them.
+public enum GuestControlMessage: Sendable, Equatable, Hashable {
+    case hello(GuestHello)
+    case ready
+    case status(GuestStatus)
+    case heartbeat(GuestHeartbeat)
+    case stepResult(StepResult)
+    case manifest(GuestManifest)
+
+    /// The value of the `type` member.
+    public var typeName: String {
+        switch self {
+        case .hello: "hello"
+        case .ready: "ready"
+        case .status: "status"
+        case .heartbeat: "heartbeat"
+        case .stepResult: "stepResult"
+        case .manifest: "manifest"
+        }
+    }
+}
+
+// MARK: Messages, host to guest (build VMs)
+
+/// `configureBuild`, the first message to a build VM (spec 14.3, 14.5).
+public struct ConfigureBuild: Sendable, Equatable, Hashable {
+    public var buildId: String
+    /// The build's CA certificate as PEM. Spec is silent: an empty string means no CA, which is
+    /// the M1 case (the build CA comes with M3).
+    public var caCertificate: String
+    /// The build's environment, set for every step.
+    public var environment: [String: String]
+
+    public init(buildId: String, caCertificate: String, environment: [String: String]) {
+        self.buildId = buildId
+        self.caCertificate = caCertificate
+        self.environment = environment
+    }
+}
+
+/// `provisionStep`, one numbered build step (spec 14.3, 8.4 step 5).
+public struct ProvisionStep: Sendable, Equatable, Hashable {
+    public var index: Int
+    public var name: String
+    /// Run by `/bin/bash -euo pipefail` as root in `/root` (spec 14.5).
+    public var script: String
+    /// The step's timeout. Spec 8.4 gives a default of 30 minutes; the unit is milliseconds, as
+    /// for `durationMs`.
+    public var timeoutMs: Int
+
+    public init(index: Int, name: String, script: String, timeoutMs: Int) {
+        self.index = index
+        self.name = name
+        self.script = script
+        self.timeoutMs = timeoutMs
+    }
+}
+
+/// `cleanImage`, the cleanup of spec 8.4 step 7.
+public struct CleanImage: Sendable, Equatable, Hashable {
+    /// The project's absolute path, which must not exist in the image (plan ruling Q17).
+    /// Spec is silent: a base build has no project and sends an empty string.
+    public var projectPath: String
+
+    public init(projectPath: String) {
+        self.projectPath = projectPath
+    }
+}
+
+/// A control message from the host to a build VM (spec 14.3).
+public enum HostControlMessage: Sendable, Equatable, Hashable {
+    case configureBuild(ConfigureBuild)
+    case provisionStep(ProvisionStep)
+    case collectManifest
+    case cleanImage(CleanImage)
+    case poweroff
+
+    /// The value of the `type` member.
+    public var typeName: String {
+        switch self {
+        case .configureBuild: "configureBuild"
+        case .provisionStep: "provisionStep"
+        case .collectManifest: "collectManifest"
+        case .cleanImage: "cleanImage"
+        case .poweroff: "poweroff"
+        }
+    }
+}
+
+// MARK: Encoding and decoding
+
+/// A JSON message carried in one frame of type `MessageFrameType.json`.
+public protocol GuestWireMessage: Sendable, Equatable {
+    /// Decodes one message from a frame's payload. Throws an `AviaryError` for anything that is
+    /// not exactly a valid message of this direction.
+    static func decode(payload: [UInt8]) throws(AviaryError) -> Self
+    /// The message as canonical JSON (RFC 8785). Throws when a field breaks a limit.
+    func payload() throws(AviaryError) -> [UInt8]
+}
+
+extension GuestWireMessage {
+    /// Decodes one message from a frame. Throws when the frame is not of type `json`.
+    public static func decode(frame: Frame) throws(AviaryError) -> Self {
+        guard frame.type == MessageFrameType.json else {
+            throw GuestWireError.unknownFrameType(frame.type)
+        }
+        return try decode(payload: frame.payload)
+    }
+
+    /// The message in one frame.
+    public func frame() throws(AviaryError) -> Frame {
+        try Frame(type: MessageFrameType.json, payload: payload())
+    }
+}
+
+extension GuestControlMessage: GuestWireMessage {
+    static let context = "control, guest to host"
+
+    public static func decode(payload: [UInt8]) throws(AviaryError) -> GuestControlMessage {
+        let (type, members) = try WireJSON.message(payload, context: context)
+        let message: GuestControlMessage
+        switch type {
+        case "hello":
+            let f = try WireFields(
+                members, type,
+                keys: ["protocolNumber", "guestVersion", "os", "bootTime", "imageId"])
+            message = .hello(
+                GuestHello(
+                    protocolNumber: try f.integer("protocolNumber"),
+                    guestVersion: try f.string("guestVersion"),
+                    os: try f.string("os"),
+                    bootTime: EpochMicroseconds(try f.integer("bootTime")),
+                    imageId: try f.string("imageId")))
+        case "ready":
+            _ = try WireFields(members, type, keys: [])
+            message = .ready
+        case "status":
+            let f = try WireFields(members, type, keys: ["state"])
+            message = .status(GuestStatus(state: try f.string("state")))
+        case "heartbeat":
+            let f = try WireFields(members, type, keys: ["sequence", "time"])
+            message = .heartbeat(
+                GuestHeartbeat(
+                    sequence: try f.integer("sequence"),
+                    time: EpochMicroseconds(try f.integer("time"))))
+        case "stepResult":
+            let f = try WireFields(members, type, keys: ["index", "exitCode", "durationMs"])
+            message = .stepResult(
+                StepResult(
+                    index: try f.integer("index"),
+                    exitCode: try f.integer("exitCode"),
+                    durationMs: try f.integer("durationMs")))
+        case "manifest":
+            let f = try WireFields(
+                members, type, keys: ["packages", "runtimeVersions", "setuidFiles"])
+            message = .manifest(
+                GuestManifest(
+                    packages: try f.entries("packages", limit: GuestLimits.packages),
+                    runtimeVersions: try f.entries(
+                        "runtimeVersions", limit: GuestLimits.runtimeVersions),
+                    setuidFiles: try f.strings("setuidFiles", limit: GuestLimits.setuidFiles)))
+        default:
+            throw WireJSON.unknownType(type, context: context)
+        }
+        try message.validate()
+        return message
+    }
+
+    public func payload() throws(AviaryError) -> [UInt8] {
+        try validate()
+        var members: [String: JSONValue] = ["type": .string(typeName)]
+        switch self {
+        case .hello(let hello):
+            members["protocolNumber"] = WireJSON.integer(hello.protocolNumber)
+            members["guestVersion"] = .string(hello.guestVersion)
+            members["os"] = .string(hello.os)
+            members["bootTime"] = WireJSON.integer(Int(hello.bootTime))
+            members["imageId"] = .string(hello.imageId)
+        case .ready:
+            break
+        case .status(let status):
+            members["state"] = .string(status.state)
+        case .heartbeat(let beat):
+            members["sequence"] = WireJSON.integer(beat.sequence)
+            members["time"] = WireJSON.integer(Int(beat.time))
+        case .stepResult(let result):
+            members["index"] = WireJSON.integer(result.index)
+            members["exitCode"] = WireJSON.integer(result.exitCode)
+            members["durationMs"] = WireJSON.integer(result.durationMs)
+        case .manifest(let manifest):
+            members["packages"] = WireJSON.entries(manifest.packages)
+            members["runtimeVersions"] = WireJSON.entries(manifest.runtimeVersions)
+            members["setuidFiles"] = .array(manifest.setuidFiles.map { .string($0) })
+        }
+        return try WireJSON.encode(.object(members))
+    }
+
+    /// Throws when a field breaks the schema or a limit of `GuestLimits`.
+    public func validate() throws(AviaryError) {
+        let check = WireCheck(context: "\(Self.context), \(typeName)")
+        switch self {
+        case .hello(let hello):
+            try check.integer(hello.protocolNumber, "protocolNumber", GuestLimits.protocolNumber)
+            try check.string(
+                hello.guestVersion, "guestVersion", .visibleASCII, GuestLimits.versionBytes)
+            try check.string(hello.os, "os", .singleLine, GuestLimits.osBytes)
+            try check.integer(Int(hello.bootTime), "bootTime", 0...GuestLimits.maxSafeInteger)
+            try check.string(
+                hello.imageId, "imageId", .identifier, GuestLimits.identifierBytes,
+                allowEmpty: true)
+        case .ready:
+            break
+        case .status(let status):
+            try check.string(status.state, "state", .word, GuestLimits.stateBytes)
+        case .heartbeat(let beat):
+            try check.integer(beat.sequence, "sequence", 0...GuestLimits.maxSafeInteger)
+            try check.integer(Int(beat.time), "time", 0...GuestLimits.maxSafeInteger)
+        case .stepResult(let result):
+            try check.integer(result.index, "index", GuestLimits.stepIndex)
+            try check.integer(result.exitCode, "exitCode", GuestLimits.exitCode)
+            try check.integer(result.durationMs, "durationMs", 0...GuestLimits.maxSafeInteger)
+        case .manifest(let manifest):
+            try check.count(manifest.packages.count, "packages", GuestLimits.packages)
+            for entry in manifest.packages {
+                try check.entry(entry, "packages")
+            }
+            try check.count(
+                manifest.runtimeVersions.count, "runtimeVersions", GuestLimits.runtimeVersions)
+            for entry in manifest.runtimeVersions {
+                try check.entry(entry, "runtimeVersions")
+            }
+            try check.count(manifest.setuidFiles.count, "setuidFiles", GuestLimits.setuidFiles)
+            for path in manifest.setuidFiles {
+                try check.string(path, "setuidFiles", .absolutePath, GuestLimits.pathBytes)
+            }
+        }
+    }
+}
+
+extension HostControlMessage: GuestWireMessage {
+    static let context = "control, host to guest"
+
+    public static func decode(payload: [UInt8]) throws(AviaryError) -> HostControlMessage {
+        let (type, members) = try WireJSON.message(payload, context: context)
+        let message: HostControlMessage
+        switch type {
+        case "configureBuild":
+            let f = try WireFields(
+                members, type, keys: ["buildId", "caCertificate", "environment"])
+            message = .configureBuild(
+                ConfigureBuild(
+                    buildId: try f.string("buildId"),
+                    caCertificate: try f.string("caCertificate"),
+                    environment: try f.stringMap(
+                        "environment", limit: GuestLimits.environmentEntries)))
+        case "provisionStep":
+            let f = try WireFields(members, type, keys: ["index", "name", "script", "timeoutMs"])
+            message = .provisionStep(
+                ProvisionStep(
+                    index: try f.integer("index"),
+                    name: try f.string("name"),
+                    script: try f.string("script"),
+                    timeoutMs: try f.integer("timeoutMs")))
+        case "collectManifest":
+            _ = try WireFields(members, type, keys: [])
+            message = .collectManifest
+        case "cleanImage":
+            let f = try WireFields(members, type, keys: ["projectPath"])
+            message = .cleanImage(CleanImage(projectPath: try f.string("projectPath")))
+        case "poweroff":
+            _ = try WireFields(members, type, keys: [])
+            message = .poweroff
+        default:
+            throw WireJSON.unknownType(type, context: context)
+        }
+        try message.validate()
+        return message
+    }
+
+    public func payload() throws(AviaryError) -> [UInt8] {
+        try validate()
+        var members: [String: JSONValue] = ["type": .string(typeName)]
+        switch self {
+        case .configureBuild(let build):
+            members["buildId"] = .string(build.buildId)
+            members["caCertificate"] = .string(build.caCertificate)
+            members["environment"] = .object(build.environment.mapValues { .string($0) })
+        case .provisionStep(let step):
+            members["index"] = WireJSON.integer(step.index)
+            members["name"] = .string(step.name)
+            members["script"] = .string(step.script)
+            members["timeoutMs"] = WireJSON.integer(step.timeoutMs)
+        case .collectManifest, .poweroff:
+            break
+        case .cleanImage(let clean):
+            members["projectPath"] = .string(clean.projectPath)
+        }
+        return try WireJSON.encode(.object(members))
+    }
+
+    /// Throws when a field breaks the schema or a limit of `GuestLimits`.
+    public func validate() throws(AviaryError) {
+        let check = WireCheck(context: "\(Self.context), \(typeName)")
+        switch self {
+        case .configureBuild(let build):
+            try check.string(build.buildId, "buildId", .identifier, GuestLimits.identifierBytes)
+            try check.string(
+                build.caCertificate, "caCertificate", .noNUL, GuestLimits.caCertificateBytes,
+                allowEmpty: true)
+            try check.count(
+                build.environment.count, "environment", GuestLimits.environmentEntries)
+            for (name, value) in build.environment {
+                try check.string(
+                    name, "environment", .environmentName, GuestLimits.environmentNameBytes)
+                try check.string(
+                    value, "environment", .noNUL, GuestLimits.environmentValueBytes,
+                    allowEmpty: true)
+            }
+        case .provisionStep(let step):
+            try check.integer(step.index, "index", GuestLimits.stepIndex)
+            try check.string(step.name, "name", .singleLine, GuestLimits.stepNameBytes)
+            try check.string(
+                step.script, "script", .noNUL, GuestLimits.scriptBytes, allowEmpty: true)
+            try check.integer(step.timeoutMs, "timeoutMs", GuestLimits.timeoutMs)
+        case .collectManifest, .poweroff:
+            break
+        case .cleanImage(let clean):
+            try check.string(
+                clean.projectPath, "projectPath", .absolutePath, GuestLimits.pathBytes,
+                allowEmpty: true)
+        }
+    }
+}
+
+// MARK: Strict JSON
+
+/// A JSON value as the guest protocol reads it: numbers are whole numbers within
+/// `GuestLimits.maxSafeInteger`.
+enum WireValue: Sendable, Equatable {
+    case null
+    case bool(Bool)
+    case integer(Int)
+    case string(String)
+    case array([WireValue])
+    case object([String: WireValue])
+
+    var kind: String {
+        switch self {
+        case .null: "null"
+        case .bool: "a boolean"
+        case .integer: "a number"
+        case .string: "a string"
+        case .array: "a list"
+        case .object: "an object"
+        }
+    }
+}
+
+/// Reading and writing the JSON of one message.
+enum WireJSON {
+    /// The `type` and the other members of one message object.
+    static func message(
+        _ payload: [UInt8],
+        context: String
+    ) throws(AviaryError) -> (type: String, members: [String: WireValue]) {
+        var parser = WireJSONParser(payload, context: context)
+        let value = try parser.parseDocument()
+        guard case .object(var members) = value else {
+            throw GuestWireError.message(context, "the message is \(value.kind), not an object")
+        }
+        guard let typeValue = members.removeValue(forKey: "type") else {
+            throw GuestWireError.message(context, "the message has no \"type\"")
+        }
+        guard case .string(let type) = typeValue else {
+            throw GuestWireError.message(context, "\"type\" is \(typeValue.kind), not a string")
+        }
+        return (type, members)
+    }
+
+    static func unknownType(_ type: String, context: String) -> AviaryError {
+        GuestWireError.message(context, "unknown message type \(quoted(type))")
+    }
+
+    static func integer(_ value: Int) -> JSONValue {
+        // Validation keeps every integer within 2^53 - 1, which a double holds exactly.
+        .number(Double(value))
+    }
+
+    static func entries(_ entries: [ManifestEntry]) -> JSONValue {
+        .array(entries.map { .object(["name": .string($0.name), "version": .string($0.version)]) })
+    }
+
+    static func encode(_ value: JSONValue) throws(AviaryError) -> [UInt8] {
+        [UInt8](try CanonicalJSON.encode(value))
+    }
+
+    /// A short, escaped form of text that came from the peer, for an error message.
+    static func quoted(_ text: String) -> String {
+        let limit = 64
+        let short = text.unicodeScalars.count > limit
+        var prefix = ""
+        prefix.unicodeScalars.append(contentsOf: text.unicodeScalars.prefix(limit))
+        return prefix.debugDescription + (short ? "..." : "")
+    }
+}
+
+/// A strict JSON parser (RFC 8259) for one message.
+///
+/// It refuses what the standard leaves to the reader, so the Swift and Go sides cannot read the
+/// same bytes differently: duplicate member names, invalid UTF-8, unpaired surrogate escapes,
+/// fractions and exponents, integers beyond 2^53 - 1, nesting beyond `GuestLimits.jsonDepth`,
+/// more than `GuestLimits.jsonValues` values, and anything after the value.
+struct WireJSONParser {
+    private let bytes: [UInt8]
+    private let context: String
+    private var index = 0
+    private var valueCount = 0
+
+    init(_ bytes: [UInt8], context: String) {
+        self.bytes = bytes
+        self.context = context
+    }
+
+    mutating func parseDocument() throws(AviaryError) -> WireValue {
+        let value = try parseValue(depth: 1)
+        skipWhitespace()
+        guard index == bytes.count else { throw fail("data after the message") }
+        return value
+    }
+
+    private func fail(_ detail: String) -> AviaryError {
+        GuestWireError.message(context, "\(detail) at byte \(index)")
+    }
+
+    private mutating func skipWhitespace() {
+        while index < bytes.count {
+            switch bytes[index] {
+            case 0x20, 0x09, 0x0A, 0x0D: index += 1
+            default: return
+            }
+        }
+    }
+
+    private mutating func parseValue(depth: Int) throws(AviaryError) -> WireValue {
+        skipWhitespace()
+        valueCount += 1
+        guard valueCount <= GuestLimits.jsonValues else { throw fail("too many values") }
+        guard index < bytes.count else { throw fail("the message ends early") }
+        switch bytes[index] {
+        case UInt8(ascii: "{"):
+            return try parseObject(depth: depth)
+        case UInt8(ascii: "["):
+            return try parseArray(depth: depth)
+        case UInt8(ascii: "\""):
+            return .string(try parseString())
+        case UInt8(ascii: "t"):
+            try parseLiteral("true")
+            return .bool(true)
+        case UInt8(ascii: "f"):
+            try parseLiteral("false")
+            return .bool(false)
+        case UInt8(ascii: "n"):
+            try parseLiteral("null")
+            return .null
+        case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"):
+            return .integer(try parseInteger())
+        default:
+            throw fail("unexpected character")
+        }
+    }
+
+    private mutating func parseLiteral(_ word: StaticString) throws(AviaryError) {
+        let expected = word.withUTF8Buffer { Array($0) }
+        guard bytes.count - index >= expected.count,
+            bytes[index..<index + expected.count].elementsEqual(expected)
+        else { throw fail("unexpected character") }
+        index += expected.count
+    }
+
+    private mutating func parseObject(depth: Int) throws(AviaryError) -> WireValue {
+        guard depth <= GuestLimits.jsonDepth else { throw fail("nesting too deep") }
+        index += 1
+        var members: [String: WireValue] = [:]
+        skipWhitespace()
+        if index < bytes.count, bytes[index] == UInt8(ascii: "}") {
+            index += 1
+            return .object(members)
+        }
+        while true {
+            skipWhitespace()
+            guard index < bytes.count, bytes[index] == UInt8(ascii: "\"") else {
+                throw fail("expected a member name")
+            }
+            let name = try parseString()
+            skipWhitespace()
+            guard index < bytes.count, bytes[index] == UInt8(ascii: ":") else {
+                throw fail("expected \":\"")
+            }
+            index += 1
+            let value = try parseValue(depth: depth + 1)
+            guard members[name] == nil else {
+                throw fail("duplicate member \(WireJSON.quoted(name))")
+            }
+            members[name] = value
+            skipWhitespace()
+            guard index < bytes.count else { throw fail("the message ends early") }
+            if bytes[index] == UInt8(ascii: ",") {
+                index += 1
+                continue
+            }
+            guard bytes[index] == UInt8(ascii: "}") else { throw fail("expected \",\" or \"}\"") }
+            index += 1
+            return .object(members)
+        }
+    }
+
+    private mutating func parseArray(depth: Int) throws(AviaryError) -> WireValue {
+        guard depth <= GuestLimits.jsonDepth else { throw fail("nesting too deep") }
+        index += 1
+        var elements: [WireValue] = []
+        skipWhitespace()
+        if index < bytes.count, bytes[index] == UInt8(ascii: "]") {
+            index += 1
+            return .array(elements)
+        }
+        while true {
+            elements.append(try parseValue(depth: depth + 1))
+            skipWhitespace()
+            guard index < bytes.count else { throw fail("the message ends early") }
+            if bytes[index] == UInt8(ascii: ",") {
+                index += 1
+                continue
+            }
+            guard bytes[index] == UInt8(ascii: "]") else { throw fail("expected \",\" or \"]\"") }
+            index += 1
+            return .array(elements)
+        }
+    }
+
+    /// A whole number: an optional minus, then `0` or a digit sequence without a leading zero.
+    private mutating func parseInteger() throws(AviaryError) -> Int {
+        let start = index
+        var negative = false
+        if bytes[index] == UInt8(ascii: "-") {
+            negative = true
+            index += 1
+        }
+        let digitsStart = index
+        while index < bytes.count, (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index]) {
+            index += 1
+        }
+        let digitCount = index - digitsStart
+        guard digitCount > 0 else { throw fail("a number without digits") }
+        if digitCount > 1 && bytes[digitsStart] == UInt8(ascii: "0") {
+            throw fail("a number with a leading zero")
+        }
+        if index < bytes.count,
+            [UInt8(ascii: "."), UInt8(ascii: "e"), UInt8(ascii: "E")].contains(bytes[index])
+        {
+            throw fail("only whole numbers without an exponent are accepted")
+        }
+        // 2^53 - 1 has 16 digits; more cannot be in range and could overflow.
+        guard digitCount <= 16 else { throw outOfRange(start) }
+        var magnitude = 0
+        for byte in bytes[digitsStart..<index] {
+            magnitude = magnitude * 10 + Int(byte - UInt8(ascii: "0"))
+        }
+        guard magnitude <= GuestLimits.maxSafeInteger else { throw outOfRange(start) }
+        return negative ? -magnitude : magnitude
+    }
+
+    private func outOfRange(_ start: Int) -> AviaryError {
+        GuestWireError.message(context, "a number beyond 2^53 - 1 at byte \(start)")
+    }
+
+    private mutating func parseString() throws(AviaryError) -> String {
+        index += 1
+        var out: [UInt8] = []
+        while true {
+            guard index < bytes.count else { throw fail("a string without its closing quote") }
+            let byte = bytes[index]
+            switch byte {
+            case UInt8(ascii: "\""):
+                index += 1
+                guard let text = String(validating: out, as: UTF8.self) else {
+                    throw fail("a string that is not valid UTF-8")
+                }
+                return text
+            case UInt8(ascii: "\\"):
+                index += 1
+                try parseEscape(into: &out)
+            case 0x00..<0x20:
+                throw fail("a control character inside a string")
+            default:
+                out.append(byte)
+                index += 1
+            }
+        }
+    }
+
+    private mutating func parseEscape(into out: inout [UInt8]) throws(AviaryError) {
+        guard index < bytes.count else { throw fail("a string without its closing quote") }
+        let byte = bytes[index]
+        index += 1
+        switch byte {
+        case UInt8(ascii: "\""): out.append(0x22)
+        case UInt8(ascii: "\\"): out.append(0x5C)
+        case UInt8(ascii: "/"): out.append(0x2F)
+        case UInt8(ascii: "b"): out.append(0x08)
+        case UInt8(ascii: "f"): out.append(0x0C)
+        case UInt8(ascii: "n"): out.append(0x0A)
+        case UInt8(ascii: "r"): out.append(0x0D)
+        case UInt8(ascii: "t"): out.append(0x09)
+        case UInt8(ascii: "u"):
+            var value = UInt32(try parseHex4())
+            if (0xD800...0xDBFF).contains(value) {
+                guard bytes.count - index >= 2, bytes[index] == UInt8(ascii: "\\"),
+                    bytes[index + 1] == UInt8(ascii: "u")
+                else { throw fail("an unpaired surrogate escape") }
+                index += 2
+                let low = UInt32(try parseHex4())
+                guard (0xDC00...0xDFFF).contains(low) else {
+                    throw fail("an unpaired surrogate escape")
+                }
+                value = 0x10000 + ((value - 0xD800) << 10) + (low - 0xDC00)
+            } else if (0xDC00...0xDFFF).contains(value) {
+                throw fail("an unpaired surrogate escape")
+            }
+            guard let scalar = Unicode.Scalar(value) else { throw fail("an invalid escape") }
+            out.append(contentsOf: Array(String(Character(scalar)).utf8))
+        default:
+            throw fail("an invalid escape")
+        }
+    }
+
+    private mutating func parseHex4() throws(AviaryError) -> UInt16 {
+        guard bytes.count - index >= 4 else { throw fail("an invalid escape") }
+        var value: UInt16 = 0
+        for _ in 0..<4 {
+            let byte = bytes[index]
+            let digit: UInt8
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"): digit = byte - UInt8(ascii: "0")
+            case UInt8(ascii: "a")...UInt8(ascii: "f"): digit = byte - UInt8(ascii: "a") + 10
+            case UInt8(ascii: "A")...UInt8(ascii: "F"): digit = byte - UInt8(ascii: "A") + 10
+            default: throw fail("an invalid escape")
+            }
+            value = value << 4 | UInt16(digit)
+            index += 1
+        }
+        return value
+    }
+}
+
+/// The members of one message, read with the exact set of names it must have.
+struct WireFields {
+    private let members: [String: WireValue]
+    private let context: String
+
+    /// Throws when a member is missing or not in `keys`. The `type` member is already removed.
+    init(
+        _ members: [String: WireValue],
+        _ type: String,
+        keys: Set<String>
+    ) throws(AviaryError) {
+        self.members = members
+        self.context = type
+        for name in members.keys.sorted() where !keys.contains(name) {
+            throw GuestWireError.message(type, "unknown field \(WireJSON.quoted(name))")
+        }
+        for name in keys.sorted() where members[name] == nil {
+            throw GuestWireError.message(type, "missing field \"\(name)\"")
+        }
+    }
+
+    private func value(_ key: String) -> WireValue {
+        members[key] ?? .null
+    }
+
+    private func wrongKind(_ key: String, _ value: WireValue, _ expected: String) -> AviaryError {
+        GuestWireError.message(context, "\"\(key)\" is \(value.kind), not \(expected)")
+    }
+
+    func string(_ key: String) throws(AviaryError) -> String {
+        let value = value(key)
+        guard case .string(let text) = value else { throw wrongKind(key, value, "a string") }
+        return text
+    }
+
+    func integer(_ key: String) throws(AviaryError) -> Int {
+        let value = value(key)
+        guard case .integer(let number) = value else { throw wrongKind(key, value, "a number") }
+        return number
+    }
+
+    func array(_ key: String, limit: Int) throws(AviaryError) -> [WireValue] {
+        let value = value(key)
+        guard case .array(let elements) = value else { throw wrongKind(key, value, "a list") }
+        guard elements.count <= limit else {
+            throw GuestWireError.message(context, "\"\(key)\" has more than \(limit) entries")
+        }
+        return elements
+    }
+
+    func strings(_ key: String, limit: Int) throws(AviaryError) -> [String] {
+        var result: [String] = []
+        for element in try array(key, limit: limit) {
+            guard case .string(let text) = element else {
+                throw wrongKind(key, element, "a list of strings")
+            }
+            result.append(text)
+        }
+        return result
+    }
+
+    func entries(_ key: String, limit: Int) throws(AviaryError) -> [ManifestEntry] {
+        var result: [ManifestEntry] = []
+        for element in try array(key, limit: limit) {
+            guard case .object(let members) = element else {
+                throw wrongKind(key, element, "a list of objects")
+            }
+            let f = try WireFields(members, "\(context) \(key)", keys: ["name", "version"])
+            result.append(
+                ManifestEntry(name: try f.string("name"), version: try f.string("version")))
+        }
+        return result
+    }
+
+    func stringMap(_ key: String, limit: Int) throws(AviaryError) -> [String: String] {
+        let value = value(key)
+        guard case .object(let members) = value else { throw wrongKind(key, value, "an object") }
+        guard members.count <= limit else {
+            throw GuestWireError.message(context, "\"\(key)\" has more than \(limit) entries")
+        }
+        var result: [String: String] = [:]
+        for (name, member) in members {
+            guard case .string(let text) = member else {
+                throw wrongKind(key, member, "an object of strings")
+            }
+            result[name] = text
+        }
+        return result
+    }
+}
+
+/// The checks every message runs before it is encoded and after it is decoded.
+struct WireCheck {
+    /// What a string may contain.
+    enum Characters {
+        /// ASCII letters, digits, `_`, `.` and `-`.
+        case identifier
+        /// An ASCII letter, then ASCII letters and digits.
+        case word
+        /// Printable ASCII without the space (0x21 to 0x7E).
+        case visibleASCII
+        /// Any character except the C0 and C1 controls and DEL.
+        case singleLine
+        /// Any character except U+0000.
+        case noNUL
+        /// An ASCII letter or `_`, then ASCII letters, digits and `_`.
+        case environmentName
+        /// Starts with `/`; no U+0000.
+        case absolutePath
+    }
+
+    let context: String
+
+    func integer(_ value: Int, _ field: String, _ range: ClosedRange<Int>) throws(AviaryError) {
+        guard range.contains(value) else {
+            throw GuestWireError.message(
+                context,
+                "\"\(field)\" is \(value), outside \(range.lowerBound) to \(range.upperBound)")
+        }
+    }
+
+    func count(_ count: Int, _ field: String, _ limit: Int) throws(AviaryError) {
+        guard count <= limit else {
+            throw GuestWireError.message(context, "\"\(field)\" has more than \(limit) entries")
+        }
+    }
+
+    func entry(_ entry: ManifestEntry, _ field: String) throws(AviaryError) {
+        try string(entry.name, field, .singleLine, GuestLimits.manifestFieldBytes)
+        try string(entry.version, field, .singleLine, GuestLimits.manifestFieldBytes)
+    }
+
+    func string(
+        _ value: String,
+        _ field: String,
+        _ characters: Characters,
+        _ maxBytes: Int,
+        allowEmpty: Bool = false
+    ) throws(AviaryError) {
+        let length = value.utf8.count
+        if length == 0 {
+            guard allowEmpty else {
+                throw GuestWireError.message(context, "\"\(field)\" is empty")
+            }
+            return
+        }
+        guard length <= maxBytes else {
+            throw GuestWireError.message(
+                context, "\"\(field)\" is \(length) bytes, more than \(maxBytes)")
+        }
+        guard Self.allowed(value, characters) else {
+            throw GuestWireError.message(
+                context, "\"\(field)\" holds a character it may not hold")
+        }
+    }
+
+    private static func allowed(_ value: String, _ characters: Characters) -> Bool {
+        let scalars = value.unicodeScalars
+        func isLetter(_ s: Unicode.Scalar) -> Bool {
+            (0x61...0x7A).contains(s.value) || (0x41...0x5A).contains(s.value)
+        }
+        func isDigit(_ s: Unicode.Scalar) -> Bool { (0x30...0x39).contains(s.value) }
+        switch characters {
+        case .identifier:
+            return scalars.allSatisfy {
+                isLetter($0) || isDigit($0) || $0 == "_" || $0 == "." || $0 == "-"
+            }
+        case .word:
+            guard let first = scalars.first, isLetter(first) else { return false }
+            return scalars.allSatisfy { isLetter($0) || isDigit($0) }
+        case .visibleASCII:
+            return scalars.allSatisfy { (0x21...0x7E).contains($0.value) }
+        case .singleLine:
+            return scalars.allSatisfy {
+                !((0x00...0x1F).contains($0.value) || (0x7F...0x9F).contains($0.value))
+            }
+        case .noNUL:
+            return !scalars.contains("\u{0}")
+        case .environmentName:
+            guard let first = scalars.first, isLetter(first) || first == "_" else { return false }
+            return scalars.allSatisfy { isLetter($0) || isDigit($0) || $0 == "_" }
+        case .absolutePath:
+            return scalars.first == "/" && !scalars.contains("\u{0}")
+        }
+    }
+}

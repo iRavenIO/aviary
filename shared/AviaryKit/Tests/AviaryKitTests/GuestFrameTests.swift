@@ -1,0 +1,606 @@
+import Foundation
+import Testing
+
+@testable import AviaryKit
+
+/// The vsock wire format of spec 14.3 and 7.7 (plan task 2): frames, the M1 control and event
+/// messages, the protocol number of B13 and the ports of A1. The fixtures in
+/// `tests/fixtures/vsock/` are the contract with the Go side (ruling R1).
+@Suite struct GuestFrameTests {
+    // MARK: Frames
+
+    @Test func frameRoundTrip() throws {
+        let frame = try Frame(type: 0x01, payload: Array("hello".utf8))
+        let bytes = frame.encoded()
+        #expect(bytes == [0, 0, 0, 5, 1] + Array("hello".utf8))
+        #expect(try FrameDecoder.decodeAll(bytes) == [frame])
+    }
+
+    @Test func lengthIsBigEndian() throws {
+        let frame = try Frame(type: 0x01, payload: [UInt8](repeating: 0x20, count: 0x01_0203))
+        #expect(Array(frame.encoded().prefix(5)) == [0x00, 0x01, 0x02, 0x03, 0x01])
+    }
+
+    @Test func emptyPayloadFrame() throws {
+        let frames = try FrameDecoder.decodeAll([0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+        #expect(frames.count == 2)
+        #expect(frames.allSatisfy { $0.payload.isEmpty && $0.type == 0x01 })
+    }
+
+    @Test func oneMebibytePayloadIsAccepted() throws {
+        let payload = [UInt8](repeating: 0x61, count: Frame.maxPayloadLength)
+        let frame = try Frame(type: 0x01, payload: payload)
+        let decoded = try FrameDecoder.decodeAll(frame.encoded())
+        #expect(decoded.count == 1)
+        #expect(decoded.first?.payload.count == 1_048_576)
+    }
+
+    @Test func oneMebibytePlusOneIsRefused() {
+        let payload = [UInt8](repeating: 0x61, count: Frame.maxPayloadLength + 1)
+        #expect(throws: AviaryError.self) { try Frame(type: 0x01, payload: payload) }
+
+        // The decoder refuses the length as soon as the header is complete.
+        var decoder = FrameDecoder()
+        var input: ArraySlice<UInt8> = [0x00, 0x10, 0x00, 0x01, 0x01]
+        #expect(throws: AviaryError.self) { try decoder.next(from: &input) }
+    }
+
+    @Test func hugeLengthIsRefusedBeforeAnyPayload() {
+        var decoder = FrameDecoder()
+        var input: ArraySlice<UInt8> = [0xFF, 0xFF, 0xFF, 0xFF, 0x01]
+        #expect(throws: AviaryError.self) { try decoder.next(from: &input) }
+        #expect(decoder.bufferedByteCount <= Frame.headerLength)
+    }
+
+    @Test func lowerLimitIsHonoured() throws {
+        var decoder = FrameDecoder(maxPayloadLength: 4)
+        var input: ArraySlice<UInt8> = [0, 0, 0, 4, 1, 1, 2, 3, 4, 0, 0, 0, 5, 1]
+        let first = try decoder.next(from: &input)
+        #expect(first?.payload == [1, 2, 3, 4])
+        #expect(throws: AviaryError.self) { try decoder.next(from: &input) }
+    }
+
+    @Test func byteByByteDelivery() throws {
+        let frames = [
+            try Frame(type: 0x01, payload: Array(#"{"type":"ready"}"#.utf8)),
+            try Frame(type: 0x01, payload: []),
+            try Frame(type: 0x01, payload: [UInt8](repeating: 0x7A, count: 300)),
+        ]
+        let bytes = frames.flatMap { $0.encoded() }
+        var decoder = FrameDecoder()
+        var received: [Frame] = []
+        for byte in bytes {
+            var input: ArraySlice<UInt8> = [byte]
+            while let frame = try decoder.next(from: &input) {
+                received.append(frame)
+            }
+            #expect(input.isEmpty)
+            #expect(decoder.bufferedByteCount <= Frame.headerLength + 300)
+        }
+        try decoder.finish()
+        #expect(received == frames)
+    }
+
+    @Test func decoderHoldsAtMostOneFrame() throws {
+        let first = try Frame(type: 0x01, payload: [1, 2, 3])
+        let second = try Frame(type: 0x01, payload: [4, 5])
+        var input = (first.encoded() + second.encoded())[...]
+        var decoder = FrameDecoder()
+        #expect(try decoder.next(from: &input) == first)
+        // The second frame is still in the caller's input, not in the decoder.
+        #expect(Array(input) == second.encoded())
+        #expect(decoder.bufferedByteCount == 0)
+        #expect(try decoder.next(from: &input) == second)
+        #expect(input.isEmpty)
+        #expect(try decoder.next(from: &input) == nil)
+    }
+
+    @Test func shortFramesAreErrors() throws {
+        for bytes: [UInt8] in [[0], [0, 0, 0], [0, 0, 0, 3, 1], [0, 0, 0, 3, 1, 9, 9]] {
+            var decoder = FrameDecoder()
+            var input = bytes[...]
+            #expect(try decoder.next(from: &input) == nil)
+            #expect(decoder.hasPartialFrame)
+            #expect(throws: AviaryError.self) { try decoder.finish() }
+            #expect(throws: AviaryError.self) { try FrameDecoder.decodeAll(bytes) }
+        }
+    }
+
+    @Test func errorsAreSticky() throws {
+        var decoder = FrameDecoder()
+        var bad: ArraySlice<UInt8> = [0, 0, 0, 0, 0x09]
+        #expect(throws: AviaryError.self) { try decoder.next(from: &bad) }
+        var good = try Frame(type: 0x01, payload: []).encoded()[...]
+        #expect(throws: AviaryError.self) { try decoder.next(from: &good) }
+        #expect(throws: AviaryError.self) { try decoder.finish() }
+    }
+
+    @Test func unknownFrameTypeIsRefused() throws {
+        for type: UInt8 in [0x00, 0x02, 0x05, 0xFF] {
+            let bytes = [0, 0, 0, 0, type]
+            #expect(throws: AviaryError.self) { try FrameDecoder.decodeAll(bytes) }
+            // A frame of another type that reaches a message decoder is refused there too.
+            let frame = try Frame(type: type, payload: Array(#"{"type":"ready"}"#.utf8))
+            #expect(throws: AviaryError.self) { try GuestControlMessage.decode(frame: frame) }
+        }
+        // A decoder built for other types accepts them (the terminal channel, M2).
+        #expect(try FrameDecoder.decodeAll([0, 0, 0, 0, 0x05], allowedTypes: [0x05]).count == 1)
+    }
+
+    // MARK: Messages
+
+    @Test func unknownMessageTypeAndFieldAreRefused() {
+        let cases = [
+            #"{"type":"reboot"}"#,
+            #"{"type":"heartbeat","sequence":1,"time":2,"extra":3}"#,
+            #"{"type":"ready","x":null}"#,
+            #"{"type":"configureRun","runId":"run_1"}"#,
+        ]
+        for text in cases {
+            #expect(throws: AviaryError.self) {
+                try GuestControlMessage.decode(payload: Array(text.utf8))
+            }
+            #expect(throws: AviaryError.self) {
+                try HostControlMessage.decode(payload: Array(text.utf8))
+            }
+        }
+    }
+
+    @Test(arguments: [
+        "agentExited", "flushed", "sensorState", "configureRun", "startAgent", "signal", "flush",
+        "collectState",
+    ])
+    func runVMMessagesAreRefusedInM1(type: String) {
+        let payload = Array(#"{"type":"\#(type)"}"#.utf8)
+        #expect(throws: AviaryError.self) { try GuestControlMessage.decode(payload: payload) }
+        #expect(throws: AviaryError.self) { try HostControlMessage.decode(payload: payload) }
+    }
+
+    @Test func anyValidJSONIsRead() throws {
+        let text = " {\r\n \"time\" : 7 ,\t\"type\":\"heartbeat\", \"sequence\":-0 }\n"
+        let message = try GuestControlMessage.decode(payload: Array(text.utf8))
+        #expect(message == .heartbeat(GuestHeartbeat(sequence: 0, time: 7)))
+        #expect(
+            String(decoding: try message.payload(), as: UTF8.self)
+                == #"{"sequence":0,"time":7,"type":"heartbeat"}"#)
+    }
+
+    @Test func escapesAreRead() throws {
+        let text = #"{"type":"status","state":"idle"}"#
+        #expect(
+            try GuestControlMessage.decode(payload: Array(text.utf8))
+                == .status(GuestStatus(state: "idle")))
+        let pair = #"{"type":"cleanImage","projectPath":"/a🐦\/b"}"#
+        #expect(
+            try HostControlMessage.decode(payload: Array(pair.utf8))
+                == .cleanImage(CleanImage(projectPath: "/a\u{1F426}/b")))
+    }
+
+    @Test func nestingLimit() throws {
+        // The object is depth 1, so seven lists inside it reach the limit of 8.
+        func nested(_ lists: Int) -> [UInt8] {
+            let open = String(repeating: "[", count: lists)
+            let close = String(repeating: "]", count: lists)
+            return Array(#"{"type":"ready","x":\#(open)\#(close)}"#.utf8)
+        }
+        var deepest = WireJSONParser(nested(7), context: "test")
+        _ = try deepest.parseDocument()
+        var tooDeep = WireJSONParser(nested(8), context: "test")
+        #expect(throws: AviaryError.self) { try tooDeep.parseDocument() }
+    }
+
+    @Test func valueCountLimit() {
+        let many = "[" + Array(repeating: "0", count: GuestLimits.jsonValues).joined(separator: ",")
+        var parser = WireJSONParser(Array((many + "]").utf8), context: "test")
+        #expect(throws: AviaryError.self) { try parser.parseDocument() }
+    }
+
+    @Test func encodingRefusesInvalidValues() {
+        let guest: [GuestControlMessage] = [
+            .hello(
+                GuestHello(protocolNumber: 0, guestVersion: "1", os: "x", bootTime: 0, imageId: "")),
+            .hello(
+                GuestHello(protocolNumber: 1, guestVersion: "", os: "x", bootTime: 0, imageId: "")),
+            .status(GuestStatus(state: "")),
+            .heartbeat(GuestHeartbeat(sequence: -1, time: 0)),
+            .heartbeat(GuestHeartbeat(sequence: GuestLimits.maxSafeInteger + 1, time: 0)),
+            .stepResult(StepResult(index: 0, exitCode: 300, durationMs: 0)),
+            .manifest(GuestManifest(packages: [], runtimeVersions: [], setuidFiles: ["x"])),
+        ]
+        for message in guest {
+            #expect(throws: AviaryError.self) { try message.payload() }
+        }
+        let host: [HostControlMessage] = [
+            .configureBuild(ConfigureBuild(buildId: "", caCertificate: "", environment: [:])),
+            .configureBuild(
+                ConfigureBuild(buildId: "b", caCertificate: "", environment: ["A=B": "c"])),
+            .provisionStep(ProvisionStep(index: 0, name: "n", script: "s", timeoutMs: 0)),
+            .cleanImage(CleanImage(projectPath: "relative")),
+        ]
+        for message in host {
+            #expect(throws: AviaryError.self) { try message.payload() }
+        }
+        let event = GuestEventMessage(
+            sequence: 0, body: .stepOutput(StepOutput(index: 0, stream: .stdout, data: [1])))
+        #expect(throws: AviaryError.self) { try event.payload() }
+        #expect(throws: AviaryError.self) { try EventAcknowledgement(sequence: -1).payload() }
+    }
+
+    @Test func scriptLengthLimit() throws {
+        func step(_ length: Int) -> HostControlMessage {
+            .provisionStep(
+                ProvisionStep(
+                    index: 0, name: "n", script: String(repeating: "x", count: length),
+                    timeoutMs: 1_800_000))
+        }
+        let longest = step(GuestLimits.scriptBytes)
+        #expect(try HostControlMessage.decode(frame: longest.frame()) == longest)
+        #expect(throws: AviaryError.self) { try step(GuestLimits.scriptBytes + 1).payload() }
+    }
+
+    @Test func stepOutputLimit() throws {
+        func event(_ count: Int) -> GuestEventMessage {
+            GuestEventMessage(
+                sequence: 1,
+                body: .stepOutput(
+                    StepOutput(
+                        index: 0, stream: .stderr, data: [UInt8](repeating: 0xFF, count: count))))
+        }
+        let largest = event(GuestLimits.stepOutputBytes)
+        #expect(try GuestEventMessage.decode(frame: largest.frame()) == largest)
+        #expect(throws: AviaryError.self) { try event(GuestLimits.stepOutputBytes + 1).payload() }
+        #expect(throws: AviaryError.self) { try event(0).payload() }
+    }
+
+    @Test func environmentLimit() throws {
+        func build(_ count: Int) -> HostControlMessage {
+            var environment: [String: String] = [:]
+            for i in 0..<count { environment["V\(i)"] = "x" }
+            return .configureBuild(
+                ConfigureBuild(buildId: "build_1", caCertificate: "", environment: environment))
+        }
+        let full = build(GuestLimits.environmentEntries)
+        #expect(try HostControlMessage.decode(frame: full.frame()) == full)
+        #expect(throws: AviaryError.self) {
+            try build(GuestLimits.environmentEntries + 1).payload()
+        }
+    }
+
+    @Test func largeManifestFitsInAFrame() throws {
+        let packages = (0..<4_000).map {
+            ManifestEntry(name: "package-\($0)", version: "1.2.3-4ubuntu5")
+        }
+        let message = GuestControlMessage.manifest(
+            GuestManifest(packages: packages, runtimeVersions: [], setuidFiles: ["/usr/bin/su"]))
+        #expect(try GuestControlMessage.decode(frame: message.frame()) == message)
+    }
+
+    // MARK: Protocol number and ports
+
+    @Test func protocolNumbers() throws {
+        #expect(GuestProtocol.current == 1)
+        #expect(GuestProtocol.accepts(1))
+        #expect(!GuestProtocol.accepts(0))
+        #expect(!GuestProtocol.accepts(2))
+        try GuestProtocol.check(1)
+        // With a later current number, the previous one is still accepted and older ones are not.
+        try GuestProtocol.check(4, current: 5)
+        try GuestProtocol.check(5, current: 5)
+        #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
+            try GuestProtocol.check(3, current: 5)
+        }
+        #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
+            try GuestProtocol.check(6, current: 5)
+        }
+    }
+
+    @Test func ports() {
+        #expect(GuestPort.control.rawValue == 1020)
+        #expect(GuestPort.terminal.rawValue == 1021)
+        #expect(GuestPort.events.rawValue == 1022)
+        #expect(GuestPort.bulk.rawValue == 1023)
+        #expect(GuestPort.allCases.allSatisfy { $0.rawValue < GuestPort.firstUnprivilegedPort })
+    }
+
+    @Test func errorMessagesDoNotEchoLongPeerText() {
+        let long = String(repeating: "A", count: 10_000)
+        do {
+            _ = try GuestControlMessage.decode(payload: Array(#"{"type":"\#(long)"}"#.utf8))
+            Issue.record("an unknown type was accepted")
+        } catch {
+            #expect(error.message.count < 300)
+        }
+    }
+
+    // MARK: Fixtures
+
+    @Test func fixturesAreFound() {
+        #expect(GuestFixtures.cases.count >= 100)
+        #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
+        #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
+    }
+
+    @Test func everyFixtureFileIsUsedAndEveryCaseHasItsFiles() throws {
+        let files = try FileManager.default.contentsOfDirectory(atPath: GuestFixtures.folder.path)
+        let used = Set(GuestFixtures.cases.map(\.file))
+        let stems = Set(
+            files.filter { $0.hasSuffix(".hex") || $0.hasSuffix(".json") }
+                .filter { $0 != "cases.json" && $0 != "limits.json" }
+                .map { ($0 as NSString).deletingPathExtension })
+        #expect(stems == used)
+        for testCase in GuestFixtures.cases {
+            #expect(files.contains(testCase.file + ".hex"), "\(testCase.name)")
+            let needsJSON = testCase.expect != .refuseFrame
+            #expect(files.contains(testCase.file + ".json") == needsJSON, "\(testCase.name)")
+        }
+        #expect(Set(GuestFixtures.cases.map(\.name)).count == GuestFixtures.cases.count)
+    }
+
+    @Test func everyValueCaseHasAnExpectedValue() {
+        let valueCases = Set(GuestFixtures.cases.filter { $0.expect == .value }.map(\.name))
+        #expect(valueCases == Set(GuestFixtures.expected.keys))
+    }
+
+    @Test(arguments: GuestFixtures.cases)
+    func fixture(_ testCase: GuestFixtures.Case) throws {
+        let bytes = try GuestFixtures.hex(testCase.file)
+        switch testCase.expect {
+        case .refuseFrame:
+            #expect(throws: AviaryError.self) {
+                try FrameDecoder.decodeAll(bytes, allowedTypes: MessageFrameType.allowed)
+            }
+        case .refuseMessage:
+            let frames = try FrameDecoder.decodeAll(bytes)
+            #expect(frames.count == 1)
+            let frame = try #require(frames.first)
+            #expect(frame.payload == (try GuestFixtures.json(testCase.file)))
+            #expect(throws: AviaryError.self) { try GuestFixtures.decode(frame, testCase) }
+        case .value:
+            let frames = try FrameDecoder.decodeAll(bytes)
+            #expect(frames.count == 1)
+            let frame = try #require(frames.first)
+            let json = try GuestFixtures.json(testCase.file)
+            #expect(frame.payload == json)
+            let value = try GuestFixtures.decode(frame, testCase)
+            #expect(value == GuestFixtures.expected[testCase.name])
+            let expected = try #require(GuestFixtures.expected[testCase.name])
+            #expect(try expected.payload() == json, "encodes to the fixture's bytes")
+            #expect(try expected.frame().encoded() == bytes, "frames to the fixture's bytes")
+        }
+    }
+
+    @Test func limitsMatchTheSharedFixture() throws {
+        let data = try Data(contentsOf: GuestFixtures.folder.appending(path: "limits.json"))
+        let limits = try JSONDecoder().decode([String: Int].self, from: data)
+        let swift: [String: Int] = [
+            "frameMaxPayload": Frame.maxPayloadLength,
+            "frameHeader": Frame.headerLength,
+            "messageFrameType": Int(MessageFrameType.json),
+            "maxSafeInteger": GuestLimits.maxSafeInteger,
+            "jsonDepth": GuestLimits.jsonDepth,
+            "jsonValues": GuestLimits.jsonValues,
+            "protocolNumberMin": GuestLimits.protocolNumber.lowerBound,
+            "protocolNumberMax": GuestLimits.protocolNumber.upperBound,
+            "protocolCurrent": GuestProtocol.current,
+            "identifierBytes": GuestLimits.identifierBytes,
+            "versionBytes": GuestLimits.versionBytes,
+            "osBytes": GuestLimits.osBytes,
+            "stateBytes": GuestLimits.stateBytes,
+            "stepIndexMax": GuestLimits.stepIndex.upperBound,
+            "stepNameBytes": GuestLimits.stepNameBytes,
+            "scriptBytes": GuestLimits.scriptBytes,
+            "timeoutMsMin": GuestLimits.timeoutMs.lowerBound,
+            "timeoutMsMax": GuestLimits.timeoutMs.upperBound,
+            "exitCodeMin": GuestLimits.exitCode.lowerBound,
+            "exitCodeMax": GuestLimits.exitCode.upperBound,
+            "caCertificateBytes": GuestLimits.caCertificateBytes,
+            "environmentEntries": GuestLimits.environmentEntries,
+            "environmentNameBytes": GuestLimits.environmentNameBytes,
+            "environmentValueBytes": GuestLimits.environmentValueBytes,
+            "pathBytes": GuestLimits.pathBytes,
+            "packages": GuestLimits.packages,
+            "runtimeVersions": GuestLimits.runtimeVersions,
+            "manifestFieldBytes": GuestLimits.manifestFieldBytes,
+            "setuidFiles": GuestLimits.setuidFiles,
+            "stepOutputBytes": GuestLimits.stepOutputBytes,
+            "portControl": Int(GuestPort.control.rawValue),
+            "portTerminal": Int(GuestPort.terminal.rawValue),
+            "portEvents": Int(GuestPort.events.rawValue),
+            "portBulk": Int(GuestPort.bulk.rawValue),
+        ]
+        #expect(limits == swift)
+        #expect(GuestLimits.stepIndex.lowerBound == 0)
+    }
+}
+
+/// The fixtures of `tests/fixtures/vsock/`: `cases.json` lists every case; `<file>.hex` is the
+/// framed bytes as lowercase hex on one line; `<file>.json` is the payload, byte for byte.
+enum GuestFixtures {
+    static let folder = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()  // the file
+        .deletingLastPathComponent()  // AviaryKitTests
+        .deletingLastPathComponent()  // Tests
+        .deletingLastPathComponent()  // AviaryKit
+        .deletingLastPathComponent()  // shared
+        .appending(path: "tests/fixtures/vsock")
+
+    enum Expectation: String, Decodable, Sendable {
+        case value, refuseFrame, refuseMessage
+    }
+
+    struct Case: Decodable, Sendable, CustomTestStringConvertible {
+        let name: String
+        let file: String
+        let channel: String
+        let direction: String
+        let expect: Expectation
+        let reason: String
+
+        var testDescription: String { name }
+    }
+
+    private struct Index: Decodable {
+        let cases: [Case]
+    }
+
+    static let cases: [Case] = {
+        guard let data = try? Data(contentsOf: folder.appending(path: "cases.json")),
+            let index = try? JSONDecoder().decode(Index.self, from: data)
+        else { return [] }
+        return index.cases
+    }()
+
+    static func hex(_ file: String) throws -> [UInt8] {
+        let text = try String(contentsOf: folder.appending(path: file + ".hex"), encoding: .utf8)
+        guard text.hasSuffix("\n") else { throw FixtureError.format(file) }
+        let digits = Array(text.dropLast().utf8)
+        guard digits.count % 2 == 0 else { throw FixtureError.format(file) }
+        var bytes: [UInt8] = []
+        var i = 0
+        while i < digits.count {
+            guard let high = nibble(digits[i]), let low = nibble(digits[i + 1]) else {
+                throw FixtureError.format(file)
+            }
+            bytes.append(high << 4 | low)
+            i += 2
+        }
+        return bytes
+    }
+
+    private static func nibble(_ digit: UInt8) -> UInt8? {
+        switch digit {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"): digit - UInt8(ascii: "0")
+        case UInt8(ascii: "a")...UInt8(ascii: "f"): digit - UInt8(ascii: "a") + 10
+        default: nil
+        }
+    }
+
+    static func json(_ file: String) throws -> [UInt8] {
+        [UInt8](try Data(contentsOf: folder.appending(path: file + ".json")))
+    }
+
+    enum FixtureError: Error {
+        case format(String)
+        case channel(String)
+    }
+
+    /// One decoded message of any channel and direction.
+    enum Message: Equatable {
+        case guest(GuestControlMessage)
+        case host(HostControlMessage)
+        case event(GuestEventMessage)
+        case ack(EventAcknowledgement)
+
+        func payload() throws -> [UInt8] {
+            switch self {
+            case .guest(let m): try m.payload()
+            case .host(let m): try m.payload()
+            case .event(let m): try m.payload()
+            case .ack(let m): try m.payload()
+            }
+        }
+
+        func frame() throws -> Frame {
+            switch self {
+            case .guest(let m): try m.frame()
+            case .host(let m): try m.frame()
+            case .event(let m): try m.frame()
+            case .ack(let m): try m.frame()
+            }
+        }
+    }
+
+    static func decode(_ frame: Frame, _ testCase: Case) throws -> Message {
+        switch (testCase.channel, testCase.direction) {
+        case ("control", "guestToHost"): .guest(try GuestControlMessage.decode(frame: frame))
+        case ("control", "hostToGuest"): .host(try HostControlMessage.decode(frame: frame))
+        case ("events", "guestToHost"): .event(try GuestEventMessage.decode(frame: frame))
+        case ("events", "hostToGuest"): .ack(try EventAcknowledgement.decode(frame: frame))
+        default: throw FixtureError.channel(testCase.name)
+        }
+    }
+
+    static let ulid = "01JD6Z8K2Q3W4E5R6T7Y8V9X0P"
+    static let time: EpochMicroseconds = 1_763_625_684_000_000
+
+    static let hello = GuestHello(
+        protocolNumber: 1, guestVersion: "0.1.0+0123456789ab", os: "Ubuntu 24.04.3 LTS",
+        bootTime: 1_763_625_600_000_000, imageId: "img_" + ulid)
+
+    static let expected: [String: Message] = {
+        var noImage = hello
+        noImage.imageId = ""
+        return [
+            "hello": .guest(.hello(hello)),
+            "hello-no-image": .guest(.hello(noImage)),
+            "ready": .guest(.ready),
+            "status": .guest(.status(GuestStatus(state: "idle"))),
+            "heartbeat": .guest(.heartbeat(GuestHeartbeat(sequence: 42, time: time))),
+            "heartbeat-max": .guest(
+                .heartbeat(GuestHeartbeat(sequence: GuestLimits.maxSafeInteger, time: time))),
+            "step-result": .guest(
+                .stepResult(StepResult(index: 0, exitCode: 0, durationMs: 15234))),
+            "step-result-failed": .guest(
+                .stepResult(StepResult(index: 2, exitCode: 1, durationMs: 812))),
+            "step-result-killed": .guest(
+                .stepResult(StepResult(index: 3, exitCode: -1, durationMs: 1_800_000))),
+            "manifest": .guest(
+                .manifest(
+                    GuestManifest(
+                        packages: [
+                            ManifestEntry(name: "bash", version: "5.2.21-2ubuntu4"),
+                            ManifestEntry(name: "nodejs", version: "22.11.0"),
+                        ],
+                        runtimeVersions: [ManifestEntry(name: "node", version: "22.11.0")],
+                        setuidFiles: ["/usr/bin/passwd", "/usr/bin/su"]))),
+            "manifest-empty": .guest(
+                .manifest(GuestManifest(packages: [], runtimeVersions: [], setuidFiles: []))),
+            "configure-build": .host(
+                .configureBuild(
+                    ConfigureBuild(
+                        buildId: "build_" + ulid, caCertificate: "",
+                        environment: ["DEBIAN_FRONTEND": "noninteractive", "LANG": "C.UTF-8"]))),
+            "configure-build-ca": .host(
+                .configureBuild(
+                    ConfigureBuild(
+                        buildId: "build_" + ulid,
+                        caCertificate:
+                            "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ0E=\n"
+                            + "-----END CERTIFICATE-----\n",
+                        environment: [:]))),
+            "provision-step": .host(
+                .provisionStep(
+                    ProvisionStep(
+                        index: 0, name: "image.packages.apt",
+                        script: "apt-get install -y --no-install-recommends jq ripgrep\n",
+                        timeoutMs: 1_800_000))),
+            "provision-step-escapes": .host(
+                .provisionStep(
+                    ProvisionStep(
+                        index: 1, name: "image.steps[0] caf\u{E9}",
+                        script:
+                            "printf '%s\\n' \"caf\u{E9} \u{1F426}\" /tmp\t\u{01}\u{7F}\r\nexit 0\n",
+                        timeoutMs: 60000))),
+            "collect-manifest": .host(.collectManifest),
+            "clean-image": .host(.cleanImage(CleanImage(projectPath: "/Users/dev/Code/demo"))),
+            "clean-image-base": .host(.cleanImage(CleanImage(projectPath: ""))),
+            "poweroff": .host(.poweroff),
+            "step-output": .event(
+                GuestEventMessage(
+                    sequence: 1,
+                    body: .stepOutput(
+                        StepOutput(
+                            index: 0, stream: .stdout,
+                            data: Array("Reading package lists...\n".utf8))))),
+            "step-output-stderr": .event(
+                GuestEventMessage(
+                    sequence: 2,
+                    body: .stepOutput(
+                        StepOutput(
+                            index: 0, stream: .stderr,
+                            data: [0x00, 0xFF, 0x1B, 0x5B, 0x33, 0x31, 0x6D, 0x0A])))),
+            "ack": .ack(EventAcknowledgement(sequence: 64)),
+            "ack-zero": .ack(EventAcknowledgement(sequence: 0)),
+        ]
+    }()
+}

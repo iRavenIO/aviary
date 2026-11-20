@@ -1,0 +1,288 @@
+// Package seed renders the cloud-init NoCloud seed of a base image build (spec 8.3 step 3).
+//
+// The templates live in imagebuilder/templates and ship in the app as
+// Contents/Resources/cloud-init. Render reads them from the file system it is given, so the
+// command and the tests use the same files.
+package seed
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+	"text/template"
+)
+
+// Template file names inside the templates folder.
+const (
+	UserDataTemplate = "base-user-data.tmpl"
+	MetaDataTemplate = "meta-data.tmpl"
+)
+
+// Names on the seed device and in the image that other parts of the build rely on.
+const (
+	// SeedLabel is the volume label cloud-init looks for (spec 8.3 step 3).
+	SeedLabel = "cidata"
+	// GuestFileName is the name of the guest binary on the seed device. Task 25 writes the
+	// binary under this name. Spec is silent: the name on the seed.
+	GuestFileName = "aviary-guest"
+	// GuestPath is where the base build installs the guest binary (spec 8.3 step 6).
+	GuestPath = "/usr/local/libexec/aviary-guest"
+	// ClaudeInstallWrapper is the script that installs Claude Code with its native installer
+	// (amendment B20). The agent definition's install script calls it with the version.
+	// Spec is silent: the wrapper and its path.
+	ClaudeInstallWrapper = "/usr/local/libexec/aviary-install-claude-code"
+	// NodeInstallScript installs the Node.js tarball. Spec is silent: its path.
+	NodeInstallScript = "/usr/local/libexec/aviary-install-node"
+	// BaseBuildScript runs the base build once, from cloud-init's runcmd.
+	BaseBuildScript = "/usr/local/libexec/aviary-base-build"
+	// VersionPlaceholder in an installer argument is replaced by the pinned version, as
+	// `${version}` in the install script of spec 12.1.
+	VersionPlaceholder = "${version}"
+)
+
+// Node holds the pinned Node.js 22 LTS tarball (spec 8.3 step 5). The values are read from
+// the Node.js downloads before approval point B2, never from memory.
+type Node struct {
+	// Version without the leading v, for example the version printed by `node --version`
+	// without its v. It must be a 22 release.
+	Version string
+	// TarballURL is the official linux-arm64 tarball on the Node.js downloads.
+	TarballURL string
+	// SHA256 is the tarball's SHA-256 in lowercase hex.
+	SHA256 string
+}
+
+// ClaudeCode holds the pinned native installer of Claude Code (amendment B20). Every value
+// is read from Claude Code's official documentation before approval point B2, never from
+// memory.
+type ClaudeCode struct {
+	// Version is the pinned version.
+	Version string
+	// InstallerURL is the installer's address.
+	InstallerURL string
+	// InstallerArgs are the arguments the installer takes; VersionPlaceholder marks where the
+	// version goes. Spec is silent: the installer is run with bash.
+	InstallerArgs []string
+	// ChecksumSource names where the binary's SHA-256 was read. It is recorded in the image.
+	ChecksumSource string
+	// DownloadHost is the host the installer downloads the binary from. The build rules of
+	// spec 8.3 step 4 allow it (M3); the seed records it.
+	DownloadHost string
+	// BinaryPath is where the installer leaves the binary, relative to the home folder it
+	// runs with. Spec is silent: the plan lists this as unknown (section 9 risks).
+	BinaryPath string
+	// BinarySHA256 is the binary's SHA-256 in lowercase hex.
+	BinarySHA256 string
+}
+
+// Values are everything the templates take. Every field must be set.
+type Values struct {
+	// ImageID is the base image's id, written to /etc/aviary/image.json for the guest's
+	// hello. Spec is silent: the file's format.
+	ImageID string
+	// InstanceID is cloud-init's instance id, for example the build id.
+	InstanceID string
+	// GuestUnit is the text of aviary-guest.service (guest/linux/packaging).
+	GuestUnit string
+	// Node is the pinned Node.js tarball.
+	Node Node
+	// ClaudeCode is the pinned native installer.
+	ClaudeCode ClaudeCode
+}
+
+// Seed is the rendered seed content.
+type Seed struct {
+	UserData []byte
+	MetaData []byte
+}
+
+var (
+	idPattern          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	sha256Pattern      = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	node22Pattern      = regexp.MustCompile(`^22\.[0-9]+\.[0-9]+$`)
+	pinnedPattern      = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
+	hostPattern        = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+	relativePathChars  = regexp.MustCompile(`^[A-Za-z0-9._+/-]+$`)
+	errValueNotSet     = errors.New("is not set")
+	errValueNotAllowed = errors.New("is not allowed")
+)
+
+// Validate checks every value. An unset value is an error that names the field.
+func (v Values) Validate() error {
+	var errs []error
+	check := func(field string, err error) {
+		if err != nil {
+			errs = append(errs, fmt.Errorf("seed: %s %w", field, err))
+		}
+	}
+	check("ImageID", matches(v.ImageID, idPattern))
+	check("InstanceID", matches(v.InstanceID, idPattern))
+	check("GuestUnit", guestUnit(v.GuestUnit))
+	check("Node.Version", matches(v.Node.Version, node22Pattern))
+	check("Node.TarballURL", httpsURL(v.Node.TarballURL))
+	check("Node.SHA256", matches(v.Node.SHA256, sha256Pattern))
+	c := v.ClaudeCode
+	check("ClaudeCode.Version", matches(c.Version, pinnedPattern))
+	check("ClaudeCode.InstallerURL", httpsURL(c.InstallerURL))
+	check("ClaudeCode.InstallerArgs", installerArgs(c.InstallerArgs))
+	check("ClaudeCode.ChecksumSource", oneLine(c.ChecksumSource))
+	check("ClaudeCode.DownloadHost", matches(c.DownloadHost, hostPattern))
+	check("ClaudeCode.BinaryPath", relativePath(c.BinaryPath))
+	check("ClaudeCode.BinarySHA256", matches(c.BinarySHA256, sha256Pattern))
+	return errors.Join(errs...)
+}
+
+func matches(s string, re *regexp.Regexp) error {
+	if s == "" {
+		return errValueNotSet
+	}
+	if !re.MatchString(s) {
+		return fmt.Errorf("%w: %q", errValueNotAllowed, s)
+	}
+	return nil
+}
+
+func oneLine(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errValueNotSet
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return fmt.Errorf("%w: it holds a control character", errValueNotAllowed)
+		}
+	}
+	return nil
+}
+
+func httpsURL(s string) error {
+	if err := oneLine(s); err != nil {
+		return err
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.ContainsAny(s, " '\"") {
+		return fmt.Errorf("%w: %q is not a plain https address", errValueNotAllowed, s)
+	}
+	return nil
+}
+
+func installerArgs(args []string) error {
+	if len(args) == 0 {
+		return errValueNotSet
+	}
+	withVersion := false
+	for _, a := range args {
+		if a == "" {
+			return fmt.Errorf("%w: an empty argument", errValueNotAllowed)
+		}
+		if err := oneLine(a); err != nil {
+			return err
+		}
+		if strings.Contains(a, VersionPlaceholder) {
+			withVersion = true
+		}
+	}
+	if !withVersion {
+		return fmt.Errorf("%w: no argument holds %s, so the version would not be pinned", errValueNotAllowed, VersionPlaceholder)
+	}
+	return nil
+}
+
+func relativePath(p string) error {
+	if p == "" {
+		return errValueNotSet
+	}
+	if !relativePathChars.MatchString(p) || strings.HasPrefix(p, "/") || path.Clean(p) != p ||
+		p == "." || p == ".." || strings.HasPrefix(p, "../") {
+		return fmt.Errorf("%w: %q is not a clean relative path", errValueNotAllowed, p)
+	}
+	return nil
+}
+
+func guestUnit(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return errValueNotSet
+	}
+	// The unit must run the binary where the seed installs it.
+	for _, l := range strings.Split(s, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "ExecStart="+GuestPath || strings.HasPrefix(l, "ExecStart="+GuestPath+" ") {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: the unit has no line ExecStart=%s", errValueNotAllowed, GuestPath)
+}
+
+// Render checks the values and renders user-data and meta-data from the templates in
+// templates. A missing key or an unset value is an error.
+func Render(templates fs.FS, v Values) (Seed, error) {
+	if err := v.Validate(); err != nil {
+		return Seed{}, err
+	}
+	var t *template.Template
+	funcs := template.FuncMap{
+		"shq":           shellQuote,
+		"indent":        indent,
+		"json":          jsonString,
+		"installerArgs": func(c ClaudeCode) string { return shellArgs(c.InstallerArgs, c.Version) },
+		"include": func(name string, data any) (string, error) {
+			var b strings.Builder
+			if err := t.ExecuteTemplate(&b, name, data); err != nil {
+				return "", err
+			}
+			return b.String(), nil
+		},
+	}
+	t = template.New("seed").Funcs(funcs).Option("missingkey=error")
+	if _, err := t.ParseFS(templates, UserDataTemplate, MetaDataTemplate); err != nil {
+		return Seed{}, fmt.Errorf("seed: read templates: %w", err)
+	}
+	var s Seed
+	for _, out := range []struct {
+		name string
+		dst  *[]byte
+	}{{UserDataTemplate, &s.UserData}, {MetaDataTemplate, &s.MetaData}} {
+		var b strings.Builder
+		if err := t.ExecuteTemplate(&b, out.name, v); err != nil {
+			return Seed{}, fmt.Errorf("seed: render %s: %w", out.name, err)
+		}
+		*out.dst = []byte(b.String())
+	}
+	return s, nil
+}
+
+// shellQuote quotes s for a POSIX shell as one word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// shellArgs puts the version in place of VersionPlaceholder and quotes every argument.
+func shellArgs(args []string, version string) string {
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = shellQuote(strings.ReplaceAll(a, VersionPlaceholder, version))
+	}
+	return strings.Join(quoted, " ")
+}
+
+// indent puts n spaces before every line that is not empty, for a YAML block scalar. One
+// trailing newline of s is dropped, because the template line supplies it.
+func indent(n int, s string) string {
+	pad := strings.Repeat(" ", n)
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	for i, l := range lines {
+		if l != "" {
+			lines[i] = pad + l
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func jsonString(s string) (string, error) {
+	b, err := json.Marshal(s)
+	return string(b), err
+}

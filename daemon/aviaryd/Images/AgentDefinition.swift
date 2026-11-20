@@ -1,0 +1,142 @@
+import AviaryKit
+import Foundation
+
+/// A built-in agent definition of spec 12.1, as far as a base image build needs it.
+///
+/// It decodes the `install` block and the names the build uses. Every top-level key of
+/// spec 12.1 is accepted; any other key is refused. The full schema check is M8.
+/// For Claude Code, `install.script` runs the native installer instead of
+/// `npm install -g` (amendment B20).
+public struct AgentDefinition: Sendable, Equatable {
+    /// The agent id, for example `claude-code`.
+    public let id: String
+    /// The name shown to the person.
+    public let name: String
+    /// The command the agent runs as.
+    public let command: String
+    /// How the agent enters its base image (spec 8.3 step 5).
+    public let install: Install
+
+    /// The top-level keys of spec 12.1, with `serverTools` from the paragraph after it.
+    public static let knownKeys: Set<String> = [
+        "id", "name", "command", "color", "install", "launch", "guests", "credentials", "rules",
+        "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist", "serverTools",
+    ]
+
+    /// The `install` block of spec 12.1.
+    public struct Install: Sendable, Equatable {
+        /// The script run when the base image is built. `${version}` stands for the version.
+        public let script: String
+        /// The pinned version, or `unpinnedVersion` until it is pinned.
+        public let version: String
+        /// The command that checks the installed agent, run as a build step.
+        public let verify: String
+
+        /// The keys of the block.
+        public static let knownKeys: Set<String> = ["script", "version", "verify"]
+        /// The placeholder spec 12.1 writes for a version that is not pinned yet.
+        public static let unpinnedVersion = "<pinned>"
+        /// The text in `script` that the version replaces.
+        public static let versionPlaceholder = "${version}"
+
+        public init(script: String, version: String, verify: String) {
+            self.script = script
+            self.version = version
+            self.verify = verify
+        }
+
+        /// True when `version` is an exact version. Spec is silent on the format: numbers
+        /// `major.minor.patch`, optionally followed by a `-` or `+` suffix.
+        public var isPinned: Bool {
+            version.wholeMatch(of: #/[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?/#) != nil
+        }
+
+        /// The install script with the pinned version in place of `${version}`. It refuses
+        /// a version that is not pinned and a script that does not take the version.
+        public func resolvedScript() throws -> String {
+            guard isPinned else {
+                throw AviaryError(
+                    .imageBuildFailed,
+                    message:
+                        "The agent's version is not pinned (\"\(version)\"), so its base image cannot be built."
+                )
+            }
+            guard script.contains(Self.versionPlaceholder) else {
+                throw AviaryError(
+                    .imageBuildFailed,
+                    message:
+                        "The agent's install script does not take the version, so the pinned version would not be used."
+                )
+            }
+            return script.replacingOccurrences(of: Self.versionPlaceholder, with: version)
+        }
+    }
+
+    public init(id: String, name: String, command: String, install: Install) {
+        self.id = id
+        self.name = name
+        self.command = command
+        self.install = install
+    }
+
+    /// Reads a definition file, for example `Contents/Resources/agents/claude-code.json`.
+    public static func load(contentsOf url: URL) throws -> AgentDefinition {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw AviaryError(
+                .notFound, message: "The agent definition \(url.lastPathComponent) cannot be read.")
+        }
+        return try decode(data)
+    }
+
+    /// Decodes a definition. A built-in definition that does not decode is a fault of the app,
+    /// so the errors are `internal`.
+    public static func decode(_ data: Data) throws -> AgentDefinition {
+        let object: Any
+        do {
+            object = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw invalid("it is not JSON")
+        }
+        guard let top = object as? [String: Any] else {
+            throw invalid("it is not a JSON object")
+        }
+        if let unknown = top.keys.filter({ !knownKeys.contains($0) }).sorted().first {
+            throw invalid("the key \"\(unknown)\" is not known")
+        }
+        guard let block = top["install"] as? [String: Any] else {
+            throw invalid("\"install\" is missing or not an object")
+        }
+        if let unknown = block.keys.filter({ !Install.knownKeys.contains($0) }).sorted().first {
+            throw invalid("the key \"install.\(unknown)\" is not known")
+        }
+        let install = Install(
+            script: try string(block, "script", path: "install.script"),
+            version: try string(block, "version", path: "install.version"),
+            verify: try string(block, "verify", path: "install.verify")
+        )
+        return AgentDefinition(
+            id: try string(top, "id", path: "id"),
+            name: try string(top, "name", path: "name"),
+            command: try string(top, "command", path: "command"),
+            install: install
+        )
+    }
+
+    private static func string(_ object: [String: Any], _ key: String, path: String) throws
+        -> String
+    {
+        guard let value = object[key] as? String,
+            !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            throw invalid("\"\(path)\" is missing, empty or not a string")
+        }
+        return value
+    }
+
+    private static func invalid(_ reason: String) -> AviaryError {
+        AviaryError(.internal, message: "The agent definition is not valid: \(reason).")
+    }
+}
