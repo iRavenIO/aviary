@@ -1,0 +1,142 @@
+import ArgumentParser
+import AviaryKit
+import Foundation
+
+/// The exit statuses of the command, from spec 14.2 ("64 for wrong usage, 70 for an internal
+/// error, ... 78 for invalid configuration"), which wins over plan task 30's 0, 1 and 2.
+enum ExitStatus {
+    /// Everything named is valid, or the command did what was asked.
+    static let valid: Int32 = 0
+    /// A configuration file or text is invalid (spec 14.2: 78).
+    static let invalid: Int32 = 78
+    /// The command line itself is wrong: an unknown option, a missing value, a refused option
+    /// (spec 14.2: 64).
+    static let usage: Int32 = 64
+    /// The command could not do what was asked for a reason that is not the configuration or
+    /// the command line (spec 14.2: 70, internal error).
+    static let failure: Int32 = 70
+
+    /// The status for a failure with `error`.
+    // Spec is silent on errors other than invalid configuration and internal ones. A file the
+    // store refuses because of what is in the settings folder (a link, a folder in place of a
+    // file, invalidState) is invalid configuration; anything else, a save that met a file
+    // changed on disk included, is an internal error, 70.
+    static func of(_ error: AviaryError) -> Int32 {
+        switch error.code {
+        case .configInvalid, .invalidState: return invalid
+        default: return failure
+        }
+    }
+}
+
+/// What the command reads from and writes to outside its arguments. The live context is this
+/// process's; tests inject a temporary home folder, a current folder, the environment (for
+/// `$EDITOR`), and capture the output, so no test reads or writes the real `~/.aviary`.
+struct CLIContext: Sendable {
+    /// The user's home folder: the default configuration root is `~/.aviary` in it, and paths
+    /// in messages are shown with `~` below it.
+    var homeDirectory: String
+    /// The folder the command was started in. The project of `config show`, `edit` and `path`
+    /// is the one this folder belongs to (spec 13.1).
+    var currentDirectory: String
+    /// The environment, for `EDITOR`. Also the editor's environment.
+    var environment: [String: String]
+    /// The Mac's physical memory in bytes, for the defaults level (amendment B7).
+    var physicalMemory: UInt64
+    /// The folder for the editing copy of `config edit`.
+    var temporaryDirectory: String
+    /// Writes to standard output.
+    var writeOutput: @Sendable (String) -> Void
+    /// Writes to standard error.
+    var writeError: @Sendable (String) -> Void
+    /// Reads one line of standard input, without its line break, or `nil` at its end.
+    var readLine: @Sendable () -> String?
+
+    /// The context of this process.
+    static func live() -> CLIContext {
+        CLIContext(
+            homeDirectory: NSHomeDirectory(),
+            currentDirectory: FileManager.default.currentDirectoryPath,
+            environment: ProcessInfo.processInfo.environment,
+            physicalMemory: ProcessInfo.processInfo.physicalMemory,
+            temporaryDirectory: FileManager.default.temporaryDirectory.path,
+            writeOutput: { FileHandle.standardOutput.write(Data($0.utf8)) },
+            writeError: { FileHandle.standardError.write(Data($0.utf8)) },
+            readLine: { Swift.readLine(strippingNewline: true) })
+    }
+
+    /// Writes `text` and a line break to standard output.
+    func print(_ text: String) {
+        writeOutput(text + "\n")
+    }
+
+    /// Writes `text` and a line break to standard error.
+    func printError(_ text: String) {
+        writeError(text + "\n")
+    }
+
+    /// `path` made absolute against the current folder, `~` expanded, `.` and `..` removed
+    /// without following links.
+    func absolutePath(_ path: String) -> String {
+        var text = path
+        if text == "~" {
+            text = homeDirectory
+        } else if text.hasPrefix("~/") {
+            text = homeDirectory + text.dropFirst()
+        } else if !text.hasPrefix("/") {
+            text = currentDirectory + "/" + text
+        }
+        return URL(fileURLWithPath: text).standardized.path
+    }
+}
+
+/// A command that runs in a `CLIContext` and returns its exit status.
+protocol ContextCommand: ParsableCommand {
+    func perform(in context: CLIContext) async -> Int32
+}
+
+/// The root of the command: `aviary`.
+struct AviaryCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "aviary",
+        abstract: "The Aviary command.",
+        version: "0.0.0",
+        subcommands: [ConfigCommand.self])
+}
+
+/// Parses the arguments and runs the command they name.
+enum AviaryCLI {
+    /// Runs `aviary` with `arguments` (without the program name) in `context` and returns the
+    /// exit status: 0 valid, 78 invalid configuration, 64 usage, 70 any other failure.
+    static func run(arguments: [String], context: CLIContext) async -> Int32 {
+        let command: any ParsableCommand
+        do {
+            command = try AviaryCommand.parseAsRoot(arguments)
+        } catch {
+            return report(error, context: context)
+        }
+        if let command = command as? any ContextCommand {
+            return await command.perform(in: context)
+        }
+        // `aviary` or `aviary config` alone: the parser's own behaviour, which shows the help.
+        do {
+            var plain = command
+            try plain.run()
+            return ExitStatus.valid
+        } catch {
+            return report(error, context: context)
+        }
+    }
+
+    /// Prints the parser's message for `error`: help and the version on standard output with
+    /// status 0, anything else on standard error with the usage status.
+    private static func report(_ error: any Error, context: CLIContext) -> Int32 {
+        let message = AviaryCommand.fullMessage(for: error)
+        if AviaryCommand.exitCode(for: error) == .success {
+            if !message.isEmpty { context.print(message) }
+            return ExitStatus.valid
+        }
+        if !message.isEmpty { context.printError(message) }
+        return ExitStatus.usage
+    }
+}

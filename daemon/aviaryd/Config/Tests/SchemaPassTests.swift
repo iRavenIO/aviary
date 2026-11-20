@@ -207,6 +207,60 @@ import Testing
         #expect(SchemaPass.check(fraction).map(\.problem) == ["must be an integer, not a number"])
     }
 
+    /// `schema` has a maximum of 1 in the Global and Project schemas, a second guard behind the
+    /// schema number gate (finding H1).
+    @Test func schemaAboveOneIsRefused() throws {
+        for value in ["2", "2.0"] {
+            let global = try Self.json(#"{"schema": \#(value), "kind": "Global"}"#)
+            #expect(
+                SchemaPass.check(global).map(\.problem) == ["2 is more than the maximum 1"],
+                "\(value)")
+        }
+        let project = try Self.json(
+            #"""
+            {"schema": 3, "kind": "Project",
+             "project": {"id": "api-3f9a2c", "name": "api", "path": "/p/api"}}
+            """#)
+        #expect(SchemaPass.check(project).map(\.keyPath) == ["schema"])
+    }
+
+    /// A pattern written `^...$` must match the whole value: ICU's `$` also matches before a
+    /// final line break, so a value with one used to pass (finding H2).
+    @Test func anchoredPatternsMatchTheWholeValue() throws {
+        let project = try Self.json(
+            #"""
+            {"schema": 1, "kind": "Project",
+             "project": {"id": "api-3f9a2c\n", "name": "my api", "path": "/p/api"},
+             "run": {"network": {
+               "allowPrivate": ["0.0.0.0/0\n", "10.0.0.0/8\r", "10.1.0.0/16"],
+               "allow": [{"id": "gh\n", "host": "example.com\n"}]}}}
+            """#)
+        let found = SchemaPass.check(project)
+        #expect(
+            Set(found.map(\.keyPath)) == [
+                "project.id", "run.network.allowPrivate[0]", "run.network.allowPrivate[1]",
+                "run.network.allow[0].id", "run.network.allow[0].host",
+            ], "\(found.map { $0.render() })")
+        #expect(found.allSatisfy { $0.problem.contains("does not match the pattern") })
+        // A pattern without both anchors stays a search: `\S` asks for one non-blank character.
+        let names = try Self.json(
+            #"""
+            {"schema": 1, "kind": "Project",
+             "project": {"id": "api-3f9a2c", "name": " my api\n", "path": "/p/api"}}
+            """#)
+        #expect(SchemaPass.check(names).isEmpty)
+        let blank = try Self.json(
+            #"""
+            {"schema": 1, "kind": "Project",
+             "project": {"id": "api-3f9a2c", "name": " \n", "path": "/p/api"}}
+            """#)
+        #expect(SchemaPass.check(blank).map(\.keyPath) == ["project.name"])
+        #expect(SchemaCheckContext.isAnchored("^a$"))
+        #expect(!SchemaCheckContext.isAnchored("\\S"))
+        #expect(!SchemaCheckContext.isAnchored("^a\\$"))
+        #expect(SchemaCheckContext.isAnchored("^a\\\\$"))
+    }
+
     @Test func validateThrowsEveryFinding() throws {
         let (document, _) = try Self.load("pattern")
         do {

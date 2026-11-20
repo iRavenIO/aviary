@@ -63,14 +63,28 @@ public struct RefusedValue: Sendable, Equatable {
     public let mark: SourceMark
     /// Why it was left out.
     public let reason: String
+    /// The fix, as the hint line of spec 13.7.
+    public let hint: String
 
-    /// A refused value.
-    public init(level: ConfigLevel, path: KeyPath, mark: SourceMark, reason: String) {
+    /// A refused value. Without a `hint`, the hint of the general case: the key is in a file
+    /// that may not set it.
+    public init(
+        level: ConfigLevel, path: KeyPath, mark: SourceMark, reason: String,
+        hint: String? = nil
+    ) {
         self.level = level
         self.path = path
         self.mark = mark
         self.reason = reason
+        self.hint = hint ?? Self.notAtThisLevelHint
     }
+
+    /// The hint of a key a level may not set.
+    public static let notAtThisLevelHint =
+        "remove the key from this file, or set it in a file whose level may set it (spec 13.4)"
+    /// The hint of a value whose type differs from the same key's value at another level.
+    public static let typeHint =
+        "give the key the same type it has in the other configuration files, or remove it"
 }
 
 /// An allow rule removed by `run.network.disable` (spec 13.3).
@@ -242,6 +256,18 @@ public enum PrecedenceFold {
         if level == .projectAgent, keys.first != "run" { return false }
         return KeyTrie.table.levels(for: keys[...])?.contains(column) ?? false
     }
+
+    /// True when `path` names a section of the key table (spec 13.4) that `level` can hold: an
+    /// empty mapping there sets no key, so the fold accepts it at any such level.
+    public static func isSection(_ path: KeyPath, at level: ConfigLevel) -> Bool {
+        var keys: [String] = []
+        for component in path.components {
+            guard case .key(let key) = component else { return false }
+            keys.append(key)
+        }
+        if level == .projectAgent, keys.first != "run" { return false }
+        return KeyTrie.table.hasNode(keys[...])
+    }
 }
 
 // MARK: - Key table lookup
@@ -268,6 +294,13 @@ private struct KeyTrie: Sendable {
             return
         }
         children[first, default: KeyTrie()].insert(steps.dropFirst(), levels: levels)
+    }
+
+    /// True when `keys` lead to an entry of the table, `*` matching any key.
+    func hasNode(_ keys: ArraySlice<String>) -> Bool {
+        guard let key = keys.first else { return true }
+        let candidates = [children[key], key == "*" ? nil : children["*"]].compactMap { $0 }
+        return candidates.contains { $0.hasNode(keys.dropFirst()) }
     }
 
     /// The levels of the deepest entry along `keys` that names any.
@@ -430,7 +463,9 @@ private struct Folder {
     mutating func apply(_ input: LevelInput) {
         let level = input.level
         guard let entries = input.tree.entries else {
-            refuse(level, KeyPath(), input.tree.mark, "a level must be a mapping")
+            refuse(
+                level, KeyPath(), input.tree.mark, "a level must be a mapping",
+                hint: RefusedValue.typeHint)
             return
         }
         expandProfile(input)
@@ -448,7 +483,9 @@ private struct Folder {
         guard let profile = SecurityProfile(rawValue: name) else {
             refuse(
                 input.level, PrecedenceFold.profileKey, located.valueMark,
-                "\"\(name)\" is not a profile, so it sets no dimension")
+                "\"\(name)\" is not a profile, so it sets no dimension",
+                hint: "use one of the profiles of spec 7.3: "
+                    + SecurityProfile.allCases.map(\.rawValue).joined(separator: ", "))
             return
         }
         let origin = ValueOrigin(
@@ -463,7 +500,9 @@ private struct Folder {
                 origin: origin)
             self.root = root
             if !done {
-                refuse(input.level, key, located.valueMark, "a mapping cannot become a value")
+                refuse(
+                    input.level, key, located.valueMark, "a mapping cannot become a value",
+                    hint: RefusedValue.typeHint)
             }
         }
     }
@@ -496,7 +535,9 @@ private struct Folder {
                         // scalar would.
                         child = MapSlot(origin: origin, entries: [])
                     default:
-                        refuse(level, childPath, value.mark, "a value cannot become a mapping")
+                        refuse(
+                            level, childPath, value.mark, "a value cannot become a mapping",
+                            hint: RefusedValue.typeHint)
                         continue
                     }
                 } else {
@@ -513,14 +554,21 @@ private struct Folder {
                 continue
             }
 
-            guard PrecedenceFold.maySet(childPath, at: level) else {
+            // Spec 13.3: maps merge key by key, so an empty mapping sets no key. It is accepted
+            // wherever the key table has the section, even at a level that may set none of
+            // the keys below it (`run: {}` in a Global file).
+            let isEmptyMapping = value.entries != nil
+            guard
+                PrecedenceFold.maySet(childPath, at: level)
+                    || (isEmptyMapping && PrecedenceFold.isSection(childPath, at: level))
+            else {
                 refuse(
                     level, childPath, value.mark,
                     "the \(level.rawValue) level may not set this key (spec 13.4)")
                 continue
             }
 
-            if value.entries != nil {
+            if isEmptyMapping {
                 // An empty mapping: merging it adds nothing to a mapping already there.
                 guard let index else {
                     map.entries.append(
@@ -537,7 +585,9 @@ private struct Folder {
                         key: entry.key, keyMark: entry.keyMark,
                         slot: .map(MapSlot(origin: origin, entries: [])))
                 default:
-                    refuse(level, childPath, value.mark, "a value cannot become a mapping")
+                    refuse(
+                        level, childPath, value.mark, "a value cannot become a mapping",
+                        hint: RefusedValue.typeHint)
                 }
                 continue
             }
@@ -558,7 +608,9 @@ private struct Folder {
             case .map, .union:
                 // Spec is silent on a value that would replace a mapping; refusing it keeps a
                 // later level from removing a union list (and its deny entries) wholesale.
-                refuse(level, childPath, value.mark, "a mapping cannot become a value")
+                refuse(
+                    level, childPath, value.mark, "a mapping cannot become a value",
+                    hint: RefusedValue.typeHint)
             }
         }
     }
@@ -575,13 +627,17 @@ private struct Folder {
             return
         }
         guard let items = value.sequence else {
-            refuse(level, path, value.mark, "a union list takes a list; nothing is removed")
+            refuse(
+                level, path, value.mark, "a union list takes a list; nothing is removed",
+                hint: RefusedValue.typeHint)
             return
         }
         var union: UnionSlot
         if let index {
             guard case .union(let existing) = map.entries[index].slot else {
-                refuse(level, path, value.mark, "a value cannot become a union list")
+                refuse(
+                    level, path, value.mark, "a value cannot become a union list",
+                    hint: RefusedValue.typeHint)
                 return
             }
             union = existing
@@ -621,7 +677,9 @@ private struct Folder {
         }
         self.root = root
         if !done {
-            refuse(.default, PrecedenceFold.excludeKey, mark, "a value cannot become a union list")
+            refuse(
+                .default, PrecedenceFold.excludeKey, mark, "a value cannot become a union list",
+                hint: RefusedValue.typeHint)
         }
     }
 
@@ -669,9 +727,11 @@ private struct Folder {
     // MARK: Helpers
 
     private mutating func refuse(
-        _ level: ConfigLevel, _ path: KeyPath, _ mark: SourceMark, _ reason: String
+        _ level: ConfigLevel, _ path: KeyPath, _ mark: SourceMark, _ reason: String,
+        hint: String? = nil
     ) {
-        refused.append(RefusedValue(level: level, path: path, mark: mark, reason: reason))
+        refused.append(
+            RefusedValue(level: level, path: path, mark: mark, reason: reason, hint: hint))
     }
 
     private static func keys(of path: KeyPath) -> [String] {

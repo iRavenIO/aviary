@@ -141,6 +141,19 @@ import Testing
         #expect(Self.sample().typeDescription == "a mapping")
     }
 
+    /// A number whose fraction is zero reads as its integer, as in the schema pass (finding H1).
+    @Test func wholeNumbers() {
+        #expect(B.int(3).wholeNumber == 3)
+        #expect(B.float(2.0).wholeNumber == 2)
+        #expect(B.float(-0.0).wholeNumber == 0)
+        #expect(B.float(2.5).wholeNumber == nil)
+        #expect(B.float(.infinity).wholeNumber == nil)
+        #expect(B.float(.nan).wholeNumber == nil)
+        #expect(B.float(1e300).wholeNumber == nil)
+        #expect(B.string("2").wholeNumber == nil)
+        #expect(B.bool(true).wholeNumber == nil)
+    }
+
     @Test func equalityIgnoringMarks() throws {
         let a = B.mapping([B.entry("x", B.int(1, at: B.mark(1, 4))), B.entry("y", B.string("s"))])
         let b = B.mapping([B.entry("x", B.int(1, at: B.mark(9, 9))), B.entry("y", B.string("s"))])

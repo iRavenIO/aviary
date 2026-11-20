@@ -33,14 +33,9 @@ public enum AtomicSaveStep: String, Sendable, CaseIterable {
 /// operations of an atomic save, none of which follows a symbolic link at the path it is given.
 ///
 /// `ConfigFileSystem` (task 27) has no write, rename or sync operation, so the store adds them
-/// here. The store uses the loader's operations only through the loader, which validates the
-/// text and finds the other projects.
+/// here. The store reads a file through the loader's `linkKind` and
+/// `readFileWithoutFollowingLinks`, the calls the loader itself reads with.
 public protocol ConfigStoreFileSystem: ConfigFileSystem {
-    /// What is at `path`; a symbolic link at `path` is reported, not followed.
-    func linkKind(atPath path: String) -> StoreItemKind
-    /// The bytes of the regular file at `path`. A symbolic link at `path` is not followed: it
-    /// is `.unreadable`.
-    func readFileWithoutFollowingLinks(atPath path: String) -> ConfigFileRead
     /// Creates one folder at `path` with POSIX `permissions`. Its parent must exist. Fails when
     /// anything, a link included, is already at `path`.
     func makeDirectory(atPath path: String, permissions: Int) throws(AviaryError)
@@ -91,44 +86,15 @@ public struct LocalConfigStoreFileSystem: ConfigStoreFileSystem {
         try base.setPermissions(permissions, atPath: path)
     }
 
-    // MARK: Store operations
-
-    public func linkKind(atPath path: String) -> StoreItemKind {
-        var info = stat()
-        guard lstat(path, &info) == 0 else {
-            return errno == ENOENT ? .missing : .other
-        }
-        switch info.st_mode & S_IFMT {
-        case S_IFREG: return .file
-        case S_IFDIR: return .directory
-        case S_IFLNK: return .symbolicLink
-        default: return .other
-        }
-    }
+    public func linkKind(atPath path: String) -> StoreItemKind { base.linkKind(atPath: path) }
 
     public func readFileWithoutFollowingLinks(atPath path: String) -> ConfigFileRead {
-        // O_NONBLOCK keeps a pipe at the path from blocking the open; it is refused below.
-        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else {
-            let code = errno
-            if code == ENOENT { return .missing }
-            if code == ELOOP { return .unreadable(reason: "it is a symbolic link") }
-            return .unreadable(reason: Self.describe(code))
-        }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        var info = stat()
-        guard fstat(descriptor, &info) == 0 else {
-            return .unreadable(reason: Self.describe(errno))
-        }
-        guard info.st_mode & S_IFMT == S_IFREG else {
-            return .unreadable(reason: "it is not a regular file")
-        }
-        do {
-            return .contents(try handle.readToEnd() ?? Data())
-        } catch {
-            return .unreadable(reason: (error as NSError).localizedDescription)
-        }
+        base.readFileWithoutFollowingLinks(atPath: path)
     }
+
+    public func namesIgnoreCase(atPath path: String) -> Bool { base.namesIgnoreCase(atPath: path) }
+
+    // MARK: Store operations
 
     public func makeDirectory(atPath path: String, permissions: Int) throws(AviaryError) {
         guard mkdir(path, mode_t(permissions)) == 0 else {

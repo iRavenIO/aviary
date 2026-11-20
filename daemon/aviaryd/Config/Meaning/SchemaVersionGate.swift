@@ -21,9 +21,10 @@ public enum SchemaVersionGate {
     public static let olderProblem = "migrations are not available in this version"
 
     /// The diagnostic for `root`, the root node of one file, or `nil` when its schema number is
-    /// the current one or is not an integer of 0 or more.
+    /// the current one or is not an integer of 0 or more. A number whose fraction is zero
+    /// (`2.0`) is an integer here, as in the schema pass.
     public static func check(_ root: ConfigNode) -> Diagnostic? {
-        guard let entry = root.entry("schema"), let number = entry.value.int, number >= 0,
+        guard let entry = root.entry("schema"), let number = entry.value.wholeNumber, number >= 0,
             number != current
         else { return nil }
         let mark = entry.value.mark

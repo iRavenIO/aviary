@@ -29,8 +29,9 @@ import Testing
 
     // MARK: Fake file system
 
-    /// Files and folders in memory. Every read of a file or a folder listing is recorded, so a
-    /// test can show what the loader looked at.
+    /// Files, folders and symbolic links in memory. Every read of a file or a folder listing is
+    /// recorded, so a test can show what the loader looked at. `readFile` follows links, as the
+    /// real `FileManager` read does; the no-follow calls never do.
     final class FakeFileSystem: ConfigFileSystem {
         struct State {
             var files: [String: Data] = [:]
@@ -38,12 +39,23 @@ import Testing
             var directories: Set<String> = []
             var permissions: [String: Int] = [:]
             var reads: [String] = []
+            /// Symbolic links: path to target.
+            var links: [String: String] = [:]
+            var ignoresCase = false
         }
 
         let state = Mutex(State())
 
-        init(files: [String: String], directories: Set<String> = [], unreadable: Set<String> = []) {
+        init(
+            files: [String: String], directories: Set<String> = [], unreadable: Set<String> = [],
+            links: [String: String] = [:], ignoresCase: Bool = false
+        ) {
             state.withLock { state in
+                state.links = links
+                state.ignoresCase = ignoresCase
+                for path in links.keys {
+                    Self.addParents(of: path, to: &state.directories)
+                }
                 for (path, text) in files {
                     state.files[path] = Data(text.utf8)
                     Self.addParents(of: path, to: &state.directories)
@@ -78,9 +90,48 @@ import Testing
             }
         }
 
+        /// `path` with every link on it followed.
+        static func resolved(_ path: String, links: [String: String]) -> String {
+            var current = path
+            for _ in 0..<8 {
+                guard
+                    let link = links.keys.first(where: {
+                        current == $0 || current.hasPrefix($0 + "/")
+                    }), let target = links[link]
+                else { return current }
+                current = target + current.dropFirst(link.count)
+            }
+            return current
+        }
+
         func readFile(atPath path: String) -> ConfigFileRead {
+            let target = state.withLock { Self.resolved(path, links: $0.links) }
+            return readFileWithoutFollowingLinks(atPath: target, recordingAs: path)
+        }
+
+        func readFileWithoutFollowingLinks(atPath path: String) -> ConfigFileRead {
+            readFileWithoutFollowingLinks(atPath: path, recordingAs: path)
+        }
+
+        func linkKind(atPath path: String) -> StoreItemKind {
             state.withLock { state in
-                state.reads.append(path)
+                if state.links[path] != nil { return .symbolicLink }
+                if state.directories.contains(path) { return .directory }
+                if state.files[path] != nil || state.unreadable.contains(path) { return .file }
+                return .missing
+            }
+        }
+
+        func namesIgnoreCase(atPath path: String) -> Bool { state.withLock { $0.ignoresCase } }
+
+        private func readFileWithoutFollowingLinks(atPath path: String, recordingAs shown: String)
+            -> ConfigFileRead
+        {
+            state.withLock { state in
+                state.reads.append(shown)
+                if state.links[path] != nil {
+                    return .unreadable(reason: "it is a symbolic link")
+                }
                 if state.unreadable.contains(path) {
                     return .unreadable(reason: "permission denied")
                 }
@@ -93,9 +144,12 @@ import Testing
         func directoryEntries(atPath path: String) -> [String]? {
             state.withLock { state in
                 state.reads.append(path + "/")
+                let path = Self.resolved(path, links: state.links)
                 guard state.directories.contains(path) else { return nil }
                 let prefix = path == "/" ? "/" : path + "/"
-                let all = Array(state.files.keys) + state.directories + state.unreadable
+                let all =
+                    Array(state.files.keys) + state.directories + state.unreadable
+                    + Array(state.links.keys)
                 let names = all.compactMap { item -> String? in
                     guard item.hasPrefix(prefix), item != path else { return nil }
                     let rest = item.dropFirst(prefix.count)
@@ -611,5 +665,243 @@ import Testing
         } else {
             Issue.record("a folder must read as unreadable")
         }
+    }
+}
+
+// MARK: - Review fixes
+
+extension LoaderTests {
+    // MARK: Empty sections (M1)
+
+    /// Spec 13.3: maps merge key by key, so an empty section sets no key. A file validation
+    /// accepts must not make the fold refuse every run.
+    @Test func emptySectionsDoNotBlockRuns() throws {
+        let global = """
+            schema: 1
+            kind: Global
+            run:
+              network: {}
+              filesystem: {}
+            app: {}
+            vm:
+              warm: {}
+            agents:
+              codex: {}
+            """
+        var files = try Self.validFiles()
+        files[Self.globalPath] = global
+        files[Self.webAppPath] = try Self.fixture("valid/projects/web-app-91c2e0/config.yaml")
+            .replacingOccurrences(
+                of: "image:\n  packages:\n    apt:\n      - jq\n", with: "image: {}\n")
+        let snapshot = Self.load(files)
+        #expect(snapshot.isValid, "\(snapshot.renderedDiagnostics())")
+        let config = try Self.resolve(snapshot).config
+        let defaultsOnly = try RunConfigResolver.builder.build([
+            LevelInput(level: .default, tree: V1Defaults.tree(physicalMemory: Self.memory16GB))
+        ]).config
+        #expect(
+            config.value(at: KeyPath(keys: "run", "network", "mode"))
+                == defaultsOnly.value(at: KeyPath(keys: "run", "network", "mode")))
+        #expect(
+            try Self.resolve(snapshot, folder: nil).config.configHash == defaultsOnly.configHash)
+    }
+
+    /// The fold accepts an empty mapping where the key table has the section, refuses one
+    /// where it has none, and every refusal it reports carries a hint (spec 13.7).
+    @Test func theFoldAcceptsEmptySectionsAndHintsItsRefusals() throws {
+        func fold(_ json: String, at level: ConfigLevel) throws -> FoldResult {
+            PrecedenceFold.fold([
+                LevelInput(level: level, tree: try NodeBuilder.json(json, file: "<test>"))
+            ])
+        }
+        #expect(try fold(#"{"run": {}, "vm": {"warm": {}}}"#, at: .global).refused.isEmpty)
+        #expect(try fold(#"{"image": {}}"#, at: .project).refused.isEmpty)
+        let unknown = try fold(#"{"nonsense": {}}"#, at: .global).refused
+        #expect(unknown.map(\.path.description) == ["nonsense"])
+
+        let snapshot = Self.load(try Self.validFiles())
+        let notAtRun = try Self.runOverride(#"{"run": {"changes": {"review": "run-end"}}}"#)
+        let error = try #require(Self.refusal(snapshot, run: notAtRun))
+        #expect(!error.diagnostics.isEmpty)
+        #expect(error.diagnostics.allSatisfy { $0.hint == RefusedValue.notAtThisLevelHint })
+    }
+
+    // MARK: Links (M2)
+
+    /// A Project folder in `~/.aviary` that is a link into the project is an invalid file: the
+    /// loader reads nothing through it (spec 13.1, MC-12) and the project's runs are refused.
+    @Test func aLinkedProjectFolderIsInvalidNotFollowed() throws {
+        let inProject = Self.webAppFolder + "/.aviary"
+        var files = try Self.validFiles()
+        files[Self.webAppPath] = nil
+        files[inProject + "/config.yaml"] = try Self.fixture(
+            "valid/projects/web-app-91c2e0/config.yaml")
+        let fileSystem = FakeFileSystem(
+            files: files, directories: Self.projectFolders,
+            links: [Self.root + "/projects/web-app-91c2e0": inProject])
+        let snapshot = Self.loader(fileSystem).load()
+        let project = try #require(snapshot.project(id: "web-app-91c2e0"))
+        #expect(project.status == .invalid(.yaml))
+        #expect(
+            Self.rendered(project) == """
+                ~/.aviary/projects/web-app-91c2e0/config.yaml:1:1: error: ~/.aviary/projects/web-app-91c2e0 is a symbolic link; Aviary does not follow links in its settings folder
+                  hint: replace the link with the real folder
+                """)
+        #expect(Self.refusal(snapshot)?.code == .configInvalid)
+        for path in fileSystem.reads {
+            #expect(path.hasPrefix(Self.root + "/"), "read outside the root: \(path)")
+        }
+    }
+
+    /// The Global file as a link is invalid too, so every run is refused.
+    @Test func aLinkedGlobalFileIsInvalidNotFollowed() throws {
+        let elsewhere = Self.webAppFolder + "/global.yaml"
+        var files = try Self.validFiles()
+        files[Self.globalPath] = nil
+        files[elsewhere] = try Self.fixture("valid/config.yaml")
+        let fileSystem = FakeFileSystem(
+            files: files, directories: Self.projectFolders, links: [Self.globalPath: elsewhere])
+        let snapshot = Self.loader(fileSystem).load()
+        #expect(snapshot.global.status == .invalid(.yaml))
+        #expect(
+            Self.rendered(snapshot.global) == """
+                ~/.aviary/config.yaml:1:1: error: the file is a symbolic link; Aviary does not follow links in its settings folder
+                  hint: replace the link with the real file
+                """)
+        #expect(Self.refusal(snapshot, folder: Self.apiFolder)?.code == .configInvalid)
+        #expect(!fileSystem.reads.contains(elsewhere))
+    }
+
+    // MARK: Share boundary (M3)
+
+    /// On a volume that ignores case, `project.path` in another case is still the home folder.
+    @Test func theShareBoundaryIgnoresCaseWhereTheVolumeDoes() throws {
+        var files = try Self.validFiles()
+        files[Self.webAppPath] = try Self.fixture("valid/projects/web-app-91c2e0/config.yaml")
+            .replacingOccurrences(
+                of: "path: /Users/test/Projects/web-app", with: "path: /users/TEST")
+        for ignoresCase in [true, false] {
+            let snapshot = Self.loader(
+                FakeFileSystem(
+                    files: files, directories: Self.projectFolders, ignoresCase: ignoresCase)
+            ).load()
+            let project = try #require(snapshot.project(id: "web-app-91c2e0"))
+            #expect(project.status == .invalid(.meaning))
+            let problem = project.diagnostics.first?.problem ?? ""
+            #expect(problem.contains("is the home folder") == ignoresCase, "\(problem)")
+        }
+    }
+
+    /// `storage.root` from the Global file is refused as a project root both ways (9.13).
+    @Test func theShareBoundaryUsesTheGlobalStorageRoot() throws {
+        var files = try Self.validFiles()
+        files[Self.globalPath] =
+            try Self.fixture("valid/config.yaml")
+            + "storage:\n  root: ~/Projects/web-app/data\n"
+        let snapshot = Self.load(files)
+        #expect(snapshot.global.isValid, "\(snapshot.renderedDiagnostics())")
+        let project = try #require(snapshot.project(id: "web-app-91c2e0"))
+        #expect(project.status == .invalid(.meaning))
+        #expect(
+            project.diagnostics.first?.problem
+                == "\"/Users/test/Projects/web-app\" contains the data folder (storage.root), "
+                + "which a project can't share")
+        #expect(snapshot.project(id: "api-5b7e10")?.isValid == true)
+    }
+
+    // MARK: One Project file per project (L1)
+
+    /// Two Project files recording one path are both invalid, each naming the other.
+    @Test func twoProjectFilesWithOnePathAreBothInvalid() throws {
+        let copyPath = Self.root + "/projects/aaa-000000/config.yaml"
+        var files = try Self.validFiles()
+        files[copyPath] = try Self.fixture("valid/projects/web-app-91c2e0/config.yaml")
+            .replacingOccurrences(of: "id: web-app-91c2e0", with: "id: aaa-000000")
+        let snapshot = Self.load(files)
+        let webApp = try #require(snapshot.project(id: "web-app-91c2e0"))
+        let copy = try #require(snapshot.project(id: "aaa-000000"))
+        #expect(webApp.status == .invalid(.meaning))
+        #expect(copy.status == .invalid(.meaning))
+        #expect(
+            Self.rendered(copy) == """
+                ~/.aviary/projects/aaa-000000/config.yaml:7:9: error: project.path: "/Users/test/Projects/web-app" is also the project path of ~/.aviary/projects/web-app-91c2e0/config.yaml
+                  hint: keep one Project file per project folder; remove the other file, or change one of the two paths
+                """)
+        #expect(
+            webApp.diagnostics.first?.problem.hasSuffix(
+                "~/.aviary/projects/aaa-000000/config.yaml") == true)
+        #expect(Self.refusal(snapshot)?.code == .configInvalid)
+        #expect(throws: Never.self) { try Self.resolve(snapshot, folder: Self.apiFolder) }
+    }
+
+    /// `project.id` must be the name of the file's folder.
+    @Test func aProjectIDOtherThanItsFolderNameIsInvalid() throws {
+        var files = try Self.validFiles()
+        files[Self.webAppPath] = try Self.fixture("valid/projects/web-app-91c2e0/config.yaml")
+            .replacingOccurrences(of: "id: web-app-91c2e0", with: "id: other-123456")
+        let snapshot = Self.load(files)
+        let project = try #require(snapshot.project(id: "web-app-91c2e0"))
+        #expect(project.status == .invalid(.meaning))
+        #expect(
+            Self.rendered(project) == """
+                ~/.aviary/projects/web-app-91c2e0/config.yaml:5:7: error: project.id: "other-123456" is not the name of the file's folder, "web-app-91c2e0"
+                  hint: set project.id to web-app-91c2e0, or move the file to projects/other-123456/config.yaml
+                """)
+    }
+
+    // MARK: Unreadable Project files and ancestors (L2)
+
+    /// A Project file whose path is unknown may record a folder inside an ancestor project, so
+    /// a run there is refused; a run at the ancestor project's own folder is not.
+    @Test func anUnreadableProjectFileBlocksRunsBelowAnAncestorProject() throws {
+        let fileSystem = FakeFileSystem(
+            files: try Self.validFiles(), directories: Self.projectFolders,
+            unreadable: [Self.root + "/projects/ui-0a1b2c/config.yaml"])
+        let snapshot = Self.loader(fileSystem).load()
+        let unreadable = try #require(snapshot.project(id: "ui-0a1b2c"))
+        let error = try #require(Self.refusal(snapshot, folder: Self.webAppFolder + "/ui"))
+        #expect(error.code == .configInvalid)
+        #expect(error.diagnostics == unreadable.diagnostics)
+        #expect(
+            try Self.resolve(snapshot, folder: Self.webAppFolder).project?.projectID
+                == "web-app-91c2e0")
+    }
+
+    // MARK: Agent and BaseImage files (L6)
+
+    /// `agents/*.yaml` and `bases/*.yaml` are listed and refused with the version gate's
+    /// message; they never change a run's configuration.
+    @Test func agentAndBaseImageFilesAreRefusedByTheVersionGate() throws {
+        let clean = try Self.validFiles()
+        var files = clean
+        files[Self.root + "/agents/claude-code.yaml"] = """
+            schema: 1
+            kind: Agent
+            id: claude-code
+            run:
+              vm:
+                profile: large
+            """
+        files[Self.root + "/bases/company.yaml"] = "not: [valid"
+        files[Self.root + "/agents/notes.txt"] = "ignored"
+        let snapshot = Self.load(files)
+        #expect(!snapshot.isValid)
+        #expect(
+            snapshot.deferredKindFiles.map(\.path) == [
+                Self.root + "/agents/claude-code.yaml", Self.root + "/bases/company.yaml",
+            ])
+        #expect(snapshot.deferredKindFiles.allSatisfy { $0.status == .invalid(.meaning) })
+        let agentRule = try #require(VersionGate.rules.first { $0.id == "kind-agent" })
+        let baseRule = try #require(VersionGate.rules.first { $0.id == "kind-baseimage" })
+        let agent = try #require(snapshot.deferredKindFiles.first)
+        #expect(agent.diagnostics.count == 1)
+        #expect(agent.diagnostics.first?.line == 2)
+        #expect(agent.diagnostics.first?.problem.contains(VersionGate.notAvailable) == true)
+        #expect(agent.diagnostics.first?.problem.contains(agentRule.feature) == true)
+        #expect(agent.diagnostics.first?.hint == agentRule.instead)
+        #expect(snapshot.deferredKindFiles.last?.diagnostics.first?.hint == baseRule.instead)
+        #expect(
+            try Self.resolve(snapshot).config.configHash
+                == (try Self.resolve(Self.load(clean)).config.configHash))
     }
 }

@@ -192,7 +192,7 @@ enum SchemaChecks {
             case "run":
                 checkDefsRun(&c, entry.value, child, nil)
             case "schema":
-                c.integer(entry.value, child, minimum: 0, hint: nil)
+                c.integer(entry.value, child, minimum: 0, maximum: 1, hint: nil)
             case "security":
                 checkGlobalSecurity(&c, entry.value, child, nil)
             case "storage":
@@ -556,7 +556,7 @@ enum SchemaChecks {
             case "run":
                 checkDefsRun(&c, entry.value, child, nil)
             case "schema":
-                c.integer(entry.value, child, minimum: 0, hint: nil)
+                c.integer(entry.value, child, minimum: 0, maximum: 1, hint: nil)
             default:
                 c.unknownKey(entry, child, known: Self.keysProject)
             }

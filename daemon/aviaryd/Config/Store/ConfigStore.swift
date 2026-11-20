@@ -229,28 +229,20 @@ public actor ConfigStore {
     }
 
     /// Refuses a symbolic link, or anything but a folder, in place of a folder from the root
-    /// down, and a link or anything but a regular file in place of the file.
-    // Spec is silent on links. The root is checked too: for the Global file it is the file's
-    // folder. Folders above the root are not checked.
+    /// down, and a link or anything but a regular file in place of the file. The walk is the
+    /// loader's (`ConfigRoot.firstProblem`).
     func refuseLinks(_ location: Location) throws(AviaryError) {
-        for folder in location.folders {
-            switch fileSystem.linkKind(atPath: folder) {
-            case .missing, .directory:
-                continue
-            case .symbolicLink:
-                throw refusal(folder, "is a symbolic link", location)
-            case .file, .other:
-                throw refusal(folder, "is not a folder", location)
-            }
+        guard
+            let problem = ConfigRoot.firstProblem(
+                file: location.path, folders: location.folders, fileSystem: fileSystem)
+        else { return }
+        let text: String
+        if problem.kind == .symbolicLink {
+            text = "is a symbolic link"
+        } else {
+            text = problem.isFile ? "is not a regular file" : "is not a folder"
         }
-        switch fileSystem.linkKind(atPath: location.path) {
-        case .missing, .file:
-            return
-        case .symbolicLink:
-            throw refusal(location.path, "is a symbolic link", location)
-        case .directory, .other:
-            throw refusal(location.path, "is not a regular file", location)
-        }
+        throw refusal(problem.path, text, location)
     }
 
     /// The bytes of the file, or `nil` when there is none.
@@ -280,14 +272,12 @@ public actor ConfigStore {
         }
     }
 
-    /// The three passes over `data` as the file at `location`. The other known projects are
-    /// those the loader finds now, without this file's own project.
+    /// The three passes over `data` as the file at `location`. The other known projects and
+    /// `storage.root` are those the loader finds now, without this file's own project.
     func validation(of data: Data, at location: Location) -> FileValidation {
-        let others = loader.load().projects
-            .filter { $0.projectID != location.projectID }
-            .compactMap(\.recordedProjectPath)
-        return loader.validate(
-            data, filePath: location.path, expectedKind: location.kind, projectPaths: others)
+        loader.validate(
+            data, filePath: location.path, expectedKind: location.kind,
+            neighbours: loader.load().neighbours(ofFile: location.path))
     }
 
     /// Creates the missing folders from the root down, mode 0700, and sets the file's folder to

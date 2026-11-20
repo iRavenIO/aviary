@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "run": {
+    "network": {
+      "registry": {
+        "cooldownDays": 7.0
+      }
+    }
+  }
+}

@@ -75,6 +75,6 @@ public struct EffectiveConfigBuilder: Sendable {
     static func diagnostic(for refused: RefusedValue) -> Diagnostic {
         Diagnostic(
             filePath: refused.mark.file, line: refused.mark.line, column: refused.mark.column,
-            keyPath: refused.path.description, problem: refused.reason)
+            keyPath: refused.path.description, problem: refused.reason, hint: refused.hint)
     }
 }

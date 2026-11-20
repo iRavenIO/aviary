@@ -113,6 +113,13 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
+    dependencies:
+      - package: Aviary
+        product: AviaryKit
+      - package: Aviary
+        product: AviaryConfig
+      - package: Aviary
+        product: ArgumentParser
 
 schemes:
   Aviary:

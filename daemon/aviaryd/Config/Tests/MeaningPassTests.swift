@@ -15,7 +15,8 @@ import Testing
         "tests/fixtures/config/meaning")
 
     static let fixtures = [
-        "allow-private", "baseimage", "contradiction-agent-block", "contradiction-apply-direct",
+        "allow-private", "allow-private-unreadable", "baseimage", "contradiction-agent-block",
+        "contradiction-apply-direct",
         "contradiction-apply-profile", "contradiction-network-mode",
         "contradiction-network-profile", "image-base-os-default", "image-base-os-mismatch",
         "image-base-unknown", "image-files-in-project", "image-sha256", "many-errors",
@@ -175,7 +176,54 @@ import Testing
         #expect(boundary.refusal(forRoot: "/Users/test/.aviary2") == nil)
         let moved = LexicalShareBoundary(homeDirectory: "/Users/test", dataDirectory: "/data/av")
         #expect(moved.refusal(forRoot: "/data")?.problem == "contains ~/.aviary")
-        #expect(moved.refusal(forRoot: "/Users") == nil)
+        // Spec 9.13: the home folder "or any ancestor of it".
+        #expect(moved.refusal(forRoot: "/Users")?.problem == "contains the home folder")
+    }
+
+    /// The fixed folders of spec 9.13, `storage.root` both ways, and case on a volume that
+    /// ignores it (review finding M3).
+    @Test func lexicalShareBoundaryFollows9_13() {
+        let plain = LexicalShareBoundary(homeDirectory: "/Users/test")
+        for system in [
+            "/System", "/System/Library", "/Library/Caches", "/Applications", "/usr/local/src",
+            "/bin", "/sbin", "/private/var/folders/x",
+        ] {
+            #expect(
+                plain.refusal(forRoot: system)?.problem.hasPrefix("is in the system folder /")
+                    == true, "\(system)")
+        }
+        #expect(plain.refusal(forRoot: "/Volumes")?.problem == "is the folder of mounted volumes")
+        #expect(plain.refusal(forRoot: "/Volumes/Data")?.problem == "is the root of a volume")
+        #expect(plain.refusal(forRoot: "/Volumes/Data/Projects/web") == nil)
+        #expect(plain.refusal(forRoot: "/usrx") == nil)
+
+        // The built-in storage.root, ~/Library/Application Support/Aviary.
+        let data = "/Users/test/Library/Application Support/Aviary"
+        #expect(plain.refusal(forRoot: data)?.problem == "is inside the data folder (storage.root)")
+        #expect(
+            plain.refusal(forRoot: data + "/runs")?.problem
+                == "is inside the data folder (storage.root)")
+        #expect(
+            plain.refusal(forRoot: "/Users/test/Library")?.problem
+                == "contains the data folder (storage.root)")
+        #expect(plain.refusal(forRoot: "/Users/test/Library/Other") == nil)
+        let moved = LexicalShareBoundary(homeDirectory: "/Users/test", storageRoot: "/srv/aviary")
+        #expect(
+            moved.refusal(forRoot: "/srv")?.problem == "contains the data folder (storage.root)")
+        #expect(moved.refusal(forRoot: data) == nil)
+
+        // Case: only on a volume that ignores it.
+        let folded = LexicalShareBoundary(homeDirectory: "/Users/test", ignoresCase: true)
+        #expect(folded.refusal(forRoot: "/users/TEST")?.problem == "is the home folder")
+        #expect(
+            folded.refusal(forRoot: "/Users/test/.AVIARY/projects")?.problem
+                == "is inside ~/.aviary")
+        #expect(folded.refusal(forRoot: "/USR/local")?.problem == "is in the system folder /usr")
+        #expect(plain.refusal(forRoot: "/USR/local") == nil)
+        #expect(
+            folded.refusal(forRoot: "/users/test/library/application support/aviary")?.problem
+                == "is inside the data folder (storage.root)")
+        #expect(plain.refusal(forRoot: "/users/TEST") == nil)
     }
 
     @Test func pathNormalization() {
@@ -219,6 +267,22 @@ import Testing
         #expect(MeaningCIDR(parsing: "10.0.0.0") == nil)
         #expect(MeaningCIDR(parsing: "10.0.0.0/+8") == nil)
         #expect(MeaningCIDR(parsing: "fc00::/129") == nil)
+    }
+
+    /// A value the range reader can't read is reported with a fix, not skipped (finding H2).
+    @Test func anUnreadableRangeIsReported() throws {
+        typealias B = NodeBuilder
+        let root = try B.json(
+            #"""
+            {"schema": 1, "kind": "Global",
+             "run": {"network": {"allowPrivate": ["0.0.0.0/0\n", "10.0.0.0/8"]}}}
+            """#)
+        let document = ConfigDocument(
+            fileURL: URL(fileURLWithPath: B.defaultFile), root: root, rawText: Data())
+        let found = MeaningPass.check(document, context: Self.context())
+        #expect(found.map(\.keyPath) == ["run.network.allowPrivate[0]"])
+        #expect(found.first?.problem == #""0.0.0.0/0\n" is not an address range"#)
+        #expect(found.first?.hint?.hasPrefix("write an IPv4 or IPv6 range") == true)
     }
 
     @Test func sha256Shape() {

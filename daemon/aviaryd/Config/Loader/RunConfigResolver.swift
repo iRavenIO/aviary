@@ -84,6 +84,22 @@ public struct RunConfigResolver: Sendable {
                     message: "The settings file of project \(found.projectID ?? found.path) is "
                         + "not valid, so its runs cannot start. " + Self.count(found.diagnostics))
             }
+            // A Project file whose path could not be read may record this folder, which would
+            // make it a closer match than an ancestor project: refuse with its errors rather
+            // than run with the ancestor's settings (spec 13.7). Only an exact match is safe.
+            let unknown = snapshot.projects.filter {
+                $0.isInvalid && $0.recordedProjectPath == nil
+            }
+            if !unknown.isEmpty,
+                found.recordedProjectPath
+                    != MeaningPaths.normalize(projectFolder, homeDirectory: snapshot.homeDirectory)
+            {
+                throw AviaryError.configInvalid(
+                    unknown.flatMap(\.diagnostics),
+                    message: "\(projectFolder) is inside project \(found.projectID ?? found.path), "
+                        + "but some Project files cannot be read, and one may be the project of "
+                        + "this folder.")
+            }
             project = found
         }
         let output = try Self.builder.build(

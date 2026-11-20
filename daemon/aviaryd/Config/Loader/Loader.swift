@@ -66,6 +66,37 @@ public struct LoadedFile: Sendable, Equatable {
     }
 }
 
+/// A Project file of the root and the `project.path` it records.
+public struct RecordedProject: Sendable, Equatable {
+    /// The Project file's absolute path.
+    public let filePath: String
+    /// Its `project.path`, made absolute and lexically clean.
+    public let projectPath: String
+
+    /// A Project file and the path it records.
+    public init(filePath: String, projectPath: String) {
+        self.filePath = filePath
+        self.projectPath = projectPath
+    }
+}
+
+/// What validating one file needs from the rest of the root (spec 13.7, pass 3).
+public struct RootNeighbours: Sendable, Equatable {
+    /// The other Project files of the root, with the path each records.
+    public var projects: [RecordedProject]
+    /// `storage.root` as the valid Global file sets it, or `nil` for the built-in default.
+    public var storageRoot: String?
+
+    /// The rest of the root from its parts.
+    public init(projects: [RecordedProject] = [], storageRoot: String? = nil) {
+        self.projects = projects
+        self.storageRoot = storageRoot
+    }
+
+    /// The paths the other projects record.
+    public var projectPaths: [String] { projects.map(\.projectPath) }
+}
+
 /// Every configuration file of a root, loaded and validated at one moment.
 public struct ConfigSnapshot: Sendable, Equatable {
     /// The root the files were read from.
@@ -77,11 +108,34 @@ public struct ConfigSnapshot: Sendable, Equatable {
     /// The Project files, `<root>/projects/<id>/config.yaml`, ordered by id. A folder below
     /// `projects/` without a `config.yaml` records no project and is not listed.
     public let projects: [LoadedFile]
+    /// The Agent files (`agents/*.yaml`), then the BaseImage files (`bases/*.yaml`), each by
+    /// name. The first version refuses every one with the version gate's message, so
+    /// `config validate` shows them; they never take part in a run's configuration.
+    public let deferredKindFiles: [LoadedFile]
     /// When the files were read, from the injected clock.
     public let loadedAt: Date
 
-    /// The Global file first, then the Project files by id.
-    public var files: [LoadedFile] { [global] + projects }
+    /// The Global file first, then the Project files by id, then the Agent and BaseImage files.
+    public var files: [LoadedFile] { [global] + projects + deferredKindFiles }
+
+    /// `storage.root` as the Global file sets it, when that file is valid; `nil` otherwise,
+    /// meaning the built-in default.
+    public var storageRoot: String? {
+        global.document?.node(at: KeyPath(keys: "storage", "root"))?.string
+    }
+
+    /// What validating the file at `filePath` needs from the rest of this root: every other
+    /// Project file whose path is known, and `storage.root`.
+    public func neighbours(ofFile filePath: String) -> RootNeighbours {
+        RootNeighbours(
+            projects: projects.compactMap { file in
+                guard file.path != filePath, let path = file.recordedProjectPath else {
+                    return nil
+                }
+                return RecordedProject(filePath: file.path, projectPath: path)
+            },
+            storageRoot: storageRoot)
+    }
 
     /// Every diagnostic of every file, the Global file first, each file's in file order.
     public var diagnostics: [Diagnostic] { files.flatMap(\.diagnostics) }
@@ -166,57 +220,66 @@ public struct ConfigLoader: Sendable {
 
     /// Reads and validates every file of the root.
     public func load() -> ConfigSnapshot {
-        var readProjects: [(id: String, path: String, read: ConfigFileRead)] = []
+        var parsedProjects: [(id: String, path: String, parsed: Parsed)] = []
         let names = (fileSystem.directoryEntries(atPath: root.projectsFolderPath) ?? []).sorted()
         for name in names {
             guard let path = root.projectFilePath(id: name) else { continue }
-            let read = fileSystem.readFile(atPath: path)
+            let parsed = readConfig(atPath: path)
             // Spec 13.1: a project is found by the path its file records, so a folder with no
             // Project file records no project.
-            if read == .missing { continue }
-            readProjects.append((name, path, read))
+            if parsed.isMissing { continue }
+            parsedProjects.append((name, path, parsed))
         }
-        let globalRead = fileSystem.readFile(atPath: root.globalFilePath)
 
         // Pass 1 for every Project file first: the meaning pass of each file needs the paths
-        // of all known projects (`image.files.from` must not be inside any of them).
-        let parsedProjects = readProjects.map { item in
-            (item.id, item.path, parse(item.read, filePath: item.path))
+        // of all known projects (`image.files.from` must not be inside any of them), and each
+        // Project file's path must be its own.
+        let recorded = parsedProjects.map { item in
+            recordedPath(of: item.parsed).map {
+                RecordedProject(filePath: item.path, projectPath: $0)
+            }
         }
-        let recorded = parsedProjects.map { recordedPath(of: $0.2) }
-        let knownPaths = recorded.compactMap { $0 }
 
         let global = finish(
-            parse(globalRead, filePath: root.globalFilePath), path: root.globalFilePath,
-            kind: .global, projectID: nil, projectPaths: knownPaths)
+            readConfig(atPath: root.globalFilePath), path: root.globalFilePath, kind: .global,
+            projectID: nil,
+            neighbours: RootNeighbours(projects: recorded.compactMap { $0 }))
+        let storageRoot = global.document?.node(at: KeyPath(keys: "storage", "root"))?.string
         var projects: [LoadedFile] = []
         for (index, item) in parsedProjects.enumerated() {
-            var others = knownPaths
-            if let own = recorded[index], let at = others.firstIndex(of: own) {
-                others.remove(at: at)
-            }
+            let others = recorded.enumerated().compactMap { $0.offset == index ? nil : $0.element }
             projects.append(
                 finish(
-                    item.2, path: item.1, kind: .project, projectID: item.0,
-                    projectPaths: others))
+                    item.parsed, path: item.path, kind: .project, projectID: item.id,
+                    neighbours: RootNeighbours(projects: others, storageRoot: storageRoot)))
         }
         return ConfigSnapshot(
             root: root, homeDirectory: homeDirectory, global: global, projects: projects,
-            loadedAt: clock())
+            deferredKindFiles: loadDeferredKindFiles(), loadedAt: clock())
     }
 
     /// Reads and validates the one file at `path`, as a file of `expectedKind` (or of the kind
-    /// it declares when `nil`). The other known projects are those of `projectPaths`.
+    /// it declares when `nil`), with `neighbours` the rest of the root. A file of the root is
+    /// read without following links; a file outside it as the person named it.
     public func loadFile(
-        atPath path: String, expectedKind: ConfigKind?, projectPaths: [String] = []
+        atPath path: String, expectedKind: ConfigKind?,
+        neighbours: RootNeighbours = RootNeighbours()
     ) -> FileValidation {
-        let parsed = parse(fileSystem.readFile(atPath: path), filePath: path)
+        if let kind = root.deferredKind(ofFile: path) {
+            let file = deferredKindFile(readConfig(atPath: path), path: path, kind: kind)
+            return FileValidation(
+                failedPass: file.isInvalid ? .meaning : nil, diagnostics: file.diagnostics,
+                document: nil)
+        }
+        let parsed =
+            root.folders(forFile: path) != nil
+            ? readConfig(atPath: path) : parse(fileSystem.readFile(atPath: path), filePath: path)
         guard case .parsed(let document) = parsed else {
             return FileValidation(
                 failedPass: parsed.isMissing ? nil : .yaml, diagnostics: parsed.diagnostics,
                 document: nil)
         }
-        return validate(document, expectedKind: expectedKind, projectPaths: projectPaths)
+        return validate(document, expectedKind: expectedKind, neighbours: neighbours)
     }
 
     // MARK: Validation
@@ -225,32 +288,37 @@ public struct ConfigLoader: Sendable {
     /// of `expectedKind` (or of the kind it declares when `nil`). `projectPaths` are the paths
     /// of the other known projects.
     public func validate(
-        _ data: Data, filePath: String, expectedKind: ConfigKind?, projectPaths: [String] = []
+        _ data: Data, filePath: String, expectedKind: ConfigKind?,
+        neighbours: RootNeighbours = RootNeighbours()
     ) -> FileValidation {
         switch YAMLPass.run(data, fileURL: URL(fileURLWithPath: filePath)) {
         case .invalid(let diagnostics):
             return FileValidation(
                 failedPass: .yaml, diagnostics: Self.inFileOrder(diagnostics), document: nil)
         case .document(let document):
-            return validate(document, expectedKind: expectedKind, projectPaths: projectPaths)
+            return validate(document, expectedKind: expectedKind, neighbours: neighbours)
         }
     }
 
     /// Passes 2 and 3 over a document that passed pass 1.
     public func validate(
-        _ document: ConfigDocument, expectedKind: ConfigKind?, projectPaths: [String] = []
+        _ document: ConfigDocument, expectedKind: ConfigKind?,
+        neighbours: RootNeighbours = RootNeighbours()
     ) -> FileValidation {
         let schemaFindings = Self.schemaPass(document, expectedKind: expectedKind)
         if !schemaFindings.isEmpty {
             return FileValidation(failedPass: .schema, diagnostics: schemaFindings, document: nil)
         }
         let context = MeaningContext(
-            homeDirectory: homeDirectory, projectPaths: projectPaths,
+            homeDirectory: homeDirectory, projectPaths: neighbours.projectPaths,
             baseDefinitions: baseDefinitions, fileSystem: fileSystem,
             shareBoundary: LexicalShareBoundary(
-                homeDirectory: homeDirectory, dataDirectory: root.path))
+                homeDirectory: homeDirectory, dataDirectory: root.path,
+                storageRoot: neighbours.storageRoot,
+                ignoresCase: fileSystem.namesIgnoreCase(atPath: homeDirectory)))
         let meaningFindings = Self.inFileOrder(
-            VersionGate.check(document.root) + MeaningPass.check(document, context: context))
+            VersionGate.check(document.root) + MeaningPass.check(document, context: context)
+                + projectFileFindings(document, neighbours: neighbours))
         if !meaningFindings.isEmpty {
             return FileValidation(
                 failedPass: .meaning, diagnostics: meaningFindings, document: nil)
@@ -332,6 +400,125 @@ public struct ConfigLoader: Sendable {
         }
     }
 
+    /// Reads the file at `path`, a file of the root, without following a link anywhere from the
+    /// root down to it, and runs pass 1 (spec 13.1, MC-12). A link makes the file invalid at
+    /// pass 1; a non-folder where a folder of the path should be means there is no file.
+    func readConfig(atPath path: String) -> Parsed {
+        let folders = root.folders(forFile: path) ?? []
+        if let problem = ConfigRoot.firstProblem(
+            file: path, folders: folders, fileSystem: fileSystem)
+        {
+            if problem.kind == .symbolicLink {
+                return .failed([linkDiagnostic(problem, filePath: path)])
+            }
+            if !problem.isFile { return .missing }
+        }
+        return parse(fileSystem.readFileWithoutFollowingLinks(atPath: path), filePath: path)
+    }
+
+    /// The finding for a symbolic link from the root down to the file at `filePath`.
+    // Spec is silent on links in ~/.aviary. The loader reads only the files of 13.1, so a link
+    // that would read a file from elsewhere (a project folder, MC-12) makes the file invalid,
+    // as the store refuses to read or save it.
+    func linkDiagnostic(_ problem: ConfigRoot.PathProblem, filePath: String) -> Diagnostic {
+        let what =
+            problem.isFile
+            ? "the file is a symbolic link"
+            : "\(Diagnostic.displayPath(problem.path, homeDirectory: homeDirectory)) is a "
+                + "symbolic link"
+        return Diagnostic(
+            filePath: filePath, line: 1, column: 1, keyPath: "",
+            problem: what + "; Aviary does not follow links in its settings folder",
+            hint: "replace the link with the real \(problem.isFile ? "file" : "folder")")
+    }
+
+    // MARK: Agent and BaseImage files
+
+    /// The Agent and BaseImage files of the root, each refused (spec 13.1 `agents/`, `bases/`).
+    func loadDeferredKindFiles() -> [LoadedFile] {
+        var out: [LoadedFile] = []
+        for kind in [ConfigKind.agent, .baseImage] {
+            guard let folder = root.kindFolderPath(kind) else { continue }
+            let names = (fileSystem.directoryEntries(atPath: folder) ?? []).sorted()
+            for name in names where name.hasSuffix(ConfigRoot.kindFileExtension) {
+                let path = folder + "/" + name
+                guard root.deferredKind(ofFile: path) == kind else { continue }
+                let file = deferredKindFile(readConfig(atPath: path), path: path, kind: kind)
+                if file.status != .missing { out.append(file) }
+            }
+        }
+        return out
+    }
+
+    /// An Agent or BaseImage file, refused with the version gate's message whatever it holds:
+    /// the first version never reads one for a run (ADR 0006), so its keys are not checked.
+    // Spec is silent on the passes for a kind the first version does not read. The gate's
+    // finding is the only one, at the file's `kind` value when pass 1 can find it, else at
+    // line 1, so `config validate` names the file and says why it does nothing.
+    func deferredKindFile(_ parsed: Parsed, path: String, kind: ConfigKind) -> LoadedFile {
+        if parsed.isMissing {
+            return LoadedFile(
+                path: path, kind: kind, projectID: nil, status: .missing, diagnostics: [],
+                document: nil, recordedProjectPath: nil)
+        }
+        var mark = SourceMark(file: path, line: 1, column: 1)
+        if case .parsed(let document) = parsed, let found = document.root["kind"] {
+            mark = found.mark
+        }
+        let kindName = kind == .agent ? VersionGate.Kind.agent : VersionGate.Kind.baseImage
+        let stand = ConfigNode(
+            .mapping([
+                ConfigNode.Entry(
+                    key: "kind", keyMark: mark,
+                    value: ConfigNode(.string(kindName.rawValue), mark: mark))
+            ]), mark: mark)
+        return LoadedFile(
+            path: path, kind: kind, projectID: nil, status: .invalid(.meaning),
+            diagnostics: VersionGate.check(stand), document: nil, recordedProjectPath: nil)
+    }
+
+    // MARK: Project file identity
+
+    /// Pass 3 findings about a Project file's place in the root (spec 13.1: one Project file
+    /// per project, found by its path, in a folder named by its id): `project.path` recorded by
+    /// another Project file too, and `project.id` not equal to its folder name.
+    func projectFileFindings(_ document: ConfigDocument, neighbours: RootNeighbours)
+        -> [Diagnostic]
+    {
+        guard document.root["kind"]?.string == VersionGate.Kind.project.rawValue else {
+            return []
+        }
+        var out: [Diagnostic] = []
+        let filePath = document.fileURL.path
+        let pathKey = KeyPath(keys: "project", "path")
+        if let located = document.locate(pathKey), let text = located.node.string,
+            let own = MeaningPaths.normalize(text, homeDirectory: homeDirectory)
+        {
+            for other in neighbours.projects
+            where other.projectPath == own && other.filePath != filePath {
+                let shown = Diagnostic.displayPath(other.filePath, homeDirectory: homeDirectory)
+                out.append(
+                    MeaningDiagnostic.make(
+                        at: located.valueMark, path: pathKey,
+                        problem: "\"\(text)\" is also the project path of \(shown)",
+                        hint: "keep one Project file per project folder; remove the other file, "
+                            + "or change one of the two paths"))
+            }
+        }
+        let idKey = KeyPath(keys: "project", "id")
+        if let folderName = root.projectID(ofFile: filePath),
+            let located = document.locate(idKey), let id = located.node.string, id != folderName
+        {
+            out.append(
+                MeaningDiagnostic.make(
+                    at: located.valueMark, path: idKey,
+                    problem: "\"\(id)\" is not the name of the file's folder, \"\(folderName)\"",
+                    hint: "set project.id to \(folderName), or move the file to "
+                        + "projects/\(id)/\(ConfigRoot.fileName)"))
+        }
+        return out
+    }
+
     func recordedPath(of parsed: Parsed) -> String? {
         guard case .parsed(let document) = parsed,
             let text = document.node(at: KeyPath(keys: "project", "path"))?.string
@@ -341,7 +528,7 @@ public struct ConfigLoader: Sendable {
 
     func finish(
         _ parsed: Parsed, path: String, kind: ConfigKind, projectID: String?,
-        projectPaths: [String]
+        neighbours: RootNeighbours
     ) -> LoadedFile {
         let recorded = kind == .project ? recordedPath(of: parsed) : nil
         switch parsed {
@@ -354,7 +541,7 @@ public struct ConfigLoader: Sendable {
                 path: path, kind: kind, projectID: projectID, status: .invalid(.yaml),
                 diagnostics: diagnostics, document: nil, recordedProjectPath: nil)
         case .parsed(let document):
-            let result = validate(document, expectedKind: kind, projectPaths: projectPaths)
+            let result = validate(document, expectedKind: kind, neighbours: neighbours)
             return LoadedFile(
                 path: path, kind: kind, projectID: projectID,
                 status: result.failedPass.map { .invalid($0) } ?? .valid,

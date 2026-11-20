@@ -335,8 +335,12 @@ struct SchemaCheckContext {
             hint: hint ?? SchemaFinding.typeHint(expected))
     }
 
-    /// JSON Schema `pattern`: a search, not anchored unless the pattern says so. A pattern that
-    /// does not compile matches nothing; the generator refuses such a schema, so it can't occur.
+    /// JSON Schema `pattern`. A pattern written as `^...$` must match the whole value: the match
+    /// must cover every character. ICU's `$` also matches before a final line break, where
+    /// JSON Schema's (ECMA-262) `$` matches only at the end, so without this check
+    /// `"0.0.0.0/0\n"` would match the range pattern. A pattern without both anchors (such as
+    /// `\S`) stays a search, as JSON Schema defines it. A pattern that does not compile matches
+    /// nothing; the generator refuses such a schema, so it can't occur.
     private mutating func matches(_ text: String, _ pattern: String) -> Bool {
         let expression: NSRegularExpression
         if let cached = expressions[pattern] {
@@ -346,8 +350,16 @@ struct SchemaCheckContext {
             expressions[pattern] = compiled
             expression = compiled
         }
-        let range = NSRange(text.startIndex..., in: text)
-        return expression.firstMatch(in: text, range: range) != nil
+        let whole = NSRange(text.startIndex..., in: text)
+        guard let match = expression.firstMatch(in: text, range: whole) else { return false }
+        return !Self.isAnchored(pattern) || match.range == whole
+    }
+
+    /// True for a pattern that starts with `^` and ends with an unescaped `$`.
+    static func isAnchored(_ pattern: String) -> Bool {
+        guard pattern.hasPrefix("^"), pattern.hasSuffix("$") else { return false }
+        let backslashes = pattern.dropLast().reversed().prefix { $0 == "\\" }.count
+        return backslashes % 2 == 0
     }
 
     private mutating func add(

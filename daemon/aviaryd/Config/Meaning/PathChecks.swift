@@ -51,45 +51,115 @@ public protocol ShareBoundary: Sendable {
     func refusal(forRoot path: String) -> ShareBoundaryRefusal?
 }
 
-/// The M0 share boundary: a lexical check that refuses `/`, the home folder, any folder that
-/// contains the data folder (`~/.aviary`), and the data folder or a folder inside it.
+/// The M0 share boundary: a lexical check of spec 9.13. It refuses `/`, `/Volumes` and a
+/// volume's root, a folder in a system folder of 9.13, the home folder and any folder that
+/// contains it, any folder that contains `~/.aviary` or `storage.root`, and a folder inside
+/// either of them. On a volume that ignores case, as the Mac's default volume does, paths are
+/// compared without case, so `/users/kousha` is the home folder.
 ///
 /// Amendment A8 replaces this in M2 with a check by identity (device and inode) that also
-/// covers the system folders of 9.13 and links; a lexical check passes when `~/.aviary` is a
-/// symbolic link into a project folder, so this type must not be the boundary of a release.
+/// covers links; a lexical check passes when `~/.aviary` is a symbolic link into a project
+/// folder, or for a path through a link such as `/var` (`/private/var`), so this type must not
+/// be the boundary of a release.
 public struct LexicalShareBoundary: ShareBoundary {
+    /// The folders of spec 9.13 that no share root may be in or be: system folders.
+    public static let systemFolders = [
+        "/System", "/Library", "/Applications", "/usr", "/bin", "/sbin", "/private/var",
+    ]
+    /// The folder of mounted volumes; it and each volume's root are refused (spec 9.13).
+    public static let volumesFolder = "/Volumes"
+    /// `storage.root` as the built-in defaults give it (spec 13.4).
+    public static let defaultStorageRoot =
+        BuiltInDefaults.tree(physicalMemory: 0).node(at: KeyPath(keys: "storage", "root"))?
+        .string
+
     /// The home folder, normalized.
     public let homeDirectory: String
-    /// The data folder, normalized.
+    /// The configuration folder, `~/.aviary`, normalized.
     public let dataDirectory: String
+    /// The data folder, `storage.root`, normalized; `nil` when it is not an absolute path.
+    public let storageRoot: String?
+    /// True when paths are compared without case.
+    public let ignoresCase: Bool
 
-    /// A boundary for `homeDirectory`, with the data folder at `dataDirectory`, by default
-    /// `~/.aviary`.
-    public init(homeDirectory: String, dataDirectory: String? = nil) {
+    /// A boundary for `homeDirectory`, with the configuration folder at `dataDirectory`, by
+    /// default `~/.aviary`, and the data folder at `storageRoot`, by default the built-in
+    /// `storage.root`. With `ignoresCase`, paths are compared without case.
+    public init(
+        homeDirectory: String, dataDirectory: String? = nil, storageRoot: String? = nil,
+        ignoresCase: Bool = false
+    ) {
         let home = MeaningPaths.normalize(homeDirectory, homeDirectory: "/") ?? homeDirectory
         self.homeDirectory = home
         self.dataDirectory =
             MeaningPaths.normalize(dataDirectory ?? "~/.aviary", homeDirectory: home)
             ?? home + "/.aviary"
+        self.storageRoot = (storageRoot ?? Self.defaultStorageRoot).flatMap {
+            MeaningPaths.normalize($0, homeDirectory: home)
+        }
+        self.ignoresCase = ignoresCase
     }
 
     public func refusal(forRoot path: String) -> ShareBoundaryRefusal? {
         let hint = "use the project's own folder, such as ~/Projects/web-app"
+        func refused(_ problem: String) -> ShareBoundaryRefusal {
+            ShareBoundaryRefusal(problem: problem, hint: hint)
+        }
         if path == "/" {
-            return ShareBoundaryRefusal(problem: "is the root folder", hint: hint)
+            return refused("is the root folder")
         }
-        if path == homeDirectory {
-            return ShareBoundaryRefusal(problem: "is the home folder", hint: hint)
+        if same(path, homeDirectory) {
+            return refused("is the home folder")
         }
-        if MeaningPaths.isInside(path, folder: dataDirectory) {
+        if inside(path, dataDirectory) {
             // 9.13 also refuses a folder inside the data folder; a project is never one of the
             // workspaces it allows there.
-            return ShareBoundaryRefusal(problem: "is inside ~/.aviary", hint: hint)
+            return refused("is inside ~/.aviary")
         }
-        if MeaningPaths.isInside(dataDirectory, folder: path) {
-            return ShareBoundaryRefusal(problem: "contains ~/.aviary", hint: hint)
+        if inside(dataDirectory, path) {
+            return refused("contains ~/.aviary")
+        }
+        if inside(homeDirectory, path) {
+            return refused("contains the home folder")
+        }
+        if let storageRoot {
+            if inside(path, storageRoot) {
+                return refused("is inside the data folder (storage.root)")
+            }
+            if inside(storageRoot, path) {
+                return refused("contains the data folder (storage.root)")
+            }
+        }
+        if same(path, Self.volumesFolder) {
+            return refused("is the folder of mounted volumes")
+        }
+        if inside(path, Self.volumesFolder),
+            parent(of: path).map({ same($0, Self.volumesFolder) })
+                == true
+        {
+            return refused("is the root of a volume")
+        }
+        if let system = Self.systemFolders.first(where: { inside(path, $0) }) {
+            return refused("is in the system folder \(system)")
         }
         return nil
+    }
+
+    /// The comparison form of `path`: case folded when the volume ignores case.
+    private func key(_ path: String) -> String {
+        ignoresCase ? path.folding(options: [.caseInsensitive], locale: nil) : path
+    }
+
+    private func same(_ path: String, _ other: String) -> Bool { key(path) == key(other) }
+
+    /// True when `path` is `folder` or lies below it.
+    private func inside(_ path: String, _ folder: String) -> Bool {
+        MeaningPaths.isInside(key(path), folder: key(folder))
+    }
+
+    private func parent(of path: String) -> String? {
+        guard let slash = path.lastIndex(of: "/"), path != "/" else { return nil }
+        return slash == path.startIndex ? "/" : String(path[..<slash])
     }
 }
 

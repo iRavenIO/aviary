@@ -8,7 +8,7 @@ SWIFT_DIRS := shared daemon apps cli tools
 XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration Debug \
 	-derivedDataPath .build/xcode CODE_SIGN_IDENTITY=-
 
-.PHONY: build build-go build-swift test test-go test-swift lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode
+.PHONY: build build-go build-swift test test-go test-swift lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate
 
 build: build-go build-swift app
 
@@ -89,3 +89,17 @@ app:
 test-xcode:
 	xcodegen generate
 	$(XCODEBUILD) -destination platform=macOS test
+
+# The M0 gate (plan task 31): lint, build, test (which includes test-xcode and so the render
+# tests), schemas, then a check that the render tests wrote their PNGs. A person looks at the
+# PNGs; this target only proves they are fresh and non-empty.
+RENDER_DIR := .build/render
+RENDER_FILES := sidebar-dark sidebar-light runs-empty-dark runs-empty-light menubar-dark menubar-light
+
+m0-gate:
+	rm -f $(RENDER_DIR)/*.png
+	$(MAKE) lint build test schemas
+	@set -e; for f in $(RENDER_FILES); do \
+		test -s $(RENDER_DIR)/$$f.png || { echo "m0-gate: $(RENDER_DIR)/$$f.png is missing or empty" >&2; exit 1; }; \
+	done
+	@echo "m0-gate: passed"

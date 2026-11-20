@@ -45,6 +45,11 @@ public struct YamsParser: DocumentParser {
         do {
             parser = try Parser(yaml: text, resolver: resolver, encoding: .utf8)
             root = try parser.singleRoot()
+        } catch YamlError.duplicatedKeysInMapping(let duplicates, _) {
+            return .failure(
+                Failure(
+                    diagnostics: DuplicateKeyPaths.diagnostics(
+                        duplicates, text: text, resolver: resolver, file: file)))
         } catch {
             return .failure(Failure(diagnostics: yamsDiagnostics(error, text: text, file: file)))
         }
@@ -121,18 +126,10 @@ public struct YamsParser: DocumentParser {
             }
             return [syntax(context, problem, mark)]
         case .duplicatedKeysInMapping(let duplicates, _):
-            var out: [Diagnostic] = []
-            for (_, nodes) in duplicates {
-                let sorted = nodes.sorted { markOrder($0.mark, $1.mark) }
-                guard let first = sorted.first else { continue }
-                for later in sorted.dropFirst() {
-                    out.append(
-                        TreeBuilder.duplicateKey(
-                            later.scalar?.string ?? "", at: later.mark, firstAt: first.mark,
-                            file: file))
-                }
-            }
-            return out.sorted(by: diagnosticOrder)
+            return DuplicateKeyPaths.pairs(duplicates).map {
+                TreeBuilder.duplicateKey(
+                    $0.key, at: $0.later, firstAt: $0.first, path: nil, file: file)
+            }.sorted(by: diagnosticOrder)
         default:
             return [
                 Diagnostic(
@@ -159,16 +156,15 @@ private struct TreeBuilder {
     }
 
     /// The diagnostic for a key written a second time in one mapping: at the later key, with
-    /// the line of the first one.
-    ///
-    /// Spec is silent on the key path of a duplicate. Yams finds duplicates of the same text
-    /// and style before a tree exists, so it cannot say where the mapping is; to read the same
-    /// in both cases, the finding has no key path and names the key in the problem.
-    static func duplicateKey(_ key: String, at later: Mark?, firstAt first: Mark?, file: String)
-        -> Diagnostic
-    {
+    /// the line of the first one and the key path of the duplicated key (spec 13.7 and CF-3:
+    /// errors name the key). `path` is `nil` only when the path could not be found (see
+    /// `DuplicateKeyPaths`); the problem names the key either way.
+    static func duplicateKey(
+        _ key: String, at later: Mark?, firstAt first: Mark?, path: KeyPath?, file: String
+    ) -> Diagnostic {
         Diagnostic(
-            filePath: file, line: later?.line ?? 1, column: later?.column ?? 1, keyPath: "",
+            filePath: file, line: later?.line ?? 1, column: later?.column ?? 1,
+            keyPath: path?.description ?? "",
             problem: "duplicate key \"\(key)\"; it is first written on another line",
             hint: "keep one of the two", relatedLine: first?.line)
     }
@@ -223,7 +219,9 @@ private struct TreeBuilder {
                 guard let key = keyText(keyNode, path: path) else { continue }
                 if let first = firstMarks[key] {
                     diagnostics.append(
-                        Self.duplicateKey(key, at: keyNode.mark, firstAt: first, file: file))
+                        Self.duplicateKey(
+                            key, at: keyNode.mark, firstAt: first, path: path.appending(key: key),
+                            file: file))
                     continue
                 }
                 firstMarks[key] = keyNode.mark
@@ -314,19 +312,173 @@ private struct TreeBuilder {
         switch resolved {
         case .null: return ConfigNode(.null, mark: at)
         case .bool(let b): return ConfigNode(.bool(b), mark: at)
-        case .int(let i): return ConfigNode(.int(i), mark: at)
-        case .float(let d): return ConfigNode(.float(d), mark: at)
+        case .int(let i) where i.magnitude <= CoreSchema.largestExactInteger:
+            return ConfigNode(.int(i), mark: at)
+        case .float(let d) where !d.isFinite || d.magnitude <= CoreSchema.largestExactNumber:
+            return ConfigNode(.float(d), mark: at)
         case .string: return ConfigNode(.string(scalar.string), mark: at)
-        case .intOutOfRange:
+        case .int, .intOutOfRange:
             report(
                 scalar.mark, path, "the integer \(scalar.string) is out of range",
-                hint: "use a value from \(Int.min) to \(Int.max)")
+                hint: CoreSchema.exactRangeHint)
+            return refused(scalar.mark)
+        case .float:
+            // Every finite number beyond 2^53 is a whole number, and the schema pass reads a
+            // whole number as an integer, so it is refused like one.
+            report(
+                scalar.mark, path, "the number \(scalar.string) is out of range",
+                hint: CoreSchema.exactRangeHint)
             return refused(scalar.mark)
         case .floatOutOfRange:
             report(
                 scalar.mark, path, "the number \(scalar.string) is out of range",
                 hint: "use a smaller number, or quote it if it is text")
             return refused(scalar.mark)
+        }
+    }
+}
+
+/// The key paths of the duplicate keys Yams finds itself.
+///
+/// Yams refuses two keys of the same text and style in one mapping before any tree exists, and
+/// its error gives only the key nodes, so the mapping's path is unknown. To find it, the text is
+/// read again with a unique marker put in front of each later duplicate key, which makes the
+/// keys differ; the marks of the keys do not move, so each one is found by its mark in the new
+/// tree. Yams stops at the first mapping with duplicates, so each new reading may report the
+/// next one; their keys get markers too, up to `maximumReadings` readings. When the text still
+/// does not read, the duplicates found so far are reported without a key path.
+enum DuplicateKeyPaths {
+    /// The most times the text is read again.
+    static let maximumReadings = 8
+
+    /// A later duplicate key: its text, its mark and the mark of the first one.
+    struct Pair {
+        let key: String
+        let later: Mark?
+        let first: Mark?
+    }
+
+    /// A 1-based line and column, counted as `YAMLPass.position(after:)` counts them.
+    struct Position: Hashable {
+        let line: Int
+        let column: Int
+
+        init?(_ mark: Mark?) {
+            guard let mark else { return nil }
+            line = mark.line
+            column = mark.column
+        }
+
+        init(line: Int, column: Int) {
+            self.line = line
+            self.column = column
+        }
+    }
+
+    /// The later keys of each group of equal keys, in file order.
+    static func pairs(_ duplicates: [Node: [Node]]) -> [Pair] {
+        var out: [Pair] = []
+        for (_, nodes) in duplicates {
+            let sorted = nodes.sorted { YamsParser.markOrder($0.mark, $1.mark) }
+            guard let first = sorted.first else { continue }
+            for later in sorted.dropFirst() {
+                out.append(
+                    Pair(key: later.scalar?.string ?? "", later: later.mark, first: first.mark))
+            }
+        }
+        return out.sorted { YamsParser.markOrder($0.later, $1.later) }
+    }
+
+    /// One diagnostic per later duplicate key, with its key path where it can be found.
+    static func diagnostics(
+        _ duplicates: [Node: [Node]], text: String, resolver: Resolver, file: String
+    ) -> [Diagnostic] {
+        var found = pairs(duplicates)
+        var paths: [Position: KeyPath] = [:]
+        for _ in 0..<maximumReadings {
+            // The original text of each renamed key, by the key's position.
+            var renamed: [Position: String] = [:]
+            for pair in found {
+                guard let position = Position(pair.later) else { return report(found, [:], file) }
+                renamed[position] = pair.key
+            }
+            let marked = inserting(markersAt: Array(renamed.keys), into: text)
+            do {
+                let parser = try Parser(yaml: marked, resolver: resolver, encoding: .utf8)
+                if let root = try parser.singleRoot() {
+                    collect(root, path: KeyPath(), renamed: renamed, into: &paths)
+                }
+                return report(found, paths, file)
+            } catch YamlError.duplicatedKeysInMapping(let more, _) {
+                found += pairs(more)
+            } catch {
+                break
+            }
+        }
+        return report(found, [:], file)
+    }
+
+    private static func report(_ found: [Pair], _ paths: [Position: KeyPath], _ file: String)
+        -> [Diagnostic]
+    {
+        found.map { pair in
+            TreeBuilder.duplicateKey(
+                pair.key, at: pair.later, firstAt: pair.first,
+                path: Position(pair.later).flatMap { paths[$0] }, file: file)
+        }.sorted(by: YamsParser.diagnosticOrder)
+    }
+
+    /// `text` with a marker of private-use characters and a number in front of the scalar at
+    /// each position. A marker never holds a YAML indicator, so the key stays a scalar.
+    static func inserting(markersAt positions: [Position], into text: String) -> String {
+        var markers: [Position: String] = [:]
+        for (index, position) in positions.enumerated() {
+            markers[position] = "\u{E000}\(index)\u{E000}"
+        }
+        var out = String.UnicodeScalarView()
+        var line = 1
+        var column = 1
+        var previous: Unicode.Scalar?
+        for scalar in text.unicodeScalars {
+            if YAMLPass.isLineBreak(scalar) {
+                if !(scalar == "\n" && previous == "\r") {
+                    line += 1
+                }
+                column = 1
+            } else {
+                if let marker = markers.removeValue(forKey: Position(line: line, column: column)) {
+                    out.append(contentsOf: marker.unicodeScalars)
+                }
+                column += 1
+            }
+            out.append(scalar)
+            previous = scalar
+        }
+        return String(out)
+    }
+
+    /// The key path of every scalar mapping key below `node`, by the key's position. A renamed
+    /// key is named by its original text.
+    static func collect(
+        _ node: Node, path: KeyPath, renamed: [Position: String],
+        into paths: inout [Position: KeyPath]
+    ) {
+        switch node {
+        case .mapping(let mapping):
+            for (key, value) in mapping {
+                guard let position = Position(key.mark), let text = key.scalar?.string else {
+                    continue
+                }
+                let keyPath = path.appending(key: renamed[position] ?? text)
+                paths[position] = keyPath
+                collect(value, path: keyPath, renamed: renamed, into: &paths)
+            }
+        case .sequence(let sequence):
+            for (index, item) in sequence.enumerated() {
+                collect(item, path: path.appending(index: index), renamed: renamed, into: &paths)
+            }
+        case .scalar, .alias:
+            break
         }
     }
 }
@@ -360,6 +512,22 @@ enum CoreSchema {
     static let floatTag = "tag:yaml.org,2002:float"
     static let seqTag = "tag:yaml.org,2002:seq"
     static let mapTag = "tag:yaml.org,2002:map"
+
+    /// The largest magnitude of an integer the YAML pass accepts: 2^53.
+    ///
+    /// Spec is silent: 13.7 gives integers no range of its own. The effective configuration is
+    /// hashed as RFC 8785 JSON, whose numbers are doubles, and a double holds every integer up
+    /// to 2^53 exactly but not all above it. Refusing larger integers here gives a diagnostic
+    /// with a fix in validation, instead of an internal error when a run starts.
+    static let largestExactInteger: UInt = 1 << 53
+
+    /// `largestExactInteger` as a double, for numbers.
+    static let largestExactNumber = Double(largestExactInteger)
+
+    /// The fix for an integer or number beyond `largestExactInteger`.
+    static let exactRangeHint =
+        "use a whole number from -\(largestExactInteger) to \(largestExactInteger) (2^53), "
+        + "or quote it if it is text"
 
     /// The scalar tags of the core schema.
     ///

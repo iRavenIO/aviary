@@ -291,6 +291,51 @@ import Testing
                 == nil)
     }
 
+    // MARK: Whole numbers written with a fraction
+
+    /// The root of a fixture of `integral-float/`, read by the YAML pass, so `2.0` is a number
+    /// node as in a real file.
+    static func integralFloat(_ name: String) throws -> ConfigNode {
+        let url = folder.appending(path: "integral-float/\(name).json")
+        let outcome = YAMLPass.run(try Data(contentsOf: url), fileURL: url)
+        return try #require(outcome.document?.root, "\(name): \(outcome.diagnostics)")
+    }
+
+    /// The schema pass reads `2.0` as the integer 2, so both gates must read it the same way
+    /// (review finding H1).
+    @Test func aWholeNumberWithAFractionIsReadAsItsInteger() throws {
+        #expect(Self.fixtureNames("integral-float").count == 5)
+        let newer = try Self.integralFloat("schema-newer")
+        #expect(newer["schema"]?.value == .float(2))
+        #expect(
+            SchemaVersionGate.check(newer)?.problem
+                == "This file was written by a newer Aviary (schema 2; this version reads schema 1)"
+        )
+        #expect(
+            SchemaVersionGate.check(try Self.integralFloat("schema-older"))?.problem
+                == "schema 0 is older than 1, and migrations are not available in this version")
+        for (name, id) in [
+            ("warm-linux", "warm-linux"), ("concurrent-builds", "concurrent-builds"),
+            ("registry-cooldown", "registry-cooldown"),
+        ] {
+            let root = try Self.integralFloat(name)
+            #expect(VersionGate.findings(root).map(\.rule.id) == [id], "\(name)")
+        }
+        let warm = VersionGate.check(try Self.integralFloat("warm-linux"))
+        #expect(warm.map(\.problem) == ["1 is not available in this version (warm VMs)"])
+        // An exponent is a number too; a current schema written as 1.0 passes.
+        let root = { (text: String) throws -> ConfigNode in
+            try #require(
+                YAMLPass.run(Data(text.utf8), fileURL: URL(fileURLWithPath: "/t/c.yaml")).document
+            ).root
+        }
+        #expect(SchemaVersionGate.check(try root("schema: 2e0\nkind: Global\n")) != nil)
+        #expect(SchemaVersionGate.check(try root("schema: 1.0\nkind: Global\n")) == nil)
+        #expect(
+            VersionGate.check(try root("kind: Global\nvm:\n  warm:\n    linux: 0.0\n")).isEmpty)
+        #expect(VersionGate.check(try root("kind: Global\nvm:\n  warm:\n    linux: 0.5\n")).isEmpty)
+    }
+
     @Test func theSchemaNumberIsReportedAtItsValue() {
         let b = NodeBuilder.self
         let root = b.mapping([

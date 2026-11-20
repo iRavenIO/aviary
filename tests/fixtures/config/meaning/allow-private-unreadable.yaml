@@ -1,0 +1,17 @@
+schema: 1
+kind: Project
+project:
+  id: web-app-91c2e0
+  name: web-app
+  path: /Users/test/Projects/web-app
+run:
+  network:
+    allowPrivate:
+      - 10.20.0.0/16
+      - ":::::::/8"
+      - 10.0.0.0
+      - "fd00::/8 x"
+# A value that is not an address range is reported, never skipped.
+# expect: 11:9 run.network.allowPrivate[1]
+# expect: 12:9 run.network.allowPrivate[2]
+# expect: 13:9 run.network.allowPrivate[3]

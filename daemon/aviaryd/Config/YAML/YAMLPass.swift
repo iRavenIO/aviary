@@ -177,8 +177,14 @@ public enum YAMLPass {
 /// comments, quoted scalars, block scalars and plain scalars (with their continuation lines),
 /// after `- `, `? `, `: `, and inside flow collections after `[`, `{` and `,`. An `&` or `*`
 /// followed by an anchor name (libyaml's `[0-9A-Za-z_-]`) at such a place is an anchor or alias.
+/// As in libyaml, a `#` where a token may start begins a comment even without a blank before
+/// it (`[#`, `,#`, `"x"#`), and inside a flow collection `[` and `{` end a plain scalar.
 ///
-/// Where the scan can differ from libyaml: on text libyaml refuses anyway, and inside a block
+/// It refuses `&` and `*` only where a token starts, never wherever they follow a blank:
+/// `a &b *c`, `k: a, &b` and a continuation line starting with `*x` are valid plain scalars.
+///
+/// Where the scan can differ from libyaml: on text libyaml refuses at the point where they
+/// differ (libyaml stops there, before it reads an alias that follows), and inside a block
 /// scalar with an explicit indentation indicator (`|2`), whose more-indented lines it may read
 /// as YAML, so a content line starting with `&name` is refused (it errs towards refusing). An
 /// anchor the scan misses is still refused by the tree check after Yams.
@@ -350,7 +356,9 @@ struct YAMLSafetyScan {
                     i += 1
                     continue
                 }
-                if c == "#" && (i == 0 || Self.isBlank(s[i - 1])) {
+                // A `#` where a token may start begins a comment, with or without a blank before
+                // it (libyaml's scan_to_next_token): `[#`, `{#` and `,#` start comments too.
+                if c == "#" {
                     carried = .nodeStart
                     return
                 }
@@ -438,11 +446,19 @@ struct YAMLSafetyScan {
                     i += 1
                     continue
                 }
-                if c == "#" && i > 0 && Self.isBlank(s[i - 1]) {
+                // After a quoted scalar or a flow collection a token may start, so a `#` there
+                // begins a comment at once. Inside a plain scalar it needs a blank or a line
+                // break before it (libyaml's scan_plain_scalar), else it is text: `a#b`.
+                if c == "#" && (state == .afterToken || i == 0 || Self.isBlank(s[i - 1])) {
                     carried = .afterToken
                     return
                 }
                 if flowDepth > 0 && c == "," {
+                    state = .nodeStart
+                } else if flowDepth > 0 && (c == "[" || c == "{") {
+                    // In a flow collection these end a plain scalar and open a collection.
+                    flowDepth += 1
+                    checkDepth(line: line.number, column: i + 1)
                     state = .nodeStart
                 } else if flowDepth > 0 && (c == "]" || c == "}") {
                     flowDepth -= 1

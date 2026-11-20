@@ -53,8 +53,22 @@ enum NetworkChecks {
         let listPath = KeyPath(block.path.components + relative.components)
         var out: [Diagnostic] = []
         for (index, item) in items.enumerated() {
-            // A value that is not a range is the schema pass's error.
-            guard let text = item.string, let range = MeaningCIDR(parsing: text) else { continue }
+            // A value that is not a string is the schema pass's error.
+            guard let text = item.string else { continue }
+            // A string this check cannot read as a range is reported, never skipped: the schema
+            // pattern is wider than a real address (it takes `:::::::/8`), so a value it lets
+            // through could otherwise be accepted unchecked.
+            guard let range = MeaningCIDR(parsing: text) else {
+                out.append(
+                    MeaningDiagnostic.make(
+                        at: item.mark, path: listPath.appending(index: index),
+                        // Quoted with escapes, so a line break in the value shows as \n.
+                        problem: "\(text.debugDescription) is not an address range",
+                        hint:
+                            "write an IPv4 or IPv6 range as address/prefix length, such as "
+                            + "10.0.0.0/8 or fd00::/8, with nothing before or after it"))
+                continue
+            }
             if privateRanges.contains(where: { range.isInside($0) }) { continue }
             out.append(
                 MeaningDiagnostic.make(

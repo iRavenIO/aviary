@@ -61,12 +61,16 @@ let package = Package(
         ),
         .executableTarget(
             name: "aviary",
-            dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser")],
+            dependencies: [
+                "AviaryConfig", "AviaryKit",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
             path: "cli/aviary",
             exclude: ["Tests"]
         ),
         .testTarget(
             name: "AviaryCLITests",
+            dependencies: ["aviary", "AviaryConfig", "AviaryKit"],
             path: "cli/aviary/Tests"
         ),
         .executableTarget(

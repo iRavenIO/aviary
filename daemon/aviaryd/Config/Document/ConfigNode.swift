@@ -112,6 +112,20 @@ public struct ConfigNode: Sendable, Equatable {
         return nil
     }
 
+    /// The integer as the schema pass reads one: an integer node, or a finite number whose
+    /// fraction is zero (`2.0`, `2e0`), as in JSON Schema draft 2020-12. `nil` for anything
+    /// else, and for a number too large for `Int` (the YAML pass refuses those anyway).
+    ///
+    /// Every check that reads an integer setting uses this, so that `2.0` is read as `2`
+    /// wherever the schema pass accepts it as an integer.
+    public var wholeNumber: Int? {
+        switch value {
+        case .int(let i): return i
+        case .float(let d) where d.isFinite && d.rounded() == d: return Int(exactly: d)
+        default: return nil
+        }
+    }
+
     /// The number as a double. An integer node converts; anything else gives `nil`.
     public var double: Double? {
         switch value {

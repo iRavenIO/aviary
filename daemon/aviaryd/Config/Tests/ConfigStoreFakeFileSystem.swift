@@ -153,7 +153,7 @@ final class StoreFakeFileSystem: ConfigStoreFileSystem {
         }
     }
 
-    // MARK: ConfigStoreFileSystem (never follows a link at the path)
+    // MARK: No-follow calls of the loader and the store (never follow a link at the path)
 
     func linkKind(atPath path: String) -> StoreItemKind {
         state.withLock { state in
@@ -165,6 +165,8 @@ final class StoreFakeFileSystem: ConfigStoreFileSystem {
             }
         }
     }
+
+    func namesIgnoreCase(atPath path: String) -> Bool { false }
 
     func readFileWithoutFollowingLinks(atPath path: String) -> ConfigFileRead {
         state.withLock { state in

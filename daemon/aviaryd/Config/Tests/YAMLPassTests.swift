@@ -58,7 +58,9 @@ import Testing
         // Integers: base 10 with leading zeros stays base 10; 0o and 0x only.
         ("010", .int(10)), ("0755", .int(755)), ("0o755", .int(493)), ("0x1F", .int(31)),
         ("0xff", .int(255)), ("+12", .int(12)), ("-12", .int(-12)), ("-0", .int(0)),
-        ("0", .int(0)), ("9223372036854775807", .int(Int.max)),
+        ("0", .int(0)), ("9007199254740992", .int(9_007_199_254_740_992)),
+        ("-9007199254740992", .int(-9_007_199_254_740_992)),
+        ("9007199254740992.0", .float(9_007_199_254_740_992)),
         // YAML 1.1 integer forms stay strings.
         ("0b101", .string("0b101")), ("1_000", .string("1_000")), ("1:20", .string("1:20")),
         ("0o", .string("0o")), ("0x", .string("0x")), ("-0x1F", .string("-0x1F")),
@@ -145,6 +147,36 @@ import Testing
         }
     }
 
+    /// An integer beyond 2^53 has no exact JSON number, so it is refused here with a fix instead
+    /// of failing later as an internal error (finding L5).
+    @Test func integerBeyondTwoToThe53IsAnError() throws {
+        let outcome = try Self.fixture("integer-beyond-exact")
+        #expect(Self.positions(outcome) == ["2:17"])
+        let diagnostic = try #require(outcome.diagnostics.first)
+        #expect(diagnostic.keyPath == "storage.keepRunsDays")
+        #expect(diagnostic.problem == "the integer 9007199254740993 is out of range")
+        #expect(
+            diagnostic.hint
+                == "use a whole number from -9007199254740992 to 9007199254740992 (2^53), "
+                + "or quote it if it is text")
+        for text in [
+            "-9007199254740993", "0x20000000000001", "!!int 9007199254740993",
+            "9223372036854775807",
+        ] {
+            let refused = Self.run("k: \(text)\n")
+            #expect(Self.positions(refused) == ["1:4"], "\(text)")
+            #expect(refused.diagnostics.first?.problem.hasPrefix("the integer") == true, "\(text)")
+        }
+        // Every finite number beyond 2^53 is whole, and the schema pass reads it as an integer.
+        for text in ["1e16", "-9007199254740994.0", "!!float 9007199254740996"] {
+            let refused = Self.run("k: \(text)\n")
+            #expect(Self.positions(refused) == ["1:4"], "\(text)")
+            #expect(refused.diagnostics.first?.problem.hasPrefix("the number") == true, "\(text)")
+        }
+        #expect(try Self.value("\"9007199254740993\"") == .string("9007199254740993"))
+        #expect(try Self.value(".inf") == .float(.infinity))
+    }
+
     @Test func numberOutOfRangeIsAnError() {
         let outcome = Self.run("k: 1e999\n")
         #expect(Self.positions(outcome) == ["1:4"])
@@ -169,8 +201,8 @@ import Testing
         #expect(diagnostic?.problem.contains("duplicate key \"a\"") == true)
         #expect(
             diagnostic?.render(homeDirectory: "/home")
-                == "/nowhere/config.yaml:3:1: error: duplicate key \"a\"; it is first written "
-                + "on another line (line 1)\n  hint: keep one of the two")
+                == "/nowhere/config.yaml:3:1: error: a: duplicate key \"a\"; it is first "
+                + "written on another line (line 1)\n  hint: keep one of the two")
     }
 
     /// The same key written plain and quoted is the same key.
@@ -178,23 +210,59 @@ import Testing
         var outcome = Self.run("run:\n  mode: a\n  \"mode\": b\n")
         #expect(Self.positions(outcome) == ["3:3"])
         #expect(outcome.diagnostics.map(\.relatedLine) == [2])
+        #expect(outcome.diagnostics.map(\.keyPath) == ["run.mode"])
         // Yams itself refuses two keys of the same text and style and stops there, so only
         // that pair is reported; the file is refused either way.
         outcome = Self.run("run:\n  mode: a\n  \"mode\": b\n  'mode': c\n")
         #expect(Self.positions(outcome) == ["4:3"])
         #expect(outcome.diagnostics.map(\.relatedLine) == [3])
+        #expect(outcome.diagnostics.map(\.keyPath) == ["run.mode"])
     }
 
+    /// Both kinds of duplicate carry the key path (finding L3): one Yams finds (same text and
+    /// style) and one the tree check finds (plain and quoted).
     @Test func duplicateKeyFixture() throws {
         let outcome = try Self.fixture("duplicate-key")
         #expect(Self.positions(outcome) == ["4:5"])
         #expect(outcome.diagnostics.first?.relatedLine == 3)
+        #expect(outcome.diagnostics.map(\.keyPath) == ["run.network.mode"])
+        let quoted = try Self.fixture("duplicate-key-quoted")
+        #expect(Self.positions(quoted) == ["4:5"])
+        #expect(quoted.diagnostics.first?.relatedLine == 3)
+        #expect(quoted.diagnostics.map(\.keyPath) == ["run.network.mode"])
     }
 
     @Test func duplicateKeysInFlowMapping() {
         let outcome = Self.run("k: {a: 1, b: 2, a: 3}\n")
         #expect(Self.positions(outcome) == ["1:17"])
         #expect(outcome.diagnostics.first?.relatedLine == 1)
+        #expect(outcome.diagnostics.map(\.keyPath) == ["k.a"])
+    }
+
+    /// Yams stops at the first mapping with duplicates; the text is read again until every
+    /// such mapping is found, and each duplicate gets its own path, through sequences, quoted
+    /// keys and a duplicated parent.
+    @Test func duplicateKeysFoundByYamsCarryTheirPaths() {
+        let outcome = Self.run(
+            "x:\n  - k: 1\n    k: 2\ny:\n  \"z\": 1\n  \"z\": 2\nr:\n  a: 1\nr:\n  b: 1\n  b: 2\n"
+                + "f: {\"a\":1, \"a\":2}\n")
+        #expect(Self.positions(outcome) == ["3:5", "6:3", "9:1", "11:3", "12:12"])
+        #expect(
+            outcome.diagnostics.map(\.keyPath) == ["x[0].k", "y.z", "r", "r.b", "f.a"],
+            "\(outcome.diagnostics.map { $0.render() })")
+        #expect(outcome.diagnostics.map(\.relatedLine) == [2, 5, 7, 10, 12])
+        // A key path that needs quoting is written as KeyPath writes it.
+        let dotted = Self.run("a.b: 1\na.b: 2\n")
+        #expect(dotted.diagnostics.map(\.keyPath) == [KeyPath(keys: "a.b").description])
+    }
+
+    /// The markers that make duplicates differ go before the key and never split a CRLF.
+    @Test func duplicateMarkersKeepLinesAndColumns() {
+        typealias P = DuplicateKeyPaths.Position
+        let text = "a: 1\r\nb: \"é\"\r\nb: 2\n"
+        let marked = DuplicateKeyPaths.inserting(
+            markersAt: [P(line: 3, column: 1), P(line: 2, column: 4)], into: text)
+        #expect(marked == "a: 1\r\nb: \u{E000}1\u{E000}\"é\"\r\n\u{E000}0\u{E000}b: 2\n")
     }
 
     // MARK: Tags
@@ -256,6 +324,52 @@ import Testing
         #expect(Date().timeIntervalSince(start) < 2)
         #expect(outcome.diagnostics.count == 102)
         #expect(outcome.document == nil)
+    }
+
+    /// A comment right after `[` used to put the scan in a plain scalar for the rest of the
+    /// file, so the anchors and aliases behind it reached Yams, which expands aliases used as
+    /// keys (finding H3). The fixture is the review's input with three levels of five, so even
+    /// a scan that misses them finishes at once; the time limit is a second guard.
+    @Test(.timeLimit(.minutes(1))) func anchorsBehindACommentAreRefusedByTheScan() throws {
+        let start = Date()
+        let outcome = try Self.fixture("anchor-behind-comment")
+        #expect(Date().timeIntervalSince(start) < 2)
+        // The scan's own words, not the tree check's: Yams never ran.
+        #expect(outcome.diagnostics.count == 14, "\(outcome.diagnostics.map { $0.render() })")
+        let first = outcome.diagnostics.first?.problem ?? ""
+        #expect(first.hasPrefix("anchor \"&x\" is not allowed"))
+        #expect(Self.positions(outcome).prefix(3) == ["2:3", "3:3", "3:7"])
+        #expect(Self.positions(outcome).last == "5:4")
+    }
+
+    /// Every place libyaml starts a token reads a `#` there as a comment, blank or not.
+    @Test(
+        .timeLimit(.minutes(1)),
+        arguments: [
+            ("a: [#\n  *x]\n", "2:3"), ("a: [ #\n  *x]\n", "2:3"), ("a: [1,#\n  *x]\n", "2:3"),
+            ("a: {#\n  k: *x}\n", "2:6"), ("a: {k: 1,#\n  j: *x}\n", "2:6"),
+            // A `]` inside the comment must not close the collection in the scan.
+            ("a: [\"q\"# ]\n  , *x]\n", "2:5"), ("a: [[1]# ]\n  , *x]\n", "2:5"),
+            ("a: [{k: 1}# ]\n  , *x]\n", "2:5"), ("a: [b\n# ]\n  , *x]\n", "3:5"),
+            ("a: [\"q\",#c\n  &x 1]\n", "2:3"), ("a: [b, [#\n  *x]]\n", "2:3"),
+        ])
+    func commentsWhereATokenStarts(_ text: String, _ position: String) {
+        let findings = YAMLSafetyScan.scan(text)
+        #expect(findings.map { "\($0.line):\($0.column)" } == [position], "\(text)")
+    }
+
+    /// A `#` inside a plain scalar without a blank before it is text, as libyaml reads it,
+    /// and `&` or `*` inside text is never refused.
+    @Test func hashAndMarksInsideTextStayText() throws {
+        let root = try Self.root(
+            "a: [b#c, d]\nb: x#y\nc: \"q\" # c\nd: GET /*\ne: [/**, \"/v1/**\"]\nf: a*b\n")
+        #expect(root["a"]?[index: 0]?.string == "b#c")
+        #expect(root["b"]?.string == "x#y")
+        #expect(root["c"]?.string == "q")
+        #expect(root["d"]?.string == "GET /*")
+        #expect(root["e"]?[index: 0]?.string == "/**")
+        #expect(root["e"]?[index: 1]?.string == "/v1/**")
+        #expect(root["f"]?.string == "a*b")
     }
 
     @Test func textThatLooksLikeAnAnchorIsText() throws {

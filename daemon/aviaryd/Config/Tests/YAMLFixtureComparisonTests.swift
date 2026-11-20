@@ -37,6 +37,9 @@ import Testing
         "yaml/custom-tag.yaml":
             "the old reader has no tags: it reads `!deny allowlist` and `!!timestamp 2026-11-14` "
             + "as plain text, where spec 13.7 refuses custom tags",
+        "yaml/integer-beyond-exact.yaml":
+            "the old reader reads 9007199254740993 as an integer; the YAML pass refuses integers "
+            + "beyond 2^53, which have no exact JSON number",
         "yaml/flow-and-block.yaml":
             "the old reader reads no flow collections other than [] and {}, and no block "
             + "scalars, so it refuses this valid file",

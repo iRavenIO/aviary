@@ -8,6 +8,7 @@
     "schema": {
       "type": "integer",
       "minimum": 0,
+      "maximum": 1,
       "x-aviary-note": "Currently 1; the version gate handles other values."
     },
     "kind": {

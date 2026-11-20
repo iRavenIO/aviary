@@ -58,12 +58,15 @@ public enum VersionGate {
             }
         }
 
+        /// The scalar of `node`. A number whose fraction is zero (`1.0`) reads as its integer,
+        /// as the schema pass reads it.
         init?(_ node: ConfigNode) {
             switch node.value {
             case .string(let s): self = .string(s)
             case .bool(let b): self = .bool(b)
-            case .int(let i): self = .int(i)
-            default: return nil
+            default:
+                guard let i = node.wholeNumber else { return nil }
+                self = .int(i)
             }
         }
     }
@@ -101,7 +104,7 @@ public enum VersionGate {
                 default: return false
                 }
             case .greaterThan(let limit):
-                guard let written = node.int else { return false }
+                guard let written = node.wholeNumber else { return false }
                 return written > limit
             }
         }
