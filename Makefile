@@ -27,12 +27,17 @@ build-go:
 	cd guest/linux && GOOS=linux GOARCH=arm64 $(GO) build -trimpath -tags aviary_health \
 		-ldflags "-X main.version=$(APP_VERSION)" -o ../../.build/go/aviary-guest-health ./cmd/aviary-guest
 	cd gateway && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
+	# The development netstack carries the Debug-only relay (plan ruling Q1). Release builds
+	# use the plain one above; tests/security/release-network.sh checks that.
+	cd gateway && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -tags aviary_devrelay \
+		-o ../.build/go/av-netstack-dev ./cmd/av-netstack
 	cd imagebuilder && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
 
 test-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "go test $$m"; (cd $$m && $(GO) test ./...); \
 	done
+	cd gateway && $(GO) test -tags aviary_devrelay ./...
 
 build-swift:
 	swift build
@@ -49,6 +54,7 @@ lint-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "golangci-lint $$m"; (cd $$m && golangci-lint run); \
 	done
+	cd gateway && golangci-lint run --build-tags aviary_devrelay
 
 # VM scenarios (plan R2). `make test` never boots a VM. The runner needs the virtualization
 # entitlement, so it is signed ad hoc with the daemon's entitlements.

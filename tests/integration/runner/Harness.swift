@@ -21,6 +21,7 @@ struct RepoPaths: Sendable {
 
     var healthGuest: URL { root.appendingPathComponent(".build/go/aviary-guest-health") }
     var imageBuilder: URL { root.appendingPathComponent(".build/go/avx-imagebuilder") }
+    var netstack: URL { root.appendingPathComponent(".build/go/av-netstack-dev") }
     var guestUnit: URL {
         root.appendingPathComponent("guest/linux/packaging/aviary-guest.service")
     }
@@ -384,10 +385,16 @@ final class Harness: Sendable {
         } catch {
             throw failure(error, while: "Opening the integration database")
         }
+        let network = BuildNetwork(
+            netstack: repo.netstack,
+            log: { log.event("netstack", ["text": .string($0)]) },
+            report: { log.event("gateway-stopped", ["text": .string($0)]) })
         let manager = VMManager(
             folder: folder, records: DatabaseVMRecords(database: database),
+            network: network.attacher,
             events: { event in log.event("vm-event", ["event": .string(String(describing: event))])
             })
+        network.stopsVMs(of: manager)
         let driver = BuildDriver(
             folder: folder, database: database,
             host: RunnerBuildHost(manager: manager, hooks: hooks),

@@ -5,8 +5,11 @@ import Foundation
 ///
 /// It decodes the `install` block and the names the build uses. Every top-level key of
 /// spec 12.1 is accepted; any other key is refused. The full schema check is M8.
-/// For Claude Code, `install.script` runs the native installer instead of
-/// `npm install -g` (amendment B20).
+/// For Claude Code, `install.script` calls the seed's install script
+/// `/usr/local/libexec/aviary-install-claude-code` with the version instead of
+/// `npm install -g` (amendment B20). That script downloads the native linux-arm64 binary at
+/// the version the image builder pins, checks it against the pinned SHA-256 and refuses any
+/// other version, so `install.version` must equal the image builder's pin.
 public struct AgentDefinition: Sendable, Equatable {
     /// The agent id, for example `claude-code`.
     public let id: String

@@ -12,17 +12,18 @@ import (
 // image that the app downloads. It changes only by a commit, never to a
 // folder that moves such as "current".
 //
-// It is empty until the commit that prepares approval point B1 of the M1 plan.
-// That commit reads the folder name from Ubuntu's server, not from memory.
-// While it is empty, fetch refuses to start.
-const PinnedRelease = ""
+// Read from Ubuntu's server by the managing session on 20 November 2026 (plan
+// section 1, "Pin sources"). The image's SHA-256 is not pinned here: it is
+// read from the folder's SHA256SUMS after its signature passes.
+const PinnedRelease = "release-20261017"
 
 // Pinned is the source the app downloads from. The host is the one spec 8.3
-// step 1 names; the folder and file names follow spikes/s1-netdoor/fetch-image.sh.
+// step 1 names; the folder and the file name are those of plan section 1,
+// not those of the spike 1 script.
 var Pinned = Source{
-	BaseURL: "https://cloud-images.ubuntu.com/noble/",
+	BaseURL: "https://cloud-images.ubuntu.com/releases/noble/",
 	Release: PinnedRelease,
-	Image:   "noble-server-cloudimg-arm64.img",
+	Image:   "ubuntu-24.04-server-cloudimg-arm64.img",
 }
 
 // Source names one OS image in one release folder.

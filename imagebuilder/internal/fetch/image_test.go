@@ -266,23 +266,27 @@ func TestSourceValidate(t *testing.T) {
 	}
 }
 
-// TestPinnedSource checks the product source. Until the commit that prepares
-// approval point B1 writes the release folder, it must refuse to start.
+// TestPinnedSource checks the product source against the pins of plan
+// section 1.
 func TestPinnedSource(t *testing.T) {
 	if Pinned.Release != PinnedRelease {
 		t.Fatal("Pinned does not use the PinnedRelease constant")
 	}
-	if !strings.HasPrefix(Pinned.BaseURL, "https://cloud-images.ubuntu.com/") {
-		t.Fatalf("base address %q is not on cloud-images.ubuntu.com", Pinned.BaseURL)
+	want := Source{
+		BaseURL: "https://cloud-images.ubuntu.com/releases/noble/",
+		Release: "release-20261017",
+		Image:   "ubuntu-24.04-server-cloudimg-arm64.img",
 	}
-	err := Pinned.Validate()
-	if PinnedRelease == "" {
-		if !errors.Is(err, ErrNoRelease) {
-			t.Fatalf("got %v, want ErrNoRelease", err)
-		}
-		return
+	if Pinned != want {
+		t.Fatalf("Pinned = %+v, want %+v", Pinned, want)
 	}
-	if err != nil {
+	if err := Pinned.Validate(); err != nil {
 		t.Fatal(err)
+	}
+	if got := Pinned.ImageURL(); got != "https://cloud-images.ubuntu.com/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-arm64.img" {
+		t.Fatalf("image address %q", got)
+	}
+	if got := Pinned.SignatureURL(); got != "https://cloud-images.ubuntu.com/releases/noble/release-20261017/SHA256SUMS.gpg" {
+		t.Fatalf("signature address %q", got)
 	}
 }

@@ -7,9 +7,7 @@
   collectManifest, cleanImage and poweroff (plan R6).
 */}}
 # Aviary base image {{.ImageID}}.
-# Claude Code {{.ClaudeCode.Version}} by its native installer (amendment B20).
-# Claude Code checksum source: {{.ClaudeCode.ChecksumSource}}
-# Claude Code download host: {{.ClaudeCode.DownloadHost}}
+# Claude Code {{.ClaudeCode.Version}}, its native linux-arm64 binary (amendment B20).
 # Node.js {{.Node.Version}} for linux-arm64.
 
 # No default user. uid 1000 belongs to agent (spec 8.3 step 6). No sudo.
@@ -98,38 +96,29 @@ fi
 {{- end}}
 {{- define "install-claude-code" -}}
 #!/bin/bash
-# Installs Claude Code with its native installer at the pinned version and checks the
-# binary's SHA-256 before it is installed (amendment B20).
-# Installer: {{.ClaudeCode.InstallerURL}}
-# Checksum source: {{.ClaudeCode.ChecksumSource}}
-# Download host: {{.ClaudeCode.DownloadHost}}
-# The installer runs with a home folder of its own, which is deleted afterwards. The binary
-# goes to /usr/local/bin/claude, owned by root, so agent cannot change it.
+# Installs Claude Code's native linux-arm64 binary at the pinned version and checks its
+# SHA-256 before it is installed (amendment B20). The upstream install script is not run:
+# it installs into a user's home folder and takes its checksum from the download host.
+# The binary goes to /usr/local/bin/claude, owned by root, so agent cannot change it.
+# Only the pinned version installs.
 set -euo pipefail
 pinned={{shq .ClaudeCode.Version}}
 if [ "$#" -ne 1 ] || [ "$1" != "$pinned" ]; then
   echo "aviary-install-claude-code: expected version $pinned, got ${1:-none}" >&2
   exit 2
 fi
-url={{shq .ClaudeCode.InstallerURL}}
+url={{shq .ClaudeCode.BinaryURL}}
 want={{shq .ClaudeCode.BinarySHA256}}
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
-  --location --output "$stage/installer" "$url"
-mkdir "$stage/home"
-HOME="$stage/home" bash "$stage/installer" {{installerArgs .ClaudeCode}}
-bin="$stage/home/"{{shq .ClaudeCode.BinaryPath}}
-if [ ! -f "$bin" ]; then
-  echo "aviary-install-claude-code: the installer left no binary at $bin" >&2
-  exit 1
-fi
-got=$(sha256sum "$bin" | cut -d ' ' -f 1)
+  --location --output "$stage/claude" "$url"
+got=$(sha256sum "$stage/claude" | cut -d ' ' -f 1)
 if [ "$got" != "$want" ]; then
   echo "aviary-install-claude-code: the binary's SHA-256 is $got, expected $want" >&2
   exit 1
 fi
-install -o root -g root -m 0755 "$bin" /usr/local/bin/claude
+install -o root -g root -m 0755 "$stage/claude" /usr/local/bin/claude
 {{- end}}
 {{- define "base-build" -}}
 #!/bin/bash

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
-	"path"
 	"regexp"
 	"strings"
 	"text/template"
@@ -32,21 +31,24 @@ const (
 	GuestFileName = "aviary-guest"
 	// GuestPath is where the base build installs the guest binary (spec 8.3 step 6).
 	GuestPath = "/usr/local/libexec/aviary-guest"
-	// ClaudeInstallWrapper is the script that installs Claude Code with its native installer
-	// (amendment B20). The agent definition's install script calls it with the version.
-	// Spec is silent: the wrapper and its path.
-	ClaudeInstallWrapper = "/usr/local/libexec/aviary-install-claude-code"
+	// ClaudeInstallScript downloads Claude Code's native binary at the pinned version, checks
+	// it and installs it as /usr/local/bin/claude (amendment B20). The agent definition's
+	// install script calls it with the version and it refuses any other version.
+	// Spec is silent: the script and its path.
+	ClaudeInstallScript = "/usr/local/libexec/aviary-install-claude-code"
+	// ClaudeBinaryPath is where the binary is installed, owned by root, mode 0755.
+	ClaudeBinaryPath = "/usr/local/bin/claude"
 	// NodeInstallScript installs the Node.js tarball. Spec is silent: its path.
 	NodeInstallScript = "/usr/local/libexec/aviary-install-node"
 	// BaseBuildScript runs the base build once, from cloud-init's runcmd.
 	BaseBuildScript = "/usr/local/libexec/aviary-base-build"
-	// VersionPlaceholder in an installer argument is replaced by the pinned version, as
-	// `${version}` in the install script of spec 12.1.
+	// VersionPlaceholder is where the agent definition's install script takes the version,
+	// as `${version}` in spec 12.1.
 	VersionPlaceholder = "${version}"
 )
 
-// Node holds the pinned Node.js 22 LTS tarball (spec 8.3 step 5). The values are read from
-// the Node.js downloads before approval point B2, never from memory.
+// Node holds the pinned Node.js 22 LTS tarball (spec 8.3 step 5). The product's values are
+// in pins.go.
 type Node struct {
 	// Version without the leading v, for example the version printed by `node --version`
 	// without its v. It must be a 22 release.
@@ -57,25 +59,16 @@ type Node struct {
 	SHA256 string
 }
 
-// ClaudeCode holds the pinned native installer of Claude Code (amendment B20). Every value
-// is read from Claude Code's official documentation before approval point B2, never from
-// memory.
+// ClaudeCode holds the pinned native binary of Claude Code (amendment B20 as ruled in plan
+// section 1). The guest does not run the upstream install script: it downloads the binary at
+// the pinned version, checks it against the pinned SHA-256 and installs it. The product's
+// values are in pins.go.
 type ClaudeCode struct {
 	// Version is the pinned version.
 	Version string
-	// InstallerURL is the installer's address.
-	InstallerURL string
-	// InstallerArgs are the arguments the installer takes; VersionPlaceholder marks where the
-	// version goes. Spec is silent: the installer is run with bash.
-	InstallerArgs []string
-	// ChecksumSource names where the binary's SHA-256 was read. It is recorded in the image.
-	ChecksumSource string
-	// DownloadHost is the host the installer downloads the binary from. The build rules of
-	// spec 8.3 step 4 allow it (M3); the seed records it.
-	DownloadHost string
-	// BinaryPath is where the installer leaves the binary, relative to the home folder it
-	// runs with. Spec is silent: the plan lists this as unknown (section 9 risks).
-	BinaryPath string
+	// BinaryURL is the address of the linux-arm64 binary of Version. Its path ends in
+	// /<Version>/linux-arm64/claude, as ClaudeCodeBinaryURL builds it.
+	BinaryURL string
 	// BinarySHA256 is the binary's SHA-256 in lowercase hex.
 	BinarySHA256 string
 }
@@ -91,7 +84,7 @@ type Values struct {
 	GuestUnit string
 	// Node is the pinned Node.js tarball.
 	Node Node
-	// ClaudeCode is the pinned native installer.
+	// ClaudeCode is the pinned native binary.
 	ClaudeCode ClaudeCode
 }
 
@@ -106,8 +99,6 @@ var (
 	sha256Pattern      = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	node22Pattern      = regexp.MustCompile(`^22\.[0-9]+\.[0-9]+$`)
 	pinnedPattern      = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
-	hostPattern        = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
-	relativePathChars  = regexp.MustCompile(`^[A-Za-z0-9._+/-]+$`)
 	errValueNotSet     = errors.New("is not set")
 	errValueNotAllowed = errors.New("is not allowed")
 )
@@ -128,11 +119,7 @@ func (v Values) Validate() error {
 	check("Node.SHA256", matches(v.Node.SHA256, sha256Pattern))
 	c := v.ClaudeCode
 	check("ClaudeCode.Version", matches(c.Version, pinnedPattern))
-	check("ClaudeCode.InstallerURL", httpsURL(c.InstallerURL))
-	check("ClaudeCode.InstallerArgs", installerArgs(c.InstallerArgs))
-	check("ClaudeCode.ChecksumSource", oneLine(c.ChecksumSource))
-	check("ClaudeCode.DownloadHost", matches(c.DownloadHost, hostPattern))
-	check("ClaudeCode.BinaryPath", relativePath(c.BinaryPath))
+	check("ClaudeCode.BinaryURL", binaryURL(c.BinaryURL, c.Version))
 	check("ClaudeCode.BinarySHA256", matches(c.BinarySHA256, sha256Pattern))
 	return errors.Join(errs...)
 }
@@ -170,35 +157,16 @@ func httpsURL(s string) error {
 	return nil
 }
 
-func installerArgs(args []string) error {
-	if len(args) == 0 {
-		return errValueNotSet
+// binaryURL checks a plain https address whose path names the version's linux-arm64 binary,
+// so the address and the pinned version cannot drift apart.
+func binaryURL(s, version string) error {
+	if err := httpsURL(s); err != nil {
+		return err
 	}
-	withVersion := false
-	for _, a := range args {
-		if a == "" {
-			return fmt.Errorf("%w: an empty argument", errValueNotAllowed)
-		}
-		if err := oneLine(a); err != nil {
-			return err
-		}
-		if strings.Contains(a, VersionPlaceholder) {
-			withVersion = true
-		}
-	}
-	if !withVersion {
-		return fmt.Errorf("%w: no argument holds %s, so the version would not be pinned", errValueNotAllowed, VersionPlaceholder)
-	}
-	return nil
-}
-
-func relativePath(p string) error {
-	if p == "" {
-		return errValueNotSet
-	}
-	if !relativePathChars.MatchString(p) || strings.HasPrefix(p, "/") || path.Clean(p) != p ||
-		p == "." || p == ".." || strings.HasPrefix(p, "../") {
-		return fmt.Errorf("%w: %q is not a clean relative path", errValueNotAllowed, p)
+	u, _ := url.Parse(s)
+	if u.RawQuery != "" || u.Fragment != "" || version == "" ||
+		!strings.HasSuffix(u.Path, "/"+version+"/linux-arm64/claude") {
+		return fmt.Errorf("%w: %q is not the linux-arm64 binary of version %q", errValueNotAllowed, s, version)
 	}
 	return nil
 }
@@ -225,10 +193,9 @@ func Render(templates fs.FS, v Values) (Seed, error) {
 	}
 	var t *template.Template
 	funcs := template.FuncMap{
-		"shq":           shellQuote,
-		"indent":        indent,
-		"json":          jsonString,
-		"installerArgs": func(c ClaudeCode) string { return shellArgs(c.InstallerArgs, c.Version) },
+		"shq":    shellQuote,
+		"indent": indent,
+		"json":   jsonString,
 		"include": func(name string, data any) (string, error) {
 			var b strings.Builder
 			if err := t.ExecuteTemplate(&b, name, data); err != nil {
@@ -258,15 +225,6 @@ func Render(templates fs.FS, v Values) (Seed, error) {
 // shellQuote quotes s for a POSIX shell as one word.
 func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-// shellArgs puts the version in place of VersionPlaceholder and quotes every argument.
-func shellArgs(args []string, version string) string {
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = shellQuote(strings.ReplaceAll(a, VersionPlaceholder, version))
-	}
-	return strings.Join(quoted, " ")
 }
 
 // indent puts n spaces before every line that is not empty, for a YAML block scalar. One

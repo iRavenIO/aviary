@@ -46,13 +46,9 @@ func fixtureValues() Values {
 			SHA256:     strings.Repeat("ab", 32),
 		},
 		ClaudeCode: ClaudeCode{
-			Version:        "0.0.1",
-			InstallerURL:   "https://installer-fixture.example/install-fixture",
-			InstallerArgs:  []string{"--fixture-version", "${version}"},
-			ChecksumSource: "https://installer-fixture.example/checksums-fixture",
-			DownloadHost:   "downloads-fixture.example",
-			BinaryPath:     "fixture/bin/claude",
-			BinarySHA256:   strings.Repeat("cd", 32),
+			Version:      "0.0.1",
+			BinaryURL:    "https://claude-fixture.example/releases/0.0.1/linux-arm64/claude",
+			BinarySHA256: strings.Repeat("cd", 32),
 		},
 	}
 }
@@ -263,28 +259,24 @@ func TestEveryItemIsPresent(t *testing.T) {
 		indexOf(t, cmds, NodeInstallScript)
 	})
 
-	t.Run("Claude Code by the native installer", func(t *testing.T) {
-		script, _, perms := writeFile(t, ud, ClaudeInstallWrapper)
-		if perms != "'0755'" {
-			t.Errorf("mode %s", perms)
+	t.Run("Claude Code as the pinned native binary", func(t *testing.T) {
+		script, owner, perms := writeFile(t, ud, ClaudeInstallScript)
+		if owner != "root:root" || perms != "'0755'" {
+			t.Errorf("owner %s mode %s", owner, perms)
 		}
 		sc := commands(script)
 		for _, want := range []string{
 			"pinned='0.0.1'",
-			"url='" + v.ClaudeCode.InstallerURL + "'",
+			"url='" + v.ClaudeCode.BinaryURL + "'",
 			"want='" + v.ClaudeCode.BinarySHA256 + "'",
-			`HOME="$stage/home" bash "$stage/installer" '--fixture-version' '0.0.1'`,
-			`bin="$stage/home/"'fixture/bin/claude'`,
-			`install -o root -g root -m 0755 "$bin" /usr/local/bin/claude`,
+			`install -o root -g root -m 0755 "$stage/claude" ` + ClaudeBinaryPath,
 		} {
 			indexOf(t, sc, want)
 		}
-		for _, want := range []string{v.ClaudeCode.ChecksumSource, v.ClaudeCode.DownloadHost} {
-			if !strings.Contains(script, want) {
-				t.Errorf("the wrapper does not record %s", want)
-			}
+		if strings.Contains(script, "bash \"$stage") || strings.Contains(script, "install.sh") {
+			t.Error("the install step runs an installer script")
 		}
-		indexOf(t, cmds, ClaudeInstallWrapper+" '0.0.1'")
+		indexOf(t, cmds, ClaudeInstallScript+" '0.0.1'")
 	})
 
 	t.Run("console=hvc0 and update-grub", func(t *testing.T) {
@@ -349,7 +341,7 @@ func TestEveryItemIsPresent(t *testing.T) {
 		order := []string{
 			"apt-get update",
 			NodeInstallScript,
-			ClaudeInstallWrapper + " '0.0.1'",
+			ClaudeInstallScript + " '0.0.1'",
 			"update-grub",
 			"systemctl enable aviary-guest.service",
 			"apt-get purge -y openssh-server snapd unattended-upgrades",
@@ -391,19 +383,15 @@ func TestNoNpmInstallAndNoMise(t *testing.T) {
 
 func TestUnsetValueFails(t *testing.T) {
 	cases := map[string]func(*Values){
-		"ImageID":                   func(v *Values) { v.ImageID = "" },
-		"InstanceID":                func(v *Values) { v.InstanceID = "" },
-		"GuestUnit":                 func(v *Values) { v.GuestUnit = "" },
-		"Node.Version":              func(v *Values) { v.Node.Version = "" },
-		"Node.TarballURL":           func(v *Values) { v.Node.TarballURL = "" },
-		"Node.SHA256":               func(v *Values) { v.Node.SHA256 = "" },
-		"ClaudeCode.Version":        func(v *Values) { v.ClaudeCode.Version = "" },
-		"ClaudeCode.InstallerURL":   func(v *Values) { v.ClaudeCode.InstallerURL = "" },
-		"ClaudeCode.InstallerArgs":  func(v *Values) { v.ClaudeCode.InstallerArgs = nil },
-		"ClaudeCode.ChecksumSource": func(v *Values) { v.ClaudeCode.ChecksumSource = "" },
-		"ClaudeCode.DownloadHost":   func(v *Values) { v.ClaudeCode.DownloadHost = "" },
-		"ClaudeCode.BinaryPath":     func(v *Values) { v.ClaudeCode.BinaryPath = "" },
-		"ClaudeCode.BinarySHA256":   func(v *Values) { v.ClaudeCode.BinarySHA256 = "" },
+		"ImageID":                 func(v *Values) { v.ImageID = "" },
+		"InstanceID":              func(v *Values) { v.InstanceID = "" },
+		"GuestUnit":               func(v *Values) { v.GuestUnit = "" },
+		"Node.Version":            func(v *Values) { v.Node.Version = "" },
+		"Node.TarballURL":         func(v *Values) { v.Node.TarballURL = "" },
+		"Node.SHA256":             func(v *Values) { v.Node.SHA256 = "" },
+		"ClaudeCode.Version":      func(v *Values) { v.ClaudeCode.Version = "" },
+		"ClaudeCode.BinaryURL":    func(v *Values) { v.ClaudeCode.BinaryURL = "" },
+		"ClaudeCode.BinarySHA256": func(v *Values) { v.ClaudeCode.BinarySHA256 = "" },
 	}
 	for field, unset := range cases {
 		t.Run(field, func(t *testing.T) {
@@ -422,22 +410,31 @@ func TestUnsetValueFails(t *testing.T) {
 
 func TestBadValuesAreRefused(t *testing.T) {
 	cases := map[string]func(*Values){
-		"Node over http":                  func(v *Values) { v.Node.TarballURL = "http://node-fixture.example/n.tar.xz" },
-		"Node 20":                         func(v *Values) { v.Node.Version = "20.1.0" },
-		"Node with a leading v":           func(v *Values) { v.Node.Version = "v22.0.1" },
-		"short Node SHA-256":              func(v *Values) { v.Node.SHA256 = "abcd" },
-		"upper case SHA-256":              func(v *Values) { v.ClaudeCode.BinarySHA256 = strings.Repeat("AB", 32) },
-		"unpinned Claude Code":            func(v *Values) { v.ClaudeCode.Version = "<pinned>" },
-		"Claude Code latest":              func(v *Values) { v.ClaudeCode.Version = "latest" },
-		"installer over http":             func(v *Values) { v.ClaudeCode.InstallerURL = "http://installer-fixture.example/i" },
-		"installer with a quote":          func(v *Values) { v.ClaudeCode.InstallerURL = "https://installer-fixture.example/i'x" },
-		"installer args without version":  func(v *Values) { v.ClaudeCode.InstallerArgs = []string{"--fixture"} },
-		"installer arg with a newline":    func(v *Values) { v.ClaudeCode.InstallerArgs = []string{"${version}\nreboot"} },
-		"checksum source over two lines":  func(v *Values) { v.ClaudeCode.ChecksumSource = "a\nb" },
-		"download host with a scheme":     func(v *Values) { v.ClaudeCode.DownloadHost = "https://downloads-fixture.example" },
-		"absolute binary path":            func(v *Values) { v.ClaudeCode.BinaryPath = "/usr/bin/claude" },
-		"binary path out of the home":     func(v *Values) { v.ClaudeCode.BinaryPath = "../claude" },
-		"binary path with a space":        func(v *Values) { v.ClaudeCode.BinaryPath = "a b/claude" },
+		"Node over http":        func(v *Values) { v.Node.TarballURL = "http://node-fixture.example/n.tar.xz" },
+		"Node 20":               func(v *Values) { v.Node.Version = "20.1.0" },
+		"Node with a leading v": func(v *Values) { v.Node.Version = "v22.0.1" },
+		"short Node SHA-256":    func(v *Values) { v.Node.SHA256 = "abcd" },
+		"upper case SHA-256":    func(v *Values) { v.ClaudeCode.BinarySHA256 = strings.Repeat("AB", 32) },
+		"unpinned Claude Code":  func(v *Values) { v.ClaudeCode.Version = "<pinned>" },
+		"Claude Code latest":    func(v *Values) { v.ClaudeCode.Version = "latest" },
+		"binary over http": func(v *Values) {
+			v.ClaudeCode.BinaryURL = "http://claude-fixture.example/releases/0.0.1/linux-arm64/claude"
+		},
+		"binary with a quote": func(v *Values) {
+			v.ClaudeCode.BinaryURL = "https://claude-fixture.example/rel'eases/0.0.1/linux-arm64/claude"
+		},
+		"binary of another version": func(v *Values) {
+			v.ClaudeCode.BinaryURL = "https://claude-fixture.example/releases/0.0.2/linux-arm64/claude"
+		},
+		"binary of another platform": func(v *Values) {
+			v.ClaudeCode.BinaryURL = "https://claude-fixture.example/releases/0.0.1/linux-x64/claude"
+		},
+		"binary with a query": func(v *Values) {
+			v.ClaudeCode.BinaryURL = "https://claude-fixture.example/releases/0.0.1/linux-arm64/claude?x=1"
+		},
+		"binary address over two lines": func(v *Values) {
+			v.ClaudeCode.BinaryURL = "https://claude-fixture.example/\n0.0.1/linux-arm64/claude"
+		},
 		"image id with a quote":           func(v *Values) { v.ImageID = `base"1` },
 		"instance id with a newline":      func(v *Values) { v.InstanceID = "build\nx" },
 		"guest unit without an ExecStart": func(v *Values) { v.GuestUnit = "[Unit]\n" },
@@ -472,30 +469,39 @@ func TestMissingKeyFails(t *testing.T) {
 	}
 }
 
-// TestAgentDefinitionCallsTheWrapper checks the seam with the agent definition that ships in
-// the app: its install script calls the wrapper this seed writes, with the version.
-func TestAgentDefinitionCallsTheWrapper(t *testing.T) {
+// TestAgentDefinitionCallsTheInstallScript checks the seam with the agent definition that
+// ships in the app: its install script calls the script this seed writes, with the version,
+// and its version is the pinned one, or the placeholder while Claude Code is not pinned.
+func TestAgentDefinitionCallsTheInstallScript(t *testing.T) {
 	b, err := os.ReadFile("../../../apps/Aviary/Resources/agents/claude-code.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var def struct {
 		Install struct {
-			Script string `json:"script"`
-			Verify string `json:"verify"`
+			Script  string `json:"script"`
+			Version string `json:"version"`
+			Verify  string `json:"verify"`
 		} `json:"install"`
 	}
 	if err := json.Unmarshal(b, &def); err != nil {
 		t.Fatal(err)
 	}
-	if def.Install.Script != ClaudeInstallWrapper+" "+VersionPlaceholder {
-		t.Errorf("install.script = %q, want %q", def.Install.Script, ClaudeInstallWrapper+" "+VersionPlaceholder)
+	if def.Install.Script != ClaudeInstallScript+" "+VersionPlaceholder {
+		t.Errorf("install.script = %q, want %q", def.Install.Script, ClaudeInstallScript+" "+VersionPlaceholder)
 	}
 	if bytes.Contains(b, []byte("npm")) {
 		t.Error("the agent definition still mentions npm")
 	}
 	if def.Install.Verify != "claude --version" {
 		t.Errorf("install.verify = %q", def.Install.Verify)
+	}
+	want := ClaudeCodeVersion
+	if want == "" {
+		want = "<pinned>"
+	}
+	if def.Install.Version != want {
+		t.Errorf("install.version = %q, want %q (the pin in pins.go)", def.Install.Version, want)
 	}
 }
 
@@ -551,13 +557,16 @@ func stubs(t *testing.T, scripts map[string]string) (dir, log string) {
 	return dir, log
 }
 
-// curlStub writes the file named by $STUB_DOWNLOAD to the path after --output.
+// curlStub writes the file named by $STUB_DOWNLOAD to the path after --output and logs the
+// address, its last argument.
 const curlStub = `out=
+url=
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --output ]; then out=$2; shift; fi
+  url=$1
   shift
 done
-echo "curl" >> "$STUB_LOG"
+echo "curl $url" >> "$STUB_LOG"
 cp "$STUB_DOWNLOAD" "$out"
 `
 
@@ -593,14 +602,11 @@ func readLog(t *testing.T, log string) string {
 }
 
 func TestClaudeInstallScript(t *testing.T) {
-	binary := []byte("fixture claude binary\n")
-	// The fake installer writes the binary where BinaryPath says and records its arguments.
-	installer := filepath.Join(t.TempDir(), "installer")
-	fake := "mkdir -p \"$HOME/fixture/bin\"\nprintf 'fixture claude binary\\n' > \"$HOME/fixture/bin/claude\"\necho \"installer $*\" >> \"$STUB_LOG\"\n"
-	if err := os.WriteFile(installer, []byte(fake), 0o644); err != nil {
+	binary := filepath.Join(t.TempDir(), "claude")
+	content := []byte("fixture claude binary\n")
+	if err := os.WriteFile(binary, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-
 	cases := []struct {
 		name      string
 		sha       string
@@ -608,27 +614,28 @@ func TestClaudeInstallScript(t *testing.T) {
 		wantOK    bool
 		installed bool
 	}{
-		{"matching SHA-256", sha256Hex(binary), []string{"0.0.1"}, true, true},
+		{"matching SHA-256", sha256Hex(content), []string{"0.0.1"}, true, true},
 		{"SHA-256 differs", sha256Hex([]byte("another binary")), []string{"0.0.1"}, false, false},
-		{"another version", sha256Hex(binary), []string{"0.0.2"}, false, false},
-		{"no version", sha256Hex(binary), nil, false, false},
+		{"another version", sha256Hex(content), []string{"0.0.2"}, false, false},
+		{"no version", sha256Hex(content), nil, false, false},
+		{"two versions", sha256Hex(content), []string{"0.0.1", "0.0.1"}, false, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			v := fixtureValues()
 			v.ClaudeCode.BinarySHA256 = c.sha
-			script, _, _ := writeFile(t, render(t, v).UserData, ClaudeInstallWrapper)
+			script, _, _ := writeFile(t, render(t, v).UserData, ClaudeInstallScript)
 			dir, log := stubs(t, map[string]string{"curl": curlStub})
-			out, err := runScript(t, script, dir, log, installer, c.arg...)
+			out, err := runScript(t, script, dir, log, binary, c.arg...)
 			if (err == nil) != c.wantOK {
 				t.Fatalf("exit error = %v, want success %v\n%s", err, c.wantOK, out)
 			}
 			calls := readLog(t, log)
-			if got := strings.Contains(calls, "install -o root -g root -m 0755 ") && strings.Contains(calls, " /usr/local/bin/claude"); got != c.installed {
+			if got := strings.Contains(calls, "install -o root -g root -m 0755 ") && strings.Contains(calls, " "+ClaudeBinaryPath); got != c.installed {
 				t.Errorf("binary installed = %v, want %v\ncalls:\n%s", got, c.installed, calls)
 			}
-			if c.wantOK && !strings.Contains(calls, "installer --fixture-version 0.0.1\n") {
-				t.Errorf("the installer did not get the pinned version\ncalls:\n%s", calls)
+			if c.wantOK && !strings.Contains(calls, "curl "+v.ClaudeCode.BinaryURL+"\n") {
+				t.Errorf("curl did not fetch the pinned binary\ncalls:\n%s", calls)
 			}
 		})
 	}

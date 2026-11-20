@@ -991,10 +991,17 @@ final class LiveForegroundServices: ForegroundServices {
         }
         let output = setup.output
         let log = setup.log
+        // Plan task 27: in a Debug build a build VM gets av-netstack, which sits beside the
+        // image builder in Contents/Helpers; a Release build drains every VM's network.
+        let network = BuildNetwork(
+            netstack: setup.resources.imageBuilder.deletingLastPathComponent()
+                .appendingPathComponent(BuildNetwork.netstackName),
+            log: { log.write($0) }, report: { output.printError("error: \($0)") })
         let manager = VMManager(
             folder: setup.folder, records: DatabaseVMRecords(database: database),
             driverFactory: VirtualizationDriverFactory(),
             budget: MemoryBudget(fraction: ForegroundPlan.memoryFraction(setup.config)),
+            network: network.attacher,
             events: { event in
                 if case .waitingForMemory(let requested, let available) = event {
                     output.printError(
@@ -1002,6 +1009,7 @@ final class LiveForegroundServices: ForegroundServices {
                             + "\(available) are free in the budget.")
                 }
             })
+        network.stopsVMs(of: manager)
         let driver = BuildDriver(
             folder: setup.folder, database: database, host: VMManagerBuildHost(manager: manager),
             notes: { text in

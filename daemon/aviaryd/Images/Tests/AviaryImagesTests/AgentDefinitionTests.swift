@@ -44,7 +44,9 @@ import Testing
         #expect(definition.install.verify == "claude --version")
     }
 
-    @Test func bundledClaudeCodeUsesTheNativeInstaller() throws {
+    /// The script is the one the seed writes (`seed.ClaudeInstallScript` in the image builder),
+    /// which installs the pinned native binary (B20).
+    @Test func bundledClaudeCodeCallsTheSeedInstallScript() throws {
         let definition = try AgentDefinition.load(contentsOf: Self.bundledURL)
         let script = definition.install.script
         #expect(!script.contains("npm"))

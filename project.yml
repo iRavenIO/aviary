@@ -78,12 +78,17 @@ targets:
           set -eu
           go_out="${SRCROOT}/.build/go"
           app="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
-          for f in avx-imagebuilder aviary-guest; do
+          for f in avx-imagebuilder aviary-guest av-netstack av-netstack-dev; do
             [ -f "${go_out}/${f}" ] || { echo "error: ${go_out}/${f} is missing; run make build-go" >&2; exit 1; }
           done
           mkdir -p "${app}/Helpers" "${app}/Resources/guest" "${app}/Resources/cloud-init"
           cp "${go_out}/avx-imagebuilder" "${app}/Helpers/avx-imagebuilder"
           codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/avx-imagebuilder"
+          # A Debug app carries the netstack with the development relay; any other
+          # configuration carries the plain one (plan ruling Q1).
+          if [ "${CONFIGURATION}" = Debug ]; then ns=av-netstack-dev; else ns=av-netstack; fi
+          cp "${go_out}/${ns}" "${app}/Helpers/av-netstack"
+          codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/av-netstack"
           cp "${go_out}/aviary-guest" "${app}/Resources/guest/aviary-guest-linux-arm64"
           rsync -a --exclude .gitkeep "${SRCROOT}/imagebuilder/templates/" "${app}/Resources/cloud-init/"
           cp "${SRCROOT}/guest/linux/packaging/aviary-guest.service" "${app}/Resources/guest/aviary-guest.service"
