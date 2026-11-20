@@ -1,2 +1,29 @@
-// aviaryd, the Aviary daemon. In M0 it only prints its version and exits.
-print("aviaryd 0.0.0")
+// aviaryd, the Aviary daemon.
+//
+// In M1 it runs only in the foreground, started by `aviary image build` (ruling Q2):
+// `aviaryd image build --project <path>` or `aviaryd base build`. ForegroundCommands.swift holds
+// the work; this file wires it to the process. M2 adds the XPC service.
+import Darwin
+import Dispatch
+import Foundation
+
+// The command that started aviaryd may go away; its pipe then reads end of file. A write to it
+// must not kill aviaryd in the middle of a build's cleanup.
+signal(SIGPIPE, SIG_IGN)
+
+let runner = ForegroundRunner(environment: .live(), makeServices: LiveForegroundServices.make)
+let work = Task { await runner.run(Array(CommandLine.arguments.dropFirst())) }
+
+// SIGINT (Ctrl-C reaches the whole process group), SIGTERM and SIGHUP cancel the build. The
+// build then stops at its current step, cleans up and records itself as cancelled.
+let signalSources = [SIGINT, SIGTERM, SIGHUP].map { number in
+    signal(number, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+    source.setEventHandler { work.cancel() }
+    source.resume()
+    return source
+}
+
+let status = await work.value
+for source in signalSources { source.cancel() }
+exit(status)

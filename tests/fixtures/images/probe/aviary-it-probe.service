@@ -1,0 +1,10 @@
+[Unit]
+Description=Aviary integration probe (test images only)
+After=aviary-guest.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/aviary-it-probe
+
+[Install]
+WantedBy=multi-user.target

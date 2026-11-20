@@ -1,0 +1,17 @@
+# Integration fixture (plan task 20): GI-9, a build that is cancelled or whose daemon is killed
+# while this step runs. The marker line tells the runner the step has started.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  steps:
+    - name: variant
+      run: echo "variant @VARIANT@" > /etc/aviary-it-variant
+    - name: slow
+      timeout: 20m
+      run: |
+        echo "aviary-it: slow step started"
+        sleep 900

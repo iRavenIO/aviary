@@ -1,0 +1,8 @@
+# Integration fixture (plan task 20): GI-14. A project with no image section uses the base image
+# and builds nothing.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"

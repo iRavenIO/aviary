@@ -1,0 +1,15 @@
+# Integration fixture (plan task 20): GI-9, a build whose step exits 1.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  steps:
+    - name: variant
+      run: echo "variant @VARIANT@" > /etc/aviary-it-variant
+    - name: fails
+      run: |
+        echo "aviary-it: this step fails on purpose"
+        exit 1

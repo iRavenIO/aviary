@@ -1,0 +1,15 @@
+# Integration fixture (plan task 20, ruling Q11): the same image as rosetta.yaml without
+# image.rosetta. A run VM booted from it has no Rosetta share, so the x86-64 test program must
+# not run.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  steps:
+    - name: marker
+      run: echo "aviary integration test image with Rosetta" > /etc/aviary-it-image
+  verify:
+    - test -s /etc/aviary-it-image

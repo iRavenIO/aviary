@@ -1,0 +1,15 @@
+# Integration fixture (plan task 20): rebuild-timing, apt-one.yaml with one apt package added.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  packages:
+    apt:
+      - tree
+      - pv
+  verify:
+    - tree --version
+    - pv --version

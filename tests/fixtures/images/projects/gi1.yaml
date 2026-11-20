@@ -1,0 +1,49 @@
+# Integration fixture (plan task 20): GI-1 in its v1 form (ruling Q8). image.packages.apt, one
+# step that installs a runtime by script, one step that downloads a tool and checks its SHA-256,
+# and image.verify for each. @RUN_CPUS@ is a run key: changing it must not change the image
+# (GI-6).
+#
+# Before approval point B3 the managing session reads each address and each SHA-256 from the
+# project's own download page and writes them here in one commit, never from memory. The runner
+# refuses to build this file while it holds PIN-ME.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  packages:
+    apt:
+      - tree
+  steps:
+    - name: runtime-lua
+      timeout: 15m
+      run: |
+        # A runtime installed by script: Lua from its source tarball (build-essential is in
+        # the base image).
+        url="PIN-ME"
+        sha256="PIN-ME"
+        work=$(mktemp -d)
+        curl -fsSL -o "$work/lua.tar.gz" "$url"
+        echo "$sha256  $work/lua.tar.gz" | sha256sum -c -
+        tar -xzf "$work/lua.tar.gz" -C "$work" --strip-components=1
+        make -C "$work" linux
+        make -C "$work" install INSTALL_TOP=/usr/local
+        rm -rf "$work"
+    - name: tool-shfmt
+      run: |
+        # A tool downloaded as one binary and checked against its SHA-256.
+        url="PIN-ME"
+        sha256="PIN-ME"
+        curl -fsSL -o /usr/local/bin/shfmt.download "$url"
+        echo "$sha256  /usr/local/bin/shfmt.download" | sha256sum -c -
+        install -m 0755 /usr/local/bin/shfmt.download /usr/local/bin/shfmt
+        rm -f /usr/local/bin/shfmt.download
+  verify:
+    - tree --version
+    - lua -v
+    - shfmt --version
+run:
+  vm:
+    cpus: @RUN_CPUS@

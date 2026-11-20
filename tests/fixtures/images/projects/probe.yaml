@@ -1,0 +1,16 @@
+# Integration fixture (plan task 20): the test image of the boot scenarios (boot-hello,
+# stop-deletes, two-boots, seal-digest). The runner adds the probe steps of
+# tests/fixtures/images/probe/ when it builds it. @PROJECT_ID@ and @PROJECT_PATH@ are filled in
+# by the runner.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  steps:
+    - name: marker
+      run: echo "aviary integration test image" > /etc/aviary-it-image
+  verify:
+    - test -s /etc/aviary-it-image

@@ -1,0 +1,14 @@
+# Integration fixture (plan task 20): rebuild-timing, the image before one apt package is added.
+# Spec 17.11 (L7495-7496): the rebuild after adding one apt package takes at most 3 minutes.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  packages:
+    apt:
+      - tree
+  verify:
+    - tree --version

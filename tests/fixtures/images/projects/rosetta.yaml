@@ -1,0 +1,16 @@
+# Integration fixture (plan task 20, ruling Q11): the image of the rosetta scenario. It sets
+# image.rosetta, so a run VM booted from it gets the Rosetta share (spec 8.2). The runner adds
+# the probe steps and the x86-64 test program when it builds it.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  rosetta: true
+  steps:
+    - name: marker
+      run: echo "aviary integration test image with Rosetta" > /etc/aviary-it-image
+  verify:
+    - test -s /etc/aviary-it-image

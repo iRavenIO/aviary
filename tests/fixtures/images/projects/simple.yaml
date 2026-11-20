@@ -1,0 +1,14 @@
+# Integration fixture (plan task 20): a small image whose key changes with @VARIANT@. Used by
+# failures, status-sequence and retention, which need many cheap builds.
+schema: 1
+kind: Project
+project:
+  id: "@PROJECT_ID@"
+  name: "@PROJECT_ID@"
+  path: "@PROJECT_PATH@"
+image:
+  steps:
+    - name: variant
+      run: echo "variant @VARIANT@" > /etc/aviary-it-variant
+  verify:
+    - grep -q "variant @VARIANT@" /etc/aviary-it-variant

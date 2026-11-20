@@ -1,0 +1,35 @@
+#cloud-config
+# Smoke seed of the integration runner (plan tasks 20 and 29). It boots the stock Ubuntu cloud
+# image once with aviary-guest and nothing else: no packages, no network use, no default user.
+# The runner replaces __AVIARY_IMAGE_ID__ before it writes the seed.
+#
+# Everything runs in bootcmd, which cloud-init runs early on every boot. A later stage could wait
+# for a network that never comes: the VM's network device has no peer (ruling R7).
+
+# No default user: nobody logs in to a smoke VM.
+users: []
+
+# No package lists, no upgrades.
+package_update: false
+package_upgrade: false
+
+bootcmd:
+  # A login prompt on hvc0 hangs up every other writer on the console (B15).
+  - [systemctl, mask, --now, serial-getty@hvc0.service]
+  - [sh, -c, 'echo "aviary-smoke: bootcmd" > /dev/hvc0']
+  - |
+    set -eu
+    if [ ! -x /usr/local/libexec/aviary-guest ]; then
+      seed=$(mktemp -d)
+      mount -o ro /dev/disk/by-label/cidata "$seed"
+      install -d -m 0755 /usr/local/libexec /etc/aviary
+      install -o root -g root -m 0755 "$seed/aviary-guest" /usr/local/libexec/aviary-guest
+      install -o root -g root -m 0644 "$seed/aviary-guest.service" /etc/systemd/system/aviary-guest.service
+      umount "$seed"
+      rmdir "$seed"
+      printf '{"imageId": "%s"}\n' "__AVIARY_IMAGE_ID__" > /etc/aviary/image.json
+      chmod 0644 /etc/aviary/image.json
+      systemctl daemon-reload
+    fi
+    systemctl start --no-block aviary-guest.service
+    echo "aviary-smoke: aviary-guest started" > /dev/hvc0
