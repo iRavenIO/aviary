@@ -8,8 +8,8 @@ import GRDB
 // Written by hand rather than through GRDB's Codable support, so every column type is the one
 // the DDL of migration 1 declares and nothing depends on how an encoder lays out a value.
 //
-// Done in task 29: Project, Image, Run, Event. The other models follow with the tasks that
-// first store them.
+// Done in task 29: Project, Image, Run, Event. ImageBuild and VM follow in M1 task 4. The
+// other models follow with the tasks that first store them.
 
 /// Reading and writing the JSON and enum columns.
 enum StoredColumn {
@@ -135,6 +135,107 @@ extension Image: FetchableRecord, PersistableRecord {
         container["builtAt"] = builtAt
         container["buildId"] = buildId
         container["manifest"] = try StoredColumn.json(manifest)
+    }
+}
+
+extension ImageBuild: FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "image_builds"
+
+    public init(row: Row) throws {
+        self.init(
+            id: try row.decode(forColumn: "id"),
+            kind: try StoredColumn.raw(ImageKind.self, row, "kind"),
+            projectId: try row.decode(forColumn: "projectId"),
+            agentId: try row.decode(forColumn: "agentId"),
+            baseDefinition: try row.decode(forColumn: "baseDefinition"),
+            trigger: try StoredColumn.raw(BuildTrigger.self, row, "trigger"),
+            state: try StoredColumn.raw(BuildState.self, row, "state"),
+            imageKey: try row.decode(forColumn: "imageKey"),
+            startedAt: try row.decode(forColumn: "startedAt"),
+            endedAt: try row.decode(forColumn: "endedAt"),
+            failedStep: try row.decode(forColumn: "failedStep"),
+            logBlob: try row.decode(forColumn: "logBlob"),
+            imageId: try row.decode(forColumn: "imageId")
+        )
+    }
+
+    public func encode(to container: inout PersistenceContainer) throws {
+        container["id"] = id
+        container["kind"] = kind.rawValue
+        container["projectId"] = projectId
+        container["agentId"] = agentId
+        container["baseDefinition"] = baseDefinition
+        container["trigger"] = trigger.rawValue
+        container["state"] = state.rawValue
+        container["imageKey"] = imageKey
+        container["startedAt"] = startedAt
+        container["endedAt"] = endedAt
+        container["failedStep"] = failedStep
+        container["logBlob"] = logBlob
+        container["imageId"] = imageId
+    }
+}
+
+extension VM: FetchableRecord, PersistableRecord {
+    public static let databaseTableName = "vms"
+
+    /// The text stored when a VM has no profile. Spec is silent: the column is NOT NULL (13.10
+    /// names no null) but the model field is optional, so "no profile" is stored as the JSON
+    /// text `null` and read back as nil.
+    static let noProfile = "null"
+
+    public init(row: Row) throws {
+        let imageText: String? = try row.decode(forColumn: "imageId")
+        var imageId: AnyImageID?
+        if let imageText {
+            guard let parsed = AnyImageID(rawValue: imageText) else {
+                throw StoredColumn.invalid(
+                    row, "imageId", "holds \"\(imageText)\", which is no image id")
+            }
+            imageId = parsed
+        }
+        var runId: RunID?
+        if let runText: String = try row.decode(forColumn: "runId") {
+            guard let parsed = RunID(rawValue: runText) else {
+                throw StoredColumn.invalid(
+                    row, "runId", "holds \"\(runText)\", which is not a run id")
+            }
+            runId = parsed
+        }
+        let profileText: String = try row.decode(forColumn: "profile")
+        var profile: RecordJSON?
+        if profileText != VM.noProfile {
+            profile = try StoredColumn.json(RecordJSON.self, row, "profile")
+        }
+        self.init(
+            id: VMID(rawValue: try row.decode(forColumn: "id")),
+            kind: try StoredColumn.raw(VMKind.self, row, "kind"),
+            imageId: imageId,
+            guest: try StoredColumn.raw(GuestOS.self, row, "guest"),
+            profile: profile,
+            state: try StoredColumn.raw(VMState.self, row, "state"),
+            runId: runId,
+            buildId: try row.decode(forColumn: "buildId"),
+            createdAt: try row.decode(forColumn: "createdAt"),
+            startedAt: try row.decode(forColumn: "startedAt"),
+            stoppedAt: try row.decode(forColumn: "stoppedAt"),
+            deleteAfter: try row.decode(forColumn: "deleteAfter")
+        )
+    }
+
+    public func encode(to container: inout PersistenceContainer) throws {
+        container["id"] = id.rawValue
+        container["kind"] = kind.rawValue
+        container["imageId"] = imageId?.rawValue
+        container["guest"] = guest.rawValue
+        container["profile"] = try StoredColumn.json(profile) ?? VM.noProfile
+        container["state"] = state.rawValue
+        container["runId"] = runId?.rawValue
+        container["buildId"] = buildId
+        container["createdAt"] = createdAt
+        container["startedAt"] = startedAt
+        container["stoppedAt"] = stoppedAt
+        container["deleteAfter"] = deleteAfter
     }
 }
 

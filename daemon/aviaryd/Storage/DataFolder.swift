@@ -9,11 +9,81 @@ public struct DataFolder: Sendable, Equatable {
     /// The absolute path of the data folder.
     public let root: URL
 
-    /// The subfolders M0 needs (spec 13.9). Later tasks add the others.
-    public static let subfolderNames = ["blobs", "logs"]
+    /// The subfolders `open` creates (spec 13.9), parents before children. `runs/` and
+    /// `projects/` come with the tasks that first write there.
+    public static let subfolderNames = [
+        "blobs", "logs", "downloads", "images", "images/base", "images/project",
+        "images/.building", "vms",
+    ]
+
+    /// The folders kept out of Time Machine because they are large and can be rebuilt
+    /// (spec 13.9).
+    public static let timeMachineExcludedNames = ["vms", "images", "downloads"]
 
     public var blobs: URL { root.appendingPathComponent("blobs", isDirectory: true) }
     public var logs: URL { root.appendingPathComponent("logs", isDirectory: true) }
+    public var downloads: URL { root.appendingPathComponent("downloads", isDirectory: true) }
+    public var images: URL { root.appendingPathComponent("images", isDirectory: true) }
+    public var baseImages: URL { images.appendingPathComponent("base", isDirectory: true) }
+    public var projectImages: URL { images.appendingPathComponent("project", isDirectory: true) }
+    public var buildingImages: URL { images.appendingPathComponent(".building", isDirectory: true) }
+    public var vms: URL { root.appendingPathComponent("vms", isDirectory: true) }
+
+    /// `images/base/<base-id>/`.
+    public func baseImageFolder(_ id: BaseImageID) -> URL {
+        baseImages.appendingPathComponent(id.rawValue, isDirectory: true)
+    }
+
+    /// `images/project/<image-id>/`.
+    public func projectImageFolder(_ id: ImageID) -> URL {
+        projectImages.appendingPathComponent(id.rawValue, isDirectory: true)
+    }
+
+    /// `images/.building/<build-id>/`.
+    public func buildFolder(_ id: BuildID) -> URL {
+        buildingImages.appendingPathComponent(id.rawValue, isDirectory: true)
+    }
+
+    /// `vms/<vm-id>/`. The id must be a well-formed VM id, so it can never name a path outside
+    /// `vms/`.
+    public func vmFolder(_ id: VMID) throws -> URL {
+        guard id.number != nil else {
+            throw AviaryError(.invalidState, message: "\"\(id.rawValue)\" is not a VM id.")
+        }
+        return vms.appendingPathComponent(id.rawValue, isDirectory: true)
+    }
+
+    /// The call that keeps one folder out of Time Machine.
+    public typealias TimeMachineExclusion = @Sendable (URL) throws -> Void
+
+    /// The real call: `tmutil addexclusion <path>`. Only the daemon passes this; no test does.
+    public static let tmutilExclusion: TimeMachineExclusion = { url in
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tmutil")
+        process.arguments = ["addexclusion", url.path]
+        let errors = Pipe()
+        process.standardError = errors
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let text = String(
+                decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            throw AviaryError(
+                .internal,
+                message:
+                    "tmutil could not exclude \(url.path) from Time Machine: \(text.trimmingCharacters(in: .whitespacesAndNewlines))"
+            )
+        }
+    }
+
+    /// Keeps `vms/`, `images/` and `downloads/` out of Time Machine (spec 13.9) by calling
+    /// `exclude` once for each. `open` never does this by itself.
+    public func excludeFromTimeMachine(using exclude: TimeMachineExclusion) throws {
+        for name in Self.timeMachineExcludedNames {
+            try exclude(root.appendingPathComponent(name, isDirectory: true))
+        }
+    }
 
     private init(root: URL) {
         self.root = root

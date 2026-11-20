@@ -1,0 +1,776 @@
+import AviaryKit
+import Darwin
+import Dispatch
+import Synchronization
+import Virtualization
+
+// The host side of the guest channels (spec 14.3 "VsockServer", turned round by amendment A1).
+//
+// `aviary-guest` listens on vsock ports below 1024 and `aviaryd` connects in: control 1020,
+// terminal 1021, events 1022, bulk 1023 (plan ruling Q3). The host holds one connection per
+// channel at a time and opens a new one only after the old one has closed, so the guest's resend
+// after a reconnect (spec 14.3) still works.
+//
+// No timeout here ends a VM. Without a `hello` after 60 seconds (spec 8.8 step 7), or with the
+// heartbeat silent for too long, the VM is reported as "no response from the VM" and nothing is
+// stopped, for run and build VMs alike (amendment B18, plan ruling Q9). The person or the step
+// timeout of a build decides what happens next.
+
+// MARK: Connections
+
+/// One open byte stream to a guest port.
+public protocol GuestConnection: Sendable {
+    /// Reads up to `maxLength` bytes. Returns an empty array at the end of the stream and after
+    /// `close()`. Nothing is read before it is asked for, so a slow reader slows the guest down
+    /// and the host holds no more than one read's bytes.
+    func read(maxLength: Int) async throws(AviaryError) -> [UInt8]
+    /// Writes every byte, in one piece with respect to other writes on this connection.
+    func write(_ bytes: [UInt8]) async throws(AviaryError)
+    /// Closes the connection. A read or write in progress ends. Safe to call more than once.
+    func close()
+}
+
+/// Opens connections to the guest's ports. The real form wraps the virtio socket device of one
+/// VM; tests pass socket pairs.
+public protocol GuestConnector: Sendable {
+    /// Connects to `port`. Throws while the guest does not listen there yet.
+    func connect(to port: GuestPort) async throws(AviaryError) -> any GuestConnection
+}
+
+/// A `GuestConnection` over a stream socket's file descriptor.
+///
+/// Reads and writes block, each on its own serial queue, so they never block a Swift
+/// concurrency thread and a read and a write can wait at the same time. The guest writes in
+/// blocking mode (spec 14.3), and so does the host. `close()` shuts the socket down, which ends
+/// a blocked read or write, and hands the descriptor to its closer once both queues are idle, so
+/// the number can never be reused under a running call.
+public final class FileDescriptorConnection: GuestConnection {
+    private let descriptor: Int32
+    private let closer: @Sendable () -> Void
+    private let readQueue = DispatchQueue(label: "aviary.guest-channel.read")
+    private let writeQueue = DispatchQueue(label: "aviary.guest-channel.write")
+    private let closed = Mutex(false)
+
+    /// A connection over `descriptor`. `closer` releases the descriptor once, after `close()`;
+    /// for a virtio socket connection it closes the framework's connection object.
+    public init(descriptor: Int32, closer: @escaping @Sendable () -> Void) {
+        self.descriptor = descriptor
+        self.closer = closer
+        // A write to a socket whose peer has gone must fail with EPIPE, not kill aviaryd with
+        // SIGPIPE. The call fails harmlessly on a descriptor that is not a socket.
+        var on: Int32 = 1
+        _ = setsockopt(
+            descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    /// A connection that owns `descriptor` and closes it with `close(2)`.
+    public convenience init(adopting descriptor: Int32) {
+        self.init(descriptor: descriptor, closer: { _ = Darwin.close(descriptor) })
+    }
+
+    deinit {
+        // Every queued call holds a reference, so none is running now.
+        if !closed.withLock({ $0 }) { closer() }
+    }
+
+    public func read(maxLength: Int) async throws(AviaryError) -> [UInt8] {
+        let result = await withCheckedContinuation {
+            (continuation: CheckedContinuation<Result<[UInt8], AviaryError>, Never>) in
+            readQueue.async { continuation.resume(returning: self.blockingRead(maxLength)) }
+        }
+        return try result.get()
+    }
+
+    public func write(_ bytes: [UInt8]) async throws(AviaryError) {
+        let result = await withCheckedContinuation {
+            (continuation: CheckedContinuation<Result<Void, AviaryError>, Never>) in
+            writeQueue.async { continuation.resume(returning: self.blockingWrite(bytes)) }
+        }
+        try result.get()
+    }
+
+    public func close() {
+        let first = closed.withLock { (isClosed: inout Bool) -> Bool in
+            defer { isClosed = true }
+            return !isClosed
+        }
+        guard first else { return }
+        _ = shutdown(descriptor, SHUT_RDWR)
+        let idle = DispatchGroup()
+        readQueue.async(group: idle) {}
+        writeQueue.async(group: idle) {}
+        idle.notify(queue: .global(), execute: closer)
+    }
+
+    private var isClosed: Bool { closed.withLock { $0 } }
+
+    private func blockingRead(_ maxLength: Int) -> Result<[UInt8], AviaryError> {
+        guard !isClosed, maxLength > 0 else { return .success([]) }
+        var buffer = [UInt8](repeating: 0, count: maxLength)
+        while true {
+            let count = buffer.withUnsafeMutableBytes {
+                Darwin.read(descriptor, $0.baseAddress, maxLength)
+            }
+            if count >= 0 { return .success(Array(buffer.prefix(count))) }
+            let code = errno
+            if code == EINTR { continue }
+            if isClosed { return .success([]) }
+            return .failure(Self.failure("Reading from", code))
+        }
+    }
+
+    private func blockingWrite(_ bytes: [UInt8]) -> Result<Void, AviaryError> {
+        var offset = 0
+        while offset < bytes.count {
+            if isClosed { return .failure(Self.failure("Writing to", EPIPE)) }
+            let count = bytes.withUnsafeBytes {
+                Darwin.write(descriptor, $0.baseAddress! + offset, bytes.count - offset)
+            }
+            if count >= 0 {
+                offset += count
+                continue
+            }
+            let code = errno
+            if code == EINTR { continue }
+            return .failure(Self.failure("Writing to", code))
+        }
+        return .success(())
+    }
+
+    private static func failure(_ action: String, _ code: Int32) -> AviaryError {
+        AviaryError(
+            .internal,
+            message: "\(action) a guest channel failed: \(String(cString: strerror(code))).")
+    }
+}
+
+/// The real connector: the virtio socket device of one VM.
+///
+/// The framework wants every call on the VM's queue, so the device is touched only there. The
+/// framework's connection object is kept until the channel closes, and closed on that queue.
+public final class VirtioSocketConnector: GuestConnector, @unchecked Sendable {
+    // @unchecked: `device` is used only on `queue`, which the framework requires anyway.
+    private let device: VZVirtioSocketDevice
+    private let queue: DispatchQueue
+
+    /// A connector for `device`, the virtio socket device of a VM that runs on `queue`.
+    public init(device: VZVirtioSocketDevice, queue: DispatchQueue) {
+        self.device = device
+        self.queue = queue
+    }
+
+    public func connect(to port: GuestPort) async throws(AviaryError) -> any GuestConnection {
+        let result = await withCheckedContinuation {
+            (continuation: CheckedContinuation<Result<any GuestConnection, AviaryError>, Never>)
+            in
+            queue.async {
+                self.device.connect(toPort: port.rawValue) { outcome in
+                    switch outcome {
+                    case .success(let connection):
+                        let box = VirtioConnectionBox(connection)
+                        let queue = self.queue
+                        let channel = FileDescriptorConnection(
+                            descriptor: connection.fileDescriptor,
+                            closer: { queue.async { box.connection.close() } })
+                        continuation.resume(returning: .success(channel))
+                    case .failure(let error):
+                        continuation.resume(
+                            returning: .failure(
+                                AviaryError(
+                                    .invalidState,
+                                    message: "The guest does not listen on vsock port "
+                                        + "\(port.rawValue) yet: \(error.localizedDescription)")))
+                    }
+                }
+            }
+        }
+        return try result.get()
+    }
+}
+
+/// Keeps the framework's connection object alive while the channel is open.
+private final class VirtioConnectionBox: @unchecked Sendable {
+    // @unchecked: the connection is closed on the VM's queue only.
+    let connection: VZVirtioSocketConnection
+
+    init(_ connection: VZVirtioSocketConnection) {
+        self.connection = connection
+    }
+}
+
+// MARK: Settings, records and status
+
+/// The timings and limits of the guest channels of one VM.
+public struct GuestChannelSettings: Sendable, Equatable {
+    /// Spec 8.8 step 7: how long to wait for `hello` before the VM is reported as "no response
+    /// from the VM". Spec 8.8 then fails the run; B18 and Q9 replace that with the report only.
+    public var helloWait: Duration
+    /// How long the heartbeat may be silent before the same report (`HeartbeatMonitor`).
+    public var heartbeatSilence: Duration
+    /// Spec is silent: how often the host checks for both. Once a second.
+    public var monitorInterval: Duration
+    /// Spec is silent: the pause between two attempts to connect while the guest does not
+    /// listen yet, and before a reconnect. 100 ms, small against the 10 seconds to `hello` of
+    /// spec 16.2. The host retries until the guest listens or the channels close.
+    public var connectRetry: Duration
+    /// Spec 14.3: acknowledge every 64 events.
+    public var ackEvery: Int
+    /// Spec 14.3: or every 100 ms.
+    public var ackInterval: Duration
+    /// Spec 7.7: the per-VM rate limit.
+    public var rateLimit: RateLimit
+    /// The protocol number this host speaks. The host accepts it and the one before (B13).
+    public var protocolCurrent: Int
+    /// Spec is silent: control messages from the guest that the host may hold before its
+    /// reader takes them. A guest that sends more is refused and its control channel closed.
+    public var inboundLimit: Int
+
+    public init(
+        helloWait: Duration = .seconds(60),
+        heartbeatSilence: Duration = HeartbeatMonitor.defaultSilence,
+        monitorInterval: Duration = .seconds(1),
+        connectRetry: Duration = .milliseconds(100),
+        ackEvery: Int = EventIngest.defaultAckEvery,
+        ackInterval: Duration = EventIngest.defaultAckInterval,
+        rateLimit: RateLimit = .perVM,
+        protocolCurrent: Int = GuestProtocol.current,
+        inboundLimit: Int = 256
+    ) {
+        self.helloWait = helloWait
+        self.heartbeatSilence = heartbeatSilence
+        self.monitorInterval = monitorInterval
+        self.connectRetry = connectRetry
+        self.ackEvery = ackEvery
+        self.ackInterval = ackInterval
+        self.rateLimit = rateLimit
+        self.protocolCurrent = protocolCurrent
+        self.inboundLimit = max(inboundLimit, 1)
+    }
+}
+
+/// Why a VM is reported as "no response from the VM".
+public enum NoResponseReason: String, Sendable, Equatable, Hashable {
+    /// No `hello` within `helloWait` of the start.
+    case noHello
+    /// No heartbeat within `heartbeatSilence`.
+    case heartbeatSilent
+}
+
+/// Whether the guest answers.
+public enum GuestResponse: Sendable, Equatable, Hashable {
+    /// Started, no `hello` yet, and the wait is not over.
+    case waitingForHello
+    /// The guest said hello and its heartbeat is recent.
+    case responding
+    /// "No response from the VM". The VM keeps running (B18, Q9).
+    case noResponse(NoResponseReason)
+}
+
+/// Something that happened on the guest channels, for the VM's records and log.
+public enum GuestChannelRecord: Sendable, Equatable, Hashable {
+    case connected(GuestPort)
+    case disconnected(GuestPort)
+    /// A `hello` the host accepted.
+    case hello(GuestHello)
+    /// A guest whose protocol number the host does not accept. The message says to rebuild the
+    /// image (B13). Spec is silent on the channels: every one is closed and none is opened again
+    /// on this boot, since the guest waits for a rebuild.
+    case incompatibleGuest(String)
+    /// A frame or message the host refused (spec 7.7). The string is the refusal's message.
+    /// Spec is silent on what follows: the channel is closed and not opened again on this boot,
+    /// since a guest agent that broke the protocol once cannot be trusted on that channel. A
+    /// clean close by the guest, in contrast, is followed by a reconnect.
+    case refused(GuestPort, String)
+    case noResponse(NoResponseReason)
+    /// The guest answers again after a `noResponse`.
+    case responding
+    /// The VM went over its rate limit; the host slows its reading of this channel.
+    case rateLimited(GuestPort)
+    /// Events that never arrived (spec 14.3; the GAP event of 11.2 is M5).
+    case eventGap(ClosedRange<Int>)
+}
+
+/// Where the guest channels send what they learn. Every handler is called on the channels'
+/// actor and must return quickly.
+public struct GuestChannelHandlers: Sendable {
+    public var record: @Sendable (GuestChannelRecord) -> Void
+    /// Build step output, in the order the guest sent it, each piece once. For the build log.
+    public var stepOutput: @Sendable (StepOutput) -> Void
+    /// The gap hook: the sequence numbers of events that were lost.
+    public var eventGap: @Sendable (ClosedRange<Int>) -> Void
+
+    public init(
+        record: @escaping @Sendable (GuestChannelRecord) -> Void = { _ in },
+        stepOutput: @escaping @Sendable (StepOutput) -> Void = { _ in },
+        eventGap: @escaping @Sendable (ClosedRange<Int>) -> Void = { _ in }
+    ) {
+        self.record = record
+        self.stepOutput = stepOutput
+        self.eventGap = eventGap
+    }
+}
+
+/// A snapshot of the guest channels of one VM.
+public struct GuestChannelsStatus: Sendable, Equatable {
+    public var response: GuestResponse
+    /// The last `hello` the host accepted, on any connection of this boot.
+    public var hello: GuestHello?
+    /// True while the control channel is open and its guest has said hello: `send` works.
+    public var ready: Bool
+    public var connected: Set<GuestPort>
+    /// Channels closed by a refusal, with the refusal's message.
+    public var refused: [GuestPort: String]
+    /// The rebuild message for a guest with an older protocol (B13).
+    public var incompatibleGuest: String?
+    /// The highest event sequence number received.
+    public var lastEventSequence: Int
+}
+
+// MARK: Guest channels
+
+/// The guest channels of one VM: connecting, the `hello` check, the heartbeat, the events and
+/// their acknowledgements, and the rate limit.
+///
+/// Spec is silent on which channels M1 opens. The host opens the control and events channels.
+/// The terminal channel carries run sessions (M2) and the bulk channel files (`image.files` is
+/// not in v1, the build CA is M3), so neither is opened yet. The guest still holds their ports,
+/// so no unprivileged guest process can take them (A1).
+///
+/// The owner calls `close()` when the VM stops. Until then the running channels keep the object
+/// alive.
+public actor GuestChannels {
+    /// The words of spec 8.8 step 7 and amendment B18.
+    public static let noResponseMessage = "No response from the VM."
+    /// The ports the host opens in M1.
+    public static let openedPorts: [GuestPort] = [.control, .events]
+    /// The most bytes one read takes from a channel.
+    static let readChunk = 64 * 1024
+
+    /// Control messages from the guest other than `hello` and `heartbeat`: `ready`, `status`,
+    /// `stepResult` and `manifest`, in order. One reader only. It ends when the channels close.
+    public nonisolated let inbound: AsyncStream<GuestControlMessage>
+
+    private let inboundContinuation: AsyncStream<GuestControlMessage>.Continuation
+    private let connector: any GuestConnector
+    private let settings: GuestChannelSettings
+    private let clock: any TelemetryClock
+    private let handlers: GuestChannelHandlers
+
+    private var limiter: RateLimiter
+    private var ingest: EventIngest
+    private var heartbeat = HeartbeatMonitor()
+    private var throttledPorts: Set<GuestPort> = []
+    private var connections: [GuestPort: any GuestConnection] = [:]
+    private var tasks: [Task<Void, Never>] = []
+    private var ackTask: Task<Void, Never>?
+    private var startedAt: Duration?
+    private var lastHello: GuestHello?
+    private var helloOnControl = false
+    private var response = GuestResponse.waitingForHello
+    private var incompatibleMessage: String?
+    private var refusals: [GuestPort: String] = [:]
+    private var closed = false
+    private var helloWaiters: [Int: CheckedContinuation<Result<GuestHello, AviaryError>, Never>] =
+        [:]
+    private var nextWaiter = 0
+
+    public init(
+        connector: any GuestConnector,
+        settings: GuestChannelSettings = GuestChannelSettings(),
+        clock: any TelemetryClock = SuspendingTelemetryClock(),
+        handlers: GuestChannelHandlers = GuestChannelHandlers()
+    ) {
+        self.connector = connector
+        self.settings = settings
+        self.clock = clock
+        self.handlers = handlers
+        limiter = RateLimiter(limit: settings.rateLimit)
+        ingest = EventIngest(ackEvery: settings.ackEvery, ackInterval: settings.ackInterval)
+        (inbound, inboundContinuation) = AsyncStream.makeStream(
+            of: GuestControlMessage.self, bufferingPolicy: .bufferingOldest(settings.inboundLimit))
+    }
+
+    /// Starts connecting. The wait for `hello` starts now. Calling it again does nothing.
+    public func start() {
+        guard startedAt == nil, !closed else { return }
+        startedAt = clock.now()
+        for port in Self.openedPorts {
+            tasks.append(Task { await self.runChannel(port) })
+        }
+        tasks.append(Task { await self.monitor() })
+    }
+
+    /// Closes every channel and stops connecting. The VM itself is not touched.
+    public func close() {
+        guard !closed else { return }
+        closed = true
+        for connection in connections.values { connection.close() }
+        for task in tasks { task.cancel() }
+        ackTask?.cancel()
+        inboundContinuation.finish()
+        failHelloWaiters(AviaryError(.invalidState, message: "The guest channels are closed."))
+    }
+
+    /// The current state.
+    public func status() -> GuestChannelsStatus {
+        GuestChannelsStatus(
+            response: response, hello: lastHello,
+            ready: helloOnControl && connections[.control] != nil,
+            connected: Set(connections.keys), refused: refusals,
+            incompatibleGuest: incompatibleMessage, lastEventSequence: ingest.lastSequence)
+    }
+
+    /// The time since the last heartbeat, on the clock that stands still during sleep.
+    public func heartbeatAge() -> Duration? {
+        heartbeat.age(now: clock.now())
+    }
+
+    /// Starts the heartbeat age again, for the wake from sleep of ADR 0007 (M2).
+    public func resetHeartbeat() {
+        heartbeat.reset(now: clock.now())
+    }
+
+    /// Waits until the guest has said hello on the open control channel, with no time limit
+    /// (B18). Throws when the channels close, the guest's protocol is refused or the control
+    /// channel was closed by a refusal, and when the task is cancelled.
+    public func waitForHello() async throws(AviaryError) -> GuestHello {
+        if helloOnControl, connections[.control] != nil, let lastHello { return lastHello }
+        if let error = unavailable() { throw error }
+        let id = nextWaiter
+        nextWaiter += 1
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation {
+                (continuation: CheckedContinuation<Result<GuestHello, AviaryError>, Never>) in
+                helloWaiters[id] = continuation
+            }
+        } onCancel: {
+            Task { await self.cancelWaiter(id) }
+        }
+        return try result.get()
+    }
+
+    /// Sends one control message to the guest. Throws unless the control channel is open and
+    /// its guest has said hello.
+    public func send(_ message: HostControlMessage) async throws(AviaryError) {
+        guard helloOnControl, let connection = connections[.control] else {
+            throw unavailable()
+                ?? AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
+        }
+        try await connection.write(message.frame().encoded())
+    }
+
+    // MARK: Connecting
+
+    private enum Ending {
+        /// The guest closed the connection or it failed. The host connects again.
+        case endOfStream
+        /// The host refused what the guest sent. The channel stays closed.
+        case refused(AviaryError)
+        /// The guest's protocol is not accepted. Every channel stays closed.
+        case incompatible
+        /// `close()` was called.
+        case closed
+    }
+
+    private func shouldConnect(_ port: GuestPort) -> Bool {
+        !closed && incompatibleMessage == nil && refusals[port] == nil
+    }
+
+    private func runChannel(_ port: GuestPort) async {
+        while shouldConnect(port) {
+            let connection: any GuestConnection
+            do {
+                connection = try await connector.connect(to: port)
+            } catch {
+                guard await pause() else { return }
+                continue
+            }
+            guard shouldConnect(port) else {
+                connection.close()
+                return
+            }
+            connections[port] = connection
+            handlers.record(.connected(port))
+
+            let ending = await readLoop(port, connection)
+            if case .refused(let error) = ending {
+                refusals[port] = error.message
+                handlers.record(.refused(port, error.message))
+                if port == .control { failHelloWaiters(error) }
+            }
+            connection.close()
+            connections[port] = nil
+            if port == .control { helloOnControl = false }
+            if port == .events { ingest.connectionEnded() }
+            handlers.record(.disconnected(port))
+
+            guard case .endOfStream = ending, await pause() else { return }
+        }
+    }
+
+    /// Waits `connectRetry`. False when the channels closed meanwhile.
+    private func pause() async -> Bool {
+        do {
+            try await clock.sleep(for: settings.connectRetry)
+        } catch {
+            return false
+        }
+        return !closed
+    }
+
+    private func readLoop(_ port: GuestPort, _ connection: any GuestConnection) async -> Ending {
+        var decoder = FrameDecoder()
+        while !closed {
+            let chunk: [UInt8]
+            do {
+                chunk = try await connection.read(maxLength: Self.readChunk)
+            } catch {
+                return closed ? .closed : .endOfStream
+            }
+            if closed { return .closed }
+            if chunk.isEmpty {
+                // A connection closed because the guest is incompatible may end inside a frame.
+                if incompatibleMessage != nil { return .incompatible }
+                do {
+                    try decoder.finish()
+                } catch {
+                    return .refused(error)
+                }
+                return .endOfStream
+            }
+            var input = chunk[...]
+            while true {
+                let frame: Frame?
+                do {
+                    frame = try decoder.next(from: &input)
+                } catch {
+                    return .refused(error)
+                }
+                guard let frame else { break }
+                await throttle(port, bytes: frame.payload.count)
+                if closed { return .closed }
+                do {
+                    if let ending = try await handle(frame, on: port, connection) {
+                        return ending
+                    }
+                } catch {
+                    return .refused(error)
+                }
+            }
+        }
+        return .closed
+    }
+
+    /// Applies the VM's rate limit to one frame: waits while the VM is over it.
+    private func throttle(_ port: GuestPort, bytes: Int) async {
+        let wait = limiter.reserve(bytes: bytes, now: clock.now())
+        guard wait > .zero else {
+            if limiter.hasHeadroom { throttledPorts.remove(port) }
+            return
+        }
+        if throttledPorts.insert(port).inserted { handlers.record(.rateLimited(port)) }
+        try? await clock.sleep(for: wait)
+    }
+
+    // MARK: Messages
+
+    private func handle(
+        _ frame: Frame, on port: GuestPort, _ connection: any GuestConnection
+    ) async throws(AviaryError) -> Ending? {
+        switch port {
+        case .control:
+            return try handleControl(frame)
+        case .events:
+            try await handleEvent(frame, connection)
+            return nil
+        case .terminal, .bulk:
+            throw Self.refusal(port, "this channel carries nothing in M1")
+        }
+    }
+
+    private func handleControl(_ frame: Frame) throws(AviaryError) -> Ending? {
+        let message = try GuestControlMessage.decode(frame: frame)
+        let now = clock.now()
+        guard helloOnControl else {
+            guard case .hello(let hello) = message else {
+                throw Self.refusal(.control, "\(message.typeName) came before hello")
+            }
+            do {
+                try GuestProtocol.check(hello.protocolNumber, current: settings.protocolCurrent)
+            } catch {
+                becomeIncompatible(error)
+                return .incompatible
+            }
+            accept(hello, now: now)
+            return nil
+        }
+        switch message {
+        case .hello:
+            throw Self.refusal(.control, "a second hello on one connection")
+        case .heartbeat(let beat):
+            heartbeat.record(beat, now: now)
+            markResponding()
+        case .ready, .status, .stepResult, .manifest:
+            if case .dropped = inboundContinuation.yield(message) {
+                throw Self.refusal(
+                    .control,
+                    "more than \(settings.inboundLimit) messages that the host has not read yet")
+            }
+        }
+        return nil
+    }
+
+    private func accept(_ hello: GuestHello, now: Duration) {
+        lastHello = hello
+        helloOnControl = true
+        heartbeat.reset(now: now)
+        handlers.record(.hello(hello))
+        markResponding()
+        let waiters = helloWaiters
+        helloWaiters = [:]
+        for waiter in waiters.values { waiter.resume(returning: .success(hello)) }
+    }
+
+    private func becomeIncompatible(_ error: AviaryError) {
+        incompatibleMessage = error.message
+        handlers.record(.incompatibleGuest(error.message))
+        failHelloWaiters(error)
+        // The guest waits for an image rebuild (B13): every channel closes and stays closed.
+        for connection in connections.values { connection.close() }
+    }
+
+    private func handleEvent(
+        _ frame: Frame, _ connection: any GuestConnection
+    ) async throws(AviaryError) {
+        let event = try GuestEventMessage.decode(frame: frame)
+        let receipt = ingest.receive(sequence: event.sequence, now: clock.now())
+        switch receipt.outcome {
+        case .duplicate:
+            break
+        case .accepted:
+            deliver(event)
+        case .acceptedAfterGap(let missing):
+            handlers.record(.eventGap(missing))
+            handlers.eventGap(missing)
+            deliver(event)
+        }
+        if let acknowledgement = receipt.acknowledgement {
+            await send(acknowledgement, on: connection)
+        }
+        if receipt.startsTimer { scheduleAcknowledgement() }
+    }
+
+    private func deliver(_ event: GuestEventMessage) {
+        switch event.body {
+        case .stepOutput(let output):
+            handlers.stepOutput(output)
+        }
+    }
+
+    private func scheduleAcknowledgement() {
+        ackTask?.cancel()
+        let clock = self.clock
+        ackTask = Task {
+            while let deadline = await self.pendingAcknowledgementDeadline() {
+                let wait = deadline - clock.now()
+                if wait > .zero {
+                    do {
+                        try await clock.sleep(for: wait)
+                    } catch {
+                        return
+                    }
+                }
+                if await self.sendAcknowledgementIfDue() { return }
+            }
+        }
+    }
+
+    private func pendingAcknowledgementDeadline() -> Duration? {
+        closed ? nil : ingest.ackDeadline
+    }
+
+    /// Sends the timed acknowledgement when it is due. True when nothing is left to wait for.
+    private func sendAcknowledgementIfDue() async -> Bool {
+        guard !closed, let connection = connections[.events] else { return true }
+        guard let acknowledgement = ingest.acknowledgementIfDue(now: clock.now()) else {
+            return ingest.ackDeadline == nil
+        }
+        await send(acknowledgement, on: connection)
+        return true
+    }
+
+    /// A failed write is not handled here: the read side of the same connection ends too.
+    private func send(_ acknowledgement: EventAcknowledgement, on connection: any GuestConnection)
+        async
+    {
+        guard let frame = try? acknowledgement.frame() else { return }
+        try? await connection.write(frame.encoded())
+    }
+
+    // MARK: Response
+
+    private func monitor() async {
+        while !closed {
+            do {
+                try await clock.sleep(for: settings.monitorInterval)
+            } catch {
+                return
+            }
+            checkResponse()
+        }
+    }
+
+    private func checkResponse() {
+        guard !closed, incompatibleMessage == nil, let startedAt else { return }
+        if case .noResponse = response { return }
+        let now = clock.now()
+        if lastHello == nil {
+            if now - startedAt >= settings.helloWait { reportNoResponse(.noHello) }
+        } else if heartbeat.isSilent(now: now, silence: settings.heartbeatSilence) {
+            reportNoResponse(.heartbeatSilent)
+        }
+    }
+
+    /// Only a report: nothing here can stop the VM (B18, Q9).
+    private func reportNoResponse(_ reason: NoResponseReason) {
+        response = .noResponse(reason)
+        handlers.record(.noResponse(reason))
+    }
+
+    private func markResponding() {
+        if case .noResponse = response { handlers.record(.responding) }
+        response = .responding
+    }
+
+    // MARK: Waiters and errors
+
+    private func unavailable() -> AviaryError? {
+        if closed {
+            return AviaryError(.invalidState, message: "The guest channels are closed.")
+        }
+        if let incompatibleMessage {
+            return AviaryError(.invalidState, message: incompatibleMessage)
+        }
+        if let refusal = refusals[.control] {
+            return AviaryError(.invalidState, message: refusal)
+        }
+        return nil
+    }
+
+    private func failHelloWaiters(_ error: AviaryError) {
+        let waiters = helloWaiters
+        helloWaiters = [:]
+        for waiter in waiters.values { waiter.resume(returning: .failure(error)) }
+    }
+
+    private func cancelWaiter(_ id: Int) {
+        helloWaiters.removeValue(forKey: id)?.resume(
+            returning: .failure(AviaryError(.invalidState, message: "The wait was cancelled.")))
+    }
+
+    private static func refusal(_ port: GuestPort, _ detail: String) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "Refused a vsock message on port \(port.rawValue): \(detail).")
+    }
+}

@@ -108,6 +108,7 @@ public protocol IDPrefix: Sendable {
 public enum RunIDPrefix: IDPrefix { public static let prefix = "run_" }
 public enum ImageIDPrefix: IDPrefix { public static let prefix = "img_" }
 public enum BaseImageIDPrefix: IDPrefix { public static let prefix = "base_" }
+public enum BuildIDPrefix: IDPrefix { public static let prefix = "build_" }
 
 /// An id of the form prefix + ULID, such as `run_01J...`.
 public struct PrefixedID<Prefix: IDPrefix>: Sendable, Hashable, Comparable, Codable,
@@ -159,17 +160,51 @@ public struct PrefixedID<Prefix: IDPrefix>: Sendable, Hashable, Comparable, Coda
 public typealias RunID = PrefixedID<RunIDPrefix>
 public typealias ImageID = PrefixedID<ImageIDPrefix>
 public typealias BaseImageID = PrefixedID<BaseImageIDPrefix>
+/// An image build id: `build_` plus a ULID (ruling Q13).
+public typealias BuildID = PrefixedID<BuildIDPrefix>
 
-/// A VM id such as `vm-018`.
-// TODO(M1): the format and the allocation of VM ids is decided in M1; until then this wraps text.
-public struct VMID: Sendable, Hashable, Codable, CustomStringConvertible, ExpressibleByStringLiteral
+/// A VM id such as `vm-018`: `vm-` and a decimal counter of at least three digits (ruling Q13).
+/// The counter comes from the database and a number is never used twice.
+public struct VMID: Sendable, Hashable, Comparable, Codable, CustomStringConvertible,
+    ExpressibleByStringLiteral
 {
+    public static let prefix = "vm-"
+
     public let rawValue: String
 
+    /// Wraps text as it is, so a stored row is read back whatever it holds. Use `init?(number:)`
+    /// to make a new id and `number` to check that an id has the right form.
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(stringLiteral value: String) { self.rawValue = value }
 
+    /// The id for counter value `number`, which must be 1 or more. Numbers below 100 are padded
+    /// to three digits (`vm-018`); larger ones are written in full (`vm-1000`).
+    public init?(number: Int) {
+        guard number >= 1 else { return nil }
+        let digits = String(number)
+        self.rawValue =
+            Self.prefix + String(repeating: "0", count: max(0, 3 - digits.count)) + digits
+    }
+
+    /// The counter value, or nil when the text is not `vm-` and at least three decimal digits
+    /// with no sign and no leading zero beyond the padding.
+    public var number: Int? {
+        guard rawValue.hasPrefix(Self.prefix) else { return nil }
+        let digits = rawValue.dropFirst(Self.prefix.count)
+        guard digits.count >= 3, digits.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return nil }
+        if digits.count > 3 && digits.first == "0" { return nil }
+        guard let value = Int(digits), value >= 1 else { return nil }
+        return value
+    }
+
     public var description: String { rawValue }
+
+    public static func < (lhs: VMID, rhs: VMID) -> Bool {
+        switch (lhs.number, rhs.number) {
+        case (let left?, let right?): return left < right
+        default: return lhs.rawValue < rhs.rawValue
+        }
+    }
 
     public init(from decoder: Decoder) throws {
         rawValue = try decoder.singleValueContainer().decode(String.self)

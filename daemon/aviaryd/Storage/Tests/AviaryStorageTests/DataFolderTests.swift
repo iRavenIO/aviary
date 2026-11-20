@@ -123,4 +123,115 @@ func modeOf(_ url: URL) -> mode_t {
         let second = try DataFolder.open(home: home)
         #expect(first == second)
     }
+
+    // MARK: Folders of the image and VM work (M1 task 4)
+
+    @Test func createsTheImageAndVMFoldersWithMode0700() throws {
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try DataFolder.open(home: home)
+        for url in [
+            folder.downloads, folder.images, folder.baseImages, folder.projectImages,
+            folder.buildingImages, folder.vms,
+        ] {
+            var isDirectory: ObjCBool = false
+            #expect(FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory))
+            #expect(isDirectory.boolValue, "\(url.path)")
+            #expect(modeOf(url) == 0o700, "\(url.path)")
+        }
+        #expect(folder.buildingImages.lastPathComponent == ".building")
+        #expect(folder.baseImages.deletingLastPathComponent() == folder.images)
+    }
+
+    @Test func openingTwiceKeepsWhatIsInsideTheFolders() throws {
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try DataFolder.open(home: home)
+        let marker = folder.vms.appendingPathComponent("vm-001", isDirectory: true)
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+        _ = try DataFolder.open(home: home)
+        #expect(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    @Test func refusesSymbolicLinkInPlaceOfAnImageFolder() throws {
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = DataFolder.resolveRoot(home: home)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let elsewhere = home.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("vms"), withDestinationURL: elsewhere)
+        #expect(throws: AviaryError.self) { try DataFolder.open(home: home) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path).isEmpty)
+    }
+
+    @Test func foldersOfOneImageOneBuildAndOneVMSitInTheRightPlace() throws {
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try DataFolder.open(home: home)
+        let generator = ULIDGenerator()
+        let base = BaseImageID(generator: generator)
+        let image = ImageID(generator: generator)
+        let build = BuildID(generator: generator)
+        #expect(
+            folder.baseImageFolder(base)
+                == folder.baseImages.appendingPathComponent(base.rawValue, isDirectory: true))
+        #expect(
+            folder.projectImageFolder(image)
+                == folder.projectImages.appendingPathComponent(image.rawValue, isDirectory: true))
+        #expect(
+            folder.buildFolder(build)
+                == folder.buildingImages.appendingPathComponent(build.rawValue, isDirectory: true))
+        #expect(
+            try folder.vmFolder("vm-018")
+                == folder.vms.appendingPathComponent("vm-018", isDirectory: true))
+        for bad in ["../x", "vm-1/../..", "", "vm-1", "/etc"] {
+            #expect(throws: AviaryError.self) { try folder.vmFolder(VMID(rawValue: bad)) }
+        }
+    }
+
+    @Test func timeMachineExclusionCoversVMsImagesAndDownloadsOnly() throws {
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try DataFolder.open(home: home)
+        let seen = Mutex2<[String]>([])
+        try folder.excludeFromTimeMachine { url in seen.append(url.path) }
+        #expect(
+            seen.value.sorted()
+                == [folder.downloads.path, folder.images.path, folder.vms.path].sorted())
+        #expect(!seen.value.contains(folder.blobs.path))
+        #expect(!seen.value.contains(folder.root.path))
+    }
+
+    @Test func openDoesNotCallTimeMachine() throws {
+        // `open` has no parameter for the exclusion call, so it cannot run tmutil. This test
+        // pins that: the data folder of a test carries no exclusion attribute.
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try DataFolder.open(home: home)
+        let size = getxattr(
+            folder.vms.path, "com.apple.metadata:com_apple_backup_excludeItem", nil, 0, 0, 0)
+        #expect(size == -1)
+    }
+
+    @Test func aFailingExclusionIsReported() throws {
+        struct Refused: Error {}
+        let home = try makeTemporaryHome()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = try DataFolder.open(home: home)
+        #expect(throws: Refused.self) { try folder.excludeFromTimeMachine { _ in throw Refused() } }
+    }
+}
+
+/// A tiny lock-protected box for the exclusion callback, which must be Sendable.
+final class Mutex2<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    var value: Value { lock.withLock { stored } }
+}
+
+extension Mutex2 where Value == [String] {
+    func append(_ item: String) { lock.withLock { stored.append(item) } }
 }

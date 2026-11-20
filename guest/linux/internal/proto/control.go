@@ -1,0 +1,793 @@
+package proto
+
+import (
+	"io"
+	"slices"
+	"unicode/utf8"
+)
+
+// The control messages of spec 14.3 for M1, on port 1020 (amendment A1).
+//
+// Every message is one JSON object in one frame of type FrameTypeJSON. The
+// object has a "type" member with the message name and one member per field,
+// named in camelCase from the words of spec 14.3 (plan ruling R1). Every
+// field is required. A missing field, an unknown field, an unknown type and
+// a value of the wrong kind are refused. Both sides write canonical JSON
+// (RFC 8785) and read any valid JSON.
+//
+// Run-VM messages of spec 14.3 (agentExited, flushed, sensorState,
+// configureRun, startAgent, signal, flush, collectState) are M2. In M1 they
+// are refused as unknown.
+//
+// Integers are int64 everywhere, so a value from the wire is never cut down
+// before it is checked.
+
+const (
+	contextGuestControl = "control, guest to host"
+	contextHostControl  = "control, host to guest"
+	contextGuestEvent   = "events, guest to host"
+	contextAck          = "events, host to guest"
+)
+
+// Message is one JSON message carried in one frame of type FrameTypeJSON.
+type Message interface {
+	// Type is the value of the "type" member.
+	Type() string
+	// Validate fails when a field breaks the schema or a limit.
+	Validate() error
+	// members returns every member except "type".
+	members() map[string]value
+}
+
+// GuestControl is a control message from the guest to the host.
+type GuestControl interface {
+	Message
+	guestControl()
+}
+
+// HostControl is a control message from the host to a build VM.
+type HostControl interface {
+	Message
+	hostControl()
+}
+
+// Marshal returns a message as canonical JSON (RFC 8785). It validates the
+// message first.
+func Marshal(m Message) ([]byte, error) {
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	members := m.members()
+	if members == nil {
+		members = map[string]value{}
+	}
+	members["type"] = stringValue(m.Type())
+	return encodeCanonical(objectValue(members))
+}
+
+// MarshalFrame returns a message in one frame, as bytes on the wire.
+func MarshalFrame(m Message) ([]byte, error) {
+	payload, err := Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	return Frame{Type: FrameTypeJSON, Payload: payload}.Encode()
+}
+
+// WriteMessage writes a message as one frame with one call to w.
+func WriteMessage(w io.Writer, m Message) error {
+	b, err := MarshalFrame(m)
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(b)
+	return err
+}
+
+// Messages, guest to host.
+
+// Hello is the guest's first control message after the host connects (spec
+// 14.3, amendment B13).
+type Hello struct {
+	// ProtocolNumber is the guest protocol number (B13): ProtocolNumber.
+	ProtocolNumber int64
+	// GuestVersion is the aviary-guest version.
+	GuestVersion string
+	// OS is the guest system, for example PRETTY_NAME of /etc/os-release.
+	OS string
+	// BootTime is when the guest booted, in microseconds since the epoch, by
+	// the guest's clock.
+	BootTime int64
+	// ImageID is the image id from /etc/aviary/image.json. Information only
+	// (spec 14.3). Spec is silent: a guest without that file sends "".
+	ImageID string
+}
+
+// Ready has no fields. Spec 14.3 lists it but does not say when it is sent.
+type Ready struct{}
+
+// Status carries the guest's state. Spec is silent on its fields: one short
+// camelCase word.
+type Status struct {
+	State string
+}
+
+// Heartbeat is sent every 2 seconds on the control channel (spec 14.3, 11.4,
+// plan ruling Q3).
+type Heartbeat struct {
+	Sequence int64
+	// Time is the guest's clock, in microseconds since the epoch.
+	Time int64
+}
+
+// StepResult answers provisionStep (spec 14.3, 14.5).
+type StepResult struct {
+	Index int64
+	// ExitCode is -1 for a step ended by a signal or its timeout.
+	ExitCode int64
+	// DurationMs uses the unit of the manifest's durationMs (spec 8.6).
+	DurationMs int64
+}
+
+// ManifestEntry is a name and a version: one installed package or one
+// runtime.
+type ManifestEntry struct {
+	Name    string
+	Version string
+}
+
+// Manifest answers collectManifest (spec 14.3, 8.6).
+type Manifest struct {
+	// Packages are the installed packages from dpkg-query, in the order the
+	// guest sends them.
+	Packages        []ManifestEntry
+	RuntimeVersions []ManifestEntry
+	// SetuidFiles are absolute paths of files with the setuid or setgid bit.
+	SetuidFiles []string
+}
+
+func (Hello) Type() string      { return "hello" }
+func (Ready) Type() string      { return "ready" }
+func (Status) Type() string     { return "status" }
+func (Heartbeat) Type() string  { return "heartbeat" }
+func (StepResult) Type() string { return "stepResult" }
+func (Manifest) Type() string   { return "manifest" }
+
+func (Hello) guestControl()      {}
+func (Ready) guestControl()      {}
+func (Status) guestControl()     {}
+func (Heartbeat) guestControl()  {}
+func (StepResult) guestControl() {}
+func (Manifest) guestControl()   {}
+
+func (m Hello) members() map[string]value {
+	return map[string]value{
+		"protocolNumber": intValue(m.ProtocolNumber),
+		"guestVersion":   stringValue(m.GuestVersion),
+		"os":             stringValue(m.OS),
+		"bootTime":       intValue(m.BootTime),
+		"imageId":        stringValue(m.ImageID),
+	}
+}
+
+func (Ready) members() map[string]value { return nil }
+
+func (m Status) members() map[string]value {
+	return map[string]value{"state": stringValue(m.State)}
+}
+
+func (m Heartbeat) members() map[string]value {
+	return map[string]value{"sequence": intValue(m.Sequence), "time": intValue(m.Time)}
+}
+
+func (m StepResult) members() map[string]value {
+	return map[string]value{
+		"index":      intValue(m.Index),
+		"exitCode":   intValue(m.ExitCode),
+		"durationMs": intValue(m.DurationMs),
+	}
+}
+
+func entriesValue(entries []ManifestEntry) value {
+	out := make([]value, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, objectValue(map[string]value{
+			"name":    stringValue(e.Name),
+			"version": stringValue(e.Version),
+		}))
+	}
+	return arrayValue(out)
+}
+
+func (m Manifest) members() map[string]value {
+	paths := make([]value, 0, len(m.SetuidFiles))
+	for _, p := range m.SetuidFiles {
+		paths = append(paths, stringValue(p))
+	}
+	return map[string]value{
+		"packages":        entriesValue(m.Packages),
+		"runtimeVersions": entriesValue(m.RuntimeVersions),
+		"setuidFiles":     arrayValue(paths),
+	}
+}
+
+func (m Hello) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	return firstError(
+		c.integer(m.ProtocolNumber, "protocolNumber", ProtocolNumberMin, ProtocolNumberMax),
+		c.str(m.GuestVersion, "guestVersion", visibleASCII, VersionBytes, false),
+		c.str(m.OS, "os", singleLine, OSBytes, false),
+		c.integer(m.BootTime, "bootTime", 0, MaxSafeInteger),
+		c.str(m.ImageID, "imageId", identifier, IdentifierBytes, true),
+	)
+}
+
+func (Ready) Validate() error { return nil }
+
+func (m Status) Validate() error {
+	return newCheck(contextGuestControl, m).str(m.State, "state", word, StateBytes, false)
+}
+
+func (m Heartbeat) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	return firstError(
+		c.integer(m.Sequence, "sequence", 0, MaxSafeInteger),
+		c.integer(m.Time, "time", 0, MaxSafeInteger),
+	)
+}
+
+func (m StepResult) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	return firstError(
+		c.integer(m.Index, "index", StepIndexMin, StepIndexMax),
+		c.integer(m.ExitCode, "exitCode", ExitCodeMin, ExitCodeMax),
+		c.integer(m.DurationMs, "durationMs", 0, MaxSafeInteger),
+	)
+}
+
+func (m Manifest) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	if err := c.count(len(m.Packages), "packages", Packages); err != nil {
+		return err
+	}
+	for _, e := range m.Packages {
+		if err := c.entry(e, "packages"); err != nil {
+			return err
+		}
+	}
+	if err := c.count(len(m.RuntimeVersions), "runtimeVersions", RuntimeVersions); err != nil {
+		return err
+	}
+	for _, e := range m.RuntimeVersions {
+		if err := c.entry(e, "runtimeVersions"); err != nil {
+			return err
+		}
+	}
+	if err := c.count(len(m.SetuidFiles), "setuidFiles", SetuidFiles); err != nil {
+		return err
+	}
+	for _, p := range m.SetuidFiles {
+		if err := c.str(p, "setuidFiles", absolutePath, PathBytes, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Messages, host to guest (build VMs).
+
+// ConfigureBuild is the first message to a build VM (spec 14.3, 14.5).
+type ConfigureBuild struct {
+	BuildID string
+	// CACertificate is the build's CA certificate as PEM. Spec is silent: ""
+	// means no CA, which is the M1 case (the build CA comes with M3).
+	CACertificate string
+	// Environment is set for every step.
+	Environment map[string]string
+}
+
+// ProvisionStep is one numbered build step (spec 14.3, 8.4 step 5).
+type ProvisionStep struct {
+	Index int64
+	Name  string
+	// Script is run by /bin/bash -euo pipefail as root in /root (spec 14.5).
+	Script string
+	// TimeoutMs is the step's timeout. Spec 8.4 gives a default of 30
+	// minutes; the unit is milliseconds, as for durationMs.
+	TimeoutMs int64
+}
+
+// CollectManifest has no fields.
+type CollectManifest struct{}
+
+// CleanImage is the cleanup of spec 8.4 step 7.
+type CleanImage struct {
+	// ProjectPath is the project's absolute path, which must not exist in
+	// the image (plan ruling Q17). Spec is silent: a base build has no
+	// project and sends "".
+	ProjectPath string
+}
+
+// Poweroff has no fields.
+type Poweroff struct{}
+
+func (ConfigureBuild) Type() string  { return "configureBuild" }
+func (ProvisionStep) Type() string   { return "provisionStep" }
+func (CollectManifest) Type() string { return "collectManifest" }
+func (CleanImage) Type() string      { return "cleanImage" }
+func (Poweroff) Type() string        { return "poweroff" }
+
+func (ConfigureBuild) hostControl()  {}
+func (ProvisionStep) hostControl()   {}
+func (CollectManifest) hostControl() {}
+func (CleanImage) hostControl()      {}
+func (Poweroff) hostControl()        {}
+
+func (m ConfigureBuild) members() map[string]value {
+	env := make(map[string]value, len(m.Environment))
+	for name, v := range m.Environment {
+		env[name] = stringValue(v)
+	}
+	return map[string]value{
+		"buildId":       stringValue(m.BuildID),
+		"caCertificate": stringValue(m.CACertificate),
+		"environment":   objectValue(env),
+	}
+}
+
+func (m ProvisionStep) members() map[string]value {
+	return map[string]value{
+		"index":     intValue(m.Index),
+		"name":      stringValue(m.Name),
+		"script":    stringValue(m.Script),
+		"timeoutMs": intValue(m.TimeoutMs),
+	}
+}
+
+func (CollectManifest) members() map[string]value { return nil }
+
+func (m CleanImage) members() map[string]value {
+	return map[string]value{"projectPath": stringValue(m.ProjectPath)}
+}
+
+func (Poweroff) members() map[string]value { return nil }
+
+func (m ConfigureBuild) Validate() error {
+	c := newCheck(contextHostControl, m)
+	if err := firstError(
+		c.str(m.BuildID, "buildId", identifier, IdentifierBytes, false),
+		c.str(m.CACertificate, "caCertificate", noNUL, CACertificateBytes, true),
+		c.count(len(m.Environment), "environment", EnvironmentEntries),
+	); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(m.Environment))
+	for name := range m.Environment {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if err := firstError(
+			c.str(name, "environment", environmentName, EnvironmentNameBytes, false),
+			c.str(m.Environment[name], "environment", noNUL, EnvironmentValueBytes, true),
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m ProvisionStep) Validate() error {
+	c := newCheck(contextHostControl, m)
+	return firstError(
+		c.integer(m.Index, "index", StepIndexMin, StepIndexMax),
+		c.str(m.Name, "name", singleLine, StepNameBytes, false),
+		c.str(m.Script, "script", noNUL, ScriptBytes, true),
+		c.integer(m.TimeoutMs, "timeoutMs", TimeoutMsMin, TimeoutMsMax),
+	)
+}
+
+func (CollectManifest) Validate() error { return nil }
+
+func (m CleanImage) Validate() error {
+	return newCheck(contextHostControl, m).
+		str(m.ProjectPath, "projectPath", absolutePath, PathBytes, true)
+}
+
+func (Poweroff) Validate() error { return nil }
+
+// Decoding.
+
+// DecodeGuestControl reads one control message from the guest. It fails for
+// anything that is not exactly a valid message of that direction.
+func DecodeGuestControl(payload []byte) (GuestControl, error) {
+	typ, members, err := messageObject(payload, contextGuestControl)
+	if err != nil {
+		return nil, err
+	}
+	var m GuestControl
+	switch typ {
+	case "hello":
+		f := newFields(members, typ, "protocolNumber", "guestVersion", "os", "bootTime", "imageId")
+		m = Hello{
+			ProtocolNumber: f.integer("protocolNumber"),
+			GuestVersion:   f.string("guestVersion"),
+			OS:             f.string("os"),
+			BootTime:       f.integer("bootTime"),
+			ImageID:        f.string("imageId"),
+		}
+		err = f.err
+	case "ready":
+		m, err = Ready{}, newFields(members, typ).err
+	case "status":
+		f := newFields(members, typ, "state")
+		m, err = Status{State: f.string("state")}, f.err
+	case "heartbeat":
+		f := newFields(members, typ, "sequence", "time")
+		m, err = Heartbeat{Sequence: f.integer("sequence"), Time: f.integer("time")}, f.err
+	case "stepResult":
+		f := newFields(members, typ, "index", "exitCode", "durationMs")
+		m = StepResult{
+			Index:      f.integer("index"),
+			ExitCode:   f.integer("exitCode"),
+			DurationMs: f.integer("durationMs"),
+		}
+		err = f.err
+	case "manifest":
+		f := newFields(members, typ, "packages", "runtimeVersions", "setuidFiles")
+		m = Manifest{
+			Packages:        f.entries("packages", Packages),
+			RuntimeVersions: f.entries("runtimeVersions", RuntimeVersions),
+			SetuidFiles:     f.strings("setuidFiles", SetuidFiles),
+		}
+		err = f.err
+	default:
+		return nil, unknownType(typ, contextGuestControl)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// DecodeHostControl reads one control message from the host. It fails for
+// anything that is not exactly a valid message of that direction.
+func DecodeHostControl(payload []byte) (HostControl, error) {
+	typ, members, err := messageObject(payload, contextHostControl)
+	if err != nil {
+		return nil, err
+	}
+	var m HostControl
+	switch typ {
+	case "configureBuild":
+		f := newFields(members, typ, "buildId", "caCertificate", "environment")
+		m = ConfigureBuild{
+			BuildID:       f.string("buildId"),
+			CACertificate: f.string("caCertificate"),
+			Environment:   f.stringMap("environment", EnvironmentEntries),
+		}
+		err = f.err
+	case "provisionStep":
+		f := newFields(members, typ, "index", "name", "script", "timeoutMs")
+		m = ProvisionStep{
+			Index:     f.integer("index"),
+			Name:      f.string("name"),
+			Script:    f.string("script"),
+			TimeoutMs: f.integer("timeoutMs"),
+		}
+		err = f.err
+	case "collectManifest":
+		m, err = CollectManifest{}, newFields(members, typ).err
+	case "cleanImage":
+		f := newFields(members, typ, "projectPath")
+		m, err = CleanImage{ProjectPath: f.string("projectPath")}, f.err
+	case "poweroff":
+		m, err = Poweroff{}, newFields(members, typ).err
+	default:
+		return nil, unknownType(typ, contextHostControl)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := m.Validate(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// DecodeGuestControlFrame is DecodeGuestControl for a frame. A frame of
+// another type than FrameTypeJSON is a FrameError.
+func DecodeGuestControlFrame(f Frame) (GuestControl, error) {
+	payload, err := f.JSONPayload()
+	if err != nil {
+		return nil, err
+	}
+	return DecodeGuestControl(payload)
+}
+
+// DecodeHostControlFrame is DecodeHostControl for a frame. A frame of
+// another type than FrameTypeJSON is a FrameError.
+func DecodeHostControlFrame(f Frame) (HostControl, error) {
+	payload, err := f.JSONPayload()
+	if err != nil {
+		return nil, err
+	}
+	return DecodeHostControl(payload)
+}
+
+// messageObject returns the "type" and the other members of one message.
+func messageObject(payload []byte, context string) (string, map[string]value, error) {
+	v, err := parseMessage(payload, context)
+	if err != nil {
+		return "", nil, err
+	}
+	if v.kind != kindObject {
+		return "", nil, refuse(context, "the message is %s, not an object", v.kind)
+	}
+	t, ok := v.obj["type"]
+	if !ok {
+		return "", nil, refuse(context, `the message has no "type"`)
+	}
+	if t.kind != kindString {
+		return "", nil, refuse(context, `"type" is %s, not a string`, t.kind)
+	}
+	delete(v.obj, "type")
+	return t.s, v.obj, nil
+}
+
+func unknownType(typ, context string) error {
+	return refuse(context, "unknown message type %s", quoted(typ))
+}
+
+// fields reads the members of one message with the exact set of names it
+// must have. The first error is kept in err; later reads return zero
+// values.
+type fields struct {
+	m       map[string]value
+	context string
+	err     error
+}
+
+func newFields(members map[string]value, context string, keys ...string) *fields {
+	f := &fields{m: members, context: context}
+	names := make([]string, 0, len(members))
+	for name := range members {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if !slices.Contains(keys, name) {
+			f.err = refuse(context, "unknown field %s", quoted(name))
+			return f
+		}
+	}
+	sorted := slices.Sorted(slices.Values(keys))
+	for _, key := range sorted {
+		if _, ok := members[key]; !ok {
+			f.err = refuse(context, "missing field %q", key)
+			return f
+		}
+	}
+	return f
+}
+
+func (f *fields) wrongKind(key string, v value, expected string) {
+	if f.err == nil {
+		f.err = refuse(f.context, "%q is %s, not %s", key, v.kind, expected)
+	}
+}
+
+func (f *fields) get(key string, kind valueKind, expected string) (value, bool) {
+	if f.err != nil {
+		return value{}, false
+	}
+	v := f.m[key]
+	if v.kind != kind {
+		f.wrongKind(key, v, expected)
+		return value{}, false
+	}
+	return v, true
+}
+
+func (f *fields) string(key string) string {
+	v, _ := f.get(key, kindString, "a string")
+	return v.s
+}
+
+func (f *fields) integer(key string) int64 {
+	v, _ := f.get(key, kindInteger, "a number")
+	return v.n
+}
+
+func (f *fields) array(key string, limit int) []value {
+	v, ok := f.get(key, kindArray, "a list")
+	if !ok {
+		return nil
+	}
+	if len(v.arr) > limit {
+		f.err = refuse(f.context, "%q has more than %d entries", key, limit)
+		return nil
+	}
+	return v.arr
+}
+
+func (f *fields) strings(key string, limit int) []string {
+	elements := f.array(key, limit)
+	if f.err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(elements))
+	for _, e := range elements {
+		if e.kind != kindString {
+			f.wrongKind(key, e, "a list of strings")
+			return nil
+		}
+		out = append(out, e.s)
+	}
+	return out
+}
+
+func (f *fields) entries(key string, limit int) []ManifestEntry {
+	elements := f.array(key, limit)
+	if f.err != nil {
+		return nil
+	}
+	out := make([]ManifestEntry, 0, len(elements))
+	for _, e := range elements {
+		if e.kind != kindObject {
+			f.wrongKind(key, e, "a list of objects")
+			return nil
+		}
+		g := newFields(e.obj, f.context+" "+key, "name", "version")
+		entry := ManifestEntry{Name: g.string("name"), Version: g.string("version")}
+		if g.err != nil {
+			f.err = g.err
+			return nil
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func (f *fields) stringMap(key string, limit int) map[string]string {
+	v, ok := f.get(key, kindObject, "an object")
+	if !ok {
+		return nil
+	}
+	if len(v.obj) > limit {
+		f.err = refuse(f.context, "%q has more than %d entries", key, limit)
+		return nil
+	}
+	out := make(map[string]string, len(v.obj))
+	for name, member := range v.obj {
+		if member.kind != kindString {
+			f.wrongKind(key, member, "an object of strings")
+			return nil
+		}
+		out[name] = member.s
+	}
+	return out
+}
+
+// Checks every message runs before it is encoded and after it is decoded.
+
+// charClass says what a string may contain.
+type charClass int
+
+const (
+	// identifier: ASCII letters, digits, '_', '.' and '-'.
+	identifier charClass = iota
+	// word: an ASCII letter, then ASCII letters and digits.
+	word
+	// visibleASCII: printable ASCII without the space (0x21 to 0x7E).
+	visibleASCII
+	// singleLine: any character except the C0 and C1 controls and DEL.
+	singleLine
+	// noNUL: any character except U+0000.
+	noNUL
+	// environmentName: an ASCII letter or '_', then ASCII letters, digits
+	// and '_'.
+	environmentName
+	// absolutePath: starts with '/'; no U+0000.
+	absolutePath
+)
+
+type check struct {
+	context string
+}
+
+func newCheck(direction string, m Message) check {
+	return check{context: direction + ", " + m.Type()}
+}
+
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c check) integer(v int64, field string, lo, hi int64) error {
+	if v < lo || v > hi {
+		return refuse(c.context, "%q is %d, outside %d to %d", field, v, lo, hi)
+	}
+	return nil
+}
+
+func (c check) count(n int, field string, limit int) error {
+	if n > limit {
+		return refuse(c.context, "%q has more than %d entries", field, limit)
+	}
+	return nil
+}
+
+func (c check) entry(e ManifestEntry, field string) error {
+	return firstError(
+		c.str(e.Name, field, singleLine, ManifestFieldBytes, false),
+		c.str(e.Version, field, singleLine, ManifestFieldBytes, false),
+	)
+}
+
+// str checks one string. A string that is not valid UTF-8 is refused too: a
+// Swift string cannot hold one, and a decoded string never is one, so this
+// matters only for a message built in Go.
+func (c check) str(v, field string, class charClass, maxBytes int, allowEmpty bool) error {
+	if !utf8.ValidString(v) {
+		return refuse(c.context, "%q is not valid UTF-8", field)
+	}
+	if len(v) == 0 {
+		if !allowEmpty {
+			return refuse(c.context, "%q is empty", field)
+		}
+		return nil
+	}
+	if len(v) > maxBytes {
+		return refuse(c.context, "%q is %d bytes, more than %d", field, len(v), maxBytes)
+	}
+	if !allowed(v, class) {
+		return refuse(c.context, "%q holds a character it may not hold", field)
+	}
+	return nil
+}
+
+func isLetter(r rune) bool { return ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') }
+func isDigit(r rune) bool  { return '0' <= r && r <= '9' }
+
+func allRunes(s string, ok func(rune) bool) bool {
+	for _, r := range s {
+		if !ok(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// allowed is called with a non-empty, valid UTF-8 string.
+func allowed(s string, class charClass) bool {
+	first, _ := utf8.DecodeRuneInString(s)
+	switch class {
+	case identifier:
+		return allRunes(s, func(r rune) bool {
+			return isLetter(r) || isDigit(r) || r == '_' || r == '.' || r == '-'
+		})
+	case word:
+		return isLetter(first) && allRunes(s, func(r rune) bool { return isLetter(r) || isDigit(r) })
+	case visibleASCII:
+		return allRunes(s, func(r rune) bool { return 0x21 <= r && r <= 0x7E })
+	case singleLine:
+		return allRunes(s, func(r rune) bool { return r > 0x1F && (r < 0x7F || r > 0x9F) })
+	case noNUL:
+		return allRunes(s, func(r rune) bool { return r != 0 })
+	case environmentName:
+		return (isLetter(first) || first == '_') &&
+			allRunes(s, func(r rune) bool { return isLetter(r) || isDigit(r) || r == '_' })
+	case absolutePath:
+		return first == '/' && allRunes(s, func(r rune) bool { return r != 0 })
+	}
+	return false
+}

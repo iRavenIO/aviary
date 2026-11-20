@@ -1,0 +1,221 @@
+package proto
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// Fuzz tests of spec 15.7 for every parser here (spec S-2 at unit level):
+// any input gives a value or an error, never a panic or a hang.
+
+// fixtureSeeds returns the framed bytes and the payload of every fixture.
+func fixtureSeeds(tb testing.TB) (frames, payloads [][]byte) {
+	tb.Helper()
+	entries, err := os.ReadDir(fixtureDir)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		switch {
+		case name == "cases.json" || name == "limits.json":
+		case strings.HasSuffix(name, ".hex"):
+			frames = append(frames, fixtureHex(tb, strings.TrimSuffix(name, ".hex")))
+		case strings.HasSuffix(name, ".json"):
+			payloads = append(payloads, fixtureJSON(tb, strings.TrimSuffix(name, ".json")))
+		}
+	}
+	return frames, payloads
+}
+
+// FuzzFrame checks that the push decoder, delivered in pieces of any size,
+// and the stream reader agree with DecodeAll, and that accepted frames
+// encode back to the input.
+func FuzzFrame(f *testing.F) {
+	frames, payloads := fixtureSeeds(f)
+	for _, b := range frames {
+		f.Add(b, uint8(0))
+		f.Add(b, uint8(3))
+	}
+	for _, p := range payloads {
+		framed, err := Frame{Type: FrameTypeJSON, Payload: p}.Encode()
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(append(framed, framed...), uint8(7))
+	}
+	f.Add([]byte{0x00, 0x10, 0x00, 0x00, 0x01}, uint8(1))
+	f.Add([]byte{0xFF, 0xFF, 0xFF, 0xFF, 0x01}, uint8(1))
+	f.Fuzz(func(t *testing.T, data []byte, piece uint8) {
+		all, errAll := DecodeAll(data)
+
+		size := int(piece%31) + 1
+		d := NewDecoder()
+		var pieces []Frame
+		var errPieces error
+	feed:
+		for i := 0; i < len(data); i += size {
+			input := data[i:min(i+size, len(data))]
+			for {
+				fr, rest, err := d.Next(input)
+				if err != nil {
+					errPieces = err
+					break feed
+				}
+				if d.Buffered() > HeaderLength+MaxPayload {
+					t.Fatalf("the decoder holds %d bytes", d.Buffered())
+				}
+				input = rest
+				if fr == nil {
+					break
+				}
+				pieces = append(pieces, *fr)
+			}
+			if len(input) != 0 {
+				t.Fatalf("%d bytes of input were not used", len(input))
+			}
+		}
+		if errPieces == nil {
+			errPieces = d.Finish()
+		}
+
+		r := NewReader(bytes.NewReader(data))
+		var read []Frame
+		var errRead error
+		for {
+			fr, err := r.ReadFrame()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				errRead = err
+				break
+			}
+			read = append(read, fr)
+		}
+
+		if (errAll == nil) != (errPieces == nil) || (errAll == nil) != (errRead == nil) {
+			t.Fatalf("DecodeAll %v, in pieces %v, reader %v", errAll, errPieces, errRead)
+		}
+		if errAll != nil {
+			var fe *FrameError
+			if !errors.As(errAll, &fe) || !errors.As(errPieces, &fe) || !errors.As(errRead, &fe) {
+				t.Fatalf("not a FrameError: %v, %v, %v", errAll, errPieces, errRead)
+			}
+			return
+		}
+		if !sameFrames(all, pieces) || !sameFrames(all, read) {
+			t.Fatal("the decoders disagree")
+		}
+		var again []byte
+		for _, fr := range all {
+			b, err := fr.Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			again = append(again, b...)
+		}
+		if !bytes.Equal(again, data) {
+			t.Fatal("frames do not encode back to the input")
+		}
+	})
+}
+
+func sameFrames(a, b []Frame) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Type != b[i].Type || !bytes.Equal(a[i].Payload, b[i].Payload) {
+			return false
+		}
+	}
+	return true
+}
+
+type decodeFunc func([]byte) (Message, error)
+
+var messageDecoders = map[string]decodeFunc{
+	"control, guest to host": func(b []byte) (Message, error) { return DecodeGuestControl(b) },
+	"control, host to guest": func(b []byte) (Message, error) { return DecodeHostControl(b) },
+	"events, guest to host":  func(b []byte) (Message, error) { return DecodeGuestEvent(b) },
+	"events, host to guest":  func(b []byte) (Message, error) { return DecodeAck(b) },
+}
+
+// FuzzControl runs every message decoder of both channels on any payload.
+// An accepted payload must be valid JSON by encoding/json too, so the strict
+// reader accepts no more than the standard. Its value must encode, decode to
+// the same value, and encode to the same bytes again.
+func FuzzControl(f *testing.F) {
+	_, payloads := fixtureSeeds(f)
+	for _, p := range payloads {
+		f.Add(p)
+	}
+	for _, s := range []string{
+		`{"type":"hello","protocolNumber":1,"guestVersion":"1","os":"x","bootTime":0,"imageId":""}`,
+		`{"type":"status","state":"a\u0000"}`, `{"type":"status","state":"\ud800"}`,
+		`{"type":"heartbeat","sequence":-0,"time":0}`, `[[[[[[[[[]]]]]]]]]`, "\ufeff{}",
+		`{"type":"ack","sequence":9007199254740992}`, `{"type":"ready","type":"ready"}`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, payload []byte) {
+		for name, decode := range messageDecoders {
+			m, err := decode(payload)
+			if err != nil {
+				var me *MessageError
+				if !errors.As(err, &me) {
+					t.Fatalf("%s: not a MessageError: %v", name, err)
+				}
+				continue
+			}
+			if !json.Valid(payload) {
+				t.Fatalf("%s accepted what encoding/json calls invalid: %q", name, payload)
+			}
+			if err := m.Validate(); err != nil {
+				t.Fatalf("%s: a decoded value fails validation: %v", name, err)
+			}
+			out, err := Marshal(m)
+			if err != nil {
+				t.Fatalf("%s: a decoded value does not encode: %v", name, err)
+			}
+			back, err := decode(out)
+			if err != nil {
+				t.Fatalf("%s: the encoding does not decode: %v\n%s", name, err, out)
+			}
+			if !reflect.DeepEqual(back, m) {
+				t.Fatalf("%s: %#v decodes back as %#v", name, m, back)
+			}
+			again, err := Marshal(back)
+			if err != nil || !bytes.Equal(again, out) {
+				t.Fatalf("%s: the encoding is not stable: %s, %v", name, again, err)
+			}
+			if _, err := MarshalFrame(m); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+	})
+}
+
+// TestFuzzSeedsDecode makes sure the fuzz seeds are read: a missing fixture
+// folder would leave the fuzz tests with nothing.
+func TestFuzzSeedsDecode(t *testing.T) {
+	frames, payloads := fixtureSeeds(t)
+	hexFiles, jsonFiles := map[string]bool{}, map[string]bool{}
+	for _, c := range loadCases(t) {
+		hexFiles[c.File] = true
+		if c.Expect != "refuseFrame" {
+			jsonFiles[c.File] = true
+		}
+	}
+	if len(frames) != len(hexFiles) || len(payloads) != len(jsonFiles) || len(frames) < 100 {
+		t.Fatalf("%d framed seeds for %d files, %d payload seeds for %d files",
+			len(frames), len(hexFiles), len(payloads), len(jsonFiles))
+	}
+}
