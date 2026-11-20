@@ -18,6 +18,7 @@ Spike 1 is done, and the offline part of M0 is built beside the remaining spikes
 | Spike 2 code | Written and compiled in `spikes/s2-filedoor/` by a helper; **never run** |
 | Spike 3, credentials and Claude Code | Brief written: `docs/briefs/spike-3-credentials.md`. Not started; needs a real credential |
 | M0, foundations | Plan of record: `docs/plans/m0-plan.md` (31 tasks). **All 31 tasks are built and `make m0-gate` passes** (20 November 2026): lint, build, test (package tests in five bundles: 49, 69, 41, 260 with 12 known issues that belong to an old test-only YAML reader, 32 for the command; 44 Xcode tests), schemas, and six fresh render images. Tasks 1 to 24 are in commit `a51ac9c`, 25 to 29 in `cc37821`, both pushed. Tasks 30 and 31 and the fixes from the configuration review are in the working tree until the owner approves the commit. `docs/traceability.md` holds the M0 rows |
+| M1, Linux VM and images | Plan of record: `docs/plans/m1-plan.md` (32 tasks, rulings in its section 1). **Tasks 1 to 23 (all offline tasks) are built**, two independent reviews are done and their 21 findings are fixed (20 November 2026, last commit `7b32568`). `make m0-gate` passes. No VM has been booted and nothing was downloaded up to that commit. Task 24 (approval point D1: Go modules and the Ubuntu signing key) is the next step; then tasks 25 to 28, then the boots B1 to B3 |
 | Files outside the repository | `~/Library/Caches/aviary-spikes/s1/`, 4.3 GB (downloaded image, two base disks, logs of 23 boots). Spike 2 reuses `base-hvc0.raw` |
 | Milestones | Not started |
 
@@ -184,27 +185,25 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 - Rulings made by the manager while building are at the top of the plan. Beyond those: the scope gate applies to files only, and `V1Defaults` switches every deferred feature off in the built-in defaults (9 keys; `installScripts` is true in v1 because enforcement is deferred).
 - Open after tasks 1 to 24: build logs have no owning run in `blob_refs` (spec 13.11 gap, before task 29); an Allow of a rule whose id is in `run.network.disable` is still added (decide before M3); the configuration hash depends on the Mac's memory (Q14); 13 colour pairs miss the contrast ratio (Q5, before M6); the placeholder prefix (`avx_ph_` in the spike 3 brief) is not in ADR 0001; no screen has been looked at in a real window, only off-screen renders.
 
-## 14. Resume point (written 20 November 2026)
+## 14. Resume point (written 20 November 2026, during M1)
 
-Read this section first, then sections 1, 3 and 13.
+Read `.claude/rules/project.md` first (the owner's standing go-ahead: carry the project forward without waiting, report each step, keep `docs/owner-test-plan.md` up to date), then this section, then sections 1, 3 and 13.
 
 ### What is true right now
 
-- M0 is built in full. `make m0-gate` exits 0, run by the manager on 20 November 2026 after the last change. Tasks 30 and 31 and the review fixes are uncommitted until the owner says yes; everything before them is at `f693a48` on `origin/main`.
-- Task 30: `aviary config show, validate, edit, path` in `cli/aviary/`, calling the configuration library directly. `--root` exists only in Debug builds. Exit statuses follow spec 14.2 (0, 64 usage, 70 internal, 78 invalid configuration); the plan's "0, 1, 2" was wrong and is corrected there.
-- Task 31: `make m0-gate` and `docs/traceability.md`. The gate checks that the six render images are fresh; nobody looked at them or at the app in a real window on 20 November.
-- An independent review of the whole configuration path found 15 faults (3 high, 5 medium, 7 low). Fourteen are fixed, each with a test that fails without the fix: whole-number floats passing the gates, patterns accepting a trailing line break, the anchor scan fooled by a comment after `[` or `,`, empty sections refused by the fold, the loader following links, the lexical share boundary (case, the fixed folders of 9.13, `storage.root`), exit statuses, `config edit` losing text, duplicate project paths, an unreadable Project file under an ancestor project, `show --effective`, Agent and BaseImage files not listed, duplicate-key paths, integers above 2^53.
-- Left from the review: L7, `images.autoRebuild` is true by default though the file watcher is deferred. The owner decides (section 3).
-- Known limits of the fixes: the lexical boundary does not catch `/var`, `/tmp`, `/etc` (links into `/private`) or `~/Library` itself; amendment A8's identity check in M2 closes this. While any Project file is unreadable, a run in a subfolder of another project is refused (only a run at a project's root passes); this fails closed and should be narrowed when M2 builds project lookup. The second guard of the anchor scan (refuse every `&` or `*` token outside quotes) was not built because it refuses valid plain text. No test makes a real symbolic link for the loader; the store's real-disk link test covers the shared code.
-- The loader fixture `tests/fixtures/config/loader/valid` names project folders that do not exist on disk, so validating it in place reports them; tests copy it to a temporary home first.
-- No helper agent is running. No build, test or VM process is left. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists.
+- M0 is built and committed (`2f63f54`). M1 tasks 1 to 23 and the fixes of both M1 reviews are built and committed; the last commit of that work is `7b32568`, pushed. `make m0-gate` exits 0, run by the manager after every group.
+- M1 so far, all tested with fakes and never against a real VM: the vsock message layer in Swift and Go with 132 shared contract fixtures; the image key, step format and manifest; storage records; image status and retention; the Linux VM configuration with its inspection; disk operations; the helper supervisor; the image builder's download and checksum; the base seed template; the guest (manifest, clean, disk grow, health loop, Rosetta, session, provisioning); the host's guest channels; `VMManager`; the Golden Image build driver and queue; the base image build; `aviaryd` foreground mode with `aviary image build, status, list, logs`; the integration runner with 15 scenarios (`aviary-integration --list`); the Release build network guard.
+- Decisions made while building are in section 1 of the M1 plan (rulings, later rulings, pin sources). The ones a reader would not guess: the build VM's network is our own netstack, never NAT; Claude Code enters the base image as the native binary from `downloads.claude.ai` at a pinned version with a pinned SHA-256 (amendment B20), not through the upstream install script; build VMs get no Rosetta share; the guest protocol number stays 1 until something ships; health reports go to the console only.
+- Not verified by anyone: every code path that needs Linux or root in the guest, the real Virtualization.framework driver, the real vsock connector, the image builder's convert and seed commands (task 25), the build network (task 27). The first real boot is task 29.
+- Tests that failed once under load were made independent of timing: three in the helper supervisor and VM manager tests, one in the memory budget test, one in the data folder lock test. If another appears, fix the test's race, do not raise a timeout blindly.
+- The commit script of this session runs the gate first and refuses to commit when it fails, when a changed file holds a long dash or an old product name, or when a real-home folder exists. One commit (`c59e17a`) went out while the gate was red because of a racy test; the next commit fixed the test.
 
 ### Next steps, in order
 
-1. Ask the owner to commit and push tasks 30, 31 and the review fixes.
-2. The open decisions of section 3, one at a time.
-3. Look at the six images of `.build/render/` and open `Aviary.app` once in dark and once in light (the person's check of task 31).
-4. M1: the plan is drafted in `docs/plans/m1-plan.md` (20 November 2026, 32 tasks, 23 of them offline, 5 approval points). The manager ruled on eleven of its questions (table at the end of its section 1); Q1, Q4, Q5, Q11, Q14 and Q16 wait for the owner, asked one at a time. The spike 1 cache `~/Library/Caches/aviary-spikes/` no longer exists, so spike 2 and M1 both need the Ubuntu image downloaded again. Earlier wording of this step: read spec 8.1 to 8.8 in full first, then write the plan like the M0 plan. M1 boots VMs and downloads a base image, so its build needs its own approvals. Spike 2 has to run before M2, spike 3 before M2 and M3.
+1. Task 24 (D1): fetch and pin the Go modules and the Ubuntu key; the fingerprint and the signature check go into ADR 0008 and the owner's test plan.
+2. Tasks 25, 26, 27 (signature check, qcow2 to RAW and the seed ISO; the guest's vsock listener and the A1 probe; the build network), then task 28 (the M1 gate and traceability rows).
+3. B1, B2, B3 (tasks 29 to 31): the Ubuntu image download and smoke boots, the base image build, the VM and Golden Image suite. Before each: free disk against ADR 0007 and the load average below the CPU count. Before B2: read the Claude Code version from the release base and pin it with its digest (plan section 1, pin sources).
+4. Update `docs/owner-test-plan.md` with the M1 steps, then spike 2, then plan M2 like M1.
 
 ### How to run a helper
 
