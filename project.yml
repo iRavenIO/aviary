@@ -44,6 +44,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: packaging/Aviary.entitlements
         ENABLE_DEBUG_DYLIB: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
     dependencies:
       - package: Aviary
         product: AviaryKit
@@ -67,6 +68,24 @@ targets:
         copy:
           destination: wrapper
           subpath: Contents/Helpers
+    # The Go outputs are built by `make build-go` into .build/go. This script puts them in the
+    # bundle: the image builder in Contents/Helpers, the Linux guest and the cloud-init
+    # templates in Contents/Resources (spec 15.4, amendment B19).
+    postBuildScripts:
+      - name: Copy Go products and templates
+        basedOnDependencyAnalysis: false
+        script: |
+          set -eu
+          go_out="${SRCROOT}/.build/go"
+          app="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
+          for f in avx-imagebuilder aviary-guest; do
+            [ -f "${go_out}/${f}" ] || { echo "error: ${go_out}/${f} is missing; run make build-go" >&2; exit 1; }
+          done
+          mkdir -p "${app}/Helpers" "${app}/Resources/guest" "${app}/Resources/cloud-init"
+          cp "${go_out}/avx-imagebuilder" "${app}/Helpers/avx-imagebuilder"
+          codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/avx-imagebuilder"
+          cp "${go_out}/aviary-guest" "${app}/Resources/guest/aviary-guest-linux-arm64"
+          rsync -a --exclude .gitkeep "${SRCROOT}/imagebuilder/templates/" "${app}/Resources/cloud-init/"
 
   # Task 23: the view sources are compiled into this test bundle (no host app, so no window
   # is launched) and rendered with ImageRenderer.
@@ -89,7 +108,8 @@ targets:
     type: tool
     platform: macOS
     sources:
-      - path: daemon/aviaryd/main.swift
+      - path: daemon/aviaryd/Daemon
+        excludes: ["**/.gitkeep"]
     settings:
       base:
         PRODUCT_NAME: aviaryd
@@ -98,6 +118,15 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
+    dependencies:
+      - package: Aviary
+        product: AviaryKit
+      - package: Aviary
+        product: AviaryConfig
+      - package: Aviary
+        product: AviaryStorage
+      - package: Aviary
+        product: AviaryImages
 
   aviary-cli:
     type: tool
@@ -118,6 +147,10 @@ targets:
         product: AviaryKit
       - package: Aviary
         product: AviaryConfig
+      - package: Aviary
+        product: AviaryStorage
+      - package: Aviary
+        product: AviaryImages
       - package: Aviary
         product: ArgumentParser
 

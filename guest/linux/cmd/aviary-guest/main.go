@@ -7,10 +7,10 @@ import (
 	"os"
 )
 
-const (
-	name    = "aviary-guest"
-	version = "0.0.0"
-)
+const name = "aviary-guest"
+
+// version is stamped by the Makefile with -ldflags -X.
+var version = "0.0.0"
 
 func banner() string {
 	return name + " " + version

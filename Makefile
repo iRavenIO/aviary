@@ -3,12 +3,15 @@ export GOTOOLCHAIN = local
 export CGO_ENABLED = 0
 
 GO_MODULES := gateway guest/linux imagebuilder
-SWIFT_DIRS := shared daemon apps cli tools
+SWIFT_DIRS := shared daemon apps cli tools tests
 
 XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration Debug \
 	-derivedDataPath .build/xcode CODE_SIGN_IDENTITY=-
 
-.PHONY: build build-go build-swift test test-go test-swift lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate
+# The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
+APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
+
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate
 
 build: build-go build-swift app
 
@@ -19,7 +22,10 @@ build-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "go build $$m"; (cd $$m && $(GO) build -trimpath -o $(CURDIR)/.build/go/check/ ./...); \
 	done
-	cd guest/linux && GOOS=linux GOARCH=arm64 $(GO) build -trimpath -o ../../.build/go/ ./cmd/...
+	cd guest/linux && GOOS=linux GOARCH=arm64 $(GO) build -trimpath \
+		-ldflags "-X main.version=$(APP_VERSION)" -o ../../.build/go/ ./cmd/...
+	cd guest/linux && GOOS=linux GOARCH=arm64 $(GO) build -trimpath -tags aviary_health \
+		-ldflags "-X main.version=$(APP_VERSION)" -o ../../.build/go/aviary-guest-health ./cmd/aviary-guest
 	cd gateway && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
 	cd imagebuilder && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
 
@@ -43,6 +49,18 @@ lint-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "golangci-lint $$m"; (cd $$m && golangci-lint run); \
 	done
+
+# VM scenarios (plan R2). `make test` never boots a VM. The runner needs the virtualization
+# entitlement, so it is signed ad hoc with the daemon's entitlements.
+integration-build:
+	swift build --product aviary-integration
+	codesign --force --sign - --entitlements packaging/aviaryd.entitlements \
+		"$$(swift build --show-bin-path)/aviary-integration"
+
+test-integration:
+	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "test-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }
+	$(MAKE) integration-build
+	"$$(swift build --show-bin-path)/aviary-integration" $(SCENARIO)
 
 # Configuration types and schema checks generated from schemas/ by tools/schemagen (spec 15.6,
 # 13.7). `schemas` generates into scratch files under .build/schemagen and fails when a
@@ -82,11 +100,11 @@ package:
 bootstrap:
 	@if [ -f project.yml ]; then xcodegen generate; else echo "no project.yml yet, nothing to generate"; fi
 
-app:
+app: build-go
 	xcodegen generate
 	$(XCODEBUILD) build
 
-test-xcode:
+test-xcode: build-go
 	xcodegen generate
 	$(XCODEBUILD) -destination platform=macOS test
 

@@ -9,7 +9,13 @@ let package = Package(
         .library(name: "AviaryConfig", targets: ["AviaryConfig"]),
         .library(name: "AviaryStorage", targets: ["AviaryStorage"]),
         .library(name: "AviaryDesignSystem", targets: ["AviaryDesignSystem"]),
+        .library(name: "AviaryTelemetry", targets: ["AviaryTelemetry"]),
+        .library(name: "AviaryGateway", targets: ["AviaryGateway"]),
+        .library(name: "AviaryVM", targets: ["AviaryVM"]),
+        .library(name: "AviaryImages", targets: ["AviaryImages"]),
         .executable(name: "aviary", targets: ["aviary"]),
+        .executable(name: "aviaryd", targets: ["aviaryd"]),
+        .executable(name: "aviary-integration", targets: ["aviary-integration"]),
     ],
     dependencies: [
         .package(url: "https://github.com/jpsim/Yams", exact: "5.4.0"),
@@ -49,6 +55,63 @@ let package = Package(
             path: "daemon/aviaryd/Storage/Tests"
         ),
         .target(
+            name: "AviaryTelemetry",
+            dependencies: ["AviaryKit"],
+            path: "daemon/aviaryd/Telemetry",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryTelemetryTests",
+            dependencies: ["AviaryTelemetry"],
+            path: "daemon/aviaryd/Telemetry/Tests"
+        ),
+        .target(
+            name: "AviaryGateway",
+            dependencies: ["AviaryKit"],
+            path: "daemon/aviaryd/Gateway",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryGatewayTests",
+            dependencies: ["AviaryGateway"],
+            path: "daemon/aviaryd/Gateway/Tests"
+        ),
+        .target(
+            name: "AviaryVM",
+            dependencies: ["AviaryKit", "AviaryStorage", "AviaryTelemetry", "AviaryGateway"],
+            path: "daemon/aviaryd/VM",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryVMTests",
+            dependencies: ["AviaryVM"],
+            path: "daemon/aviaryd/VM/Tests"
+        ),
+        .target(
+            name: "AviaryImages",
+            dependencies: ["AviaryKit", "AviaryConfig", "AviaryStorage", "AviaryVM"],
+            path: "daemon/aviaryd/Images",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryImagesTests",
+            dependencies: ["AviaryImages"],
+            path: "daemon/aviaryd/Images/Tests"
+        ),
+        .executableTarget(
+            name: "aviaryd",
+            dependencies: ["AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryKit"],
+            path: "daemon/aviaryd/Daemon"
+        ),
+        .executableTarget(
+            name: "aviary-integration",
+            dependencies: [
+                "AviaryImages", "AviaryVM", "AviaryTelemetry", "AviaryConfig", "AviaryStorage",
+                "AviaryKit",
+            ],
+            path: "tests/integration/runner"
+        ),
+        .target(
             name: "AviaryDesignSystem",
             path: "apps/Aviary/DesignSystem",
             exclude: ["Tests"],
@@ -62,7 +125,7 @@ let package = Package(
         .executableTarget(
             name: "aviary",
             dependencies: [
-                "AviaryConfig", "AviaryKit",
+                "AviaryConfig", "AviaryKit", "AviaryStorage", "AviaryImages",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             path: "cli/aviary",
@@ -70,7 +133,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryCLITests",
-            dependencies: ["aviary", "AviaryConfig", "AviaryKit"],
+            dependencies: ["aviary", "AviaryConfig", "AviaryKit", "AviaryStorage", "AviaryImages"],
             path: "cli/aviary/Tests"
         ),
         .executableTarget(
