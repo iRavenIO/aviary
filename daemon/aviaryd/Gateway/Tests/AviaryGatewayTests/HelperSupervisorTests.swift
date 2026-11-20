@@ -287,8 +287,9 @@ private func waitReadable(_ fd: Int32, milliseconds: Int32) -> Bool {
                 HelperSpec(
                     name: "netstack", executable: "/bin/sleep", arguments: ["30"],
                     descriptors: [.owned(helperEnd, as: 3)]))
-            // The parent's copy is closed; the child holds the only one.
-            #expect(fcntl(helperEnd, F_GETFD) == -1)
+            // The parent's copy is closed; the child holds the only one. The end of file read
+            // below proves it. The descriptor number itself is not checked: tests run at the
+            // same time in this process and may have been given that number again.
             #expect(!waitReadable(hostEnd, milliseconds: 200))
             #expect(kill(helper.pid, SIGKILL) == 0)
             #expect(await helper.waitForExit(timeout: .seconds(1)) == .signaled(signal: SIGKILL))
