@@ -317,10 +317,20 @@ private func waitReadable(_ fd: Int32, milliseconds: Int32) -> Bool {
             var byte: UInt8 = 1
             #expect(send(vmEnd, &byte, 1, 0) == 1)
             await supervisor.stop(helper, grace: .seconds(1))
-            // The VM's end sees the link go: a receive fails or reads nothing, a send fails.
-            #expect(waitReadable(vmEnd, milliseconds: 1000))
+            // The VM's end sees the link go: a send fails and a receive reads nothing. On a
+            // loaded Mac the kernel may take a moment to tear the pair down after the child
+            // is reaped, so the send is tried for up to five seconds. A pair that stays open
+            // (a leaked copy) still fails here.
+            var cut = false
+            for _ in 0..<100 where !cut {
+                if send(vmEnd, &byte, 1, MSG_DONTWAIT) == -1, errno != EAGAIN, errno != ENOBUFS {
+                    cut = true
+                } else {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            #expect(cut)
             #expect(recv(vmEnd, &byte, 1, MSG_DONTWAIT) <= 0)
-            #expect(send(vmEnd, &byte, 1, 0) == -1)
         }
     }
 

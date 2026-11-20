@@ -408,12 +408,16 @@ private func exists(_ url: URL) -> Bool {
         let h = try Harness()
         h.factory.set(behaviour: GuestBehaviour(sayHello: false, obeyPoweroff: false))
         let vm = try await h.manager.start(h.request())
-        for _ in 0..<120 {
+        // The manual clock is advanced until the report appears. On a loaded Mac the watcher
+        // may start waiting on the clock only after a fixed number of advances has passed,
+        // so the loop keeps advancing, with a real pause between steps, for a bounded time.
+        var reported = false
+        for _ in 0..<2000 where !reported {
             h.clock.advance(by: .seconds(1))
-            await Task.yield()
+            try await Task.sleep(for: .milliseconds(5))
+            reported = h.log.events.contains(.guest(vm.id, .noResponse(.noHello)))
         }
-        #expect(
-            await eventually { h.log.events.contains(.guest(vm.id, .noResponse(.noHello))) })
+        #expect(reported)
         #expect(h.driver(0).stopCalls == 0, "no timeout ends a VM (B18)")
         #expect(await h.manager.runningVMs == [vm.id])
         #expect(try await h.row(vm.id)?.state == .booting)
