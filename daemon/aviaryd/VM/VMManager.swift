@@ -522,6 +522,10 @@ public actor VMManager {
     public static let diskFileName = "disk.raw"
     public static let efiVariablesFileName = "efi.vars"
     public static let consoleLogFileName = "console.log"
+    /// An empty file in `vms/<vm-id>/` of a VM started with `advanced.keepVM`. The `vms` table
+    /// has no column for the setting, so the restart reads it here and keeps the folder 24
+    /// hours (spec 13.12) instead of deleting it.
+    public static let keepVMMarkerName = "keep-vm"
 
     private final class Entry {
         let id: VMID
@@ -538,6 +542,10 @@ public actor VMManager {
         let signal: StopSignal
         var started = false
         var pausedForDisk = false
+        /// When the current pause for disk space began, on the manager's clock.
+        var pausedSince: Duration?
+        /// The length of the pauses for disk space that have ended.
+        var pausedTotal: Duration = .zero
         var helloTask: Task<Void, Never>?
         var finishTask: Task<Result<VMStopReason, AviaryError>, Never>?
 
@@ -653,13 +661,17 @@ public actor VMManager {
         do throws(AviaryError) {
             return try await launch(request, sinks: sinks, reservation: reservation, made: &made)
         } catch {
-            await undo(made, reservation: reservation)
+            // The cleanup runs in a task of its own, so a cancel of the caller's task (which
+            // may be why the start failed) cannot refuse its record write. The row then never
+            // stays `booting` with no VM behind it.
+            let done = made
+            await Task { await self.undo(done, reservation: reservation) }.value
             throw error
         }
     }
 
     /// What `start` has made so far, for the cleanup after a failure.
-    private struct Made {
+    private struct Made: Sendable {
         var id: VMID?
         var folder: URL?
         var clone: URL?
@@ -690,6 +702,9 @@ public actor VMManager {
         let vmFolder = try vmFolder(id)
         try Self.makeFolder(vmFolder)
         made.folder = vmFolder
+        if request.keepVM {
+            try Self.writeKeepMarker(in: vmFolder)
+        }
 
         // Spec is silent: a build VM's disk goes to the build folder (spec 8.4 step 3), and its
         // EFI variable store and console log to `vms/<vm-id>/` like any VM's, so the build
@@ -841,8 +856,9 @@ public actor VMManager {
     ///
     /// Stopping a VM that is already stopping waits for that stop. An unknown id is refused.
     ///
-    /// Returns why the VM stopped: `.poweredOff` when the guest powered off within the grace,
-    /// `.forced` when the framework had to stop it. This is the only place that sends
+    /// Returns why the VM stopped: `.poweredOff` when the guest powered off by itself within the
+    /// grace, `.error` when the framework stopped it with an error, `.forced` when the
+    /// framework had to stop it. This is the only place that sends
     /// `poweroff`, so a caller that needs a clean power-off (a build, spec 8.4 step 8) reads
     /// the reason instead of asking the guest itself.
     @discardableResult
@@ -905,8 +921,13 @@ public actor VMManager {
                     asked = false
                 }
             }
-            if asked, await waitForStop(entry.signal, grace: Self.poweroffGrace) {
-                reason = .poweredOff
+            if asked, await waitForStop(entry.signal, grace: Self.poweroffGrace),
+                let stop = entry.signal.value
+            {
+                // Only a guest that stopped by itself after `poweroff` powered off cleanly. A
+                // framework error or a forced stop inside the grace keeps its own reason, so a
+                // build never seals the disk of a VM that crashed while shutting down.
+                reason = stop == .guestStopped ? .poweredOff : Self.reason(stop)
             } else if let stop = entry.signal.value {
                 reason = Self.reason(stop)
             } else {
@@ -1014,6 +1035,7 @@ public actor VMManager {
                 continue
             }
             entry.pausedForDisk = true
+            entry.pausedSince = clock.now()
             paused.append(entry.id)
             events(.paused(entry.id, message))
         }
@@ -1033,11 +1055,25 @@ public actor VMManager {
                 continue
             }
             entry.pausedForDisk = false
+            if let since = entry.pausedSince {
+                entry.pausedTotal += clock.now() - since
+                entry.pausedSince = nil
+            }
             await entry.channels.resetHeartbeat()
             resumed.append(entry.id)
             events(.resumed(entry.id))
         }
         return resumed
+    }
+
+    /// How long VM `id` has been paused for disk space so far, the pause that still lasts
+    /// included, on the manager's clock. Zero for an unknown VM. A build's step clock stops
+    /// while its VM is paused (ADR 0007 pauses VMs, it does not end them; B18).
+    public func pausedTime(_ id: VMID) -> Duration {
+        guard let entry = entries[id] else { return .zero }
+        var total = entry.pausedTotal
+        if let since = entry.pausedSince { total += clock.now() - since }
+        return total
     }
 
     // MARK: Restart and sweeps
@@ -1047,20 +1083,29 @@ public actor VMManager {
     /// Then the folders of kept VMs whose 24 hours are over are deleted. Returns the VMs marked
     /// stopped.
     ///
+    /// A VM started with `advanced.keepVM` (its folder holds `keepVMMarkerName`) keeps its
+    /// folder, which is deleted 24 hours after the restart, as after any stop (spec 13.12).
+    ///
     /// A build VM's disk in the build folder is the build's to clean (task 17).
     public func recoverAfterRestart() async throws(AviaryError) -> [VMID] {
         var recovered: [VMID] = []
         for vm in try await records.vmsLeftRunning() where entries[vm.id] == nil {
+            let stoppedAt = wallClock()
+            var deleteAfter: EpochMicroseconds?
             if let vmFolder = try? self.vmFolder(vm.id) {
-                do {
-                    try DiskOps.deleteFolder(at: vmFolder)
-                } catch {
-                    events(.cleanupFailed(vm.id, error.message))
+                if Self.hasKeepMarker(in: vmFolder) {
+                    deleteAfter = stoppedAt + Self.keepVMMicroseconds
+                } else {
+                    do {
+                        try DiskOps.deleteFolder(at: vmFolder)
+                    } catch {
+                        events(.cleanupFailed(vm.id, error.message))
+                    }
                 }
             }
             try await records.updateVM(
-                id: vm.id, state: .stopped, startedAt: nil, stoppedAt: wallClock(),
-                deleteAfter: nil)
+                id: vm.id, state: .stopped, startedAt: nil, stoppedAt: stoppedAt,
+                deleteAfter: deleteAfter)
             events(.state(vm.id, .stopped))
             recovered.append(vm.id)
         }
@@ -1096,6 +1141,26 @@ public actor VMManager {
         } catch {
             throw AviaryError(.internal, message: "\(error)")
         }
+    }
+
+    /// Writes the empty `keepVMMarkerName` file into `folder`.
+    public static func writeKeepMarker(in folder: URL) throws(AviaryError) {
+        let path = folder.appendingPathComponent(keepVMMarkerName).path
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else {
+            throw AviaryError(
+                .internal,
+                message: "Aviary could not mark \(folder.lastPathComponent) as kept: "
+                    + "\(String(cString: strerror(errno))).")
+        }
+        close(fd)
+    }
+
+    /// True when `folder` holds the `keepVMMarkerName` file as a plain file.
+    public static func hasKeepMarker(in folder: URL) -> Bool {
+        var info = stat()
+        let path = folder.appendingPathComponent(keepVMMarkerName).path
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG
     }
 
     /// Creates a folder with mode 0700. Spec 13.9: only `aviaryd` writes the data folder.

@@ -553,6 +553,46 @@
       "reason": "a C1 control in os"
     },
     {
+      "name": "hello-instance-empty",
+      "file": "hello-instance-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty guest instance id"
+    },
+    {
+      "name": "hello-instance-slash",
+      "file": "hello-instance-slash",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a guest instance id with a slash"
+    },
+    {
+      "name": "hello-next-answer-zero",
+      "file": "hello-next-answer-zero",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "next answer 0"
+    },
+    {
+      "name": "hello-no-instance",
+      "file": "hello-no-instance",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a hello without a guest instance id"
+    },
+    {
+      "name": "hello-newer-protocol",
+      "file": "hello-newer-protocol",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a hello of a newer protocol with a field this protocol does not know"
+    },
+    {
       "name": "step-result-exit-256",
       "file": "step-result-exit-256",
       "channel": "control",
@@ -630,7 +670,7 @@
       "channel": "control",
       "direction": "guestToHost",
       "expect": "refuseMessage",
-      "reason": "an architecture of 257 bytes"
+      "reason": "an architecture of 17 bytes"
     },
     {
       "name": "manifest-package-architecture-number",

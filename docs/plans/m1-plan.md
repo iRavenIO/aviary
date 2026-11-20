@@ -74,6 +74,23 @@ No question of section 8 is open.
 - **An earlier version with the same image key** is made current again when its folder still exists (spec 8.4 step 1), including a version in state `superseded`.
 - **One sender of `poweroff`**: `VMManager.stop`. A guest that stopped before it was asked, or that had to be stopped by force, fails the build at step `poweroff`, because nothing shows its disk is complete.
 
+### Pin sources, read from the official pages on 20 November 2026
+
+Read by the managing session through a page fetch; each value is checked again by the task that uses it, against the live source.
+
+| What | Value | Source |
+|---|---|---|
+| Ubuntu cloud image signing key | `UEC Image Automatic Signing Key <cdimage@ubuntu.com>`, RSA 4096, 2009, fingerprint `D2EB 4462 6FDD C30B 513D 5BB7 1A5D 6C4C 7DB8 7C81` | `https://wiki.ubuntu.com/SecurityTeam/FAQ` (the page text was summarised by the fetch, so task 24 compares the fetched key's fingerprint with this value and with the key's own self-signature, and the owner confirms it in the test plan) |
+| Ubuntu 24.04 arm64 image | folder `release-20261017` under `https://cloud-images.ubuntu.com/releases/noble/`, file `ubuntu-24.04-server-cloudimg-arm64.img` (listed as 588M), with `SHA256SUMS` and `SHA256SUMS.gpg`; SHA-256 `50e24e1fb79e89116e939d90aa7738f7af48c442fa1bc2510131e0b39c50348e` | the folder's `SHA256SUMS` |
+| Node.js 22 | `node-v22.23.5-linux-arm64.tar.xz`, SHA-256 `2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09` | `https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt` |
+| Claude Code, native | release base `https://downloads.claude.ai/claude-code-releases`; `<base>/latest` names the version; `<base>/<version>/manifest.json` holds a SHA-256 per platform; the binary is `<base>/<version>/linux-arm64/claude`; the manifest is signed (`manifest.json.sig`) with the key at `https://downloads.claude.ai/keys/claude-code.asc`, fingerprint `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE` | `https://code.claude.com/docs/en/setup` and the install script it names |
+
+Rulings that follow from these (amendment B20 in practice):
+
+- The base image takes the native Claude Code binary straight from the release base at the pinned version, checks it against the SHA-256 pinned in the seed values, and installs it as `/usr/local/bin/claude`, owned by root. It does not run the upstream install script inside the guest: that script installs into a user's home folder and takes its checksum from the same host as the binary, while a pinned digest in the app is stronger and repeatable. The managing session reads the version from `<base>/latest` and the digest from that version's `manifest.json` when B2 starts, and checks the manifest's signature against the fingerprint above on the Mac before writing the pin.
+- The image builder's download uses the `releases/noble/release-20261017/` folder and the file name above; the names in the spike 1 script (`noble/current`, `noble-server-cloudimg-arm64.img`) are not used.
+- The build VM's network needs these hosts in M1: `ports.ubuntu.com`, `nodejs.org`, `downloads.claude.ai`. The npm registry is not needed.
+
 ## 2. What M1 contains, and what v1 trims
 
 Per amendment C2, M1 is "Linux VM and images: image builder, the Claude Code base image, project images, VM manager, the Linux guest agent with the vsock direction of A1", spec 8.1 to 8.8. Spec 16.2 (L6645-6666) lists:

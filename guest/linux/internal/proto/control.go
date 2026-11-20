@@ -101,6 +101,18 @@ type Hello struct {
 	// ImageID is the image id from /etc/aviary/image.json. Information only
 	// (spec 14.3). Spec is silent: a guest without that file sends "".
 	ImageID string
+	// GuestInstanceID is a random id aviary-guest picks each time it
+	// starts. Spec is silent: BootTime stays the same when the agent
+	// restarts within one boot, so the host needs this id to tell the two
+	// runs apart and start the events sequence again (review finding R22-2).
+	GuestInstanceID string
+	// NextAnswer is the number of the first answer that follows this hello
+	// on this connection. Spec is silent: the guest numbers its answers
+	// (ready, status, stepResult, manifest) from 1 in each run and keeps
+	// each one until a later host message shows the host read it. After a
+	// reconnect it sends the kept ones again, starting with this number, and
+	// the host drops those it already has (review finding R22-7).
+	NextAnswer int64
 }
 
 // Ready has no fields. Spec 14.3 lists it but does not say when it is sent.
@@ -182,11 +194,13 @@ func (Manifest) guestControl()   {}
 
 func (m Hello) members() map[string]value {
 	return map[string]value{
-		"protocolNumber": intValue(m.ProtocolNumber),
-		"guestVersion":   stringValue(m.GuestVersion),
-		"os":             stringValue(m.OS),
-		"bootTime":       intValue(m.BootTime),
-		"imageId":        stringValue(m.ImageID),
+		"protocolNumber":  intValue(m.ProtocolNumber),
+		"guestVersion":    stringValue(m.GuestVersion),
+		"os":              stringValue(m.OS),
+		"bootTime":        intValue(m.BootTime),
+		"imageId":         stringValue(m.ImageID),
+		"guestInstanceId": stringValue(m.GuestInstanceID),
+		"nextAnswer":      intValue(m.NextAnswer),
 	}
 }
 
@@ -258,6 +272,8 @@ func (m Hello) Validate() error {
 		c.str(m.OS, "os", singleLine, OSBytes, false),
 		c.integer(m.BootTime, "bootTime", 0, MaxSafeInteger),
 		c.str(m.ImageID, "imageId", identifier, IdentifierBytes, true),
+		c.str(m.GuestInstanceID, "guestInstanceId", identifier, IdentifierBytes, false),
+		c.integer(m.NextAnswer, "nextAnswer", 1, MaxSafeInteger),
 	)
 }
 
@@ -447,13 +463,16 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 	var m GuestControl
 	switch typ {
 	case "hello":
-		f := newFields(members, typ, "protocolNumber", "guestVersion", "os", "bootTime", "imageId")
+		f := newFields(members, typ, "protocolNumber", "guestVersion", "os", "bootTime", "imageId",
+			"guestInstanceId", "nextAnswer")
 		m = Hello{
-			ProtocolNumber: f.integer("protocolNumber"),
-			GuestVersion:   f.string("guestVersion"),
-			OS:             f.string("os"),
-			BootTime:       f.integer("bootTime"),
-			ImageID:        f.string("imageId"),
+			ProtocolNumber:  f.integer("protocolNumber"),
+			GuestVersion:    f.string("guestVersion"),
+			OS:              f.string("os"),
+			BootTime:        f.integer("bootTime"),
+			ImageID:         f.string("imageId"),
+			GuestInstanceID: f.string("guestInstanceId"),
+			NextAnswer:      f.integer("nextAnswer"),
 		}
 		err = f.err
 	case "ready":
@@ -798,14 +817,14 @@ func (c check) pkg(p ManifestPackage, field string) error {
 	return firstError(
 		c.str(p.Name, field, singleLine, ManifestFieldBytes, false),
 		c.str(p.Version, field, singleLine, ManifestFieldBytes, false),
-		c.str(p.Architecture, field, identifier, ManifestFieldBytes, false),
+		c.str(p.Architecture, field, identifier, ArchitectureBytes, false),
 	)
 }
 
 // setuidFile checks one setuid entry: an absolute path and a mode of four
 // octal digits whose first digit has the setuid or the setgid bit.
 func (c check) setuidFile(f SetuidFile, field string) error {
-	if err := c.str(f.Path, field, absolutePath, PathBytes, false); err != nil {
+	if err := c.str(f.Path, field, absolutePath, SetuidPathBytes, false); err != nil {
 		return err
 	}
 	if !ValidSetuidMode(f.Mode) {

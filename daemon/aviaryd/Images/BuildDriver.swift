@@ -56,6 +56,32 @@ public protocol BuildVMSession: Sendable {
     /// Stops the VM after a failure or a cancel: `poweroff`, 10 seconds, then the framework's
     /// `stop()`. Returns what went wrong, if anything; a VM that is already gone is fine.
     func stop() async -> String?
+    /// How long the VM has been paused for disk space so far, the pause that still lasts
+    /// included (ADR 0007). The driver's answer deadlines stop while the VM is paused.
+    func pausedTime() async -> Duration
+    /// Where the guest's events channel stands, so the driver can wait for a step's last
+    /// output after its `stepResult`. Nil when the session cannot say; the driver then does not
+    /// wait.
+    func eventProgress() async -> BuildEventProgress?
+}
+
+extension BuildVMSession {
+    public func pausedTime() async -> Duration { .zero }
+    public func eventProgress() async -> BuildEventProgress? { nil }
+}
+
+/// The state of a build VM's events channel (spec 14.3: step output travels there, apart from
+/// the control channel that carries `stepResult`).
+public struct BuildEventProgress: Sendable, Equatable {
+    /// True while the host holds an events connection to the guest.
+    public var connected: Bool
+    /// The sequence number of the last event the host took.
+    public var lastSequence: Int
+
+    public init(connected: Bool, lastSequence: Int) {
+        self.connected = connected
+        self.lastSequence = lastSequence
+    }
 }
 
 /// What starts build VMs. `VMManagerBuildHost` in the daemon; a fake in tests.
@@ -139,6 +165,16 @@ final class ManagedBuildVM: BuildVMSession {
         } catch {
             return error.message
         }
+    }
+
+    func pausedTime() async -> Duration {
+        await manager.pausedTime(vm.id)
+    }
+
+    func eventProgress() async -> BuildEventProgress? {
+        let status = await vm.channels.status()
+        return BuildEventProgress(
+            connected: status.connected.contains(.events), lastSequence: status.lastEventSequence)
     }
 }
 
@@ -350,6 +386,15 @@ public final class BuildDriver: Sendable {
     public static let interruptedReason = "interrupted: aviaryd stopped"
     /// `failedStep` of a build refused at its turn for lack of space.
     public static let freeSpaceStep = "free space"
+    /// An empty file in the build folder of a build with `advanced.keepVM`. `image_builds` has
+    /// no column for the setting, so the restart reads it here and keeps the folder 24 hours.
+    public static let keepVMMarkerName = VMManager.keepVMMarkerName
+    /// After a `stepResult`, the driver waits until the events channel is connected and no
+    /// step output came for this long, so the step's last lines reach the log before the step
+    /// ends (step output and `stepResult` travel on two channels, spec 14.3).
+    // Spec is silent: 300 ms of quiet, at most 5 seconds in all. The wait never fails a step.
+    public static let stepOutputQuiet: Duration = .milliseconds(300)
+    public static let stepOutputWaitLimit: Duration = .seconds(5)
 
     public let folder: DataFolder
     public let database: AviaryDatabase
@@ -361,6 +406,11 @@ public final class BuildDriver: Sendable {
     let clock: any TelemetryClock
     let wallClock: @Sendable () -> EpochMicroseconds
     let notes: @Sendable (String) -> Void
+    /// The images that submitted builds still clone, with how many builds clone each: from
+    /// `submit` until the build ends. Base retention keeps them (spec 8.6: "any version in
+    /// use"). A build queued or running lives only in this process (spec 6.4), so memory is
+    /// enough.
+    private let sources = Mutex<[String: Int]>([:])
 
     /// - Parameters:
     ///   - folder: the data folder.
@@ -409,13 +459,43 @@ public final class BuildDriver: Sendable {
     /// Records the build as queued, waits for its turn and runs it. Returns how it ended; throws
     /// only when nothing could be recorded. Cancelling the task cancels the build: one waiting
     /// in the queue ends as cancelled, one running stops at its current step.
+    ///
+    /// A row already recorded as queued for the same build and line, by `recordQueued`, is
+    /// taken over: a base build records itself before its preparation (spec 6.4, 8.6).
     public func submit(_ job: BuildJob) async throws(AviaryError) -> BuildReport {
         try job.validate()
         let row = ImageBuild(
             id: job.buildId.rawValue, kind: job.line.kind, projectId: job.line.projectId,
             agentId: job.line.agentId, baseDefinition: job.line.baseDefinition,
             trigger: job.trigger, state: .queued, imageKey: job.imageKey)
-        try await write("record the build") { db in try row.insert(db) }
+        let source = job.vmImageId.rawValue
+        sources.withLock { $0[source, default: 0] += 1 }
+        defer {
+            sources.withLock { sources in
+                let left = (sources[source] ?? 1) - 1
+                sources[source] = left > 0 ? left : nil
+            }
+        }
+        // Shielded from a cancel: a cancelled build still gets its row, which then ends as
+        // cancelled below.
+        try await shieldedWrite("record the build") { db in
+            if let existing = try db.imageBuild(id: row.id) {
+                guard existing.state == .queued, existing.startedAt == nil,
+                    existing.kind == row.kind, existing.projectId == row.projectId,
+                    existing.agentId == row.agentId,
+                    existing.baseDefinition == row.baseDefinition
+                else {
+                    throw AviaryError(
+                        .conflict, message: "The build \(row.id) is recorded already.")
+                }
+                var taken = existing
+                taken.trigger = row.trigger
+                taken.imageKey = row.imageKey
+                try taken.update(db)
+            } else {
+                try row.insert(db)
+            }
+        }
         guard await queue.acquire() else {
             return await detached {
                 await self.endWithoutVM(
@@ -426,6 +506,22 @@ public final class BuildDriver: Sendable {
         let report = await turn(job)
         await queue.release()
         return report
+    }
+
+    /// Records build `id` of `line` as queued before its job exists, so the build has a row for
+    /// its whole life (spec 6.4, 8.6). `submit` takes the row over. Shielded from a cancel.
+    func recordQueued(_ id: BuildID, line: ImageLine, trigger: BuildTrigger)
+        async throws(AviaryError)
+    {
+        let row = ImageBuild(
+            id: id.rawValue, kind: line.kind, projectId: line.projectId, agentId: line.agentId,
+            baseDefinition: line.baseDefinition, trigger: trigger, state: .queued)
+        try await shieldedWrite("record the build") { db in try row.insert(db) }
+    }
+
+    /// True while a submitted build that has not ended clones image `id`.
+    func isSourceInUse(_ id: String) -> Bool {
+        sources.withLock { $0[id] != nil }
     }
 
     /// The build's turn in the queue.
@@ -441,9 +537,15 @@ public final class BuildDriver: Sendable {
             do {
                 if let reused = try await reuseReadyVersion(job) { return reused }
             } catch {
+                // The database refuses a write from a cancelled task, so a cancel here is a
+                // cancel, not a failure.
+                let cancelled = Task.isCancelled
                 return await detached {
                     await self.endWithoutVM(
-                        job, state: .failed, step: "resolve", message: error.message)
+                        job, state: cancelled ? .cancelled : .failed,
+                        step: cancelled ? nil : "resolve",
+                        message: cancelled
+                            ? "The build was cancelled before it started." : error.message)
                 }
             }
         }
@@ -493,6 +595,7 @@ public final class BuildDriver: Sendable {
         let log: BuildLog
         do {
             try Self.makeBuildFolder(buildFolder)
+            if job.keepVM { try VMManager.writeKeepMarker(in: buildFolder) }
             log = try BuildLog(folder: buildFolder, now: wallClock)
             let id = job.buildId.rawValue
             try await write("mark the build running") { db in
@@ -502,9 +605,13 @@ public final class BuildDriver: Sendable {
             }
         } catch {
             try? DiskOps.deleteFolder(at: buildFolder)
+            // The database refuses a write from a cancelled task: a cancel here ends the build
+            // as cancelled, not as failed (spec 8.4 keeps the two apart).
+            let cancelled = Task.isCancelled
             return await detached {
                 await self.endWithoutVM(
-                    job, state: .failed, step: "start", message: error.message)
+                    job, state: cancelled ? .cancelled : .failed, step: "start",
+                    message: cancelled ? "The build was cancelled." : error.message)
             }
         }
         log.note(
@@ -603,7 +710,7 @@ public final class BuildDriver: Sendable {
                 buildId: job.buildId.rawValue, caCertificate: "", environment: [:])
             try await send(.configureBuild(configure), step: "configureBuild", session, log)
             try await answer(
-                answers, step: "configureBuild", timeout: Self.messageAnswerTimeout, log
+                answers, step: "configureBuild", timeout: Self.messageAnswerTimeout, session, log
             ) { (message: GuestControlMessage) -> Match<Void> in
                 switch message {
                 case .ready:
@@ -629,7 +736,7 @@ public final class BuildDriver: Sendable {
         if Task.isCancelled { throw .cancelled(at: "collectManifest") }
         try await send(.collectManifest, step: "collectManifest", session, log)
         let manifest: GuestManifest = try await answer(
-            answers, step: "collectManifest", timeout: Self.messageAnswerTimeout, log
+            answers, step: "collectManifest", timeout: Self.messageAnswerTimeout, session, log
         ) { (message: GuestControlMessage) -> Match<GuestManifest> in
             switch message {
             case .manifest(let manifest):
@@ -648,7 +755,7 @@ public final class BuildDriver: Sendable {
         try await send(
             .cleanImage(CleanImage(projectPath: job.cleanPath)), step: "cleanImage", session, log)
         try await answer(
-            answers, step: "cleanImage", timeout: Self.messageAnswerTimeout, log
+            answers, step: "cleanImage", timeout: Self.messageAnswerTimeout, session, log
         ) { (message: GuestControlMessage) -> Match<Void> in
             switch message {
             case .status(let status) where status.state == "cleaned":
@@ -697,13 +804,15 @@ public final class BuildDriver: Sendable {
                     timeoutMs: timeoutMs)),
             step: step.name, session, log)
         let wait = Duration.seconds(step.timeoutSeconds) + Self.stepAnswerGrace
-        let result: StepResult = try await answer(answers, step: step.name, timeout: wait, log) {
-            (message: GuestControlMessage) -> Match<StepResult> in
+        let result: StepResult = try await answer(
+            answers, step: step.name, timeout: wait, session, log
+        ) { (message: GuestControlMessage) -> Match<StepResult> in
             if case .stepResult(let result) = message, result.index == step.index {
                 return .done(result)
             }
             return .ignore
         }
+        await waitForStepOutput(session)
         log.endStep(step.index)
         guard result.exitCode == 0 else {
             throw BuildStop(
@@ -733,12 +842,45 @@ public final class BuildDriver: Sendable {
         case ignore
     }
 
-    /// Waits for the answer `match` accepts, until `timeout` has passed.
+    /// Step output travels on the events channel and `stepResult` on the control channel, with
+    /// no order between them (spec 14.3). Before a step ends, this waits until the events
+    /// channel is connected and quiet, at most `stepOutputWaitLimit`, so the step's last lines
+    /// reach the log. A cancel ends the wait. It never fails the step.
+    // Spec is silent. Without the guest's last event number in `stepResult` this is a bounded
+    // wait, not a proof: output held longer than the limit by a detached events channel can
+    // still come after the step ends, and is then left out of a log already stored.
+    private func waitForStepOutput(_ session: any BuildVMSession) async {
+        guard var last = await session.eventProgress() else { return }
+        let clock = SuspendingClock()
+        let started = clock.now
+        var quietSince = started
+        while clock.now - started < Self.stepOutputWaitLimit {
+            do {
+                try await clock.sleep(for: .milliseconds(20))
+            } catch {
+                return
+            }
+            guard let now = await session.eventProgress() else { return }
+            if now != last {
+                last = now
+                quietSince = clock.now
+            } else if now.connected, clock.now - quietSince >= Self.stepOutputQuiet {
+                return
+            }
+        }
+    }
+
+    /// Waits for the answer `match` accepts, until `timeout` has passed. The time the build VM
+    /// spends paused for disk space does not count (ADR 0007 pauses a VM, it does not end it;
+    /// B18 lets only the step timeout end a build).
     private func answer<T>(
-        _ answers: GuestAnswers, step: String, timeout: Duration, _ log: BuildLog,
+        _ answers: GuestAnswers, step: String, timeout: Duration,
+        _ session: any BuildVMSession, _ log: BuildLog,
         _ match: (GuestControlMessage) -> Match<T>
     ) async throws(BuildStop) -> T {
-        let deadline = clock.now() + timeout
+        let started = clock.now()
+        let pausedBefore = await session.pausedTime()
+        var deadline = started + timeout
         while true {
             switch await answers.next(timeout: deadline - clock.now()) {
             case .message(let message):
@@ -757,6 +899,14 @@ public final class BuildDriver: Sendable {
                     step: step, message: "The build VM stopped before it answered.",
                     cancelled: false)
             case .timedOut:
+                // While the VM is paused its pause grows with the clock, so the deadline moves
+                // on with it and the wait goes on.
+                let paused = await session.pausedTime() - pausedBefore
+                let moved = started + timeout + max(paused, .zero)
+                if moved > clock.now() {
+                    deadline = moved
+                    continue
+                }
                 throw BuildStop(
                     step: step,
                     message: "No answer came within \(Self.describe(timeout)).",
@@ -807,6 +957,8 @@ public final class BuildDriver: Sendable {
                     sql: "UPDATE image_builds SET logBlob = ? WHERE id = ?", arguments: [hash, id])
             }
             unlink(log.url.path)
+            // The sealed folder holds only the disk and the manifest.
+            unlink(buildFolder.appendingPathComponent(Self.keepVMMarkerName).path)
             manifest.log = hash
             try manifest.write(toFolder: buildFolder)
             let target = try store.install(buildFolder: buildFolder, as: job.imageId)
@@ -865,13 +1017,7 @@ public final class BuildDriver: Sendable {
                 // A superseded version can become current again (spec 8.4 step 1) after the
                 // versions above were read. Such a version is not marked, so it is kept.
                 let marked = try await write("mark \(id) for deletion") { db -> Bool in
-                    try db.execute(
-                        sql: """
-                            UPDATE images SET state = 'deleting', current = 0
-                            WHERE id = ? AND current = 0
-                            """,
-                        arguments: [id])
-                    return db.changesCount > 0
+                    try Self.markGoldenForDeletion(db, id: id)
                 }
                 guard marked else { continue }
                 try store.deleteVersionFolder(of: image)
@@ -883,6 +1029,24 @@ public final class BuildDriver: Sendable {
         } catch {
             notes("Retention after build \(job.buildId.rawValue) stopped: \(error)")
         }
+    }
+
+    /// Marks Golden Image version `id` `deleting` in the caller's transaction, unless it became
+    /// current again or a VM that has not stopped uses it, either of which can happen after the
+    /// versions and VMs were read. Returns whether it was marked.
+    static func markGoldenForDeletion(_ db: GRDB.Database, id: String) throws -> Bool {
+        let running =
+            try Int.fetchOne(
+                db, sql: "SELECT COUNT(*) FROM vms WHERE state <> 'stopped' AND imageId = ?",
+                arguments: [id]) ?? 0
+        guard running == 0 else { return false }
+        try db.execute(
+            sql: """
+                UPDATE images SET state = 'deleting', current = 0
+                WHERE id = ? AND current = 0
+                """,
+            arguments: [id])
+        return db.changesCount > 0
     }
 
     // MARK: Failure
@@ -1003,13 +1167,22 @@ public final class BuildDriver: Sendable {
                 data = (try? Data(contentsOf: live)) ?? Data()
             }
             data = BuildLog.appending(Self.interruptedReason, to: data, time: now)
+            // Spec 8.4: an interrupted build with `advanced.keepVM` keeps its disk 24 hours.
+            // The marker says so; `sweepBuildFolders` deletes the folder once the 24 hours
+            // from the end recorded below are over.
+            let kept = buildID.map { VMManager.hasKeepMarker(in: folder.buildFolder($0)) } ?? false
+            if kept {
+                data = BuildLog.appending(
+                    "The build's disk is kept for 24 hours (advanced.keepVM).", to: data,
+                    time: now)
+            }
             let hash: String
             do {
                 hash = try blobs.put(data)
             } catch {
                 throw ImageStore.mapped(error, "store the log of build \(build.id)")
             }
-            if let buildID {
+            if let buildID, !kept {
                 try DiskOps.deleteFolder(at: folder.buildFolder(buildID))
             }
             let id = build.id
@@ -1023,9 +1196,39 @@ public final class BuildDriver: Sendable {
             }
             marked.append(build.id)
         }
+        try await finishCutDeletes()
         try await deleteVersionFoldersWithoutRow()
         _ = try await sweepBuildFolders()
         return marked
+    }
+
+    /// Finishes the retention deletes a daemon death cut (spec 8.6: older versions "are
+    /// deleted when unused"): every version in state `deleting` that no VM uses loses its
+    /// folder, then its row. A folder that cannot be deleted keeps its row for the next start.
+    private func finishCutDeletes() async throws(AviaryError) {
+        let cut = try await read("read the versions being deleted") { db in
+            try Image.fetchAll(
+                db,
+                sql: """
+                    SELECT * FROM images WHERE state = 'deleting' AND id NOT IN (
+                        SELECT imageId FROM vms WHERE state <> 'stopped' AND imageId IS NOT NULL)
+                    ORDER BY id
+                    """)
+        }
+        for image in cut {
+            do {
+                try store.deleteVersionFolder(of: image)
+            } catch {
+                notes("The folder of \(image.id), which was being deleted, stays: \(error.message)")
+                continue
+            }
+            let id = image.id
+            try await write("delete the row of \(id)") { db in
+                try db.execute(
+                    sql: "DELETE FROM images WHERE id = ? AND state = 'deleting'", arguments: [id])
+            }
+            notes("Finished deleting \(id), which a stopped aviaryd had begun to delete.")
+        }
     }
 
     /// Deletes the folders under `images/.building/` that no build needs any more: those of
@@ -1080,6 +1283,21 @@ public final class BuildDriver: Sendable {
         _ body: @escaping @Sendable () async -> BuildReport
     ) async -> BuildReport {
         await Task { await body() }.value
+    }
+
+    /// `write` in a task of its own, so a cancel of the caller's task cannot refuse it: the
+    /// database refuses a write from a cancelled task.
+    func shieldedWrite<T: Sendable>(
+        _ action: String, _ body: @escaping @Sendable (GRDB.Database) throws -> T
+    ) async throws(AviaryError) -> T {
+        let result = await Task { () async -> Result<T, AviaryError> in
+            do throws(AviaryError) {
+                return .success(try await self.write(action, body))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        return try result.get()
     }
 
     func write<T: Sendable>(

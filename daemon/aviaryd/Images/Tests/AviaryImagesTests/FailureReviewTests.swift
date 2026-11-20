@@ -12,8 +12,8 @@ import Testing
 @testable import AviaryImages
 
 // Review tests of plan task 23: build and VM failure paths. A test marked with a finding id
-// (R23-n) fails today and is wrapped in `withKnownIssue`; the fixer removes the wrapper. The
-// other tests pass today and strengthen coverage of GI-9 and ADR 0007.
+// (R23-n, R22-4) failed before its fix. The other tests strengthen coverage of GI-9 and
+// ADR 0007.
 
 // MARK: Fakes
 
@@ -211,10 +211,8 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         let vm = try await manager.start(try runRequest(h))
         _ = try await vm.channels.waitForHello()
         let reason = try await manager.stop(vm.id)
-        withKnownIssue("R23-1: an error stop inside the poweroff grace counts as poweredOff") {
-            #expect(reason != .poweredOff)
-            #expect(ManagedBuildVM.outcome(of: reason) == .forced)
-        }
+        #expect(reason != .poweredOff)
+        #expect(ManagedBuildVM.outcome(of: reason) == .forced)
         await h.remove()
     }
 
@@ -235,10 +233,8 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         let swept = await builder.sweepStaging()
         tool.open()
         let outcome = try await first.value
-        withKnownIssue("R23-2: sweepStaging deletes the staging folder of a running preparation") {
-            #expect(swept.isEmpty)
-            #expect(outcome.report.outcome == .built, "\(outcome.report.message ?? "")")
-        }
+        #expect(swept.isEmpty)
+        #expect(outcome.report.outcome == .built, "\(outcome.report.message ?? "")")
         await h.remove()
     }
 
@@ -259,12 +255,8 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
             return await builder.sweepStaging()
         }
         let swept = await sweep.value
-        withKnownIssue(
-            "R23-3: a failed row read makes sweepStaging delete a running build's folder"
-        ) {
-            #expect(swept.isEmpty)
-            #expect(exists(staging))
-        }
+        #expect(swept.isEmpty)
+        #expect(exists(staging))
         await h.remove()
     }
 
@@ -284,11 +276,9 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         #expect(outcome.report.outcome == .cancelled)
         #expect(h.children(builder.stagingRoot).isEmpty)
         let rows = try await h.builds()
-        withKnownIssue("R23-4: the cancelled base build leaves no image_builds row") {
-            #expect(rows.map(\.state) == [.cancelled])
-            #expect(rows.first?.logBlob != nil)
-            #expect(h.notes.all.isEmpty, "\(h.notes.all)")
-        }
+        #expect(rows.map(\.state) == [.cancelled])
+        #expect(rows.first?.logBlob != nil)
+        #expect(h.notes.all.isEmpty, "\(h.notes.all)")
         await h.remove()
     }
 
@@ -307,9 +297,7 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         #expect(throws: (any Error).self) { try result.get() }
         #expect(await manager.runningVMs.isEmpty)
         let left = try await h.database.read { db in try db.vmsLeftRunning() }
-        withKnownIssue("R23-5: the row of a cancelled start stays booting") {
-            #expect(left.isEmpty, "\(left.map(\.state))")
-        }
+        #expect(left.isEmpty, "\(left.map(\.state))")
         await h.remove()
     }
 
@@ -326,10 +314,8 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         let task = Task { try await builder.build(h.request()) }
         #expect(await eventually { tool.entered })
         let rows = try await h.builds()
-        withKnownIssue("R23-6: no image_builds row exists while a base build prepares") {
-            #expect(rows.count == 1)
-            #expect(rows.first.map { $0.state == .queued || $0.state == .running } == true)
-        }
+        #expect(rows.count == 1)
+        #expect(rows.first.map { $0.state == .queued || $0.state == .running } == true)
         tool.open()
         _ = try await task.value
         await h.remove()
@@ -355,9 +341,7 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
             folder: h.folder, database: h.database, host: h.host, clock: h.clock, wall: h.wall,
             free: h.free, notes: h.notes)
         _ = try await restarted.recoverAfterRestart()
-        withKnownIssue("R23-7: the restart deletes the disk an interrupted keepVM build keeps") {
-            #expect(exists(disk))
-        }
+        #expect(exists(disk))
         dying.cancel()
         _ = try? await dying.value
         await h.remove()
@@ -386,10 +370,8 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         }
         _ = try await h.driver.recoverAfterRestart()
         let ids = try await h.versions().map(\.id)
-        withKnownIssue("R23-8: a version marked deleting survives the restart") {
-            #expect(!ids.contains(oldID))
-            #expect(!exists(oldFolder))
-        }
+        #expect(!ids.contains(oldID))
+        #expect(!exists(oldFolder))
         await h.remove()
     }
 
@@ -421,13 +403,265 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         let status = ImageStatusReport.evaluate(
             versions: try await h.versions(), builds: try await h.builds(), currentKey: key,
             maxAgeDays: 14, now: h.wall.now, vms: [])
-        withKnownIssue("R23-9: a space refusal is reported to the run as a failed image build") {
-            guard case .fail(let message) = status.run else {
-                Issue.record("Expected a failed run, got \(status.run)")
-                return
-            }
+        #expect(status.status != .buildFailed, "a capacity refusal is not a failed build")
+        if case .fail(let message) = status.run {
             #expect(message.contains(FreeSpace.whatToDelete), "\(message)")
+            #expect(!message.contains("Fix the image section"), "\(message)")
+        } else {
+            Issue.record("Expected a failed run, got \(status.run)")
         }
+        #expect(AutoRebuild.triggerAtNextUse(status, autoRebuild: true) == nil)
+        await h.remove()
+    }
+
+    /// R23-10. Golden retention reads the VMs once, then marks. A VM that took a version into
+    /// use after the read keeps it: the mark checks the `vms` table in its own transaction.
+    @Test func r23_10_theGoldenMarkKeepsAVersionAVMTookIntoUse() async throws {
+        let h = try await BuildHarness()
+        let first = try #require(
+            reviewReport(try await h.builder.build(h.request(image: BuildHarness.image()))))
+        let v1 = try #require(first.image)
+        _ = try #require(
+            reviewReport(
+                try await h.builder.build(h.request(image: BuildHarness.image(verify: ["two"])))))
+        let v1ID = v1.id
+        let now = h.wall.now
+        let vm = try await h.database.write { db -> VM in
+            let vm = VM(
+                id: try db.allocateVMID(), kind: .run, imageId: AnyImageID(rawValue: v1ID),
+                guest: .linux, state: .running, createdAt: now)
+            try vm.insert(db)
+            return vm
+        }
+        let marked = try await h.database.write { db in
+            try BuildDriver.markGoldenForDeletion(db, id: v1ID)
+        }
+        #expect(!marked, "a version a VM uses is not marked")
+        #expect(try await h.versions().first { $0.id == v1ID }?.state == .superseded)
+
+        try await h.database.write { db in try db.updateVM(id: vm.id, state: .stopped) }
+        let markedLater = try await h.database.write { db in
+            try BuildDriver.markGoldenForDeletion(db, id: v1ID)
+        }
+        #expect(markedLater, "once the VM stopped, the version can go")
+        await h.remove()
+    }
+
+    /// R23-11, B18 and ADR 0007: a build VM paused for disk space is not failed by its step
+    /// timeout; the step clock stops while the VM is paused.
+    @Test func r23_11_aPausedBuildVMIsNotFailedByItsStepTimeout() async throws {
+        let h = try await BuildHarness()
+        h.host.set(GuestScript(stalledSteps: ["slow"]))
+        let request = h.request(image: try BuildHarness.image(steps: [("slow", "x")]))
+        let task = Task { try await h.builder.build(request) }
+        #expect(await eventually { h.host.last?.stepNames.contains("slow") == true })
+        #expect(await eventually { h.clock.sleepers(atLeast: .seconds(30 * 60)) > 0 })
+        let session = try #require(h.host.last)
+
+        session.pause()
+        h.clock.advance(by: .seconds(31 * 60 + 1))
+        #expect(
+            await eventually { h.clock.sleepers(atLeast: .seconds(30 * 60)) > 0 },
+            "the wait goes on while the VM is paused")
+        #expect(session.stopCalls == 0)
+        h.clock.advance(by: .seconds(4 * 3600))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(session.stopCalls == 0, "hours of pause do not fail the step")
+
+        session.resume()
+        #expect(await eventually { h.clock.sleepers(atLeast: .seconds(30 * 60)) > 0 })
+        h.clock.advance(by: .seconds(31 * 60))
+        let failed = try #require(reviewReport(try await task.value))
+        #expect(failed.outcome == .failed, "after the resume the step timeout runs on")
+        #expect(failed.failedStep == "slow")
+        await h.remove()
+    }
+
+    /// R23-12. A Golden build clones its base at its turn. Base retention keeps the base a
+    /// queued or running build was resolved with, until that build ends.
+    @Test func r23_12_baseRetentionKeepsTheBaseAQueuedBuildClones() async throws {
+        let h = try await BuildHarness()
+        h.host.set(GuestScript(stalledSteps: ["slow"]))
+        let running = Task {
+            try await h.builder.build(h.request(image: BuildHarness.image(steps: [("slow", "x")])))
+        }
+        #expect(await eventually { h.host.last?.stepNames.contains("slow") == true })
+        let queued = Task {
+            try await h.builder.build(
+                h.request(image: BuildHarness.image(steps: [("quick", "x")])))
+        }
+        #expect(await eventually { await h.driver.queue.waitingCount == 1 })
+
+        // A base rebuild makes a new base current; its retention runs.
+        let newBase = try await BuildHarness.installBase(in: h.folder, database: h.database)
+        let newID = newBase.id
+        try await h.database.write { db in try db.activateImage(id: newID) }
+        let resources = BaseImageResources(bundleContents: h.home.appendingPathComponent("none"))
+        let bases = BaseImageBuilder(
+            driver: h.driver, tool: FakeImageBuilder(), resources: resources, guest: h.guest)
+        let line = ImageLine.base(
+            baseDefinition: "ubuntu-24.04", agentId: "claude-code", guest: .linux)
+        let oldFolder = try ImageStore(folder: h.folder).versionFolder(of: h.base)
+        #expect(await bases.applyRetention(line).isEmpty)
+        #expect(exists(oldFolder), "the base the two builds clone stays")
+
+        running.cancel()
+        queued.cancel()
+        _ = try await running.value
+        _ = try await queued.value
+        #expect(await bases.applyRetention(line) == [h.base.id], "once they ended it goes")
+        #expect(!exists(oldFolder))
+        await h.remove()
+    }
+
+    /// R23-13. An image builder that a dead daemon left running is ended at the next start
+    /// (the staging sweep), while a helper of this process and a reused pid are left alone.
+    @Test func r23_13_theSweepEndsAnImageBuilderADeadDaemonLeft() async throws {
+        let h = try await BaseHarness()
+        let records = HelperOrphans.self
+        let folder = BaseImageBuilder.helperRecordsFolder(in: h.folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        func sleeper() throws -> Process {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+            process.arguments = ["30"]
+            try process.run()
+            return process
+        }
+        func write(_ record: HelperOrphans.Record) throws {
+            try JSONEncoder().encode(record).write(
+                to: folder.appendingPathComponent("\(record.pid).json"))
+        }
+        let finished = Process()
+        finished.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try finished.run()
+        finished.waitUntilExit()
+        let deadOwner = finished.processIdentifier
+        let me = getpid()
+        let myStart = try #require(records.start(of: me))
+
+        let orphan = try sleeper()
+        let ours = try sleeper()
+        let reused = try sleeper()
+        defer {
+            for process in [orphan, ours, reused] where process.isRunning { process.terminate() }
+        }
+        for (process, owner, ownerStart, shift) in [
+            (orphan, deadOwner, HelperOrphans.Start(seconds: 1, micros: 1), UInt64(0)),
+            (ours, me, myStart, 0),
+            (reused, deadOwner, HelperOrphans.Start(seconds: 1, micros: 1), 1),
+        ] {
+            let pid = process.processIdentifier
+            var start = try #require(records.start(of: pid))
+            start.seconds -= shift
+            try write(
+                HelperOrphans.Record(
+                    pid: pid, start: start, executable: try #require(records.executable(of: pid)),
+                    owner: owner, ownerStart: ownerStart))
+        }
+
+        let tool = HelperImageBuilder(
+            executable: URL(fileURLWithPath: "/usr/bin/false"), allowsUnsandboxed: true,
+            processRecords: folder)
+        let builder = BaseImageBuilder(
+            driver: h.driver, tool: tool, resources: h.resources, guest: h.guest)
+        _ = await builder.sweepStaging()
+        #expect(await eventually { !orphan.isRunning }, "the orphan is ended")
+        #expect(ours.isRunning, "a helper of this process is left alone")
+        #expect(reused.isRunning, "a pid whose start time differs is never signalled")
+        #expect(h.notes.all.contains { $0.contains("\(orphan.processIdentifier)") })
+        let left = h.children(folder)
+        #expect(left == ["\(ours.processIdentifier).json"], "\(left)")
+        await h.remove()
+    }
+
+    /// R23-13. Each image builder run keeps a record while it runs and removes it after.
+    @Test func r23_13_anImageBuilderRunIsRecordedWhileItRuns() async throws {
+        let scripts = try ScriptFolder()
+        let helper = try scripts.script("avx-imagebuilder", "sleep 1\nexit 0")
+        let folder = scripts.url.appendingPathComponent("records", isDirectory: true)
+        let tool = HelperImageBuilder(
+            executable: helper, allowsUnsandboxed: true, processRecords: folder)
+        let run = Task { try await tool.run(["fetch"], log: { _ in }) }
+        let names: @Sendable () -> [String] = {
+            (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        }
+        #expect(await eventually { names().count == 1 })
+        let file = folder.appendingPathComponent(try #require(names().first))
+        let record = try JSONDecoder().decode(
+            HelperOrphans.Record.self, from: try Data(contentsOf: file))
+        #expect(record.owner == getpid())
+        _ = try await run.value
+        #expect(names().isEmpty)
+    }
+
+    /// R23-14. A cancel that lands while the build is marked running ends it as cancelled, not
+    /// as failed at step "start": the database refuses that write from the cancelled task.
+    @Test func r23_14_aCancelWhileMarkingTheBuildRunningIsACancel() async throws {
+        let h = try await BuildHarness()
+        let calls = Mutex(0)
+        // The second free-space reading is the one at the build's turn, just before the build
+        // is marked running: the build's task is cancelled there.
+        let free: @Sendable () throws(AviaryError) -> UInt64 = {
+            let call = calls.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if call == 2 { withUnsafeCurrentTask { $0?.cancel() } }
+            return 50 * gib
+        }
+        let driver = BuildDriver(
+            folder: h.folder, database: h.database, host: h.host, freeBytes: free,
+            clock: h.clock, wallClock: h.wall.function, notes: { text in h.notes.add(text) })
+        let builder = GoldenImageBuilder(driver: driver, guest: h.guest)
+        let request = h.request(image: try BuildHarness.image())
+        let report = try #require(
+            reviewReport(try await Task { try await builder.build(request) }.value))
+        #expect(report.outcome == .cancelled, "\(report.failedStep ?? "") \(report.message ?? "")")
+        let row = try #require(try await h.build(report.buildId))
+        #expect(row.state == .cancelled)
+        #expect(h.children(h.folder.buildingImages).isEmpty)
+        await h.remove()
+    }
+
+    /// R22-4. Step output and `stepResult` travel on two channels. The last lines of a failing
+    /// step that reach the host after its `stepResult` still go into the build log.
+    @Test func r22_4_theLastLinesOfAFailingStepReachTheLog() async throws {
+        let h = try await BuildHarness()
+        h.host.set(GuestScript(exitCodes: ["broken": 2], lateOutput: ["broken"]))
+        let failed = try #require(
+            reviewReport(
+                try await h.builder.build(
+                    h.request(image: try BuildHarness.image(steps: [("broken", "exit 2")])))))
+        #expect(failed.outcome == .failed)
+        #expect(failed.failedStep == "broken")
+        let log = try h.logText(failed.logBlob)
+        #expect(log.contains("the last line of broken"), "\(log)")
+        await h.remove()
+    }
+
+    /// R23-7, VM side: the restart keeps the folder of a VM started with `advanced.keepVM` and
+    /// sets its `deleteAfter` 24 hours on, as after any stop (spec 13.12).
+    @Test func r23_7_theRestartKeepsTheFolderOfAKeptVM() async throws {
+        let h = try await BuildHarness()
+        let factory = ReviewDriverFactory(mode: .errorOnPoweroff)
+        let manager = reviewManager(h, factory)
+        var request = try runRequest(h)
+        request.keepVM = true
+        let vm = try await manager.start(request)
+        let other = try await manager.start(try runRequest(h))
+        // The daemon dies: a new manager over the same folder and database recovers.
+        let restarted = reviewManager(h, ReviewDriverFactory(mode: .errorOnPoweroff))
+        let recovered = try await restarted.recoverAfterRestart()
+        #expect(Set(recovered) == [vm.id, other.id])
+        #expect(exists(vm.folder), "the kept VM's folder stays")
+        #expect(!exists(other.folder))
+        let row = try #require(try await h.database.read { db in try db.vm(id: vm.id) })
+        let stoppedAt = try #require(row.stoppedAt)
+        #expect(row.deleteAfter == stoppedAt + VMManager.keepVMMicroseconds)
+        await vm.channels.close()
+        await other.channels.close()
         await h.remove()
     }
 

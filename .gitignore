@@ -3,3 +3,12 @@ Aviary.xcodeproj/
 DerivedData/
 *.xcresult
 .DS_Store
+
+# Binaries a plain go build drops beside the sources
+/guest/linux/aviary-guest
+/guest/linux/aviary-guest-health
+/guest/linux/aviary-a1probe
+/imagebuilder/avx-imagebuilder
+/gateway/av-netstack
+/gateway/av-proxy
+/gateway/av-injector

@@ -101,7 +101,17 @@ let package = Package(
         .executableTarget(
             name: "aviaryd",
             dependencies: ["AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryKit"],
-            path: "daemon/aviaryd/Daemon"
+            path: "daemon/aviaryd/Daemon",
+            exclude: ["Tests"]
+        ),
+        // The daemon's tests reach its code with `@testable import aviaryd`.
+        .testTarget(
+            name: "AviarydTests",
+            dependencies: [
+                "aviaryd", "AviaryTestSupport", "AviaryImages", "AviaryConfig", "AviaryStorage",
+                "AviaryKit", .product(name: "GRDB", package: "GRDB.swift"),
+            ],
+            path: "daemon/aviaryd/Daemon/Tests"
         ),
         .executableTarget(
             name: "aviary-integration",
@@ -109,7 +119,19 @@ let package = Package(
                 "AviaryImages", "AviaryVM", "AviaryTelemetry", "AviaryConfig", "AviaryStorage",
                 "AviaryKit",
             ],
-            path: "tests/integration/runner"
+            path: "tests/integration/runner",
+            exclude: ["Tests"]
+        ),
+        // The runner's self-test checks as tests. None boots a VM.
+        .testTarget(
+            name: "AviaryIntegrationRunnerTests",
+            dependencies: ["aviary-integration"],
+            path: "tests/integration/runner/Tests"
+        ),
+        // Sandboxes and product paths that the CLI and aviaryd tests share. Only tests use it.
+        .target(
+            name: "AviaryTestSupport",
+            path: "tests/support"
         ),
         .target(
             name: "AviaryDesignSystem",
@@ -133,7 +155,10 @@ let package = Package(
         ),
         .testTarget(
             name: "AviaryCLITests",
-            dependencies: ["aviary", "AviaryConfig", "AviaryKit", "AviaryStorage", "AviaryImages"],
+            dependencies: [
+                "aviary", "AviaryTestSupport", "AviaryConfig", "AviaryKit", "AviaryStorage",
+                "AviaryImages",
+            ],
             path: "cli/aviary/Tests"
         ),
         .executableTarget(

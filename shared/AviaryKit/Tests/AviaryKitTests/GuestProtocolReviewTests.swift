@@ -5,9 +5,8 @@ import Testing
 
 /// Review tests of plan task 22 (independent review of the vsock protocol).
 ///
-/// A test named after a finding (R22-n) fails today. Its failing part is wrapped in
-/// `withKnownIssue`, so the suite passes; once the finding is fixed, remove the wrapper and keep
-/// the body. Every other test here passes today and only strengthens coverage.
+/// A test named after a finding (R22-n) failed before that finding was fixed. Every other test
+/// here only strengthens coverage.
 @Suite struct GuestProtocolReviewTests {
     // MARK: Frames
 
@@ -50,8 +49,9 @@ import Testing
 
     // MARK: R22-1
 
-    /// R22-1: every message that passes `validate()` must fit in one frame. Today the limits of
-    /// `GuestLimits` allow a manifest far larger than 1 MiB, so a valid manifest cannot be sent.
+    /// R22-1: every message that passes `validate()` must fit in one frame. The limits of
+    /// `GuestLimits` once allowed a manifest far larger than 1 MiB, so a valid manifest could not
+    /// be sent.
     @Test func r22_1_validManifestFitsAFrame() throws {
         var packages: [ManifestPackage] = []
         for index in 0..<GuestLimits.packages {
@@ -63,9 +63,7 @@ import Testing
         let message = GuestControlMessage.manifest(
             GuestManifest(packages: packages, runtimeVersions: [], setuidFiles: []))
         try message.validate()
-        withKnownIssue("R22-1: a manifest within the limits can be larger than one frame") {
-            _ = try message.frame()
-        }
+        _ = try message.frame()
     }
 
     /// R22-1, host to guest: a `provisionStep` whose script is within `scriptBytes` but made of
@@ -75,42 +73,38 @@ import Testing
         let message = HostControlMessage.provisionStep(
             ProvisionStep(index: 0, name: "step", script: script, timeoutMs: 1_000))
         try message.validate()
-        withKnownIssue("R22-1: a script within the limits can be larger than one frame") {
-            _ = try message.frame()
-        }
+        _ = try message.frame()
     }
 
-    /// R22-1, host to guest: a `configureBuild` whose environment is within its limits (256
-    /// entries of up to 32 KiB) cannot be framed.
+    /// R22-1, host to guest: a `configureBuild` whose environment is within its limits (then 256
+    /// entries of up to 32 KiB) could not be framed. The value length follows the limit, which
+    /// R22-1 lowered below the 8 KiB this test first used.
     @Test func r22_1_validEnvironmentFitsAFrame() throws {
         var environment: [String: String] = [:]
         for index in 0..<GuestLimits.environmentEntries {
-            environment["VAR_\(index)"] = String(repeating: "v", count: 8 * 1024)
+            environment["VAR_\(index)"] = String(
+                repeating: "v", count: GuestLimits.environmentValueBytes)
         }
         let message = HostControlMessage.configureBuild(
             ConfigureBuild(buildId: "b", caCertificate: "", environment: environment))
         try message.validate()
-        withKnownIssue("R22-1: an environment within the limits can be larger than one frame") {
-            _ = try message.frame()
-        }
+        _ = try message.frame()
     }
 
     // MARK: R22-5
 
     /// R22-5 (B13): the host must learn a guest's protocol number from its hello even when that
-    /// protocol changed the hello. Today the strict schema refuses the hello first, so a newer
-    /// guest is refused as a broken one, not told to update.
+    /// protocol changed the hello. The strict schema once refused the hello first, so a newer
+    /// guest was refused as a broken one, not told to update.
     @Test func r22_5_newerGuestHelloIsReportedAsNewer() {
         let payload = Array(
             ("{\"bootTime\":1,\"guestVersion\":\"2.0.0\",\"imageId\":\"\",\"os\":\"Ubuntu\","
                 + "\"protocolNumber\":2,\"sessionId\":\"s1\",\"type\":\"hello\"}").utf8)
-        withKnownIssue("R22-5: the hello schema hides the protocol number") {
-            do throws(AviaryError) {
-                _ = try GuestControlMessage.decode(payload: payload)
-                Issue.record("a hello with an unknown field was taken")
-            } catch {
-                #expect(error.message == GuestProtocol.newerGuestMessage)
-            }
+        do throws(AviaryError) {
+            _ = try GuestControlMessage.decode(payload: payload)
+            Issue.record("a hello with an unknown field was taken")
+        } catch {
+            #expect(error.message == GuestProtocol.newerGuestMessage)
         }
     }
 

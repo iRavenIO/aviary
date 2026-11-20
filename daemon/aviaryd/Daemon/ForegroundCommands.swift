@@ -16,7 +16,7 @@ import Synchronization
 // messages. Its exit status is one of spec 14.2. M2 replaces this seam with XPC, so it stays
 // small: the arguments, the two output streams and the exit status.
 //
-// This file holds no top-level code, so the CLI tests can compile it too.
+// The tests in Tests/ (target AviarydTests) reach this file with `@testable import aviaryd`.
 
 // MARK: Exit statuses
 
@@ -1008,9 +1008,12 @@ final class LiveForegroundServices: ForegroundServices {
                 log.write(text)
                 output.printError("note: \(text)")
             })
+        // The records let the start-up sweep end an image builder a dead daemon left running.
+        let tool = HelperImageBuilder(
+            executable: setup.resources.imageBuilder,
+            processRecords: BaseImageBuilder.helperRecordsFolder(in: setup.folder))
         let base = BaseImageBuilder(
-            driver: driver, tool: HelperImageBuilder(executable: setup.resources.imageBuilder),
-            resources: setup.resources, guest: guest,
+            driver: driver, tool: tool, resources: setup.resources, guest: guest,
             helperLog: { line in output.printError("\(line.helper): \(line.text)") })
         return LiveForegroundServices(
             folder: setup.folder, database: database, manager: manager, driver: driver,

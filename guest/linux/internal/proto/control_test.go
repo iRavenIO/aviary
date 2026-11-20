@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"bytes"
 	"errors"
 	"reflect"
 	"strconv"
@@ -370,8 +371,8 @@ func TestEnvironmentLimit(t *testing.T) {
 }
 
 func TestLargeManifestFitsInAFrame(t *testing.T) {
-	packages := make([]ManifestPackage, 0, 4000)
-	for i := range 4000 {
+	packages := make([]ManifestPackage, 0, Packages)
+	for i := range Packages {
 		packages = append(packages, ManifestPackage{
 			Name: "package-" + strconv.Itoa(i), Version: "1.2.3-4ubuntu5", Architecture: "arm64",
 		})
@@ -407,5 +408,102 @@ func TestErrorMessagesDoNotEchoLongPeerText(t *testing.T) {
 	_, err = DecodeGuestControl([]byte(`{"type":"ready","` + long + `":1}`))
 	if err == nil || len(err.Error()) >= 300 {
 		t.Fatalf("%v", err)
+	}
+}
+
+// R22-1: the largest valid message of each type, with every field at its
+// limit and made of the characters that grow most under the JSON escapes,
+// fits in one frame with MessageRoom to spare.
+func TestEveryValidMessageFitsAFrameWithRoom(t *testing.T) {
+	const control = "\x01" // 6 bytes as \u0001
+	const quote = `"`      // 2 bytes as \"
+	rep := strings.Repeat
+	field := rep(quote, ManifestFieldBytes)
+	m := Manifest{RuntimeVersions: []ManifestEntry{}, SetuidFiles: []SetuidFile{}}
+	for range Packages {
+		m.Packages = append(m.Packages, ManifestPackage{Name: field, Version: field, Architecture: rep("a", ArchitectureBytes)})
+	}
+	for range RuntimeVersions {
+		m.RuntimeVersions = append(m.RuntimeVersions, ManifestEntry{Name: field, Version: field})
+	}
+	for range SetuidFiles {
+		m.SetuidFiles = append(m.SetuidFiles, SetuidFile{Path: "/" + rep(control, SetuidPathBytes-1), Mode: "6755"})
+	}
+	env := map[string]string{}
+	for i := range EnvironmentEntries {
+		head := "V" + strconv.Itoa(i) + "_"
+		env[head+rep("X", EnvironmentNameBytes-len(head))] = rep(control, EnvironmentValueBytes)
+	}
+	top := MaxSafeInteger
+	messages := []Message{
+		Hello{
+			ProtocolNumber: ProtocolNumberMax, GuestVersion: rep(quote, VersionBytes), OS: rep(quote, OSBytes),
+			BootTime: top, ImageID: rep("i", IdentifierBytes), GuestInstanceID: rep("g", IdentifierBytes), NextAnswer: top,
+		},
+		Ready{},
+		Status{State: rep("s", StateBytes)},
+		Heartbeat{Sequence: top, Time: top},
+		StepResult{Index: StepIndexMax, ExitCode: -1, DurationMs: top},
+		m,
+		ConfigureBuild{BuildID: rep("b", IdentifierBytes), CACertificate: rep(control, CACertificateBytes), Environment: env},
+		ProvisionStep{Index: StepIndexMax, Name: rep(quote, StepNameBytes), Script: rep(control, ScriptBytes), TimeoutMs: TimeoutMsMax},
+		CollectManifest{},
+		CleanImage{ProjectPath: "/" + rep(control, PathBytes-1)},
+		Poweroff{},
+		StepOutput{Sequence: top, Index: StepIndexMax, Stream: StreamStderr, Data: bytes.Repeat([]byte{0xFF}, StepOutputBytes)},
+		Ack{Sequence: top},
+	}
+	for _, msg := range messages {
+		payload, err := Marshal(msg)
+		if err != nil {
+			t.Fatalf("%s: %v", msg.Type(), err)
+		}
+		if len(payload) > MaxPayload-MessageRoom {
+			t.Errorf("%s is %d bytes, more than %d", msg.Type(), len(payload), MaxPayload-MessageRoom)
+		}
+		if _, err := MarshalFrame(msg); err != nil {
+			t.Errorf("%s: %v", msg.Type(), err)
+		}
+	}
+}
+
+// R22-1: one entry or one byte beyond each limit the worst case counts on is
+// refused.
+func TestTheLimitsTheWorstCaseCountsOnAreEnforced(t *testing.T) {
+	rep := strings.Repeat
+	pkg := ManifestPackage{Name: "bash", Version: "5.2", Architecture: "arm64"}
+	su := SetuidFile{Path: "/usr/bin/su", Mode: "4755"}
+	manifest := func(change func(m *Manifest)) Manifest {
+		m := Manifest{Packages: []ManifestPackage{pkg}, RuntimeVersions: []ManifestEntry{}, SetuidFiles: []SetuidFile{su}}
+		change(&m)
+		return m
+	}
+	refused := []Message{
+		manifest(func(m *Manifest) { m.Packages = make([]ManifestPackage, Packages+1) }),
+		manifest(func(m *Manifest) { m.Packages[0].Name = rep("n", ManifestFieldBytes+1) }),
+		manifest(func(m *Manifest) { m.Packages[0].Version = rep("v", ManifestFieldBytes+1) }),
+		manifest(func(m *Manifest) { m.Packages[0].Architecture = rep("a", ArchitectureBytes+1) }),
+		manifest(func(m *Manifest) { m.RuntimeVersions = make([]ManifestEntry, RuntimeVersions+1) }),
+		manifest(func(m *Manifest) { m.SetuidFiles = make([]SetuidFile, SetuidFiles+1) }),
+		manifest(func(m *Manifest) { m.SetuidFiles[0].Path = "/" + rep("p", SetuidPathBytes) }),
+		ConfigureBuild{BuildID: "b", CACertificate: rep("c", CACertificateBytes+1)},
+		ConfigureBuild{BuildID: "b", Environment: map[string]string{rep("N", EnvironmentNameBytes+1): "v"}},
+		ConfigureBuild{BuildID: "b", Environment: map[string]string{"N": rep("v", EnvironmentValueBytes+1)}},
+	}
+	for i, m := range refused {
+		if _, err := Marshal(m); !isMessageError(err) {
+			t.Errorf("case %d (%s) was taken: %v", i, m.Type(), err)
+		}
+	}
+	accepted := []Message{
+		manifest(func(m *Manifest) { m.Packages[0].Architecture = rep("a", ArchitectureBytes) }),
+		manifest(func(m *Manifest) { m.SetuidFiles[0].Path = "/" + rep("p", SetuidPathBytes-1) }),
+		ConfigureBuild{BuildID: "b", CACertificate: rep("c", CACertificateBytes),
+			Environment: map[string]string{rep("N", EnvironmentNameBytes): rep("v", EnvironmentValueBytes)}},
+	}
+	for i, m := range accepted {
+		if _, err := MarshalFrame(m); err != nil {
+			t.Errorf("case %d (%s): %v", i, m.Type(), err)
+		}
 	}
 }

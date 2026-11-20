@@ -15,6 +15,8 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -45,16 +47,24 @@ const (
 	StateCleanFailed     = "cleanFailed"
 )
 
-// Limits of the session. Spec is silent on both.
+// Limits of the session. Spec is silent on all three.
 const (
 	// QueueLimit is how many host messages may wait while one runs. A host
 	// that sends more is refused and its connection closed.
 	QueueLimit = 64
-	// HeldLimit is how many answers are kept while no control connection is
-	// open. They go out after the hello of the next connection, so a step
-	// that ends while the host reconnects is not lost. Beyond the limit the
-	// oldest is dropped.
+	// HeldLimit is how many answers are kept that the host may not have
+	// read: those written before the connection dropped and those made
+	// while no control connection was open. They go out again after the
+	// hello of the next connection, so a step that ends while the host
+	// reconnects is not lost (review finding R22-7). Beyond the limit the
+	// oldest is dropped; the host sees the gap in the answer numbers.
 	HeldLimit = 16
+	// RefusedPeerLog is how many refused connections from peers that are
+	// not the host are logged one by one. After that only a count is
+	// logged, at 10, 100, 1000 and so on, so a guest process that connects
+	// in a loop cannot flood the console, which is part of the build log
+	// (review finding R22-6).
+	RefusedPeerLog = 5
 )
 
 // Config is what an Agent needs. Every function must be set.
@@ -86,26 +96,36 @@ type Config struct {
 	// Outbox keeps unacknowledged events. Nil means a new one with
 	// proto.OutboxLimit.
 	Outbox *proto.Outbox
+	// InstanceID is the guest instance id sent in hello. Empty means a new
+	// random one, which is what a real guest uses: each start of
+	// aviary-guest gets its own (review finding R22-2).
+	InstanceID string
 }
 
 // Agent is one guest's session with the host.
 type Agent struct {
-	cfg     Config
-	root    string
-	steps   *provision.Runner
-	outbox  *proto.Outbox
-	started time.Time
-	beat    time.Duration
-	seq     atomic.Int64
-	served  atomic.Bool
+	cfg      Config
+	root     string
+	steps    *provision.Runner
+	outbox   *proto.Outbox
+	started  time.Time
+	beat     time.Duration
+	seq      atomic.Int64
+	served   atomic.Bool
+	instance string
+	refused  atomic.Int64 // connections refused from peers that are not the host
 
 	logMu sync.Mutex
 
-	// replyMu guards the connection that takes answers and the answers
-	// held without one. A slow write holds it, but never mu.
+	// replyMu orders the writes of answers and guards the connection that
+	// takes them. A slow write holds it, but never mu or answersMu.
 	replyMu sync.Mutex
 	control *controlConn // the open control connection, after its hello
-	held    []proto.GuestControl
+
+	// answersMu guards the answers the host may not have read.
+	answersMu   sync.Mutex
+	answers     []heldAnswer
+	answerCount int64 // the number of the last answer made
 
 	mu          sync.Mutex
 	env         map[string]string
@@ -128,21 +148,32 @@ func New(cfg Config) (*Agent, error) {
 	case cfg.InstallCA == nil, cfg.Manifest == nil, cfg.Clean == nil, cfg.Poweroff == nil:
 		return nil, errors.New("agent: a build action is missing")
 	}
-	probe := proto.Hello{ProtocolNumber: proto.ProtocolNumber, GuestVersion: cfg.Version, OS: "x"}
+	probe := probeHello()
+	probe.GuestVersion = cfg.Version
 	if err := probe.Validate(); err != nil {
 		return nil, fmt.Errorf("agent: guest version %q: %w", cfg.Version, err)
 	}
+	instance := cfg.InstanceID
+	if instance == "" {
+		instance = newInstanceID()
+	}
+	probe = probeHello()
+	probe.GuestInstanceID = instance
+	if err := probe.Validate(); err != nil {
+		return nil, fmt.Errorf("agent: guest instance id %q: %w", instance, err)
+	}
 	a := &Agent{
-		cfg:     cfg,
-		root:    cfg.Root,
-		steps:   cfg.Steps,
-		outbox:  cfg.Outbox,
-		started: time.Now(),
-		beat:    cfg.Heartbeat,
-		conns:   map[net.Conn]struct{}{},
-		slots:   map[uint32]bool{},
-		jobs:    make(chan proto.HostControl, QueueLimit),
-		power:   make(chan struct{}, 1),
+		cfg:      cfg,
+		root:     cfg.Root,
+		steps:    cfg.Steps,
+		outbox:   cfg.Outbox,
+		started:  time.Now(),
+		beat:     cfg.Heartbeat,
+		instance: instance,
+		conns:    map[net.Conn]struct{}{},
+		slots:    map[uint32]bool{},
+		jobs:     make(chan proto.HostControl, QueueLimit),
+		power:    make(chan struct{}, 1),
 	}
 	if a.root == "" {
 		a.root = "/"
@@ -157,6 +188,15 @@ func New(cfg Config) (*Agent, error) {
 		a.beat = HeartbeatInterval
 	}
 	return a, nil
+}
+
+// newInstanceID returns 16 random bytes as 32 lowercase hex digits.
+func newInstanceID() string {
+	b := make([]byte, 16)
+	// crypto/rand.Read never fails on Linux; it panics rather than return
+	// an error.
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // ManifestFrom turns what the manifest package collects into the manifest
@@ -223,6 +263,9 @@ func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) er
 	for _, l := range listeners {
 		_ = l.Close()
 	}
+	if n := a.refused.Load(); n > RefusedPeerLog && !isPowerOfTen(n) {
+		a.logf("refused %d connections in all from peers that are not the host", n)
+	}
 	a.mu.Lock()
 	a.closing = true
 	for c := range a.conns {
@@ -275,7 +318,7 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 			continue
 		}
 		if !a.cfg.IsHost(c.RemoteAddr()) {
-			a.logf("%s channel: refused a connection from %v: not the host", channelName(port), c.RemoteAddr())
+			a.refusedPeer(port, c.RemoteAddr())
 			_ = c.Close()
 			continue
 		}
@@ -291,6 +334,29 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 			a.handle(ctx, port, c)
 		}()
 	}
+}
+
+// refusedPeer logs a refused connection from a peer that is not the host:
+// the first RefusedPeerLog one by one, then a count at each power of ten
+// (review finding R22-6).
+func (a *Agent) refusedPeer(port uint32, addr net.Addr) {
+	n := a.refused.Add(1)
+	switch {
+	case n < RefusedPeerLog:
+		a.logf("%s channel: refused a connection from %v: not the host", channelName(port), addr)
+	case n == RefusedPeerLog:
+		a.logf("%s channel: refused a connection from %v: not the host; further ones are only counted",
+			channelName(port), addr)
+	case isPowerOfTen(n):
+		a.logf("refused %d connections so far from peers that are not the host", n)
+	}
+}
+
+func isPowerOfTen(n int64) bool {
+	for n >= 10 && n%10 == 0 {
+		n /= 10
+	}
+	return n == 1
 }
 
 // take holds the port's slot for c. False when another connection holds it.

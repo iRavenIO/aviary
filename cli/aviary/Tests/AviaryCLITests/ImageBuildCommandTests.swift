@@ -1,6 +1,7 @@
 import AviaryConfig
 import AviaryImages
 import AviaryKit
+import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -10,14 +11,14 @@ import Testing
 /// A stand-in for aviaryd: a shell script that records its arguments and answers as its
 /// environment says. Named by `AVIARY_DAEMON`, as a Debug build allows.
 struct StubDaemon {
-    let box: DaemonSandbox
+    let box: AppSandbox
     let folder: String
 
     var script: String { folder + "/aviaryd-stub" }
     var argumentsFile: String { folder + "/arguments" }
     var goFile: String { folder + "/go" }
 
-    init(_ box: DaemonSandbox, body: String) throws {
+    init(_ box: AppSandbox, body: String) throws {
         self.box = box
         folder = box.sandbox.folder + "/stub"
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -54,7 +55,7 @@ struct StubDaemon {
     // MARK: Arguments
 
     @Test func startsTheDaemonWithTheProjectTheAgentAndAbsoluteDebugOptions() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "exit 0")
         let result = await stub.run([
@@ -71,7 +72,7 @@ struct StubDaemon {
     }
 
     @Test func withoutDebugOptionsOnlyTheProjectAndAgentArePassed() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "exit 0")
         _ = await stub.run()
@@ -82,7 +83,7 @@ struct StubDaemon {
     }
 
     @Test func anotherAgentIsRefusedWithoutStartingTheDaemon() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "exit 0")
         let result = await stub.run(["--agent", "codex"])
@@ -94,7 +95,7 @@ struct StubDaemon {
     // MARK: Log follow
 
     @Test func theLogIsPassedOnWhileTheDaemonRuns() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         // The stub writes its second line only after the command has passed on the first, so
         // a command that waited for the end would make the stub give up and exit 3.
@@ -139,7 +140,7 @@ struct StubDaemon {
 
     @Test(arguments: [Int32(0), 64, 69, 70, 75, 78])
     func theDaemonsStatusIsPassedOn(status: Int32) async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "echo 'error: why' >&2\nexit \(status)")
         let result = await stub.run()
@@ -149,7 +150,7 @@ struct StubDaemon {
 
     @Test(arguments: [Int32(1), 2, 65])
     func anyOtherStatusIsAnInternalError(status: Int32) async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "exit \(status)")
         let result = await stub.run()
@@ -158,7 +159,7 @@ struct StubDaemon {
     }
 
     @Test func aDaemonKilledByASignalMeansTheDaemonIsUnavailable() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "kill -9 $$")
         let result = await stub.run()
@@ -167,7 +168,7 @@ struct StubDaemon {
     }
 
     @Test func aDaemonThatCannotStartMeansTheDaemonIsUnavailable() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(box, body: "exit 0")
         let result = await stub.run(
@@ -177,7 +178,7 @@ struct StubDaemon {
     }
 
     @Test func outsideTheAppWithNoDaemonVariableTheDaemonIsNotFound() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let result = await box.sandbox.run(["image", "build"], in: box.sandbox.webAppFolder)
         #expect(result.status == ExitStatus.daemonUnavailable)
@@ -187,7 +188,7 @@ struct StubDaemon {
     // MARK: Finding the daemon
 
     @Test func theDaemonIsFoundInTheAppBesideTheCommand() throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let contents = box.contents
         let helpers = contents.appendingPathComponent("Helpers")
@@ -219,7 +220,7 @@ struct StubDaemon {
     // MARK: Signals
 
     @Test func aForwardedSignalReachesTheDaemon() async throws {
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         let stub = try StubDaemon(
             box,
@@ -254,7 +255,7 @@ struct StubDaemon {
     /// recovers, refuses the build and the command exits 69 (spec 14.2).
     @Test func withTheRealDaemonAMissingBaseGives69() async throws {
         let aviaryd = try BuiltProducts.aviaryd()
-        let box = try DaemonSandbox()
+        let box = try AppSandbox()
         defer { box.remove() }
         // aviaryd outside the app is told where the app's files are.
         let stub = try StubDaemon(

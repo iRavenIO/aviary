@@ -249,6 +249,7 @@ final class Recorder: Sendable {
         var records: [GuestChannelRecord] = []
         var outputs: [StepOutput] = []
         var gaps: [ClosedRange<Int>] = []
+        var notices: [GuestChannelNotice] = []
         var noResponseAt: ContinuousClock.Instant?
     }
 
@@ -265,12 +266,14 @@ final class Recorder: Sendable {
                 }
             },
             stepOutput: { output in self.state.withLock { $0.outputs.append(output) } },
-            eventGap: { gap in self.state.withLock { $0.gaps.append(gap) } })
+            eventGap: { gap in self.state.withLock { $0.gaps.append(gap) } },
+            notice: { notice in self.state.withLock { $0.notices.append(notice) } })
     }
 
     var records: [GuestChannelRecord] { state.withLock { $0.records } }
     var outputs: [StepOutput] { state.withLock { $0.outputs } }
     var gaps: [ClosedRange<Int>] { state.withLock { $0.gaps } }
+    var notices: [GuestChannelNotice] { state.withLock { $0.notices } }
     var noResponseAt: ContinuousClock.Instant? { state.withLock { $0.noResponseAt } }
 
     func contains(_ record: GuestChannelRecord) -> Bool {
@@ -367,10 +370,20 @@ func eventually(
 
 /// Test values.
 enum Fixture {
-    static func hello(protocolNumber: Int = GuestProtocol.current) -> GuestHello {
+    static func hello(
+        protocolNumber: Int = GuestProtocol.current, instance: String = "run1",
+        nextAnswer: Int = 1
+    ) -> GuestHello {
         GuestHello(
             protocolNumber: protocolNumber, guestVersion: "0.1.0+0123456789ab",
-            os: "Ubuntu 24.04.3 LTS", bootTime: 1_763_600_000_000_000, imageId: "img_test")
+            os: "Ubuntu 24.04.3 LTS", bootTime: 1_763_600_000_000_000, imageId: "img_test",
+            guestInstanceId: instance, nextAnswer: nextAnswer)
+    }
+
+    static func output(_ sequence: Int, text: String, index: Int = 0) -> GuestEventMessage {
+        GuestEventMessage(
+            sequence: sequence,
+            body: .stepOutput(StepOutput(index: index, stream: .stdout, data: Array(text.utf8))))
     }
 
     static func output(_ sequence: Int, index: Int = 0) -> GuestEventMessage {
@@ -391,5 +404,50 @@ enum Fixture {
             helloWait: helloWait, heartbeatSilence: heartbeatSilence,
             monitorInterval: .milliseconds(10), connectRetry: .milliseconds(10),
             rateLimit: rateLimit, protocolCurrent: protocolCurrent)
+    }
+}
+
+/// Reads the channels' inbound stream in the background, so a test can wait for the next message
+/// with a time limit: a message that never comes fails the test instead of hanging it.
+final class Inbound: Sendable {
+    private struct State {
+        var messages: [GuestControlMessage] = []
+        var taken = 0
+    }
+
+    /// Holds the state apart, since a `Mutex` cannot be captured by the reading task.
+    private final class Box: Sendable {
+        let state = Mutex(State())
+    }
+
+    private let box = Box()
+    private let task: Task<Void, Never>
+
+    init(_ channels: GuestChannels) {
+        let box = self.box
+        task = Task {
+            for await message in channels.inbound {
+                box.state.withLock { $0.messages.append(message) }
+            }
+        }
+    }
+
+    deinit {
+        task.cancel()
+    }
+
+    /// The next message not yet taken, or `nil` after `timeout` seconds.
+    func next(timeout: Double = 5) async -> GuestControlMessage? {
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        while true {
+            let message = box.state.withLock { state -> GuestControlMessage? in
+                guard state.taken < state.messages.count else { return nil }
+                defer { state.taken += 1 }
+                return state.messages[state.taken]
+            }
+            if let message { return message }
+            guard ContinuousClock.now < deadline else { return nil }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
     }
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -344,6 +345,9 @@ func TestBuildSession(t *testing.T) {
 		OS:             "Ubuntu 24.04.3 LTS",
 		BootTime:       1763600000 * 1_000_000,
 		ImageID:        "img_01JDTEST",
+		// A new run's own id, and no answer made yet.
+		GuestInstanceID: f.agent.instance,
+		NextAnswer:      1,
 	}
 	if hello != want {
 		t.Fatalf("hello %+v, want %+v", hello, want)
@@ -884,6 +888,239 @@ func TestUnquote(t *testing.T) {
 	} {
 		if got := unquote(in); got != want {
 			t.Errorf("unquote(%s) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// R22-2: each run of the agent names itself in hello with its own random id,
+// so the host can tell a restart within one boot from a reconnect.
+func TestHelloNamesTheGuestInstance(t *testing.T) {
+	first, second := newFixture(t, nil), newFixture(t, nil)
+	ids := map[string]bool{}
+	hosts := []*host{}
+	for _, f := range []*fixture{first, second} {
+		h := &host{t: t}
+		f.connectControl(h)
+		hosts = append(hosts, h)
+		id := h.hello().GuestInstanceID
+		if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
+			t.Fatalf("instance id %q is not 32 hex digits", id)
+		}
+		ids[id] = true
+	}
+	if len(ids) != 2 {
+		t.Fatal("two runs sent the same instance id")
+	}
+	// A reconnect within one run keeps the id.
+	if _, hello := first.reconnectControl(hosts[0]); hello.GuestInstanceID != first.agent.instance {
+		t.Fatalf("instance id %q after a reconnect, want %q", hello.GuestInstanceID, first.agent.instance)
+	}
+
+	f := newFixture(t, func(c *Config) { c.InstanceID = "run_fixed" })
+	h := &host{t: t}
+	f.connectControl(h)
+	if id := h.hello().GuestInstanceID; id != "run_fixed" {
+		t.Fatalf("instance id %q", id)
+	}
+	if _, err := New(Config{
+		Version: "1", IsHost: agenttest.IsHost, InstanceID: "a/b",
+		InstallCA: func(context.Context, string) error { return nil },
+		Manifest:  func(context.Context) (proto.Manifest, error) { return proto.Manifest{}, nil },
+		Clean:     func(context.Context, string) error { return nil },
+		Poweroff:  func(context.Context) error { return nil },
+	}); err == nil {
+		t.Fatal("an instance id with a slash was taken")
+	}
+}
+
+// reconnectControl closes the host's control connection and opens a new one
+// once the agent has let the old one go. It returns the new connection's
+// hello.
+func (f *fixture) reconnectControl(h *host) (*host, proto.Hello) {
+	f.t.Helper()
+	_ = h.control.Close()
+	<-h.ctlEnd
+	deadline := time.Now().Add(wait)
+	for {
+		h2 := &host{t: f.t}
+		f.connectControl(h2)
+		select {
+		case m := <-h2.msgs:
+			hello, ok := m.(proto.Hello)
+			if !ok {
+				f.t.Fatalf("first message %s", m.Type())
+			}
+			return h2, hello
+		case <-h2.ctlEnd:
+			// The old connection had not closed yet.
+			if time.Now().After(deadline) {
+				f.t.Fatal("no new control connection")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+}
+
+// R22-7: an answer the host read is still sent again after a reconnect
+// until a later host message shows the host has it. The hello's NextAnswer
+// says where the answers sent again start, so the host can drop those it
+// already has.
+func TestAnAnswerIsSentAgainUntilTheHostSendsMore(t *testing.T) {
+	f := newFixture(t, nil)
+	var hello proto.Hello
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.ProvisionStep{Index: 1, Name: "one", TimeoutMs: 60_000, Script: "true\n"})
+	h.stepResult(1) // answer 1, read by the host
+
+	// The connection drops before the host sends anything more.
+	h, hello = f.reconnectControl(h)
+	if hello.NextAnswer != 1 {
+		t.Fatalf("NextAnswer %d, want 1", hello.NextAnswer)
+	}
+	h.stepResult(1) // sent again
+
+	// The next request confirms answer 1. Its answer is 2.
+	h.send(proto.ProvisionStep{Index: 2, Name: "two", TimeoutMs: 60_000, Script: "true\n"})
+	h.stepResult(2)
+	h, hello = f.reconnectControl(h)
+	if hello.NextAnswer != 2 {
+		t.Fatalf("NextAnswer %d, want 2", hello.NextAnswer)
+	}
+	h.stepResult(2)
+
+	// Once confirmed, an answer is not sent again.
+	h.send(proto.CleanImage{})
+	h.status(StateCleaned)
+	h.send(proto.ConfigureBuild{BuildID: "b"})
+	if m := h.next(); m.Type() != "ready" {
+		t.Fatalf("got %s", m.Type())
+	}
+	h, hello = f.reconnectControl(h)
+	if hello.NextAnswer != 4 {
+		t.Fatalf("NextAnswer %d, want 4", hello.NextAnswer)
+	}
+	// Only ready, which no host message followed, is sent again.
+	if m := h.next(); m.Type() != "ready" {
+		t.Fatalf("sent again: %#v", m)
+	}
+	select {
+	case m := <-h.msgs:
+		if _, ok := m.(proto.Heartbeat); !ok {
+			t.Fatalf("sent again: %#v", m)
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// R22-7: beyond HeldLimit the oldest kept answer is dropped, and the hello's
+// NextAnswer shows the gap to the host.
+func TestKeptAnswersBeyondTheLimitAreDropped(t *testing.T) {
+	f := newFixture(t, nil)
+	var hello proto.Hello
+	h := &host{t: t}
+	f.connectControl(h)
+	h.hello()
+	for i := range HeldLimit + 2 {
+		f.agent.reply(proto.StepResult{Index: int64(i), ExitCode: 0})
+		h.stepResult(int64(i))
+	}
+	h, hello = f.reconnectControl(h)
+	if hello.NextAnswer != 3 {
+		t.Fatalf("NextAnswer %d, want 3", hello.NextAnswer)
+	}
+	for i := 2; i < HeldLimit+2; i++ {
+		h.stepResult(int64(i))
+	}
+	if !strings.Contains(f.console.String(), "dropped the kept stepResult") {
+		t.Fatalf("console %q", f.console.String())
+	}
+}
+
+// R22-1: a manifest beyond the protocol's limits is answered with status
+// manifestFailed at once. It is not kept and sent again for ever, and later
+// answers still arrive. 16,384 packages were within the old limits but made
+// a manifest larger than one frame.
+func TestAManifestBeyondTheLimitsFailsAtOnce(t *testing.T) {
+	big := proto.Manifest{RuntimeVersions: []proto.ManifestEntry{}, SetuidFiles: []proto.SetuidFile{}}
+	for i := range 16_384 {
+		big.Packages = append(big.Packages, proto.ManifestPackage{
+			Name: fmt.Sprintf("libxxxxxxxxxxxx-dev-%05d", i), Version: "1.2.3-4ubuntu5.6~24.04.1", Architecture: "arm64",
+		})
+	}
+	f := newFixture(t, func(c *Config) {
+		c.Manifest = func(context.Context) (proto.Manifest, error) { return big, nil }
+	})
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.CollectManifest{})
+	h.status(StateManifestFailed)
+	h.send(proto.CleanImage{})
+	h.status(StateCleaned)
+	console := f.console.String()
+	if !strings.Contains(console, "16384 packages") || !strings.Contains(console, fmt.Sprintf("at most %d packages", proto.Packages)) {
+		t.Fatalf("console %q", console)
+	}
+}
+
+// R22-1: an answer that cannot be encoded is dropped, not kept: the
+// connection stays open and the answer uses no number.
+func TestAnAnswerThatCannotBeEncodedIsNotKept(t *testing.T) {
+	f := newFixture(t, nil)
+	var hello proto.Hello
+	h := f.connect(true)
+	h.hello()
+	f.agent.reply(proto.StepResult{Index: -1})
+	h.send(proto.CleanImage{})
+	h.status(StateCleaned)
+	h, hello = f.reconnectControl(h)
+	if hello.NextAnswer != 1 {
+		t.Fatalf("NextAnswer %d, want 1: only the status was an answer", hello.NextAnswer)
+	}
+	h.status(StateCleaned) // the status, not yet confirmed, is sent again
+	if !strings.Contains(f.console.String(), "cannot encode stepResult, dropped") {
+		t.Fatalf("console %q", f.console.String())
+	}
+
+	// A manifest that cannot be encoded is answered with manifestFailed.
+	f.agent.reply(proto.Manifest{Packages: []proto.ManifestPackage{{Name: "a"}}})
+	h.status(StateManifestFailed)
+}
+
+// R22-6: refused connections from peers that are not the host are logged one
+// by one only up to RefusedPeerLog; after that only counts at 10, 100 and so
+// on reach the console.
+func TestRefusedPeersAreLoggedWithALimit(t *testing.T) {
+	f := newFixture(t, nil)
+	for range 120 {
+		endedBeforeAnyByte(t, f.dial(proto.PortControl, 3))
+	}
+	deadline := time.Now().Add(wait)
+	for !strings.Contains(f.console.String(), "refused 100 connections") {
+		if time.Now().After(deadline) {
+			t.Fatalf("console %q", f.console.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	console := f.console.String()
+	if n := strings.Count(console, "refused a connection from"); n != RefusedPeerLog {
+		t.Fatalf("%d refusals logged one by one, want %d:\n%s", n, RefusedPeerLog, console)
+	}
+	if n := strings.Count(console, "connections so far from peers that are not the host"); n != 2 {
+		t.Fatalf("%d counts logged, want 2 (at 10 and 100):\n%s", n, console)
+	}
+	if lines := strings.Count(console, "\n"); lines > RefusedPeerLog+2 {
+		t.Fatalf("%d console lines for 120 refusals", lines)
+	}
+	// A refused peer does not take the slot: the host still gets in.
+	h := f.connect(true)
+	h.hello()
+}
+
+func TestIsPowerOfTen(t *testing.T) {
+	for n, want := range map[int64]bool{1: true, 10: true, 100: true, 1000: true, 0: false, 5: false, 20: false, 110: false, 1001: false} {
+		if isPowerOfTen(n) != want {
+			t.Errorf("isPowerOfTen(%d) is %v", n, !want)
 		}
 	}
 }

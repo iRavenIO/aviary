@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,29 +14,46 @@ import (
 )
 
 // controlConn is one host connection on the control channel. Every write
-// goes through send, so frames never interleave.
+// goes through write, so frames never interleave.
 type controlConn struct {
 	c  net.Conn
 	mu sync.Mutex
 }
 
 func (cc *controlConn) send(m proto.Message) error {
+	b, err := proto.MarshalFrame(m)
+	if err != nil {
+		return err
+	}
+	return cc.write(b)
+}
+
+// write writes one encoded frame with one call.
+func (cc *controlConn) write(frame []byte) error {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
-	return proto.WriteMessage(cc.c, m)
+	_, err := cc.c.Write(frame)
+	return err
+}
+
+// heldAnswer is one answer the host may not have read yet (review finding
+// R22-7). Answers are numbered from 1 in each run of the agent.
+type heldAnswer struct {
+	number int64
+	kind   string
+	frame  []byte
+	// sentOn is the connection the answer was last written to in full, or
+	// nil.
+	sentOn *controlConn
 }
 
 // serveControl runs one control connection: hello first (spec 14.3), then
-// the answers held while no connection was open, then the heartbeat, while
-// it reads the host's messages. Anything the host sends that proto refuses,
-// run-VM messages among them, closes the connection: after a refused frame
-// the stream cannot be trusted (spec 7.7).
+// the answers the host may not have read, then the heartbeat, while it reads
+// the host's messages. Anything the host sends that proto refuses, run-VM
+// messages among them, closes the connection: after a refused frame the
+// stream cannot be trusted (spec 7.7).
 func (a *Agent) serveControl(ctx context.Context, c net.Conn) {
 	cc := &controlConn{c: c}
-	if err := cc.send(a.hello()); err != nil {
-		a.logf("control channel: cannot send hello: %v", err)
-		return
-	}
 	if !a.attachControl(cc) {
 		return
 	}
@@ -62,28 +80,69 @@ func (a *Agent) serveControl(ctx context.Context, c net.Conn) {
 			a.logf("control channel: refused a message, connection closed: %v", err)
 			return
 		}
+		a.confirmAnswers(cc)
 		if !a.dispatch(m) {
 			return
 		}
 	}
 }
 
-// attachControl makes cc the connection for answers and sends it the held
-// ones, in order.
+// attachControl says hello on cc, sends it again every answer the host may
+// not have read, in order, and makes cc the connection for new answers. The
+// hello's NextAnswer is the number of the first answer sent again, so the
+// host can drop those it already has. False when a write fails; the answers
+// stay kept.
 func (a *Agent) attachControl(cc *controlConn) bool {
+	hello := a.hello()
 	a.replyMu.Lock()
 	defer a.replyMu.Unlock()
-	held := a.held
-	a.held = nil
-	for i, m := range held {
-		if err := cc.send(m); err != nil {
-			a.held = held[i:]
-			a.logf("control channel: cannot send a held %s: %v", m.Type(), err)
+	a.answersMu.Lock()
+	kept := slices.Clone(a.answers)
+	hello.NextAnswer = a.answerCount + 1
+	if len(kept) > 0 {
+		hello.NextAnswer = kept[0].number
+	}
+	a.answersMu.Unlock()
+
+	if err := cc.send(hello); err != nil {
+		a.logf("control channel: cannot send hello: %v", err)
+		return false
+	}
+	for _, h := range kept {
+		if err := cc.write(h.frame); err != nil {
+			a.logf("control channel: cannot send the kept %s again: %v", h.kind, err)
 			return false
 		}
+		a.markSent(h.number, cc)
 	}
 	a.control = cc
 	return true
+}
+
+// markSent records that the answer with number was written to cc in full.
+func (a *Agent) markSent(number int64, cc *controlConn) {
+	a.answersMu.Lock()
+	defer a.answersMu.Unlock()
+	for i := range a.answers {
+		if a.answers[i].number == number {
+			a.answers[i].sentOn = cc
+			return
+		}
+	}
+}
+
+// confirmAnswers drops the answers written to cc before a host message
+// arrived on it. The host sends a request only after it has read the answer
+// to the one before (spec 14.5: the build steps run one after another), so a
+// host message shows it has read them (review finding R22-7).
+//
+// Spec is silent: a poweroff can come while a step runs. It confirms the
+// answers before it too; the step's own stepResult comes after it and is
+// kept.
+func (a *Agent) confirmAnswers(cc *controlConn) {
+	a.answersMu.Lock()
+	defer a.answersMu.Unlock()
+	a.answers = slices.DeleteFunc(a.answers, func(h heldAnswer) bool { return h.sentOn == cc })
 }
 
 func (a *Agent) detachControl(cc *controlConn) {
@@ -114,25 +173,46 @@ func (a *Agent) heartbeat(ctx context.Context, cc *controlConn) {
 	}
 }
 
-// reply sends an answer on the open control connection. Without one, or when
-// the write fails, the answer is held for the next connection.
+// reply sends an answer on the open control connection and keeps it until a
+// later host message shows the host has read it (review finding R22-7).
+// Without a connection, or when the write fails, it goes out after the hello
+// of the next connection.
+//
+// An answer that cannot be encoded is never kept, since it could never be
+// sent; a manifest is answered with status manifestFailed instead (review
+// finding R22-1). Validation keeps every valid message within one frame, so
+// this is a guard, not a path a valid answer takes.
 func (a *Agent) reply(m proto.GuestControl) {
+	frame, err := proto.MarshalFrame(m)
+	if err != nil {
+		a.logf("control channel: cannot encode %s, dropped: %v", m.Type(), err)
+		if _, ok := m.(proto.Manifest); ok {
+			a.reply(proto.Status{State: StateManifestFailed})
+		}
+		return
+	}
 	a.replyMu.Lock()
 	defer a.replyMu.Unlock()
-	if a.control != nil {
-		err := a.control.send(m)
-		if err == nil {
-			return
-		}
-		a.logf("control channel: cannot send %s, held for the next connection: %v", m.Type(), err)
+	a.answersMu.Lock()
+	a.answerCount++
+	number := a.answerCount
+	a.answers = append(a.answers, heldAnswer{number: number, kind: m.Type(), frame: frame})
+	for len(a.answers) > HeldLimit {
+		a.logf("control channel: dropped the kept %s: more than %d answers wait", a.answers[0].kind, HeldLimit)
+		a.answers = a.answers[1:]
+	}
+	a.answersMu.Unlock()
+
+	if a.control == nil {
+		return
+	}
+	if err := a.control.write(frame); err != nil {
+		a.logf("control channel: cannot send %s, kept for the next connection: %v", m.Type(), err)
 		_ = a.control.c.Close()
 		a.control = nil
+		return
 	}
-	a.held = append(a.held, m)
-	if len(a.held) > HeldLimit {
-		a.logf("control channel: dropped a held %s", a.held[0].Type())
-		a.held = a.held[1:]
-	}
+	a.markSent(number, a.control)
 }
 
 // dispatch hands a message to the worker. Poweroff does not wait in line: it
@@ -231,11 +311,17 @@ func (a *Agent) run(m proto.HostControl) {
 		a.provisionStep(ctx, m)
 	case proto.CollectManifest:
 		man, err := a.cfg.Manifest(ctx)
-		if err == nil {
-			err = man.Validate()
-		}
 		if err != nil {
 			a.logf("collectManifest failed: %v", err)
+			a.reply(proto.Status{State: StateManifestFailed})
+			return
+		}
+		// R22-1: a manifest beyond the protocol's limits fails at once. The
+		// limits keep every valid manifest within one frame.
+		if err := man.Validate(); err != nil {
+			a.logf("collectManifest failed: the manifest of %d packages and %d setuid or setgid files "+
+				"is beyond the guest protocol's limits (at most %d packages, %d setuid or setgid files): %v",
+				len(man.Packages), len(man.SetuidFiles), proto.Packages, proto.SetuidFiles, err)
 			a.reply(proto.Status{State: StateManifestFailed})
 			return
 		}

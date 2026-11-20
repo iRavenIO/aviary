@@ -151,6 +151,10 @@ struct GuestScript: Sendable {
     var manifestAnswer: GuestControlMessage?
     var cleanAnswer = "cleaned"
     var poweroff: BuildVMStop = .clean
+    /// Steps whose output reaches the host only after their `stepResult`: the events channel
+    /// is detached when the result goes out and comes back 150 ms later with the output. A
+    /// session with such steps reports its events channel (`eventProgress`).
+    var lateOutput: Set<String> = []
 }
 
 /// One fake build VM.
@@ -160,6 +164,9 @@ final class FakeBuildSession: BuildVMSession {
         var stopCalls = 0
         var powerOffCalls = 0
         var finished = false
+        var pausedSince: Duration?
+        var pausedTotal: Duration = .zero
+        var events = BuildEventProgress(connected: true, lastSequence: 0)
     }
 
     let vmID: VMID
@@ -188,6 +195,32 @@ final class FakeBuildSession: BuildVMSession {
     var sent: [HostControlMessage] { state.withLock { $0.sent } }
     var stopCalls: Int { state.withLock { $0.stopCalls } }
     var powerOffCalls: Int { state.withLock { $0.powerOffCalls } }
+
+    /// Pauses the fake VM for disk space, on the test clock.
+    func pause() {
+        let now = clock.now()
+        state.withLock { $0.pausedSince = now }
+    }
+
+    func resume() {
+        let now = clock.now()
+        state.withLock { state in
+            if let since = state.pausedSince { state.pausedTotal += now - since }
+            state.pausedSince = nil
+        }
+    }
+
+    func pausedTime() async -> Duration {
+        let now = clock.now()
+        return state.withLock { state in
+            state.pausedTotal + (state.pausedSince.map { now - $0 } ?? .zero)
+        }
+    }
+
+    func eventProgress() async -> BuildEventProgress? {
+        guard !script.lateOutput.isEmpty else { return nil }
+        return state.withLock { $0.events }
+    }
 
     /// The names of the steps sent so far.
     var stepNames: [String] {
@@ -229,9 +262,25 @@ final class FakeBuildSession: BuildVMSession {
                 return
             }
             let ran = Array("ran \(step.name)\n".utf8)
-            sinks.guest.stepOutput(StepOutput(index: step.index, stream: .stdout, data: ran))
-            sinks.guest.stepOutput(
-                StepOutput(index: step.index, stream: .stderr, data: Array("no newline".utf8)))
+            if script.lateOutput.contains(step.name) {
+                state.withLock { $0.events.connected = false }
+                let sinks = self.sinks
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) {
+                    [weak self] in
+                    sinks.guest.stepOutput(
+                        StepOutput(
+                            index: step.index, stream: .stderr,
+                            data: Array("the last line of \(step.name)\n".utf8)))
+                    self?.state.withLock { state in
+                        state.events.lastSequence += 1
+                        state.events.connected = true
+                    }
+                }
+            } else {
+                sinks.guest.stepOutput(StepOutput(index: step.index, stream: .stdout, data: ran))
+                sinks.guest.stepOutput(
+                    StepOutput(index: step.index, stream: .stderr, data: Array("no newline".utf8)))
+            }
             continuation.yield(
                 .stepResult(
                     StepResult(

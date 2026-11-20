@@ -457,6 +457,237 @@ import Testing
         #expect(recorder.records.filter { $0 == .rateLimited(.events) }.count == 1)
         #expect(await channels.status().refused.isEmpty)
     }
+
+    // MARK: Review findings of task 22
+
+    /// R22-3: a guest agent killed in the middle of a frame is a disconnect, not a refusal.
+    @Test(arguments: [GuestPort.control, GuestPort.events])
+    func aStreamCutInsideAFrameIsADisconnectAndTheHostReconnects(port: GuestPort) async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+
+        let control = try #require(await connector.nextGuest(.control))
+        try control.send(.hello(Fixture.hello()))
+        _ = try await channels.waitForHello()
+        let first = port == .control ? control : try #require(await connector.nextGuest(.events))
+
+        // The header of a 10-byte frame and 2 of its bytes, then the end of the stream.
+        first.send(bytes: [0, 0, 0, 10, MessageFrameType.json, 0x7B, 0x22])
+        first.shutDown()
+
+        let second = try #require(await connector.nextGuest(port))
+        #expect(
+            await eventually {
+                recorder.notices.contains {
+                    if case .streamCutShort(port, _) = $0 { true } else { false }
+                }
+            })
+        #expect(recorder.refusal(on: port) == nil)
+        #expect(await channels.status().refused.isEmpty)
+        if port == .control {
+            try second.send(.hello(Fixture.hello()))
+            _ = try await channels.waitForHello()
+            try await channels.send(.collectManifest)
+            #expect(second.readFrame() == (try HostControlMessage.collectManifest.frame()))
+        } else {
+            try second.send([Fixture.output(1)])
+            #expect(await eventually { await channels.status().lastEventSequence == 1 })
+        }
+    }
+
+    /// R22-2: a guest agent that restarts within one boot starts its events at 1 again. The new
+    /// hello names a new instance, so the host starts its sequence state again and passes the
+    /// new run's events on instead of dropping them as duplicates.
+    @Test func aRestartedGuestAgentStartsANewEventSequence() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+
+        let control = try #require(await connector.nextGuest(.control))
+        try control.send(.hello(Fixture.hello(instance: "run1")))
+        _ = try await channels.waitForHello()
+        let events = try #require(await connector.nextGuest(.events))
+        try events.send((1...3).map { Fixture.output($0, text: "first \($0)\n") })
+        #expect(await eventually { await channels.status().lastEventSequence == 3 })
+        try control.send(.stepResult(StepResult(index: 0, exitCode: 0, durationMs: 1)))
+        let inbound = Inbound(channels)
+        #expect(
+            await inbound.next() == .stepResult(StepResult(index: 0, exitCode: 0, durationMs: 1)))
+
+        // The agent is killed and started again. Its new events port listens only once its
+        // control channel has said hello, so the new run's events come after that hello.
+        connector.stopListening(.events)
+        control.shutDown()
+        events.shutDown()
+        let control2 = try #require(await connector.nextGuest(.control))
+        try control2.send(.hello(Fixture.hello(instance: "run2")))
+        #expect(await eventually { await channels.status().hello?.guestInstanceId == "run2" })
+        connector.listen(.events)
+        let events2 = try #require(await connector.nextGuest(.events))
+        try events2.send((1...3).map { Fixture.output($0, text: "second \($0)\n") })
+
+        #expect(await eventually { recorder.outputs.count == 6 })
+        #expect(
+            recorder.outputs.map { String(decoding: $0.data, as: UTF8.self) }
+                == (1...3).map { "first \($0)\n" } + (1...3).map { "second \($0)\n" })
+        var acknowledged = 0
+        while acknowledged < 3, let acknowledgement = events2.readAcknowledgement() {
+            acknowledged = acknowledgement.sequence
+        }
+        #expect(acknowledged == 3)
+        #expect(recorder.gaps.isEmpty)
+        #expect(
+            recorder.notices.contains(
+                .guestRestarted(
+                    previous: Fixture.hello(instance: "run1"),
+                    current: Fixture.hello(instance: "run2"))))
+
+        // The new run numbers its answers from 1 again, and the host takes them.
+        try control2.send(.stepResult(StepResult(index: 0, exitCode: 2, durationMs: 1)))
+        #expect(
+            await inbound.next() == .stepResult(StepResult(index: 0, exitCode: 2, durationMs: 1)))
+    }
+
+    /// R22-2: events a new run sent before its hello reached the host are read with the old
+    /// run's state. The new hello closes that events connection, and the guest sends every
+    /// unacknowledged event again on the next one.
+    @Test func theEventsConnectionOfAnEndedRunIsClosedOnTheNewHello() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+
+        let control = try #require(await connector.nextGuest(.control))
+        try control.send(.hello(Fixture.hello(instance: "run1")))
+        _ = try await channels.waitForHello()
+        let events = try #require(await connector.nextGuest(.events))
+        try events.send((1...3).map { Fixture.output($0, text: "first \($0)\n") })
+        #expect(await eventually { await channels.status().lastEventSequence == 3 })
+
+        control.shutDown()
+        events.shutDown()
+        let control2 = try #require(await connector.nextGuest(.control))
+        let early = try #require(await connector.nextGuest(.events))
+        try early.send((1...2).map { Fixture.output($0, text: "second \($0)\n") })
+        // The host has read them: it acknowledges with the old run's number.
+        #expect(early.readAcknowledgement()?.sequence == 3)
+        #expect(recorder.outputs.count == 3)
+
+        try control2.send(.hello(Fixture.hello(instance: "run2")))
+        #expect(early.waitForEndOfStream())
+        let resend = try #require(await connector.nextGuest(.events))
+        try resend.send((1...2).map { Fixture.output($0, text: "second \($0)\n") })
+        #expect(await eventually { recorder.outputs.count == 5 })
+        #expect(
+            recorder.outputs.suffix(2).map { String(decoding: $0.data, as: UTF8.self) }
+                == ["second 1\n", "second 2\n"])
+        #expect(await channels.status().lastEventSequence == 2)
+    }
+
+    /// R22-5 (B13): a newer guest whose hello gained a field is told to update, not refused as a
+    /// broken guest.
+    @Test func aNewerGuestWithAChangedHelloIsToldToUpdate() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+
+        let guest = try #require(await connector.nextGuest(.control))
+        let payload = Array(
+            ("{\"bootTime\":1,\"guestVersion\":\"2.0.0\",\"imageId\":\"\",\"os\":\"Ubuntu\","
+                + "\"protocolNumber\":\(GuestProtocol.current + 1),\"sessionId\":\"s1\","
+                + "\"type\":\"hello\"}").utf8)
+        guest.send(bytes: try Frame(type: MessageFrameType.json, payload: payload).encoded())
+
+        await #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage))
+        {
+            try await channels.waitForHello()
+        }
+        #expect(recorder.contains(.incompatibleGuest(GuestProtocol.newerGuestMessage)))
+        #expect(recorder.refusal(on: .control) == nil)
+        #expect(guest.waitForEndOfStream())
+    }
+
+    /// R22-7: the guest sends an answer again after a reconnect when it has no sign that the
+    /// host read it. The host passes each answer on once.
+    @Test func anAnswerSentAgainAfterAReconnectIsPassedOnOnce() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+        let inbound = Inbound(channels)
+        let step0 = StepResult(index: 0, exitCode: 0, durationMs: 5)
+        let step1 = StepResult(index: 1, exitCode: 0, durationMs: 6)
+
+        let first = try #require(await connector.nextGuest(.control))
+        try first.send(.hello(Fixture.hello(nextAnswer: 1)))
+        try first.send(.stepResult(step0))
+        #expect(await inbound.next() == .stepResult(step0))
+        first.shutDown()
+
+        // The guest saw no host message after its answer 1, so it sends it again.
+        let second = try #require(await connector.nextGuest(.control))
+        try second.send(.hello(Fixture.hello(nextAnswer: 1)))
+        try second.send(.stepResult(step0))
+        try second.send(.stepResult(step1))
+        #expect(await inbound.next() == .stepResult(step1))
+        #expect(recorder.notices.isEmpty)
+    }
+
+    /// R22-7: answers the guest could not keep show as a notice, and the next one is taken.
+    @Test func answersTheGuestCouldNotKeepAreNoticed() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+        let inbound = Inbound(channels)
+
+        let first = try #require(await connector.nextGuest(.control))
+        try first.send(.hello(Fixture.hello(nextAnswer: 1)))
+        try first.send(.ready)
+        #expect(await inbound.next() == .ready)
+        first.shutDown()
+
+        let second = try #require(await connector.nextGuest(.control))
+        try second.send(.hello(Fixture.hello(nextAnswer: 5)))
+        try second.send(.status(GuestStatus(state: "cleaned")))
+        #expect(await inbound.next() == .status(GuestStatus(state: "cleaned")))
+        #expect(recorder.notices == [.answersLost(2...4)])
+    }
+
+    /// R22-1: a message beyond a limit of the guest protocol fails at once, before any
+    /// connection is used, and the error names the field and the limit.
+    @Test func aMessageBeyondALimitFailsAtOnceAndNamesTheLimit() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+        let step = HostControlMessage.provisionStep(
+            ProvisionStep(
+                index: 0, name: "big",
+                script: String(repeating: "x", count: GuestLimits.scriptBytes + 1),
+                timeoutMs: 1_000))
+
+        for _ in 0..<2 {
+            do throws(AviaryError) {
+                try await channels.send(step)
+                Issue.record("a script beyond the limit was sent")
+            } catch {
+                #expect(error.message.contains("provisionStep"))
+                #expect(error.message.contains("\"script\""))
+                #expect(error.message.contains("\(GuestLimits.scriptBytes)"))
+            }
+            // Once more with the guest connected: still nothing is sent.
+            let guest = try #require(await connector.nextGuest(.control))
+            try guest.send(.hello(Fixture.hello()))
+            _ = try await channels.waitForHello()
+            #expect(guest.readFrame(timeout: 0.1) == nil)
+            guest.shutDown()
+        }
+    }
 }
 
 /// The socket connection itself.

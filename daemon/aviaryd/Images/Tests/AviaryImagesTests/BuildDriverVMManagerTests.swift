@@ -91,12 +91,29 @@ private final class ProtocolConnector: GuestConnector {
     var received: [HostControlMessage] { guests.withLock { $0.flatMap(\.messages) } }
 
     func connect(to port: GuestPort) async throws(AviaryError) -> any GuestConnection {
-        guard port == .control else {
+        guard port == .control || port == .events else {
             throw AviaryError(.invalidState, message: "The test guest does not listen there.")
         }
         var fds: [Int32] = [-1, -1]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
             throw AviaryError(.internal, message: "socketpair failed")
+        }
+        if port == .events {
+            // The events channel is open and sends nothing: these steps print nothing. The
+            // guest end is read until the host closes its end.
+            let guestEnd = fds[1]
+            DispatchQueue.global().async {
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while true {
+                    let got = buffer.withUnsafeMutableBytes {
+                        read(guestEnd, $0.baseAddress, $0.count)
+                    }
+                    if got < 0, errno == EINTR { continue }
+                    if got <= 0 { break }
+                }
+                close(guestEnd)
+            }
+            return FileDescriptorConnection(adopting: fds[0])
         }
         let guest = ProtocolGuest(fd: fds[1], onPoweroff: onPoweroff)
         guests.withLock { $0.append(guest) }

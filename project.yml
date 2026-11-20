@@ -115,7 +115,7 @@ targets:
     platform: macOS
     sources:
       - path: daemon/aviaryd/Daemon
-        excludes: ["**/.gitkeep"]
+        excludes: ["Tests/**", "**/.gitkeep"]
     settings:
       base:
         PRODUCT_NAME: aviaryd

@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryVM
 import Foundation
 
 /// The status of one project's image for one agent (spec 8.6): exactly one of these five.
@@ -181,6 +182,12 @@ extension ImageStatusReport {
                 status = .outdated
                 run = .use(imageID: current.id, warning: .outdated)
             }
+        } else if let lastEnded, refusedForSpace(lastEnded, currentKey: currentKey) {
+            // ADR 0007: a build refused for free space is a capacity refusal, not a failed
+            // build. Nothing was built, so the image is Missing, and the run is told what to
+            // delete rather than to fix the image section.
+            status = .missing
+            run = .fail(message: spaceRefusalMessage(lastEnded))
         } else {
             // A build that failed for an older key leaves nothing that applies now, so a new
             // build starts (8.6: "Wait for the build that starts now").
@@ -224,11 +231,32 @@ extension ImageStatusReport {
     // current key: once the configuration, the base or the guest moved on, that failure no
     // longer describes the image, which is then Outdated or Missing (GI-12 ends with Build
     // failed followed by Outdated after a base update). A build with no recorded key counts.
+    // A build refused at its turn for free space (ADR 0007) is not a failure of the image and
+    // never counts.
     static func failedForCurrentKey(_ build: ImageBuild, currentKey: String) -> Bool {
         guard build.state == .failed || build.state == .cancelled || build.state == .interrupted
         else { return false }
+        guard build.failedStep != BuildDriver.freeSpaceStep else { return false }
         guard let key = build.imageKey else { return true }
         return key == currentKey
+    }
+
+    /// True when `build` was refused at its turn because the volume had too little free space
+    /// (`BuildDriver.freeSpaceStep`), for `currentKey`.
+    static func refusedForSpace(_ build: ImageBuild, currentKey: String) -> Bool {
+        guard build.state == .failed, build.failedStep == BuildDriver.freeSpaceStep else {
+            return false
+        }
+        guard let key = build.imageKey else { return true }
+        return key == currentKey
+    }
+
+    /// The run's message after a space refusal, with what can be deleted (ADR 0007).
+    // Spec is silent on when the build starts again. As after Build failed, no build starts on
+    // its own (spec 8.4: no automatic retry); the message says how to start it.
+    static func spaceRefusalMessage(_ build: ImageBuild) -> String {
+        "The image build \(build.id) did not start: the disk had too little free space, and no "
+            + "earlier version exists. \(FreeSpace.whatToDelete) Then run: aviary image build"
     }
 
     static func failureMessage(_ build: ImageBuild) -> String {
@@ -252,7 +280,8 @@ extension ImageStatusReport {
 /// - With the key on, an image whose key no longer matches, or that is past
 ///   `images.maxAgeDays`, is rebuilt when it is next used.
 /// - With the key off, it is only marked Outdated; a build starts only by `aviary image build`.
-/// - A Missing image is built at its first use whatever the key says (8.6, Missing).
+/// - A Missing image is built at its first use whatever the key says (8.6, Missing), unless
+///   its last build was refused for free space: then the person frees space and builds.
 /// - Building starts nothing more; Build failed starts nothing either, because there is no
 ///   automatic retry (8.4).
 public enum AutoRebuild {
@@ -267,6 +296,8 @@ public enum AutoRebuild {
     ) -> BuildTrigger? {
         switch report.status {
         case .missing:
+            // A Missing image after a space refusal waits for the person (ADR 0007).
+            if case .fail = report.run { return nil }
             return .config
         case .ready, .building, .buildFailed:
             return nil

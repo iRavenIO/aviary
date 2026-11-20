@@ -7,9 +7,8 @@ import Foundation
 /// sources. It boots nothing, creates nothing outside a temporary folder and needs no
 /// `AVIARY_ALLOW_VM`.
 ///
-/// Spec is silent on where these checks live. Plan task 20 names a test target
-/// `AviaryIntegrationRunnerTests`, which `Package.swift` (closed to this task) does not have,
-/// so the checks run inside the runner. A test target could call `SelfTest.cases` as it is.
+/// Spec is silent on where these checks live. They live here, so `--self-test` and the test
+/// target `AviaryIntegrationRunnerTests` (Tests/SelfTestTests.swift) run the same list.
 enum SelfTest {
     struct FakeLoad: LoadSource {
         let value: Double?

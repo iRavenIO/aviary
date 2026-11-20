@@ -31,9 +31,10 @@ const (
 	// state folder, which cleanImage deletes (spec 8.4 step 7).
 	//
 	// Spec is silent: how the script reaches bash. It is written to a file
-	// and bash reads that file. Linux limits one argument to 128 KiB, less
-	// than a script may be (proto.ScriptBytes), so "bash -c" cannot carry
-	// it, and standard input stays free for the script's own commands.
+	// and bash reads that file. Linux limits one argument to 128 KiB with
+	// its closing NUL, one byte less than the longest script
+	// (proto.ScriptBytes), so "bash -c" cannot carry it, and standard input
+	// stays free for the script's own commands.
 	ScriptDir = "/var/lib/aviary/steps"
 	// OutputGrace is how long a step's output may still arrive after its
 	// process group was killed. A process that left the group (setsid) can

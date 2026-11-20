@@ -30,6 +30,11 @@ public enum GuestProtocol {
         "This image's guest agent is newer than this version of Aviary. Update Aviary or "
         + "rebuild the image."
 
+    // A later protocol that changes `hello` must still read the previous protocol's form:
+    // `GuestControlMessage.decode` reads `protocolNumber` before the strict field check, so the
+    // number decides which form applies, and a newer guest is told so instead of being refused
+    // as a broken one (B13).
+
     /// True when the host accepts `number`: the current protocol or the previous one (B13).
     public static func accepts(_ number: Int, current: Int = GuestProtocol.current) -> Bool {
         number >= 1 && (number == current || number == current - 1)
@@ -53,7 +58,25 @@ public enum GuestProtocol {
 ///
 /// Spec is silent: every number here. They are mirrored in `tests/fixtures/vsock/limits.json`,
 /// which the Swift and Go tests both check. String lengths count UTF-8 bytes.
+///
+/// Every message that passes these limits fits in one frame (spec 14.3: at most 1 MiB) with
+/// `messageRoom` to spare. The worst case counts the JSON escapes: a control character takes 6
+/// bytes (`\u0001`) and `"` or `\` takes 2, so a field that may hold control characters counts 6
+/// times its length and a single-line field twice. The largest messages, worst case:
+///
+/// - `manifest`: 2,048 packages of 64-byte names and versions with 16-byte architectures,
+///   64 runtimes of 64-byte names and versions, 128 setuid files of 256-byte paths: about
+///   862 KB.
+/// - `configureBuild`: a 16 KiB CA and 64 variables of 128-byte names and 2 KiB values: about
+///   893 KB.
+/// - `provisionStep`: a 128 KiB script and a 256-byte name: about 787 KB.
+///
+/// A real machine can go beyond them, for example with more than 2,048 packages. The sender then
+/// fails that one operation at once with a clear message (the guest answers `collectManifest`
+/// with status `manifestFailed`); it never sends a message the frame cannot carry.
 public enum GuestLimits {
+    /// The bytes every valid message leaves free in its frame, at the least.
+    public static let messageRoom = 64 * 1024
     /// The largest integer JSON carries exactly in an IEEE 754 double (2^53 - 1).
     public static let maxSafeInteger = 9_007_199_254_740_991
     /// Containers nested deeper than this are refused. The top-level object is depth 1.
@@ -76,29 +99,33 @@ public enum GuestLimits {
     /// A step's `name`.
     public static let stepNameBytes = 256
     /// A step's `script`.
-    public static let scriptBytes = 512 * 1024
+    public static let scriptBytes = 128 * 1024
     /// A step's `timeoutMs`: up to 24 hours.
     public static let timeoutMs: ClosedRange<Int> = 1...86_400_000
     /// `exitCode` in `stepResult`. The guest sends -1 for a step ended by a signal or a timeout.
     public static let exitCode: ClosedRange<Int> = -1...255
     /// `caCertificate` in `configureBuild`, PEM text.
-    public static let caCertificateBytes = 64 * 1024
+    public static let caCertificateBytes = 16 * 1024
     /// Entries of `environment` in `configureBuild`.
-    public static let environmentEntries = 256
+    public static let environmentEntries = 64
     /// An environment variable's name.
-    public static let environmentNameBytes = 256
+    public static let environmentNameBytes = 128
     /// An environment variable's value.
-    public static let environmentValueBytes = 32 * 1024
-    /// An absolute path: `projectPath` and each of `setuidFiles`.
+    public static let environmentValueBytes = 2 * 1024
+    /// An absolute path: `projectPath` in `cleanImage`.
     public static let pathBytes = 4_096
     /// Entries of `packages` in `manifest`.
-    public static let packages = 16_384
+    public static let packages = 2_048
     /// Entries of `runtimeVersions` in `manifest`.
-    public static let runtimeVersions = 256
-    /// `name` and `version` of a manifest entry, and a package's `architecture`.
-    public static let manifestFieldBytes = 256
+    public static let runtimeVersions = 64
+    /// `name` and `version` of a package or a runtime.
+    public static let manifestFieldBytes = 64
+    /// A package's `architecture`, for example `arm64`, `all` or `musl-linux-arm64`.
+    public static let architectureBytes = 16
     /// Entries of `setuidFiles` in `manifest`.
-    public static let setuidFiles = 4_096
+    public static let setuidFiles = 128
+    /// The `path` of a setuid entry.
+    public static let setuidPathBytes = 256
     /// The octal digits of a setuid entry's `mode`: special bits, then owner, group, other.
     public static let setuidModeDigits = 4
     /// Output bytes in one `stepOutput` event, before base64.
@@ -120,16 +147,34 @@ public struct GuestHello: Sendable, Equatable, Hashable {
     /// The image id the guest reads from `/etc/aviary/image.json`. Information only (spec 14.3).
     /// Spec is silent: a guest without that file sends an empty string.
     public var imageId: String
+    /// Spec is silent: a random id that `aviary-guest` picks each time it starts. `bootTime` stays
+    /// the same when the guest agent restarts within one boot; this id does not, so the host can
+    /// tell the two runs apart and start the events channel's sequence numbers again (review
+    /// finding R22-2).
+    public var guestInstanceId: String
+    /// Spec is silent: the number of the first answer that follows this hello on this connection.
+    /// The guest numbers its answers (`ready`, `status`, `stepResult`, `manifest`) from 1 in each
+    /// run of `aviary-guest` and keeps each one until a later host message shows the host has
+    /// read it. After a reconnect it sends the kept ones again, starting with this number, and
+    /// the host drops those it already has (review finding R22-7).
+    public var nextAnswer: Int
+
+    /// The value of `guestInstanceId` when the caller gives none. A real guest always sends its
+    /// own; the default keeps test guests short.
+    public static let unknownInstanceId = "unknown"
 
     public init(
         protocolNumber: Int, guestVersion: String, os: String, bootTime: EpochMicroseconds,
-        imageId: String
+        imageId: String, guestInstanceId: String = GuestHello.unknownInstanceId,
+        nextAnswer: Int = 1
     ) {
         self.protocolNumber = protocolNumber
         self.guestVersion = guestVersion
         self.os = os
         self.bootTime = bootTime
         self.imageId = imageId
+        self.guestInstanceId = guestInstanceId
+        self.nextAnswer = nextAnswer
     }
 }
 
@@ -357,20 +402,50 @@ extension GuestControlMessage: GuestWireMessage {
     static let context = "control, guest to host"
 
     public static func decode(payload: [UInt8]) throws(AviaryError) -> GuestControlMessage {
+        try decode(payload: payload, protocolCurrent: GuestProtocol.current)
+    }
+
+    /// Decodes one message from a frame, for a host that speaks `protocolCurrent`.
+    public static func decode(
+        frame: Frame, protocolCurrent: Int
+    ) throws(AviaryError) -> GuestControlMessage {
+        guard frame.type == MessageFrameType.json else {
+            throw GuestWireError.unknownFrameType(frame.type)
+        }
+        return try decode(payload: frame.payload, protocolCurrent: protocolCurrent)
+    }
+
+    /// Decodes one message for a host that speaks `protocolCurrent`.
+    ///
+    /// For a `hello`, the protocol number is read before the field check: a guest whose
+    /// protocol the host does not accept gets the error of `GuestProtocol.check`, with the
+    /// older or newer guest message of B13, even when its hello has other fields (review
+    /// finding R22-5).
+    public static func decode(
+        payload: [UInt8], protocolCurrent: Int
+    ) throws(AviaryError) -> GuestControlMessage {
         let (type, members) = try WireJSON.message(payload, context: context)
         let message: GuestControlMessage
         switch type {
         case "hello":
+            if let number = helloProtocolNumber(members) {
+                try GuestProtocol.check(number, current: protocolCurrent)
+            }
             let f = try WireFields(
                 members, type,
-                keys: ["protocolNumber", "guestVersion", "os", "bootTime", "imageId"])
+                keys: [
+                    "protocolNumber", "guestVersion", "os", "bootTime", "imageId",
+                    "guestInstanceId", "nextAnswer",
+                ])
             message = .hello(
                 GuestHello(
                     protocolNumber: try f.integer("protocolNumber"),
                     guestVersion: try f.string("guestVersion"),
                     os: try f.string("os"),
                     bootTime: EpochMicroseconds(try f.integer("bootTime")),
-                    imageId: try f.string("imageId")))
+                    imageId: try f.string("imageId"),
+                    guestInstanceId: try f.string("guestInstanceId"),
+                    nextAnswer: try f.integer("nextAnswer")))
         case "ready":
             _ = try WireFields(members, type, keys: [])
             message = .ready
@@ -407,6 +482,23 @@ extension GuestControlMessage: GuestWireMessage {
         return message
     }
 
+    /// The protocol number of a `hello`, read without the field check: `nil` unless `payload`
+    /// is a JSON object of type `hello` whose `protocolNumber` is a whole number in
+    /// `GuestLimits.protocolNumber`. The host checks it before anything else of the hello (B13).
+    public static func helloProtocolNumber(payload: [UInt8]) -> Int? {
+        guard let parsed = try? WireJSON.message(payload, context: context),
+            parsed.type == "hello"
+        else { return nil }
+        return helloProtocolNumber(parsed.members)
+    }
+
+    private static func helloProtocolNumber(_ members: [String: WireValue]) -> Int? {
+        guard case .integer(let number)? = members["protocolNumber"],
+            GuestLimits.protocolNumber.contains(number)
+        else { return nil }
+        return number
+    }
+
     public func payload() throws(AviaryError) -> [UInt8] {
         try validate()
         var members: [String: JSONValue] = ["type": .string(typeName)]
@@ -417,6 +509,8 @@ extension GuestControlMessage: GuestWireMessage {
             members["os"] = .string(hello.os)
             members["bootTime"] = WireJSON.integer(Int(hello.bootTime))
             members["imageId"] = .string(hello.imageId)
+            members["guestInstanceId"] = .string(hello.guestInstanceId)
+            members["nextAnswer"] = WireJSON.integer(hello.nextAnswer)
         case .ready:
             break
         case .status(let status):
@@ -449,6 +543,10 @@ extension GuestControlMessage: GuestWireMessage {
             try check.string(
                 hello.imageId, "imageId", .identifier, GuestLimits.identifierBytes,
                 allowEmpty: true)
+            try check.string(
+                hello.guestInstanceId, "guestInstanceId", .identifier,
+                GuestLimits.identifierBytes)
+            try check.integer(hello.nextAnswer, "nextAnswer", 1...GuestLimits.maxSafeInteger)
         case .ready:
             break
         case .status(let status):
@@ -1063,11 +1161,11 @@ struct WireCheck {
         try string(package.version, field, .singleLine, GuestLimits.manifestFieldBytes)
         // Spec is silent: dpkg architectures are words such as `arm64` and `all`, so the
         // identifier characters are enough.
-        try string(package.architecture, field, .identifier, GuestLimits.manifestFieldBytes)
+        try string(package.architecture, field, .identifier, GuestLimits.architectureBytes)
     }
 
     func setuidFile(_ file: ManifestSetuidFile, _ field: String) throws(AviaryError) {
-        try string(file.path, field, .absolutePath, GuestLimits.pathBytes)
+        try string(file.path, field, .absolutePath, GuestLimits.setuidPathBytes)
         let digits = Array(file.mode.utf8)
         guard digits.count == GuestLimits.setuidModeDigits,
             digits.allSatisfy({ (0x30...0x37).contains($0) })

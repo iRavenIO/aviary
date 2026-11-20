@@ -278,7 +278,7 @@ import Testing
     }
 
     @Test func largeManifestFitsInAFrame() throws {
-        let packages = (0..<4_000).map {
+        let packages = (0..<GuestLimits.packages).map {
             ManifestPackage(name: "package-\($0)", version: "1.2.3-4ubuntu5", architecture: "arm64")
         }
         let message = GuestControlMessage.manifest(
@@ -288,7 +288,200 @@ import Testing
         #expect(try GuestControlMessage.decode(frame: message.frame()) == message)
     }
 
+    /// R22-1: the largest valid message of each type, with every field at its limit and made of
+    /// the characters that grow most under the JSON escapes, fits in one frame with
+    /// `GuestLimits.messageRoom` to spare.
+    @Test func everyValidMessageFitsAFrameWithRoom() throws {
+        let control = "\u{1}"  // 6 bytes as \u0001
+        let quote = "\""  // 2 bytes as \"
+        func text(_ character: String, _ count: Int) -> String {
+            String(repeating: character, count: count)
+        }
+        func name(_ index: Int, _ length: Int) -> String {
+            let head = "V\(index)_"
+            return head + text("X", length - head.utf8.count)
+        }
+        let largest = GuestLimits.manifestFieldBytes
+        let manifest = GuestManifest(
+            packages: (0..<GuestLimits.packages).map { _ in
+                ManifestPackage(
+                    name: text(quote, largest), version: text(quote, largest),
+                    architecture: text("a", GuestLimits.architectureBytes))
+            },
+            runtimeVersions: (0..<GuestLimits.runtimeVersions).map { _ in
+                ManifestEntry(name: text(quote, largest), version: text(quote, largest))
+            },
+            setuidFiles: (0..<GuestLimits.setuidFiles).map { _ in
+                ManifestSetuidFile(
+                    path: "/" + text(control, GuestLimits.setuidPathBytes - 1), mode: "6755")
+            })
+        let top = GuestLimits.maxSafeInteger
+        let guest: [GuestControlMessage] = [
+            .hello(
+                GuestHello(
+                    protocolNumber: GuestLimits.protocolNumber.upperBound,
+                    guestVersion: text(quote, GuestLimits.versionBytes),
+                    os: text(quote, GuestLimits.osBytes), bootTime: EpochMicroseconds(top),
+                    imageId: text("i", GuestLimits.identifierBytes),
+                    guestInstanceId: text("g", GuestLimits.identifierBytes), nextAnswer: top)),
+            .ready,
+            .status(GuestStatus(state: text("s", GuestLimits.stateBytes))),
+            .heartbeat(GuestHeartbeat(sequence: top, time: EpochMicroseconds(top))),
+            .stepResult(
+                StepResult(index: GuestLimits.stepIndex.upperBound, exitCode: -1, durationMs: top)),
+            .manifest(manifest),
+        ]
+        var environment: [String: String] = [:]
+        for index in 0..<GuestLimits.environmentEntries {
+            environment[name(index, GuestLimits.environmentNameBytes)] = text(
+                control, GuestLimits.environmentValueBytes)
+        }
+        let host: [HostControlMessage] = [
+            .configureBuild(
+                ConfigureBuild(
+                    buildId: text("b", GuestLimits.identifierBytes),
+                    caCertificate: text(control, GuestLimits.caCertificateBytes),
+                    environment: environment)),
+            .provisionStep(
+                ProvisionStep(
+                    index: GuestLimits.stepIndex.upperBound,
+                    name: text(quote, GuestLimits.stepNameBytes),
+                    script: text(control, GuestLimits.scriptBytes),
+                    timeoutMs: GuestLimits.timeoutMs.upperBound)),
+            .collectManifest,
+            .cleanImage(CleanImage(projectPath: "/" + text(control, GuestLimits.pathBytes - 1))),
+            .poweroff,
+        ]
+        let room = Frame.maxPayloadLength - GuestLimits.messageRoom
+        for message in guest {
+            let payload = try message.payload()
+            #expect(payload.count <= room, "\(message.typeName) is \(payload.count) bytes")
+            // The hello carries the highest protocol number, which only such a host accepts.
+            let decoded = try GuestControlMessage.decode(
+                frame: message.frame(), protocolCurrent: GuestLimits.protocolNumber.upperBound)
+            #expect(decoded == message)
+        }
+        for message in host {
+            let payload = try message.payload()
+            #expect(payload.count <= room, "\(message.typeName) is \(payload.count) bytes")
+            #expect(try HostControlMessage.decode(frame: message.frame()) == message)
+        }
+        let event = GuestEventMessage(
+            sequence: top,
+            body: .stepOutput(
+                StepOutput(
+                    index: GuestLimits.stepIndex.upperBound, stream: .stderr,
+                    data: [UInt8](repeating: 0xFF, count: GuestLimits.stepOutputBytes))))
+        #expect(try event.payload().count <= room)
+        #expect(try EventAcknowledgement(sequence: top).payload().count <= room)
+    }
+
+    /// R22-1: one entry or one byte beyond each list and field limit the worst case counts on is
+    /// refused before it is framed.
+    @Test func theLimitsTheWorstCaseCountsOnAreEnforced() {
+        func manifest(
+            packages: Int = 1, name: Int = 1, architecture: Int = 1, runtimes: Int = 0,
+            setuidFiles: Int = 0, path: Int = 2
+        ) -> GuestControlMessage {
+            .manifest(
+                GuestManifest(
+                    packages: (0..<packages).map { _ in
+                        ManifestPackage(
+                            name: String(repeating: "n", count: name), version: "1",
+                            architecture: String(repeating: "a", count: architecture))
+                    },
+                    runtimeVersions: (0..<runtimes).map { _ in
+                        ManifestEntry(name: "node", version: "22")
+                    },
+                    setuidFiles: (0..<setuidFiles).map { _ in
+                        ManifestSetuidFile(
+                            path: "/" + String(repeating: "p", count: path - 1), mode: "4755")
+                    }))
+        }
+        let refused = [
+            manifest(packages: GuestLimits.packages + 1),
+            manifest(name: GuestLimits.manifestFieldBytes + 1),
+            manifest(architecture: GuestLimits.architectureBytes + 1),
+            manifest(runtimes: GuestLimits.runtimeVersions + 1),
+            manifest(setuidFiles: GuestLimits.setuidFiles + 1),
+            manifest(setuidFiles: 1, path: GuestLimits.setuidPathBytes + 1),
+        ]
+        for message in refused {
+            #expect(throws: AviaryError.self) { try message.frame() }
+        }
+        let accepted = [
+            manifest(packages: GuestLimits.packages),
+            manifest(name: GuestLimits.manifestFieldBytes),
+            manifest(architecture: GuestLimits.architectureBytes),
+            manifest(setuidFiles: GuestLimits.setuidFiles, path: GuestLimits.setuidPathBytes),
+        ]
+        for message in accepted {
+            #expect(throws: Never.self) { try message.frame() }
+        }
+        func build(name: Int = 1, value: Int = 0, ca: Int = 0) -> HostControlMessage {
+            .configureBuild(
+                ConfigureBuild(
+                    buildId: "b", caCertificate: String(repeating: "c", count: ca),
+                    environment: [
+                        String(repeating: "N", count: name): String(repeating: "v", count: value)
+                    ]))
+        }
+        #expect(throws: AviaryError.self) {
+            try build(name: GuestLimits.environmentNameBytes + 1).frame()
+        }
+        #expect(throws: AviaryError.self) {
+            try build(value: GuestLimits.environmentValueBytes + 1).frame()
+        }
+        #expect(throws: AviaryError.self) {
+            try build(ca: GuestLimits.caCertificateBytes + 1).frame()
+        }
+        #expect(throws: Never.self) {
+            try build(
+                name: GuestLimits.environmentNameBytes, value: GuestLimits.environmentValueBytes,
+                ca: GuestLimits.caCertificateBytes
+            ).frame()
+        }
+    }
+
     // MARK: Protocol number and ports
+
+    /// R22-5: the protocol number of a hello is read before its fields are checked.
+    @Test func theHelloProtocolNumberIsReadBeforeItsFields() throws {
+        func hello(_ number: String, extra: String = "") -> [UInt8] {
+            Array(
+                ("{\"bootTime\":1,\"guestInstanceId\":\"g\",\"guestVersion\":\"1\","
+                    + "\"imageId\":\"\",\"nextAnswer\":1,\"os\":\"x\",\"protocolNumber\":\(number),"
+                    + "\(extra)\"type\":\"hello\"}").utf8)
+        }
+        func number(_ payload: [UInt8]) -> Int? {
+            GuestControlMessage.helloProtocolNumber(payload: payload)
+        }
+        #expect(number(hello("7", extra: "\"a\":1,")) == 7)
+        #expect(number(hello("0")) == nil)
+        #expect(number(hello("\"1\"")) == nil)
+        #expect(number(Array("{\"type\":\"ready\"}".utf8)) == nil)
+        #expect(number(Array("{".utf8)) == nil)
+
+        // An older guest with a hello of another form gets the rebuild message.
+        #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
+            try GuestControlMessage.decode(
+                payload: hello("3", extra: "\"old\":1,"), protocolCurrent: 5)
+        }
+        // The previous protocol is read with the current form.
+        let previous = try GuestControlMessage.decode(payload: hello("4"), protocolCurrent: 5)
+        guard case .hello(let accepted) = previous else {
+            Issue.record("not a hello")
+            return
+        }
+        #expect(accepted.protocolNumber == 4)
+        // A number out of range is a schema refusal, not an older guest.
+        do throws(AviaryError) {
+            _ = try GuestControlMessage.decode(payload: hello("0"))
+            Issue.record("protocol 0 was taken")
+        } catch {
+            #expect(error.message != GuestProtocol.olderGuestMessage)
+        }
+    }
 
     @Test func protocolNumbers() throws {
         #expect(GuestProtocol.current == 1)
@@ -388,6 +581,7 @@ import Testing
         let swift: [String: Int] = [
             "frameMaxPayload": Frame.maxPayloadLength,
             "frameHeader": Frame.headerLength,
+            "messageRoom": GuestLimits.messageRoom,
             "messageFrameType": Int(MessageFrameType.json),
             "maxSafeInteger": GuestLimits.maxSafeInteger,
             "jsonDepth": GuestLimits.jsonDepth,
@@ -414,7 +608,9 @@ import Testing
             "packages": GuestLimits.packages,
             "runtimeVersions": GuestLimits.runtimeVersions,
             "manifestFieldBytes": GuestLimits.manifestFieldBytes,
+            "architectureBytes": GuestLimits.architectureBytes,
             "setuidFiles": GuestLimits.setuidFiles,
+            "setuidPathBytes": GuestLimits.setuidPathBytes,
             "setuidModeDigits": GuestLimits.setuidModeDigits,
             "stepOutputBytes": GuestLimits.stepOutputBytes,
             "portControl": Int(GuestPort.control.rawValue),
@@ -539,7 +735,8 @@ enum GuestFixtures {
 
     static let hello = GuestHello(
         protocolNumber: 1, guestVersion: "0.1.0+0123456789ab", os: "Ubuntu 24.04.3 LTS",
-        bootTime: 1_763_625_600_000_000, imageId: "img_" + ulid)
+        bootTime: 1_763_625_600_000_000, imageId: "img_" + ulid,
+        guestInstanceId: "9f86d081884c7d659a2feaa0c55ad015", nextAnswer: 1)
     static let manifestPackages = [
         ManifestPackage(name: "bash", version: "5.2.21-2ubuntu4", architecture: "arm64"),
         ManifestPackage(name: "nodejs", version: "22.11.0", architecture: "arm64"),

@@ -31,14 +31,26 @@ const (
 	imageFileLimit = 4096
 )
 
-// hello returns the guest's hello (spec 14.3, amendment B13).
+// hello returns the guest's hello (spec 14.3, amendment B13). NextAnswer is
+// set by attachControl, which knows the kept answers.
 func (a *Agent) hello() proto.Hello {
 	return proto.Hello{
-		ProtocolNumber: proto.ProtocolNumber,
-		GuestVersion:   a.cfg.Version,
-		OS:             a.osName(),
-		BootTime:       a.bootTime(),
-		ImageID:        a.imageID(),
+		ProtocolNumber:  proto.ProtocolNumber,
+		GuestVersion:    a.cfg.Version,
+		OS:              a.osName(),
+		BootTime:        a.bootTime(),
+		ImageID:         a.imageID(),
+		GuestInstanceID: a.instance,
+		NextAnswer:      1,
+	}
+}
+
+// probeHello is a valid hello whose fields a caller replaces one at a time
+// to check a value against the protocol's rules.
+func probeHello() proto.Hello {
+	return proto.Hello{
+		ProtocolNumber: proto.ProtocolNumber, GuestVersion: "x", OS: "x",
+		GuestInstanceID: "x", NextAnswer: 1,
 	}
 }
 
@@ -67,9 +79,8 @@ func (a *Agent) imageID() string {
 		a.logf("%s is not valid JSON: %v", ImageFile, err)
 		return ""
 	}
-	probe := proto.Hello{
-		ProtocolNumber: proto.ProtocolNumber, GuestVersion: "x", OS: "x", ImageID: file.ImageID,
-	}
+	probe := probeHello()
+	probe.ImageID = file.ImageID
 	if err := probe.Validate(); err != nil {
 		a.logf("%s holds an image id the protocol refuses", ImageFile)
 		return ""
@@ -89,7 +100,8 @@ func (a *Agent) osName() string {
 			continue
 		}
 		value = unquote(value)
-		probe := proto.Hello{ProtocolNumber: proto.ProtocolNumber, GuestVersion: "x", OS: value}
+		probe := probeHello()
+		probe.OS = value
 		if probe.Validate() != nil {
 			return FallbackOS
 		}

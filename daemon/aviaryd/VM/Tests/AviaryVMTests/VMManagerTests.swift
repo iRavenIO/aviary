@@ -260,6 +260,27 @@ private func exists(_ url: URL) -> Bool {
         await h.remove()
     }
 
+    /// A build's step clock stops while its VM is paused (B18, ADR 0007): the manager counts
+    /// the pause time on its clock, the pause that still lasts included.
+    @Test func thePauseTimeCountsOnlyWhileTheVMIsPaused() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request())
+        h.clock.advance(by: .seconds(30))
+        #expect(await h.manager.pausedTime(vm.id) == .zero)
+        _ = await h.manager.pauseAll(reason: "test")
+        h.clock.advance(by: .seconds(100))
+        #expect(await h.manager.pausedTime(vm.id) == .seconds(100))
+        _ = await h.manager.resumeAfterDiskPause()
+        h.clock.advance(by: .seconds(50))
+        #expect(await h.manager.pausedTime(vm.id) == .seconds(100))
+        _ = await h.manager.pauseAll(reason: "test")
+        h.clock.advance(by: .seconds(7))
+        #expect(await h.manager.pausedTime(vm.id) == .seconds(107))
+        try await h.manager.stop(vm.id)
+        #expect(await h.manager.pausedTime(vm.id) == .zero, "an unknown VM has none")
+        await h.remove()
+    }
+
     @Test func aPausedVMIsStoppedWithoutWaiting() async throws {
         let h = try Harness()
         let vm = try await h.manager.start(h.request())
@@ -518,7 +539,9 @@ private func exists(_ url: URL) -> Bool {
         await budget.release(first)
         let bigReservation = try await big.value
         let smallReservation = try await small.value
-        #expect(order.withLock { $0 } == ["big", "small"])
+        // Both fit once the first is released and both tasks then resume at once, so the order
+        // of these two appends is not the budget's. The check above shows no overtaking.
+        #expect(Set(order.withLock { $0 }) == ["big", "small"])
         #expect(await budget.reservedBytes == 10)
         await budget.release(bigReservation)
         await budget.release(bigReservation)

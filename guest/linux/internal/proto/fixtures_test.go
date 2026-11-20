@@ -95,6 +95,7 @@ const fixtureTime int64 = 1_763_625_684_000_000
 var fixtureHello = Hello{
 	ProtocolNumber: 1, GuestVersion: "0.1.0+0123456789ab", OS: "Ubuntu 24.04.3 LTS",
 	BootTime: 1_763_625_600_000_000, ImageID: "img_" + fixtureULID,
+	GuestInstanceID: "9f86d081884c7d659a2feaa0c55ad015", NextAnswer: 1,
 }
 
 var fixturePackages = []ManifestPackage{
@@ -173,8 +174,8 @@ func expectedValues() map[string]Message {
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 124 {
-		t.Errorf("cases.json has %d cases, want 124", len(cases))
+	if len(cases) != 129 {
+		t.Errorf("cases.json has %d cases, want 129", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}
@@ -387,6 +388,7 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 	goSide := map[string]int64{
 		"frameMaxPayload":       MaxPayload,
 		"frameHeader":           HeaderLength,
+		"messageRoom":           MessageRoom,
 		"messageFrameType":      int64(FrameTypeJSON),
 		"maxSafeInteger":        MaxSafeInteger,
 		"jsonDepth":             JSONDepth,
@@ -413,7 +415,9 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"packages":              Packages,
 		"runtimeVersions":       RuntimeVersions,
 		"manifestFieldBytes":    ManifestFieldBytes,
+		"architectureBytes":     ArchitectureBytes,
 		"setuidFiles":           SetuidFiles,
+		"setuidPathBytes":       SetuidPathBytes,
 		"setuidModeDigits":      SetuidModeDigits,
 		"stepOutputBytes":       StepOutputBytes,
 		"portControl":           int64(PortControl),

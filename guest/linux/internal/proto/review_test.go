@@ -2,9 +2,8 @@ package proto
 
 // Review tests of plan task 22 (independent review of the vsock protocol).
 //
-// A test named after a finding (R22-n) fails today and is skipped. To enable
-// it once the finding is fixed, delete its t.Skip line. Every other test here
-// passes today and only strengthens coverage.
+// A test named after a finding (R22-n) failed before that finding was
+// fixed. Every other test here only strengthens coverage.
 
 import (
 	"bytes"
@@ -83,13 +82,10 @@ func TestReviewEveryGuestPortIsPrivileged(t *testing.T) {
 	}
 }
 
-// R22-1: a manifest that passes Validate must fit in one frame. Today the
-// limits allow 16,384 packages of up to 256-byte fields, far more than the
-// 1 MiB frame holds, so a valid manifest cannot be sent.
+// R22-1: a manifest that passes Validate must fit in one frame. The limits
+// once allowed 16,384 packages of up to 256-byte fields, far more than the
+// 1 MiB frame holds, so a valid manifest could not be sent.
 func TestReviewR22_1ValidManifestFitsAFrame(t *testing.T) {
-	// To enable once R22-1 is fixed: delete the next line.
-	t.Skip("R22-1: a manifest within the limits can be larger than one frame")
-
 	packages := make([]ManifestPackage, 0, Packages)
 	for i := range Packages {
 		packages = append(packages, ManifestPackage{
@@ -107,12 +103,12 @@ func TestReviewR22_1ValidManifestFitsAFrame(t *testing.T) {
 	}
 }
 
-// R22-2, guest half (passes today): an agent that restarts in the same boot
-// starts its events at sequence 1 again, with bytes identical to the first
-// run's, and refuses the host's acknowledgement of the old run's events. The
-// host keeps the old run's last sequence number, so it drops the new events
-// as duplicates and its acknowledgement closes the channel again. Nothing on
-// the wire lets the host tell the two runs apart.
+// R22-2, guest half: an agent that restarts in the same boot starts its
+// events at sequence 1 again, with bytes identical to the first run's, and
+// refuses the host's acknowledgement of the old run's events. The events
+// alone do not let the host tell the two runs apart; the hello's
+// GuestInstanceID does, and the host starts its sequence state again on a new
+// one (TestHelloNamesTheGuestInstance in package agent).
 func TestReviewRestartedOutboxReusesSequenceNumbers(t *testing.T) {
 	first, second := NewOutbox(0), NewOutbox(0)
 	var a, b bytes.Buffer

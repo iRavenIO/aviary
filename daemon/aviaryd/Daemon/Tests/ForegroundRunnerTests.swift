@@ -2,14 +2,15 @@ import AviaryConfig
 import AviaryImages
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
 
-// aviaryd's foreground mode (plan task 19). The aviaryd target has no test target, so its
-// ForegroundCommands.swift is compiled into this one through the link
-// DaemonForegroundCommands.swift. Nothing here starts a VM or the image builder: the services
-// are fakes, or the real ones on paths that end before a VM.
+@testable import aviaryd
+
+// aviaryd's foreground mode (plan task 19). Nothing here starts a VM or the image builder: the
+// services are fakes, or the real ones on paths that end before a VM.
 
 /// The captured output of one aviaryd run.
 final class DaemonCapture: Sendable {
@@ -26,32 +27,19 @@ final class DaemonCapture: Sendable {
     }
 }
 
-/// A configuration root (the loader fixture of CLISandbox), a data folder and an app
-/// `Contents` folder with the agent definition and a stand-in guest binary, all temporary.
+/// The shared AppSandbox (a configuration root, a data folder and an app `Contents` folder),
+/// with a capture of aviaryd's output and the ways to run aviaryd in it.
 struct DaemonSandbox {
-    let sandbox: CLISandbox
-    let dataRoot: String
-    let contents: URL
+    let app: AppSandbox
     let capture = DaemonCapture()
 
-    static let agentFile = CLISandbox.repositoryRoot.appendingPathComponent(
-        "apps/Aviary/Resources/agents/claude-code.json")
+    init() throws { app = try AppSandbox() }
 
-    init() throws {
-        sandbox = try CLISandbox()
-        dataRoot = sandbox.folder + "/data"
-        contents = URL(fileURLWithPath: sandbox.folder + "/App.app/Contents", isDirectory: true)
-        let agents = contents.appendingPathComponent("Resources/agents")
-        let guest = contents.appendingPathComponent("Resources/guest")
-        for folder in [agents, guest] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        }
-        try FileManager.default.copyItem(
-            at: Self.agentFile, to: agents.appendingPathComponent("claude-code.json"))
-        try Data("guest".utf8).write(to: guest.appendingPathComponent("aviary-guest-linux-arm64"))
-    }
+    var sandbox: ConfigSandbox { app.sandbox }
+    var dataRoot: String { app.dataRoot }
+    var contents: URL { app.contents }
 
-    func remove() { sandbox.remove() }
+    func remove() { app.remove() }
 
     /// The Debug options that point aviaryd at this sandbox.
     var options: [String] {
@@ -123,7 +111,7 @@ final class FakeServices: ForegroundServices {
 
     static func image(_ version: Int) -> Image {
         Image(
-            id: "img_01JD8X00000000000000000003", kind: .project, projectId: CLISandbox.webAppID,
+            id: "img_01JD8X00000000000000000003", kind: .project, projectId: ConfigSandbox.webAppID,
             agentId: "claude-code", guest: .linux, version: version,
             imageKey: String(repeating: "a", count: 64),
             digest: "sha256:" + String(repeating: "d", count: 64), state: .ready, current: true,
@@ -212,7 +200,7 @@ final class FakeServices: ForegroundServices {
         let services = FakeServices()
         _ = await box.run(box.imageBuild, services: services)
         let request = try #require(services.golden.withLock { $0 })
-        #expect(request.projectId == CLISandbox.webAppID)
+        #expect(request.projectId == ConfigSandbox.webAppID)
         #expect(request.projectPath == box.sandbox.webAppFolder)
         #expect(request.agent.id == "claude-code")
         #expect(request.image?.aptPackages == ["jq"])
@@ -231,7 +219,7 @@ final class FakeServices: ForegroundServices {
         _ = await box.run(
             ["image", "build", "--project", folder] + box.options, services: services)
         let request = try #require(services.golden.withLock { $0 })
-        #expect(request.projectId == CLISandbox.apiID)
+        #expect(request.projectId == ConfigSandbox.apiID)
         #expect(request.image == nil)
     }
 
@@ -242,7 +230,7 @@ final class FakeServices: ForegroundServices {
         let status = await box.run(
             ["image", "build", "--project", "Projects/web-app"] + box.options, services: services)
         #expect(status == DaemonExit.success)
-        #expect(services.golden.withLock { $0 }?.projectId == CLISandbox.webAppID)
+        #expect(services.golden.withLock { $0 }?.projectId == ConfigSandbox.webAppID)
     }
 
     @Test func baseBuildRecoversThenSweepsThenBuildsTheBase() async throws {

@@ -279,7 +279,8 @@ public enum GuestChannelRecord: Sendable, Equatable, Hashable {
     /// A frame or message the host refused (spec 7.7). The string is the refusal's message.
     /// Spec is silent on what follows: the channel is closed and not opened again on this boot,
     /// since a guest agent that broke the protocol once cannot be trusted on that channel. A
-    /// clean close by the guest, in contrast, is followed by a reconnect.
+    /// close by the guest, in contrast, is followed by a reconnect, also when the stream ends
+    /// inside a frame (`GuestChannelNotice.streamCutShort`).
     case refused(GuestPort, String)
     case noResponse(NoResponseReason)
     /// The guest answers again after a `noResponse`.
@@ -290,6 +291,23 @@ public enum GuestChannelRecord: Sendable, Equatable, Hashable {
     case eventGap(ClosedRange<Int>)
 }
 
+/// Something worth a line in the VM's log that is not a fault of the guest: the channels go on.
+///
+/// These are apart from `GuestChannelRecord` so that code that switches over every record
+/// needs no change for them.
+public enum GuestChannelNotice: Sendable, Equatable, Hashable {
+    /// The guest agent restarted within one boot: a hello with a new `guestInstanceId`. The
+    /// events channel starts again from sequence number 1 (review finding R22-2).
+    case guestRestarted(previous: GuestHello, current: GuestHello)
+    /// A connection ended inside a frame, for example because the guest agent was killed while
+    /// it wrote. The host connects again, as after a clean close (review finding R22-3). The
+    /// string says how far the frame got.
+    case streamCutShort(GuestPort, String)
+    /// Answers of the guest that never arrived: the guest kept more than it could while no
+    /// control connection was open (review finding R22-7).
+    case answersLost(ClosedRange<Int>)
+}
+
 /// Where the guest channels send what they learn. Every handler is called on the channels'
 /// actor and must return quickly.
 public struct GuestChannelHandlers: Sendable {
@@ -298,15 +316,19 @@ public struct GuestChannelHandlers: Sendable {
     public var stepOutput: @Sendable (StepOutput) -> Void
     /// The gap hook: the sequence numbers of events that were lost.
     public var eventGap: @Sendable (ClosedRange<Int>) -> Void
+    /// Notices for the VM's log.
+    public var notice: @Sendable (GuestChannelNotice) -> Void
 
     public init(
         record: @escaping @Sendable (GuestChannelRecord) -> Void = { _ in },
         stepOutput: @escaping @Sendable (StepOutput) -> Void = { _ in },
-        eventGap: @escaping @Sendable (ClosedRange<Int>) -> Void = { _ in }
+        eventGap: @escaping @Sendable (ClosedRange<Int>) -> Void = { _ in },
+        notice: @escaping @Sendable (GuestChannelNotice) -> Void = { _ in }
     ) {
         self.record = record
         self.stepOutput = stepOutput
         self.eventGap = eventGap
+        self.notice = notice
     }
 }
 
@@ -373,6 +395,14 @@ public actor GuestChannels {
     private var helloWaiters: [Int: CheckedContinuation<Result<GuestHello, AviaryError>, Never>] =
         [:]
     private var nextWaiter = 0
+    /// Counts the guest's instances (`guestInstanceId`). An events connection made under an
+    /// earlier instance takes no more events once a new instance said hello.
+    private var instanceGeneration = 0
+    /// The number of the last answer passed on, in the guest's numbering of its current
+    /// instance (`GuestHello.nextAnswer`).
+    private var answersReceived = 0
+    /// The number the next answer on the open control connection has.
+    private var nextAnswerNumber = 1
 
     public init(
         connector: any GuestConnector,
@@ -451,12 +481,25 @@ public actor GuestChannels {
 
     /// Sends one control message to the guest. Throws unless the control channel is open and
     /// its guest has said hello.
+    ///
+    /// A message that breaks a limit of `GuestLimits`, for example a script that is too long,
+    /// fails at once, before any connection is used, with an error that names the field and the
+    /// limit (review finding R22-1). Nothing is sent then.
     public func send(_ message: HostControlMessage) async throws(AviaryError) {
+        let bytes: [UInt8]
+        do {
+            bytes = try message.frame().encoded()
+        } catch {
+            throw AviaryError(
+                error.code,
+                message: "The \(message.typeName) message breaks a limit of the guest protocol, "
+                    + "so it was not sent: \(error.message)")
+        }
         guard helloOnControl, let connection = connections[.control] else {
             throw unavailable()
                 ?? AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
         }
-        try await connection.write(message.frame().encoded())
+        try await connection.write(bytes)
     }
 
     // MARK: Connecting
@@ -492,7 +535,7 @@ public actor GuestChannels {
             connections[port] = connection
             handlers.record(.connected(port))
 
-            let ending = await readLoop(port, connection)
+            let ending = await readLoop(port, connection, generation: instanceGeneration)
             if case .refused(let error) = ending {
                 refusals[port] = error.message
                 handlers.record(.refused(port, error.message))
@@ -518,7 +561,9 @@ public actor GuestChannels {
         return !closed
     }
 
-    private func readLoop(_ port: GuestPort, _ connection: any GuestConnection) async -> Ending {
+    private func readLoop(
+        _ port: GuestPort, _ connection: any GuestConnection, generation: Int
+    ) async -> Ending {
         var decoder = FrameDecoder()
         while !closed {
             let chunk: [UInt8]
@@ -531,10 +576,13 @@ public actor GuestChannels {
             if chunk.isEmpty {
                 // A connection closed because the guest is incompatible may end inside a frame.
                 if incompatibleMessage != nil { return .incompatible }
+                // R22-3: a stream that ends inside a frame is a disconnect, not a protocol
+                // violation. The next connection has a fresh decoder, so nothing of the cut
+                // frame carries over. A bad frame inside a live stream is still refused below.
                 do {
                     try decoder.finish()
                 } catch {
-                    return .refused(error)
+                    handlers.notice(.streamCutShort(port, error.message))
                 }
                 return .endOfStream
             }
@@ -549,6 +597,8 @@ public actor GuestChannels {
                 guard let frame else { break }
                 await throttle(port, bytes: frame.payload.count)
                 if closed { return .closed }
+                // An events connection of an earlier guest instance takes no more events.
+                if port == .events, generation != instanceGeneration { return .endOfStream }
                 do {
                     if let ending = try await handle(frame, on: port, connection) {
                         return ending
@@ -589,17 +639,25 @@ public actor GuestChannels {
     }
 
     private func handleControl(_ frame: Frame) throws(AviaryError) -> Ending? {
-        let message = try GuestControlMessage.decode(frame: frame)
+        // R22-5 (B13): the protocol number of the first message is checked before the strict
+        // schema, so a newer guest whose hello has other fields is told to update, and an older
+        // one to rebuild, instead of being refused as a broken guest.
+        if !helloOnControl, frame.type == MessageFrameType.json,
+            let number = GuestControlMessage.helloProtocolNumber(payload: frame.payload)
+        {
+            do {
+                try GuestProtocol.check(number, current: settings.protocolCurrent)
+            } catch {
+                becomeIncompatible(error)
+                return .incompatible
+            }
+        }
+        let message = try GuestControlMessage.decode(
+            frame: frame, protocolCurrent: settings.protocolCurrent)
         let now = clock.now()
         guard helloOnControl else {
             guard case .hello(let hello) = message else {
                 throw Self.refusal(.control, "\(message.typeName) came before hello")
-            }
-            do {
-                try GuestProtocol.check(hello.protocolNumber, current: settings.protocolCurrent)
-            } catch {
-                becomeIncompatible(error)
-                return .incompatible
             }
             accept(hello, now: now)
             return nil
@@ -611,6 +669,15 @@ public actor GuestChannels {
             heartbeat.record(beat, now: now)
             markResponding()
         case .ready, .status, .stepResult, .manifest:
+            // R22-7: the guest numbers its answers and sends again, after a reconnect, those
+            // it has no sign the host read. One the host already passed on is dropped here.
+            let number = nextAnswerNumber
+            nextAnswerNumber += 1
+            guard number > answersReceived else { return nil }
+            if number > answersReceived + 1 {
+                handlers.notice(.answersLost((answersReceived + 1)...(number - 1)))
+            }
+            answersReceived = number
             if case .dropped = inboundContinuation.yield(message) {
                 throw Self.refusal(
                     .control,
@@ -621,6 +688,16 @@ public actor GuestChannels {
     }
 
     private func accept(_ hello: GuestHello, now: Duration) {
+        if let previous = lastHello, previous.guestInstanceId != hello.guestInstanceId {
+            guestRestarted(previous: previous, current: hello)
+        } else if lastHello == nil {
+            answersReceived = hello.nextAnswer - 1
+        } else if hello.nextAnswer > answersReceived + 1 {
+            // The guest dropped answers it could not keep while no connection was open.
+            handlers.notice(.answersLost((answersReceived + 1)...(hello.nextAnswer - 1)))
+            answersReceived = hello.nextAnswer - 1
+        }
+        nextAnswerNumber = hello.nextAnswer
         lastHello = hello
         helloOnControl = true
         heartbeat.reset(now: now)
@@ -629,6 +706,25 @@ public actor GuestChannels {
         let waiters = helloWaiters
         helloWaiters = [:]
         for waiter in waiters.values { waiter.resume(returning: .success(hello)) }
+    }
+
+    /// R22-2: a new run of the guest agent within one boot. Its events start again from
+    /// sequence number 1 and its answers from 1, so the host's state for both starts again.
+    /// The events connection, which belongs to the run that ended, is closed; its events are
+    /// not read any more. The guest sends again every event the host has not acknowledged.
+    ///
+    /// Spec is silent: events that the new run sent on an events connection before its hello
+    /// arrived on the control channel are read with the old run's state. In M1 the guest sends
+    /// events only while it runs a step, which needs a host message after the hello, so none
+    /// can come before it.
+    private func guestRestarted(previous: GuestHello, current: GuestHello) {
+        handlers.notice(.guestRestarted(previous: previous, current: current))
+        instanceGeneration += 1
+        ackTask?.cancel()
+        ackTask = nil
+        ingest = EventIngest(ackEvery: settings.ackEvery, ackInterval: settings.ackInterval)
+        connections[.events]?.close()
+        answersReceived = current.nextAnswer - 1
     }
 
     private func becomeIncompatible(_ error: AviaryError) {

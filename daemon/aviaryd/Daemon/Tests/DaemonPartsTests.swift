@@ -2,28 +2,12 @@ import AviaryConfig
 import AviaryImages
 import AviaryKit
 import AviaryStorage
+import AviaryTestSupport
 import Foundation
 import GRDB
 import Testing
 
-/// The products folder of this test build, where `swift build` puts aviaryd.
-enum BuiltProducts {
-    static var folder: URL {
-        if let bundle = Bundle.allBundles.first(where: { $0.bundlePath.hasSuffix(".xctest") }) {
-            return bundle.bundleURL.deletingLastPathComponent()
-        }
-        return CLISandbox.repositoryRoot.appendingPathComponent(".build/debug", isDirectory: true)
-    }
-
-    /// aviaryd, which `swift test` builds with every other product of the package.
-    static func aviaryd() throws -> URL {
-        let url = folder.appendingPathComponent("aviaryd")
-        try #require(
-            FileManager.default.isExecutableFile(atPath: url.path),
-            "aviaryd is missing at \(url.path); run: swift build --product aviaryd")
-        return url
-    }
-}
+@testable import aviaryd
 
 /// What a child process gave.
 struct ProcessResult {
@@ -254,7 +238,7 @@ func runProcess(
         // gone only when the recovery ran first.
         try await database.write { db in
             try ImageBuild(
-                id: Self.runningBuild.rawValue, kind: .project, projectId: CLISandbox.webAppID,
+                id: Self.runningBuild.rawValue, kind: .project, projectId: ConfigSandbox.webAppID,
                 agentId: "claude-code", trigger: .manual, state: .running, startedAt: 1
             ).insert(db)
         }

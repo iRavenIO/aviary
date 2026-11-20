@@ -133,6 +133,14 @@ public protocol ImageBuilderTool: Sendable {
     func convert(_ request: ConvertRequest, log: @escaping ImageBuilderLog)
         async throws(AviaryError)
     func seed(_ request: SeedRequest, log: @escaping ImageBuilderLog) async throws(AviaryError)
+    /// Ends the image builders that an `aviaryd` which stopped left running, and returns their
+    /// process ids. macOS has no signal to a child when its parent dies, so an image builder
+    /// can outlive the daemon and go on writing.
+    func endOrphans() async -> [Int32]
+}
+
+extension ImageBuilderTool {
+    public func endOrphans() async -> [Int32] { [] }
 }
 
 /// Runs `avx-imagebuilder` from the app bundle under the helper supervisor, with no sandbox
@@ -174,15 +182,28 @@ public struct HelperImageBuilder: ImageBuilderTool {
     /// `Contents/Helpers/avx-imagebuilder`.
     public let executable: URL
     let allowsUnsandboxed: Bool
+    /// The folder where each running helper has a record, so the next start can end a helper
+    /// a dead daemon left (`endOrphans`). Nil keeps no records.
+    public let processRecords: URL?
 
     /// - Parameters:
     ///   - executable: the helper binary.
     ///   - allowsUnsandboxed: whether this build may start the helper with no sandbox. It is
     ///     `isDebugBuild` in the product; tests pass false to see a Release build's refusal. A
     ///     Release build refuses whatever this says.
-    public init(executable: URL, allowsUnsandboxed: Bool = HelperImageBuilder.isDebugBuild) {
+    ///   - processRecords: `BaseImageBuilder.helperRecordsFolder(in:)` in the daemon.
+    public init(
+        executable: URL, allowsUnsandboxed: Bool = HelperImageBuilder.isDebugBuild,
+        processRecords: URL? = nil
+    ) {
         self.executable = executable
         self.allowsUnsandboxed = allowsUnsandboxed && Self.isDebugBuild
+        self.processRecords = processRecords
+    }
+
+    public func endOrphans() async -> [Int32] {
+        guard let processRecords else { return [] }
+        return await HelperOrphans.end(in: processRecords)
     }
 
     public func checkCanStart() throws(AviaryError) {
@@ -297,12 +318,14 @@ public struct HelperImageBuilder: ImageBuilderTool {
             close(writeEnd)
             throw error
         }
+        let record = processRecords.flatMap { HelperOrphans.record(process.pid, in: $0) }
         let reader = Task { await Self.readAll(readEnd, limit: Self.maxResultBytes) }
         let exit = await withTaskCancellationHandler {
             await process.waitForExit()
         } onCancel: {
             Task { await supervisor.stop(process) }
         }
+        if let record { unlink(record.path) }
         let (output, overflow) = await reader.value
         await lines.settle()
         if Task.isCancelled {
@@ -429,6 +452,118 @@ final class HelperLines: Sendable {
             return event
         }
         return all.last?.text ?? "it reported nothing"
+    }
+}
+
+// MARK: Orphans
+
+/// The records of running image builders, and the end of those a dead daemon left.
+///
+/// macOS sends a child no signal when its parent dies, so an image builder can outlive
+/// `aviaryd` and keep writing a RAW file or a download (review finding R23-13). Each helper run
+/// writes `<pid>.json` into the records folder with its own start time and executable, and the
+/// daemon's pid and start time; it removes the file once the helper has been reaped. At the next
+/// start the sweep ends every recorded helper whose daemon is gone and that is still the same
+/// process (same pid, start time and executable, so a reused pid is never signalled).
+// Spec is silent on helpers that outlive the daemon. The wait after SIGTERM is the helper
+// supervisor's grace of 5 seconds, then SIGKILL.
+enum HelperOrphans {
+    struct Start: Codable, Equatable {
+        var seconds: UInt64
+        var micros: UInt64
+    }
+
+    struct Record: Codable, Equatable {
+        var pid: Int32
+        var start: Start
+        var executable: String
+        var owner: Int32
+        var ownerStart: Start
+    }
+
+    static let grace: Duration = HelperSupervisor.defaultGracePeriod
+
+    /// The start time of process `pid`, or nil when it is gone or a zombie.
+    static func start(of pid: Int32) -> Start? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard pid > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+            info.pbi_status != UInt32(SZOMB)
+        else { return nil }
+        return Start(seconds: info.pbi_start_tvsec, micros: info.pbi_start_tvusec)
+    }
+
+    /// The executable of process `pid`, or nil when it cannot be read.
+    static func executable(of pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let count = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard count > 0 else { return nil }
+        return String(
+            decoding: buffer.prefix(Int(count)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// Writes the record of helper `pid`, run by this process. Returns its file, or nil when it
+    /// could not be written (the helper then runs without one).
+    static func record(_ pid: Int32, in folder: URL) -> URL? {
+        let me = getpid()
+        guard let helperStart = Self.start(of: pid), let path = Self.executable(of: pid),
+            let ownerStart = Self.start(of: me)
+        else { return nil }
+        let record = Record(
+            pid: pid, start: helperStart, executable: path, owner: me, ownerStart: ownerStart)
+        let file = folder.appendingPathComponent("\(pid).json", isDirectory: false)
+        do {
+            try FileManager.default.createDirectory(
+                at: folder, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+            try JSONEncoder().encode(record).write(to: file, options: .atomic)
+        } catch {
+            return nil
+        }
+        return file
+    }
+
+    /// True when the recorded helper still runs as the same process.
+    static func isRunning(_ record: Record) -> Bool {
+        start(of: record.pid) == record.start && executable(of: record.pid) == record.executable
+    }
+
+    /// Ends every recorded helper whose daemon is gone and removes its record. A record of this
+    /// process, or of a daemon that still runs, stays. Returns the ended helpers' pids.
+    static func end(in folder: URL) async -> [Int32] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        var ended: [Int32] = []
+        for name in names.sorted() where name.hasSuffix(".json") {
+            let file = folder.appendingPathComponent(name, isDirectory: false)
+            guard let data = try? Data(contentsOf: file),
+                let record = try? JSONDecoder().decode(Record.self, from: data)
+            else {
+                // A record that cannot be read names no process to end.
+                unlink(file.path)
+                continue
+            }
+            if record.owner == getpid() { continue }
+            if start(of: record.owner) == record.ownerStart { continue }
+            if isRunning(record) {
+                await terminate(record)
+                ended.append(record.pid)
+            }
+            unlink(file.path)
+        }
+        return ended
+    }
+
+    /// SIGTERM, then SIGKILL after the grace, each only while the process is still the same.
+    private static func terminate(_ record: Record) async {
+        for signal in [SIGTERM, SIGKILL] {
+            guard isRunning(record) else { return }
+            kill(record.pid, signal)
+            let clock = ContinuousClock()
+            let deadline = clock.now + grace
+            while clock.now < deadline, isRunning(record) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 }
 
@@ -620,6 +755,13 @@ public struct BaseImageBuilder: Sendable {
         stagingRoot.appendingPathComponent(id.rawValue, isDirectory: true)
     }
 
+    /// `images/.staging/.helpers/`: the records of running image builders
+    /// (`HelperImageBuilder.processRecords`). Its name is not a build id, so the staging sweep
+    /// leaves the folder itself alone.
+    public static func helperRecordsFolder(in folder: DataFolder) -> URL {
+        folder.images.appendingPathComponent(".staging/.helpers", isDirectory: true)
+    }
+
     // MARK: Build
 
     /// Builds the base image of `request.agent` and makes it current.
@@ -649,6 +791,10 @@ public struct BaseImageBuilder: Sendable {
         let line = ImageLine.base(
             baseDefinition: request.baseDefinition, agentId: agent.id, guest: .linux)
         let staging = stagingFolder(buildId)
+        // The row comes first, before the staging folder exists, so the build has a row for its
+        // whole life (spec 6.4, 8.6: Building) and its folder is never left without an owner
+        // that a sweep could take for abandoned.
+        try await driver.recordQueued(buildId, line: line, trigger: request.trigger)
         let prepared: Prepared
         do {
             prepared = try await prepare(
@@ -680,7 +826,15 @@ public struct BaseImageBuilder: Sendable {
             report = try await driver.submit(job)
         } catch {
             try? DiskOps.deleteFolder(at: staging)
-            throw error
+            // The row recorded above must not stay queued.
+            let stop = PreparationStop(
+                step: "queue", message: error.message, cancelled: false,
+                log: BuildLog.appending(error.message, to: Data(), time: driver.wallClock()))
+            let ended = await recordPreparationEnd(
+                stop, buildId: buildId, line: line, trigger: request.trigger,
+                startedAt: startedAt)
+            return outcome(
+                ended, cached: prepared.download.cached, startedAt: startedAt, deleted: [])
         }
         try? DiskOps.deleteFolder(at: staging)
         let deleted = report.outcome == .built ? await applyRetention(line) : []
@@ -720,6 +874,7 @@ public struct BaseImageBuilder: Sendable {
                 "Base image \(baseId.rawValue) of \(request.baseDefinition) for "
                     + "\(request.agent.id) \(request.agent.install.version): build "
                     + "\(buildId.rawValue).")
+            try checkCancel(step)
             try Self.makeFolder(stagingRoot)
             try Self.makeFolder(staging)
 
@@ -771,21 +926,24 @@ public struct BaseImageBuilder: Sendable {
         }
     }
 
-    /// Records a build that ended before its build VM: failed or cancelled, with the
-    /// preparation's log. Nothing else changes.
+    /// Records the end of a build that ended before its build VM: failed or cancelled, with the
+    /// preparation's log. Nothing else changes. The write is shielded from a cancel, which is
+    /// often why the build ended.
     private func recordPreparationEnd(
         _ stop: PreparationStop, buildId: BuildID, line: ImageLine, trigger: BuildTrigger,
         startedAt: EpochMicroseconds
     ) async -> BuildReport {
         let endedAt = driver.wallClock()
         let hash = try? driver.blobs.put(stop.log)
-        let row = ImageBuild(
-            id: buildId.rawValue, kind: .base, agentId: line.agentId,
-            baseDefinition: line.baseDefinition, trigger: trigger,
-            state: stop.cancelled ? .cancelled : .failed, startedAt: startedAt, endedAt: endedAt,
-            failedStep: stop.step, logBlob: hash)
+        let id = buildId.rawValue
+        let state: BuildState = stop.cancelled ? .cancelled : .failed
+        let step = stop.step
         do {
-            try await driver.write("record the end of the build") { db in try row.insert(db) }
+            try await driver.shieldedWrite("record the end of the build") { db in
+                try BuildDriver.endBuild(
+                    db, id: id, state: state, endedAt: endedAt, failedStep: step,
+                    logBlob: hash, imageId: nil, startedAt: startedAt)
+            }
         } catch {
             driver.notes(
                 "The end of build \(buildId.rawValue) could not be recorded: \(error.message)")
@@ -942,7 +1100,9 @@ public struct BaseImageBuilder: Sendable {
                             sql:
                                 "SELECT COUNT(*) FROM vms WHERE state <> 'stopped' AND imageId = ?",
                             arguments: [id]) ?? 0
-                    guard used == 0, running == 0 else { return false }
+                    // A build that waits in the queue or runs clones its base at its turn, so
+                    // the base it was resolved with stays while the build has not ended.
+                    guard used == 0, running == 0, !driver.isSourceInUse(id) else { return false }
                     try db.execute(
                         sql: """
                             UPDATE images SET state = 'deleting', current = 0
@@ -965,19 +1125,36 @@ public struct BaseImageBuilder: Sendable {
         return deleted
     }
 
-    /// Deletes the staging folders of builds that are not queued or running: what a daemon
-    /// death during a base build leaves. Returns the deleted folders' names.
+    /// Deletes the staging folders that are proven abandoned: those of builds recorded as
+    /// ended, and those with no build row at all. A base build records its row before it makes
+    /// its folder, so a folder with no row is what a daemon death left. A folder whose row
+    /// cannot be read stays. First ends the image builders a dead daemon left running, so no
+    /// orphan still writes into a folder about to go (or into `downloads/`). Returns the
+    /// deleted folders' names.
     @discardableResult
     public func sweepStaging() async -> [String] {
+        for pid in await tool.endOrphans() {
+            driver.notes(
+                "Ended the image builder \(pid), which a stopped aviaryd had left running.")
+        }
         let names = (try? FileManager.default.contentsOfDirectory(atPath: stagingRoot.path)) ?? []
         var deleted: [String] = []
         for name in names.sorted() {
             // Spec is silent on a folder whose name is not a build id: it is not Aviary's.
             guard let id = BuildID(rawValue: name) else { continue }
-            let build = try? await driver.read("read build \(name)") { db in
-                try db.imageBuild(id: name)
+            let build: ImageBuild?
+            do {
+                build = try await driver.read("read build \(name)") { db in
+                    try db.imageBuild(id: name)
+                }
+            } catch {
+                // Only a read that succeeds can show a folder is abandoned.
+                driver.notes(
+                    "The staging folder \(name) stays: its build could not be read "
+                        + "(\(error.message)).")
+                continue
             }
-            if let build = build ?? nil, build.state == .queued || build.state == .running {
+            if let build, build.state == .queued || build.state == .running {
                 continue
             }
             do {

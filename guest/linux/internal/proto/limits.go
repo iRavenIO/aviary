@@ -36,7 +36,19 @@ const ProtocolNumber = 1
 // (GuestLimits in AviaryKit) and are mirrored in
 // tests/fixtures/vsock/limits.json, which the Swift and Go tests both check.
 // String lengths count UTF-8 bytes.
+//
+// Every message that passes these limits fits in one frame (spec 14.3: at
+// most 1 MiB) with MessageRoom to spare (review finding R22-1). The worst
+// case counts the JSON escapes: a control character takes 6 bytes (\u0001)
+// and '"' or '\' takes 2. The largest messages, worst case: manifest about
+// 862 KB, configureBuild about 893 KB, provisionStep about 787 KB. A real
+// machine can go beyond them, for example with more than Packages packages;
+// the guest then answers collectManifest with status manifestFailed at once.
 const (
+	// MessageRoom is the least number of bytes every valid message leaves
+	// free in its frame.
+	MessageRoom = 64 * 1024
+
 	// MaxSafeInteger is the largest integer JSON carries exactly in an IEEE
 	// 754 double (2^53 - 1).
 	MaxSafeInteger int64 = 9_007_199_254_740_991
@@ -61,7 +73,7 @@ const (
 	// StepNameBytes limits a step's name.
 	StepNameBytes = 256
 	// ScriptBytes limits a step's script.
-	ScriptBytes = 512 * 1024
+	ScriptBytes = 128 * 1024
 	// TimeoutMsMin and TimeoutMsMax bound a step's timeoutMs: up to 24 hours.
 	TimeoutMsMin int64 = 1
 	TimeoutMsMax int64 = 86_400_000
@@ -70,24 +82,28 @@ const (
 	ExitCodeMin = -1
 	ExitCodeMax = 255
 	// CACertificateBytes limits caCertificate in configureBuild, PEM text.
-	CACertificateBytes = 64 * 1024
+	CACertificateBytes = 16 * 1024
 	// EnvironmentEntries limits the entries of environment in configureBuild.
-	EnvironmentEntries = 256
+	EnvironmentEntries = 64
 	// EnvironmentNameBytes limits an environment variable's name.
-	EnvironmentNameBytes = 256
+	EnvironmentNameBytes = 128
 	// EnvironmentValueBytes limits an environment variable's value.
-	EnvironmentValueBytes = 32 * 1024
-	// PathBytes limits an absolute path: projectPath and each of setuidFiles.
+	EnvironmentValueBytes = 2 * 1024
+	// PathBytes limits an absolute path: projectPath in cleanImage.
 	PathBytes = 4_096
 	// Packages limits the entries of packages in manifest.
-	Packages = 16_384
+	Packages = 2_048
 	// RuntimeVersions limits the entries of runtimeVersions in manifest.
-	RuntimeVersions = 256
-	// ManifestFieldBytes limits name and version of a manifest entry, and a
-	// package's architecture.
-	ManifestFieldBytes = 256
+	RuntimeVersions = 64
+	// ManifestFieldBytes limits name and version of a package or a runtime.
+	ManifestFieldBytes = 64
+	// ArchitectureBytes limits a package's architecture, for example arm64,
+	// all or musl-linux-arm64.
+	ArchitectureBytes = 16
 	// SetuidFiles limits the entries of setuidFiles in manifest.
-	SetuidFiles = 4_096
+	SetuidFiles = 128
+	// SetuidPathBytes limits the path of a setuid entry.
+	SetuidPathBytes = 256
 	// SetuidModeDigits is the number of octal digits of a setuid entry's
 	// mode: special bits, then owner, group, other.
 	SetuidModeDigits = 4
