@@ -63,11 +63,16 @@ public protocol BuildVMSession: Sendable {
     /// output after its `stepResult`. Nil when the session cannot say; the driver then does not
     /// wait.
     func eventProgress() async -> BuildEventProgress?
+    /// Closes the events connection so the host connects again and the guest sends again what
+    /// the host has not acknowledged (spec 14.3). For output a `stepResult` named that does not
+    /// come.
+    func reconnectEvents() async
 }
 
 extension BuildVMSession {
     public func pausedTime() async -> Duration { .zero }
     public func eventProgress() async -> BuildEventProgress? { nil }
+    public func reconnectEvents() async {}
 }
 
 /// The state of a build VM's events channel (spec 14.3: step output travels there, apart from
@@ -75,12 +80,16 @@ extension BuildVMSession {
 public struct BuildEventProgress: Sendable, Equatable {
     /// True while the host holds an events connection to the guest.
     public var connected: Bool
-    /// The sequence number of the last event the host took.
+    /// The highest event sequence number the host took. Events lost in a gap count, since they
+    /// never come (`GuestChannelsStatus.lastEventSequence`).
     public var lastSequence: Int
+    /// How many events connections the host has opened so far.
+    public var connections: Int
 
-    public init(connected: Bool, lastSequence: Int) {
+    public init(connected: Bool, lastSequence: Int, connections: Int = 0) {
         self.connected = connected
         self.lastSequence = lastSequence
+        self.connections = connections
     }
 }
 
@@ -174,7 +183,12 @@ final class ManagedBuildVM: BuildVMSession {
     func eventProgress() async -> BuildEventProgress? {
         let status = await vm.channels.status()
         return BuildEventProgress(
-            connected: status.connected.contains(.events), lastSequence: status.lastEventSequence)
+            connected: status.connected.contains(.events), lastSequence: status.lastEventSequence,
+            connections: status.eventsConnections)
+    }
+
+    func reconnectEvents() async {
+        await vm.channels.reconnectEvents()
     }
 }
 
@@ -389,12 +403,16 @@ public final class BuildDriver: Sendable {
     /// An empty file in the build folder of a build with `advanced.keepVM`. `image_builds` has
     /// no column for the setting, so the restart reads it here and keeps the folder 24 hours.
     public static let keepVMMarkerName = VMManager.keepVMMarkerName
-    /// After a `stepResult`, the driver waits until the events channel is connected and no
-    /// step output came for this long, so the step's last lines reach the log before the step
-    /// ends (step output and `stepResult` travel on two channels, spec 14.3).
-    // Spec is silent: 300 ms of quiet, at most 5 seconds in all. The wait never fails a step.
-    public static let stepOutputQuiet: Duration = .milliseconds(300)
-    public static let stepOutputWaitLimit: Duration = .seconds(5)
+    /// After a `stepResult`, the driver waits for the events up to the one it names
+    /// (`StepResult.lastEventSequence`), since step output and `stepResult` travel on two
+    /// channels (spec 14.3, review finding R22-4). When no new event comes for this long, it
+    /// connects the events channel again; when again none comes for this long, it writes that
+    /// the output was lost and ends the step.
+    // Spec is silent: 5 seconds. The wait never fails a step.
+    public static let defaultStepOutputWait: Duration = .seconds(5)
+    /// How often the driver looks at the events channel during that wait.
+    // Spec is silent: 20 ms.
+    static let stepOutputPoll: Duration = .milliseconds(20)
 
     public let folder: DataFolder
     public let database: AviaryDatabase
@@ -406,6 +424,8 @@ public final class BuildDriver: Sendable {
     let clock: any TelemetryClock
     let wallClock: @Sendable () -> EpochMicroseconds
     let notes: @Sendable (String) -> Void
+    /// See `defaultStepOutputWait`.
+    let stepOutputWait: Duration
     /// The images that submitted builds still clone, with how many builds clone each: from
     /// `submit` until the build ends. Base retention keeps them (spec 8.6: "any version in
     /// use"). A build queued or running lives only in this process (spec 6.4), so memory is
@@ -421,13 +441,16 @@ public final class BuildDriver: Sendable {
     ///   - clock: for the step timeouts; stands still during sleep.
     ///   - wallClock: the times written to the database and the log.
     ///   - notes: what cannot go to a build log, such as a failed retention delete.
+    ///   - stepOutputWait: see `defaultStepOutputWait`; on the clock that stands still during
+    ///     sleep.
     public init(
         folder: DataFolder, database: AviaryDatabase, host: any BuildVMHost,
         queue: BuildQueue = BuildQueue(),
         freeBytes: (@Sendable () throws(AviaryError) -> UInt64)? = nil,
         clock: any TelemetryClock = SuspendingTelemetryClock(),
         wallClock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
-        notes: @escaping @Sendable (String) -> Void = { _ in }
+        notes: @escaping @Sendable (String) -> Void = { _ in },
+        stepOutputWait: Duration = BuildDriver.defaultStepOutputWait
     ) {
         self.folder = folder
         self.database = database
@@ -447,6 +470,7 @@ public final class BuildDriver: Sendable {
         self.clock = clock
         self.wallClock = wallClock
         self.notes = notes
+        self.stepOutputWait = stepOutputWait
     }
 
     /// Refuses a build when the volume has less than 13 GB free (ADR 0007).
@@ -619,9 +643,10 @@ public final class BuildDriver: Sendable {
                 + "\(job.trigger.rawValue), image key \(job.imageKey)).")
 
         var session: (any BuildVMSession)?
+        let answers = GuestAnswers(clock: clock)
         do throws(BuildStop) {
-            session = try await startVM(job, log: log)
-            let guest = try await converse(job, session: session!, log: log)
+            session = try await startVM(job, answers: answers, log: log)
+            let guest = try await converse(job, session: session!, answers: answers, log: log)
             if Task.isCancelled { throw BuildStop.cancelled(at: "seal") }
             let ended = session
             return await detached {
@@ -639,9 +664,9 @@ public final class BuildDriver: Sendable {
         }
     }
 
-    private func startVM(_ job: BuildJob, log: BuildLog) async throws(BuildStop)
-        -> any BuildVMSession
-    {
+    private func startVM(
+        _ job: BuildJob, answers: GuestAnswers, log: BuildLog
+    ) async throws(BuildStop) -> any BuildVMSession {
         let request = VMStartRequest(
             role: job.role, imageId: job.vmImageId, sourceDisk: job.sourceDisk,
             buildId: job.buildId, diskSize: job.diskBytes, seedDisk: job.seedDisk,
@@ -658,6 +683,12 @@ public final class BuildDriver: Sendable {
                 eventGap: { gap in
                     log.note(
                         "Step output events \(gap.lowerBound) to \(gap.upperBound) were lost.")
+                },
+                notice: { notice in
+                    log.note(notice.message)
+                    // An answer that never arrived may be the one the driver waits for, so the
+                    // step it belongs to cannot be judged (review finding R22-7).
+                    if case .answersLost(let lost) = notice { answers.lose(lost) }
                 }))
         log.note(
             "Starting the \(job.role.displayName): \(job.profile.name) profile, "
@@ -682,9 +713,8 @@ public final class BuildDriver: Sendable {
     /// Steps 5 to 8: hello, `configureBuild`, the steps, verify, `collectManifest`,
     /// `cleanImage`, `poweroff`.
     private func converse(
-        _ job: BuildJob, session: any BuildVMSession, log: BuildLog
+        _ job: BuildJob, session: any BuildVMSession, answers: GuestAnswers, log: BuildLog
     ) async throws(BuildStop) -> GuestResult {
-        let answers = GuestAnswers(clock: clock)
         let pump = Task {
             for await message in session.inbound { answers.put(message) }
             answers.finish()
@@ -812,7 +842,7 @@ public final class BuildDriver: Sendable {
             }
             return .ignore
         }
-        await waitForStepOutput(session)
+        await waitForStepOutput(session, result, log: log)
         log.endStep(step.index)
         guard result.exitCode == 0 else {
             throw BuildStop(
@@ -824,6 +854,11 @@ public final class BuildDriver: Sendable {
     private func send(
         _ message: HostControlMessage, step: String, _ session: any BuildVMSession, _ log: BuildLog
     ) async throws(BuildStop) {
+        // A message over a limit of the guest protocol is refused before any send, with its own
+        // words: the guest was never asked, so it is not a guest that cannot be reached.
+        if let refusal = Self.limitRefusal(message) {
+            throw BuildStop(step: step, message: refusal, cancelled: false)
+        }
         do {
             try await session.send(message)
         } catch {
@@ -843,30 +878,58 @@ public final class BuildDriver: Sendable {
     }
 
     /// Step output travels on the events channel and `stepResult` on the control channel, with
-    /// no order between them (spec 14.3). Before a step ends, this waits until the events
-    /// channel is connected and quiet, at most `stepOutputWaitLimit`, so the step's last lines
-    /// reach the log. A cancel ends the wait. It never fails the step.
-    // Spec is silent. Without the guest's last event number in `stepResult` this is a bounded
-    // wait, not a proof: output held longer than the limit by a detached events channel can
-    // still come after the step ends, and is then left out of a log already stored.
-    private func waitForStepOutput(_ session: any BuildVMSession) async {
-        guard var last = await session.eventProgress() else { return }
+    /// no order between them (spec 14.3). The `stepResult` names the sequence number of the
+    /// step's last event, so before the step ends this waits until the host has the events up
+    /// to it (review finding R22-4). A cancel ends the wait. It never fails the step.
+    ///
+    /// Events the guest dropped beyond its 8 MiB outbox never make this wait: the guest drops
+    /// the oldest ones and keeps the newest, so the named event still comes, and the dropped
+    /// ones before it arrive as a gap, which the build log records and which counts as received.
+    ///
+    /// When no new event comes for `stepOutputWait`, the events channel is connected again, so
+    /// the guest sends again what the host has not acknowledged. When again none comes for that
+    /// long, the build log says that the output up to the named event was lost, and the step
+    /// ends. Output that comes later still is not in the stored log.
+    private func waitForStepOutput(
+        _ session: any BuildVMSession, _ result: StepResult, log: BuildLog
+    ) async {
+        let wanted = result.lastEventSequence
+        guard wanted > 0, var seen = await session.eventProgress() else { return }
         let clock = SuspendingClock()
-        let started = clock.now
-        var quietSince = started
-        while clock.now - started < Self.stepOutputWaitLimit {
+        var since = clock.now
+        var reconnectedFrom: Int?
+        while seen.lastSequence < wanted {
             do {
-                try await clock.sleep(for: .milliseconds(20))
+                try await clock.sleep(for: Self.stepOutputPoll)
             } catch {
                 return
             }
             guard let now = await session.eventProgress() else { return }
-            if now != last {
-                last = now
-                quietSince = clock.now
-            } else if now.connected, clock.now - quietSince >= Self.stepOutputQuiet {
-                return
+            if now != seen {
+                // A new event, or the events channel went away or came back.
+                seen = now
+                since = clock.now
+                continue
             }
+            guard clock.now - since >= stepOutputWait else { continue }
+            guard let before = reconnectedFrom else {
+                log.note(
+                    "The output of step \(result.index) up to sequence \(wanted) has not arrived; "
+                        + "the host has events up to \(seen.lastSequence). Connecting the events "
+                        + "channel again.")
+                reconnectedFrom = seen.connections
+                await session.reconnectEvents()
+                since = clock.now
+                continue
+            }
+            let how =
+                seen.connections > before
+                ? "also after the events channel was connected again"
+                : "and the events channel could not be connected again"
+            log.note(
+                "The output of step \(result.index) up to sequence \(wanted) was lost: the host "
+                    + "has events only up to \(seen.lastSequence), \(how).")
+            return
         }
     }
 
@@ -897,6 +960,13 @@ public final class BuildDriver: Sendable {
             case .ended:
                 throw BuildStop(
                     step: step, message: "The build VM stopped before it answered.",
+                    cancelled: false)
+            case .answersLost(let lost):
+                throw BuildStop(
+                    step: step,
+                    message: "The guest's \(Self.describeAnswers(lost)) never arrived, so the "
+                        + "result of \(step) is not known. The guest could not keep them while "
+                        + "no control connection was open.",
                     cancelled: false)
             case .timedOut:
                 // While the VM is paused its pause grows with the clock, so the deadline moves
@@ -1399,6 +1469,77 @@ public final class BuildDriver: Sendable {
         }
     }
 
+    static func describeAnswers(_ lost: ClosedRange<Int>) -> String {
+        lost.count == 1
+            ? "answer \(lost.lowerBound)" : "answers \(lost.lowerBound) to \(lost.upperBound)"
+    }
+
+    /// The refusal of a message that breaks a limit of the guest protocol, naming the field and
+    /// the limit; nil for a message within every limit (review finding R22-1).
+    static func limitRefusal(_ message: HostControlMessage) -> String? {
+        do {
+            try message.validate()
+            return nil
+        } catch {}
+        func over(_ what: String, _ size: Int, _ limit: Int, _ unit: String) -> String {
+            "\(what) is \(size) \(unit), more than the guest protocol's limit of \(limit) "
+                + "\(unit), so it was not sent."
+        }
+        switch message {
+        case .provisionStep(let step):
+            if step.script.utf8.count > GuestLimits.scriptBytes {
+                return over(
+                    "The script of step \(step.index) \"\(step.name)\"", step.script.utf8.count,
+                    GuestLimits.scriptBytes, "bytes")
+            }
+            if step.name.utf8.count > GuestLimits.stepNameBytes {
+                return over(
+                    "The name of step \(step.index)", step.name.utf8.count,
+                    GuestLimits.stepNameBytes, "bytes")
+            }
+        case .configureBuild(let configure):
+            if configure.environment.count > GuestLimits.environmentEntries {
+                return over(
+                    "The build's environment", configure.environment.count,
+                    GuestLimits.environmentEntries, "entries")
+            }
+            for (name, value) in configure.environment.sorted(by: { $0.key < $1.key }) {
+                if name.utf8.count > GuestLimits.environmentNameBytes {
+                    return over(
+                        "The name of the environment variable \(name.prefix(32))",
+                        name.utf8.count, GuestLimits.environmentNameBytes, "bytes")
+                }
+                if value.utf8.count > GuestLimits.environmentValueBytes {
+                    return over(
+                        "The value of the environment variable \(name)", value.utf8.count,
+                        GuestLimits.environmentValueBytes, "bytes")
+                }
+            }
+            if configure.caCertificate.utf8.count > GuestLimits.caCertificateBytes {
+                return over(
+                    "The build's CA certificate", configure.caCertificate.utf8.count,
+                    GuestLimits.caCertificateBytes, "bytes")
+            }
+        case .cleanImage(let clean):
+            if clean.projectPath.utf8.count > GuestLimits.pathBytes {
+                return over(
+                    "The project path", clean.projectPath.utf8.count, GuestLimits.pathBytes,
+                    "bytes")
+            }
+        case .collectManifest, .poweroff:
+            break
+        }
+        // Not a size: a value the protocol does not take, for example a control character in a
+        // name. The check's own words name the field.
+        do {
+            try message.validate()
+            return nil
+        } catch {
+            return "The \(message.typeName) message breaks a rule of the guest protocol, so it "
+                + "was not sent: \(error.message)"
+        }
+    }
+
     static func describeExit(_ result: StepResult) -> String {
         switch result.exitCode {
         case -1: "The step was killed or ran past its timeout."
@@ -1581,6 +1722,8 @@ final class GuestAnswers: Sendable {
         case message(GuestControlMessage)
         /// The VM's channels closed: no answer comes any more.
         case ended
+        /// Answers of the guest that never arrived (`GuestChannelNotice.answersLost`).
+        case answersLost(ClosedRange<Int>)
         case timedOut
         case cancelled
     }
@@ -1597,6 +1740,8 @@ final class GuestAnswers: Sendable {
         var nextID = 0
         /// The wait whose deadline passed before it began to wait.
         var expired: Int?
+        /// Answers lost since the last wait took the loss.
+        var lost: ClosedRange<Int>?
     }
 
     private let state = Mutex(State())
@@ -1616,6 +1761,28 @@ final class GuestAnswers: Sendable {
             return nil
         }
         waiter?.continuation.resume(returning: .message(message))
+    }
+
+    /// Records answers that never arrived. The wait that runs now, or the next one, ends with
+    /// `.answersLost`, after the answers that arrived before the loss.
+    func lose(_ range: ClosedRange<Int>) {
+        let ready = state.withLock { state -> (Waiter, ClosedRange<Int>)? in
+            let lost =
+                state.lost.map {
+                    min($0.lowerBound, range.lowerBound)...max($0.upperBound, range.upperBound)
+                } ?? range
+            // A waiter is there only while the queue is empty.
+            guard let waiter = state.waiter else {
+                state.lost = lost
+                return nil
+            }
+            state.waiter = nil
+            state.lost = nil
+            return (waiter, lost)
+        }
+        if let (waiter, lost) = ready {
+            waiter.continuation.resume(returning: .answersLost(lost))
+        }
     }
 
     func finish() {
@@ -1647,6 +1814,10 @@ final class GuestAnswers: Sendable {
             await withCheckedContinuation { (continuation: CheckedContinuation<Next, Never>) in
                 let ready = state.withLock { state -> Next? in
                     if !state.queue.isEmpty { return .message(state.queue.removeFirst()) }
+                    if let lost = state.lost {
+                        state.lost = nil
+                        return .answersLost(lost)
+                    }
                     if state.finished { return .ended }
                     if Task.isCancelled { return .cancelled }
                     if state.expired == id { return .timedOut }

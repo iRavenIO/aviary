@@ -373,6 +373,26 @@ enum SelfTest {
             try require(steps.last!.run.contains(ContentHash.sha256Hex(data)), "no SHA-256 check")
             try require(Set(steps.map(\.name)).count == steps.count, "step names repeat")
         },
+        Case(name: "a payload of 4 MiB fits the step limits of the guest protocol") {
+            // The script limit is 128 KiB; a piece leaves 8 KiB for the rest of its script.
+            try require(
+                ProbeKit.chunkCharacters == 122_880, "\(ProbeKit.chunkCharacters) characters")
+            let data = Data(repeating: 0x5A, count: 4 << 20)
+            let steps = ProbeKit.payloadSteps(
+                name: String(repeating: "n", count: 64), data: data,
+                to: "/usr/local/libexec/" + String(repeating: "p", count: 200), mode: "0755")
+            // 4 MiB is 5,592,408 base64 characters: 46 pieces and the step that decodes them.
+            try require(steps.count == 47, "\(steps.count) steps")
+            try require(
+                steps.count < GuestLimits.stepIndex.upperBound, "more steps than step numbers")
+            for step in steps {
+                try require(
+                    step.run.utf8.count <= GuestLimits.scriptBytes,
+                    "\(step.name) is \(step.run.utf8.count) bytes")
+                try require(
+                    step.name.utf8.count <= GuestLimits.stepNameBytes, "\(step.name) too long")
+            }
+        },
         Case(name: "the probe steps install the probe and its unit") {
             let repo = try RepoPaths.locate(ProcessInfo.processInfo.environment)
             let folder = repo.fixtures.appendingPathComponent("probe", isDirectory: true)

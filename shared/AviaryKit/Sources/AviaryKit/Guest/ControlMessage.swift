@@ -205,11 +205,18 @@ public struct StepResult: Sendable, Equatable, Hashable {
     public var exitCode: Int
     /// Spec 8.6 names the manifest's duration `durationMs`; the same unit is used here.
     public var durationMs: Int
+    /// The sequence number of the last event the guest sent for this step on the events
+    /// channel, or 0 when the step wrote no output. Step output and `stepResult` travel on two
+    /// channels with no order between them, so the host ends the step only once it has the
+    /// events up to this number (review finding R22-4).
+    /// Spec is silent: the field and its name, taken from the events channel's `sequence`.
+    public var lastEventSequence: Int
 
-    public init(index: Int, exitCode: Int, durationMs: Int) {
+    public init(index: Int, exitCode: Int, durationMs: Int, lastEventSequence: Int = 0) {
         self.index = index
         self.exitCode = exitCode
         self.durationMs = durationMs
+        self.lastEventSequence = lastEventSequence
     }
 }
 
@@ -459,12 +466,14 @@ extension GuestControlMessage: GuestWireMessage {
                     sequence: try f.integer("sequence"),
                     time: EpochMicroseconds(try f.integer("time"))))
         case "stepResult":
-            let f = try WireFields(members, type, keys: ["index", "exitCode", "durationMs"])
+            let f = try WireFields(
+                members, type, keys: ["index", "exitCode", "durationMs", "lastEventSequence"])
             message = .stepResult(
                 StepResult(
                     index: try f.integer("index"),
                     exitCode: try f.integer("exitCode"),
-                    durationMs: try f.integer("durationMs")))
+                    durationMs: try f.integer("durationMs"),
+                    lastEventSequence: try f.integer("lastEventSequence")))
         case "manifest":
             let f = try WireFields(
                 members, type, keys: ["packages", "runtimeVersions", "setuidFiles"])
@@ -522,6 +531,7 @@ extension GuestControlMessage: GuestWireMessage {
             members["index"] = WireJSON.integer(result.index)
             members["exitCode"] = WireJSON.integer(result.exitCode)
             members["durationMs"] = WireJSON.integer(result.durationMs)
+            members["lastEventSequence"] = WireJSON.integer(result.lastEventSequence)
         case .manifest(let manifest):
             members["packages"] = WireJSON.packages(manifest.packages)
             members["runtimeVersions"] = WireJSON.entries(manifest.runtimeVersions)
@@ -558,6 +568,8 @@ extension GuestControlMessage: GuestWireMessage {
             try check.integer(result.index, "index", GuestLimits.stepIndex)
             try check.integer(result.exitCode, "exitCode", GuestLimits.exitCode)
             try check.integer(result.durationMs, "durationMs", 0...GuestLimits.maxSafeInteger)
+            try check.integer(
+                result.lastEventSequence, "lastEventSequence", 0...GuestLimits.maxSafeInteger)
         case .manifest(let manifest):
             try check.count(manifest.packages.count, "packages", GuestLimits.packages)
             for package in manifest.packages {

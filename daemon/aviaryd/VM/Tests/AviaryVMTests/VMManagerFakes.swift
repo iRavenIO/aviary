@@ -103,6 +103,9 @@ struct GuestBehaviour: Sendable {
     var sayHello = true
     /// Powers the VM off when it gets `poweroff`.
     var obeyPoweroff = true
+    /// The first control connection ends inside a frame after the hello, as when the guest
+    /// agent is killed while it writes (`GuestChannelNotice.streamCutShort`).
+    var cutFirstControlShort = false
 }
 
 /// The guest end of one control connection: sends `hello` and reads the host's messages.
@@ -111,7 +114,10 @@ final class FakeGuestControl: Sendable {
     private let received = Mutex<[HostControlMessage]>([])
     private let closed = Mutex(false)
 
-    init(fd: Int32, behaviour: GuestBehaviour, onPoweroff: @escaping @Sendable () -> Void) {
+    init(
+        fd: Int32, behaviour: GuestBehaviour, cutShort: Bool = false,
+        onPoweroff: @escaping @Sendable () -> Void
+    ) {
         self.fd = fd
         if behaviour.sayHello {
             let hello = GuestControlMessage.hello(
@@ -121,6 +127,12 @@ final class FakeGuestControl: Sendable {
             if let bytes = try? hello.frame().encoded() {
                 _ = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
             }
+        }
+        if cutShort {
+            // A frame header that promises 10 bytes, then one byte, then the end.
+            let part: [UInt8] = [0, 0, 0, 10, MessageFrameType.json, 0x7B]
+            _ = part.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            shutdown(fd, SHUT_RDWR)
         }
         let obey = behaviour.obeyPoweroff
         DispatchQueue.global().async { [self] in
@@ -182,8 +194,15 @@ final class FakeConnector: GuestConnector {
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
             throw AviaryError(.internal, message: "socketpair failed")
         }
-        let guest = FakeGuestControl(fd: fds[1], behaviour: behaviour, onPoweroff: onPoweroff)
-        guests.withLock { $0.append(guest) }
+        let guest = guests.withLock { guests -> FakeGuestControl in
+            let guest = FakeGuestControl(
+                fd: fds[1], behaviour: behaviour,
+                cutShort: behaviour.cutFirstControlShort && guests.isEmpty,
+                onPoweroff: onPoweroff)
+            guests.append(guest)
+            return guest
+        }
+        _ = guest
         return FileDescriptorConnection(adopting: fds[0])
     }
 

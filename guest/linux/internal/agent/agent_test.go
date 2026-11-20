@@ -1124,3 +1124,90 @@ func TestIsPowerOfTen(t *testing.T) {
 		}
 	}
 }
+
+// eventsThrough reads events until the one with sequence, and returns every
+// event read.
+func (h *host) eventsThrough(sequence int64) []proto.StepOutput {
+	h.t.Helper()
+	var all []proto.StepOutput
+	timeout := time.After(wait)
+	for {
+		select {
+		case e := <-h.evs:
+			all = append(all, e)
+			if e.Sequence == sequence {
+				return all
+			}
+			if e.Sequence > sequence {
+				h.t.Fatalf("event %d came, but the stepResult named %d", e.Sequence, sequence)
+			}
+		case err := <-h.evEnd:
+			h.t.Fatalf("events channel ended: %v", err)
+		case <-timeout:
+			h.t.Fatalf("no event %d", sequence)
+		}
+	}
+}
+
+// R22-4: the stepResult names the sequence number of the step's last event,
+// and 0 for a step that wrote nothing.
+func TestStepResultNamesTheLastEvent(t *testing.T) {
+	f := newFixture(t, nil)
+	h := f.connect(true)
+	h.hello()
+
+	h.send(proto.ProvisionStep{Index: 0, Name: "talks", TimeoutMs: 60_000, Script: "echo one\necho two >&2\n"})
+	first := h.stepResult(0)
+	if first.LastEventSequence < 1 {
+		t.Fatalf("stepResult %+v names no event", first)
+	}
+	var text strings.Builder
+	for _, e := range h.eventsThrough(first.LastEventSequence) {
+		if e.Index != 0 {
+			t.Errorf("event %+v of another step", e)
+		}
+		text.Write(e.Data)
+	}
+	if !strings.Contains(text.String(), "one\n") || !strings.Contains(text.String(), "two\n") {
+		t.Errorf("output %q", text.String())
+	}
+
+	h.send(proto.ProvisionStep{Index: 1, Name: "quiet", TimeoutMs: 60_000, Script: "true\n"})
+	if r := h.stepResult(1); r.LastEventSequence != 0 {
+		t.Errorf("a step without output names event %d", r.LastEventSequence)
+	}
+
+	h.send(proto.ProvisionStep{Index: 2, Name: "again", TimeoutMs: 60_000, Script: "echo three\n"})
+	third := h.stepResult(2)
+	if third.LastEventSequence <= first.LastEventSequence {
+		t.Fatalf("step 2 names event %d, not after %d", third.LastEventSequence, first.LastEventSequence)
+	}
+	events := h.eventsThrough(third.LastEventSequence)
+	if last := events[len(events)-1]; last.Index != 2 || !strings.Contains(string(last.Data), "three") {
+		t.Errorf("the named event is %+v", last)
+	}
+}
+
+// R22-4: events the outbox dropped beyond its limit are the oldest ones. The
+// event the stepResult names is kept, so it reaches the host after a
+// reconnect, and the dropped ones show as a gap before it.
+func TestTheNamedEventSurvivesTheOutboxLimit(t *testing.T) {
+	f := newFixture(t, func(c *Config) { c.Outbox = proto.NewOutbox(1) })
+	h := &host{t: t}
+	f.connectControl(h)
+	h.hello()
+	h.send(proto.ProvisionStep{Index: 0, Name: "chatty", TimeoutMs: 60_000,
+		Script: "for i in 1 2 3 4 5; do echo \"line $i\"; sleep 0.05; done\n"})
+	r := h.stepResult(0)
+	if f.agent.outbox.Dropped() == 0 {
+		t.Fatalf("the outbox dropped nothing; %d events", r.LastEventSequence)
+	}
+	f.connectEvents(h, true)
+	events := h.eventsThrough(r.LastEventSequence)
+	if len(events) != 1 {
+		t.Fatalf("got %d events, want only the newest", len(events))
+	}
+	if !strings.Contains(string(events[0].Data), "line 5") {
+		t.Errorf("the kept event is %q", events[0].Data)
+	}
+}

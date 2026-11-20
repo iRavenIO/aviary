@@ -361,17 +361,31 @@ func (a *Agent) configureBuild(ctx context.Context, m proto.ConfigureBuild) {
 }
 
 // provisionStep runs one step. Its output goes to the events channel while
-// it runs, all of it before the stepResult on the control channel.
+// it runs, all of it before the stepResult on the control channel. The two
+// channels have no order between them, so the stepResult names the sequence
+// number of the step's last event, and the host waits for the events up to it
+// (review finding R22-4).
+//
+// The outbox drops its oldest events beyond its limit but always keeps the
+// newest one until the host acknowledges it. So the event the stepResult
+// names always reaches the host; events dropped before it show there as a
+// gap in the sequence numbers, which the host logs, and never make the host
+// wait.
 func (a *Agent) provisionStep(ctx context.Context, m proto.ProvisionStep) {
 	a.mu.Lock()
 	env := maps.Clone(a.env)
 	a.mu.Unlock()
 	a.logf("step %d (%s) started", m.Index, m.Name)
+	// Calls of the output function never overlap, and Run returns after the
+	// last one, so last needs no lock.
+	var last int64
 	res := a.steps.Run(ctx, m, env, func(stream proto.Stream, data []byte) {
 		// A failed write detaches the connection; the event stays in the
-		// outbox and goes out again on the next one.
-		_, _ = a.outbox.Send(proto.StepOutput{Index: m.Index, Stream: stream, Data: data})
+		// outbox and goes out again on the next one, so it still counts.
+		if sequence, _ := a.outbox.Send(proto.StepOutput{Index: m.Index, Stream: stream, Data: data}); sequence > 0 {
+			last = sequence
+		}
 	})
 	a.logf("step %d (%s) ended with %d after %d ms", m.Index, m.Name, res.ExitCode, res.Duration.Milliseconds())
-	a.reply(res.StepResult(m.Index))
+	a.reply(res.StepResult(m.Index, last))
 }

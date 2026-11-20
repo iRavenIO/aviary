@@ -434,6 +434,29 @@ import Testing
         #expect(recorder.outputs.count == 3)
     }
 
+    /// R22-4: `reconnectEvents()` closes the open events connection; the host connects again,
+    /// counts the new connection and reads what the guest sends again on it.
+    @Test func reconnectEventsOpensANewEventsConnection() async throws {
+        let connector = TestConnector()
+        let recorder = Recorder()
+        let channels = await makeChannels(connector, recorder)
+        defer { Task { await channels.close() } }
+
+        let first = try #require(await connector.nextGuest(.events))
+        #expect(await eventually { await channels.status().eventsConnections == 1 })
+        try first.send([Fixture.output(1)])
+        #expect(await eventually { await channels.status().lastEventSequence == 1 })
+
+        await channels.reconnectEvents()
+        #expect(first.waitForEndOfStream())
+        let second = try #require(await connector.nextGuest(.events))
+        #expect(await eventually { await channels.status().eventsConnections == 2 })
+        try second.send([Fixture.output(1), Fixture.output(2)])
+        #expect(await eventually { await channels.status().lastEventSequence == 2 })
+        #expect(recorder.outputs.count == 2)
+        #expect(!connector.overlapped)
+    }
+
     // MARK: Rate limit
 
     @Test func aFloodIsLimited() async throws {

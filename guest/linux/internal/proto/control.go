@@ -139,6 +139,13 @@ type StepResult struct {
 	ExitCode int64
 	// DurationMs uses the unit of the manifest's durationMs (spec 8.6).
 	DurationMs int64
+	// LastEventSequence is the sequence number of the last event the guest
+	// sent for this step on the events channel, or 0 when the step wrote no
+	// output. Step output and stepResult travel on two channels with no order
+	// between them, so the host ends the step only once it has the events up
+	// to this number (review finding R22-4).
+	// Spec is silent: the field and its name, taken from the events' sequence.
+	LastEventSequence int64
 }
 
 // ManifestEntry is a name and a version: one installed package or one
@@ -216,9 +223,10 @@ func (m Heartbeat) members() map[string]value {
 
 func (m StepResult) members() map[string]value {
 	return map[string]value{
-		"index":      intValue(m.Index),
-		"exitCode":   intValue(m.ExitCode),
-		"durationMs": intValue(m.DurationMs),
+		"index":             intValue(m.Index),
+		"exitCode":          intValue(m.ExitCode),
+		"durationMs":        intValue(m.DurationMs),
+		"lastEventSequence": intValue(m.LastEventSequence),
 	}
 }
 
@@ -297,6 +305,7 @@ func (m StepResult) Validate() error {
 		c.integer(m.Index, "index", StepIndexMin, StepIndexMax),
 		c.integer(m.ExitCode, "exitCode", ExitCodeMin, ExitCodeMax),
 		c.integer(m.DurationMs, "durationMs", 0, MaxSafeInteger),
+		c.integer(m.LastEventSequence, "lastEventSequence", 0, MaxSafeInteger),
 	)
 }
 
@@ -484,11 +493,12 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 		f := newFields(members, typ, "sequence", "time")
 		m, err = Heartbeat{Sequence: f.integer("sequence"), Time: f.integer("time")}, f.err
 	case "stepResult":
-		f := newFields(members, typ, "index", "exitCode", "durationMs")
+		f := newFields(members, typ, "index", "exitCode", "durationMs", "lastEventSequence")
 		m = StepResult{
-			Index:      f.integer("index"),
-			ExitCode:   f.integer("exitCode"),
-			DurationMs: f.integer("durationMs"),
+			Index:             f.integer("index"),
+			ExitCode:          f.integer("exitCode"),
+			DurationMs:        f.integer("durationMs"),
+			LastEventSequence: f.integer("lastEventSequence"),
 		}
 		err = f.err
 	case "manifest":

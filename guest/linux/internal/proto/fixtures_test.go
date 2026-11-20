@@ -115,9 +115,12 @@ func expectedValues() map[string]Message {
 		"status":             Status{State: "idle"},
 		"heartbeat":          Heartbeat{Sequence: 42, Time: fixtureTime},
 		"heartbeat-max":      Heartbeat{Sequence: MaxSafeInteger, Time: fixtureTime},
-		"step-result":        StepResult{Index: 0, ExitCode: 0, DurationMs: 15234},
-		"step-result-failed": StepResult{Index: 2, ExitCode: 1, DurationMs: 812},
-		"step-result-killed": StepResult{Index: 3, ExitCode: -1, DurationMs: 1_800_000},
+		"step-result":        StepResult{Index: 0, ExitCode: 0, DurationMs: 15234, LastEventSequence: 17},
+		"step-result-failed": StepResult{Index: 2, ExitCode: 1, DurationMs: 812, LastEventSequence: 40},
+		"step-result-killed": StepResult{
+			Index: 3, ExitCode: -1, DurationMs: 1_800_000, LastEventSequence: MaxSafeInteger,
+		},
+		"step-result-no-output": StepResult{Index: 4, ExitCode: 0, DurationMs: 15234},
 		"manifest": Manifest{
 			Packages:        fixturePackages,
 			RuntimeVersions: []ManifestEntry{{Name: "node", Version: "22.11.0"}},
@@ -174,8 +177,8 @@ func expectedValues() map[string]Message {
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 129 {
-		t.Errorf("cases.json has %d cases, want 129", len(cases))
+	if len(cases) != 132 {
+		t.Errorf("cases.json has %d cases, want 132", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}

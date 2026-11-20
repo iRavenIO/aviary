@@ -472,6 +472,36 @@ private func exists(_ url: URL) -> Bool {
         await h.remove()
     }
 
+    /// A notice of the guest channels becomes a line in the VM's console log. It goes on to the
+    /// caller's notice handler, and not to the console sink, whose owner records it in its own
+    /// words (a build log).
+    @Test func aGuestChannelNoticeIsALineInTheConsoleLog() async throws {
+        let h = try Harness()
+        h.factory.set(behaviour: GuestBehaviour(cutFirstControlShort: true))
+        let lines = Mutex<[String]>([])
+        let notices = Mutex<[GuestChannelNotice]>([])
+        let vm = try await h.manager.start(
+            h.request(keepVM: true),
+            sinks: VMSinks(
+                console: { line in lines.withLock { $0.append(line.text) } },
+                guest: GuestChannelHandlers(notice: { notice in
+                    notices.withLock { $0.append(notice) }
+                })))
+        #expect(await eventually { notices.withLock { !$0.isEmpty } })
+        try await h.manager.stop(vm.id)
+
+        guard case .streamCutShort(.control, _)? = notices.withLock({ $0.first }) else {
+            Issue.record("notices: \(notices.withLock { $0 })")
+            await h.remove()
+            return
+        }
+        let log = try String(contentsOf: vm.consoleLog, encoding: .utf8)
+        let line = "aviaryd: guest channels: The connection on vsock port 1020 ended inside a frame"
+        #expect(log.contains(line), "\(log)")
+        #expect(!lines.withLock { $0.contains { $0.contains("guest channels") } })
+        await h.remove()
+    }
+
     @Test func aLongConsoleLineIsCut() async throws {
         let h = try Harness()
         let lines = Mutex<[ConsoleLine]>([])

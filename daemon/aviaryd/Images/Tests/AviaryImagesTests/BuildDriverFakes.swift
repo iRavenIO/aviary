@@ -152,9 +152,21 @@ struct GuestScript: Sendable {
     var cleanAnswer = "cleaned"
     var poweroff: BuildVMStop = .clean
     /// Steps whose output reaches the host only after their `stepResult`: the events channel
-    /// is detached when the result goes out and comes back 150 ms later with the output. A
-    /// session with such steps reports its events channel (`eventProgress`).
+    /// is detached when the result goes out and comes back 150 ms later with the output.
     var lateOutput: Set<String> = []
+    /// Steps whose last line comes 700 ms after their `stepResult` while the events channel
+    /// stays connected and quiet until then.
+    var slowOutput: Set<String> = []
+    /// Steps whose last line comes only once the host connects the events channel again.
+    var heldOutput: Set<String> = []
+    /// Steps whose last line never comes, also not after a reconnect.
+    var lostOutput: Set<String> = []
+    /// Steps whose earlier events the guest's outbox dropped: 100 ms after the `stepResult`
+    /// the host sees a gap and then the step's last event.
+    var droppedOutput: Set<String> = []
+    /// Steps during which the guest's answers 3 to 4 are lost (`GuestChannelNotice`); the step's
+    /// own `stepResult` never comes.
+    var answersLost: Set<String> = []
 }
 
 /// One fake build VM.
@@ -166,7 +178,12 @@ final class FakeBuildSession: BuildVMSession {
         var finished = false
         var pausedSince: Duration?
         var pausedTotal: Duration = .zero
-        var events = BuildEventProgress(connected: true, lastSequence: 0)
+        var events = BuildEventProgress(connected: true, lastSequence: 0, connections: 1)
+        var reconnectCalls = 0
+        /// The output that comes when the host connects the events channel again.
+        var held: StepOutput?
+        /// The `lastEventSequence` each step's `stepResult` named, by step name.
+        var named: [String: Int] = [:]
     }
 
     let vmID: VMID
@@ -194,6 +211,8 @@ final class FakeBuildSession: BuildVMSession {
 
     var sent: [HostControlMessage] { state.withLock { $0.sent } }
     var stopCalls: Int { state.withLock { $0.stopCalls } }
+    var reconnectCalls: Int { state.withLock { $0.reconnectCalls } }
+    func namedEvent(of step: String) -> Int? { state.withLock { $0.named[step] } }
     var powerOffCalls: Int { state.withLock { $0.powerOffCalls } }
 
     /// Pauses the fake VM for disk space, on the test clock.
@@ -218,9 +237,32 @@ final class FakeBuildSession: BuildVMSession {
     }
 
     func eventProgress() async -> BuildEventProgress? {
-        guard !script.lateOutput.isEmpty else { return nil }
-        return state.withLock { $0.events }
+        state.withLock { $0.events }
     }
+
+    func reconnectEvents() async {
+        let held = state.withLock { state -> StepOutput? in
+            state.reconnectCalls += 1
+            state.events.connections += 1
+            defer { state.held = nil }
+            return state.held
+        }
+        if let held { deliver(held) }
+    }
+
+    /// Passes one event to the host's handlers and counts it, as the channels do. Returns its
+    /// sequence number.
+    @discardableResult
+    private func deliver(_ output: StepOutput) -> Int {
+        sinks.guest.stepOutput(output)
+        return state.withLock { state in
+            state.events.lastSequence += 1
+            return state.events.lastSequence
+        }
+    }
+
+    /// The sequence number the next event gets.
+    private var nextSequence: Int { state.withLock { $0.events.lastSequence + 1 } }
 
     /// The names of the steps sent so far.
     var stepNames: [String] {
@@ -261,31 +303,58 @@ final class FakeBuildSession: BuildVMSession {
                 sinks.guest.record(.noResponse(.heartbeatSilent))
                 return
             }
+            if script.answersLost.contains(step.name) {
+                sinks.guest.notice(.answersLost(3...4))
+                return
+            }
             let ran = Array("ran \(step.name)\n".utf8)
+            let last = StepOutput(
+                index: step.index, stream: .stderr,
+                data: Array("the last line of \(step.name)\n".utf8))
+            let named: Int
+            let sinks = self.sinks
             if script.lateOutput.contains(step.name) {
+                named = nextSequence
                 state.withLock { $0.events.connected = false }
-                let sinks = self.sinks
                 DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(150)) {
                     [weak self] in
-                    sinks.guest.stepOutput(
-                        StepOutput(
-                            index: step.index, stream: .stderr,
-                            data: Array("the last line of \(step.name)\n".utf8)))
-                    self?.state.withLock { state in
-                        state.events.lastSequence += 1
-                        state.events.connected = true
-                    }
+                    self?.deliver(last)
+                    self?.state.withLock { $0.events.connected = true }
+                }
+            } else if script.slowOutput.contains(step.name) {
+                named = nextSequence
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(700)) {
+                    [weak self] in
+                    self?.deliver(last)
+                }
+            } else if script.heldOutput.contains(step.name) {
+                named = nextSequence
+                state.withLock { $0.held = last }
+            } else if script.lostOutput.contains(step.name) {
+                named = nextSequence
+            } else if script.droppedOutput.contains(step.name) {
+                // The outbox kept only the newest of four events.
+                named = nextSequence + 3
+                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(100)) {
+                    [weak self] in
+                    guard let self else { return }
+                    let gap = self.nextSequence...(named - 1)
+                    sinks.guest.record(.eventGap(gap))
+                    sinks.guest.eventGap(gap)
+                    self.state.withLock { $0.events.lastSequence = named - 1 }
+                    self.deliver(last)
                 }
             } else {
-                sinks.guest.stepOutput(StepOutput(index: step.index, stream: .stdout, data: ran))
-                sinks.guest.stepOutput(
+                deliver(StepOutput(index: step.index, stream: .stdout, data: ran))
+                named = deliver(
                     StepOutput(index: step.index, stream: .stderr, data: Array("no newline".utf8)))
             }
+            state.withLock { $0.named[step.name] = named }
             continuation.yield(
                 .stepResult(
                     StepResult(
                         index: step.index, exitCode: script.exitCodes[step.name] ?? 0,
-                        durationMs: 12)))
+                        durationMs: 12, lastEventSequence: named)))
         case .collectManifest:
             continuation.yield(script.manifestAnswer ?? .manifest(script.manifest))
         case .cleanImage:
@@ -392,7 +461,7 @@ final class BuildHarness: Sendable {
     let base: Image
     let notes = NoteLog()
 
-    init() async throws {
+    init(stepOutputWait: Duration = BuildDriver.defaultStepOutputWait) async throws {
         home = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-build-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -402,19 +471,20 @@ final class BuildHarness: Sendable {
         guest = try GuestBinary(appVersion: "0.1.0", sha256: String(repeating: "c", count: 64))
         driver = Self.makeDriver(
             folder: folder, database: database, host: host, clock: clock, wall: wall, free: free,
-            notes: notes)
+            notes: notes, stepOutputWait: stepOutputWait)
         builder = GoldenImageBuilder(driver: driver, guest: guest)
         base = try await Self.installBase(in: folder, database: database)
     }
 
     static func makeDriver(
         folder: DataFolder, database: AviaryDatabase, host: any BuildVMHost, clock: TestClock,
-        wall: TestWallClock, free: TestFreeSpace, notes: NoteLog
+        wall: TestWallClock, free: TestFreeSpace, notes: NoteLog,
+        stepOutputWait: Duration = BuildDriver.defaultStepOutputWait
     ) -> BuildDriver {
         BuildDriver(
             folder: folder, database: database, host: host, freeBytes: free.function,
             clock: clock, wallClock: wall.function,
-            notes: { text in notes.add(text) })
+            notes: { text in notes.add(text) }, stepOutputWait: stepOutputWait)
     }
 
     /// A Ready, current base image with a small disk and a manifest that records the agent.

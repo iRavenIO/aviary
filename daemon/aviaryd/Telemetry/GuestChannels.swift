@@ -308,6 +308,27 @@ public enum GuestChannelNotice: Sendable, Equatable, Hashable {
     case answersLost(ClosedRange<Int>)
 }
 
+extension GuestChannelNotice {
+    /// The notice as one line for the VM's console log or a build log.
+    public var message: String {
+        switch self {
+        case .guestRestarted(let previous, let current):
+            return "The guest agent restarted within this boot: instance "
+                + "\(previous.guestInstanceId) ended and \(current.guestInstanceId) said hello. "
+                + "Its events start again from sequence 1."
+        case .streamCutShort(let port, let detail):
+            return "The connection on vsock port \(port.rawValue) ended inside a frame "
+                + "(\(detail)). The host connects again."
+        case .answersLost(let lost):
+            let which =
+                lost.count == 1
+                ? "Answer \(lost.lowerBound)" : "Answers \(lost.lowerBound) to \(lost.upperBound)"
+            return "\(which) of the guest never arrived: the guest could not keep them while no "
+                + "control connection was open."
+        }
+    }
+}
+
 /// Where the guest channels send what they learn. Every handler is called on the channels'
 /// actor and must return quickly.
 public struct GuestChannelHandlers: Sendable {
@@ -344,8 +365,29 @@ public struct GuestChannelsStatus: Sendable, Equatable {
     public var refused: [GuestPort: String]
     /// The rebuild message for a guest with an older protocol (B13).
     public var incompatibleGuest: String?
-    /// The highest event sequence number received.
+    /// The highest event sequence number received. A step's `stepResult` names the last event
+    /// the guest sent for it (`StepResult.lastEventSequence`); the step's output is complete
+    /// once this number has reached it. Events lost in a gap count as received here, since they
+    /// will never come (`GuestChannelRecord.eventGap`).
     public var lastEventSequence: Int
+    /// How many events connections the host has opened on this boot. It grows by one with each
+    /// reconnect, so a caller of `reconnectEvents()` can see that the new connection came.
+    public var eventsConnections: Int
+
+    public init(
+        response: GuestResponse, hello: GuestHello?, ready: Bool, connected: Set<GuestPort>,
+        refused: [GuestPort: String], incompatibleGuest: String?, lastEventSequence: Int,
+        eventsConnections: Int = 0
+    ) {
+        self.response = response
+        self.hello = hello
+        self.ready = ready
+        self.connected = connected
+        self.refused = refused
+        self.incompatibleGuest = incompatibleGuest
+        self.lastEventSequence = lastEventSequence
+        self.eventsConnections = eventsConnections
+    }
 }
 
 // MARK: Guest channels
@@ -403,6 +445,8 @@ public actor GuestChannels {
     private var answersReceived = 0
     /// The number the next answer on the open control connection has.
     private var nextAnswerNumber = 1
+    /// Events connections opened so far (`GuestChannelsStatus.eventsConnections`).
+    private var eventsConnections = 0
 
     public init(
         connector: any GuestConnector,
@@ -447,7 +491,16 @@ public actor GuestChannels {
             response: response, hello: lastHello,
             ready: helloOnControl && connections[.control] != nil,
             connected: Set(connections.keys), refused: refusals,
-            incompatibleGuest: incompatibleMessage, lastEventSequence: ingest.lastSequence)
+            incompatibleGuest: incompatibleMessage, lastEventSequence: ingest.lastSequence,
+            eventsConnections: eventsConnections)
+    }
+
+    /// Closes the open events connection, so the host connects again and the guest sends again
+    /// every event the host has not acknowledged (spec 14.3). For a caller that waits for events
+    /// a `stepResult` named and that do not come on the connection there is (review finding
+    /// R22-4). Does nothing while no events connection is open.
+    public func reconnectEvents() {
+        connections[.events]?.close()
     }
 
     /// The time since the last heartbeat, on the clock that stands still during sleep.
@@ -533,6 +586,7 @@ public actor GuestChannels {
                 return
             }
             connections[port] = connection
+            if port == .events { eventsConnections += 1 }
             handlers.record(.connected(port))
 
             let ending = await readLoop(port, connection, generation: instanceGeneration)

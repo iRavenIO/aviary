@@ -226,8 +226,10 @@ extension Fixtures {
 /// The steps that put the probe and its payloads into a test image. Run VMs take no commands in
 /// M1, so the probe runs at boot and writes its facts to the console.
 enum ProbeKit {
-    /// The longest base64 text one step carries: below the guest's script limit of 512 KiB,
-    /// with room for the rest of the script.
+    /// The longest base64 text one step carries: 122,880 characters, below the guest's script
+    /// limit of 128 KiB (`GuestLimits.scriptBytes`), with 8 KiB of room for the rest of the
+    /// script. The x86-64 test program of the rosetta scenario (about 1.5 MB) needs 17 such
+    /// steps and one to decode it; step numbers go up to 9,999.
     static let chunkCharacters = (GuestLimits.scriptBytes - 8 * 1024) / 4 * 4
     /// Where payload pieces wait until they are joined. Not under `/var/lib/aviary`, which the
     /// clean step deletes, and gone again before the clean.

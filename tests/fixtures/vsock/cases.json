@@ -70,7 +70,15 @@
       "channel": "control",
       "direction": "guestToHost",
       "expect": "value",
-      "reason": "a step ended by its timeout"
+      "reason": "a step ended by its timeout, after the largest safe event number"
+    },
+    {
+      "name": "step-result-no-output",
+      "file": "step-result-no-output",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "a step that wrote no output"
     },
     {
       "name": "manifest",
@@ -599,6 +607,22 @@
       "direction": "guestToHost",
       "expect": "refuseMessage",
       "reason": "exit code 256"
+    },
+    {
+      "name": "step-result-last-event-negative",
+      "file": "step-result-last-event-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative last event number"
+    },
+    {
+      "name": "step-result-no-last-event",
+      "file": "step-result-no-last-event",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a step result without its last event number"
     },
     {
       "name": "manifest-relative-setuid",

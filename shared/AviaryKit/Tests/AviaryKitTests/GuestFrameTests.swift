@@ -205,6 +205,11 @@ import Testing
             .heartbeat(GuestHeartbeat(sequence: -1, time: 0)),
             .heartbeat(GuestHeartbeat(sequence: GuestLimits.maxSafeInteger + 1, time: 0)),
             .stepResult(StepResult(index: 0, exitCode: 300, durationMs: 0)),
+            .stepResult(StepResult(index: 0, exitCode: 0, durationMs: 0, lastEventSequence: -1)),
+            .stepResult(
+                StepResult(
+                    index: 0, exitCode: 0, durationMs: 0,
+                    lastEventSequence: GuestLimits.maxSafeInteger + 1)),
             .manifest(
                 GuestManifest(
                     packages: [], runtimeVersions: [],
@@ -328,7 +333,9 @@ import Testing
             .status(GuestStatus(state: text("s", GuestLimits.stateBytes))),
             .heartbeat(GuestHeartbeat(sequence: top, time: EpochMicroseconds(top))),
             .stepResult(
-                StepResult(index: GuestLimits.stepIndex.upperBound, exitCode: -1, durationMs: top)),
+                StepResult(
+                    index: GuestLimits.stepIndex.upperBound, exitCode: -1, durationMs: top,
+                    lastEventSequence: top)),
             .manifest(manifest),
         ]
         var environment: [String: String] = [:]
@@ -521,7 +528,8 @@ import Testing
     // MARK: Fixtures
 
     @Test func fixturesAreFound() {
-        #expect(GuestFixtures.cases.count >= 100)
+        // The Go side pins the same count (fixtures_test.go).
+        #expect(GuestFixtures.cases.count == 132)
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
     }
@@ -755,11 +763,19 @@ enum GuestFixtures {
             "heartbeat-max": .guest(
                 .heartbeat(GuestHeartbeat(sequence: GuestLimits.maxSafeInteger, time: time))),
             "step-result": .guest(
-                .stepResult(StepResult(index: 0, exitCode: 0, durationMs: 15234))),
+                .stepResult(
+                    StepResult(index: 0, exitCode: 0, durationMs: 15234, lastEventSequence: 17))),
             "step-result-failed": .guest(
-                .stepResult(StepResult(index: 2, exitCode: 1, durationMs: 812))),
+                .stepResult(
+                    StepResult(index: 2, exitCode: 1, durationMs: 812, lastEventSequence: 40))),
             "step-result-killed": .guest(
-                .stepResult(StepResult(index: 3, exitCode: -1, durationMs: 1_800_000))),
+                .stepResult(
+                    StepResult(
+                        index: 3, exitCode: -1, durationMs: 1_800_000,
+                        lastEventSequence: GuestLimits.maxSafeInteger))),
+            "step-result-no-output": .guest(
+                .stepResult(
+                    StepResult(index: 4, exitCode: 0, durationMs: 15234, lastEventSequence: 0))),
             "manifest": .guest(
                 .manifest(
                     GuestManifest(

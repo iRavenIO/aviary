@@ -72,8 +72,8 @@ func TestStepStreamsBothOutputs(t *testing.T) {
 	if got := c.text(proto.StreamStderr); got != "err\n" {
 		t.Errorf("stderr %q", got)
 	}
-	sr := res.StepResult(0)
-	if sr.Index != 0 || sr.ExitCode != 0 || sr.DurationMs < 0 {
+	sr := res.StepResult(0, 7)
+	if sr.Index != 0 || sr.ExitCode != 0 || sr.DurationMs < 0 || sr.LastEventSequence != 7 {
 		t.Errorf("stepResult %+v", sr)
 	}
 	if err := sr.Validate(); err != nil {
@@ -230,7 +230,7 @@ sleep 300
 	if !strings.Contains(c.text(proto.StreamStderr), "timed out") {
 		t.Errorf("stderr %q has no timeout note", c.text(proto.StreamStderr))
 	}
-	if sr := res.StepResult(4); sr.ExitCode != -1 || sr.Validate() != nil {
+	if sr := res.StepResult(4, 0); sr.ExitCode != -1 || sr.Validate() != nil {
 		t.Errorf("stepResult %+v", sr)
 	}
 }
@@ -347,5 +347,63 @@ func TestStepEndedBySignal(t *testing.T) {
 	res := r.Run(context.Background(), step(11, "kill -KILL $$\n", time.Minute), nil, c.out)
 	if res.ExitCode != Killed || res.TimedOut {
 		t.Fatalf("result %+v", res)
+	}
+}
+
+// R22-4: Run returns only after its last output call has returned, so the
+// caller's stepResult can name the step's last event. A call still running
+// when the grace ends holds Run back, and no call comes after Run returned.
+func TestRunReturnsAfterTheLastOutputCall(t *testing.T) {
+	r := newRunner(t)
+	r.Grace = 50 * time.Millisecond
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var mu sync.Mutex
+	returned := false
+	lateCall := false
+	out := func(proto.Stream, []byte) {
+		mu.Lock()
+		if returned {
+			lateCall = true
+		}
+		mu.Unlock()
+		select {
+		case entered <- struct{}{}:
+			<-release
+		default:
+		}
+	}
+	ran := make(chan Result, 1)
+	go func() {
+		res := r.Run(context.Background(), step(0, "echo held\n", time.Minute), nil, out)
+		mu.Lock()
+		returned = true
+		mu.Unlock()
+		ran <- res
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no output call")
+	}
+	// Well past the step's end and both graces.
+	select {
+	case res := <-ran:
+		t.Fatalf("Run returned %+v while an output call was still running", res)
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case res := <-ran:
+		if res.ExitCode != 0 {
+			t.Errorf("result %+v", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after the output call returned")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if lateCall {
+		t.Error("an output call came after Run returned")
 	}
 }

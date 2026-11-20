@@ -59,7 +59,18 @@ func runProcess(
         }
         #expect(holder == 111)
         first.release()
-        guard case .acquired(let second) = try DataFolderLock.acquire(in: root, pid: 333) else {
+        // Another test may be starting a child process at this moment. Until that child has
+        // replaced its image, it holds a copy of the lock's descriptor, so the lock can stay
+        // held for an instant after the release. The acquire is tried for up to two seconds.
+        var reacquired: DataFolderLock?
+        for _ in 0..<100 where reacquired == nil {
+            if case .acquired(let lock) = try DataFolderLock.acquire(in: root, pid: 333) {
+                reacquired = lock
+            } else {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        guard let second = reacquired else {
             Issue.record("the lock was not free after its release")
             return
         }

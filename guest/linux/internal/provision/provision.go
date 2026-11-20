@@ -102,12 +102,15 @@ type Result struct {
 	Cancelled bool
 }
 
-// StepResult is the answer to the step (spec 14.3).
-func (r Result) StepResult(index int64) proto.StepResult {
+// StepResult is the answer to the step (spec 14.3). lastEvent is the
+// sequence number of the last event sent for the step's output, or 0 when it
+// wrote none (review finding R22-4).
+func (r Result) StepResult(index, lastEvent int64) proto.StepResult {
 	return proto.StepResult{
-		Index:      index,
-		ExitCode:   int64(r.ExitCode),
-		DurationMs: r.Duration.Milliseconds(),
+		Index:             index,
+		ExitCode:          int64(r.ExitCode),
+		DurationMs:        r.Duration.Milliseconds(),
+		LastEventSequence: lastEvent,
 	}
 }
 
@@ -168,6 +171,10 @@ func (r *Runner) Environment(build map[string]string) []string {
 
 // Run runs one step and returns how it ended. It never fails: a step that
 // cannot start gets CannotStart, with the reason on its standard error.
+//
+// Run returns only after the last call of out has returned, and out is not
+// called after that. The caller can then name the step's last output event
+// in its stepResult (review finding R22-4).
 //
 // The step ends when its shell exits, when its timeout passes or when ctx
 // ends. In each case every process left in its process group is killed.
@@ -293,7 +300,12 @@ func (r *Runner) Run(ctx context.Context, step proto.ProvisionStep, build map[st
 			res.ExitCode = Killed
 		}
 	}
+	// A pump may still be inside out. Taking the lock waits for that call to
+	// return, and emit checks done under the same lock, so no call starts
+	// after it.
+	outMu.Lock()
 	done.Store(true)
+	outMu.Unlock()
 	_ = stdoutR.Close()
 	_ = stderrR.Close()
 	return res

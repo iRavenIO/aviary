@@ -384,6 +384,16 @@ final class ConsoleCapture: @unchecked Sendable {
         queue.sync { emit(ConsoleLine(time: now(), text: text)) }
     }
 
+    /// Writes one line of the host's own to `console.log` only, not to the sink. For what the
+    /// sink's owner records in its own words, such as the notices of the guest channels, which
+    /// a build driver writes to its build log. Does nothing after `finish()`.
+    func logOnly(_ text: String) {
+        queue.sync {
+            guard !finished else { return }
+            emit(ConsoleLine(time: now(), text: text), toSink: false)
+        }
+    }
+
     /// Ends the capture after the VM has stopped: closes the VM's end, reads what is left,
     /// writes a last partial line and closes the log. Safe to call more than once.
     func finish() {
@@ -432,7 +442,7 @@ final class ConsoleCapture: @unchecked Sendable {
         emit(ConsoleLine(time: now(), text: text, truncated: truncated))
     }
 
-    private func emit(_ line: ConsoleLine) {
+    private func emit(_ line: ConsoleLine, toSink: Bool = true) {
         let bytes = Array(line.logText.utf8)
         var offset = 0
         while offset < bytes.count {
@@ -449,7 +459,7 @@ final class ConsoleCapture: @unchecked Sendable {
                 break
             }
         }
-        sink(line)
+        if toSink { sink(line) }
     }
 
     private static func failure(_ action: String) -> AviaryError {
@@ -757,6 +767,12 @@ public actor VMManager {
         handlers.record = { record in
             events(.guest(id, record))
             guestHandlers.record(record)
+        }
+        // The notices of the guest channels (a guest agent restart, a stream cut short, lost
+        // answers) are a line in the VM's console log, and go on to the caller's handler.
+        handlers.notice = { [console] notice in
+            console.logOnly("aviaryd: guest channels: \(notice.message)")
+            guestHandlers.notice(notice)
         }
         let channels = GuestChannels(
             connector: driver.connector, settings: channelSettings, clock: clock,
