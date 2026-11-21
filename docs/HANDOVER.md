@@ -11,7 +11,7 @@ Spike 1 is done. M0 is built. The code of M1 is built (28 of 32 tasks); its last
 | Local repository `~/Sites/Gitlab/koushamad/aviary`, branch `main` | Everything is committed and pushed; `main` equals `origin/main` (check with `git status` and `git log -1`) |
 | Documents | `README.md`, `docs/project-definition.md`, `docs/v1-amendments.md` (A1 to A9, B1 to B20, C, D, E), ADRs 0001, 0002, 0005, 0006, 0007, 0008, the plans `docs/plans/m0-plan.md` and `m1-plan.md`, `docs/plans/builder-rules.md`, `docs/traceability.md`, `docs/owner-test-plan.md`, `.claude/rules/project.md`. ADR 0003 and 0004 are numbers without a file |
 | `docs/agentbox-build-specification-r2.pdf` (166 pages), `docs/negahban-research-proposal.pdf` (41 pages) | Committed locally; identical to the originals in `~/Downloads`. Decide before the first push whether they belong in a public repository |
-| GitLab project `koushamad/aviary` | Created on 13 November 2026, **private**, no licence yet. `main` is pushed. The remote `origin` is the SSH address, like the sibling repositories; on this Mac `gitlab.com` is not a known SSH host, so the push went over HTTPS with the token from Vault (`kv/platform/gitlab`), which is stored nowhere in the repository. |
+| GitLab project `koushamad/aviary` | Created on 13 November 2026, **private**. Licence: PolyForm Noncommercial 1.0.0 (`LICENSE`), chosen by the owner on 21 November 2026. `main` is pushed. The remote `origin` is the SSH address, like the sibling repositories; on this Mac `gitlab.com` is not a known SSH host, so the push went over HTTPS with the token from Vault (`kv/platform/gitlab`), which is stored nowhere in the repository. |
 | Design review | Done on 13 November 2026; its results are in the v1 amendments |
 | Spike 1, the network door | **Done and passed** on 14 November 2026. Code in `spikes/s1-netdoor/`, finding in `docs/spikes/s1-network-door.md`, judged by the manager (section 12) |
 | Spike 2, the file door | Brief written: `docs/briefs/spike-2-file-door.md`. **Not started**, waits for the owner's yes |
@@ -48,7 +48,7 @@ Nothing blocks the work. These wait for him; ask one at a time when he is there,
 2. Accept ADR 0004 (schema checks generated from the schemas, no validator package)? M0 is built on that basis; the ADR file is not written.
 3. Go through `docs/owner-test-plan.md` and approve or correct.
 4. Spike 3 and anything in M3 that needs a real Claude credential: look in Vault first; if it is not there, he has to provide it.
-5. Before the project is made public: the licence, the check of the name, and whether the two PDFs stay in the repository.
+5. Before the project is made public: the check of the name, and whether the two PDFs stay in the repository. (The licence is decided: PolyForm Noncommercial 1.0.0.)
 6. Before M3: whether an Allow for a rule whose id is in `run.network.disable` is still added. Before M6: the 13 colour pairs that miss the contrast ratio.
 
 ## 4. How much of the source documents was actually read
@@ -115,7 +115,7 @@ In order, each after the owner's yes:
 2. Spike 2 from its brief, built by a helper agent; the manager judges the finding.
 3. The brief for spike 3, then spike 3. It uses a real credential and needs its own approval. It also compares one gateway process with two (C3).
 4. The manager reads the sections for M0 in full and writes its plan, with the repository layout of spec 15.3 under the Aviary names.
-5. Before going public: decide the licence, check the name, decide about the PDFs.
+5. Before going public: check the name, decide about the PDFs.
 
 ## 11. Managing the project with the owner
 

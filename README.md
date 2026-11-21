@@ -40,3 +40,8 @@ The specification and the proposal use older names. Read them as follows:
 | `ab-netstack`, `ab-proxy`, and the other `ab-` helpers | `av-netstack`, `av-proxy`, and so on |
 
 The full mapping is in [ADR 0001](docs/adr/0001-product-name-aviary.md).
+
+## Licence
+
+PolyForm Noncommercial 1.0.0, see `LICENSE`. Personal and other noncommercial use is allowed;
+commercial use is not.
