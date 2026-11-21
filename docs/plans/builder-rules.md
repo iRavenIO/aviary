@@ -27,3 +27,10 @@ Every acceptance command of your task block exits 0 from the repository root, `m
 ## Reply, at most 15 lines
 
 Files created or edited; each acceptance command with pass or fail and the test count; what you could not do; every place the specification was silent and what you chose; every deviation from the plan with its reason.
+
+## For the managing session
+
+- Spawn builders with the `builder` agent (Sonnet, effort medium, max 150 turns). Spawn `builder-boundary` (Opus, effort medium, security negative tests required) for trust-boundary code: the gateway and proxy (`gateway/`, `daemon/aviaryd/Gateway/`), the VM boundary (`daemon/aviaryd/VM/`, `guest/linux/internal/vsock/`, `guest/linux/internal/proto/`), the apply engine, and credential handling (`daemon/aviaryd/Credentials/`).
+- A brief gives the task number and exact `path:line` ranges only, with no quoted excerpt. The builder reads them with offset and limit. Example: `docs/plans/m1-plan.md:210-245`.
+- Keep the ledger at `~/.claude/ledgers/aviary/<milestone>.md` (template: `~/bin/claude-audit/templates/ledger.md`): decisions, one row per brief (agent, model, brief, status, result), gate log. At each milestone boundary, update it, run /clear, and start the next milestone from the ledger. When context runs low, fill its Handover section and give its full path.
+- Run the gates through `scripts/test-wrap.sh` (full log to `.build/test-logs/`, failures and the last 40 lines on screen, same exit code). Example: `scripts/test-wrap.sh make m1-gate`.

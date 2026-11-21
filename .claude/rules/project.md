@@ -38,4 +38,5 @@ Still stop and ask, even under this go-ahead:
   `~/Library/Application Support/Aviary`.
 - Builders follow `docs/plans/builder-rules.md`. One owner per file. The managing session runs
   the checks itself after every task or group and never reports a builder's claim as a result.
+  It follows the "For the managing session" section of that file: agents, briefs, ledger, gates.
 - Anything subtle or security-relevant gets an independent review before its commit.
