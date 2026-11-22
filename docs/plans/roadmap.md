@@ -1,0 +1,194 @@
+# Aviary development roadmap
+
+State on 22 November 2026. This file says what is built, what is left, in which order, and
+what it costs. The detail of each milestone is in its own plan (`m0-plan.md`, `m1-plan.md`);
+the day-to-day state is in `docs/HANDOVER.md` section 14. Milestone content and order come
+from amendment C2 in `docs/v1-amendments.md`.
+
+Percentages and dates are estimates by the managing session. Counts of tasks, tests and
+commits are measured.
+
+## 1. Summary
+
+| Milestone | Content | Weight | Done | State |
+|---|---|---|---|---|
+| Preparation | Design review, amendments, ADRs, spike 1 | (outside the weights) | 100% | Done |
+| M0 | Foundations | 10% | 100% | Built, reviewed, pushed |
+| M1 | Linux VM and images | 15% | 75% | Code built; no VM booted yet |
+| M2 | Run path | 15% | 0% | Not planned |
+| M3 | Gateway | 17% | 0% | Not planned; the base netstack exists from M1 |
+| M4 | Changes | 12% | 0% | Not planned |
+| M5 | Record | 10% | 0% | Not planned |
+| M6 | Screens | 10% | 0% | Not planned; the app shell exists from M0 |
+| M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |
+| M11 | Release | 4% | 0% | Not planned |
+| **All of v1** | | 100% | **about 21%** | |
+
+## 2. What is done
+
+### 2.1 Preparation
+
+- Design review of the specification (13 November 2026). Result: amendments A1 to A9, B1 to
+  B20, C, D, E.
+- ADRs 0001 (the name Aviary), 0002, 0005, 0006 (screens), 0007 (disk thresholds), 0008
+  (OpenPGP library and the Ubuntu key).
+- Spike 1, the network door: run and passed (14 November 2026).
+- Spike 2, the file door: code written, never run. Spike 3, credentials: brief only.
+- Licence: PolyForm Noncommercial 1.0.0. The repository is private.
+- Working method: `docs/plans/builder-rules.md`, the `builder` and `builder-boundary` agents,
+  the milestone ledger, `scripts/test-wrap.sh`.
+
+### 2.2 M0, foundations (31 of 31 tasks)
+
+- Repository layout under the Aviary names; Swift packages, the Xcode project, the Go
+  workspace, the `Makefile` and `make m0-gate`.
+- Configuration: the Global and Project kinds, JSON schemas, the loader, precedence with
+  origins, the frozen effective configuration, the share boundary.
+- Database and the data folder with its lock.
+- Design tokens and the app shell: sidebar, empty Runs page, menu bar popover, dark and light.
+- The command `aviary config` (`path`, `validate`, `show`, `edit`) with the exit statuses of
+  specification 14.2.
+- One independent review: 15 findings, 14 fixed, one closed by the owner.
+
+### 2.3 M1, Linux VM and images (28 of 32 tasks)
+
+Built and tested with fakes:
+
+- The guest protocol: frames, four vsock channels, control and event messages, 132 shared
+  fixtures read by both the Swift and the Go side.
+- The Linux guest `aviary-guest`: agent, provisioning steps, manifest, cleaning, disk, health,
+  Rosetta, the vsock listener, the systemd unit.
+- The image builder `avx-imagebuilder`: download, signature check against the pinned Ubuntu
+  key, checksum, qcow2 conversion, seed image.
+- The daemon parts: image key, steps, manifest, retention, build queue and log, image store,
+  base images, VM configuration, VM manager, memory budget, disk watch, build network, guest
+  channels, event ingest, heartbeat, helper supervision.
+- The base netstack `av-netstack` and the build relay (Debug only).
+- The commands `aviary image` and `aviary image build`.
+- The integration runner with 15 scenarios and its self-test (46 checks).
+- `make m1-gate`: lint, build, tests, schemas, renders, release network check, six fuzz
+  targets. It passes.
+- Two independent reviews: 21 findings, all fixed. Approval point D1 passed (Go modules and
+  the Ubuntu key pinned).
+
+Not verified by anyone: every real boot, the real Virtualization driver, real vsock, the build
+network, Rosetta, cloud-init reading the seed, the base image build, all timings.
+
+## 3. What is left
+
+### 3.1 M1, the last four tasks
+
+| Task | What | Needs |
+|---|---|---|
+| 29 (B1) | Smoke boots: download the Ubuntu image (588 MB), first real boot | Low load on the Mac, 15 GB free |
+| 30 (B2) | Pin the Claude Code version, build the base image | Network |
+| 31 (B3) | The VM and Golden Image suite, about 38 boots; pin `gi1.yaml` first | About 1 to 2 hours |
+| 32 (B4) | Boot timing under load | Optional |
+
+Then: fix what the real runs show, write the real-VM part of `docs/owner-test-plan.md`, run
+spike 2 (the file door) because M2 depends on it.
+
+Known open points: the runner refuses to boot when the load is above 8 (to change to a
+recorded warning); the pinned qcow2 reader handles zlib only; hashing a large sparse disk is
+slow in Debug.
+
+### 3.2 M2, run path (specification 3.1 to 3.4, 9.1 to 9.4, 9.13, 12.3, 12.8, 14)
+
+- XPC between the app, the command line and the daemon.
+- The shims and the command `aviary run`, with the rest of the command line of section 14.
+- The terminal relay with the output filter and pipe mode.
+- The Isolated workspace: the copy of the project, the share boundary, folder access.
+- Bringing up Claude Code inside the VM.
+
+Depends on: M1 real boots, spike 2. Spike 3 needs a real credential; if Vault has none, the
+step with a real account stays for the owner.
+
+### 3.3 M3, gateway (specification 10, 7.7 to 7.9)
+
+- `av-netstack` in full, `av-proxy`, `av-injector`, each under its own sandbox profile.
+- Both modes for HTTP and HTTPS; the run CA.
+- Credential slots; checks on model API requests.
+- The build network policy and the sandbox of the image builder.
+
+All of it is trust-boundary code: `builder-boundary` and an independent review. Open question
+for the owner before it starts: the Allow answer for `run.network.disable`.
+
+### 3.4 M4, changes (specification 3.5 to 3.8, 9.5 to 9.8, 9.10, 9.11)
+
+- Checkpoints and `av-diff`.
+- Review.
+- The apply engine with its journal, conflicts and undo (trust-boundary code).
+
+### 3.5 M5, record (specification 11.1 to 11.3, 11.5, 11.7)
+
+- The Anthropic decoder; flow and file events.
+- The trust labels of amendment A3.
+- The event store and its chain; the Timeline.
+
+### 3.6 M6, screens (ADR 0006)
+
+- Every screen of ADR 0006 on top of the M0 shell.
+- Open before it starts: 13 colour pairs miss the contrast ratio; the name clash of
+  `ImageStatus`.
+
+### 3.7 M7, verification (specification 17.10, 7)
+
+- The security suite for v1, more fuzzing, full traceability.
+
+### 3.8 M11, release (specification 15.5, 15.6, 16.12)
+
+- Signing, notarization, the disk image, setup, uninstall.
+- Needs the owner: a Developer ID, and the decision to publish.
+
+## 4. Two releases
+
+The owner wants an app with every section visible, some marked "Coming soon", before the full
+v1. The scope below is the managing session's proposal; it becomes an amendment once the owner
+confirms it.
+
+| Part | Preview | Full v1 |
+|---|---|---|
+| Run Claude Code in a disposable VM, terminal, images | Real | Real |
+| Dashboard, Runs, Images, Settings | Real | Real |
+| Review and apply | Coming soon; changes leave as an output folder | Real |
+| Timeline and record | Coming soon | Real |
+| Full gateway: proxy, credential injection, network policy | Coming soon; traffic goes through the base netstack | Real |
+| Signing and notarization | No | Yes |
+
+The preview does not keep the product's main security promise (network control and keys kept
+out of the VM). It must say so on its first screen.
+
+## 5. Schedule and budget
+
+Limit: 70% of the weekly quota. Measured so far: the M1 code used most of 37% of one week.
+With the new working rules the estimate is 2% of weekly quota for each 1% of the project.
+
+| Week | Quota | Work | Result |
+|---|---|---|---|
+| To 27 November | 33% | Finish M1; spike 2; plan M2 | A real VM runs with Claude Code installed |
+| 27 November to 4 December | 70% | M2; the M6 shell with every screen | **Preview** |
+| 4 to 11 December | 70% | M3 | Controlled network, credential injection |
+| 11 to 18 December | 70% | M4, M5 | Review, apply, Timeline |
+| 18 to 25 December | 70% | Rest of M6, M7, M11 | **Full v1** |
+
+What can move the dates: what the first real boots show; the owner's answers; a week with
+less quota.
+
+## 6. Waiting on the owner
+
+1. Confirm the preview scope of section 4.
+2. Confirm the Ubuntu key fingerprint (`docs/owner-test-plan.md` step 3.4).
+3. Go through `docs/owner-test-plan.md` sections 1 and 3.
+4. A real credential for spike 3 and the Claude Code bring-up, if it is not in Vault.
+5. Before M3: the Allow answer for `run.network.disable`.
+6. Before M6: the 13 colour pairs.
+7. Before any public step: the check of the name, the two PDFs, a Developer ID.
+
+## 7. Rules that keep cost down
+
+In force from commit `a2d9b03`; the text is in `docs/plans/builder-rules.md`.
+
+- Sonnet builders by default; Opus only for trust-boundary code and reviews.
+- Briefs give `path:line` ranges, not excerpts.
+- Gates run through `scripts/test-wrap.sh`.
+- One ledger per milestone; a fresh session at each milestone boundary.
