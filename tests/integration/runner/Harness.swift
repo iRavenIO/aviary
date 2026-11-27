@@ -382,6 +382,12 @@ final class Harness: Sendable {
         let findings = Findings()
         let guardian = BootGuard(
             load: SystemLoad(), disk: SystemDisk(), folder: roots.root, log: log)
+        // A Mac that never gets quiet would block every boot. With this variable the load is
+        // still read and recorded with each guard reading, but it no longer refuses a boot;
+        // timings of such a run are measured under load. Free disk is always checked.
+        if ProcessInfo.processInfo.environment["AVIARY_LOAD_WARN_ONLY"] == "1" {
+            guardian.setLoadCheck(false)
+        }
         let hooks = BootHooks(
             guardian: guardian, log: log, findings: findings, consoleFolder: consoles)
         let database: AviaryDatabase

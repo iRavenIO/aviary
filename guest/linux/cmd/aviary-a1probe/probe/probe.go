@@ -431,7 +431,7 @@ func (r *runner) speak(ctx context.Context, cid, port uint32) Attempt {
 	case errors.Is(err, io.EOF):
 		a.Result, a.Detail = Refused, "connected, then closed by the peer before any byte"
 	default:
-		a.Result, a.Detail = Refused, "connected, then closed by the peer before any byte: " + errText(err)
+		a.Result, a.Detail = Refused, "connected, then closed by the peer before any byte: "+errText(err)
 	}
 	return a
 }

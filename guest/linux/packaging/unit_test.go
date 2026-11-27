@@ -67,3 +67,13 @@ func TestUnitDoesNotWaitForTheNetwork(t *testing.T) {
 		}
 	}
 }
+
+// systemd-tmpfiles-setup empties /tmp at boot. A guest that starts before it loses the work
+// files of growpart and of build steps (seen at the first real boots, 27 November 2026).
+func TestUnitStartsAfterTmpIsEmptied(t *testing.T) {
+	u := parseUnit(t, "aviary-guest.service")
+	after := strings.Join(u["Unit"]["After"], " ")
+	if !strings.Contains(after, "systemd-tmpfiles-setup.service") {
+		t.Errorf("After = %q, want systemd-tmpfiles-setup.service in it", after)
+	}
+}

@@ -300,14 +300,16 @@ func runProcess(
         #expect(box.capture.outputText.contains("use the base image \(baseID)"))
     }
 
-    @Test func aBaseBuildOfAnUnpinnedAgentIsRefusedAfterRecovery() async throws {
+    @Test func aBaseBuildWithNoImageBuilderIsRefusedAfterRecovery() async throws {
         let box = try DaemonSandbox()
         defer { box.remove() }
         let status = await box.runner(LiveForegroundServices.make).run(
             ["base", "build"] + box.options)
-        // The definition in the repository has no pinned version until approval point B2.
-        #expect(status == DaemonExit.imageNotBuilt, "\(box.capture.errorText)")
-        #expect(box.capture.errorText.contains("Pin the version"))
+        // The definition in the repository is pinned since approval point B2, so the build gets
+        // as far as the image builder, which the sandbox app does not hold. The refusal of an
+        // unpinned agent is tested in BaseImageTests.
+        #expect(status != DaemonExit.success, "\(box.capture.errorText)")
+        #expect(box.capture.errorText.contains("The image builder is missing from the app"))
     }
 
     @Test func aMissingGuestBinaryStopsBeforeRecovery() async throws {

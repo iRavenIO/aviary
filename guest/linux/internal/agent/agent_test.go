@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -466,6 +467,43 @@ func TestConfigureBuildWithABadCA(t *testing.T) {
 	h.hello()
 	h.send(proto.ConfigureBuild{BuildID: "build_1", CACertificate: "not a certificate", Environment: map[string]string{}})
 	h.status(StateConfigureFailed)
+}
+
+func TestConfigureBuildWaitsForTheNetworkBeforeReady(t *testing.T) {
+	var waited atomic.Int32
+	f := newFixture(t, func(c *Config) {
+		c.WaitNetwork = func(context.Context) error {
+			waited.Add(1)
+			return nil
+		}
+	})
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.ConfigureBuild{BuildID: "build_1", Environment: map[string]string{}})
+	if m := h.next(); m.Type() != "ready" {
+		t.Fatalf("configureBuild answered %#v", m)
+	}
+	if waited.Load() != 1 {
+		t.Fatalf("the network wait ran %d times before ready", waited.Load())
+	}
+	if !strings.Contains(f.console.String(), "network up after") {
+		t.Fatalf("console %q", f.console.String())
+	}
+}
+
+func TestConfigureBuildGoesOnWithoutANetwork(t *testing.T) {
+	f := newFixture(t, func(c *Config) {
+		c.WaitNetwork = func(context.Context) error { return errors.New("no default route after 20s") }
+	})
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.ConfigureBuild{BuildID: "build_1", Environment: map[string]string{}})
+	if m := h.next(); m.Type() != "ready" {
+		t.Fatalf("configureBuild answered %#v", m)
+	}
+	if !strings.Contains(f.console.String(), "the network is not up: no default route") {
+		t.Fatalf("console %q", f.console.String())
+	}
 }
 
 func TestCollectManifestFailure(t *testing.T) {

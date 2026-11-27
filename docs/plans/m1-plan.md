@@ -74,6 +74,32 @@ No question of section 8 is open.
 - **An earlier version with the same image key** is made current again when its folder still exists (spec 8.4 step 1), including a version in state `superseded`.
 - **One sender of `poweroff`**: `VMManager.stop`. A guest that stopped before it was asked, or that had to be stopped by force, fails the build at step `poweroff`, because nothing shows its disk is complete.
 
+### Rulings and pins of 27 November 2026 (approval points B1 to B3)
+
+- **The load rule.** The owner's own apps keep the 1-minute load near 11 on this Mac, above its 8 CPUs, so the runner's load rule refused every boot. With `AVIARY_LOAD_WARN_ONLY=1` the runner still reads the load and records it with each guard reading (`loadChecked=false`), but does not refuse a boot. Free disk is always checked. A run made with the variable is "measured under load": its timings are not the timings of a quiet Mac. Without the variable the rule is unchanged.
+- **Stale helpers.** `make integration-build` now builds the Go helpers first. The first B2 run used an image builder built before the pin and failed at the seed step.
+- **Claude Code pin.** Version `2.1.332`, read from `<base>/latest`; linux-arm64 SHA-256 `50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0` (385475840 bytes), from that version's `manifest.json` after `gpg` reported a good signature by the key with fingerprint `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`. The same version is in `apps/Aviary/Resources/agents/claude-code.json`; a test compares the two files.
+- **`gi1.yaml` pins.** Lua `https://www.lua.org/ftp/lua-5.4.9.tar.gz`, SHA-256 `2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6` (from `www.lua.org/ftp`); shfmt `v3.14.1`, file `shfmt_v3.14.1_linux_arm64`, SHA-256 `5f2db09dae91fca848f7adbdd014632e921a383863a2ad7e0450ad3aba0c6489` (from the release's asset digest). Each file was downloaded once and hashed; both matched.
+
+Faults the real boots showed, each fixed with a test:
+
+- **The guest started before `/tmp` was emptied.** `systemd-tmpfiles-setup` empties `/tmp` during boot. The guest's first action, growing the root disk, used a folder there that vanished under it. The unit now starts after `systemd-tmpfiles-setup.service`.
+- **Step scripts with Windows line ends.** The runner encoded its probe program in base64 with 76-character lines, and the encoder ended each line with CR LF, which `base64 -d` in the guest refuses. The runner now ends lines with LF.
+- **No network in a VM cloned from the base image.** cloud-init wrote a netplan file bound to the MAC address of the base build VM. A clone has another address, so nothing configured its interface and `apt-get` could not resolve a name. The base build now replaces that file with `/etc/netplan/60-aviary.yaml`, which matches `en*` by name with DHCP for IPv4.
+- **The first step can come before DHCP answers.** The host sends the first step about two seconds after boot. On `configureBuild` the guest now waits up to 20 seconds for a default route before it answers `ready`. With no route it logs that and goes on, so a build with no network step still succeeds and one that needs the network fails at its step with the real reason in the build log.
+- **The Rosetta share was not seen in the guest.** The guest looked for the share's tag in sysfs. Linux lists that tag only from 6.9, and Ubuntu 24.04 runs 6.8. The guest now tells three cases apart: no virtiofs device, a device tagged `rosetta`, and a device with no readable tag. With no readable tag it tries the mount; a failed mount then means "not present" and is no error. The probe script of the runner does the same.
+
+Results of the real runs (27 November 2026, all with `AVIARY_LOAD_WARN_ONLY=1`, load 2.9 to 9.6 on 8 CPUs):
+
+| Task | Result |
+|---|---|
+| 29, B1 | Passed. Hello 7.3 s after the start of the smoke VM |
+| 30, B2 | Passed. Base image in 109 s (target 600 s), 2,650,738,688 bytes (target 8 GB); Claude Code 2.1.332 with the pinned SHA-256 |
+| 31, B3 | Passed on the fourth run, 13 of 13 scenarios. Hello from a clone 3.2 to 4.0 s (target 10 s); GI-1 build 74 s; rebuild after one apt package 73 s (target 180 s) |
+| 32, B4 | Not run (optional) |
+
+Open after these runs: hashing a sealed disk takes about 50 s in a Debug build, most of a small project build; no timing was taken on a quiet Mac.
+
 ### Pin sources, read from the official pages on 20 November 2026
 
 Read by the managing session through a page fetch; each value is checked again by the task that uses it, against the live source.

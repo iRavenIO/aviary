@@ -58,7 +58,9 @@ lint-go:
 
 # VM scenarios (plan R2). `make test` never boots a VM. The runner needs the virtualization
 # entitlement, so it is signed ad hoc with the daemon's entitlements.
-integration-build:
+# The runner starts the Go helpers from .build/go, so they are rebuilt first: a helper left
+# from before a pin change fails the build it serves.
+integration-build: build-go
 	swift build --product aviary-integration
 	codesign --force --sign - --entitlements packaging/aviaryd.entitlements \
 		"$$(swift build --show-bin-path)/aviary-integration"

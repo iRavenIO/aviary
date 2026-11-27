@@ -3,9 +3,10 @@
 # and image.verify for each. @RUN_CPUS@ is a run key: changing it must not change the image
 # (GI-6).
 #
-# Before approval point B3 the managing session reads each address and each SHA-256 from the
-# project's own download page and writes them here in one commit, never from memory. The runner
-# refuses to build this file while it holds PIN-ME.
+# Each address and each SHA-256 was read from the project's own download page at approval
+# point B3 on 27 November 2026 (www.lua.org/ftp and the v3.14.1 release of mvdan/sh), and each
+# file was downloaded once and hashed to confirm it. The runner refuses to build this file
+# while it holds the placeholder the pins replaced.
 schema: 1
 kind: Project
 project:
@@ -22,8 +23,8 @@ image:
       run: |
         # A runtime installed by script: Lua from its source tarball (build-essential is in
         # the base image).
-        url="PIN-ME"
-        sha256="PIN-ME"
+        url="https://www.lua.org/ftp/lua-5.4.9.tar.gz"
+        sha256="2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6"
         work=$(mktemp -d)
         curl -fsSL -o "$work/lua.tar.gz" "$url"
         echo "$sha256  $work/lua.tar.gz" | sha256sum -c -
@@ -34,8 +35,8 @@ image:
     - name: tool-shfmt
       run: |
         # A tool downloaded as one binary and checked against its SHA-256.
-        url="PIN-ME"
-        sha256="PIN-ME"
+        url="https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_linux_arm64"
+        sha256="5f2db09dae91fca848f7adbdd014632e921a383863a2ad7e0450ad3aba0c6489"
         curl -fsSL -o /usr/local/bin/shfmt.download "$url"
         echo "$sha256  /usr/local/bin/shfmt.download" | sha256sum -c -
         install -m 0755 /usr/local/bin/shfmt.download /usr/local/bin/shfmt

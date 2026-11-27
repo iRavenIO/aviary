@@ -5,7 +5,7 @@
     "color": "#5EC15C",
     "install": {
         "script": "/usr/local/libexec/aviary-install-claude-code ${version}",
-        "version": "<pinned>",
+        "version": "2.1.332",
         "verify": "claude --version"
     },
     "launch": {

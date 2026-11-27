@@ -404,7 +404,10 @@ enum SelfTest {
             try require(script.utf8.count <= GuestLimits.scriptBytes, "too long")
             let probe = try Data(contentsOf: folder.appendingPathComponent("aviary-it-probe.sh"))
             try require(
-                script.contains(probe.base64EncodedString(options: [.lineLength76Characters])),
+                script.contains(
+                    probe.base64EncodedString(options: [
+                        .lineLength76Characters, .endLineWithLineFeed,
+                    ])),
                 "the probe is not embedded")
             // The project path survives the quoting: bash writes the file and reads it back.
             guard
@@ -495,8 +498,25 @@ enum SelfTest {
             let v1 = try load("simple", "it-simple-00000d")
             let v2 = try load("simple", "it-simple-00000d", ["VARIANT": "2"])
             try require(try key(v1.image) != key(v2.image), "VARIANT does not change the key")
+            // The checked-in fixtures are pinned. A copy that holds the marker must be refused.
+            let pinned = try Fixtures.stage(
+                "gi1", as: "it-gi1-00000c", values: ["RUN_CPUS": "2"], roots: roots,
+                fixtures: repo.fixtures)
+            try? FileManager.default.removeItem(at: pinned.configFile.deletingLastPathComponent())
+            let copy = roots.work.appendingPathComponent("unpinned-fixtures", isDirectory: true)
+            let copyProjects = copy.appendingPathComponent("projects", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: copyProjects, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: copy) }
+            let text = try String(
+                contentsOf: repo.fixtures.appendingPathComponent("projects/gi1.yaml"),
+                encoding: .utf8)
+            try (text + "# " + Fixtures.unpinnedMarker + "\n").write(
+                to: copyProjects.appendingPathComponent("gi1.yaml"), atomically: true,
+                encoding: .utf8)
             let unpinned = try? Fixtures.stage(
-                "gi1", as: "it-gi1-00000c", values: [:], roots: roots, fixtures: repo.fixtures)
+                "gi1", as: "it-gi1-00000c", values: ["RUN_CPUS": "2"], roots: roots,
+                fixtures: copy)
             try require(unpinned == nil, "an unpinned fixture was staged for a build")
         },
         Case(name: "the slow and failing fixtures print the markers the scenarios wait for") {

@@ -191,6 +191,18 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
+### State on 27 November 2026, after the real boots
+
+This subsection is newer than the rest of section 14. Where they differ, this one is right.
+
+- Tasks 29, 30 and 31 are done: B1 (smoke), B2 (base image) and B3 (`make m1-integration`, 13 of 13 scenarios) passed on real VMs. Task 32 (B4) is optional and has not run. The numbers and the five faults the runs showed are in `docs/plans/m1-plan.md`, rulings of 27 November 2026.
+- Claude Code is pinned to 2.1.332 in `imagebuilder/internal/seed/pins.go` and `apps/Aviary/Resources/agents/claude-code.json`; a test holds the two equal. `gi1.yaml` holds real pins for Lua 5.4.9 and shfmt v3.14.1.
+- The owner confirmed the preview scope (amendment C4) and told the managing session to do all work itself, with no helper agents. The section "How to run a helper" below is not in use.
+- Every real run used `AVIARY_LOAD_WARN_ONLY=1`: the runner records the load and boots anyway. The owner's own apps keep the load near or above 8. All timings are "measured under load". The load rule itself is unchanged.
+- The run command is `AVIARY_ALLOW_VM=1 AVIARY_LOAD_WARN_ONLY=1 scripts/test-wrap.sh make m1-integration`: about 25 minutes, about 70 boots, about 60 GB of sealed images at the end. Sealed images are read-only and flagged immutable; to delete the test images: `chflags -R nouchg`, `chmod -R u+w`, then `rm -rf`, on `~/Library/Caches/aviary-m1/images` only. The Ubuntu download (592 MB) stays in `~/Library/Caches/aviary-m1/downloads`.
+- New open points: hashing a sealed disk takes about 50 s in a Debug build, most of a small project build (55 s); `TestClaudeCodeUnpinnedUntilB2` in `imagebuilder/internal/seed/pins_test.go` still passes but its name is out of date; the ledger of M1 is `~/.claude/ledgers/aviary/m1.md`.
+- Next: spike 2 (the file door), then the plan of M2, then the preview (roadmap section 5).
+
 ### What is true right now
 
 - `main` equals `origin/main` and the working tree is clean. The last commit is the one that holds this text. No helper agent, build, test or VM process is running. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists; no test has touched the real home folder.

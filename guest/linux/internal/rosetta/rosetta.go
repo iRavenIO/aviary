@@ -53,37 +53,65 @@ type Result struct {
 
 func (s *Setup) abs(p string) string { return filepath.Join(s.Root, filepath.FromSlash(p)) }
 
-// Present reports whether a virtio file system device with the tag exists.
-// The kernel lists each device's tag in sysfs.
-func (s *Setup) Present() bool {
-	tags, _ := filepath.Glob(s.abs("/sys/bus/virtio/drivers/virtiofs/*/tag"))
-	for _, f := range tags {
-		b, err := os.ReadFile(f)
+// Presence is what sysfs says about the rosetta device.
+type Presence int
+
+const (
+	// Absent: no virtio file system device, or every device names another
+	// tag.
+	Absent Presence = iota
+	// Tagged: a device names the rosetta tag.
+	Tagged
+	// Untagged: there is a virtio file system device, but the kernel does
+	// not say its tag. Linux lists the tag in sysfs from 6.9 on; the
+	// kernel of Ubuntu 24.04 is 6.8 (found at approval point B3, 27
+	// November 2026). Only a mount can tell then.
+	Untagged
+)
+
+// Presence looks for a virtio file system device with the tag.
+func (s *Setup) Presence() Presence {
+	devices, _ := filepath.Glob(s.abs("/sys/bus/virtio/drivers/virtiofs/virtio*"))
+	found := Absent
+	for _, d := range devices {
+		b, err := os.ReadFile(filepath.Join(d, "tag"))
 		if err != nil {
+			found = Untagged
 			continue
 		}
 		if strings.Trim(string(b), "\x00\r\n \t") == Tag {
-			return true
+			return Tagged
 		}
 	}
-	return false
+	return found
 }
 
 // Run mounts the share read-only and registers the runtime. Without the
-// device it does nothing and returns no error.
+// device it does nothing and returns no error. When the kernel does not say
+// the tag, a mount that fails means the device is another share, which is
+// not an error either.
 func (s *Setup) Run(ctx context.Context) (Result, error) {
 	var res Result
-	if !s.Present() {
+	presence := s.Presence()
+	if presence == Absent {
 		return res, nil
 	}
-	res.Present = true
-
-	if err := os.MkdirAll(s.abs(MountPoint), 0o755); err != nil {
+	mountPoint := s.abs(MountPoint)
+	_, statErr := os.Stat(mountPoint)
+	if err := os.MkdirAll(mountPoint, 0o755); err != nil {
 		return res, err
 	}
 	if _, err := s.Runner.Run(ctx, "mount", "-t", "virtiofs", "-o", "ro", Tag, MountPoint); err != nil {
+		if presence == Untagged {
+			if statErr != nil {
+				_ = os.Remove(mountPoint)
+			}
+			return res, nil
+		}
+		res.Present = true
 		return res, fmt.Errorf("mount rosetta share: %w", err)
 	}
+	res.Present = true
 	res.Mounted = true
 	if _, err := os.Stat(s.abs(Interpreter)); err != nil {
 		return res, fmt.Errorf("rosetta share has no runtime at %s: %w", Interpreter, err)

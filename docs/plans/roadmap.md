@@ -1,6 +1,6 @@
 # Aviary development roadmap
 
-State on 22 November 2026. This file says what is built, what is left, in which order, and
+State on 27 November 2026. This file says what is built, what is left, in which order, and
 what it costs. The detail of each milestone is in its own plan (`m0-plan.md`, `m1-plan.md`);
 the day-to-day state is in `docs/HANDOVER.md` section 14. Milestone content and order come
 from amendment C2 in `docs/v1-amendments.md`.
@@ -14,7 +14,7 @@ commits are measured.
 |---|---|---|---|---|
 | Preparation | Design review, amendments, ADRs, spike 1 | (outside the weights) | 100% | Done |
 | M0 | Foundations | 10% | 100% | Built, reviewed, pushed |
-| M1 | Linux VM and images | 15% | 75% | Code built; no VM booted yet |
+| M1 | Linux VM and images | 15% | 97% | Built and run on real VMs; the optional load timing is left |
 | M2 | Run path | 15% | 0% | Not planned |
 | M3 | Gateway | 17% | 0% | Not planned; the base netstack exists from M1 |
 | M4 | Changes | 12% | 0% | Not planned |
@@ -22,7 +22,7 @@ commits are measured.
 | M6 | Screens | 10% | 0% | Not planned; the app shell exists from M0 |
 | M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |
 | M11 | Release | 4% | 0% | Not planned |
-| **All of v1** | | 100% | **about 21%** | |
+| **All of v1** | | 100% | **about 25%** | |
 
 ## 2. What is done
 
@@ -50,7 +50,7 @@ commits are measured.
   specification 14.2.
 - One independent review: 15 findings, 14 fixed, one closed by the owner.
 
-### 2.3 M1, Linux VM and images (28 of 32 tasks)
+### 2.3 M1, Linux VM and images (31 of 32 tasks)
 
 Built and tested with fakes:
 
@@ -71,26 +71,31 @@ Built and tested with fakes:
 - Two independent reviews: 21 findings, all fixed. Approval point D1 passed (Go modules and
   the Ubuntu key pinned).
 
-Not verified by anyone: every real boot, the real Virtualization driver, real vsock, the build
-network, Rosetta, cloud-init reading the seed, the base image build, all timings.
+Run on real VMs on 27 November 2026 (approval points B1 to B3), under load:
+
+- The Ubuntu image downloads, passes the signature and checksum checks, converts and boots.
+- The base image builds in 109 s (target 600 s) and takes 2.65 GB (target 8 GB). It holds
+  Claude Code 2.1.332 with the pinned SHA-256, Node.js 22.23.5 and the `agent` user.
+- The suite `make m1-integration` passes 13 of 13 scenarios: a clone says hello in 3.2 to 4.0 s
+  (target 10 s), stopping deletes the clone, the A1 probe, two cold boots, the sealed digest after
+  ten boots, GI-1 with apt, Lua and shfmt, failed and cancelled builds, the status sequence,
+  retention, a rebuild after one apt package in 73 s (target 180 s), and Rosetta.
+- The real runs showed five faults; each is fixed with a test (`m1-plan.md`, rulings of 27
+  November).
+
+Not verified by anyone: timings on a quiet Mac, boot timing under a set load (task 32), and the
+owner's own pass through `docs/owner-test-plan.md` section 3.
 
 ## 3. What is left
 
-### 3.1 M1, the last four tasks
+### 3.1 M1, what is left
 
-| Task | What | Needs |
-|---|---|---|
-| 29 (B1) | Smoke boots: download the Ubuntu image (588 MB), first real boot | Low load on the Mac, 15 GB free |
-| 30 (B2) | Pin the Claude Code version, build the base image | Network |
-| 31 (B3) | The VM and Golden Image suite, about 38 boots; pin `gi1.yaml` first | About 1 to 2 hours |
-| 32 (B4) | Boot timing under load | Optional |
+- Task 32 (B4), boot timing under a set load: optional, not run.
+- Spike 2 (the file door), because M2 depends on it.
 
-Then: fix what the real runs show, write the real-VM part of `docs/owner-test-plan.md`, run
-spike 2 (the file door) because M2 depends on it.
-
-Known open points: the runner refuses to boot when the load is above 8 (to change to a
-recorded warning); the pinned qcow2 reader handles zlib only; hashing a large sparse disk is
-slow in Debug.
+Known open points: the load rule of the runner is switched off with `AVIARY_LOAD_WARN_ONLY=1`
+while the owner's apps keep the load above 8; the pinned qcow2 reader handles zlib only; hashing a
+sealed disk takes about 50 s in Debug, which is most of a small project build (55 s).
 
 ### 3.2 M2, run path (specification 3.1 to 3.4, 9.1 to 9.4, 9.13, 12.3, 12.8, 14)
 
@@ -143,8 +148,7 @@ for the owner before it starts: the Allow answer for `run.network.disable`.
 ## 4. Two releases
 
 The owner wants an app with every section visible, some marked "Coming soon", before the full
-v1. The scope below is the managing session's proposal; it becomes an amendment once the owner
-confirms it.
+v1. The owner confirmed the scope below on 27 November 2026; it is amendment C4.
 
 | Part | Preview | Full v1 |
 |---|---|---|
@@ -165,8 +169,8 @@ With the new working rules the estimate is 2% of weekly quota for each 1% of the
 
 | Week | Quota | Work | Result |
 |---|---|---|---|
-| To 27 November | 33% | Finish M1; spike 2; plan M2 | A real VM runs with Claude Code installed |
-| 27 November to 4 December | 70% | M2; the M6 shell with every screen | **Preview** |
+| To 27 November | 33% | Finish M1 | Done: a real VM runs with Claude Code installed |
+| 27 November to 4 December | 70% | Spike 2; M2; the M6 shell with every screen | **Preview** |
 | 4 to 11 December | 70% | M3 | Controlled network, credential injection |
 | 11 to 18 December | 70% | M4, M5 | Review, apply, Timeline |
 | 18 to 25 December | 70% | Rest of M6, M7, M11 | **Full v1** |
@@ -176,7 +180,7 @@ less quota.
 
 ## 6. Waiting on the owner
 
-1. Confirm the preview scope of section 4.
+1. (Done on 27 November: the preview scope is confirmed.)
 2. Confirm the Ubuntu key fingerprint (`docs/owner-test-plan.md` step 3.4).
 3. Go through `docs/owner-test-plan.md` sections 1 and 3.
 4. A real credential for spike 3 and the Claude Code bring-up, if it is not in Vault.

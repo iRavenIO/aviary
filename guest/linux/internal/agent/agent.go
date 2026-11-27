@@ -67,7 +67,8 @@ const (
 	RefusedPeerLog = 5
 )
 
-// Config is what an Agent needs. Every function must be set.
+// Config is what an Agent needs. Every function must be set, except
+// WaitNetwork.
 type Config struct {
 	// Version is the guest version sent in hello.
 	Version string
@@ -81,6 +82,12 @@ type Config struct {
 	Steps *provision.Runner
 	// InstallCA installs the build's CA certificate on configureBuild.
 	InstallCA func(ctx context.Context, certificate string) error
+	// WaitNetwork waits, with its own bound, for the VM's network on
+	// configureBuild, before the first step. Nil means no wait. An error
+	// is logged and the build goes on: a build with no network step can
+	// still succeed, and one that needs the network fails at its step with
+	// the real reason in the build log.
+	WaitNetwork func(ctx context.Context) error
 	// Manifest answers collectManifest.
 	Manifest func(ctx context.Context) (proto.Manifest, error)
 	// Clean answers cleanImage.

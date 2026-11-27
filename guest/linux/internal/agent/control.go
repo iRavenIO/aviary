@@ -356,6 +356,14 @@ func (a *Agent) configureBuild(ctx context.Context, m proto.ConfigureBuild) {
 		a.reply(proto.Status{State: StateConfigureFailed})
 		return
 	}
+	if a.cfg.WaitNetwork != nil {
+		start := time.Now()
+		if err := a.cfg.WaitNetwork(ctx); err != nil {
+			a.logf("configureBuild %s: the network is not up: %v", m.BuildID, err)
+		} else {
+			a.logf("network up after %s", time.Since(start).Round(time.Millisecond))
+		}
+	}
 	a.logf("configured build %s", m.BuildID)
 	a.reply(proto.Ready{})
 }

@@ -171,6 +171,24 @@ if [ -f /etc/default/apport ]; then
   sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
 fi
 
+step "network for later boots"
+# cloud-init wrote a netplan file that matches the MAC address of this build
+# VM. A VM cloned from this image has another address and would configure no
+# interface. This file matches the interface by name instead. It takes effect
+# at the next boot; this boot keeps its network.
+rm -f /etc/netplan/50-cloud-init.yaml
+cat > /etc/netplan/60-aviary.yaml <<'NETPLAN'
+network:
+  version: 2
+  ethernets:
+    aviary:
+      match:
+        name: "en*"
+      dhcp4: true
+      dhcp6: false
+NETPLAN
+chmod 0600 /etc/netplan/60-aviary.yaml
+
 step "cloud-init off for later boots"
 touch /etc/cloud/cloud-init.disabled
 

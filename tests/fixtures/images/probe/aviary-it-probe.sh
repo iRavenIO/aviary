@@ -20,20 +20,25 @@ say "start"
 say "machine-id=$(cat /etc/machine-id 2>/dev/null || echo none)"
 say "boot-id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo none)"
 
+# Linux lists a virtio file system device's tag in sysfs from 6.9 on. The kernel of Ubuntu
+# 24.04 is older, so there the mount aviary-guest made is the evidence of the device.
 device=no
-for tag in /sys/bus/virtio/drivers/virtiofs/*/tag; do
-  [ -r "$tag" ] || continue
-  if [ "$(tr -d '\0\n' <"$tag")" = rosetta ]; then device=yes; fi
+virtiofs=no
+for dev in /sys/bus/virtio/drivers/virtiofs/virtio*; do
+  [ -e "$dev" ] || continue
+  virtiofs=yes
+  if [ -r "$dev/tag" ] && [ "$(tr -d '\0\n' <"$dev/tag")" = rosetta ]; then device=yes; fi
 done
-say "rosetta-device=$device"
 
-# aviary-guest registers Rosetta when it starts. Give it a minute when the device is there.
+# aviary-guest registers Rosetta when it starts. Give it a minute when a device is there.
 registered=no
 for _ in $(seq 1 60); do
   if [ -e /proc/sys/fs/binfmt_misc/rosetta ]; then registered=yes; break; fi
-  [ "$device" = yes ] || break
+  [ "$virtiofs" = yes ] || break
   sleep 1
 done
+if grep -q '^rosetta /media/rosetta virtiofs ' /proc/mounts; then device=yes; fi
+say "rosetta-device=$device"
 say "rosetta-registered=$registered"
 
 if [ -x /usr/local/libexec/aviary-it-x86-hello ]; then

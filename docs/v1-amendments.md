@@ -243,6 +243,34 @@ The review suggests one gateway process per run (network stack and proxy togethe
 
 Spike 1 adds one fact: a listener inside the network stack, in the same process, served the guest at about 2 Gbit/s. It did not measure a hand-off to a second process, so it does not decide the question. Spike 3 builds the interception and is the place to compare.
 
+### C4. A preview release before the full v1 (spec 16, ADR 0006)
+
+The owner wants an app with every section visible before the full v1 is done, and confirmed
+this scope on 27 November 2026. The preview is cut after M2 and the shell part of M6. It does
+not change the v1 order of C2 and it removes nothing from v1.
+
+| Part | Preview | Full v1 |
+|---|---|---|
+| Run Claude Code in a disposable VM, terminal, images | Real | Real |
+| Dashboard, Runs, Images, Settings | Real | Real |
+| Review and apply | Marked "Coming soon"; changes leave as an output folder | Real |
+| Timeline and record | Marked "Coming soon" | Real |
+| Full gateway: proxy, credential injection, network policy | Marked "Coming soon"; traffic goes through the base netstack | Real |
+| Signing and notarization | No | Yes |
+
+Rules for the preview:
+
+- It does not keep the product's main security promise: the network is not controlled and
+  keys are not kept out of the VM. Its first screen says so in plain words, and so does its
+  README section.
+- A section marked "Coming soon" shows no control that looks as if it works.
+- No mandatory control is counted as closed because of the preview. Each one is still closed
+  by the step that builds its feature (C2).
+- Handing the preview to anyone but the owner is a release and needs the owner's word.
+
+Reason: a working app early shows faults in the run path and the screens while the costly
+parts (gateway, apply engine, record) are still to be built.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

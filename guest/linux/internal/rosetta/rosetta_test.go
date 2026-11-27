@@ -135,3 +135,49 @@ func TestMissingRuntimeInShare(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 }
+
+// untagged makes a root that looks like a guest on a kernel older than 6.9:
+// the device is there, its tag is not listed.
+func untagged(t *testing.T) string {
+	root := t.TempDir()
+	write(t, root, "/sys/bus/virtio/drivers/virtiofs/virtio3/modalias", "virtio:d0000001Av00001AF4")
+	write(t, root, binfmtDir+"/register", "")
+	return root
+}
+
+func TestUntaggedDeviceIsTriedByMount(t *testing.T) {
+	root := untagged(t)
+	write(t, root, Interpreter, "runtime")
+	r := &fakeRunner{}
+	res, err := (&Setup{Root: root, Runner: r}).Run(context.Background())
+	if err != nil || !res.Present || !res.Mounted || !res.Registered {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if len(r.calls) != 1 || r.calls[0] != "mount -t virtiofs -o ro rosetta /media/rosetta" {
+		t.Fatalf("calls %v", r.calls)
+	}
+}
+
+func TestUntaggedDeviceThatIsAnotherShareIsNoError(t *testing.T) {
+	root := untagged(t)
+	r := &fakeRunner{err: map[string]error{"mount -t virtiofs": errors.New("tag <rosetta> not found")}}
+	res, err := (&Setup{Root: root, Runner: r}).Run(context.Background())
+	if err != nil || res.Present || res.Mounted || res.Registered {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "media/rosetta")); err == nil {
+		t.Fatal("the mount point was left behind")
+	}
+}
+
+func TestPresence(t *testing.T) {
+	if p := (&Setup{Root: t.TempDir()}).Presence(); p != Absent {
+		t.Fatalf("empty root: %v", p)
+	}
+	if p := (&Setup{Root: withDevice(t)}).Presence(); p != Tagged {
+		t.Fatalf("tagged: %v", p)
+	}
+	if p := (&Setup{Root: untagged(t)}).Presence(); p != Untagged {
+		t.Fatalf("untagged: %v", p)
+	}
+}

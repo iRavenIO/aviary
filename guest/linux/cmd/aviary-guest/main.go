@@ -103,12 +103,14 @@ func config(console io.Writer) agent.Config {
 	ca := &provision.CA{Root: root, Runner: stdout}
 	collector := &manifest.Collector{Root: root, Runner: stdout}
 	cleaner := &clean.Cleaner{Root: root, Runner: stdout}
+	network := &provision.Network{Root: root}
 	return agent.Config{
-		Version:   version,
-		Root:      root,
-		IsHost:    isHost,
-		Steps:     &provision.Runner{},
-		InstallCA: ca.Install,
+		Version:     version,
+		Root:        root,
+		IsHost:      isHost,
+		Steps:       &provision.Runner{},
+		InstallCA:   ca.Install,
+		WaitNetwork: network.Wait,
 		Manifest: func(ctx context.Context) (proto.Manifest, error) {
 			m, err := collector.Collect(ctx)
 			if err != nil {

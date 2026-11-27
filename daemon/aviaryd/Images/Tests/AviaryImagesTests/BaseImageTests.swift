@@ -641,19 +641,21 @@ private func goldenRequest() throws -> GoldenBuildRequest {
         await h.remove()
     }
 
-    @Test func theBundledDefinitionIsNotPinnedYetSoItsBuildRefuses() async throws {
-        let h = try await BaseHarness()
-        let bundled = URL(fileURLWithPath: #filePath)
+    /// The bundled definition and the image builder must name the same Claude Code version:
+    /// the image builder refuses a build whose agent version differs from its pin.
+    @Test func theBundledDefinitionIsPinnedToTheImageBuildersVersion() throws {
+        let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("apps/Aviary/Resources/agents/claude-code.json")
-        let agent = try AgentDefinition.load(contentsOf: bundled)
-        #expect(!agent.install.isPinned)
-        await #expect(throws: AviaryError.self) {
-            _ = try await h.builder.build(h.request(agent: agent))
-        }
-        #expect(h.tool.calls.isEmpty)
-        await h.remove()
+        let agent = try AgentDefinition.load(
+            contentsOf: root.appendingPathComponent("apps/Aviary/Resources/agents/claude-code.json")
+        )
+        #expect(agent.install.isPinned)
+        #expect(try agent.install.resolvedScript().hasSuffix(" " + agent.install.version))
+        let pins = try String(
+            contentsOf: root.appendingPathComponent("imagebuilder/internal/seed/pins.go"),
+            encoding: .utf8)
+        #expect(pins.contains("ClaudeCodeVersion = \"\(agent.install.version)\""))
     }
 
     @Test func anotherBaseDefinitionIsRefused() async throws {

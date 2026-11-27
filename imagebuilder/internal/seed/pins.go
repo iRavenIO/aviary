@@ -18,14 +18,14 @@ const (
 
 	// ClaudeCodeReleaseBase is the release folder of Claude Code's native binaries.
 	ClaudeCodeReleaseBase = "https://downloads.claude.ai/claude-code-releases"
-	// ClaudeCodeVersion is the pinned Claude Code version. It stays empty until approval
-	// point B2, when the managing session reads it from <base>/latest. While it is empty,
-	// the seed command refuses to run.
-	ClaudeCodeVersion = ""
+	// ClaudeCodeVersion is the pinned Claude Code version, read from <base>/latest at
+	// approval point B2 on 27 November 2026.
+	ClaudeCodeVersion = "2.1.332"
 	// ClaudeCodeSHA256 is the SHA-256 of the linux-arm64 binary of ClaudeCodeVersion, read
-	// at B2 from that version's manifest.json after its signature is checked. Empty until
-	// then.
-	ClaudeCodeSHA256 = ""
+	// from that version's manifest.json after its signature was checked against the key
+	// with fingerprint 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE. The binary is
+	// 385475840 bytes.
+	ClaudeCodeSHA256 = "50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0"
 )
 
 // ClaudeCodeBinaryURL is the address of the native linux-arm64 binary of a version.

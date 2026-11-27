@@ -263,11 +263,11 @@ enum ProbeKit {
             printf 'PROJECT_PATH=%s\\n' \(StepFormat.shellQuoted(StepFormat.shellQuoted(projectPath))) > /etc/aviary-it/probe.env
             chmod 0644 /etc/aviary-it/probe.env
             base64 -d > /usr/local/libexec/aviary-it-probe <<'AVIARY_IT_EOF'
-            \(script.base64EncodedString(options: [.lineLength76Characters]))
+            \(script.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed]))
             AVIARY_IT_EOF
             chmod 0755 /usr/local/libexec/aviary-it-probe
             base64 -d > /etc/systemd/system/aviary-it-probe.service <<'AVIARY_IT_EOF'
-            \(unit.base64EncodedString(options: [.lineLength76Characters]))
+            \(unit.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed]))
             AVIARY_IT_EOF
             chmod 0644 /etc/systemd/system/aviary-it-probe.service
             systemctl daemon-reload

@@ -63,7 +63,7 @@ These are recorded where they belong; this list is for you to confirm or change.
 
 ## 3. M1, Linux VM and images
 
-State on 20 November 2026: the code is built and `make m1-gate` passes, but no VM has been booted. The steps below are what you can check now. The steps on real VMs are added after the managing session has run approval points B1 to B3.
+State on 27 November 2026: `make m1-gate` passes, and the managing session ran every VM scenario on real VMs (13 of 13 passed, under load). Steps 3.1 to 3.5 boot nothing. Steps 3.6 to 3.9 boot real VMs on your Mac.
 
 | Step | Command | Expected |
 |---|---|---|
@@ -73,7 +73,34 @@ State on 20 November 2026: the code is built and `make m1-gate` passes, but no V
 | 3.4 | `gpg --show-keys --with-fingerprint imagebuilder/keys/ubuntu-cloud-images.asc` | `D2EB 4462 6FDD C30B 513D 5BB7 1A5D 6C4C 7DB8 7C81`, `UEC Image Automatic Signing Key <cdimage@ubuntu.com>`. Compare it with the cloud image key on Ubuntu's security FAQ page (`wiki.ubuntu.com/SecurityTeam/FAQ`). This is the one check only you can close |
 | 3.5 | `ls .build/xcode/Build/Products/Debug/Aviary.app/Contents/Helpers` | `aviary`, `avx-imagebuilder`, `av-netstack` |
 
-Not verified by anyone yet: every boot, the base image build, the guest on real Linux, the vsock channels on a real VM, the build network, Rosetta in a run VM, cloud-init reading the seed, and all timings.
+### 3.1 Real VMs
+
+Before you start: at least 15 GB free, and a quiet Mac if you can. The runner refuses to boot when the 1-minute load is above the CPU count (8); add `AVIARY_LOAD_WARN_ONLY=1` to boot anyway and have the load recorded. The runs use `~/Library/Caches/aviary-m1` only. The Ubuntu image (592 MB) is already there; a base image is built on first use.
+
+| Step | Command | Expected |
+|---|---|---|
+| 3.6 | `AVIARY_ALLOW_VM=1 make test-integration SCENARIO=smoke` | `smoke: passed`. The Ubuntu image passes its signature and checksum checks and a VM says hello (the managing session measured 7.3 s) |
+| 3.7 | `AVIARY_ALLOW_VM=1 make test-integration SCENARIO=build-base` | `build-base: passed` in about 2 minutes (target 10). The line `base-checks` shows `claude.version=2.1.332`, the pinned SHA-256 twice, `agent.uid=1000` |
+| 3.8 | `AVIARY_ALLOW_VM=1 make m1-integration` | Ends with `m1-integration: passed`, 13 scenarios, about 25 minutes and about 70 boots. Needs Rosetta installed on the Mac for the last scenario |
+| 3.9 | `ls ~/.aviary "$HOME/Library/Application Support/Aviary"` | Both say "No such file or directory": no run touched the real folders |
+
+To free the disk afterwards (about 60 GB of sealed images, which are read-only and flagged immutable):
+
+```bash
+chflags -R nouchg ~/Library/Caches/aviary-m1/images && chmod -R u+w ~/Library/Caches/aviary-m1/images && rm -rf ~/Library/Caches/aviary-m1/images ~/Library/Caches/aviary-m1/aviary.sqlite* ~/Library/Caches/aviary-m1/{vms,work,blobs,logs,projects}
+```
+
+What the managing session measured on 27 November 2026, with the load between 2.9 and 9.6 on 8 CPUs:
+
+| What | Measured | Target |
+|---|---|---|
+| Base image build | 109 s, 2.65 GB | 600 s, 8 GB |
+| Hello after the start of a clone | 3.2 to 4.0 s over 25 boots | 10 s |
+| Project image with apt, Lua from source and shfmt (GI-1) | 74 s | none |
+| Rebuild after one apt package is added | 73 s | 180 s |
+| Digest of a sealed image after 10 boots | unchanged | unchanged |
+
+Not verified by anyone yet: the timings on a quiet Mac; boot timing under a set load (task 32, optional); a run VM with a workspace, a terminal or Claude Code started in it (M2); any network policy (M3). The build network in these runs is the Debug relay with no policy.
 
 ## 4. M2 and later
 

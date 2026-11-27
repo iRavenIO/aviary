@@ -2,7 +2,9 @@
 Description=Aviary guest agent
 # The guest serves vsock only. It needs no network, so it does not wait for one.
 DefaultDependencies=no
-After=local-fs.target systemd-remount-fs.service
+# It starts after systemd-tmpfiles-setup, which empties /tmp at boot: growpart and build
+# steps keep work files there, and a guest that started earlier lost them mid-run.
+After=local-fs.target systemd-remount-fs.service systemd-tmpfiles-setup.service
 Before=basic.target shutdown.target
 Conflicts=shutdown.target
 
