@@ -124,6 +124,16 @@ as_agent mv "$CK/own-file" "$CK/own-renamed" 2>&1 | prefix CHECK1-RENAME
 out "CHECK1 rename rc=${PIPESTATUS[0]}"
 as_agent touch "$CK/to-delete" && as_agent rm "$CK/to-delete" 2>&1 | prefix CHECK1-DELETE
 out "CHECK1 delete rc=${PIPESTATUS[0]} gone=$([ -e "$CK/to-delete" ] && echo no || echo yes)"
+# A file that came with the project (the guest shows it as root's): can agent change it in place,
+# remove it, and replace it by rename?
+as_agent sh -c 'echo "// s2" >> "$1"' _ "$PROJ/Makefile.js" 2>&1 | prefix CHECK1-EXISTING
+out "CHECK1 existing file: append rc=${PIPESTATUS[0]} guest-view=$(owner "$PROJ/Makefile.js")"
+as_agent sh -c 'cp "$1" "$1.s2tmp" && mv "$1.s2tmp" "$1"' _ "$PROJ/CHANGELOG.md" 2>&1 | prefix CHECK1-EXISTING
+out "CHECK1 existing file: replace by rename rc=${PIPESTATUS[0]} guest-view=$(owner "$PROJ/CHANGELOG.md")"
+as_agent rm "$PROJ/SUPPORT.md" 2>&1 | prefix CHECK1-EXISTING
+out "CHECK1 existing file: delete rc=${PIPESTATUS[0]}"
+as_agent sh -c 'echo x > "$1/docs/s2-new-in-existing-folder"' _ "$PROJ" 2>&1 | prefix CHECK1-EXISTING
+out "CHECK1 existing folder: create inside rc=${PIPESTATUS[0]}"
 root_err=$( { echo root > "$CK/root-file"; } 2>&1 )
 rc=$?
 out "CHECK1 root create rc=$rc guest-view=$(owner "$CK/root-file") $root_err"

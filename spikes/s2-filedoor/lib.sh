@@ -3,6 +3,9 @@
 
 S1_CACHE="${S1_CACHE:-$HOME/Library/Caches/aviary-spikes/s1}"
 CACHE="${S2_CACHE:-$HOME/Library/Caches/aviary-spikes/s2}"
+S2_CACHE="$CACHE"
+M1_CACHE="${M1_CACHE:-$HOME/Library/Caches/aviary-m1}"
+IMAGEBUILDER="${S2_IMAGEBUILDER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.build/go/avx-imagebuilder}"
 PROJECT="${S2_PROJECT:-$CACHE/project/eslint}"   # the test project, cloned on the Mac
 SHARE="${S2_SHARE:-$CACHE/vms/s2/share}"         # the share root; holds workspace/ (spec 9.2)
 MIN_START_GB="${S2_MIN_START_GB:-10}"

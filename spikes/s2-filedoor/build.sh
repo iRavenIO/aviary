@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 GO=/opt/homebrew/bin/go
-export GOTOOLCHAIN=local GOFLAGS=-mod=mod GOPROXY=off
+export GOTOOLCHAIN=local GOFLAGS=-mod=mod GOPROXY=off GOWORK=off
 
 mkdir -p build
 (cd netstack && "$GO" build -o ../build/s2-netstack .)

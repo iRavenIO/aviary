@@ -83,6 +83,7 @@ dpkg-query -W -f '${Package} ${Version}\n' nodejs npm git 2>&1 | prefix PREP-PKG
 FILL=/home/agent/s2-fill
 install -d -o agent -g agent $FILL
 cp /opt/s2/package.json $FILL/
+[ -d /opt/s2/members ] && cp -R /opt/s2/members/. $FILL/
 [ -f /opt/s2/package-lock.json ] && cp /opt/s2/package-lock.json $FILL/
 chown -R agent:agent $FILL
 as_agent npm config set fund false
@@ -92,17 +93,17 @@ if [ -f $FILL/package-lock.json ]; then
     out "PREP lockfile from the project"
 else
     out "PREP lockfile: the project has none; making one now"
-    logged npm-lock as_agent bash -c "cd $FILL && npm install --package-lock-only --ignore-scripts" || give_up npm-lock
+    logged npm-lock as_agent bash -c "cd $FILL && npm install --package-lock-only --ignore-scripts --package-lock=true" || give_up npm-lock
     cp $FILL/package-lock.json /opt/s2/package-lock.json
 fi
 out "PREP lockfile sha256=$(sha256sum < /opt/s2/package-lock.json | cut -d' ' -f1) package.json sha256=$(sha256sum < /opt/s2/package.json | cut -d' ' -f1)"
 chmod 0644 /opt/s2/package.json /opt/s2/package-lock.json
 
-logged npm-fill as_agent bash -c "cd $FILL && npm ci --ignore-scripts --no-audit --no-fund" || give_up npm-fill
+logged npm-fill as_agent bash -c "cd $FILL && npm ci --ignore-scripts --no-audit --no-fund --package-lock=true" || give_up npm-fill
 out "PREP node_modules after fill: $(du -sh $FILL/node_modules | cut -f1), $(find $FILL/node_modules -type f | wc -l) files"
 rm -rf $FILL/node_modules
 # The timed runs use --offline; check here that the cache is complete.
-logged npm-offline-check as_agent bash -c "cd $FILL && npm ci --offline --ignore-scripts --no-audit --no-fund" || give_up npm-offline-check
+logged npm-offline-check as_agent bash -c "cd $FILL && npm ci --offline --ignore-scripts --no-audit --no-fund --package-lock=true" || give_up npm-offline-check
 rm -rf $FILL/node_modules
 logged npm-cache-verify as_agent npm cache verify
 out "PREP npm cache size: $(du -sh /home/agent/.npm | cut -f1)"
