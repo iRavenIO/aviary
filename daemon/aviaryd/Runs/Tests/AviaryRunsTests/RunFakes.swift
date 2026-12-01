@@ -109,8 +109,10 @@ final class FakeRecords: RunRecords, Sendable {
 
 struct FakeProjects: RunProjectResolving {
     let path: String
+    var log: CallLog?
     func project(forFolder startingFolder: String) async throws(AviaryError) -> ProjectRecord {
-        ProjectRecord(id: "proj-abc123", path: path, name: "proj", volumeID: 1, fileID: 1)
+        log?.add("projects.create")
+        return ProjectRecord(id: "proj-abc123", path: path, name: "proj", volumeID: 1, fileID: 1)
     }
 }
 
@@ -401,6 +403,9 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
     private let log: CallLog
     let root: URL
     let failOpen = Mutex<AviaryError?>(nil)
+    /// `failOpen` applies from this call on. The first call is the early check of the start.
+    let failOpenFromCall = Mutex(1)
+    private let openCalls = Mutex(0)
     let failVerify = Mutex(false)
     let failBuild = Mutex<AviaryError?>(nil)
     let failFinish = Mutex<AviaryError?>(nil)
@@ -413,7 +418,13 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
 
     func openProject(path: String) throws(AviaryError) -> any RunProjectShare {
         log.add("workspaces.open")
-        if let error = failOpen.withLock({ $0 }) { throw error }
+        let call = openCalls.withLock { value -> Int in
+            value += 1
+            return value
+        }
+        if let error = failOpen.withLock({ $0 }), call >= failOpenFromCall.withLock({ $0 }) {
+            throw error
+        }
         return FakeShare(log: log, failVerify: failVerify.withLock { $0 })
     }
 

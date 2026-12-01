@@ -71,11 +71,33 @@ public struct StartRunReply: Codable, Sendable, Equatable {
     public var runId: String
     public var banner: String
     public var warnings: [String]
+    /// Whether the terminal filter is on for this run (`security.terminalFilter`). Nil, from an
+    /// older daemon, means on.
+    public var terminalFilter: Bool?
 
-    public init(runId: String, banner: String = "", warnings: [String] = []) {
+    public init(
+        runId: String, banner: String = "", warnings: [String] = [], terminalFilter: Bool? = nil
+    ) {
         self.runId = runId
         self.banner = banner
         self.warnings = warnings
+        self.terminalFilter = terminalFilter
+    }
+}
+
+extension AviaryError {
+    /// The message of the refusal a daemon gives while it stops. Spec is silent: the error codes
+    /// are a closed list, so the CLI knows this refusal (exit 75) by code and this text.
+    public static let daemonStoppingMessage = "The Aviary daemon is stopping. Try again later."
+
+    /// The refusal of a `startRun` that arrives while the daemon stops.
+    public static var daemonStopping: AviaryError {
+        AviaryError(.invalidState, message: daemonStoppingMessage)
+    }
+
+    /// Whether this is the refusal of a daemon that is stopping.
+    public var isDaemonStopping: Bool {
+        code == .invalidState && message == Self.daemonStoppingMessage
     }
 }
 
@@ -101,11 +123,13 @@ public struct RunSummary: Codable, Sendable, Equatable {
     public var endedAt: EpochMicroseconds?
     public var cwd: String
     public var profile: String
+    /// The absolute path of `runs/<run-id>/workspace/` when that folder exists, else nil.
+    public var outputFolder: String?
 
     public init(
         id: String, projectId: String, agentId: String, state: RunState, exitCode: Int? = nil,
         startedAt: EpochMicroseconds? = nil, endedAt: EpochMicroseconds? = nil,
-        cwd: String, profile: String
+        cwd: String, profile: String, outputFolder: String? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -116,6 +140,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         self.endedAt = endedAt
         self.cwd = cwd
         self.profile = profile
+        self.outputFolder = outputFolder
     }
 }
 

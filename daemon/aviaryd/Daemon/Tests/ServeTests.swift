@@ -1,0 +1,1011 @@
+import AviaryConfig
+import AviaryKit
+import AviaryStorage
+import AviaryTestSupport
+import Darwin
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AviaryRuns
+@testable import aviaryd
+
+// `aviaryd serve` and its API (M2 plan task 14). The listener is anonymous and the services are
+// fakes: no VM starts, and nothing reads or changes the real `~/.aviary` or the real data folder.
+// Every path is under the sandbox's temporary folder.
+
+// MARK: Fakes
+
+/// A value behind a lock, shared by reference (`Mutex` cannot be copied into a closure).
+final class Shared<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) { self.value = value }
+
+    func withLock<T>(_ body: (inout Value) throws -> T) rethrows -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return try body(&value)
+    }
+}
+
+/// The relay's end of one terminal socket pair. It answers `ping` with `EXIT` and records when it
+/// sees the end of the stream, which is what the daemon's own copy of the client's end would
+/// otherwise prevent.
+final class FakeRelayEnd: Sendable {
+    let sawEOF = Shared(false)
+    let received = Shared(Data())
+    private let descriptor: Int32
+
+    init(descriptor: Int32) {
+        self.descriptor = descriptor
+        let fd = descriptor
+        let eof = sawEOF
+        let received = received
+        DispatchQueue.global().async {
+            // A bounded wait: a daemon that keeps its copy never lets the stream end.
+            let deadline = Date().addingTimeInterval(8)
+            var buffer = [UInt8](repeating: 0, count: 256)
+            while Date() < deadline {
+                var item = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                guard poll(&item, 1, 100) > 0 else { continue }
+                let count = read(fd, &buffer, buffer.count)
+                if count == 0 {
+                    eof.withLock { $0 = true }
+                    break
+                }
+                if count < 0 { break }
+                received.withLock { $0.append(contentsOf: buffer.prefix(count)) }
+                if String(decoding: buffer.prefix(count), as: UTF8.self).contains("ping") {
+                    _ = write(fd, "EXIT", 4)
+                }
+            }
+            close(fd)
+        }
+    }
+}
+
+/// A coordinator that records what it is asked and starts nothing.
+final class FakeRuns: RunControlling {
+    let started = Shared<[StartRunRequest]>([])
+    let stopped = Shared<[RunID]>([])
+    let active = Shared<[RunID]>([])
+    let relays = Shared<[FakeRelayEnd]>([])
+    let recoverCalls = Shared(0)
+    let recovered: [RunID]
+    let startError: AviaryError?
+    /// A hook that sees each stop before it happens, in order.
+    let order: Shared<[String]>
+    /// The id the next start returns. Nil: a new one.
+    let launchID: RunID?
+
+    init(
+        recovered: [RunID] = [], startError: AviaryError? = nil,
+        order: Shared<[String]> = Shared([]), launchID: RunID? = nil
+    ) {
+        self.launchID = launchID
+        self.recovered = recovered
+        self.startError = startError
+        self.order = order
+    }
+
+    static func newID() -> RunID { RunID(generator: ULIDGenerator()) }
+
+    func start(
+        _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
+    ) async throws(AviaryError) -> RunLaunch {
+        started.withLock { $0.append(request) }
+        if let startError { throw startError }
+        progress(RunProgress(text: "waiting for the image build to finish"))
+        var pair: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+            throw AviaryError(.internal, message: "socketpair failed")
+        }
+        relays.withLock { $0.append(FakeRelayEnd(descriptor: pair[1])) }
+        let id = launchID ?? Self.newID()
+        active.withLock { $0.append(id) }
+        // `closeOnDealloc: false`: only the daemon's explicit close may close this end.
+        return RunLaunch(
+            runId: id, banner: "Aviary banner", warnings: ["a warning"],
+            terminal: FileHandle(fileDescriptor: pair[0], closeOnDealloc: false))
+    }
+
+    func stop(_ id: RunID) async throws(AviaryError) {
+        guard active.withLock({ $0.contains(id) }) else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        stopped.withLock { $0.append(id) }
+        order.withLock { $0.append("stop") }
+        active.withLock { $0.removeAll { $0 == id } }
+    }
+
+    var activeRuns: [RunID] { active.withLock { $0 } }
+
+    func recover() async throws(AviaryError) -> [RunID] {
+        recoverCalls.withLock { $0 += 1 }
+        order.withLock { $0.append("recover") }
+        return recovered
+    }
+}
+
+struct FakeReader: RunReading {
+    var runs: [Run]
+
+    func list(_ filter: RunListRequest) async throws(AviaryError) -> [Run] {
+        let found = runs.filter { filter.projectId == nil || $0.projectId == filter.projectId }
+        return Array(found.dropFirst(filter.offset).prefix(filter.limit))
+    }
+
+    func get(_ id: RunID) async throws(AviaryError) -> Run? { runs.first { $0.id == id } }
+
+    static func run(
+        _ id: RunID, state: RunState = .interrupted, effectiveConfig: RecordJSON? = nil
+    ) -> Run {
+        Run(
+            id: id, projectId: "web-app-91c2e0", agentId: "claude-code", state: state,
+            cwd: "/tmp/web", profile: "strict", filesystemMode: .isolated, guestUser: .agent,
+            networkMode: .allowlist, effectiveConfig: effectiveConfig)
+    }
+}
+
+/// Everything one serve test needs.
+final class ServeFixture: Sendable {
+    let box: DaemonSandbox
+    let runs: FakeRuns
+    let services: ServeServices
+    let closeCalls = Shared(0)
+    let makeCount = Shared(0)
+    let order: Shared<[String]>
+
+    let builds: Shared<[String]>
+    let buildRecoveryError: AviaryError?
+
+    init(
+        runs: FakeRuns? = nil, stored: [Run] = [], order: Shared<[String]> = Shared([]),
+        builds: [String] = [], buildRecoveryError: AviaryError? = nil,
+        outputFolder: String? = nil
+    ) throws {
+        self.builds = Shared(builds)
+        self.buildRecoveryError = buildRecoveryError
+        box = try DaemonSandbox()
+        self.order = order
+        let fake = runs ?? FakeRuns(order: order)
+        self.runs = fake
+        let store = ConfigStore(
+            homeDirectory: box.sandbox.home, root: ConfigRoot(path: box.sandbox.root),
+            fileSystem: LocalConfigStoreFileSystem(), physicalMemory: 16 << 30,
+            clock: { Date() })
+        let close = closeCalls
+        let order = order
+        let recovered = self.builds
+        let buildError = buildRecoveryError
+        services = ServeServices(
+            runs: fake, reader: FakeReader(runs: stored), config: store,
+            effectiveConfig: { _, _ in Data("{}".utf8) },
+            outputFolder: { _ in outputFolder },
+            recoverBuilds: { () async throws(AviaryError) -> [String] in
+                order.withLock { $0.append("builds") }
+                if let buildError { throw buildError }
+                return recovered.withLock { $0 }
+            },
+            sweepStaging: {
+                order.withLock { $0.append("sweep") }
+                return []
+            },
+            close: {
+                close.withLock { $0 += 1 }
+                order.withLock { $0.append("close") }
+            })
+    }
+
+    func remove() { box.remove() }
+
+    func environment(
+        policy: PeerPolicy = .debug(), ready: Shared<DaemonListener?>
+    ) -> ServeEnvironment {
+        let services = services
+        let make = makeCount
+        let order = order
+        return ServeEnvironment(
+            makeServices: { _ in
+                make.withLock { $0 += 1 }
+                return services
+            },
+            policy: { policy }, target: { _ in .anonymous },
+            ready: { listener in
+                order.withLock { $0.append("listen") }
+                ready.withLock { $0 = listener }
+            })
+    }
+
+    func runner(_ environment: ServeEnvironment) -> ForegroundRunner {
+        ForegroundRunner(
+            environment: box.environment,
+            makeServices: { (_: ForegroundSetup) throws(AviaryError) -> any ForegroundServices in
+                throw AviaryError(.internal, message: "not a build")
+            },
+            allowsDebugOptions: true, serveEnvironment: environment)
+    }
+
+    var arguments: [String] { ["serve"] + box.options }
+}
+
+/// A serve in a task, with its listener.
+struct RunningServe {
+    let task: Task<Int32, Never>
+    let listener: DaemonListener
+
+    /// Stops it as SIGTERM does (the task is cancelled) and returns the exit status.
+    func stop() async -> Int32 {
+        task.cancel()
+        return await task.value
+    }
+
+    func connection(policy: PeerPolicy = .debug()) -> DaemonConnection {
+        DaemonConnection(endpoint: listener.endpoint, policy: policy)
+    }
+}
+
+func startServe(
+    _ fixture: ServeFixture, policy: PeerPolicy = .debug()
+) async throws -> RunningServe {
+    let ready = Shared<DaemonListener?>(nil)
+    let runner = fixture.runner(fixture.environment(policy: policy, ready: ready))
+    let arguments = fixture.arguments
+    let task = Task { await runner.run(arguments) }
+    for _ in 0..<500 {
+        if let listener = ready.withLock({ $0 }) {
+            return RunningServe(task: task, listener: listener)
+        }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    task.cancel()
+    throw AviaryError(.internal, message: "serve did not open its listener: \(await task.value)")
+}
+
+func waitUntil(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    return condition()
+}
+
+func validRequest() -> StartRunRequest {
+    StartRunRequest(
+        agentId: "claude-code", projectRoot: "/tmp/aviary-t14", workingFolder: "/tmp/aviary-t14")
+}
+
+/// A raw client: sends bytes the typed client never would.
+final class RawClient: @unchecked Sendable {
+    private final class Sink: NSObject, RunProgressSink {
+        func runProgress(_ line: Data) {}
+    }
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func claim() -> Bool {
+            lock.withLock {
+                defer { done = true }
+                return !done
+            }
+        }
+    }
+
+    private let connection: NSXPCConnection
+
+    init(_ endpoint: NSXPCListenerEndpoint) {
+        connection = NSXPCConnection(listenerEndpoint: endpoint)
+        connection.remoteObjectInterface = XPCInterface.daemon()
+        connection.resume()
+    }
+
+    deinit { connection.invalidate() }
+
+    /// The error of a `startRun` with these bytes, or nil when the call failed on the wire.
+    func startRun(_ request: Data) async -> AviaryError? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<AviaryError?, Never>) in
+            let once = Once()
+            let proxy = connection.remoteObjectProxyWithErrorHandler { _ in
+                if once.claim() { continuation.resume(returning: nil) }
+            }
+            guard let typed = proxy as? any AviaryDaemonProtocol else {
+                continuation.resume(returning: nil)
+                return
+            }
+            typed.startRun(request: request, progress: Sink()) { payload, terminal, error in
+                try? terminal?.close()
+                guard once.claim() else { return }
+                continuation.resume(
+                    returning: error.flatMap {
+                        try? JSONDecoder().decode(AviaryError.self, from: $0)
+                    })
+            }
+        }
+    }
+}
+
+// MARK: Tests
+
+@Suite struct ServeTests {
+    // MARK: The happy path
+
+    @Test func answersHelloStartListAndStop() async throws {
+        let id = FakeRuns.newID()
+        let fixture = try ServeFixture(stored: [FakeReader.run(id)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+
+        let info = try await client.hello()
+        #expect(info.protocolVersion == ProtocolVersion.current)
+
+        let lines = Shared<[String]>([])
+        let started = try await client.startRun(
+            validRequest(), progress: { line in lines.withLock { $0.append(line.text) } })
+        #expect(started.reply.banner == "Aviary banner")
+        #expect(started.reply.warnings == ["a warning"])
+        let terminal = try #require(started.terminal)
+        #expect(await waitUntil { !lines.withLock { $0 }.isEmpty })
+
+        // The agent's side: a word goes in, the exit marker comes back.
+        try terminal.write(contentsOf: Data("ping".utf8))
+        let answer = try #require(try terminal.read(upToCount: 4))
+        #expect(String(decoding: answer, as: UTF8.self) == "EXIT")
+        try terminal.close()
+
+        #expect(fixture.runs.started.withLock { $0.count } == 1)
+        #expect(fixture.runs.started.withLock { $0[0].projectRoot } == "/tmp/aviary-t14")
+
+        let listed = try await client.listRuns()
+        #expect(listed.map(\.id) == [id.rawValue])
+        #expect(listed[0].state == .interrupted)
+        let one = try await client.getRun(id.rawValue)
+        #expect(one.projectId == "web-app-91c2e0")
+
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func theSummaryCarriesTheOutputFolderOfListAndGet() async throws {
+        let id = FakeRuns.newID()
+        let fixture = try ServeFixture(
+            stored: [FakeReader.run(id)], outputFolder: "/data/runs/r1/workspace")
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        #expect(try await client.listRuns().first?.outputFolder == "/data/runs/r1/workspace")
+        #expect(try await client.getRun(id.rawValue).outputFolder == "/data/runs/r1/workspace")
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func aRunWithoutAFolderHasNoOutputFolder() async throws {
+        let id = FakeRuns.newID()
+        let fixture = try ServeFixture(stored: [FakeReader.run(id)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        #expect(try await client.getRun(id.rawValue).outputFolder == nil)
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test(arguments: [(false as Bool?, false), (true, true), (nil, true)])
+    func theStartReplyCarriesTheTerminalFilterOfTheFrozenConfig(
+        setting: Bool?, expected: Bool
+    ) async throws {
+        let id = FakeRuns.newID()
+        var security: [String: RecordJSON] = [:]
+        if let setting { security["terminalFilter"] = .bool(setting) }
+        let config = RecordJSON.object(["security": .object(security)])
+        let fixture = try ServeFixture(
+            runs: FakeRuns(launchID: id),
+            stored: [FakeReader.run(id, state: .running, effectiveConfig: config)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let started = try await client.startRun(validRequest(), progress: { _ in })
+        try? started.terminal?.close()
+        #expect(started.reply.terminalFilter == expected)
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func aRunWhoseRowCannotBeReadKeepsTheFilterOn() async throws {
+        // The fake reader holds no row for the started run.
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let started = try await client.startRun(validRequest(), progress: { _ in })
+        try? started.terminal?.close()
+        #expect(started.reply.terminalFilter == true)
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func stopRunReturnsTheSummary() async throws {
+        let runs = FakeRuns()
+        let id = FakeRuns.newID()
+        runs.active.withLock { $0 = [id] }
+        let fixture = try ServeFixture(runs: runs, stored: [FakeReader.run(id)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let summary = try await client.stopRun(id.rawValue)
+        #expect(summary.id == id.rawValue)
+        #expect(runs.stopped.withLock { $0 } == [id])
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func recoversBeforeItListens() async throws {
+        let order = Shared<[String]>([])
+        let runs = FakeRuns(recovered: [FakeRuns.newID()], order: order)
+        let fixture = try ServeFixture(runs: runs, order: order)
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        #expect(runs.recoverCalls.withLock { $0 } == 1)
+        #expect(fixture.box.capture.errorText.contains("Interrupted"))
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    // MARK: The lock
+
+    @Test func aSecondServeOnOneRootExits75() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+
+        // The second serve gets the same folders, so it meets the first one's lock.
+        let ready = Shared<DaemonListener?>(nil)
+        let runner = fixture.runner(fixture.environment(ready: ready))
+        let status = await runner.run(fixture.arguments)
+        #expect(status == DaemonExit.unavailable)
+        #expect(fixture.box.capture.errorText.contains("already running"))
+        // Only the first serve made services.
+        #expect(fixture.makeCount.withLock { $0 } == 1)
+        #expect(ready.withLock { $0 } == nil)
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    // MARK: Negative tests at the trust boundary
+
+    @Test func aPeerThePolicyRefusesGetsNoAnswer() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        // The daemon accepts only another user id, so this process is refused.
+        let serving = try await startServe(fixture, policy: .sameUser(uid: geteuid() &+ 1))
+        let client = serving.connection()
+        await #expect(throws: (any Error).self) { _ = try await client.hello() }
+        await #expect(throws: (any Error).self) { _ = try await client.startRun(validRequest()) }
+        #expect(fixture.runs.started.withLock { $0.isEmpty })
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func aMalformedRequestGetsAnErrorAndTheDaemonStaysUp() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let raw = RawClient(serving.listener.endpoint)
+
+        let garbage = await raw.startRun(Data("not json {{{".utf8))
+        #expect(garbage != nil)
+
+        let wrongShape = await raw.startRun(Data("{\"agentId\": 7}".utf8))
+        #expect(wrongShape != nil)
+
+        // Over the limit: more than the daemon reads.
+        let huge = await raw.startRun(
+            Data(repeating: 0x20, count: DaemonAPI.Limit.requestBytes + 1))
+        #expect(huge?.code == .invalidState)
+
+        // A terminal size that would not fit the 16-bit frame fields.
+        var wide = validRequest()
+        wide.columns = 70_000
+        let wideError = await raw.startRun(try XPCEnvelope.encode(wide))
+        #expect(wideError?.code == .invalidState)
+
+        // None of them reached the coordinator, and the daemon still answers.
+        #expect(fixture.runs.started.withLock { $0.isEmpty })
+        let client = serving.connection()
+        _ = try await client.hello()
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func requestFieldsAreBounded() throws {
+        func refuses(_ change: (inout StartRunRequest) -> Void) throws -> Bool {
+            var request = validRequest()
+            change(&request)
+            do {
+                _ = try DaemonAPI.parse(startRequest: try XPCEnvelope.encode(request))
+                return false
+            } catch {
+                return error.code == .invalidState
+            }
+        }
+        #expect(try !refuses { _ in })
+        #expect(try refuses { $0.agentId = "" })
+        #expect(try refuses { $0.projectRoot = "relative/path" })
+        #expect(try refuses { $0.workingFolder = "/a\0b" })
+        #expect(try refuses { $0.columns = 0 })
+        #expect(try refuses { $0.rows = Int.max })
+        #expect(try refuses { $0.term = "xterm\u{1B}[31m" })
+        #expect(try refuses { $0.environment = ["A=B": "x"] })
+        #expect(try refuses { $0.environment = ["A": "x\0y"] })
+        #expect(try refuses { $0.arguments = Array(repeating: "a", count: 5000) })
+        #expect(try refuses { $0.cpus = 0 })
+        #expect(try refuses { $0.cpus = 100_000 })
+        #expect(try refuses { $0.imageVersion = -1 })
+        #expect(try refuses { $0.memory = String(repeating: "9", count: 100) })
+    }
+
+    @Test func stopRunOfAnUnknownIdIsNotFound() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        for text in [
+            FakeRuns.newID().rawValue, "../../etc/passwd", "", String(repeating: "x", count: 5000),
+        ] {
+            do {
+                _ = try await client.stopRun(text)
+                Issue.record("stopRun of \"\(text.prefix(20))\" did not fail")
+            } catch let error as AviaryError {
+                #expect(error.code == .notFound)
+                // The reply never echoes a long id back.
+                #expect(error.message.count < 200)
+            }
+        }
+        let unknown = FakeRuns.newID()
+        await #expect(throws: AviaryError.self) { _ = try await client.getRun(unknown.rawValue) }
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func listRunsRefusesAnOutOfRangePage() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        for page in [
+            RunListRequest(limit: 0), RunListRequest(limit: 1_000_000), RunListRequest(offset: -1),
+        ] {
+            do {
+                _ = try await client.listRuns(page)
+                Issue.record("listRuns accepted a page it should refuse")
+            } catch let error as AviaryError {
+                #expect(error.code == .invalidState)
+            }
+        }
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func aConfigPathOutsideTheRootIsRefused() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let raw = NSXPCConnection(listenerEndpoint: serving.listener.endpoint)
+        raw.remoteObjectInterface = XPCInterface.daemon()
+        raw.resume()
+        defer { raw.invalidate() }
+        let error: AviaryError? = await withCheckedContinuation { continuation in
+            let proxy = raw.remoteObjectProxyWithErrorHandler { _ in
+                continuation.resume(returning: nil)
+            }
+            guard let typed = proxy as? any AviaryDaemonProtocol else {
+                continuation.resume(returning: nil)
+                return
+            }
+            typed.readConfigFile(path: "/etc/passwd") { _, error in
+                continuation.resume(
+                    returning: error.flatMap {
+                        try? JSONDecoder().decode(AviaryError.self, from: $0)
+                    })
+            }
+        }
+        #expect(error?.code == .notFound)
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    // MARK: The terminal descriptor
+
+    @Test func theDaemonsCopyOfTheTerminalIsClosedAfterTheReply() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let started = try await client.startRun(validRequest())
+        let terminal = try #require(started.terminal)
+        let relay = try #require(fixture.runs.relays.withLock { $0.first })
+        // The client still holds the end, so the relay's end sees no end of stream yet.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!relay.sawEOF.withLock { $0 })
+        // When the client closes, the relay's end sees the end of stream. It does so only when
+        // no other copy of the client's end is open, the daemon's included.
+        try terminal.close()
+        #expect(await waitUntil { relay.sawEOF.withLock { $0 } })
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    // MARK: Stop
+
+    @Test func aStopEndsActiveRunsThenClosesThenExits0() async throws {
+        let order = Shared<[String]>([])
+        let runs = FakeRuns(order: order)
+        let a = FakeRuns.newID()
+        let b = FakeRuns.newID()
+        runs.active.withLock { $0 = [a, b] }
+        let fixture = try ServeFixture(runs: runs, order: order)
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+
+        let status = await serving.stop()
+        #expect(status == DaemonExit.success)
+        #expect(Set(runs.stopped.withLock { $0 }) == [a, b])
+        // Recovery of runs and builds, the sweep, the listener, both stops, then the close.
+        #expect(
+            order.withLock { $0 }
+                == ["recover", "builds", "sweep", "listen", "stop", "stop", "close"])
+        #expect(fixture.closeCalls.withLock { $0 } == 1)
+        // The listener is closed: a new client gets no answer.
+        let late = serving.connection()
+        await #expect(throws: (any Error).self) { _ = try await late.hello() }
+        late.close()
+    }
+
+    @Test func theStopFunctionEndsEveryActiveRun() async {
+        let runs = FakeRuns()
+        let ids = (0..<3).map { _ in FakeRuns.newID() }
+        runs.active.withLock { $0 = ids }
+        await ServeShutdown.stopActiveRuns(runs, startsInFlight: { 0 }, log: { _ in })
+        #expect(Set(runs.stopped.withLock { $0 }) == Set(ids))
+        #expect(runs.activeRuns.isEmpty)
+    }
+
+    @Test func aRunThatCannotBeStoppedDoesNotHoldUpTheOthers() async {
+        final class Stubborn: RunControlling {
+            let good = FakeRuns()
+            let bad = FakeRuns.newID()
+            var activeRuns: [RunID] { good.activeRuns + remaining.withLock { $0 } }
+            let remaining = Shared<[RunID]>([])
+            let logged = Shared<[String]>([])
+            init() { remaining.withLock { $0 = [bad] } }
+            func start(
+                _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
+            ) async throws(AviaryError) -> RunLaunch {
+                throw AviaryError(.internal, message: "unused")
+            }
+            func stop(_ id: RunID) async throws(AviaryError) {
+                if id == bad {
+                    remaining.withLock { $0.removeAll() }
+                    throw AviaryError(.internal, message: "stuck")
+                }
+                try await good.stop(id)
+            }
+            func recover() async throws(AviaryError) -> [RunID] { [] }
+        }
+        let runs = Stubborn()
+        let ok = FakeRuns.newID()
+        runs.good.active.withLock { $0 = [ok] }
+        let logged = runs.logged
+        await ServeShutdown.stopActiveRuns(
+            runs, startsInFlight: { 0 }, log: { line in logged.withLock { $0.append(line) } })
+        #expect(runs.good.stopped.withLock { $0 } == [ok])
+        #expect(logged.withLock { $0.count } == 1)
+    }
+
+    @Test func aRunStartedWhileStoppingIsRefused() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let state = ServeState()
+        state.beginStop()
+        let api = DaemonAPI(services: fixture.services, state: state)
+        let error: AviaryError? = await withCheckedContinuation { continuation in
+            api.startRun(
+                request: (try? XPCEnvelope.encode(validRequest())) ?? Data(),
+                progress: NullProgress()
+            ) { _, terminal, error in
+                try? terminal?.close()
+                continuation.resume(
+                    returning: error.flatMap {
+                        try? JSONDecoder().decode(AviaryError.self, from: $0)
+                    })
+            }
+        }
+        #expect(error?.code == .invalidState)
+        #expect(error?.isDaemonStopping == true)
+        #expect(fixture.runs.started.withLock { $0.isEmpty })
+    }
+
+    // MARK: H1: builds and staging are recovered before the listener opens
+
+    @Test func buildsAreRecoveredAndStagingSweptBeforeTheListenerOpens() async throws {
+        let order = Shared<[String]>([])
+        let fixture = try ServeFixture(order: order, builds: ["build-1"])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let seen = order.withLock { $0 }
+        #expect(Array(seen.prefix(4)) == ["recover", "builds", "sweep", "listen"])
+        #expect(fixture.box.capture.errorText.contains("build-1"))
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func aFailedBuildRecoveryStopsBeforeListening() async throws {
+        let fixture = try ServeFixture(
+            buildRecoveryError: AviaryError(.internal, message: "disk"))
+        defer { fixture.remove() }
+        let ready = Shared<DaemonListener?>(nil)
+        let status = await fixture.runner(fixture.environment(ready: ready)).run(
+            fixture.arguments)
+        #expect(status == DaemonExit.failure)
+        #expect(ready.withLock { $0 } == nil)
+        #expect(fixture.closeCalls.withLock { $0 } == 1)
+    }
+
+    // MARK: L6: a Debug serve needs its own root
+
+    @Test func aDebugServeWithoutARootIsRefusedAndTouchesNothing() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let ready = Shared<DaemonListener?>(nil)
+        let runner = fixture.runner(fixture.environment(ready: ready))
+        for arguments in [["serve"], ["serve", "--data-root", fixture.box.dataRoot]] {
+            #expect(await runner.run(arguments) == DaemonExit.usage)
+        }
+        #expect(fixture.box.capture.errorText.contains("--root"))
+        #expect(fixture.makeCount.withLock { $0 } == 0)
+        #expect(ready.withLock { $0 } == nil)
+    }
+
+    // MARK: M3: the stop has a deadline, a second signal and counts starts
+
+    /// A coordinator whose stop never ends until it is cancelled.
+    final class Hanging: RunControlling {
+        let id = FakeRuns.newID()
+        let entered = Shared(false)
+        var activeRuns: [RunID] { [id] }
+        func start(
+            _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
+        ) async throws(AviaryError) -> RunLaunch {
+            throw AviaryError(.internal, message: "unused")
+        }
+        func stop(_ id: RunID) async throws(AviaryError) {
+            entered.withLock { $0 = true }
+            try? await Task.sleep(for: .seconds(3600))
+        }
+        func recover() async throws(AviaryError) -> [RunID] { [] }
+    }
+
+    private func hangingFixture() throws -> (ServeFixture, Hanging) {
+        let fixture = try ServeFixture()
+        let hanging = Hanging()
+        return (fixture, hanging)
+    }
+
+    private func serveWithHangingStop(
+        deadline: Duration, signals: Shared<(@Sendable () -> Void)?>, hanging: Hanging,
+        fixture: ServeFixture
+    ) async throws -> RunningServe {
+        var changed = fixture.services
+        changed.runs = hanging
+        let services = changed
+        let ready = Shared<DaemonListener?>(nil)
+        var environment = fixture.environment(ready: ready)
+        environment.makeServices = { _ in services }
+        environment.stopDeadline = deadline
+        environment.stopSignals = { handler in
+            signals.withLock { $0 = handler }
+            return {}
+        }
+        let runner = fixture.runner(environment)
+        let arguments = fixture.arguments
+        let task = Task { await runner.run(arguments) }
+        let listening = await waitUntil { ready.withLock { $0 } != nil }
+        guard listening, let listener = ready.withLock({ $0 }) else {
+            task.cancel()
+            throw AviaryError(.internal, message: "serve did not listen")
+        }
+        return RunningServe(task: task, listener: listener)
+    }
+
+    @Test func aStopThatTakesTooLongEndsAtTheDeadlineWithoutClosingTheDatabase() async throws {
+        let (fixture, hanging) = try hangingFixture()
+        defer { fixture.remove() }
+        let signals = Shared<(@Sendable () -> Void)?>(nil)
+        let serving = try await serveWithHangingStop(
+            deadline: .milliseconds(200), signals: signals, hanging: hanging, fixture: fixture)
+        #expect(await serving.stop() == DaemonExit.failure)
+        #expect(hanging.entered.withLock { $0 })
+        #expect(fixture.closeCalls.withLock { $0 } == 0)
+        #expect(fixture.box.capture.errorText.contains("did not stop cleanly"))
+    }
+
+    @Test func aSecondSignalEndsAStuckStopAtOnce() async throws {
+        let (fixture, hanging) = try hangingFixture()
+        defer { fixture.remove() }
+        let signals = Shared<(@Sendable () -> Void)?>(nil)
+        // An hour: only the second signal can end this stop in time.
+        let serving = try await serveWithHangingStop(
+            deadline: .seconds(3600), signals: signals, hanging: hanging, fixture: fixture)
+        serving.task.cancel()
+        #expect(
+            await waitUntil { hanging.entered.withLock { $0 } && signals.withLock { $0 } != nil })
+        let fire = try #require(signals.withLock { $0 })
+        fire()
+        #expect(await serving.task.value == DaemonExit.failure)
+    }
+
+    @Test func theDeadlineAndTheForceEndTheRaceAndAFinishedJobWins() async {
+        let quiet: @Sendable (String) -> Void = { _ in }
+        let finished = await ServeShutdown.run(
+            deadline: .seconds(3600), force: ForceStop(), log: quiet, work: {})
+        #expect(finished)
+        let late = await ServeShutdown.run(
+            deadline: .milliseconds(50), force: ForceStop(), log: quiet,
+            work: { try? await Task.sleep(for: .seconds(3600)) })
+        #expect(!late)
+        let forced = ForceStop()
+        forced.fire()
+        let cut = await ServeShutdown.run(
+            deadline: .seconds(3600), force: forced, log: quiet,
+            work: { try? await Task.sleep(for: .seconds(3600)) })
+        #expect(!cut)
+    }
+
+    @Test func aStartStillInFlightIsWaitedForAndItsRunIsStopped() async {
+        let runs = FakeRuns()
+        let late = FakeRuns.newID()
+        let inFlight = Shared(1)
+        let task = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            // The start ends: its run now exists, then the count drops.
+            runs.active.withLock { $0 = [late] }
+            inFlight.withLock { $0 = 0 }
+        }
+        await ServeShutdown.stopActiveRuns(
+            runs, startsInFlight: { inFlight.withLock { $0 } }, log: { _ in })
+        await task.value
+        #expect(runs.stopped.withLock { $0 } == [late])
+    }
+
+    @Test func theStateCountsStartsAndRefusesNewOnesOnceStopping() {
+        let state = ServeState()
+        #expect(state.beginStart())
+        #expect(state.startsInFlight == 1)
+        state.beginStop()
+        #expect(!state.beginStart())
+        #expect(state.startsInFlight == 1)
+        state.endStart()
+        #expect(state.startsInFlight == 0)
+    }
+
+    @Test func aStartRunInsideTheCoordinatorIsCountedUntilItReturns() async throws {
+        final class Gated: RunControlling {
+            let open = Shared(false)
+            let inside = Shared(false)
+            var activeRuns: [RunID] { [] }
+            func start(
+                _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
+            ) async throws(AviaryError) -> RunLaunch {
+                inside.withLock { $0 = true }
+                while !open.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+                throw AviaryError(.internal, message: "refused")
+            }
+            func stop(_ id: RunID) async throws(AviaryError) {}
+            func recover() async throws(AviaryError) -> [RunID] { [] }
+        }
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let gated = Gated()
+        var changed = fixture.services
+        changed.runs = gated
+        let state = ServeState()
+        let api = DaemonAPI(services: changed, state: state)
+        let finished = Shared(false)
+        api.startRun(
+            request: (try? XPCEnvelope.encode(validRequest())) ?? Data(), progress: NullProgress()
+        ) { _, terminal, _ in
+            try? terminal?.close()
+            finished.withLock { $0 = true }
+        }
+        #expect(await waitUntil { gated.inside.withLock { $0 } })
+        #expect(state.startsInFlight == 1)
+        gated.open.withLock { $0 = true }
+        #expect(await waitUntil { finished.withLock { $0 } })
+        #expect(state.startsInFlight == 0)
+    }
+
+    @Test func aChosenImageVersionIsRefused() throws {
+        var request = validRequest()
+        request.imageVersion = 3
+        #expect(throws: AviaryError.self) {
+            _ = try DaemonAPI.parse(startRequest: try XPCEnvelope.encode(request))
+        }
+    }
+
+    // MARK: Start-up refusals
+
+    @Test func aBuildWithoutATeamIdentifierDoesNotListen() async throws {
+        #expect(throws: AviaryError.self) { try PeerPolicy.release(teamIdentifier: "") }
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let ready = Shared<DaemonListener?>(nil)
+        var environment = fixture.environment(ready: ready)
+        environment.policy = { () throws(AviaryError) -> PeerPolicy in
+            try PeerPolicy.release(teamIdentifier: "")
+        }
+        let status = await fixture.runner(environment).run(fixture.arguments)
+        #expect(status == DaemonExit.failure)
+        #expect(ready.withLock { $0 } == nil)
+        #expect(fixture.makeCount.withLock { $0 } == 0)
+    }
+
+    @Test func aFailedRecoveryStopsBeforeListening() async throws {
+        final class Failing: RunControlling {
+            var activeRuns: [RunID] { [] }
+            func start(
+                _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
+            ) async throws(AviaryError) -> RunLaunch {
+                throw AviaryError(.internal, message: "unused")
+            }
+            func stop(_ id: RunID) async throws(AviaryError) {}
+            func recover() async throws(AviaryError) -> [RunID] {
+                throw AviaryError(.internal, message: "disk")
+            }
+        }
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        var changed = fixture.services
+        changed.runs = Failing()
+        let services = changed
+        let ready = Shared<DaemonListener?>(nil)
+        let environment = ServeEnvironment(
+            makeServices: { _ in services }, policy: { .debug() }, target: { _ in .anonymous },
+            ready: { listener in ready.withLock { $0 = listener } })
+        let status = await fixture.runner(environment).run(fixture.arguments)
+        #expect(status == DaemonExit.failure)
+        #expect(ready.withLock { $0 } == nil)
+        #expect(fixture.closeCalls.withLock { $0 } == 1)
+    }
+
+    // MARK: Arguments and names
+
+    @Test func theServeCommandParses() throws {
+        #expect(
+            try ForegroundArguments.parse(["serve"], allowsDebugOptions: true)
+                == .serve(options: ForegroundOptions()))
+        let parsed = try ForegroundArguments.parse(
+            ["serve", "--root", "/r", "--data-root", "/d"], allowsDebugOptions: true)
+        #expect(parsed == .serve(options: ForegroundOptions(configRoot: "/r", dataRoot: "/d")))
+        #expect(throws: ForegroundUsageError.self) {
+            try ForegroundArguments.parse(["serve", "--root", "/r"], allowsDebugOptions: false)
+        }
+        #expect(throws: ForegroundUsageError.self) {
+            try ForegroundArguments.parse(["serve", "--project", "/p"], allowsDebugOptions: true)
+        }
+        #expect(throws: ForegroundUsageError.self) {
+            try ForegroundArguments.parse(["serve", "extra"], allowsDebugOptions: true)
+        }
+    }
+
+    @Test func theServiceNameFollowsTheRoot() {
+        #expect(ServeEnvironment.live.target(nil) == .machService(ServiceName.release))
+        #if DEBUG
+            #expect(
+                ServeEnvironment.live.target("/tmp/root")
+                    == .machService(ServiceName.debug(root: "/tmp/root")))
+        #endif
+    }
+}
+
+final class NullProgress: NSObject, RunProgressSink {
+    func runProgress(_ line: Data) {}
+}

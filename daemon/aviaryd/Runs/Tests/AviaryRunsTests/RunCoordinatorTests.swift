@@ -18,8 +18,9 @@ import Testing
         #expect(end == .completed(code: 3, signal: 0))
         #expect(
             w.log.all == [
-                "images.choose", "records.insert", "records.setImage", "workspaces.open",
-                "share.verify", "vms.start", "records.setVM", "workspaces.build",
+                "workspaces.open", "share.close", "projects.create", "images.choose",
+                "records.insert", "records.setImage", "workspaces.open", "share.verify",
+                "vms.start", "records.setVM", "workspaces.build",
                 "channels.waitForHello",
                 "relay.make", "channels.attachTerminal", "send.configureRun", "send.startAgent",
                 "relay.start", "records.running", "relay.close", "vms.stop",
@@ -255,7 +256,8 @@ import Testing
         w.free.withLock { $0 = 1 << 30 }
         await #expect(throws: AviaryError.self) { try await w.startRunning() }
         #expect(w.onlyRun?.state == .failed)
-        #expect(!w.log.has("workspaces.open"))
+        // Only the early check of the root opened the project; no share was made for the VM.
+        #expect(w.log.all.filter { $0 == "workspaces.open" }.count == 1)
         #expect(!w.log.has("vms.start"))
     }
 
@@ -543,6 +545,8 @@ enum FailurePoint: String, CaseIterable, Sendable, CustomTestStringConvertible {
     func arm(_ w: World) {
         switch self {
         case .projectRootRefused:
+            // The early check passes; the refusal comes when the VM's share is opened.
+            w.workspaces.failOpenFromCall.withLock { $0 = 2 }
             w.workspaces.failOpen.withLock {
                 $0 = AviaryError(.shareRefused, message: "The root is a mount point.")
             }

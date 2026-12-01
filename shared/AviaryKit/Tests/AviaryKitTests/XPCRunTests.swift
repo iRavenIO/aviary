@@ -288,4 +288,31 @@ final class XPCPolicyTests: XCTestCase {
         for key in ["\"cpus\"", "\"waitForImage\""] { XCTAssertTrue(json.contains(key)) }
         XCTAssertFalse(json.contains("\"profile\""))
     }
+
+    func testNewOptionalFieldsAreCodedAndOldEncodingsStillDecode() throws {
+        let reply = StartRunReply(runId: "r", terminalFilter: false)
+        let back = try XPCEnvelope.decode(
+            StartRunReply.self, from: try XPCEnvelope.encode(reply))
+        XCTAssertEqual(back.terminalFilter, false)
+        let summary = RunSummary(
+            id: "r", projectId: "p", agentId: "a", state: .completed, cwd: "/c", profile: "strict",
+            outputFolder: "/data/runs/r/workspace")
+        let summaryBack = try XPCEnvelope.decode(
+            RunSummary.self, from: try XPCEnvelope.encode(summary))
+        XCTAssertEqual(summaryBack.outputFolder, "/data/runs/r/workspace")
+        // An older daemon sends neither field.
+        let oldReply = Data(#"{"runId":"r","banner":"","warnings":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(StartRunReply.self, from: oldReply).terminalFilter)
+        let oldSummary = Data(
+            #"{"id":"r","projectId":"p","agentId":"a","state":"completed","cwd":"/c","profile":"x"}"#
+                .utf8)
+        XCTAssertNil(try JSONDecoder().decode(RunSummary.self, from: oldSummary).outputFolder)
+    }
+
+    func testTheStoppingRefusalIsKnownByItsCodeAndText() {
+        XCTAssertTrue(AviaryError.daemonStopping.isDaemonStopping)
+        XCTAssertFalse(AviaryError(.invalidState, message: "Other.").isDaemonStopping)
+        XCTAssertFalse(
+            AviaryError(.internal, message: AviaryError.daemonStoppingMessage).isDaemonStopping)
+    }
 }

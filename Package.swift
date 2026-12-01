@@ -127,7 +127,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "aviaryd",
-            dependencies: ["AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryKit"],
+            dependencies: [
+                "AviaryRuns", "AviaryWorkspace", "AviaryVM", "AviaryTelemetry", "AviaryImages",
+                "AviaryConfig", "AviaryStorage", "AviaryKit",
+            ],
             path: "daemon/aviaryd/Daemon",
             exclude: ["Tests"]
         ),
@@ -135,8 +138,9 @@ let package = Package(
         .testTarget(
             name: "AviarydTests",
             dependencies: [
-                "aviaryd", "AviaryTestSupport", "AviaryImages", "AviaryConfig", "AviaryStorage",
-                "AviaryKit", .product(name: "GRDB", package: "GRDB.swift"),
+                "aviaryd", "AviaryTestSupport", "AviaryRuns", "AviaryWorkspace", "AviaryVM",
+                "AviaryTelemetry", "AviaryImages", "AviaryConfig", "AviaryStorage", "AviaryKit",
+                .product(name: "GRDB", package: "GRDB.swift"),
             ],
             path: "daemon/aviaryd/Daemon/Tests"
         ),

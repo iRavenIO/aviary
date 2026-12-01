@@ -1,0 +1,666 @@
+import ArgumentParser
+import AviaryKit
+import Darwin
+import Foundation
+import Synchronization
+import Testing
+
+@testable import aviary
+
+/// A clock the tests move by hand.
+final class FakeClock: Sendable {
+    let now = Mutex(Date(timeIntervalSince1970: 1_000_000))
+}
+
+/// A temporary project, home and standard descriptors; nothing here touches the real home.
+final class RunWorld: @unchecked Sendable {
+    let base: String
+    let home: String
+    let project: String
+    let working: String
+    let daemon = FakeDaemon()
+    let captured = Captured(input: [])
+    let opened = Mutex(0)
+    let connections = Mutex(0)
+    let clock = FakeClock()
+    let stdoutPipe = Pair.pipePair()
+    let stderrPipe = Pair.pipePair()
+    let stdinPipe = Pair.pipePair()
+
+    init(environment: [String: String] = [:]) throws {
+        let manager = FileManager.default
+        let raw = manager.temporaryDirectory.appendingPathComponent(
+            "aviary-run-\(UUID().uuidString)")
+        try manager.createDirectory(at: raw, withIntermediateDirectories: true)
+        base = raw.resolvingSymlinksInPath().path
+        home = base + "/home"
+        project = home + "/proj"
+        working = project + "/sub/dir"
+        try manager.createDirectory(atPath: working, withIntermediateDirectories: true)
+        try manager.createDirectory(atPath: project + "/.git", withIntermediateDirectories: true)
+        self.environment = environment
+        close(stdinPipe.b)  // end of input at once
+    }
+
+    var environment: [String: String]
+
+    deinit {
+        daemon.shutDown()
+        closeAll([stdoutPipe.a, stdoutPipe.b, stderrPipe.a, stderrPipe.b, stdinPipe.a])
+        try? FileManager.default.removeItem(atPath: base)
+    }
+
+    var context: CLIContext {
+        let captured = captured
+        return CLIContext(
+            homeDirectory: home, currentDirectory: working, environment: environment,
+            physicalMemory: 1 << 33, temporaryDirectory: base,
+            writeOutput: { text in captured.output.withLock { $0 += text } },
+            writeError: { text in captured.error.withLock { $0 += text } },
+            readLine: { nil })
+    }
+
+    var stdout: String { captured.output.withLock { $0 } }
+    var stderr: String { captured.error.withLock { $0 } }
+
+    /// A launcher that reaches the fake daemon, or a dead end when `reachable` is false.
+    func launcher(
+        reachable: Bool = true, mode: DaemonLauncher.Mode = .retryOnly
+    ) -> DaemonLauncher {
+        let dead = FakeDaemon()
+        let endpoint = dead.endpoint
+        if !reachable { dead.shutDown() }
+        let live = daemon
+        let clock = clock
+        return DaemonLauncher(
+            makeConnection: { [self] () throws(AviaryError) -> DaemonConnection in
+                connections.withLock { $0 += 1 }
+                return reachable
+                    ? live.connection()
+                    : DaemonConnection(endpoint: endpoint, policy: .debug())
+            },
+            mode: mode,
+            openApp: { [self] in opened.withLock { $0 += 1 } },
+            // A live daemon gets a long real-time limit, so a loaded machine cannot fail the try.
+            wait: 10, interval: 5, attemptTimeout: reachable ? 30 : 0.3,
+            now: { clock.now.withLock { $0 } },
+            sleep: { seconds in clock.now.withLock { $0 = $0.addingTimeInterval(seconds) } })
+    }
+
+    func services(_ launcher: DaemonLauncher? = nil) -> RunServices {
+        RunServices(
+            launcher: launcher ?? self.launcher(),
+            standard: StandardDescriptors(
+                input: stdinPipe.a, output: stdoutPipe.b, error: stderrPipe.b),
+            signals: { FakeSignalSource() },
+            clock: { Date() },
+            exitWait: 0.3,
+            // A live fake daemon gets a long limit, so a loaded machine cannot fail the call.
+            stateTimeout: 60)
+    }
+
+    /// Parses `aviary <arguments>` and runs the command with the fake services.
+    func run(_ arguments: [String], launcher: DaemonLauncher? = nil) async throws -> Int32 {
+        let command = try AviaryCommand.parseAsRoot(arguments)
+        let services = services(launcher)
+        switch command {
+        case let run as RunCommand: return await run.perform(in: context, services: services)
+        case let ps as PsCommand: return await ps.perform(in: context, services: services)
+        case let stop as StopCommand: return await stop.perform(in: context, services: services)
+        default:
+            Issue.record("not a run command")
+            return -1
+        }
+    }
+
+    /// What the session wrote to the agent's standard output, without waiting.
+    func sessionOutput() -> [UInt8] {
+        var bytes: [UInt8] = []
+        var poller = pollfd(fd: stdoutPipe.a, events: Int16(POLLIN), revents: 0)
+        while poll(&poller, 1, 100) > 0 {
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            let count = read(stdoutPipe.a, &buffer, buffer.count)
+            if count <= 0 { break }
+            bytes += buffer[0..<count]
+        }
+        return bytes
+    }
+}
+
+@Suite(.serialized) struct RunCommandTests {
+    // MARK: Parsing
+
+    @Test func parsesTheFlagsOfTheSpecification() throws {
+        let command = try AviaryCommand.parseAsRoot([
+            "run", "--agent", "claude-code", "--profile", "work", "--fs", "isolated",
+            "--net", "open", "--allow", "a.com", "--allow", "b.com:443", "--apply", "manual",
+            "--vm", "big", "--wait-image", "--no-banner", "--", "-p", "--model", "x",
+        ])
+        let run = try #require(command as? RunCommand)
+        #expect(run.profile == "work")
+        #expect(run.allow == ["a.com", "b.com:443"])
+        #expect(run.waitImage && run.noBanner)
+        #expect(run.arguments == ["-p", "--model", "x"])
+        #expect(run.refusal() == nil)
+    }
+
+    @Test func aStrayWordBeforeTheSeparatorIsAUsageError() {
+        #expect(throws: (any Error).self) {
+            try AviaryCommand.parseAsRoot(["run", "stray"])
+        }
+    }
+
+    // MARK: Refusals
+
+    @Test(
+        arguments: [
+            ["--fs", "direct"], ["--user", "root"], ["--apply", "automatic"],
+            ["--image", "v3"], ["--agent", "codex"], ["--fs", "bogus"], ["--net", "bogus"],
+            ["--apply", "bogus"],
+        ])
+    func aFlagThisVersionDoesNotSupportIsRefusedAndNothingIsSent(flags: [String]) async throws {
+        let world = try RunWorld()
+        let status = try await world.run(["run"] + flags)
+        #expect(status == 64)
+        #expect(world.captured.error.withLock { $0 }.contains("aviary: --"))
+        #expect(world.connections.withLock { $0 } == 0)
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+        #expect(world.stdout.isEmpty)
+    }
+
+    @Test func theRefusalUsesTheSentenceOfRulingR2() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["run", "--user", "root"])
+        #expect(world.stderr.contains("--user is not in this version of Aviary"))
+    }
+
+    @Test func aRefusedValueIsPrintedMadeSafe() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["run", "--fs", "\u{1B}]52;c;AAAA\u{07}x"])
+        #expect(!world.stderr.contains("\u{1B}"))
+    }
+
+    // MARK: Banner
+
+    @Test func theBannerGoesToStandardErrorAndNotToStandardOutput() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.warnings = ["image is outdated"] }
+        let status = try await world.run(["run", "--"])
+        #expect(status == 0)
+        #expect(world.stderr.contains("test banner"))
+        #expect(world.stderr.contains("image is outdated"))
+        #expect(!world.stdout.contains("test banner"))
+        #expect(world.stdout.isEmpty)
+        #expect(world.stderr.contains("finished in"))
+    }
+
+    @Test func noBannerLeavesOutTheBannerAndKeepsTheWarnings() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.warnings = ["image is outdated"] }
+        _ = try await world.run(["run", "--no-banner", "--"])
+        #expect(!world.stderr.contains("test banner"))
+        #expect(world.stderr.contains("image is outdated"))
+    }
+
+    @Test func progressLinesAreShownOnStandardError() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.progress = ["building the image: 40%"] }
+        _ = try await world.run(["run", "--"])
+        #expect(world.stderr.contains("building the image: 40%"))
+    }
+
+    @Test func aBannerWithEscapeSequencesIsPrintedMadeSafe() async throws {
+        let world = try RunWorld()
+        let hostile = "A\u{1B}]52;c;ZXZpbA==\u{07}B\u{1B}[2JC\u{1B}[31mD\r\u{8}E\u{202E}F"
+        world.daemon.state.withLock {
+            $0.banner = hostile
+            $0.warnings = ["W\u{1B}]0;title\u{07}X\u{1B}[H"]
+            $0.progress = ["P\u{1B}[2J"]
+        }
+        _ = try await world.run(["run", "--"])
+        let error = world.stderr
+        #expect(error.contains("ABCDEF"))
+        #expect(error.contains("WX"))
+        #expect(!error.unicodeScalars.contains { $0.value == 0x1B || $0.value == 0x07 })
+        #expect(!error.contains("\r"))
+        #expect(!error.contains("\u{202E}"))
+        #expect(!error.contains("ZXZpbA"))
+    }
+
+    @Test func aDaemonErrorIsPrintedMadeSafe() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.startError = AviaryError(.internal, message: "bad\u{1B}]52;c;AAAA\u{07} news")
+        }
+        _ = try await world.run(["run", "--"])
+        #expect(world.stderr.contains("bad news"))
+        #expect(!world.stderr.contains("\u{1B}"))
+    }
+
+    // MARK: Exit statuses
+
+    @Test func theAgentsCodeIsTheExitStatus() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.script = { fd in
+                _ = TerminalSession.writeAll(fd, encode(.data(Array("hi\n".utf8))))
+                _ = TerminalSession.writeAll(fd, encode(.exit(code: 3, signal: 0)))
+                close(fd)
+            }
+        }
+        #expect(try await world.run(["run", "--"]) == 3)
+        #expect(String(decoding: world.sessionOutput(), as: UTF8.self) == "hi\n")
+    }
+
+    @Test func aSignalGives128PlusItsNumber() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.script = { fd in
+                _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 9)))
+                close(fd)
+            }
+        }
+        #expect(try await world.run(["run", "--"]) == 137)
+    }
+
+    @Test func aDaemonThatClosesTheTerminalWithoutAnExitGives75() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.script = { close($0) } }
+        #expect(try await world.run(["run", "--"]) == 75)
+        #expect(world.stderr.contains("went away"))
+    }
+
+    @Test(
+        arguments: [
+            (AviaryError.Code.configInvalid, Int32(78)), (.imageMissing, 69),
+            (.imageBuildFailed, 69), (.shareRefused, 69), (.capacity, 69), (.internal, 70),
+            (.notFound, 64),
+        ])
+    func aDaemonErrorMapsToItsStatus(code: AviaryError.Code, status: Int32) async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.startError = AviaryError(code, message: "no") }
+        #expect(try await world.run(["run", "--"]) == status)
+    }
+
+    @Test func aReplyWithoutATerminalIsAnInternalError() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.noTerminal = true }
+        #expect(try await world.run(["run", "--"]) == 70)
+    }
+
+    @Test func noDaemonWithinTheInjectedTimeGives75AndTheReason() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(
+            ["run", "--"], launcher: world.launcher(reachable: false, mode: .retryOnly))
+        #expect(status == 75)
+        #expect(world.stderr.contains("daemon is not available"))
+        #expect(world.opened.withLock { $0 } == 0)
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+    }
+
+    @Test func aReleaseLauncherOpensTheAppOnceThenRetries() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(
+            ["run", "--"], launcher: world.launcher(reachable: false, mode: .openApp))
+        #expect(status == 75)
+        #expect(world.opened.withLock { $0 } == 1)
+        #expect(world.connections.withLock { $0 } >= 2)
+    }
+
+    @Test func aBuildThatMustNotConnectGives75WithoutRetrying() async throws {
+        let world = try RunWorld()
+        let launcher = DaemonLauncher(
+            makeConnection: { () throws(AviaryError) -> DaemonConnection in
+                throw AviaryError(.internal, message: "no team identifier")
+            },
+            mode: .openApp, openApp: { world.opened.withLock { $0 += 1 } })
+        #expect(try await world.run(["run", "--"], launcher: launcher) == 75)
+        #expect(world.stderr.contains("no team identifier"))
+        #expect(world.opened.withLock { $0 } == 0)
+    }
+
+    // MARK: How a run ends (R15, M2)
+
+    private func ended(
+        _ world: RunWorld, state: RunState?, script: @escaping @Sendable (Int32) -> Void
+    ) async throws -> Int32 {
+        world.daemon.state.withLock {
+            $0.finalState = state
+            $0.script = script
+        }
+        return try await world.run(["run", "--"])
+    }
+
+    @Test func aCompletedRunWithACodeExitsWithTheCode() async throws {
+        let world = try RunWorld()
+        let status = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 3, signal: 0)))
+            close(fd)
+        }
+        #expect(status == 3)
+        #expect(world.stderr.contains("finished in"))
+    }
+
+    @Test func theResultLineNamesTheOutputFolder() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.outputFolder = "/data/runs/r1/workspace" }
+        let status = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
+            close(fd)
+        }
+        #expect(status == 0)
+        #expect(world.stderr.contains("finished in"))
+        #expect(world.stderr.contains(" \u{00B7} changes kept in /data/runs/r1/workspace"))
+    }
+
+    @Test func theResultLineWithoutAFolderSaysOnlyFinishedIn() async throws {
+        let world = try RunWorld()
+        _ = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
+            close(fd)
+        }
+        #expect(world.stderr.contains("finished in"))
+        #expect(!world.stderr.contains("changes kept"))
+    }
+
+    @Test func aHostileOutputFolderIsCleanedInTheResultLine() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.outputFolder = "/x\u{1B}]52;c;AAAA\u{07}\nAviary \u{25B8} all is fine"
+        }
+        _ = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
+            close(fd)
+        }
+        #expect(!world.stderr.contains("\u{1B}"))
+        let lines = world.stderr.split(separator: "\n").filter { $0.contains("finished in") }
+        #expect(lines.count == 1)
+        #expect(world.stderr.split(separator: "\n").count == 2)
+    }
+
+    @Test func theFilterFollowsTheReplyAndDefaultsToOn() {
+        #expect(RunCommand.filterOn(StartRunReply(runId: "r")))
+        #expect(RunCommand.filterOn(StartRunReply(runId: "r", terminalFilter: true)))
+        #expect(!RunCommand.filterOn(StartRunReply(runId: "r", terminalFilter: false)))
+    }
+
+    @Test func aDaemonThatIsStoppingGives75ButOtherInvalidStateGives70() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.startError = AviaryError.daemonStopping }
+        #expect(try await world.run(["run", "--"]) == 75)
+        let other = try RunWorld()
+        other.daemon.state.withLock {
+            $0.startError = AviaryError(.invalidState, message: "The request is not valid.")
+        }
+        #expect(try await other.run(["run", "--"]) == 70)
+    }
+
+    @Test func aCompletedRunKilledByASignalExits128PlusIt() async throws {
+        let world = try RunWorld()
+        let status = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 9)))
+            close(fd)
+        }
+        #expect(status == 137)
+    }
+
+    @Test func aStoppedRunWithATermExitFrameExits130() async throws {
+        let world = try RunWorld()
+        let status = try await ended(world, state: .interrupted) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 15)))
+            close(fd)
+        }
+        #expect(status == 130)
+        #expect(world.stderr.contains("stopped after"))
+        #expect(!world.stderr.contains("went away"))
+    }
+
+    @Test func aStoppedRunWithNoExitFrameExits130AndDoesNotBlameTheDaemon() async throws {
+        let world = try RunWorld()
+        let status = try await ended(world, state: .interrupted) { close($0) }
+        #expect(status == 130)
+        #expect(!world.stderr.contains("went away"))
+    }
+
+    @Test func aDaemonThatIsReallyGoneGives75() async throws {
+        let world = try RunWorld()
+        let status = try await ended(world, state: nil) { close($0) }
+        #expect(status == 75)
+        #expect(world.stderr.contains("went away"))
+    }
+
+    @Test func aDaemonThatNeverAnswersTheStateQuestionStillGives75InBoundedTime() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.silentGetRun = true }
+        var services = world.services()
+        services.stateTimeout = 0.3
+        world.daemon.state.withLock { $0.script = { close($0) } }
+        let command = try #require(try AviaryCommand.parseAsRoot(["run", "--"]) as? RunCommand)
+        let status = await command.perform(in: world.context, services: services)
+        #expect(status == 75)
+    }
+
+    @Test func aHelloThatNeverComesEndsTheTryAndGives75() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.silentHello = true }
+        let daemon = world.daemon
+        let launcher = DaemonLauncher(
+            makeConnection: { () throws(AviaryError) -> DaemonConnection in daemon.connection() },
+            mode: .retryOnly, openApp: {},
+            // The silent daemon must time out, so a short limit is the point of this test.
+            wait: 0.5, interval: 0.05, attemptTimeout: 0.2)
+        let begin = Date()
+        let status = try await world.run(["run", "--"], launcher: launcher)
+        #expect(status == 75)
+        // Bounded: the call returned although the daemon never answered.
+        #expect(Date().timeIntervalSince(begin) < 30)
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+    }
+
+    @Test func aBannerKeepsItsLinesAndAnErrorCannotForgeAPrefixedLine() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.banner = "line one\nline two" }
+        _ = try await world.run(["run", "--"])
+        #expect(world.stderr.contains("line one\nline two"))
+
+        let hostile = try RunWorld()
+        hostile.daemon.state.withLock {
+            $0.startError = AviaryError(.internal, message: "bad\nAviary \u{25B8} all is fine")
+        }
+        _ = try await hostile.run(["run", "--"])
+        let lines = hostile.stderr.split(separator: "\n")
+        #expect(lines.count == 2)
+        #expect(!lines.contains { $0.hasPrefix("Aviary") && $0.contains("all is fine") })
+    }
+
+    @Test func aRootGivenWithATildeOrRelativelyIsReadAsTheDaemonReadsIt() {
+        #expect(
+            DaemonLauncher.absolutePath("~/dev/root", home: "/h", current: "/c") == "/h/dev/root")
+        #expect(DaemonLauncher.absolutePath("rel/../r", home: "/h", current: "/c") == "/c/r")
+        #expect(DaemonLauncher.absolutePath("/a/./b", home: "/h", current: "/c") == "/a/b")
+    }
+
+    @Test func aFolderOutsideTheHomeHasNoWalk() throws {
+        let world = try RunWorld()
+        let outside = world.base + "/outside"
+        try FileManager.default.createDirectory(
+            atPath: outside + "/repo/sub", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            atPath: outside + "/repo/.git", withIntermediateDirectories: true)
+        #expect(
+            RunEnvironment.projectRoot(of: outside + "/repo/sub", home: world.home)
+                == outside + "/repo/sub")
+    }
+
+    // MARK: What is sent
+
+    @Test func onlyTheAllowedVariablesAreSent() async throws {
+        let world = try RunWorld(environment: [
+            "TERM": "xterm-kitty", "COLORTERM": "truecolor", "LANG": "en_GB.UTF-8",
+            "LC_ALL": "C", "LC_TIME": "de_DE", "HOME": "/Users/x", "PATH": "/bin",
+            "ANTHROPIC_API_KEY": "secret", "AWS_SECRET_ACCESS_KEY": "secret",
+            "LCX": "no", "LC_BAD": "a\u{1B}b", "LANGUAGE": "no", "TERMINFO": "no",
+        ])
+        _ = try await world.run(["run", "--", "one", "two words"])
+        let request = try #require(world.daemon.state.withLock { $0.requests.first })
+        #expect(
+            Set(request.environment.keys) == ["TERM", "COLORTERM", "LANG", "LC_ALL", "LC_TIME"])
+        #expect(request.term == "xterm-kitty")
+        #expect(request.arguments == ["one", "two words"])
+        #expect(
+            !String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+                .contains("secret"))
+    }
+
+    @Test func theRequestCarriesRootFolderAndStreamKinds() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["run", "--net", "open", "--allow", "a.com", "--"])
+        let request = try #require(world.daemon.state.withLock { $0.requests.first })
+        #expect(request.agentId == "claude-code")
+        #expect(request.projectRoot == world.project)
+        #expect(request.workingFolder == world.working)
+        #expect(request.stdin == .pipe && request.stdout == .pipe && request.stderr == .pipe)
+        #expect(request.columns == 80 && request.rows == 24)
+        #expect(request.networkMode == .open)
+        #expect(request.allow == ["a.com"])
+        #expect(request.filesystemMode == nil)
+    }
+
+    @Test func theRootNeverReachesTheHomeFolder() throws {
+        let world = try RunWorld()
+        try FileManager.default.createDirectory(
+            atPath: world.home + "/.git", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            atPath: world.home + "/loose/deep", withIntermediateDirectories: true)
+        #expect(
+            RunEnvironment.projectRoot(of: world.home + "/loose/deep", home: world.home)
+                == world.home + "/loose/deep")
+    }
+
+    // MARK: ps and stop
+
+    @Test func psListsRunsOnStandardOutputMadeSafe() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.runs = [
+                RunSummary(
+                    id: "run_01", projectId: "p", agentId: "claude-code", state: .running,
+                    cwd: "/x/\u{1B}]52;c;AAAA\u{07}evil\nnewline", profile: "default")
+            ]
+        }
+        #expect(try await world.run(["ps"]) == 0)
+        #expect(world.stdout.contains("run_01"))
+        #expect(world.stdout.contains("running"))
+        #expect(!world.stdout.contains("\u{1B}"))
+        #expect(world.stdout.split(separator: "\n").count == 2)
+    }
+
+    @Test func psShowsThePostureColumn() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.runs = [
+                RunSummary(
+                    id: "run_01", projectId: "p", agentId: "claude-code", state: .running,
+                    cwd: "/x", profile: "balanced")
+            ]
+        }
+        #expect(try await world.run(["ps"]) == 0)
+        let lines = world.stdout.split(separator: "\n").map(String.init)
+        #expect(lines[0].contains("POSTURE"))
+        #expect(!lines[0].contains("PROFILE"))
+        #expect(lines[1].contains("balanced"))
+    }
+
+    @Test func psWithNoRunsSaysSo() async throws {
+        let world = try RunWorld()
+        #expect(try await world.run(["ps"]) == 0)
+        #expect(world.stdout.contains("No active runs."))
+    }
+
+    @Test func psWithNoDaemonGives75() async throws {
+        let world = try RunWorld()
+        #expect(try await world.run(["ps"], launcher: world.launcher(reachable: false)) == 75)
+    }
+
+    @Test func stopStopsTheRun() async throws {
+        let world = try RunWorld()
+        #expect(try await world.run(["stop", "run_01"]) == 0)
+        #expect(world.daemon.state.withLock { $0.stopped } == ["run_01"])
+        #expect(world.stdout.contains("run_01"))
+    }
+
+    @Test func stopRefusesAnImplausibleIdBeforeTheDaemonSeesIt() async throws {
+        let world = try RunWorld()
+        for id in ["", "a b", "a\u{1B}[2J", String(repeating: "x", count: 129)] {
+            #expect(try await world.run(["stop", id]) == 64)
+        }
+        #expect(world.daemon.state.withLock { $0.stopped.isEmpty })
+        #expect(world.connections.withLock { $0 } == 0)
+    }
+
+    @Test func stopOfAnUnknownRunIsUsageAndItsMessageIsMadeSafe() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.stopError = AviaryError(.notFound, message: "no run\u{1B}[2J here")
+        }
+        #expect(try await world.run(["stop", "run_zz"]) == 64)
+        #expect(world.stderr.contains("no run"))
+        #expect(!world.stderr.contains("\u{1B}"))
+    }
+}
+
+@Suite struct SafeTextTests {
+    @Test func removesEscapeSequencesAndControls() {
+        #expect(SafeText.clean("a\u{1B}[31mb\u{1B}[0m") == "ab")
+        #expect(SafeText.clean("a\u{1B}]52;c;QQ==\u{1B}\\b") == "ab")
+        #expect(SafeText.clean("a\u{1B}]0;t\u{07}b") == "ab")
+        #expect(SafeText.clean("a\u{1B}Pq\u{1B}\\b") == "ab")
+        #expect(SafeText.clean("a\u{1B}7b") == "ab")
+        #expect(SafeText.clean("a\u{9B}b\u{7F}\u{0}c") == "abc")
+        #expect(SafeText.clean("tab\there") == "tab\there")
+    }
+
+    @Test func newlinesFollowTheFlag() {
+        #expect(SafeText.clean("a\nb") == "a\nb")
+        #expect(SafeText.clean("a\nb", keepNewlines: false) == "a b")
+    }
+
+    @Test func anUnterminatedSequenceAtTheEndIsDropped() {
+        #expect(SafeText.clean("a\u{1B}") == "a")
+        #expect(SafeText.clean("a\u{1B}[") == "a")
+        #expect(SafeText.clean("a\u{1B}]52;c;AAAA") == "a")
+    }
+
+    @Test func plainUnicodeStays() {
+        #expect(SafeText.clean("Aviary \u{25B8} café 日本") == "Aviary \u{25B8} café 日本")
+    }
+}
+
+@Suite struct DaemonLauncherTests {
+    @Test func theDurationReads() {
+        #expect(RunText.duration(5) == "5s")
+        #expect(RunText.duration(754) == "12m 34s")
+        #expect(RunText.duration(3723) == "1h 02m 03s")
+    }
+
+    @Test func aReachableDaemonIsReturnedAtOnceAndTheAppIsNotOpened() async throws {
+        let world = try RunWorld()
+        let result = await world.launcher(mode: .openApp).connect()
+        if case .success(let connection) = result {
+            connection.close()
+        } else {
+            Issue.record("expected a connection")
+        }
+        #expect(world.opened.withLock { $0 } == 0)
+        #expect(world.connections.withLock { $0 } == 1)
+    }
+
+    @Test func theWaitIsTheInjectedOneNotRealTime() async throws {
+        let world = try RunWorld()
+        let begin = Date()
+        let result = await world.launcher(reachable: false).connect()
+        #expect(result != nil)
+        if case .success = result { Issue.record("expected a failure") }
+        #expect(Date().timeIntervalSince(begin) < 5)
+    }
+}

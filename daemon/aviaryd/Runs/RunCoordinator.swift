@@ -97,6 +97,9 @@ public actor RunCoordinator {
         progress: @escaping @Sendable (RunProgress) -> Void = { _ in }
     ) async throws(AviaryError) -> RunLaunch {
         try Self.refuseUnsupported(request)
+        // A root the share check refuses (`/`, the home folder, a volume root) is refused here,
+        // before a project file or a database row exists for it.
+        try parts.workspaces.openProject(path: request.projectRoot).close()
         let project = try await parts.projects.project(forFolder: request.projectRoot)
         let config = try await parts.config.resolve(request, projectFolder: project.path)
         try Self.refuseUnsupported(config)

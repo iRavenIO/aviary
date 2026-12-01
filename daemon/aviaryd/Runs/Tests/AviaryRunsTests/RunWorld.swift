@@ -48,7 +48,7 @@ final class World: Sendable {
         let ids = ULIDGenerator()
         coordinator = RunCoordinator(
             parts: RunCoordinatorParts(
-                records: records, projects: FakeProjects(path: Self.projectPath),
+                records: records, projects: FakeProjects(path: Self.projectPath, log: log),
                 config: config, agents: FakeAgents(), images: images, workspaces: workspaces,
                 vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },
                 now: { Date().epochMicroseconds }, newRunID: { RunID(generator: ids) },

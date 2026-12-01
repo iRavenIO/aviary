@@ -186,4 +186,23 @@ import Testing
             try DefinitionAgentCatalog(load: { _ in shell }).launch(agentId: "a").argv
                 == ["/bin/bash", "-l"])
     }
+
+    // MARK: L8: a refused project root writes nothing
+
+    @Test func aRefusedProjectRootIsRefusedBeforeAnyProjectOrRow() async throws {
+        let w = World()
+        w.workspaces.failOpen.withLock {
+            $0 = AviaryError(.shareRefused, message: "The root is the root folder.")
+        }
+        let error = await #expect(throws: AviaryError.self) {
+            try await w.coordinator.start(w.request())
+        }
+        #expect(error?.code == .shareRefused)
+        // No project was created, no run row was written, no folder was made.
+        #expect(!w.log.has("projects.create"))
+        #expect(w.records.runs.isEmpty)
+        #expect(w.entries("runs").isEmpty)
+        #expect(w.entries("vms").isEmpty)
+        #expect(w.images.chooseSettings.withLock { $0.isEmpty })
+    }
 }

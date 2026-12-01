@@ -66,6 +66,8 @@ enum ForegroundCommand: Sendable, Equatable {
     case imageBuild(project: String, agent: String, options: ForegroundOptions)
     /// `aviaryd base build [--agent <id>]`.
     case baseBuild(agent: String, options: ForegroundOptions)
+    /// `aviaryd serve`: the XPC service (M2 plan task 14).
+    case serve(options: ForegroundOptions)
 }
 
 /// The options that replace the roots and the app's files. They exist only in Debug builds.
@@ -116,6 +118,7 @@ enum ForegroundArguments {
     static let usage = """
         usage: aviaryd image build --project <path> [--agent claude-code]
                aviaryd base build [--agent claude-code]
+               aviaryd serve
                aviaryd --version
         """
 
@@ -139,6 +142,11 @@ enum ForegroundArguments {
             return .help
         default:
             break
+        }
+        if first == "serve" {
+            let values = try options(
+                Array(arguments.dropFirst()), allowed: [], allowsDebugOptions)
+            return .serve(options: debugOptions(values))
         }
         guard arguments.count >= 2 else {
             throw ForegroundUsageError(message: "Unknown command \"\(first)\".")
@@ -565,8 +573,10 @@ struct ForegroundRunner: Sendable {
     let makeServices: ForegroundServicesFactory
     /// The Debug options are accepted; false only in a Release build or a test of one.
     var allowsDebugOptions: Bool = ForegroundArguments.debugOptionsAllowed
+    /// What `serve` needs from outside; tests replace it (task 14).
+    var serveEnvironment: ServeEnvironment = .live
 
-    private var output: DaemonOutput { environment.output }
+    var output: DaemonOutput { environment.output }
 
     /// Runs `arguments` (without the program name) and returns the exit status. Cancelling the
     /// task cancels the build, which then ends as cancelled.
@@ -591,6 +601,8 @@ struct ForegroundRunner: Sendable {
             return await build(project: project, agent: agent, options: options)
         case .baseBuild(let agent, let options):
             return await build(project: nil, agent: agent, options: options)
+        case .serve(let options):
+            return await serve(options: options)
         }
     }
 
@@ -717,7 +729,7 @@ struct ForegroundRunner: Sendable {
         }
     }
 
-    private func note(_ text: String, _ log: DaemonLog) {
+    func note(_ text: String, _ log: DaemonLog) {
         log.write(text)
         output.printError(text)
     }
@@ -783,7 +795,7 @@ struct ForegroundRunner: Sendable {
             + "was built."
     }
 
-    private func fail(_ error: AviaryError) -> Int32 {
+    func fail(_ error: AviaryError) -> Int32 {
         output.printError("error: \(error.message)")
         if !error.diagnostics.isEmpty {
             output.printError(
@@ -794,7 +806,7 @@ struct ForegroundRunner: Sendable {
 
     // MARK: Start-up pieces
 
-    private func loadConfiguration(options: ForegroundOptions, projectFolder: String?)
+    func loadConfiguration(options: ForegroundOptions, projectFolder: String?)
         throws(AviaryError) -> RunConfigResolver.Resolved
     {
         let root =
@@ -808,7 +820,7 @@ struct ForegroundRunner: Sendable {
             loader.load(), projectFolder: projectFolder)
     }
 
-    private func resources(_ options: ForegroundOptions) throws(AviaryError) -> BaseImageResources {
+    func resources(_ options: ForegroundOptions) throws(AviaryError) -> BaseImageResources {
         let contents = options.appContents.map {
             URL(fileURLWithPath: environment.absolutePath($0), isDirectory: true)
         }
@@ -825,20 +837,13 @@ struct ForegroundRunner: Sendable {
         return resources
     }
 
-    private func loadAgent(_ id: String, from resources: BaseImageResources)
+    func loadAgent(_ id: String, from resources: BaseImageResources)
         throws(AviaryError) -> AgentDefinition
     {
-        do {
-            return try resources.agentDefinition(id)
-        } catch let error as AviaryError {
-            throw error
-        } catch {
-            throw AviaryError(
-                .internal, message: "The definition of agent \(id) could not be read: \(error)")
-        }
+        try resources.definition(id)
     }
 
-    private func openDataFolder(options: ForegroundOptions, config: EffectiveConfig)
+    func openDataFolder(options: ForegroundOptions, config: EffectiveConfig)
         throws(AviaryError) -> DataFolder
     {
         let storageRoot =
