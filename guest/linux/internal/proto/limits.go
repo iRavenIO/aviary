@@ -110,4 +110,39 @@ const (
 	// StepOutputBytes limits the output bytes in one stepOutput event,
 	// before base64.
 	StepOutputBytes = 64 * 1024
+
+	// UserNameBytes limits guestUser name in configureRun.
+	UserNameBytes = 32
+	// UserIDMin and UserIDMax bound the guest user's uid and gid. Root (0) and
+	// the no-user id (65535) are refused.
+	UserIDMin int64 = 1
+	UserIDMax int64 = 65_534
+	// ArgvEntries limits the entries of argv in configureRun.
+	ArgvEntries = 64
+	// ArgumentBytes limits one entry of argv.
+	ArgumentBytes = 1_024
+	// VMLocalFolders limits the entries of vmLocalFolders in configureRun.
+	VMLocalFolders = 64
+	// RelativePathBytes limits a relative path: a VM-local folder or a home
+	// file.
+	RelativePathBytes = 512
+	// HomeFiles limits the entries of homeFiles in configureRun.
+	HomeFiles = 16
+	// HomeFilesBytes limits the content of all home files together, before
+	// base64.
+	HomeFilesBytes = 256 * 1024
+	// HomeFileModeDigits is the number of octal digits of a home file's mode;
+	// the first is 0.
+	HomeFileModeDigits = 4
+	// TermBytes limits term in startAgent.
+	TermBytes = 64
+	// TerminalDimensionMin and TerminalDimensionMax bound rows and columns.
+	TerminalDimensionMin int64 = 1
+	TerminalDimensionMax int64 = 65_535
+	// AgentExitCodeMax bounds code in agentExited and in the exit frame.
+	AgentExitCodeMax int64 = 255
+	// AgentSignalMax bounds signal in agentExited and in the exit frame.
+	AgentSignalMax int64 = 64
+	// TerminalPayloadBytes limits the payload of a terminal frame.
+	TerminalPayloadBytes = 64 * 1024
 )

@@ -1,0 +1,291 @@
+import Foundation
+import XCTest
+
+@testable import AviaryKit
+
+/// An exported object for the tests. Replies are canned; `hang` never replies.
+final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
+    var protocolVersion = ProtocolVersion.current
+    var hang = false
+    var terminalPair: (client: FileHandle, daemon: FileHandle)?
+    let lastRequest = LockedBox<StartRunRequest?>(nil)
+
+    static let summary = RunSummary(
+        id: "run-1", projectId: "p-abc123", agentId: "claude-code", state: .running,
+        cwd: "/tmp/p", profile: "standard")
+
+    func hello(clientVersion: Int, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let r = XPCEnvelope.reply(
+            Result<DaemonInfo, AviaryError>.success(
+                DaemonInfo(protocolVersion: protocolVersion, daemonVersion: "t")))
+        reply(r.payload, r.error)
+    }
+
+    func startRun(
+        request: Data, progress: RunProgressSink,
+        reply: @escaping @Sendable (Data?, FileHandle?, Data?) -> Void
+    ) {
+        if hang { return }
+        guard let decoded = try? XPCEnvelope.decode(StartRunRequest.self, from: request) else {
+            let r = XPCEnvelope.reply(
+                Result<StartRunReply, AviaryError>.failure(AviaryError(.internal, message: "bad")))
+            reply(nil, nil, r.error)
+            return
+        }
+        lastRequest.set(decoded)
+        if let line = try? XPCEnvelope.encode(RunProgress(runId: "run-1", text: "building")) {
+            progress.runProgress(line)
+        }
+        let pair = terminalPair
+        let r = XPCEnvelope.reply(
+            Result<StartRunReply, AviaryError>.success(
+                StartRunReply(runId: "run-1", banner: "banner", warnings: ["w"])))
+        reply(r.payload, pair?.client, r.error)
+    }
+
+    func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        if hang { return }
+        let result: Result<RunSummary, AviaryError> =
+            runId == "run-1"
+            ? .success(Self.summary) : .failure(AviaryError(.notFound, message: "no run"))
+        let r = XPCEnvelope.reply(result)
+        reply(r.payload, r.error)
+    }
+
+    func listRuns(filter: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let r = XPCEnvelope.reply(Result<[RunSummary], AviaryError>.success([Self.summary]))
+        reply(r.payload, r.error)
+    }
+
+    func getRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        stopRun(runId: runId, reply: reply)
+    }
+
+    func effectiveConfig(
+        projectId: String, agentId: String, overrides: Data,
+        reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) { reply(nil, nil) }
+    func readConfigFile(path: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, nil)
+    }
+    func validateConfig(
+        path: String, text: String, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        reply(nil, nil)
+    }
+    func saveConfigFile(
+        path: String, text: String, baseHash: String,
+        reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) { reply(nil, nil) }
+}
+
+final class LockedBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+    init(_ value: T) { self.value = value }
+    func set(_ new: T) { lock.withLock { value = new } }
+    func get() -> T { lock.withLock { value } }
+}
+
+final class XPCRunTests: XCTestCase {
+    private func make(
+        _ daemon: FakeDaemon, policy: PeerPolicy = .debug()
+    ) throws -> (DaemonListener, DaemonConnection) {
+        let listener = try DaemonListener(target: .anonymous, policy: policy) { daemon }
+        listener.resume()
+        let connection = DaemonConnection(endpoint: listener.endpoint, policy: .debug())
+        return (listener, connection)
+    }
+
+    func testRoundTripOfEveryMethod() async throws {
+        let daemon = FakeDaemon()
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+
+        let info = try await connection.hello()
+        XCTAssertEqual(info.protocolVersion, ProtocolVersion.current)
+
+        let lines = LockedBox<[String]>([])
+        let request = StartRunRequest(
+            agentId: "claude-code", projectRoot: "/tmp/p", workingFolder: "/tmp/p/sub",
+            columns: 100, rows: 30, environment: ["A": "1"], arguments: ["--version"],
+            stdin: .pipe, profile: "strict", filesystemMode: .isolated, guestUser: .agent,
+            networkMode: .allowlist, allow: ["example.com"], changeApply: .manual,
+            vmProfile: "small", cpus: 2, memory: "4GiB", imageVersion: 3, waitForImage: true)
+        let started = try await connection.startRun(request) { p in
+            lines.set(lines.get() + [p.text])
+        }
+        XCTAssertEqual(
+            started.reply, StartRunReply(runId: "run-1", banner: "banner", warnings: ["w"]))
+        XCTAssertNil(started.terminal)
+        XCTAssertEqual(daemon.lastRequest.get(), request)
+        // The progress line is a message on the same connection; allow it a moment.
+        for _ in 0..<50 where lines.get().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(lines.get(), ["building"])
+
+        let stopped = try await connection.stopRun("run-1")
+        XCTAssertEqual(stopped, FakeDaemon.summary)
+        let list = try await connection.listRuns(RunListRequest(states: [.running]))
+        XCTAssertEqual(list, [FakeDaemon.summary])
+        let one = try await connection.getRun("run-1")
+        XCTAssertEqual(one, FakeDaemon.summary)
+
+        do {
+            _ = try await connection.getRun("missing")
+            XCTFail("expected notFound")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .notFound)
+        }
+    }
+
+    func testFileHandleCarriesBytesBothWays() async throws {
+        let daemon = FakeDaemon()
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
+        let clientEnd = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+        let daemonEnd = FileHandle(fileDescriptor: fds[1], closeOnDealloc: true)
+        daemon.terminalPair = (clientEnd, daemonEnd)
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+
+        let started = try await connection.startRun(
+            StartRunRequest(agentId: "claude-code", projectRoot: "/p", workingFolder: "/p"))
+        let terminal = try XCTUnwrap(started.terminal)
+        try terminal.write(contentsOf: Data("to-daemon".utf8))
+        let got = try daemonEnd.read(upToCount: 9)
+        XCTAssertEqual(got, Data("to-daemon".utf8))
+        try daemonEnd.write(contentsOf: Data("to-client".utf8))
+        XCTAssertEqual(try terminal.read(upToCount: 9), Data("to-client".utf8))
+    }
+
+    func testProtocolMismatchGivesRestartError() async throws {
+        let daemon = FakeDaemon()
+        daemon.protocolVersion = ProtocolVersion.current + 1
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        do {
+            _ = try await connection.hello()
+            XCTFail("expected a mismatch")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.message, "Restart Aviary to finish updating")
+        }
+    }
+
+    func testInvalidatedConnectionGivesInternalWithReason() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer { listener.invalidate() }
+        connection.close()
+        do {
+            _ = try await connection.hello()
+            XCTFail("expected an error")
+        } catch {
+            let e = try XCTUnwrap(error as? AviaryError)
+            XCTAssertEqual(e.code, .internal)
+            XCTAssertTrue(e.message.contains("closed"), e.message)
+        }
+    }
+
+    func testCallInFlightThrowsWhenConnectionCloses() async throws {
+        let daemon = FakeDaemon()
+        daemon.hang = true
+        let (listener, connection) = try make(daemon)
+        defer { listener.invalidate() }
+        async let result: Result<RunSummary, any Error> = {
+            do { return .success(try await connection.stopRun("run-1")) } catch {
+                return .failure(error)
+            }
+        }()
+        try await Task.sleep(for: .milliseconds(200))
+        connection.close()
+        switch await result {
+        case .success: XCTFail("expected an error")
+        case .failure(let error): XCTAssertEqual((error as? AviaryError)?.code, .internal)
+        }
+    }
+
+    func testListenerPolicyRefusesOtherUser() async throws {
+        let other = geteuid() &+ 1
+        let (listener, connection) = try make(FakeDaemon(), policy: .debug(uid: other))
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        do {
+            _ = try await connection.hello()
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .internal)
+        }
+    }
+
+    func testListenerRefusesEmptyRequirement() {
+        XCTAssertThrowsError(
+            try DaemonListener(target: .anonymous, policy: .signed(requirement: "")) {
+                FakeDaemon()
+            })
+    }
+}
+
+final class XPCPolicyTests: XCTestCase {
+    func testReleaseRequirementString() throws {
+        XCTAssertEqual(
+            try PeerPolicy.releaseRequirement(teamIdentifier: "ABCDE12345"),
+            "anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\"")
+        XCTAssertEqual(
+            try PeerPolicy.release(teamIdentifier: "ABCDE12345"),
+            .signed(
+                requirement:
+                    "anchor apple generic and certificate leaf[subject.OU] = \"ABCDE12345\""))
+    }
+
+    func testMalformedTeamIdentifiersAreRefused() {
+        for bad in ["", "abcde12345", "ABCDE1234", "ABCDE123456", "ABCDE1234\"", "ABCDE 2345"] {
+            XCTAssertThrowsError(try PeerPolicy.releaseRequirement(teamIdentifier: bad), bad) {
+                XCTAssertEqual(($0 as? AviaryError)?.code, .internal)
+            }
+            XCTAssertThrowsError(try PeerPolicy.release(teamIdentifier: bad), bad)
+        }
+    }
+
+    func testDebugPolicyComparesUserIds() {
+        let policy = PeerPolicy.debug(uid: 501)
+        XCTAssertTrue(policy.accepts(peerUserId: 501))
+        XCTAssertFalse(policy.accepts(peerUserId: 502))
+        XCTAssertEqual(PeerPolicy.debug(), .sameUser(uid: geteuid()))
+    }
+
+    func testPolicyForThisBuild() throws {
+        #if DEBUG
+            XCTAssertEqual(try PeerPolicy.forThisBuild(teamIdentifier: ""), .debug())
+        #else
+            XCTAssertThrowsError(try PeerPolicy.forThisBuild(teamIdentifier: ""))
+        #endif
+    }
+
+    func testServiceNames() {
+        XCTAssertEqual(ServiceName.release, "com.iraven.aviary.daemon")
+        // SHA-256("/tmp/aviary-root") starts with the 8 hex below.
+        let name = ServiceName.debug(root: "/tmp/aviary-root")
+        XCTAssertEqual(name, "com.iraven.aviary.daemon.dev.f9b3d95a")
+        XCTAssertEqual(name.count, "com.iraven.aviary.daemon.dev.".count + 8)
+        XCTAssertNotEqual(name, ServiceName.debug(root: "/tmp/other"))
+        XCTAssertEqual(name, ServiceName.debug(root: "/tmp/aviary-root"))
+    }
+
+    func testRequestCodingKeepsOverrideNames() throws {
+        let request = StartRunRequest(
+            agentId: "a", projectRoot: "/p", workingFolder: "/p", cpus: 2, waitForImage: true)
+        let json = String(decoding: try XPCEnvelope.encode(request), as: UTF8.self)
+        for key in ["\"cpus\"", "\"waitForImage\""] { XCTAssertTrue(json.contains(key)) }
+        XCTAssertFalse(json.contains("\"profile\""))
+    }
+}

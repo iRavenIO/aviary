@@ -3,6 +3,24 @@ import Foundation
 /// Spec 4.3 (the run states; Queued carries its reason in the UI, not in the state).
 public enum RunState: String, Sendable, Codable, CaseIterable {
     case queued, starting, running, paused, completed, failed, interrupted
+
+    /// The moves M2a allows (ruling R12): Queued to Starting; Starting to Running; Running to
+    /// Completed; any live state to Failed or Interrupted. A run that reached Running cannot
+    /// become Failed after Starting, but the VM can fail while Running, so Running may fail.
+    /// Spec is silent: Paused is not part of M2a, so no move into or out of it is allowed, and
+    /// an end state never moves again.
+    public func canMove(to next: RunState) -> Bool {
+        switch (self, next) {
+        case (.queued, .starting), (.starting, .running), (.running, .completed):
+            return true
+        case (.queued, .failed), (.starting, .failed), (.running, .failed):
+            return true
+        case (.queued, .interrupted), (.starting, .interrupted), (.running, .interrupted):
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 /// Spec 7.2, `run.filesystem.mode`. `direct` is deferred in v1 but kept in the model.

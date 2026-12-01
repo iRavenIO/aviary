@@ -168,7 +168,7 @@ import Testing
         let guest = try #require(await connector.nextGuest(.control))
         try guest.send(.hello(Fixture.hello()))
         _ = try await channels.waitForHello()
-        // A run-VM message of spec 14.3, which is M2 and unknown in M1.
+        // A run-VM message of spec 14.3: a build VM has no agent, so it is refused.
         let payload = Array(#"{"code":0,"signal":0,"type":"agentExited"}"#.utf8)
         guest.send(bytes: try Frame(type: MessageFrameType.json, payload: payload).encoded())
 

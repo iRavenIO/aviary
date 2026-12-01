@@ -9,8 +9,9 @@ import Foundation
 // JSON (RFC 8785) and reads any valid JSON. The fixtures in `tests/fixtures/vsock/` bind the
 // Swift and Go sides.
 //
-// Run-VM messages of spec 14.3 (`agentExited`, `flushed`, `sensorState`, `configureRun`,
-// `startAgent`, `signal`, `flush`, `collectState`) are M2. In M1 they are refused as unknown.
+// Run-VM messages of spec 14.3: `agentExited`, `configureRun`, `startAgent` and `signal` are
+// read and written here (M2a, plan section 3). `flushed`, `sensorState`, `flush` and
+// `collectState` are later milestones and are refused as unknown.
 
 // MARK: Protocol number
 
@@ -130,6 +131,43 @@ public enum GuestLimits {
     public static let setuidModeDigits = 4
     /// Output bytes in one `stepOutput` event, before base64.
     public static let stepOutputBytes = 64 * 1024
+
+    // Run VMs (M2a). Spec is silent: every number below.
+    //
+    // The worst case of `configureRun`, counted as above (a single-line string at twice its
+    // length), is below `Frame.maxPayloadLength - messageRoom`; a test builds it. The largest
+    // parts: 256 KiB of home files as base64 (about 350 KB), 64 variables of 128-byte names and
+    // 2 KiB values (about 270 KB), 64 arguments of 1 KiB (about 131 KB) and a 16 KiB CA (about
+    // 98 KB).
+
+    /// A guest user name, such as `agent`.
+    public static let userNameBytes = 32
+    /// A guest user's `uid` and `gid`. Root is not a run user in v1 (plan ruling R2).
+    public static let userId: ClosedRange<Int> = 1...65_534
+    /// Entries of `argv` in `configureRun`.
+    public static let argvEntries = 64
+    /// One argument of `argv`.
+    public static let argumentBytes = 1_024
+    /// Entries of `vmLocalFolders` in `configureRun`.
+    public static let vmLocalFolders = 64
+    /// A relative path: a VM-local folder or a home file's path.
+    public static let relativePathBytes = 512
+    /// Entries of `homeFiles` in `configureRun`.
+    public static let homeFiles = 16
+    /// The bytes of all home files together, before base64.
+    public static let homeFilesBytes = 256 * 1024
+    /// The octal digits of a home file's `mode`. The first must be `0`: no special bits.
+    public static let homeFileModeDigits = 4
+    /// `term` in `startAgent`, for example `xterm-256color`.
+    public static let termBytes = 64
+    /// `columns` and `rows`: the terminal frame for a resize carries them in 16 bits.
+    public static let terminalDimension: ClosedRange<Int> = 1...65_535
+    /// `code` in `agentExited` and in the terminal's exit frame.
+    public static let agentExitCode: ClosedRange<Int> = 0...255
+    /// `signal` in `agentExited` and in the terminal's exit frame: a Linux signal number, or 0.
+    public static let agentSignal: ClosedRange<Int> = 0...64
+    /// The payload of a terminal frame (plan section 3).
+    public static let terminalPayloadBytes = 64 * 1024
 }
 
 // MARK: Messages, guest to host
@@ -287,7 +325,7 @@ public struct GuestManifest: Sendable, Equatable, Hashable {
     }
 }
 
-/// A control message from the guest to the host (spec 14.3, M1 set).
+/// A control message from the guest to the host (spec 14.3, M1 set and `agentExited`).
 ///
 /// `ready` and `status` are part of the M1 set as spec 14.3 lists them; spec 14.3 does not say
 /// when the guest sends them.
@@ -298,6 +336,7 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     case heartbeat(GuestHeartbeat)
     case stepResult(StepResult)
     case manifest(GuestManifest)
+    case agentExited(AgentExited)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -308,6 +347,7 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
         case .heartbeat: "heartbeat"
         case .stepResult: "stepResult"
         case .manifest: "manifest"
+        case .agentExited: "agentExited"
         }
     }
 }
@@ -359,13 +399,170 @@ public struct CleanImage: Sendable, Equatable, Hashable {
     }
 }
 
-/// A control message from the host to a build VM (spec 14.3).
+// MARK: Messages, run VMs (M2a)
+
+/// The filesystem mode of a run. Only the Isolated workspace exists in v1 (plan ruling R2).
+public enum RunFilesystemMode: String, Sendable, Equatable, Hashable, CaseIterable {
+    case isolated
+}
+
+/// Whether one of the agent's standard streams is a terminal on the Mac or a pipe (B1).
+public enum AgentStream: String, Sendable, Equatable, Hashable, CaseIterable {
+    case tty
+    case pipe
+}
+
+/// A signal the host may send to the agent, by name (`signal` control message).
+public enum RunSignal: String, Sendable, Equatable, Hashable, CaseIterable {
+    case term = "TERM"
+    case int = "INT"
+    case hup = "HUP"
+    case quit = "QUIT"
+    case kill = "KILL"
+
+    /// The signal number as Linux numbers it.
+    public var number: UInt8 {
+        switch self {
+        case .hup: 1
+        case .int: 2
+        case .quit: 3
+        case .kill: 9
+        case .term: 15
+        }
+    }
+
+    /// The signal with this Linux number, or `nil`.
+    public init?(number: UInt8) {
+        guard let match = Self.allCases.first(where: { $0.number == number }) else { return nil }
+        self = match
+    }
+}
+
+/// The user the agent runs as in the guest (`configureRun`).
+public struct RunGuestUser: Sendable, Equatable, Hashable {
+    public var name: String
+    public var uid: Int
+    public var gid: Int
+    public var home: String
+
+    public init(name: String, uid: Int, gid: Int, home: String) {
+        self.name = name
+        self.uid = uid
+        self.gid = gid
+        self.home = home
+    }
+}
+
+/// One file the guest writes into the agent user's home before the agent starts.
+public struct RunHomeFile: Sendable, Equatable, Hashable {
+    /// The path relative to the home folder.
+    public var path: String
+    /// Four octal digits; the first is `0`.
+    public var mode: String
+    /// The content. On the wire it is canonical base64.
+    public var data: [UInt8]
+
+    public init(path: String, mode: String, data: [UInt8]) {
+        self.path = path
+        self.mode = mode
+        self.data = data
+    }
+}
+
+/// `configureRun`, the first message to a run VM (spec 14.3, 14.5; plan section 3).
+public struct ConfigureRun: Sendable, Equatable, Hashable {
+    /// The value `shareTag` must have.
+    public static let shareTagValue = "share"
+    /// The value `workspaceSubpath` must have.
+    public static let workspaceSubpathValue = "workspace"
+
+    public var runId: String
+    public var filesystemMode: RunFilesystemMode
+    public var shareTag: String
+    /// The project root's absolute path on the Mac, where the workspace is bound in the guest.
+    public var mountPath: String
+    public var workspaceSubpath: String
+    public var guestUser: RunGuestUser
+    /// Absolute, equal to `mountPath` or below it.
+    public var workingFolder: String
+    public var environment: [String: String]
+    /// The program and its arguments; at least one.
+    public var argv: [String]
+    /// PEM text. Empty until M3.
+    public var caCertificate: String
+    /// Paths relative to `mountPath` that are bound to empty folders on the VM's own disk.
+    public var vmLocalFolders: [String]
+    public var homeFiles: [RunHomeFile]
+
+    public init(
+        runId: String, filesystemMode: RunFilesystemMode = .isolated,
+        shareTag: String = ConfigureRun.shareTagValue, mountPath: String,
+        workspaceSubpath: String = ConfigureRun.workspaceSubpathValue,
+        guestUser: RunGuestUser, workingFolder: String, environment: [String: String],
+        argv: [String], caCertificate: String, vmLocalFolders: [String],
+        homeFiles: [RunHomeFile]
+    ) {
+        self.runId = runId
+        self.filesystemMode = filesystemMode
+        self.shareTag = shareTag
+        self.mountPath = mountPath
+        self.workspaceSubpath = workspaceSubpath
+        self.guestUser = guestUser
+        self.workingFolder = workingFolder
+        self.environment = environment
+        self.argv = argv
+        self.caCertificate = caCertificate
+        self.vmLocalFolders = vmLocalFolders
+        self.homeFiles = homeFiles
+    }
+}
+
+/// `startAgent`: start the agent with these terminal settings (spec 14.3, B1).
+public struct StartAgent: Sendable, Equatable, Hashable {
+    public var columns: Int
+    public var rows: Int
+    public var term: String
+    public var stdin: AgentStream
+    public var stdout: AgentStream
+    public var stderr: AgentStream
+
+    public init(
+        columns: Int, rows: Int, term: String, stdin: AgentStream, stdout: AgentStream,
+        stderr: AgentStream
+    ) {
+        self.columns = columns
+        self.rows = rows
+        self.term = term
+        self.stdin = stdin
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+}
+
+/// `agentExited`, the guest's report that the agent has ended (spec 14.3).
+public struct AgentExited: Sendable, Equatable, Hashable {
+    /// The exit code, 0 to 255.
+    public var code: Int
+    /// The Linux signal number that ended the agent, or 0 when none did.
+    /// Spec is silent: the code sent with a signal. The host uses `signal` first (R15).
+    public var signal: Int
+
+    public init(code: Int, signal: Int) {
+        self.code = code
+        self.signal = signal
+    }
+}
+
+/// A control message from the host to a build VM or a run VM (spec 14.3).
 public enum HostControlMessage: Sendable, Equatable, Hashable {
     case configureBuild(ConfigureBuild)
     case provisionStep(ProvisionStep)
     case collectManifest
     case cleanImage(CleanImage)
     case poweroff
+    case configureRun(ConfigureRun)
+    case startAgent(StartAgent)
+    case signal(RunSignal)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -375,6 +572,9 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
         case .collectManifest: "collectManifest"
         case .cleanImage: "cleanImage"
         case .poweroff: "poweroff"
+        case .configureRun: "configureRun"
+        case .startAgent: "startAgent"
+        case .signal: "signal"
         }
     }
 }
@@ -484,6 +684,10 @@ extension GuestControlMessage: GuestWireMessage {
                         "runtimeVersions", limit: GuestLimits.runtimeVersions),
                     setuidFiles: try f.setuidFiles(
                         "setuidFiles", limit: GuestLimits.setuidFiles)))
+        case "agentExited":
+            let f = try WireFields(members, type, keys: ["code", "signal"])
+            message = .agentExited(
+                AgentExited(code: try f.integer("code"), signal: try f.integer("signal")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -536,6 +740,9 @@ extension GuestControlMessage: GuestWireMessage {
             members["packages"] = WireJSON.packages(manifest.packages)
             members["runtimeVersions"] = WireJSON.entries(manifest.runtimeVersions)
             members["setuidFiles"] = WireJSON.setuidFiles(manifest.setuidFiles)
+        case .agentExited(let exited):
+            members["code"] = WireJSON.integer(exited.code)
+            members["signal"] = WireJSON.integer(exited.signal)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -584,6 +791,9 @@ extension GuestControlMessage: GuestWireMessage {
             for file in manifest.setuidFiles {
                 try check.setuidFile(file, "setuidFiles")
             }
+        case .agentExited(let exited):
+            try check.integer(exited.code, "code", GuestLimits.agentExitCode)
+            try check.integer(exited.signal, "signal", GuestLimits.agentSignal)
         }
     }
 }
@@ -621,6 +831,46 @@ extension HostControlMessage: GuestWireMessage {
         case "poweroff":
             _ = try WireFields(members, type, keys: [])
             message = .poweroff
+        case "configureRun":
+            let f = try WireFields(
+                members, type,
+                keys: [
+                    "runId", "filesystemMode", "shareTag", "mountPath", "workspaceSubpath",
+                    "guestUser", "workingFolder", "environment", "argv", "caCertificate",
+                    "vmLocalFolders", "homeFiles",
+                ])
+            let user = try f.object("guestUser", keys: ["name", "uid", "gid", "home"])
+            message = .configureRun(
+                ConfigureRun(
+                    runId: try f.string("runId"),
+                    filesystemMode: try f.choice("filesystemMode", RunFilesystemMode.self),
+                    shareTag: try f.string("shareTag"),
+                    mountPath: try f.string("mountPath"),
+                    workspaceSubpath: try f.string("workspaceSubpath"),
+                    guestUser: RunGuestUser(
+                        name: try user.string("name"), uid: try user.integer("uid"),
+                        gid: try user.integer("gid"), home: try user.string("home")),
+                    workingFolder: try f.string("workingFolder"),
+                    environment: try f.stringMap(
+                        "environment", limit: GuestLimits.environmentEntries),
+                    argv: try f.strings("argv", limit: GuestLimits.argvEntries),
+                    caCertificate: try f.string("caCertificate"),
+                    vmLocalFolders: try f.strings(
+                        "vmLocalFolders", limit: GuestLimits.vmLocalFolders),
+                    homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles)))
+        case "startAgent":
+            let f = try WireFields(
+                members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
+            message = .startAgent(
+                StartAgent(
+                    columns: try f.integer("columns"), rows: try f.integer("rows"),
+                    term: try f.string("term"),
+                    stdin: try f.choice("stdin", AgentStream.self),
+                    stdout: try f.choice("stdout", AgentStream.self),
+                    stderr: try f.choice("stderr", AgentStream.self)))
+        case "signal":
+            let f = try WireFields(members, type, keys: ["name"])
+            message = .signal(try f.choice("name", RunSignal.self))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -645,6 +895,37 @@ extension HostControlMessage: GuestWireMessage {
             break
         case .cleanImage(let clean):
             members["projectPath"] = .string(clean.projectPath)
+        case .configureRun(let run):
+            members["runId"] = .string(run.runId)
+            members["filesystemMode"] = .string(run.filesystemMode.rawValue)
+            members["shareTag"] = .string(run.shareTag)
+            members["mountPath"] = .string(run.mountPath)
+            members["workspaceSubpath"] = .string(run.workspaceSubpath)
+            members["guestUser"] = .object([
+                "name": .string(run.guestUser.name), "uid": WireJSON.integer(run.guestUser.uid),
+                "gid": WireJSON.integer(run.guestUser.gid), "home": .string(run.guestUser.home),
+            ])
+            members["workingFolder"] = .string(run.workingFolder)
+            members["environment"] = .object(run.environment.mapValues { .string($0) })
+            members["argv"] = .array(run.argv.map { .string($0) })
+            members["caCertificate"] = .string(run.caCertificate)
+            members["vmLocalFolders"] = .array(run.vmLocalFolders.map { .string($0) })
+            members["homeFiles"] = .array(
+                run.homeFiles.map {
+                    .object([
+                        "path": .string($0.path), "mode": .string($0.mode),
+                        "data": .string(Data($0.data).base64EncodedString()),
+                    ])
+                })
+        case .startAgent(let start):
+            members["columns"] = WireJSON.integer(start.columns)
+            members["rows"] = WireJSON.integer(start.rows)
+            members["term"] = .string(start.term)
+            members["stdin"] = .string(start.stdin.rawValue)
+            members["stdout"] = .string(start.stdout.rawValue)
+            members["stderr"] = .string(start.stderr.rawValue)
+        case .signal(let signal):
+            members["name"] = .string(signal.rawValue)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -679,6 +960,14 @@ extension HostControlMessage: GuestWireMessage {
             try check.string(
                 clean.projectPath, "projectPath", .absolutePath, GuestLimits.pathBytes,
                 allowEmpty: true)
+        case .configureRun(let run):
+            try check.configureRun(run)
+        case .startAgent(let start):
+            try check.integer(start.columns, "columns", GuestLimits.terminalDimension)
+            try check.integer(start.rows, "rows", GuestLimits.terminalDimension)
+            try check.string(start.term, "term", .identifier, GuestLimits.termBytes)
+        case .signal:
+            break
         }
     }
 }
@@ -1110,6 +1399,58 @@ struct WireFields {
         return result
     }
 
+    /// A nested object, read with the exact set of names it must have.
+    func object(_ key: String, keys: Set<String>) throws(AviaryError) -> WireFields {
+        let value = value(key)
+        guard case .object(let members) = value else { throw wrongKind(key, value, "an object") }
+        return try WireFields(members, "\(context) \(key)", keys: keys)
+    }
+
+    /// A string that must be one of the cases of `type`.
+    func choice<T: RawRepresentable & CaseIterable>(
+        _ key: String, _ type: T.Type
+    ) throws(AviaryError) -> T where T.RawValue == String {
+        let text = try string(key)
+        guard let choice = T(rawValue: text) else {
+            let names = T.allCases.map(\.rawValue).joined(separator: ", ")
+            throw GuestWireError.message(
+                context, "\"\(key)\" is \(WireJSON.quoted(text)), not one of \(names)")
+        }
+        return choice
+    }
+
+    func strings(_ key: String, limit: Int) throws(AviaryError) -> [String] {
+        var result: [String] = []
+        for element in try array(key, limit: limit) {
+            guard case .string(let text) = element else {
+                throw wrongKind(key, element, "a list of strings")
+            }
+            result.append(text)
+        }
+        return result
+    }
+
+    func homeFiles(_ key: String, limit: Int) throws(AviaryError) -> [RunHomeFile] {
+        var result: [RunHomeFile] = []
+        for f in try objects(key, limit: limit, keys: ["path", "mode", "data"]) {
+            result.append(
+                RunHomeFile(
+                    path: try f.string("path"), mode: try f.string("mode"),
+                    data: try f.base64("data")))
+        }
+        return result
+    }
+
+    /// Strict base64: the standard alphabet with padding, no line breaks, and only the one
+    /// encoding of each content.
+    func base64(_ key: String) throws(AviaryError) -> [UInt8] {
+        let text = try string(key)
+        guard let data = Data(base64Encoded: text), data.base64EncodedString() == text else {
+            throw GuestWireError.message(context, "\"\(key)\" is not canonical base64")
+        }
+        return [UInt8](data)
+    }
+
     func stringMap(_ key: String, limit: Int) throws(AviaryError) -> [String: String] {
         let value = value(key)
         guard case .object(let members) = value else { throw wrongKind(key, value, "an object") }
@@ -1145,6 +1486,13 @@ struct WireCheck {
         case environmentName
         /// Starts with `/`; no U+0000.
         case absolutePath
+        /// Starts with `/`, then one or more components; no empty, `.` or `..` component, no
+        /// C0, C1 or DEL control and no trailing `/`. The root alone is refused.
+        case cleanAbsolutePath
+        /// Like `cleanAbsolutePath` without the leading `/`.
+        case cleanRelativePath
+        /// A Unix user name: a lowercase letter or `_`, then lowercase letters, digits, `_`, `-`.
+        case userName
     }
 
     let context: String
@@ -1189,6 +1537,85 @@ struct WireCheck {
         guard file.setuid || file.setgid else {
             throw GuestWireError.message(
                 context, "\"\(field)\" has a mode with neither the setuid nor the setgid bit")
+        }
+    }
+
+    func literal(_ value: String, _ field: String, _ expected: String) throws(AviaryError) {
+        guard value == expected else {
+            throw GuestWireError.message(
+                context, "\"\(field)\" is \(WireJSON.quoted(value)), not \"\(expected)\"")
+        }
+    }
+
+    /// The fields of `configureRun`.
+    func configureRun(_ run: ConfigureRun) throws(AviaryError) {
+        try string(run.runId, "runId", .identifier, GuestLimits.identifierBytes)
+        try literal(run.shareTag, "shareTag", ConfigureRun.shareTagValue)
+        try string(run.mountPath, "mountPath", .cleanAbsolutePath, GuestLimits.pathBytes)
+        try literal(
+            run.workspaceSubpath, "workspaceSubpath", ConfigureRun.workspaceSubpathValue)
+        let user = run.guestUser
+        try string(user.name, "guestUser", .userName, GuestLimits.userNameBytes)
+        try integer(user.uid, "guestUser uid", GuestLimits.userId)
+        try integer(user.gid, "guestUser gid", GuestLimits.userId)
+        try string(user.home, "guestUser home", .cleanAbsolutePath, GuestLimits.pathBytes)
+        try string(run.workingFolder, "workingFolder", .cleanAbsolutePath, GuestLimits.pathBytes)
+        // A prefix by whole components: `/a/bc` is not below `/a/b`.
+        let root = Self.components(run.mountPath)
+        let working = Self.components(run.workingFolder)
+        guard working.count >= root.count, Array(working.prefix(root.count)) == root else {
+            throw GuestWireError.message(
+                context, "\"workingFolder\" is not the mount path or below it")
+        }
+        try count(run.environment.count, "environment", GuestLimits.environmentEntries)
+        for (name, value) in run.environment {
+            try string(name, "environment", .environmentName, GuestLimits.environmentNameBytes)
+            // Single line: the worst case of the message must fit in one frame.
+            try string(
+                value, "environment", .singleLine, GuestLimits.environmentValueBytes,
+                allowEmpty: true)
+        }
+        try count(run.argv.count, "argv", GuestLimits.argvEntries)
+        guard !run.argv.isEmpty else {
+            throw GuestWireError.message(context, "\"argv\" has no entry")
+        }
+        // The program may not be empty; a later argument may be.
+        for (position, argument) in run.argv.enumerated() {
+            try string(
+                argument, "argv", .singleLine, GuestLimits.argumentBytes,
+                allowEmpty: position > 0)
+        }
+        try string(
+            run.caCertificate, "caCertificate", .noNUL, GuestLimits.caCertificateBytes,
+            allowEmpty: true)
+        try count(run.vmLocalFolders.count, "vmLocalFolders", GuestLimits.vmLocalFolders)
+        for folder in run.vmLocalFolders {
+            try string(folder, "vmLocalFolders", .cleanRelativePath, GuestLimits.relativePathBytes)
+        }
+        guard Set(run.vmLocalFolders).count == run.vmLocalFolders.count else {
+            throw GuestWireError.message(context, "\"vmLocalFolders\" names a folder twice")
+        }
+        try count(run.homeFiles.count, "homeFiles", GuestLimits.homeFiles)
+        var total = 0
+        for file in run.homeFiles {
+            try string(file.path, "homeFiles", .cleanRelativePath, GuestLimits.relativePathBytes)
+            let digits = Array(file.mode.utf8)
+            guard digits.count == GuestLimits.homeFileModeDigits, digits.first == 0x30,
+                digits.allSatisfy({ (0x30...0x37).contains($0) })
+            else {
+                throw GuestWireError.message(
+                    context,
+                    "\"homeFiles\" has a mode that is not 4 octal digits starting with 0")
+            }
+            total += file.data.count
+        }
+        guard total <= GuestLimits.homeFilesBytes else {
+            throw GuestWireError.message(
+                context,
+                "\"homeFiles\" hold \(total) bytes, more than \(GuestLimits.homeFilesBytes)")
+        }
+        guard Set(run.homeFiles.map(\.path)).count == run.homeFiles.count else {
+            throw GuestWireError.message(context, "\"homeFiles\" names a path twice")
         }
     }
 
@@ -1243,6 +1670,32 @@ struct WireCheck {
             return scalars.allSatisfy { isLetter($0) || isDigit($0) || $0 == "_" }
         case .absolutePath:
             return scalars.first == "/" && !scalars.contains("\u{0}")
+        case .cleanAbsolutePath:
+            return scalars.first == "/" && cleanComponents(value.dropFirst())
+        case .cleanRelativePath:
+            return scalars.first != "/" && cleanComponents(value[...])
+        case .userName:
+            func lower(_ s: Unicode.Scalar) -> Bool { (0x61...0x7A).contains(s.value) }
+            guard let first = scalars.first, lower(first) || first == "_" else { return false }
+            return scalars.allSatisfy { lower($0) || isDigit($0) || $0 == "_" || $0 == "-" }
         }
+    }
+
+    /// True when `text` is components joined by `/`, none empty, `.` or `..`, with no control.
+    private static func cleanComponents(_ text: Substring) -> Bool {
+        let controls = text.unicodeScalars.contains {
+            (0x00...0x1F).contains($0.value) || (0x7F...0x9F).contains($0.value)
+        }
+        guard !controls else { return false }
+        // Split by byte, as the guest does: a combining mark after `/` must not hide the `/`.
+        return text.utf8.split(separator: 0x2F, omittingEmptySubsequences: false)
+            .allSatisfy {
+                !$0.isEmpty && !$0.elementsEqual([0x2E]) && !$0.elementsEqual([0x2E, 0x2E])
+            }
+    }
+
+    /// The components of a clean absolute path.
+    static func components(_ path: String) -> [Substring] {
+        path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
     }
 }

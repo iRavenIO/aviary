@@ -8,8 +8,7 @@ import Testing
 
 @testable import AviaryVM
 
-// The build network of task 27 in a Debug build: av-netstack for build VMs, the drain for run
-// VMs, and the gateway crash of ADR 0007 when the helper dies. The helper here is /bin/sleep or
+// The build network of task 27 in a Debug build: av-netstack for build and run VMs, and the gateway crash of ADR 0007 when the helper dies. The helper here is /bin/sleep or
 // /bin/sh, never a real netstack, and no VM boots.
 
 /// Collects the messages of the attacher and the network.
@@ -99,16 +98,16 @@ private func helperPID(_ messages: Messages) -> pid_t? {
         }
     }
 
-    @Test func aRunVMIsDrainedAndStartsNoHelper() async throws {
+    @Test func aRunVMGetsTheNetstackInADebugBuild() async throws {
+        // R6: in a Debug build a run VM attaches to av-netstack like a build VM. In a Release
+        // build BuildNetwork gives the drain (the Release scan is tests/security/release-network.sh).
         let messages = Messages()
         let pair = try NetworkSocketPair()
         let attachment = try await attacher(messages).attach(
             pair, vm: vmID, role: .run, macAddress: mac)
-        #expect(attachment is NetworkDrain, "R7: a run VM has no network until M3")
-        #expect(pair.hostEnd >= 0, "the drain holds the host end")
-        #expect(messages.all.isEmpty, "no helper was started")
+        #expect(!(attachment is NetworkDrain), "R6: a Debug run VM has the netstack")
+        #expect(helperPID(messages) != nil, "a helper was started")
         await attachment.detach()
-        #expect(await eventually { pair.hostEnd == -1 }, "the drain closes the host end")
         pair.closeVMEnd()
     }
 
@@ -260,11 +259,13 @@ private final class NetworkHarness: Sendable {
         await h.remove()
     }
 
-    @Test func aRunVMStartsNoNetstack() async throws {
+    @Test func aRunVMStartsANetstackAndStopsItWithTheVM() async throws {
+        // R6: in a Debug build a run VM has the netstack like a build VM.
         let h = try NetworkHarness()
         let vm = try await h.manager.start(h.request(role: .run))
-        #expect(helperPID(h.messages) == nil)
+        let pid = try #require(helperPID(h.messages))
         try await h.manager.stop(vm.id)
+        #expect(kill(pid, 0) == -1, "the helper is gone after the VM stopped")
         await h.remove()
     }
 }

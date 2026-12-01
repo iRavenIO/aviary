@@ -1,0 +1,98 @@
+import AviaryKit
+import Foundation
+import GRDB
+
+// What M2 asks of the `runs` table (spec 13.10). Every function runs in the caller's
+// transaction.
+
+extension GRDB.Database {
+    public func insertRun(_ run: Run) throws {
+        try run.insert(self)
+    }
+
+    public func run(id: RunID) throws -> Run? {
+        try Run.fetchOne(self, key: id.rawValue)
+    }
+
+    /// Moves a run to `state` when ruling R12 allows it. Throws `.notFound` for a missing run
+    /// and `.invalidState` for a move the rule refuses; the stored row stays as it was.
+    /// `startedAt` and `endedAt` are written when given; nil leaves the stored value.
+    public func updateRunState(
+        id: RunID, to state: RunState, startedAt: EpochMicroseconds? = nil,
+        endedAt: EpochMicroseconds? = nil
+    ) throws {
+        guard let current = try run(id: id) else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard current.state.canMove(to: state) else {
+            throw AviaryError(
+                .invalidState,
+                message:
+                    "The run \(id.rawValue) cannot move from \(current.state.rawValue) to \(state.rawValue)."
+            )
+        }
+        try execute(
+            sql: """
+                UPDATE runs SET state = ?,
+                    startedAt = COALESCE(?, startedAt),
+                    endedAt = COALESCE(?, endedAt)
+                WHERE id = ?
+                """,
+            arguments: [state.rawValue, startedAt, endedAt, id.rawValue])
+    }
+
+    /// Records the VM of a run. Throws `.notFound` when the run has no row.
+    public func setRunVM(id: RunID, vmId: VMID) throws {
+        try updateRunColumns(id, "vmId = ?", [vmId.rawValue])
+    }
+
+    /// Records how the agent ended.
+    public func setRunExit(id: RunID, exitCode: Int, endedAt: EpochMicroseconds) throws {
+        try updateRunColumns(id, "exitCode = ?, endedAt = ?", [exitCode, endedAt])
+    }
+
+    /// Records the image the run booted (MC-13).
+    public func setRunImage(
+        id: RunID, imageId: AnyImageID, version: Int?, digest: String?
+    ) throws {
+        try updateRunColumns(
+            id, "imageId = ?, imageVersion = ?, imageDigest = ?",
+            [imageId.rawValue, version, digest])
+    }
+
+    /// Runs that are Queued, Starting or Running, oldest first.
+    public func activeRuns() throws -> [Run] {
+        try Run.fetchAll(
+            self,
+            sql: """
+                SELECT * FROM runs WHERE state IN ('queued', 'starting', 'running')
+                ORDER BY id
+                """)
+    }
+
+    /// The runs a dead daemon left behind (ruling R12): the same set as `activeRuns`.
+    public func runsLeftActive() throws -> [Run] { try activeRuns() }
+
+    /// One page of runs, newest first. The id is a ULID, so the id order is the time order.
+    /// Pass the last id of the previous page as `before` to get the next page.
+    public func runs(limit: Int, before: RunID? = nil) throws -> [Run] {
+        if let before {
+            return try Run.fetchAll(
+                self, sql: "SELECT * FROM runs WHERE id < ? ORDER BY id DESC LIMIT ?",
+                arguments: [before.rawValue, limit])
+        }
+        return try Run.fetchAll(
+            self, sql: "SELECT * FROM runs ORDER BY id DESC LIMIT ?", arguments: [limit])
+    }
+
+    private func updateRunColumns(
+        _ id: RunID, _ assignments: String, _ values: [(any DatabaseValueConvertible)?]
+    ) throws {
+        try execute(
+            sql: "UPDATE runs SET \(assignments) WHERE id = ?",
+            arguments: StatementArguments(values + [id.rawValue]))
+        if changesCount == 0 {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+    }
+}

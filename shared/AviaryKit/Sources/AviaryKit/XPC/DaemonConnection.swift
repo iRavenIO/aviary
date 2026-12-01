@@ -1,0 +1,237 @@
+import Foundation
+
+/// A started run: the reply and the terminal end of the socket pair (R5).
+public struct StartedRun: Sendable {
+    public let reply: StartRunReply
+    public let terminal: FileHandle?
+}
+
+/// The async client both the CLI and the app use.
+///
+/// Concurrency choice: `NSXPCConnection` is not `Sendable`, so it lives inside this one class,
+/// which is `@unchecked Sendable`. Its mutable state (`pending`, `closedError`, `sinks`) is
+/// guarded by one `NSLock`. Each call is a `PendingCall` that resumes its continuation exactly
+/// once, whichever of the reply, the proxy error handler, the interruption handler or the
+/// invalidation handler comes first. A call in flight when the connection dies therefore throws
+/// and never hangs.
+public final class DaemonConnection: @unchecked Sendable {
+    private let connection: NSXPCConnection
+    private let lock = NSLock()
+    private var pending: [UUID: @Sendable (AviaryError) -> Void] = [:]
+    private var closedError: AviaryError?
+    private var sinks: [ProgressSink] = []
+
+    /// Connects to a Mach service by name.
+    public init(machServiceName: String, policy: PeerPolicy) {
+        connection = NSXPCConnection(machServiceName: machServiceName)
+        configure(policy)
+    }
+
+    /// Connects through an endpoint (anonymous listeners, tests).
+    public init(endpoint: NSXPCListenerEndpoint, policy: PeerPolicy) {
+        connection = NSXPCConnection(listenerEndpoint: endpoint)
+        configure(policy)
+    }
+
+    private func configure(_ policy: PeerPolicy) {
+        connection.remoteObjectInterface = XPCInterface.daemon()
+        policy.apply(to: connection)
+        connection.interruptionHandler = { [weak self] in
+            self?.failAll(
+                AviaryError(
+                    .internal,
+                    message: "The Aviary daemon stopped while it was handling the request."))
+        }
+        connection.invalidationHandler = { [weak self] in
+            self?.markClosed(
+                AviaryError(
+                    .internal,
+                    message:
+                        "The connection to the Aviary daemon is closed. The daemon is not running, or it refused this client."
+                ))
+        }
+        connection.resume()
+    }
+
+    /// Closes the connection. Calls in flight throw.
+    public func close() {
+        markClosed(
+            AviaryError(
+                .internal,
+                message: "The connection to the Aviary daemon was closed by the client."))
+        connection.invalidate()
+    }
+
+    // MARK: Calls
+
+    public func hello() async throws -> DaemonInfo {
+        let info: DaemonInfo = try await call { proxy, call in
+            proxy.hello(clientVersion: ProtocolVersion.current) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+        try ProtocolVersion.check(client: ProtocolVersion.current, daemon: info.protocolVersion)
+        return info
+    }
+
+    public func startRun(
+        _ request: StartRunRequest,
+        progress: @escaping @Sendable (RunProgress) -> Void = { _ in }
+    ) async throws -> StartedRun {
+        let data = try XPCEnvelope.encode(request)
+        let sink = ProgressSink(progress)
+        lock.withLock { sinks.append(sink) }
+        return try await call { proxy, call in
+            proxy.startRun(request: data, progress: sink) { payload, terminal, error in
+                do {
+                    let reply = try XPCEnvelope.decodeReply(
+                        StartRunReply.self, payload: payload, error: error)
+                    call.succeed(StartedRun(reply: reply, terminal: terminal))
+                } catch {
+                    call.fail(error)
+                }
+            }
+        }
+    }
+
+    public func stopRun(_ runId: String) async throws -> RunSummary {
+        try await call { proxy, call in
+            proxy.stopRun(runId: runId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func listRuns(_ filter: RunListRequest = RunListRequest()) async throws -> [RunSummary] {
+        let data = try XPCEnvelope.encode(filter)
+        return try await call { proxy, call in
+            proxy.listRuns(filter: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func getRun(_ runId: String) async throws -> RunSummary {
+        try await call { proxy, call in
+            proxy.getRun(runId: runId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    // MARK: Plumbing
+
+    private func call<T: Sendable>(
+        _ start: (any AviaryDaemonProtocol, PendingCall<T>) -> Void
+    ) async throws -> T {
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<T, any Error>) in
+            let call = PendingCall<T>(continuation)
+            let id = UUID()
+            let closed: AviaryError? = lock.withLock {
+                if let closedError { return closedError }
+                pending[id] = { call.fail($0) }
+                return nil
+            }
+            if let closed {
+                call.fail(closed)
+                return
+            }
+            call.onFinish = { [weak self] in
+                self?.lock.withLock { _ = self?.pending.removeValue(forKey: id) }
+            }
+            let proxy = connection.remoteObjectProxyWithErrorHandler { error in
+                call.fail(Self.map(error))
+            }
+            guard let typed = proxy as? any AviaryDaemonProtocol else {
+                call.fail(
+                    AviaryError(
+                        .internal, message: "The daemon's interface is not the expected one."))
+                return
+            }
+            start(typed, call)
+        }
+    }
+
+    private func failAll(_ error: AviaryError) {
+        let all = lock.withLock { Array(pending.values) }
+        for fail in all { fail(error) }
+    }
+
+    private func markClosed(_ error: AviaryError) {
+        let all: [@Sendable (AviaryError) -> Void] = lock.withLock {
+            if closedError == nil { closedError = error }
+            return Array(pending.values)
+        }
+        for fail in all { fail(closedError ?? error) }
+    }
+
+    /// Maps a Foundation XPC error to an `AviaryError`. Codes 4097 (interrupted), 4099
+    /// (invalid) and 4101 (invalid reply) are the `NSCocoaErrorDomain` codes of NSXPC.
+    static func map(_ error: any Error) -> AviaryError {
+        if let error = error as? AviaryError { return error }
+        let ns = error as NSError
+        let reason = ns.localizedDescription
+        if ns.domain == NSCocoaErrorDomain && ns.code == 4097 {
+            return AviaryError(
+                .internal,
+                message: "The Aviary daemon stopped while it was handling the request. (\(reason))")
+        }
+        return AviaryError(.internal, message: "Could not reach the Aviary daemon. (\(reason))")
+    }
+}
+
+/// One call in flight. Resumes its continuation once; later results are dropped.
+final class PendingCall<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<T, any Error>?
+    var onFinish: (@Sendable () -> Void)?
+
+    init(_ continuation: CheckedContinuation<T, any Error>) {
+        self.continuation = continuation
+    }
+
+    private func take() -> CheckedContinuation<T, any Error>? {
+        lock.withLock {
+            defer { continuation = nil }
+            return continuation
+        }
+    }
+
+    func succeed(_ value: T) {
+        guard let continuation = take() else { return }
+        onFinish?()
+        continuation.resume(returning: value)
+    }
+
+    func fail(_ error: any Error) {
+        guard let continuation = take() else { return }
+        onFinish?()
+        continuation.resume(throwing: error)
+    }
+}
+
+extension PendingCall where T: Decodable {
+    func finish(payload: Data?, error: Data?) {
+        do {
+            succeed(try XPCEnvelope.decodeReply(T.self, payload: payload, error: error))
+        } catch {
+            fail(error)
+        }
+    }
+}
+
+/// The client's `RunProgressSink`: decodes each line and hands it to a closure.
+final class ProgressSink: NSObject, RunProgressSink, @unchecked Sendable {
+    private let handler: @Sendable (RunProgress) -> Void
+
+    init(_ handler: @escaping @Sendable (RunProgress) -> Void) {
+        self.handler = handler
+    }
+
+    func runProgress(_ line: Data) {
+        // A line that does not decode is dropped: progress is advice, not a result.
+        guard let progress = try? XPCEnvelope.decode(RunProgress.self, from: line) else { return }
+        handler(progress)
+    }
+}

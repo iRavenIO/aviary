@@ -1,0 +1,189 @@
+import AviaryImages
+import AviaryKit
+import AviaryTelemetry
+import AviaryVM
+import Foundation
+import Testing
+
+@testable import AviaryRuns
+
+/// The fixes after the independent review of task 13.
+@Suite struct RunReviewFixTests {
+    private func seed(_ w: World, _ state: RunState, vm: VMID?) -> Run {
+        let run = Run(
+            id: RunID(generator: ULIDGenerator()), projectId: "proj-abc123",
+            agentId: "claude-code", vmId: vm, state: state, cwd: World.projectPath,
+            profile: "strict", filesystemMode: .isolated, guestUser: .agent,
+            networkMode: .allowlist)
+        w.records.seed(run)
+        return run
+    }
+
+    private func makeFolder(_ w: World, _ path: String) throws {
+        try FileManager.default.createDirectory(
+            at: w.root.appendingPathComponent(path), withIntermediateDirectories: true)
+    }
+
+    // MARK: H1: recovery after a crash between the steps of the end
+
+    @Test("A workspace that was moved out is kept at every crash point", arguments: 0..<3)
+    func recoveryKeepsAMovedWorkspace(point: Int) async throws {
+        let w = World()
+        let vm = VMID(number: 9) ?? "vm-9"
+        let run = seed(w, .running, vm: vm)
+        // The move happened; the crash came before the VM folder was deleted (0), after it
+        // (1), or the repeat of the move itself fails (2).
+        try makeFolder(w, "runs/\(run.id.rawValue)/workspace")
+        if point != 1 { try makeFolder(w, "vms/\(vm.rawValue)/share") }
+        if point == 2 {
+            w.workspaces.failFinish.withLock { $0 = AviaryError(.internal, message: "gone") }
+        }
+        let changed = try await w.coordinator.recover()
+        #expect(changed == [run.id])
+        #expect(w.entries("runs/\(run.id.rawValue)").contains("workspace"))
+        #expect(w.entries("vms").isEmpty)
+        #expect(w.records.run(run.id)?.state == .interrupted)
+    }
+
+    @Test func recoveryKeepsTheShareWhenTheWorkspaceCannotBeMoved() async throws {
+        let w = World()
+        let vm = VMID(number: 9) ?? "vm-9"
+        let run = seed(w, .running, vm: vm)
+        try makeFolder(w, "vms/\(vm.rawValue)/share/workspace")
+        w.workspaces.failFinish.withLock { $0 = AviaryError(.internal, message: "busy") }
+        try await w.coordinator.recover()
+        // The work is still in the VM's share, for the sweep.
+        #expect(w.entries("vms/\(vm.rawValue)/share").contains("workspace"))
+        #expect(w.records.run(run.id)?.state == .interrupted)
+    }
+
+    @Test func oneFailedRecoveryDoesNotStopTheOthers() async throws {
+        let w = World()
+        let bad = seed(w, .starting, vm: nil)
+        let good = seed(w, .queued, vm: nil)
+        w.records.failMove.withLock { $0 = [bad.id] }
+        await #expect(throws: AviaryError.self) { try await w.coordinator.recover() }
+        #expect(w.records.run(good.id)?.state == .interrupted)
+    }
+
+    @Test func failedWorkspaceMoveKeepsTheVMFolderAndTheExitCode() async throws {
+        let w = World()
+        let started = try await w.startRunning()
+        w.workspaces.failFinish.withLock { $0 = AviaryError(.shareRefused, message: "link") }
+        w.agentExits(code: 5)
+        _ = await w.coordinator.end(of: started.runId)
+        let run = try #require(w.records.run(started.runId))
+        #expect(run.state == .failed)
+        #expect(run.exitCode == 5)
+        #expect(w.entries("vms").count == 1)
+    }
+
+    // MARK: H2: the relay owns the only other end of the client's socket
+
+    @Test func clientCloseIsSeenThroughTheRealSocketPair() async throws {
+        let w = World()
+        w.relays.real.withLock { $0 = LiveRunRelays() }
+        // The API sends the client a duplicate of the descriptor and drops its own handle.
+        // Nothing else in the daemon may hold the end, or the client's close is never seen.
+        var launch: RunLaunch? = try await w.startRunning()
+        let runId = try #require(launch?.runId)
+        let client = dup(try #require(launch?.terminal.fileDescriptor))
+        launch = nil
+        close(client)
+        // Poll, so a daemon that never sees the close fails the test instead of hanging it.
+        for _ in 0..<100 where !(await w.coordinator.activeRuns.isEmpty) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(await w.coordinator.activeRuns.isEmpty, "the daemon never saw the close")
+        guard await w.coordinator.activeRuns.isEmpty else { return }
+        let end = await w.coordinator.end(of: runId)
+        #expect(end == .interrupted(.clientClosed))
+    }
+
+    // MARK: M1: the image is chosen once, with the pin, and stored before the VM starts
+
+    @Test func imageSettingsAreFrozenAndPassedOn() async throws {
+        let w = World()
+        let frozen = RunImageSettings(maxAgeDays: 3, pinnedVersion: 2)
+        w.config.set(FrozenRunConfig(image: frozen, configHash: "h"))
+        w.images.decide(.wait(startBuild: true, reason: "building"))
+        let started = try await w.startRunning()
+        w.config.set(FrozenRunConfig(image: RunImageSettings(maxAgeDays: 99), configHash: "h2"))
+        #expect(w.images.chooseSettings.withLock { $0 } == [frozen])
+        #expect(w.images.buildSettings.withLock { $0 } == [frozen])
+        let setImage = try #require(w.log.index(of: "records.setImage"))
+        let start = try #require(w.log.index(of: "vms.start"))
+        #expect(setImage < start)
+        #expect(w.records.run(started.runId)?.imageVersion == 4)
+        w.agentExits()
+    }
+
+    // MARK: M2: sizes
+
+    @Test(
+        "A size out of range is refused, never trapped",
+        arguments: [
+            "99999999999999999999GB", "18446744073709551615MB", "0GB", "1000000GB", "big", "GB",
+            "-4GB", "+4GB", "8 TB",
+        ])
+    func badMemoryIsRefused(text: String) {
+        let error = #expect(throws: AviaryError.self) {
+            try LiveRunConfigResolver.bytes(of: text, limit: 64 << 30)
+        }
+        #expect(error?.code == .configInvalid)
+    }
+
+    @Test func goodMemoryIsParsed() throws {
+        #expect(try LiveRunConfigResolver.bytes(of: "20 MB", limit: 64 << 30) == 20 << 20)
+        #expect(try LiveRunConfigResolver.bytes(of: "8GB", limit: 64 << 30) == 8 << 30)
+        #expect(try LiveRunConfigResolver.bytes(of: "2 GiB", limit: 64 << 30) == 2 << 30)
+        #expect(try LiveRunConfigResolver.bytes(of: nil, limit: 64 << 30) == nil)
+    }
+
+    // MARK: M3: the error kind reaches the client
+
+    @Test func lowDiskReachesTheClientAsCapacity() async throws {
+        let w = World()
+        w.free.withLock { $0 = 1 << 30 }
+        let error = await #expect(throws: AviaryError.self) { try await w.startRunning() }
+        #expect(error?.code == .capacity)
+    }
+
+    @Test func buildFailureKeepsItsKind() async throws {
+        let w = World()
+        w.workspaces.failBuild.withLock { $0 = AviaryError(.capacity, message: "too big") }
+        let error = await #expect(throws: AviaryError.self) { try await w.startRunning() }
+        #expect(error?.code == .capacity)
+    }
+
+    // MARK: M4: the banner says the network the VM has
+
+    @Test func bannerNamesTheNetworkOfThisMilestone() async throws {
+        let none = World(network: .none)
+        let a = try await none.startRunning()
+        #expect(await none.coordinator.banner(for: a.runId)?.contains("no network") == true)
+        none.agentExits()
+        let relay = World(network: .developmentRelay)
+        let b = try await relay.startRunning()
+        let banner = try #require(await relay.coordinator.banner(for: b.runId))
+        #expect(banner.contains("development relay, no policy"))
+        #expect(!banner.contains("allowlist"))
+        relay.agentExits()
+    }
+
+    // MARK: M6: the catalog uses launch.argv
+
+    @Test func catalogUsesLaunchArgvWhenThereIsOne() throws {
+        let install = AgentDefinition.Install(script: "x ${version}", version: "1.2.3", verify: "v")
+        let plain = AgentDefinition(id: "a", name: "A", command: "claude", install: install)
+        let shell = AgentDefinition(
+            id: "a", name: "A", command: "claude", install: install,
+            launch: .init(argv: ["/bin/bash", "-l"]))
+        #expect(
+            try DefinitionAgentCatalog(load: { _ in plain }).launch(agentId: "a").argv == ["claude"]
+        )
+        #expect(
+            try DefinitionAgentCatalog(load: { _ in shell }).launch(agentId: "a").argv
+                == ["/bin/bash", "-l"])
+    }
+}

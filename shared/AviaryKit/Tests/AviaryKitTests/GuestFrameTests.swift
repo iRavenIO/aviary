@@ -529,7 +529,7 @@ import Testing
 
     @Test func fixturesAreFound() {
         // The Go side pins the same count (fixtures_test.go).
-        #expect(GuestFixtures.cases.count == 132)
+        #expect(GuestFixtures.cases.count == 350)
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
     }
@@ -544,7 +544,8 @@ import Testing
         #expect(stems == used)
         for testCase in GuestFixtures.cases {
             #expect(files.contains(testCase.file + ".hex"), "\(testCase.name)")
-            let needsJSON = testCase.expect != .refuseFrame
+            // Terminal frames are binary: they have a hex file and no JSON file.
+            let needsJSON = testCase.expect != .refuseFrame && testCase.channel != "terminal"
             #expect(files.contains(testCase.file + ".json") == needsJSON, "\(testCase.name)")
         }
         #expect(Set(GuestFixtures.cases.map(\.name)).count == GuestFixtures.cases.count)
@@ -558,6 +559,10 @@ import Testing
     @Test(arguments: GuestFixtures.cases)
     func fixture(_ testCase: GuestFixtures.Case) throws {
         let bytes = try GuestFixtures.hex(testCase.file)
+        if testCase.channel == "terminal" {
+            try GuestFixtures.checkTerminal(testCase, bytes)
+            return
+        }
         switch testCase.expect {
         case .refuseFrame:
             #expect(throws: AviaryError.self) {
@@ -621,6 +626,22 @@ import Testing
             "setuidPathBytes": GuestLimits.setuidPathBytes,
             "setuidModeDigits": GuestLimits.setuidModeDigits,
             "stepOutputBytes": GuestLimits.stepOutputBytes,
+            "userNameBytes": GuestLimits.userNameBytes,
+            "userIdMin": GuestLimits.userId.lowerBound,
+            "userIdMax": GuestLimits.userId.upperBound,
+            "argvEntries": GuestLimits.argvEntries,
+            "argumentBytes": GuestLimits.argumentBytes,
+            "vmLocalFolders": GuestLimits.vmLocalFolders,
+            "relativePathBytes": GuestLimits.relativePathBytes,
+            "homeFiles": GuestLimits.homeFiles,
+            "homeFilesBytes": GuestLimits.homeFilesBytes,
+            "homeFileModeDigits": GuestLimits.homeFileModeDigits,
+            "termBytes": GuestLimits.termBytes,
+            "terminalDimensionMin": GuestLimits.terminalDimension.lowerBound,
+            "terminalDimensionMax": GuestLimits.terminalDimension.upperBound,
+            "agentExitCodeMax": GuestLimits.agentExitCode.upperBound,
+            "agentSignalMax": GuestLimits.agentSignal.upperBound,
+            "terminalPayloadBytes": GuestLimits.terminalPayloadBytes,
             "portControl": Int(GuestPort.control.rawValue),
             "portTerminal": Int(GuestPort.terminal.rawValue),
             "portEvents": Int(GuestPort.events.rawValue),
@@ -708,9 +729,11 @@ enum GuestFixtures {
         case host(HostControlMessage)
         case event(GuestEventMessage)
         case ack(EventAcknowledgement)
+        case terminal(TerminalFrame, TerminalDirection)
 
         func payload() throws -> [UInt8] {
             switch self {
+            case .terminal(let m, let d): try m.frame(direction: d).payload
             case .guest(let m): try m.payload()
             case .host(let m): try m.payload()
             case .event(let m): try m.payload()
@@ -720,6 +743,7 @@ enum GuestFixtures {
 
         func frame() throws -> Frame {
             switch self {
+            case .terminal(let m, let d): try m.frame(direction: d)
             case .guest(let m): try m.frame()
             case .host(let m): try m.frame()
             case .event(let m): try m.frame()
@@ -840,6 +864,6 @@ enum GuestFixtures {
                             data: [0x00, 0xFF, 0x1B, 0x5B, 0x33, 0x31, 0x6D, 0x0A])))),
             "ack": .ack(EventAcknowledgement(sequence: 64)),
             "ack-zero": .ack(EventAcknowledgement(sequence: 0)),
-        ]
+        ].merging(runExpected) { $1 }
     }()
 }

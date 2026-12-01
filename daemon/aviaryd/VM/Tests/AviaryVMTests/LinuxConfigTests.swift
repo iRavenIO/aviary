@@ -53,6 +53,13 @@ private final class VMFixture {
         )
     }
 
+    /// A plain folder for the `share` device.
+    func shareFolder() throws -> URL {
+        let url = folder.appendingPathComponent("share", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
     private static func makeSparseFile(_ url: URL, bytes: UInt64) throws {
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let handle = try FileHandle(forWritingTo: url)
@@ -218,12 +225,159 @@ private func rules(
         #expect(!FileManager.default.fileExists(atPath: fixture.efiStore().path))
     }
 
-    @Test func aRunShareIsNotOfferedInM1() throws {
+    @Test func aRunShareHasOneReadWriteSingleDirectoryDeviceWithTagShare() throws {
         let fixture = try VMFixture()
-        let request = try fixture.request(.run, sharedFolder: fixture.folder)
-        expectError(.shareRefused, containing: "later version") {
-            _ = try builder().make(request)
+        let share = try fixture.shareFolder()
+        let built = try builder().make(try fixture.request(.run, sharedFolder: share))
+        let devices = built.configuration.directorySharingDevices
+        #expect(devices.count == 1)
+        let device = try #require(devices.first as? VZVirtioFileSystemDeviceConfiguration)
+        #expect(device.tag == "share")
+        let single = try #require(device.share as? VZSingleDirectoryShare)
+        #expect(!single.directory.isReadOnly)
+        #expect(
+            single.directory.url.resolvingSymlinksInPath()
+                == share.resolvingSymlinksInPath())
+        #expect(built.expectation.wantsWorkspaceShare)
+        #expect(
+            ConfigInspection.violations(of: built.configuration, expecting: built.expectation)
+                .isEmpty)
+    }
+
+    @Test(.enabled(if: rosettaInstalled, "Rosetta is not installed on this Mac"))
+    func aRunMayHaveTheShareAndRosettaAndNothingElse() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let built = try builder().make(
+            try fixture.request(.run, rosetta: true, sharedFolder: share))
+        #expect(built.configuration.directorySharingDevices.count == 2)
+        #expect(
+            ConfigInspection.violations(of: built.configuration, expecting: built.expectation)
+                .isEmpty)
+    }
+
+    @Test func aShareThatIsALinkOrMissingIsRefused() throws {
+        let fixture = try VMFixture()
+        let real = try fixture.shareFolder()
+        let link = fixture.folder.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        for bad in [link, fixture.folder.appendingPathComponent("missing"), fixture.rootDisk] {
+            let request = try fixture.request(.run, sharedFolder: bad)
+            expectError(.shareRefused, containing: "not a plain folder") {
+                _ = try builder().make(request)
+            }
         }
+        #expect(!FileManager.default.fileExists(atPath: fixture.efiStore().path))
+    }
+
+    // MARK: Inspection of share devices (MC-2), negative tests
+
+    private func shareDevice(
+        tag: String, folder: URL, readOnly: Bool
+    ) -> VZVirtioFileSystemDeviceConfiguration {
+        let device = VZVirtioFileSystemDeviceConfiguration(tag: tag)
+        device.share = VZSingleDirectoryShare(
+            directory: VZSharedDirectory(url: folder, readOnly: readOnly))
+        return device
+    }
+
+    private func shareRules(
+        _ config: VZVirtualMachineConfiguration, _ role: LinuxVMRole, folder: URL?
+    ) -> Set<ConfigViolation.Rule> {
+        let expectation = ConfigInspection.Expectation(
+            role: role, rosetta: false, shareFolder: folder)
+        return Set(ConfigInspection.violations(of: config, expecting: expectation).map(\.rule))
+    }
+
+    @Test func inspectionRefusesAShareOnABuildVM() throws {
+        for role in [LinuxVMRole.goldenBuild, .baseBuild] {
+            let fixture = try VMFixture()
+            let share = try fixture.shareFolder()
+            let config = try builder().make(try fixture.request(role)).configuration
+            config.directorySharingDevices = [
+                shareDevice(tag: "share", folder: share, readOnly: false)
+            ]
+            #expect(shareRules(config, role, folder: nil) == [.share])
+            // Even when the expectation names a folder, a build VM wants none.
+            #expect(shareRules(config, role, folder: share) == [.share])
+        }
+    }
+
+    @Test func inspectionRefusesAShareWhenNoneWasRequested() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run)).configuration
+        config.directorySharingDevices = [shareDevice(tag: "share", folder: share, readOnly: false)]
+        #expect(shareRules(config, .run, folder: nil) == [.share])
+    }
+
+    @Test func inspectionRefusesASecondShare() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run, sharedFolder: share))
+            .configuration
+        config.directorySharingDevices = [
+            shareDevice(tag: "share", folder: share, readOnly: false),
+            shareDevice(tag: "share", folder: share, readOnly: false),
+        ]
+        #expect(shareRules(config, .run, folder: share) == [.share])
+        config.directorySharingDevices = [
+            shareDevice(tag: "share", folder: share, readOnly: false),
+            shareDevice(tag: "extra", folder: share, readOnly: false),
+        ]
+        #expect(shareRules(config, .run, folder: share) == [.share])
+    }
+
+    @Test func inspectionRefusesAnotherTag() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run, sharedFolder: share))
+            .configuration
+        config.directorySharingDevices = [shareDevice(tag: "host", folder: share, readOnly: false)]
+        #expect(shareRules(config, .run, folder: share) == [.share])
+    }
+
+    @Test func inspectionRefusesAReadOnlyShare() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run, sharedFolder: share))
+            .configuration
+        config.directorySharingDevices = [shareDevice(tag: "share", folder: share, readOnly: true)]
+        #expect(shareRules(config, .run, folder: share) == [.share])
+    }
+
+    @Test func inspectionRefusesAShareOverAnotherFolder() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run, sharedFolder: share))
+            .configuration
+        // The project root or the home folder instead of vms/<id>/share/.
+        config.directorySharingDevices = [
+            shareDevice(
+                tag: "share", folder: FileManager.default.homeDirectoryForCurrentUser,
+                readOnly: false)
+        ]
+        #expect(shareRules(config, .run, folder: share) == [.share])
+    }
+
+    @Test func inspectionRefusesAMultipleDirectoryShare() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run, sharedFolder: share))
+            .configuration
+        let device = VZVirtioFileSystemDeviceConfiguration(tag: "share")
+        device.share = VZMultipleDirectoryShare(directories: [
+            "a": VZSharedDirectory(url: share, readOnly: false)
+        ])
+        config.directorySharingDevices = [device]
+        #expect(shareRules(config, .run, folder: share) == [.share])
+    }
+
+    @Test func aRunWithAShareRequestedButNoDeviceIsRefused() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let config = try builder().make(try fixture.request(.run)).configuration
+        #expect(shareRules(config, .run, folder: share) == [.share])
     }
 
     // MARK: Rosetta

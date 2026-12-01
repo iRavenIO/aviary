@@ -1,0 +1,126 @@
+import ArgumentParser
+import Foundation
+
+/// `aviary shims install, check, remove` (spec 12.8, amendments B8 and B19, ruling R16).
+struct ShimsCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "shims",
+        abstract: "Install, check or remove the command shims and the shell startup block.",
+        subcommands: [Install.self, Check.self, Remove.self])
+
+    struct Install: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Show the exact changes; with --yes, write them.")
+
+        @Option(name: .long, help: "The shell: zsh, bash or fish (default: from $SHELL).")
+        var shell: String?
+
+        @Option(name: .long, help: "The aviary command the shims run (default: this one).")
+        var command: String?
+
+        @Flag(name: .long, help: "Write the changes. Without it, only the plan is shown.")
+        var yes = false
+
+        func perform(in context: CLIContext) async -> Int32 {
+            guard let target = ShimsCommand.resolveShell(shell, context: context) else {
+                context.printError("Unknown shell. Use --shell zsh, bash or fish.")
+                return ExitStatus.usage
+            }
+            let installer = ShimInstaller(
+                home: context.homeDirectory,
+                command: command ?? ShimsCommand.ownPath(context: context))
+            do {
+                let changes = try installer.plan(shell: target)
+                for change in changes {
+                    context.print("\(yes ? "Write" : "Would write") \(change.path):")
+                    for line in change.lines { context.print("    " + line) }
+                }
+                guard yes else {
+                    context.print("Nothing was written. Run again with --yes to write.")
+                    return ExitStatus.valid
+                }
+                try installer.install(shell: target)
+                context.print("Done. Open a new terminal window, then run: aviary shims check")
+                return ExitStatus.valid
+            } catch {
+                context.printError("\(error)")
+                return ExitStatus.failure
+            }
+        }
+    }
+
+    struct Check: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Ask a login shell which claude it finds.")
+
+        @Option(name: .long, help: "The shell program to ask (default: $SHELL).")
+        var shellPath: String?
+
+        func perform(in context: CLIContext) async -> Int32 {
+            let path = shellPath ?? context.environment["SHELL"] ?? "/bin/zsh"
+            let installer = ShimInstaller(home: context.homeDirectory, command: "/")
+            switch installer.check(shellPath: path) {
+            case .installed:
+                context.print("OK: claude in a login shell is the Aviary shim.")
+                return ExitStatus.valid
+            case .shadowed(let winner):
+                context.printError(
+                    "Shadowed: claude in a login shell is \(winner), not the Aviary shim. "
+                        + "It runs on this Mac, not in a VM.")
+                // Spec is silent on the exit status of a failed check: 1.
+                return 1
+            case .missing:
+                context.printError("Missing: a login shell finds no claude.")
+                return 1
+            }
+        }
+    }
+
+    struct Remove: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Remove the block from the startup files and delete the shims.")
+
+        @Option(name: .long, help: "Only this shell's file (default: all three).")
+        var shell: String?
+
+        @Flag(name: .long, help: "Do it. Without it, only say what would happen.")
+        var yes = false
+
+        func perform(in context: CLIContext) async -> Int32 {
+            var shells = ShimShell.allCases
+            if let shell {
+                guard let one = ShimShell(rawValue: shell) else {
+                    context.printError("Unknown shell. Use --shell zsh, bash or fish.")
+                    return ExitStatus.usage
+                }
+                shells = [one]
+            }
+            guard yes else {
+                context.print(
+                    "Would remove the Aviary block from "
+                        + shells.map(\.startupFile).joined(separator: ", ")
+                        + " and delete ~/.aviary/bin/claude and aviary. Run again with --yes.")
+                return ExitStatus.valid
+            }
+            do {
+                try ShimInstaller(home: context.homeDirectory, command: "/").remove(shells: shells)
+                context.print("Removed.")
+                return ExitStatus.valid
+            } catch {
+                context.printError("\(error)")
+                return ExitStatus.failure
+            }
+        }
+    }
+
+    static func resolveShell(_ name: String?, context: CLIContext) -> ShimShell? {
+        if let name { return ShimShell(rawValue: name) }
+        return ShimShell(path: context.environment["SHELL"] ?? "/bin/zsh")
+    }
+
+    /// The path of the running command, made absolute.
+    static func ownPath(context: CLIContext) -> String {
+        let raw = Bundle.main.executablePath ?? CommandLine.arguments[0]
+        return context.absolutePath(raw)
+    }
+}

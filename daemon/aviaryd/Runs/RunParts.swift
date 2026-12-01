@@ -1,0 +1,330 @@
+import AviaryImages
+import AviaryKit
+import AviaryTelemetry
+import AviaryVM
+import AviaryWorkspace
+import Foundation
+
+// The outside parts of the run coordinator (M2 plan task 13). The coordinator talks to each
+// of them through one of these protocols, so a test can replace every one with a fake. The
+// live conformances are in `LiveRunParts.swift`.
+
+// MARK: Configuration
+
+/// The configuration of one run, frozen when the run starts (spec 13.3, CF-11, CF-12). The
+/// coordinator keeps this value and never asks the resolver again, so a change to a project
+/// file during the run changes nothing.
+public struct FrozenRunConfig: Sendable, Equatable {
+    /// The security profile name, for the `runs.profile` column.
+    public var profile: String
+    public var filesystemMode: FilesystemMode
+    public var guestUser: GuestUser
+    public var networkMode: NetworkMode
+    /// The number of `run.network.allow` rules, for the banner.
+    public var allowRuleCount: Int
+    public var changeApply: ChangeApplyMode
+    public var cpus: Int
+    public var memoryBytes: UInt64
+    /// `run.env`.
+    public var environment: [String: String]
+    /// `run.agent.args`: arguments the configuration adds before the user's own.
+    public var agentArguments: [String]
+    /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
+    public var vmLocalNames: [String]
+    /// `run.security.exclude`: extra patterns of files that never enter the workspace.
+    public var exclude: [String]
+    /// The image section, `images.maxAgeDays` and the run's pin, frozen with the rest (CF-11).
+    public var image: RunImageSettings
+    /// The stored `effectiveConfig`, `configOrigins` and `configHash` columns.
+    public var effectiveConfig: RecordJSON
+    public var configOrigins: RecordJSON
+    public var configHash: String
+
+    public init(
+        profile: String = "strict", filesystemMode: FilesystemMode = .isolated,
+        guestUser: GuestUser = .agent, networkMode: NetworkMode = .allowlist,
+        allowRuleCount: Int = 0, changeApply: ChangeApplyMode = .manual, cpus: Int = 4,
+        memoryBytes: UInt64 = 8 << 30, environment: [String: String] = [:],
+        agentArguments: [String] = [],
+        vmLocalNames: [String] = CloneWalk.defaultVMLocalNames, exclude: [String] = [],
+        image: RunImageSettings = RunImageSettings(),
+        effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
+        configHash: String = ""
+    ) {
+        self.profile = profile
+        self.filesystemMode = filesystemMode
+        self.guestUser = guestUser
+        self.networkMode = networkMode
+        self.allowRuleCount = allowRuleCount
+        self.changeApply = changeApply
+        self.cpus = cpus
+        self.memoryBytes = memoryBytes
+        self.environment = environment
+        self.agentArguments = agentArguments
+        self.vmLocalNames = vmLocalNames
+        self.exclude = exclude
+        self.image = image
+        self.effectiveConfig = effectiveConfig
+        self.configOrigins = configOrigins
+        self.configHash = configHash
+    }
+}
+
+/// What the image choice needs from the configuration, taken once when the run starts.
+public struct RunImageSettings: Sendable, Equatable {
+    /// The project's image section with defaults applied, or nil when it has none.
+    public var image: EffectiveImage?
+    public var maxAgeDays: Int
+    /// The version the run asks for (spec 8.8 step 1, "the run's pin"), when it asks for one.
+    public var pinnedVersion: Int?
+
+    public init(
+        image: EffectiveImage? = nil, maxAgeDays: Int = ImageSettings.defaultMaxAgeDays,
+        pinnedVersion: Int? = nil
+    ) {
+        self.image = image
+        self.maxAgeDays = maxAgeDays
+        self.pinnedVersion = pinnedVersion
+    }
+}
+
+/// Resolves the effective configuration with the run-level overrides of the request (spec 13.3)
+/// and freezes it. Throws `configInvalid` with the file, line and message.
+public protocol RunConfigResolving: Sendable {
+    func resolve(
+        _ request: StartRunRequest, projectFolder: String
+    ) async throws(AviaryError) -> FrozenRunConfig
+}
+
+/// Finds or creates the project of a folder (spec 3.2). `ProjectCreation` conforms.
+public protocol RunProjectResolving: Sendable {
+    func project(forFolder startingFolder: String) async throws(AviaryError) -> ProjectRecord
+}
+
+/// What the agent's definition says about how to start it.
+public struct RunAgentLaunch: Sendable, Equatable {
+    /// The name shown in the banner, for example `Claude Code`.
+    public var displayName: String
+    /// The program and the arguments its definition gives.
+    public var argv: [String]
+    /// Variables the definition sets for the agent.
+    public var environment: [String: String]
+
+    public init(displayName: String, argv: [String], environment: [String: String] = [:]) {
+        self.displayName = displayName
+        self.argv = argv
+        self.environment = environment
+    }
+}
+
+public protocol RunAgentCatalog: Sendable {
+    func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch
+}
+
+// MARK: Images
+
+/// The image version a run boots (MC-13).
+public struct RunImage: Sendable, Equatable {
+    public var id: AnyImageID
+    public var version: Int?
+    public var digest: String?
+    /// The sealed RAW disk to clone.
+    public var disk: URL
+
+    public init(id: AnyImageID, version: Int?, digest: String?, disk: URL) {
+        self.id = id
+        self.version = version
+        self.digest = digest
+        self.disk = disk
+    }
+}
+
+/// What spec 8.8 step 1 and ruling R13 decide at run start.
+public enum RunImageDecision: Sendable, Equatable {
+    /// Boot this image, with the warning for the shim when there is one.
+    case boot(RunImage, warning: String?)
+    /// The run is Queued. The daemon builds the image first when `startBuild` is true.
+    case wait(startBuild: Bool, reason: String)
+    /// The run cannot start. The message is the one for the user (exit 69).
+    case fail(String)
+}
+
+public protocol RunImageSource: Sendable {
+    func choose(
+        projectId: String, agentId: String, settings: RunImageSettings
+    ) async throws(AviaryError) -> RunImageDecision
+    /// Builds the project's image when asked to, waits until a version is Ready, and returns it.
+    /// Sends one line of progress at a time. Must stop when the task is cancelled.
+    func buildAndWait(
+        projectId: String, agentId: String, settings: RunImageSettings, startBuild: Bool,
+        progress: @escaping @Sendable (String) -> Void
+    ) async throws(AviaryError) -> RunImage
+}
+
+// MARK: Records
+
+public protocol RunRecords: Sendable {
+    func insert(_ run: Run) async throws(AviaryError)
+    func move(
+        _ id: RunID, to state: RunState, startedAt: EpochMicroseconds?,
+        endedAt: EpochMicroseconds?
+    ) async throws(AviaryError)
+    func setVM(_ id: RunID, vm: VMID) async throws(AviaryError)
+    func setImage(_ id: RunID, image: RunImage) async throws(AviaryError)
+    func setExit(_ id: RunID, code: Int, endedAt: EpochMicroseconds) async throws(AviaryError)
+    /// Records why a run failed. Spec is silent on the column: the live conformance writes it
+    /// into `runs.stats` as `{"failureReason": ...}`.
+    func setFailure(_ id: RunID, reason: String) async throws(AviaryError)
+    func touchProject(_ id: String, at time: EpochMicroseconds) async throws(AviaryError)
+    func activeRuns() async throws(AviaryError) -> [Run]
+}
+
+// MARK: Workspace
+
+/// A project root that was opened and checked by identity (amendment A8). The VM manager calls
+/// `verify()` again just before it makes the share.
+public protocol RunProjectShare: VerifiedShareFolder {
+    func close()
+}
+
+/// What a workspace build tells the banner.
+public struct RunWorkspaceOutcome: Sendable, Equatable {
+    /// Paths of dependency folders that stay empty in the workspace and live on the VM's disk.
+    public var vmLocalFolders: [String]
+    /// The number of secret files left out of the workspace.
+    public var excludedCount: Int
+    /// True when `.git` was a file, so the workspace has no git data (R11).
+    public var gitDataRemoved: Bool
+
+    public init(vmLocalFolders: [String] = [], excludedCount: Int = 0, gitDataRemoved: Bool = false)
+    {
+        self.vmLocalFolders = vmLocalFolders
+        self.excludedCount = excludedCount
+        self.gitDataRemoved = gitDataRemoved
+    }
+}
+
+public protocol RunWorkspaces: Sendable {
+    /// Opens the project root by identity and verifies it (A8, R9). Throws `shareRefused`.
+    func openProject(path: String) throws(AviaryError) -> any RunProjectShare
+    /// Opens `vms/<vm-id>/share/` and builds the workspace into it (spec 9.3, R10).
+    func buildWorkspace(
+        project: any RunProjectShare, run: RunID, vm: VMID, config: FrozenRunConfig
+    ) async throws(AviaryError) -> RunWorkspaceOutcome
+    /// Moves the workspace from the stopped VM's share to `runs/<run-id>/workspace/`. Safe to
+    /// repeat: when the move was done already it returns the moved folder.
+    func finishWorkspace(run: RunID, vm: VMID) async throws(AviaryError) -> URL
+    /// The folder `runs/<run-id>/workspace/` when a workspace was already moved there, else nil.
+    /// A run folder that holds one is never deleted.
+    func movedWorkspace(run: RunID) -> URL?
+    /// Deletes `vms/<vm-id>/`, the share included. A folder that is gone is fine.
+    func discardVMFolder(_ vm: VMID) async throws(AviaryError)
+    /// Deletes `runs/<run-id>/`. A folder that is gone is fine.
+    func discardRunFolder(_ run: RunID) async throws(AviaryError)
+}
+
+// MARK: VM and channels
+
+/// The guest channels of one VM, as the coordinator uses them. `GuestChannels` conforms.
+public protocol RunGuestChannels: TerminalGuestLink {
+    var inbound: AsyncStream<GuestControlMessage> { get }
+    func waitForHello() async throws(AviaryError) -> GuestHello
+    func send(_ message: HostControlMessage) async throws(AviaryError)
+    func attachTerminal(_ receiver: any TerminalReceiver) async
+}
+
+public struct RunVMStart: Sendable {
+    public var runId: RunID
+    public var image: RunImage
+    public var cpus: Int
+    public var memoryBytes: UInt64
+    /// The verified project root. The VM manager verifies it once more before it boots.
+    public var share: any VerifiedShareFolder
+
+    public init(
+        runId: RunID, image: RunImage, cpus: Int, memoryBytes: UInt64,
+        share: any VerifiedShareFolder
+    ) {
+        self.runId = runId
+        self.image = image
+        self.cpus = cpus
+        self.memoryBytes = memoryBytes
+        self.share = share
+    }
+}
+
+public struct RunVMHandle: Sendable {
+    public var id: VMID
+    public var channels: any RunGuestChannels
+
+    public init(id: VMID, channels: any RunGuestChannels) {
+        self.id = id
+        self.channels = channels
+    }
+}
+
+public protocol RunVMHost: Sendable {
+    /// Starts a run VM with the share. The VM's folder must stay on disk after the VM stops, so
+    /// the coordinator can move the workspace out of it first. The coordinator deletes it
+    /// through `RunWorkspaces.discardVMFolder`.
+    func start(_ request: RunVMStart) async throws(AviaryError) -> RunVMHandle
+    /// Asks the guest to power off, waits 10 seconds, then stops it (spec 8.8 step 10).
+    func stop(_ id: VMID) async throws(AviaryError) -> VMStopReason
+    /// Returns when the VM has stopped. Has no time limit (B18).
+    func waitUntilStopped(_ id: VMID) async
+    /// Cleans up the VMs a dead daemon left (R12).
+    func recoverAfterRestart() async throws(AviaryError) -> [VMID]
+}
+
+// MARK: Terminal relay
+
+/// The relay between the client's socket and the guest's terminal channel. `TerminalRelay`
+/// conforms.
+public protocol RunRelay: TerminalReceiver {
+    func start()
+    func close()
+    func fail(_ reason: String)
+}
+
+extension TerminalRelay: RunRelay {}
+
+/// A relay and the client's end of its socket pair.
+public struct RunTerminal: Sendable {
+    public var relay: any RunRelay
+    /// The client's end of the socket pair. The coordinator hands it over in `RunLaunch` and
+    /// clears it here, so the relay holds the only other end and sees the client's close.
+    public var client: FileHandle?
+
+    public init(relay: any RunRelay, client: FileHandle?) {
+        self.relay = relay
+        self.client = client
+    }
+}
+
+public protocol RunRelayFactory: Sendable {
+    func makeRelay(
+        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers
+    ) throws(AviaryError) -> RunTerminal
+}
+
+// MARK: Times
+
+/// The waits of the run path. A test passes short ones.
+public struct RunTimings: Sendable, Equatable {
+    /// Spec 8.8 step 7: after this long without `hello`, the coordinator reports "No response
+    /// from the VM." It keeps waiting (B18).
+    public var helloReport: Duration
+    /// Spec is silent: how long the guest has to answer `configureRun`. The run fails after it.
+    public var readyWait: Duration
+    /// Spec 3.4: the wait after `signal TERM` before the VM is stopped.
+    public var stopGrace: Duration
+
+    public init(
+        helloReport: Duration = .seconds(60), readyWait: Duration = .seconds(60),
+        stopGrace: Duration = .seconds(10)
+    ) {
+        self.helloReport = helloReport
+        self.readyWait = readyWait
+        self.stopGrace = stopGrace
+    }
+}

@@ -101,7 +101,7 @@ struct AviaryCommand: ParsableCommand {
         commandName: "aviary",
         abstract: "The Aviary command.",
         version: "0.0.0",
-        subcommands: [ConfigCommand.self, ImageCommands.self])
+        subcommands: [ConfigCommand.self, ImageCommands.self, ShimsCommand.self])
 }
 
 /// Parses the arguments and runs the command they name.

@@ -11,7 +11,8 @@ import Synchronization
 // public addresses). In a Release build every VM, build VMs included, gets the drained socket pair
 // of ruling R7: no network until M3. A Release base build then cannot download; the base build's
 // own Release refusal (task 18, Q16) already stops it before that. No build of aviaryd has a NAT
-// or bridged attachment (MC-5, NP-12). Run VMs keep the drain in every build (R7).
+// or bridged attachment (MC-5, NP-12). In a Debug build a run VM gets `av-netstack` too (M2 ruling
+// R6); in a Release build it keeps the drain.
 
 /// The network attacher of the daemon and the integration runner, with what it does when a build
 /// VM's `av-netstack` dies.
@@ -125,7 +126,7 @@ public final class BuildNetwork: Sendable {
 #if DEBUG
 
     /// Starts one `av-netstack` per build VM through the helper supervisor, with the host end of the
-    /// VM's socket pair at descriptor 3 (spec 14.4), and drains the socket pair of a run VM (R7).
+    /// VM's socket pair at descriptor 3 (spec 14.4), and also serves run VMs (R6).
     /// Exists only in Debug builds.
     public final class NetstackAttacher: VMNetworkAttacher {
         /// The descriptor number the helper reads the VM's frames on.
@@ -171,10 +172,7 @@ public final class BuildNetwork: Sendable {
         public func attach(
             _ pair: NetworkSocketPair, vm: VMID, role: LinuxVMRole, macAddress: String
         ) async throws(AviaryError) -> any VMNetworkAttachment {
-            guard role.isBuild else {
-                return try await DrainingNetworkAttacher().attach(
-                    pair, vm: vm, role: role, macAddress: macAddress)
-            }
+            // R6: a run VM gets the same netstack as a build VM in a Debug build.
             guard FileManager.default.isExecutableFile(atPath: executable.path) else {
                 throw AviaryError(
                     .notFound,

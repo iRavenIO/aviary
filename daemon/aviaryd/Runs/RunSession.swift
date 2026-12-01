@@ -1,0 +1,205 @@
+import AviaryKit
+import AviaryTelemetry
+import Foundation
+import Synchronization
+
+// The state of one run inside the coordinator. Nothing here is shared between tasks except the
+// inbox, which is thread safe. Everything else is touched only from the coordinator's actor.
+
+/// The result of `RunCoordinator.start`: the run is Running.
+public struct RunLaunch: Sendable {
+    public var runId: RunID
+    public var banner: String
+    public var warnings: [String]
+    /// The client's end of the terminal socket pair. This is the only reference the daemon
+    /// keeps; whoever receives the launch closes it once the reply is sent (or fails).
+    public var terminal: FileHandle
+}
+
+/// Why a run ended Interrupted.
+public enum RunInterruption: Sendable, Equatable {
+    /// `stop(_:)` was called.
+    case stopped
+    /// The client closed its terminal.
+    case clientClosed
+    /// The daemon restarted (`recover()`).
+    case daemonRestarted
+}
+
+/// How a run ended.
+public enum RunEnd: Sendable, Equatable {
+    /// The agent exited by itself, with any code.
+    case completed(code: Int, signal: Int)
+    case interrupted(RunInterruption)
+    case failed(String)
+}
+
+/// Everything that can happen to a run after the guest channels exist.
+enum RunEvent: Sendable {
+    case guest(GuestControlMessage)
+    case vmStopped
+    case clientClosed
+    case relayFailed(String)
+    case exit(code: Int, signal: Int)
+    case stopRequested
+    case readyTimeout
+    case graceOver
+    case flood
+
+    /// An event that ends a run which has not reached Running.
+    var abortsStart: Bool {
+        switch self {
+        case .vmStopped, .clientClosed, .relayFailed, .stopRequested, .flood: true
+        default: false
+        }
+    }
+}
+
+/// The events of one run, in the order they came. Posts are thread safe; one task reads. The
+/// guest's messages are counted, so a guest that floods the control channel while nobody reads
+/// is cut off instead of filling memory.
+final class RunInbox: Sendable {
+    /// Spec is silent: how many guest messages may wait. The guest sends a handful in a run.
+    static let guestLimit = 64
+
+    private struct State {
+        var queue: [RunEvent] = []
+        var waiter: CheckedContinuation<RunEvent?, Never>?
+        var finished = false
+        var guestWaiting = 0
+    }
+    private let state = Mutex(State())
+
+    func post(_ event: RunEvent) {
+        let waiter = state.withLock { state -> CheckedContinuation<RunEvent?, Never>? in
+            guard !state.finished else { return nil }
+            if let waiter = state.waiter {
+                state.waiter = nil
+                return waiter
+            }
+            state.queue.append(event)
+            return nil
+        }
+        waiter?.resume(returning: event)
+    }
+
+    /// False when too many guest messages wait already; the message is dropped.
+    func postGuest(_ message: GuestControlMessage) -> Bool {
+        let accepted = state.withLock { state -> Bool in
+            guard state.guestWaiting < Self.guestLimit else { return false }
+            state.guestWaiting += 1
+            return true
+        }
+        if accepted { post(.guest(message)) }
+        return accepted
+    }
+
+    /// The next event, or nil once the inbox is finished and empty.
+    func next() async -> RunEvent? {
+        let event: RunEvent? = await withCheckedContinuation { continuation in
+            enum Take {
+                case event(RunEvent)
+                case end, wait
+            }
+            let take = state.withLock { state -> Take in
+                if !state.queue.isEmpty { return .event(state.queue.removeFirst()) }
+                if state.finished { return .end }
+                state.waiter = continuation
+                return .wait
+            }
+            switch take {
+            case .event(let event): continuation.resume(returning: event)
+            case .end: continuation.resume(returning: nil)
+            case .wait: break
+            }
+        }
+        if case .guest? = event {
+            state.withLock { $0.guestWaiting = max($0.guestWaiting - 1, 0) }
+        }
+        return event
+    }
+
+    func finish() {
+        let waiter = state.withLock { state -> CheckedContinuation<RunEvent?, Never>? in
+            state.finished = true
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume(returning: nil)
+    }
+}
+
+/// How a run ends, before it is recorded.
+enum RunFinish: Sendable {
+    case completed(code: Int, signal: Int)
+    case interrupted(RunInterruption, exit: (code: Int, signal: Int)?)
+    /// The reason and the error kind the client sees (R10: exit 69 for `capacity`).
+    case failed(String, code: AviaryError.Code = .invalidState)
+}
+
+/// Thrown inside the start sequence when something outside asked to end the run.
+struct RunAborted: Error {}
+
+final class RunSession {
+    enum Phase: Int, Comparable {
+        case queued, starting, running, ending, ended
+        static func < (lhs: Phase, rhs: Phase) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    let id: RunID
+    let request: StartRunRequest
+    let project: ProjectRecordSnapshot
+    let config: FrozenRunConfig
+    let launch: RunAgentLaunch
+    let workingFolder: String
+    let progress: @Sendable (RunProgress) -> Void
+    let inbox: RunInbox
+
+    var phase: Phase
+    var pendingDecision: RunImageDecision?
+    var warnings: [String] = []
+    var image: RunImage?
+    var vm: RunVMHandle?
+    var vmStopped = false
+    var projectShare: (any RunProjectShare)?
+    var terminal: RunTerminal?
+    var workspace: RunWorkspaceOutcome?
+    var outputFolder: URL?
+    var reachedRunning = false
+    var abort: RunEvent?
+    var driveTask: Task<Void, Never>?
+    var pump: Task<Void, Never>?
+    var timer: Task<Void, Never>?
+    var runningSince: EpochMicroseconds?
+    var banner = ""
+
+    var startResult: Result<RunLaunch, AviaryError>?
+    /// True once the result went to the waiter; the session then keeps no copy of it.
+    var startResolved = false
+    var startWaiter: CheckedContinuation<Result<RunLaunch, AviaryError>, Never>?
+    var end: RunEnd?
+    var endWaiters: [CheckedContinuation<RunEnd, Never>] = []
+
+    init(
+        id: RunID, request: StartRunRequest, project: ProjectRecordSnapshot,
+        config: FrozenRunConfig, launch: RunAgentLaunch, workingFolder: String, phase: Phase,
+        progress: @escaping @Sendable (RunProgress) -> Void
+    ) {
+        self.id = id
+        self.request = request
+        self.project = project
+        self.config = config
+        self.launch = launch
+        self.workingFolder = workingFolder
+        self.phase = phase
+        self.progress = progress
+        self.inbox = RunInbox()
+    }
+}
+
+/// The part of the project record a run needs.
+struct ProjectRecordSnapshot: Sendable, Equatable {
+    var id: String
+    var path: String
+    var name: String
+}

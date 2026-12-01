@@ -2,11 +2,18 @@ import Foundation
 
 /// The Mach service of the daemon, declared in the LaunchAgent's `MachServices` (spec 14.1).
 // Spec is silent: the name; the plan fixes `com.iraven.aviary.daemon`.
-public let machServiceName = "com.iraven.aviary.daemon"
+public let machServiceName = ServiceName.release
 
 public enum XPCInterface {
     /// The interface of `AviaryDaemonProtocol`, for both ends of a connection.
     public static func daemon() -> NSXPCInterface {
-        NSXPCInterface(with: AviaryDaemonProtocol.self)
+        let interface = NSXPCInterface(with: AviaryDaemonProtocol.self)
+        // The progress sink travels as a proxy argument (index 1 of `startRun`).
+        interface.setInterface(
+            NSXPCInterface(with: RunProgressSink.self),
+            for: #selector(AviaryDaemonProtocol.startRun(request:progress:reply:)),
+            argumentIndex: 1,
+            ofReply: false)
+        return interface
     }
 }

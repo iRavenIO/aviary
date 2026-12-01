@@ -1,0 +1,168 @@
+import AviaryKit
+import AviaryStorage
+import Darwin
+import Foundation
+
+/// Builds the baseline and the workspace of a run, and moves the workspace when the VM stops
+/// (spec 9.2, 9.3, amendment B13, rulings R10 and R11).
+///
+/// `build` walks the project into `runs/<run-id>/baseline/`, walks the baseline into
+/// `runs/<run-id>/staging/` (which is never shared), deletes the excluded files, cleans `.git`,
+/// and only then renames `staging` to `workspace` inside the share folder. A failure at any
+/// step removes the baseline and the staging folder and leaves the share folder as it was.
+public struct WorkspaceBuilder: Sendable {
+    /// What a build did, for the run record and the banner.
+    public struct Outcome: Sendable, Equatable {
+        public let baseline: CloneWalk.Report
+        public let workspace: CloneWalk.Report
+        public let excluded: [ExcludedFile]
+        public let git: GitCleanup.Result
+        /// The lines the banner shows about the workspace.
+        public let banner: [String]
+    }
+
+    public let data: DataFolder
+    public let walk: CloneWalk
+    public let exclusions: Exclusions
+
+    /// - Parameters:
+    ///   - vmLocalNames: The folder names that stay inside the VM (`run.filesystem.vmLocal`).
+    ///   - exclude: `run.security.exclude`.
+    public init(
+        data: DataFolder, vmLocalNames: [String] = CloneWalk.defaultVMLocalNames,
+        exclude: [String] = [], mode: CloneWalk.Mode = .automatic,
+        maxEntries: Int = CloneWalk.defaultMaxEntries,
+        maxCopyBytes: Int64 = CloneWalk.defaultMaxCopyBytes
+    ) {
+        self.data = data
+        self.walk = CloneWalk(
+            vmLocalNames: vmLocalNames, maxEntries: maxEntries, maxCopyBytes: maxCopyBytes,
+            mode: mode)
+        self.exclusions = Exclusions(extraPatterns: exclude)
+    }
+
+    /// Builds the workspace into `share`, the verified share folder of `vm`
+    /// (`vms/<vm-id>/share/`), from `project`, the verified project root.
+    public func build(
+        project: ShareRoot, share: ShareRoot, run: RunID, vm: VMID
+    ) throws -> Outcome {
+        guard project.kind == .project, share.kind == .workspace else {
+            throw AviaryError(
+                .invalidState, message: "The workspace needs a project root and a share folder.")
+        }
+        try project.verify()
+        try share.verify()
+        let expected = try data.shareFolder(vm).path
+        guard ShareRoot.realPath(expected) == share.url.path else {
+            throw AviaryError(
+                .shareRefused,
+                message: "\(share.url.path) is not the share folder of \(vm.rawValue).")
+        }
+
+        let runsFD = DirOps.openFolder(AT_FDCWD, data.runs.path)
+        guard runsFD >= 0 else { throw DirOps.fail("Can't open", data.runs.path) }
+        defer { Darwin.close(runsFD) }
+        if mkdirat(runsFD, run.rawValue, 0o700) != 0 && errno != EEXIST {
+            throw DirOps.fail("Can't make", data.runFolder(run).path)
+        }
+        let runFD = DirOps.openFolder(runsFD, run.rawValue)
+        guard runFD >= 0 else { throw DirOps.fail("Can't open", data.runFolder(run).path) }
+        defer { Darwin.close(runFD) }
+
+        for name in ["baseline", "staging"] {
+            guard mkdirat(runFD, name, 0o700) == 0 else {
+                if errno == EEXIST {
+                    throw AviaryError(
+                        .conflict, message: "\(data.runFolder(run).path)/\(name) already exists.")
+                }
+                throw DirOps.fail("Can't make", name)
+            }
+        }
+        do {
+            return try buildInside(project: project, share: share, runFD: runFD)
+        } catch {
+            try? DirOps.removeTree(parent: runFD, name: "staging")
+            try? DirOps.removeTree(parent: runFD, name: "baseline")
+            throw error
+        }
+    }
+
+    private func buildInside(project: ShareRoot, share: ShareRoot, runFD: Int32) throws -> Outcome {
+        let baselineFD = DirOps.openFolder(runFD, "baseline")
+        guard baselineFD >= 0 else { throw DirOps.fail("Can't open", "baseline") }
+        defer { Darwin.close(baselineFD) }
+        let stagingFD = DirOps.openFolder(runFD, "staging")
+        guard stagingFD >= 0 else { throw DirOps.fail("Can't open", "staging") }
+        defer { Darwin.close(stagingFD) }
+
+        let baseline = try walk.run(from: project.descriptor, to: baselineFD)
+        let workspace = try walk.run(from: baselineFD, to: stagingFD)
+        let excluded = try exclusions.apply(to: stagingFD)
+        let git = try GitCleanup().run(on: stagingFD)
+
+        // The last steps: check the share again, then one rename. Nothing is in the share
+        // before this point, and `RENAME_EXCL` refuses to replace anything that is there.
+        try share.verify()
+        guard
+            renameatx_np(runFD, "staging", share.descriptor, "workspace", UInt32(RENAME_EXCL)) == 0
+        else {
+            if errno == EEXIST {
+                throw AviaryError(
+                    .conflict, message: "\(share.url.path)/workspace already exists.")
+            }
+            throw DirOps.fail("Can't move the workspace into", share.url.path)
+        }
+        return Outcome(
+            baseline: baseline, workspace: workspace, excluded: excluded, git: git,
+            banner: Self.banner(excluded: excluded, git: git, workspace: workspace))
+    }
+
+    static func banner(
+        excluded: [ExcludedFile], git: GitCleanup.Result, workspace: CloneWalk.Report
+    ) -> [String] {
+        var lines = ["dependency folders start empty each run"]
+        if !excluded.isEmpty {
+            lines.append("\(excluded.count) secret file(s) are not in the workspace")
+        }
+        if git.gitData == .removed {
+            lines.append("no git data in the workspace (.git is a file)")
+        }
+        if workspace.skippedSpecial > 0 {
+            lines.append("\(workspace.skippedSpecial) special file(s) were not copied")
+        }
+        return lines
+    }
+
+    /// Moves the workspace from the share folder to `runs/<run-id>/workspace/` after the VM
+    /// has stopped. Refuses when the entry is not a real folder: a guest that wrote into the
+    /// share could have replaced it with a link, and a link is never moved into the run folder.
+    @discardableResult
+    public func finish(run: RunID, vm: VMID) throws -> URL {
+        let sharePath = try data.shareFolder(vm).path
+        let shareFD = DirOps.openFolder(AT_FDCWD, sharePath)
+        guard shareFD >= 0 else { throw DirOps.fail("Can't open", sharePath) }
+        defer { Darwin.close(shareFD) }
+        let runPath = data.runFolder(run).path
+        let runFD = DirOps.openFolder(AT_FDCWD, runPath)
+        guard runFD >= 0 else { throw DirOps.fail("Can't open", runPath) }
+        defer { Darwin.close(runFD) }
+
+        var st = stat()
+        guard fstatat(shareFD, "workspace", &st, AT_SYMLINK_NOFOLLOW) == 0 else {
+            throw DirOps.fail("Can't find the workspace in", sharePath)
+        }
+        guard st.st_mode & S_IFMT == S_IFDIR else {
+            throw AviaryError(
+                .shareRefused,
+                message: "\(sharePath)/workspace is not a folder any more, so it was not moved.")
+        }
+        guard renameatx_np(shareFD, "workspace", runFD, "workspace", UInt32(RENAME_EXCL)) == 0
+        else {
+            if errno == EEXIST {
+                throw AviaryError(.conflict, message: "\(runPath)/workspace already exists.")
+            }
+            throw DirOps.fail("Can't move the workspace out of", sharePath)
+        }
+        return data.workspace(run)
+    }
+}

@@ -19,12 +19,39 @@ public struct AgentDefinition: Sendable, Equatable {
     public let command: String
     /// How the agent enters its base image (spec 8.3 step 5).
     public let install: Install
+    /// The optional `launch` object of spec 12.1. Nil when the definition has none.
+    public let launch: Launch?
+
+    /// The program and arguments the agent starts with: `launch.argv` when present, else
+    /// `[command]`.
+    public var launchArgv: [String] { launch?.argv ?? [command] }
 
     /// The top-level keys of spec 12.1, with `serverTools` from the paragraph after it.
     public static let knownKeys: Set<String> = [
         "id", "name", "command", "color", "install", "launch", "guests", "credentials", "rules",
         "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist", "serverTools",
     ]
+
+    /// The `launch` object of spec 12.1.
+    public struct Launch: Sendable, Equatable {
+        /// The program and its arguments.
+        public let argv: [String]
+        /// Arguments that skip the agent's own permission prompts.
+        public let skipPermissionsArgs: [String]
+        /// Variables set when the agent runs as root.
+        public let rootEnv: [String: String]
+
+        /// The keys of the object.
+        public static let knownKeys: Set<String> = ["argv", "skipPermissionsArgs", "rootEnv"]
+
+        public init(
+            argv: [String], skipPermissionsArgs: [String] = [], rootEnv: [String: String] = [:]
+        ) {
+            self.argv = argv
+            self.skipPermissionsArgs = skipPermissionsArgs
+            self.rootEnv = rootEnv
+        }
+    }
 
     /// The `install` block of spec 12.1.
     public struct Install: Sendable, Equatable {
@@ -75,7 +102,10 @@ public struct AgentDefinition: Sendable, Equatable {
         }
     }
 
-    public init(id: String, name: String, command: String, install: Install) {
+    public init(
+        id: String, name: String, command: String, install: Install, launch: Launch? = nil
+    ) {
+        self.launch = launch
         self.id = id
         self.name = name
         self.command = command
@@ -124,8 +154,53 @@ public struct AgentDefinition: Sendable, Equatable {
             id: try string(top, "id", path: "id"),
             name: try string(top, "name", path: "name"),
             command: try string(top, "command", path: "command"),
-            install: install
+            install: install,
+            launch: try launch(top["launch"])
         )
+    }
+
+    private static func launch(_ value: Any?) throws -> Launch? {
+        guard let value else { return nil }
+        guard let block = value as? [String: Any] else {
+            throw invalid("\"launch\" is not an object")
+        }
+        if let unknown = block.keys.filter({ !Launch.knownKeys.contains($0) }).sorted().first {
+            throw invalid("the key \"launch.\(unknown)\" is not known")
+        }
+        let argv = try strings(block["argv"], path: "launch.argv")
+        guard let program = argv.first, !argv.contains(where: \.isEmpty),
+            !program.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            throw invalid("\"launch.argv\" is missing, empty or holds an empty string")
+        }
+        var env: [String: String] = [:]
+        if let raw = block["rootEnv"] {
+            guard let object = raw as? [String: Any] else {
+                throw invalid("\"launch.rootEnv\" is not an object")
+            }
+            for (key, item) in object {
+                guard let text = item as? String else {
+                    throw invalid("\"launch.rootEnv.\(key)\" is not a string")
+                }
+                env[key] = text
+            }
+        }
+        let skip =
+            block["skipPermissionsArgs"] == nil
+            ? [] : try strings(block["skipPermissionsArgs"], path: "launch.skipPermissionsArgs")
+        return Launch(argv: argv, skipPermissionsArgs: skip, rootEnv: env)
+    }
+
+    private static func strings(_ value: Any?, path: String) throws -> [String] {
+        guard let list = value as? [Any] else {
+            throw invalid("\"\(path)\" is missing or not an array")
+        }
+        return try list.map {
+            guard let text = $0 as? String else {
+                throw invalid("\"\(path)\" holds a value that is not a string")
+            }
+            return text
+        }
     }
 
     private static func string(_ object: [String: Any], _ key: String, path: String) throws

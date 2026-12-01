@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
+	"gitlab.com/koushamad/aviary/guest/linux/internal/run"
 )
 
 // controlConn is one host connection on the control channel. Every write
@@ -256,6 +257,9 @@ func (a *Agent) requestPoweroff() {
 	a.mu.Unlock()
 	a.logf("powering off")
 	a.buildCancel()
+	if a.cfg.Run != nil {
+		a.cfg.Run.Stop()
+	}
 	select {
 	case a.power <- struct{}{}:
 	default:
@@ -302,8 +306,73 @@ func (a *Agent) dropQueued() {
 	}
 }
 
+// vmKind is what a VM has become: its first configure message decides.
+type vmKind int
+
+const (
+	kindNone vmKind = iota
+	kindBuild
+	kindRun
+)
+
+func (a *Agent) currentKind() vmKind {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.kind
+}
+
+// enter makes the VM a build VM or a run VM. False when it is the other kind.
+// A run VM is configured once: a second enter(kindRun) is false.
+//
+// Spec is silent: a second configureBuild replaces the first (it always did);
+// a second configureRun is refused, since a run VM has one agent per boot.
+func (a *Agent) enter(k vmKind) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.kind == kindNone:
+		a.kind = k
+		return true
+	case a.kind == kindBuild && k == kindBuild:
+		return true
+	}
+	return false
+}
+
+// refuse answers a message the VM's kind or state does not allow.
+func (a *Agent) refuse(m proto.HostControl, why string) {
+	a.logf("refused %s: %s", m.Type(), why)
+	a.reply(proto.Status{State: StateRefused})
+}
+
+// allowBuild makes the VM a build VM and says so, or is false with the
+// refusal sent when it is a run VM. A build message may come before
+// configureBuild: a step without one runs with the base environment, and the
+// VM is a build VM from then on.
+func (a *Agent) allowBuild(m proto.HostControl) bool {
+	if !a.enter(kindBuild) {
+		a.refuse(m, "this is a run VM")
+		return false
+	}
+	return true
+}
+
 func (a *Agent) run(m proto.HostControl) {
 	ctx := a.buildCtx
+	switch m := m.(type) {
+	case proto.ConfigureRun:
+		a.configureRun(ctx, m)
+		return
+	case proto.StartAgent:
+		a.startAgent(m)
+		return
+	case proto.Signal:
+		a.signalAgent(m)
+		return
+	}
+	if !a.allowBuild(m) {
+		return
+	}
 	switch m := m.(type) {
 	case proto.ConfigureBuild:
 		a.configureBuild(ctx, m)
@@ -396,4 +465,63 @@ func (a *Agent) provisionStep(ctx context.Context, m proto.ProvisionStep) {
 	})
 	a.logf("step %d (%s) ended with %d after %d ms", m.Index, m.Name, res.ExitCode, res.Duration.Milliseconds())
 	a.reply(res.StepResult(m.Index, last))
+}
+
+// configureRun sets up the run: the share, the project path, the VM-local
+// folders, the CA when one is given and the agent's home files. It answers
+// ready, or status configureFailed with the reason on the console. A run VM
+// takes one configureRun, whether it worked or not; the guest stays up for
+// poweroff either way.
+func (a *Agent) configureRun(ctx context.Context, m proto.ConfigureRun) {
+	if a.cfg.Run == nil {
+		a.refuse(m, "this guest has no run support")
+		return
+	}
+	if !a.enter(kindRun) {
+		a.refuse(m, "a configure message was received before")
+		return
+	}
+	if err := a.cfg.Run.Configure(m); err != nil {
+		a.logf("configureRun %s failed: %v", m.RunID, err)
+		a.reply(proto.Status{State: StateConfigureFailed})
+		return
+	}
+	if m.CACertificate != "" {
+		if err := a.cfg.InstallCA(ctx, m.CACertificate); err != nil {
+			a.logf("configureRun %s failed: install the CA: %v", m.RunID, err)
+			a.reply(proto.Status{State: StateConfigureFailed})
+			return
+		}
+	}
+	a.logf("configured run %s", m.RunID)
+	a.reply(proto.Ready{})
+}
+
+// startAgent starts the agent; it returns when the agent runs. Its end comes
+// later as agentExited.
+func (a *Agent) startAgent(m proto.StartAgent) {
+	if a.cfg.Run == nil || a.currentKind() != kindRun {
+		a.refuse(m, "this is not a run VM")
+		return
+	}
+	if err := a.cfg.Run.Start(m); err != nil {
+		a.logf("startAgent failed: %v", err)
+		state := StateStartFailed
+		if errors.Is(err, run.ErrRefused) {
+			state = StateRefused
+		}
+		a.reply(proto.Status{State: state})
+	}
+}
+
+// signalAgent signals the agent's process group. The signal of the
+// control channel may be KILL.
+func (a *Agent) signalAgent(m proto.Signal) {
+	if a.cfg.Run == nil || a.currentKind() != kindRun {
+		a.refuse(m, "this is not a run VM")
+		return
+	}
+	if err := a.cfg.Run.Signal(m.Name); err != nil {
+		a.logf("signal %s: %v", m.Name, err)
+	}
 }

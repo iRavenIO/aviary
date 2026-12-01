@@ -1548,7 +1548,8 @@ public final class BuildDriver: Sendable {
                     "The project path", clean.projectPath.utf8.count, GuestLimits.pathBytes,
                     "bytes")
             }
-        case .collectManifest, .poweroff:
+        case .collectManifest, .poweroff, .configureRun, .startAgent, .signal:
+            // Run messages are not sent by a build; the generic check below names the field.
             break
         }
         // Not a size: a value the protocol does not take, for example a control character in a

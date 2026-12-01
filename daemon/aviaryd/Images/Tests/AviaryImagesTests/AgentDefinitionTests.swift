@@ -85,6 +85,41 @@ import Testing
                         script: "install-a ${version}", version: "1.2.3", verify: "a --version")))
     }
 
+    private func withLaunch(_ launch: String) -> String {
+        Self.minimal.replacingOccurrences(
+            of: "\"id\": \"a\"", with: "\"id\": \"a\", \"launch\": \(launch)")
+    }
+
+    @Test func absentLaunchMeansTheCommand() throws {
+        let definition = try decode(Self.minimal)
+        #expect(definition.launch == nil)
+        #expect(definition.launchArgv == ["a"])
+    }
+
+    @Test func launchObjectDecodes() throws {
+        let definition = try decode(
+            withLaunch(
+                #"{"argv": ["/bin/bash", "-l"], "skipPermissionsArgs": ["--yes"], "#
+                    + #""rootEnv": {"IS_SANDBOX": "1"}}"#))
+        #expect(definition.launchArgv == ["/bin/bash", "-l"])
+        #expect(definition.launch?.skipPermissionsArgs == ["--yes"])
+        #expect(definition.launch?.rootEnv == ["IS_SANDBOX": "1"])
+    }
+
+    @Test func badLaunchIsRefused() {
+        expectInvalid(withLaunch(#"{"argv": ["a"], "extra": 1}"#), mentioning: "launch.extra")
+        expectInvalid(withLaunch(#"{"argv": []}"#), mentioning: "launch.argv")
+        expectInvalid(withLaunch(#"{"argv": [""]}"#), mentioning: "launch.argv")
+        expectInvalid(withLaunch(#"{"argv": [1]}"#), mentioning: "launch.argv")
+        expectInvalid(withLaunch(#"{}"#), mentioning: "launch.argv")
+        expectInvalid(withLaunch(#"["a"]"#), mentioning: "launch")
+        expectInvalid(
+            withLaunch(#"{"argv": ["a"], "skipPermissionsArgs": "x"}"#),
+            mentioning: "skipPermissionsArgs")
+        expectInvalid(
+            withLaunch(#"{"argv": ["a"], "rootEnv": {"K": 1}}"#), mentioning: "launch.rootEnv.K")
+    }
+
     @Test func resolvedScriptPutsInTheVersion() throws {
         let install = try decode(Self.minimal).install
         #expect(try install.resolvedScript() == "install-a 1.2.3")

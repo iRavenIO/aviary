@@ -13,6 +13,8 @@ let package = Package(
         .library(name: "AviaryGateway", targets: ["AviaryGateway"]),
         .library(name: "AviaryVM", targets: ["AviaryVM"]),
         .library(name: "AviaryImages", targets: ["AviaryImages"]),
+        .library(name: "AviaryWorkspace", targets: ["AviaryWorkspace"]),
+        .library(name: "AviaryRuns", targets: ["AviaryRuns"]),
         .executable(name: "aviary", targets: ["aviary"]),
         .executable(name: "aviaryd", targets: ["aviaryd"]),
         .executable(name: "aviary-integration", targets: ["aviary-integration"]),
@@ -97,6 +99,31 @@ let package = Package(
             name: "AviaryImagesTests",
             dependencies: ["AviaryImages"],
             path: "daemon/aviaryd/Images/Tests"
+        ),
+        .target(
+            name: "AviaryWorkspace",
+            dependencies: ["AviaryKit", "AviaryConfig", "AviaryStorage"],
+            path: "daemon/aviaryd/Workspace",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryWorkspaceTests",
+            dependencies: ["AviaryWorkspace"],
+            path: "daemon/aviaryd/Workspace/Tests"
+        ),
+        .target(
+            name: "AviaryRuns",
+            dependencies: [
+                "AviaryKit", "AviaryConfig", "AviaryStorage", "AviaryTelemetry", "AviaryVM",
+                "AviaryImages", "AviaryWorkspace",
+            ],
+            path: "daemon/aviaryd/Runs",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryRunsTests",
+            dependencies: ["AviaryRuns"],
+            path: "daemon/aviaryd/Runs/Tests"
         ),
         .executableTarget(
             name: "aviaryd",

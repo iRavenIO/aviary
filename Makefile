@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration
 
 build: build-go build-swift app
 
@@ -146,7 +146,7 @@ M1_CACHE := $(HOME)/Library/Caches/aviary-m1
 M1_PROJECTS := $(HOME)/Library/Caches/aviary-m1-projects
 FUZZTIME ?= 30s
 # Each entry is module:package:target.
-FUZZ_TARGETS := guest/linux:./internal/proto:FuzzFrame guest/linux:./internal/proto:FuzzControl \
+FUZZ_TARGETS := guest/linux:./internal/proto:FuzzFrame guest/linux:./internal/proto:FuzzControl guest/linux:./internal/proto:FuzzTerminal \
 	imagebuilder:./internal/sums:FuzzSums imagebuilder:./internal/seed:FuzzReadISO \
 	imagebuilder:./internal/verify:FuzzVerify imagebuilder:./internal/qcow:FuzzOpen
 
@@ -182,3 +182,22 @@ m1-integration:
 		echo "m1-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
 	done
 	@echo "m1-integration: passed"
+
+# M2 gate: the M1 gate, then the M2 fuzz and self-test steps (none yet; later tasks add them).
+m2-gate:
+	@status=0; \
+	{ GOPROXY=off $(MAKE) m1-gate; } || status=$$?; \
+	if [ $$status -eq 0 ]; then echo "m2-gate: passed"; else echo "m2-gate: failed" >&2; fi; \
+	exit $$status
+
+# The VM scenarios of the M2 plan, in order. Empty for now. They boot VMs, so this target
+# refuses without AVIARY_ALLOW_VM=1.
+M2_SCENARIOS :=
+
+m2-integration:
+	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m2-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }
+	$(MAKE) integration-build
+	@set -e; for s in $(M2_SCENARIOS); do \
+		echo "m2-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
+	done
+	@echo "m2-integration: passed"

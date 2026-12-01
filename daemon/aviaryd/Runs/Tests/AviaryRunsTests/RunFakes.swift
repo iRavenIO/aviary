@@ -1,0 +1,499 @@
+import AviaryKit
+import AviaryTelemetry
+import AviaryVM
+import AviaryWorkspace
+import Foundation
+import Synchronization
+
+@testable import AviaryRuns
+
+// The fakes of the run coordinator's parts. The fake VM host and the fake workspaces work on a
+// temporary folder, so a test can check that no VM folder and no share folder is left.
+
+final class CallLog: Sendable {
+    private let lines = Mutex<[String]>([])
+    func add(_ line: String) { lines.withLock { $0.append(line) } }
+    var all: [String] { lines.withLock { $0 } }
+    func has(_ line: String) -> Bool { all.contains(line) }
+    func index(of line: String) -> Int? { all.firstIndex(of: line) }
+}
+
+// MARK: Records
+
+final class FakeRecords: RunRecords, Sendable {
+    struct State {
+        var runs: [RunID: Run] = [:]
+        var failure: [RunID: String] = [:]
+        var history: [RunID: [RunState]] = [:]
+        var images: [RunID: RunImage] = [:]
+    }
+    private let state = Mutex(State())
+    private let log: CallLog
+    /// Runs whose `move` fails.
+    let failMove = Mutex<Set<RunID>>([])
+
+    init(log: CallLog) { self.log = log }
+
+    func run(_ id: RunID) -> Run? { state.withLock { $0.runs[id] } }
+    func failure(_ id: RunID) -> String? { state.withLock { $0.failure[id] } }
+    func history(_ id: RunID) -> [RunState] { state.withLock { $0.history[id] ?? [] } }
+    func image(_ id: RunID) -> RunImage? { state.withLock { $0.images[id] } }
+    var runs: [Run] { state.withLock { Array($0.runs.values) } }
+
+    func insert(_ run: Run) async throws(AviaryError) {
+        log.add("records.insert")
+        state.withLock {
+            $0.runs[run.id] = run
+            $0.history[run.id] = [run.state]
+        }
+    }
+
+    func move(
+        _ id: RunID, to next: RunState, startedAt: EpochMicroseconds?, endedAt: EpochMicroseconds?
+    ) async throws(AviaryError) {
+        if failMove.withLock({ $0.contains(id) }) {
+            throw AviaryError(.internal, message: "The run records could not be written.")
+        }
+        let allowed = state.withLock { state -> Bool in
+            guard var run = state.runs[id], run.state.canMove(to: next) else { return false }
+            run.state = next
+            run.startedAt = startedAt ?? run.startedAt
+            run.endedAt = endedAt ?? run.endedAt
+            state.runs[id] = run
+            state.history[id, default: []].append(next)
+            return true
+        }
+        guard allowed else {
+            throw AviaryError(.invalidState, message: "The run cannot move to \(next.rawValue).")
+        }
+        log.add("records.\(next.rawValue)")
+    }
+
+    func setVM(_ id: RunID, vm: VMID) async throws(AviaryError) {
+        log.add("records.setVM")
+        state.withLock { $0.runs[id]?.vmId = vm }
+    }
+
+    func setImage(_ id: RunID, image: RunImage) async throws(AviaryError) {
+        log.add("records.setImage")
+        state.withLock {
+            $0.images[id] = image
+            $0.runs[id]?.imageId = image.id
+            $0.runs[id]?.imageVersion = image.version
+            $0.runs[id]?.imageDigest = image.digest
+        }
+    }
+
+    func setExit(_ id: RunID, code: Int, endedAt: EpochMicroseconds) async throws(AviaryError) {
+        log.add("records.setExit")
+        state.withLock { $0.runs[id]?.exitCode = code }
+    }
+
+    func setFailure(_ id: RunID, reason: String) async throws(AviaryError) {
+        state.withLock { $0.failure[id] = reason }
+    }
+
+    func touchProject(_ id: String, at time: EpochMicroseconds) async throws(AviaryError) {}
+
+    func activeRuns() async throws(AviaryError) -> [Run] {
+        state.withLock {
+            $0.runs.values.filter { [.queued, .starting, .running].contains($0.state) }
+        }
+    }
+
+    /// Puts a run into the table as a dead daemon left it.
+    func seed(_ run: Run) { state.withLock { $0.runs[run.id] = run } }
+}
+
+// MARK: Simple parts
+
+struct FakeProjects: RunProjectResolving {
+    let path: String
+    func project(forFolder startingFolder: String) async throws(AviaryError) -> ProjectRecord {
+        ProjectRecord(id: "proj-abc123", path: path, name: "proj", volumeID: 1, fileID: 1)
+    }
+}
+
+final class FakeConfig: RunConfigResolving, Sendable {
+    private let state = Mutex((config: FrozenRunConfig(configHash: "hash-1"), calls: 0))
+    var calls: Int { state.withLock { $0.calls } }
+    func set(_ config: FrozenRunConfig) { state.withLock { $0.config = config } }
+    func resolve(
+        _ request: StartRunRequest, projectFolder: String
+    ) async throws(AviaryError) -> FrozenRunConfig {
+        state.withLock {
+            $0.calls += 1
+            return $0.config
+        }
+    }
+}
+
+struct FakeAgents: RunAgentCatalog {
+    func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
+        RunAgentLaunch(
+            displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"])
+    }
+}
+
+final class FakeImages: RunImageSource, Sendable {
+    static let image = RunImage(
+        id: .golden(ImageID(generator: ULIDGenerator())), version: 4, digest: "sha256:abcd",
+        disk: URL(fileURLWithPath: "/nonexistent/disk.raw"))
+
+    private let state = Mutex<RunImageDecision>(.boot(FakeImages.image, warning: nil))
+    private let log: CallLog
+    /// The settings each call got, in order.
+    let chooseSettings = Mutex<[RunImageSettings]>([])
+    let buildSettings = Mutex<[RunImageSettings]>([])
+    /// When true, `buildAndWait` waits until it is cancelled.
+    let blockBuild = Mutex(false)
+
+    init(log: CallLog) { self.log = log }
+
+    func decide(_ decision: RunImageDecision) { state.withLock { $0 = decision } }
+
+    func choose(
+        projectId: String, agentId: String, settings: RunImageSettings
+    ) async throws(AviaryError) -> RunImageDecision {
+        log.add("images.choose")
+        chooseSettings.withLock { $0.append(settings) }
+        return state.withLock { $0 }
+    }
+
+    func buildAndWait(
+        projectId: String, agentId: String, settings: RunImageSettings, startBuild: Bool,
+        progress: @escaping @Sendable (String) -> Void
+    ) async throws(AviaryError) -> RunImage {
+        log.add("images.build")
+        buildSettings.withLock { $0.append(settings) }
+        progress("building")
+        if blockBuild.withLock({ $0 }) {
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            throw AviaryError(.invalidState, message: "The wait for the image ended.")
+        }
+        return Self.image
+    }
+}
+
+// MARK: Channels
+
+/// What the fake guest does when the host talks to it.
+struct GuestScript: Sendable {
+    enum Answer: Sendable {
+        case ready, silent
+        case status(String)
+        case exitedFirst, readyTwice
+    }
+    var helloAtOnce = true
+    var answer = Answer.ready
+    var exitOnTerm = true
+}
+
+final class FakeChannels: RunGuestChannels, Sendable {
+    struct State {
+        var waiters: [UUID: CheckedContinuation<Result<GuestHello, AviaryError>, Never>] = [:]
+        var cancelled: Set<UUID> = []
+        var helloSaid = false
+        var closed = false
+        var sent: [HostControlMessage] = []
+    }
+    let inbound: AsyncStream<GuestControlMessage>
+    private let continuation: AsyncStream<GuestControlMessage>.Continuation
+    private let state = Mutex(State())
+    private let log: CallLog
+    private let script: GuestScript
+    /// Makes `send` of this message type throw.
+    let failSend = Mutex<String?>(nil)
+
+    static let hello = GuestHello(
+        protocolNumber: 1, guestVersion: "test", os: "Linux", bootTime: 0, imageId: "")
+
+    init(log: CallLog, script: GuestScript) {
+        self.log = log
+        self.script = script
+        (inbound, continuation) = AsyncStream.makeStream(of: GuestControlMessage.self)
+        if script.helloAtOnce { sayHello() }
+    }
+
+    var sent: [HostControlMessage] { state.withLock { $0.sent } }
+
+    func post(_ message: GuestControlMessage) { continuation.yield(message) }
+
+    func sayHello() {
+        let waiting = state.withLock {
+            state -> [CheckedContinuation<Result<GuestHello, AviaryError>, Never>] in
+            state.helloSaid = true
+            defer { state.waiters = [:] }
+            return Array(state.waiters.values)
+        }
+        for waiter in waiting { waiter.resume(returning: .success(Self.hello)) }
+    }
+
+    /// What `GuestChannels.close()` does: the waiters fail and the inbound stream ends.
+    func close() {
+        let waiting = state.withLock {
+            state -> [CheckedContinuation<Result<GuestHello, AviaryError>, Never>] in
+            state.closed = true
+            defer { state.waiters = [:] }
+            return Array(state.waiters.values)
+        }
+        for waiter in waiting {
+            waiter.resume(
+                returning: .failure(
+                    AviaryError(.invalidState, message: "The guest channels are closed.")))
+        }
+        continuation.finish()
+    }
+
+    func waitForHello() async throws(AviaryError) -> GuestHello {
+        log.add("channels.waitForHello")
+        let id = UUID()
+        let result: Result<GuestHello, AviaryError> = await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter in
+                let now: Result<GuestHello, AviaryError>? = state.withLock { state in
+                    if state.helloSaid { return .success(Self.hello) }
+                    if state.closed || state.cancelled.contains(id) {
+                        return .failure(
+                            AviaryError(.invalidState, message: "The guest channels are closed."))
+                    }
+                    state.waiters[id] = waiter
+                    return nil
+                }
+                if let now { waiter.resume(returning: now) }
+            }
+        } onCancel: {
+            let waiter = state.withLock { state in
+                state.cancelled.insert(id)
+                return state.waiters.removeValue(forKey: id)
+            }
+            waiter?.resume(
+                returning: .failure(AviaryError(.invalidState, message: "The wait was cancelled.")))
+        }
+        return try result.get()
+    }
+
+    func send(_ message: HostControlMessage) async throws(AviaryError) {
+        log.add("send.\(message.typeName)")
+        if failSend.withLock({ $0 }) == message.typeName {
+            throw AviaryError(.internal, message: "The channel refused \(message.typeName).")
+        }
+        state.withLock { $0.sent.append(message) }
+        switch message {
+        case .configureRun:
+            switch script.answer {
+            case .ready: post(.ready)
+            case .silent: break
+            case .status(let text): post(.status(GuestStatus(state: text)))
+            case .exitedFirst: post(.agentExited(AgentExited(code: 0, signal: 0)))
+            case .readyTwice:
+                post(.ready)
+                post(.ready)
+            }
+        case .signal(.term) where script.exitOnTerm:
+            post(.agentExited(AgentExited(code: 0, signal: 15)))
+        default:
+            break
+        }
+    }
+
+    func attachTerminal(_ receiver: any TerminalReceiver) async {
+        log.add("channels.attachTerminal")
+    }
+
+    func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {}
+}
+
+// MARK: VM host
+
+final class FakeVMHost: RunVMHost, Sendable {
+    struct State {
+        var count = 0
+        var channels: [VMID: FakeChannels] = [:]
+        var stopped: Set<VMID> = []
+        var waiters: [VMID: [CheckedContinuation<Void, Never>]] = [:]
+        var recovered = false
+    }
+    private let state = Mutex(State())
+    private let log: CallLog
+    private let root: URL
+    let script = Mutex(GuestScript())
+    let failStart = Mutex<AviaryError?>(nil)
+    let failStop = Mutex<AviaryError?>(nil)
+    /// Called while the VM starts, after its folder exists (a guest that acts early).
+    let onStart = Mutex<(@Sendable (FakeChannels) -> Void)?>(nil)
+
+    init(log: CallLog, root: URL) {
+        self.log = log
+        self.root = root
+    }
+
+    var recovered: Bool { state.withLock { $0.recovered } }
+
+    func channels(_ vm: VMID) -> FakeChannels? { state.withLock { $0.channels[vm] } }
+    var firstChannels: FakeChannels? { state.withLock { $0.channels.values.first } }
+    var firstVM: VMID? { state.withLock { $0.channels.keys.first } }
+
+    func start(_ request: RunVMStart) async throws(AviaryError) -> RunVMHandle {
+        log.add("vms.start")
+        if let error = failStart.withLock({ $0 }) { throw error }
+        let id = state.withLock { state -> VMID in
+            state.count += 1
+            return VMID(number: state.count) ?? VMID(rawValue: "vm-\(state.count)")
+        }
+        let share = root.appendingPathComponent("vms/\(id.rawValue)/share", isDirectory: true)
+        try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
+        let channels = FakeChannels(log: log, script: script.withLock { $0 })
+        state.withLock { $0.channels[id] = channels }
+        onStart.withLock { $0 }?(channels)
+        return RunVMHandle(id: id, channels: channels)
+    }
+
+    func stop(_ id: VMID) async throws(AviaryError) -> VMStopReason {
+        log.add("vms.stop")
+        if let error = failStop.withLock({ $0 }) { throw error }
+        halt(id)
+        return .poweredOff
+    }
+
+    /// The VM stops by itself, as when the guest or the framework fails.
+    func halt(_ id: VMID) {
+        let (waiting, channels) = state.withLock { state in
+            state.stopped.insert(id)
+            return (state.waiters.removeValue(forKey: id) ?? [], state.channels[id])
+        }
+        channels?.close()
+        for waiter in waiting { waiter.resume() }
+    }
+
+    func waitUntilStopped(_ id: VMID) async {
+        await withCheckedContinuation { waiter in
+            let done = state.withLock { state -> Bool in
+                if state.stopped.contains(id) { return true }
+                state.waiters[id, default: []].append(waiter)
+                return false
+            }
+            if done { waiter.resume() }
+        }
+    }
+
+    func recoverAfterRestart() async throws(AviaryError) -> [VMID] {
+        log.add("vms.recover")
+        state.withLock { $0.recovered = true }
+        return []
+    }
+}
+
+// MARK: Workspaces
+
+struct FakeShare: RunProjectShare {
+    let log: CallLog
+    let failVerify: Bool
+    func verify() throws(AviaryError) {
+        log.add("share.verify")
+        if failVerify {
+            throw AviaryError(.shareRefused, message: "The project root is a link now.")
+        }
+    }
+    func close() { log.add("share.close") }
+}
+
+final class FakeWorkspaces: RunWorkspaces, Sendable {
+    private let log: CallLog
+    let root: URL
+    let failOpen = Mutex<AviaryError?>(nil)
+    let failVerify = Mutex(false)
+    let failBuild = Mutex<AviaryError?>(nil)
+    let failFinish = Mutex<AviaryError?>(nil)
+    let outcome = Mutex(RunWorkspaceOutcome())
+
+    init(log: CallLog, root: URL) {
+        self.log = log
+        self.root = root
+    }
+
+    func openProject(path: String) throws(AviaryError) -> any RunProjectShare {
+        log.add("workspaces.open")
+        if let error = failOpen.withLock({ $0 }) { throw error }
+        return FakeShare(log: log, failVerify: failVerify.withLock { $0 })
+    }
+
+    func buildWorkspace(
+        project: any RunProjectShare, run: RunID, vm: VMID, config: FrozenRunConfig
+    ) async throws(AviaryError) -> RunWorkspaceOutcome {
+        log.add("workspaces.build")
+        if let error = failBuild.withLock({ $0 }) { throw error }
+        let fm = FileManager.default
+        let workspace = root.appendingPathComponent("vms/\(vm.rawValue)/share/workspace")
+        try? fm.createDirectory(at: workspace, withIntermediateDirectories: true)
+        fm.createFile(atPath: workspace.appendingPathComponent("edited.txt").path, contents: Data())
+        try? fm.createDirectory(
+            at: root.appendingPathComponent("runs/\(run.rawValue)/baseline"),
+            withIntermediateDirectories: true)
+        return outcome.withLock { $0 }
+    }
+
+    func finishWorkspace(run: RunID, vm: VMID) async throws(AviaryError) -> URL {
+        log.add("workspaces.finish")
+        if let error = failFinish.withLock({ $0 }) { throw error }
+        let source = root.appendingPathComponent("vms/\(vm.rawValue)/share/workspace")
+        let target = root.appendingPathComponent("runs/\(run.rawValue)/workspace")
+        // Safe to repeat, as the live one is.
+        if movedWorkspace(run: run) != nil, !FileManager.default.fileExists(atPath: source.path) {
+            return target
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: source, to: target)
+        } catch {
+            throw AviaryError(.internal, message: "No workspace to move: \(error)")
+        }
+        return target
+    }
+
+    func movedWorkspace(run: RunID) -> URL? {
+        let target = root.appendingPathComponent("runs/\(run.rawValue)/workspace")
+        return FileManager.default.fileExists(atPath: target.path) ? target : nil
+    }
+
+    func discardVMFolder(_ vm: VMID) async throws(AviaryError) {
+        log.add("workspaces.discardVM")
+        try? FileManager.default.removeItem(at: root.appendingPathComponent("vms/\(vm.rawValue)"))
+    }
+
+    func discardRunFolder(_ run: RunID) async throws(AviaryError) {
+        log.add("workspaces.discardRun")
+        try? FileManager.default.removeItem(
+            at: root.appendingPathComponent("runs/\(run.rawValue)"))
+    }
+}
+
+// MARK: Relay
+
+final class FakeRelay: RunRelay, Sendable {
+    private let log: CallLog
+    init(log: CallLog) { self.log = log }
+    func receive(_ frame: TerminalFrame) {}
+    func start() { log.add("relay.start") }
+    func close() { log.add("relay.close") }
+    func fail(_ reason: String) { log.add("relay.fail") }
+}
+
+final class FakeRelays: RunRelayFactory, Sendable {
+    private let log: CallLog
+    let handlers = Mutex<TerminalRelayHandlers?>(nil)
+    /// When set, the relays are made by this factory (the real socket pair).
+    let real = Mutex<(any RunRelayFactory)?>(nil)
+    init(log: CallLog) { self.log = log }
+
+    func makeRelay(
+        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers
+    ) throws(AviaryError) -> RunTerminal {
+        log.add("relay.make")
+        self.handlers.withLock { $0 = handlers }
+        if let real = real.withLock({ $0 }) {
+            return try real.makeRelay(guest: guest, handlers: handlers)
+        }
+        return RunTerminal(relay: FakeRelay(log: log), client: FileHandle.nullDevice)
+    }
+}

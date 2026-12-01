@@ -9,11 +9,11 @@ public struct DataFolder: Sendable, Equatable {
     /// The absolute path of the data folder.
     public let root: URL
 
-    /// The subfolders `open` creates (spec 13.9), parents before children. `runs/` and
-    /// `projects/` come with the tasks that first write there.
+    /// The subfolders `open` creates (spec 13.9), parents before children. `projects/`
+    /// comes with the task that first writes there.
     public static let subfolderNames = [
         "blobs", "logs", "downloads", "images", "images/base", "images/project",
-        "images/.building", "vms",
+        "images/.building", "vms", "runs",
     ]
 
     /// The folders kept out of Time Machine because they are large and can be rebuilt
@@ -28,6 +28,38 @@ public struct DataFolder: Sendable, Equatable {
     public var projectImages: URL { images.appendingPathComponent("project", isDirectory: true) }
     public var buildingImages: URL { images.appendingPathComponent(".building", isDirectory: true) }
     public var vms: URL { root.appendingPathComponent("vms", isDirectory: true) }
+
+    public var runs: URL { root.appendingPathComponent("runs", isDirectory: true) }
+
+    /// `runs/<run-id>/`.
+    public func runFolder(_ id: RunID) -> URL {
+        runs.appendingPathComponent(id.rawValue, isDirectory: true)
+    }
+
+    /// `runs/<run-id>/baseline/` (spec 9.2).
+    public func baseline(_ id: RunID) -> URL {
+        runFolder(id).appendingPathComponent("baseline", isDirectory: true)
+    }
+
+    /// `runs/<run-id>/staging/`: never shared (ruling R10).
+    public func staging(_ id: RunID) -> URL {
+        runFolder(id).appendingPathComponent("staging", isDirectory: true)
+    }
+
+    /// `runs/<run-id>/workspace/`: where the workspace moves after the VM stops.
+    public func workspace(_ id: RunID) -> URL {
+        runFolder(id).appendingPathComponent("workspace", isDirectory: true)
+    }
+
+    /// `vms/<vm-id>/share/` (spec 9.2).
+    public func shareFolder(_ id: VMID) throws -> URL {
+        try vmFolder(id).appendingPathComponent("share", isDirectory: true)
+    }
+
+    /// `vms/<vm-id>/share/workspace/`.
+    public func shareWorkspace(_ id: VMID) throws -> URL {
+        try shareFolder(id).appendingPathComponent("workspace", isDirectory: true)
+    }
 
     /// `images/base/<base-id>/`.
     public func baseImageFolder(_ id: BaseImageID) -> URL {

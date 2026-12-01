@@ -9,8 +9,11 @@
 // refused. The listeners are injected: the vsock listener is task 26; tests
 // use in-memory connections.
 //
-// In M1 the guest takes the build messages of spec 14.3 only. Run-VM
-// messages are refused as unknown by proto, which closes the connection.
+// A VM is a build VM or a run VM, decided by its first message: configureBuild
+// or configureRun. A build VM refuses the run messages and a run VM refuses
+// the build messages, with a status of "refused". Messages proto does not know,
+// collectState and flush among them, close the connection. A run VM has one
+// agent per boot (package run), and the terminal port carries its terminal.
 package agent
 
 import (
@@ -28,6 +31,7 @@ import (
 	"gitlab.com/koushamad/aviary/guest/linux/internal/manifest"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/provision"
+	"gitlab.com/koushamad/aviary/guest/linux/internal/run"
 )
 
 // HeartbeatInterval is the time between two heartbeats (spec 11.4, 14.3).
@@ -45,6 +49,12 @@ const (
 	StateManifestFailed  = "manifestFailed"
 	StateCleaned         = "cleaned"
 	StateCleanFailed     = "cleanFailed"
+	// StateRefused answers a message the VM's kind or state does not allow:
+	// a run message in a build VM, a build message in a run VM, a second
+	// configureRun.
+	StateRefused = "refused"
+	// StateStartFailed answers a startAgent that did not start the agent.
+	StateStartFailed = "startAgentFailed"
 )
 
 // Limits of the session. Spec is silent on all three.
@@ -103,6 +113,9 @@ type Config struct {
 	// Outbox keeps unacknowledged events. Nil means a new one with
 	// proto.OutboxLimit.
 	Outbox *proto.Outbox
+	// Run serves the run messages and the terminal channel. Nil means this
+	// guest is a build guest only and refuses them.
+	Run *run.Runner
 	// InstanceID is the guest instance id sent in hello. Empty means a new
 	// random one, which is what a real guest uses: each start of
 	// aviary-guest gets its own (review finding R22-2).
@@ -137,6 +150,7 @@ type Agent struct {
 	mu          sync.Mutex
 	env         map[string]string
 	poweringOff bool
+	kind        vmKind
 	closing     bool
 	conns       map[net.Conn]struct{}
 	slots       map[uint32]bool
@@ -185,6 +199,14 @@ func New(cfg Config) (*Agent, error) {
 	if a.root == "" {
 		a.root = "/"
 	}
+	if cfg.Run != nil {
+		// agentExited is an answer like the others: kept until the host has
+		// read it.
+		cfg.Run.OnExit(func(e proto.AgentExited) {
+			a.logf("agent exited: code %d, signal %d", e.Code, e.Signal)
+			a.reply(e)
+		})
+	}
 	if a.steps == nil {
 		a.steps = &provision.Runner{}
 	}
@@ -231,9 +253,9 @@ func ManifestFrom(m manifest.Manifest) proto.Manifest {
 // Serve serves the listeners until ctx ends, then closes them and every
 // connection, stops a running step and returns. The map holds one listener
 // per guest port; the control and events ports are required. The terminal
-// and bulk ports carry nothing in M1: they are held so no other guest
-// process can take them (A1), and a connection to them is closed. Serve runs
-// once per agent.
+// port carries the run's terminal. The bulk port carries nothing yet: it is
+// held so no other guest process can take it (A1), and a connection to it is
+// closed. Serve runs once per agent.
 func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) error {
 	for port := range listeners {
 		switch port {
@@ -394,8 +416,14 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 		a.serveControl(ctx, c)
 	case proto.PortEvents:
 		a.serveEvents(c)
+	case proto.PortTerminal:
+		if a.cfg.Run == nil || a.currentKind() != kindRun {
+			a.logf("terminal channel: this VM has no run; connection closed")
+			return
+		}
+		a.cfg.Run.Terminal(ctx, c)
 	default:
-		a.logf("%s channel: carries nothing in M1; connection closed", channelName(port))
+		a.logf("%s channel: carries nothing yet; connection closed", channelName(port))
 	}
 }
 

@@ -1,0 +1,256 @@
+import Foundation
+
+/// The shells whose startup file the installer edits (spec 3.1 step 3, amendment B8).
+enum ShimShell: String, CaseIterable, Sendable {
+    case zsh, bash, fish
+
+    /// The shell a path such as `/bin/zsh` names, or `nil` for an unknown one.
+    init?(path: String) {
+        self.init(rawValue: (path as NSString).lastPathComponent)
+    }
+
+    /// The startup file, relative to the home folder.
+    // B8: bash gets `.bash_profile` (a login shell never reads `.bashrc` alone) and fish gets the
+    // end of `config.fish`, not a file of its own in `conf.d` as spec 3.1 says.
+    var startupFile: String {
+        switch self {
+        case .zsh: return ".zshrc"
+        case .bash: return ".bash_profile"
+        case .fish: return ".config/fish/config.fish"
+        }
+    }
+}
+
+/// What `check()` found.
+enum ShimStatus: Equatable, Sendable {
+    /// `command -v claude` in a login shell names the shim.
+    case installed
+    /// Another `claude` comes first; `path` is the one that wins.
+    case shadowed(path: String)
+    /// A login shell finds no `claude`.
+    case missing
+}
+
+/// One file the installer would write.
+struct ShimChange: Equatable, Sendable {
+    /// Absolute path.
+    let path: String
+    /// The exact lines written. For a startup file these are the lines of the marked block.
+    let lines: [String]
+    /// True when the file is made executable.
+    let executable: Bool
+}
+
+enum ShimError: Error, CustomStringConvertible, Equatable {
+    case unsafeCommandPath(String)
+    case brokenBlock(String)
+    case io(String)
+
+    var description: String {
+        switch self {
+        case .unsafeCommandPath(let path):
+            return "The command path cannot be written into a shell script: \(path)"
+        case .brokenBlock(let path):
+            return "\(path) has a marker of the Aviary block without its partner. Fix it by hand."
+        case .io(let text):
+            return text
+        }
+    }
+}
+
+/// Installs the command shims and the marked block in a shell startup file (spec 12.8,
+/// amendments B8 and B19). The home folder and the command's path are parameters: no code here
+/// reads the real home folder unless the caller passes it.
+struct ShimInstaller: Sendable {
+    static let openMarker = "# >>> aviary >>>"
+    static let closeMarker = "# <<< aviary <<<"
+
+    let home: String
+    /// Absolute path of the `aviary` command (`Contents/Helpers/aviary` in the app, B19).
+    let command: String
+
+    var binFolder: String { home + "/.aviary/bin" }
+
+    /// The shims of this version: `claude` runs the agent, `aviary` runs the command.
+    // Spec is silent on `codex` and `droid` shims: ADR 0006 limits v1 to `claude-code`.
+    private var shims: [(name: String, script: String)] {
+        [
+            ("claude", "#!/bin/sh\nexec \"\(command)\" run --agent claude-code -- \"$@\"\n"),
+            ("aviary", "#!/bin/sh\nexec \"\(command)\" \"$@\"\n"),
+        ]
+    }
+
+    /// The exact changes `install(shell:)` would make, before anything is written.
+    func plan(shell: ShimShell) throws -> [ShimChange] {
+        try validateCommand()
+        var changes = shims.map { shim in
+            ShimChange(
+                path: binFolder + "/" + shim.name,
+                lines: shim.script.split(separator: "\n", omittingEmptySubsequences: false)
+                    .dropLast().map(String.init),
+                executable: true)
+        }
+        let file = home + "/" + shell.startupFile
+        changes.append(
+            ShimChange(path: file, lines: blockLines(shell: shell, file: file), executable: false))
+        return changes
+    }
+
+    /// Writes the shims and the block. Running it again changes nothing; a block already in the
+    /// file is replaced in place.
+    func install(shell: ShimShell) throws {
+        let changes = try plan(shell: shell)
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(atPath: binFolder, withIntermediateDirectories: true)
+            for (shim, change) in zip(shims, changes) {
+                try write(Data(shim.script.utf8), to: change.path, mode: 0o755)
+            }
+            let file = home + "/" + shell.startupFile
+            let block = (changes.last?.lines ?? []).joined(separator: "\n") + "\n"
+            let existing = try read(file)
+            let updated: String
+            if let existing {
+                if let range = try blockRange(in: existing, path: file) {
+                    updated = existing.replacingCharacters(in: range, with: block)
+                } else if existing.isEmpty {
+                    updated = block
+                } else {
+                    updated = existing + (existing.hasSuffix("\n") ? "\n" : "\n\n") + block
+                }
+            } else {
+                updated = block
+            }
+            if updated != existing {
+                try fm.createDirectory(
+                    atPath: (file as NSString).deletingLastPathComponent,
+                    withIntermediateDirectories: true)
+                let mode =
+                    (try? fm.attributesOfItem(atPath: file)[.posixPermissions] as? Int) ?? 0o644
+                try write(Data(updated.utf8), to: file, mode: mode)
+            }
+        } catch let error as ShimError {
+            throw error
+        } catch {
+            throw ShimError.io("Could not write the shims: \(error.localizedDescription)")
+        }
+    }
+
+    /// Runs `shellPath` as a login shell with `command -v claude` and compares the answer with
+    /// the shim. The shell gets this home folder as `HOME`.
+    func check(shellPath: String) -> ShimStatus {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: shellPath)
+        // `-i` too: zsh reads `.zshrc` only in an interactive shell (spec 3.1: `zsh -ic`).
+        process.arguments = ["-l", "-i", "-c", "command -v claude"]
+        var env = ProcessInfo.processInfo.environment
+        env["HOME"] = home
+        env.removeValue(forKey: "ZDOTDIR")
+        process.environment = env
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        do { try process.run() } catch { return .missing }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let text = String(decoding: data, as: UTF8.self)
+        let found = text.split(separator: "\n").map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }.last { $0.hasPrefix("/") }
+        guard let found else { return .missing }
+        return found == binFolder + "/claude" ? .installed : .shadowed(path: found)
+    }
+
+    /// Removes the block from the startup files of `shells` and deletes the shims. A startup
+    /// file the installer created and that is empty afterwards is deleted too.
+    func remove(shells: [ShimShell] = ShimShell.allCases) throws {
+        let fm = FileManager.default
+        for shell in shells {
+            let file = home + "/" + shell.startupFile
+            guard let existing = try read(file),
+                let range = try blockRange(in: existing, path: file)
+            else { continue }
+            var text = existing
+            text.removeSubrange(range)
+            // The install put one blank line before the block; take it back.
+            if text.hasSuffix("\n\n") { text.removeLast() }
+            if text.isEmpty {
+                try? fm.removeItem(atPath: file)
+            } else {
+                try write(Data(text.utf8), to: file, mode: 0o644)
+            }
+        }
+        for shim in shims {
+            try? fm.removeItem(atPath: binFolder + "/" + shim.name)
+        }
+        // Only an empty folder goes; anything else in it is not ours.
+        try? fm.removeItem(atPath: binFolder)
+        let parent = (binFolder as NSString).deletingLastPathComponent
+        if (try? fm.contentsOfDirectory(atPath: parent))?.isEmpty == true {
+            try? fm.removeItem(atPath: parent)
+        }
+    }
+
+    // MARK: - Private
+
+    private func validateCommand() throws {
+        let bad = CharacterSet(charactersIn: "\"$`\\\n\r\0")
+        if !command.hasPrefix("/") || command.rangeOfCharacter(from: bad) != nil {
+            throw ShimError.unsafeCommandPath(command)
+        }
+    }
+
+    private func blockLines(shell: ShimShell, file: String) -> [String] {
+        var lines = [Self.openMarker]
+        switch shell {
+        case .zsh:
+            lines.append("export PATH=\"$HOME/.aviary/bin:$PATH\"")
+        case .bash:
+            // B8: a login shell reads `.bash_profile` only. When it is absent, the block also
+            // sources `.bashrc`, so removing the block restores the absence.
+            if !FileManager.default.fileExists(atPath: file) {
+                lines.append("[ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"")
+            }
+            lines.append("export PATH=\"$HOME/.aviary/bin:$PATH\"")
+        case .fish:
+            lines.append("set -gx PATH \"$HOME/.aviary/bin\" $PATH")
+        }
+        lines.append(Self.closeMarker)
+        return lines
+    }
+
+    /// The range from the open marker to the end of the close marker's line, or `nil`.
+    private func blockRange(in text: String, path: String) throws -> Range<String.Index>? {
+        let opens = text.ranges(of: Self.openMarker + "\n")
+        let closes = text.ranges(of: Self.closeMarker)
+        if opens.isEmpty && closes.isEmpty { return nil }
+        guard opens.count == 1, closes.count == 1, opens[0].lowerBound < closes[0].lowerBound,
+            opens[0].lowerBound == text.startIndex
+                || text[text.index(before: opens[0].lowerBound)] == "\n"
+        else { throw ShimError.brokenBlock(path) }
+        var end = closes[0].upperBound
+        if end < text.endIndex, text[end] == "\n" { end = text.index(after: end) }
+        return opens[0].lowerBound..<end
+    }
+
+    private func read(_ path: String) throws -> String? {
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        guard let data = FileManager.default.contents(atPath: path) else {
+            throw ShimError.io("Could not read \(path).")
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func write(_ data: Data, to path: String, mode: Int) throws {
+        let temp = path + ".aviary-tmp"
+        guard
+            FileManager.default.createFile(
+                atPath: temp, contents: data, attributes: [.posixPermissions: mode])
+        else { throw ShimError.io("Could not write \(path).") }
+        if rename(temp, path) != 0 {
+            try? FileManager.default.removeItem(atPath: temp)
+            throw ShimError.io("Could not replace \(path).")
+        }
+    }
+}

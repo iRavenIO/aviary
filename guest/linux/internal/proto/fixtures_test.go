@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -108,7 +109,7 @@ var fixturePackages = []ManifestPackage{
 func expectedValues() map[string]Message {
 	noImage := fixtureHello
 	noImage.ImageID = ""
-	return map[string]Message{
+	out := map[string]Message{
 		"hello":              fixtureHello,
 		"hello-no-image":     noImage,
 		"ready":              Ready{},
@@ -173,12 +174,14 @@ func expectedValues() map[string]Message {
 		"ack":      Ack{Sequence: 64},
 		"ack-zero": Ack{Sequence: 0},
 	}
+	maps.Copy(out, runExpectedValues())
+	return out
 }
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 132 {
-		t.Errorf("cases.json has %d cases, want 132", len(cases))
+	if len(cases) != 350 {
+		t.Errorf("cases.json has %d cases, want 350", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}
@@ -221,7 +224,8 @@ func TestEveryFixtureFileIsUsedAndEveryCaseHasItsFiles(t *testing.T) {
 		if !files[c.File+".hex"] {
 			t.Errorf("%s: no %s.hex", c.Name, c.File)
 		}
-		if files[c.File+".json"] != (c.Expect != "refuseFrame") {
+		// Terminal frames are binary: they have a hex file and no JSON file.
+		if files[c.File+".json"] != (c.Expect != "refuseFrame" && c.Channel != "terminal") {
 			t.Errorf("%s: %s.json present is %v", c.Name, c.File, files[c.File+".json"])
 		}
 	}
@@ -251,6 +255,9 @@ func TestEveryValueCaseHasAnExpectedValue(t *testing.T) {
 	for name := range expected {
 		names[name] = true
 	}
+	for name := range terminalExpectedValues() {
+		names[name] = true
+	}
 	if !reflect.DeepEqual(valueCases, names) {
 		t.Errorf("value cases %v, expected values %v", sortedKeys(valueCases), sortedKeys(names))
 	}
@@ -262,6 +269,10 @@ func TestFixtures(t *testing.T) {
 	for _, c := range loadCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			b := fixtureHex(t, c.File)
+			if c.Channel == "terminal" {
+				checkTerminalCase(t, c, b)
+				return
+			}
 			switch c.Expect {
 			case "refuseFrame":
 				_, err := DecodeAll(b)
@@ -423,6 +434,22 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"setuidPathBytes":       SetuidPathBytes,
 		"setuidModeDigits":      SetuidModeDigits,
 		"stepOutputBytes":       StepOutputBytes,
+		"userNameBytes":         UserNameBytes,
+		"userIdMin":             UserIDMin,
+		"userIdMax":             UserIDMax,
+		"argvEntries":           ArgvEntries,
+		"argumentBytes":         ArgumentBytes,
+		"vmLocalFolders":        VMLocalFolders,
+		"relativePathBytes":     RelativePathBytes,
+		"homeFiles":             HomeFiles,
+		"homeFilesBytes":        HomeFilesBytes,
+		"homeFileModeDigits":    HomeFileModeDigits,
+		"termBytes":             TermBytes,
+		"terminalDimensionMin":  TerminalDimensionMin,
+		"terminalDimensionMax":  TerminalDimensionMax,
+		"agentExitCodeMax":      AgentExitCodeMax,
+		"agentSignalMax":        AgentSignalMax,
+		"terminalPayloadBytes":  TerminalPayloadBytes,
 		"portControl":           int64(PortControl),
 		"portTerminal":          int64(PortTerminal),
 		"portEvents":            int64(PortEvents),

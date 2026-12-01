@@ -60,4 +60,43 @@ public protocol AviaryDaemonProtocol {
         baseHash: String,
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Runs
+
+    /// `startRun(StartRunRequest) -> StartRunReply` plus the terminal `FileHandle` (spec 14.1,
+    /// R5). `progress` is a client-exported sink for the progress lines of a Queued run
+    /// (`RunProgressSink`). The reply is `(StartRunReply, terminal, error)`.
+    func startRun(
+        request: Data,
+        progress: RunProgressSink,
+        reply:
+            @escaping @Sendable (
+                _ started: Data?, _ terminal: FileHandle?, _ error: Data?
+            ) -> Void
+    )
+
+    /// `stopRun(runId) -> RunSummary`.
+    func stopRun(
+        runId: String,
+        reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
+    )
+
+    /// `listRuns(filter, page) -> [RunSummary]`. `filter` is a JSON `RunListRequest`.
+    func listRuns(
+        filter: Data,
+        reply: @escaping @Sendable (_ runs: Data?, _ error: Data?) -> Void
+    )
+
+    /// `getRun(runId) -> RunSummary`.
+    func getRun(
+        runId: String,
+        reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
+    )
+}
+
+/// The sink the client exports for `startRun`. The daemon calls it with a JSON `RunProgress`
+/// for each line of progress while the run is Queued behind an image build.
+@objc(AviaryRunProgressSink)
+public protocol RunProgressSink {
+    func runProgress(_ line: Data)
 }

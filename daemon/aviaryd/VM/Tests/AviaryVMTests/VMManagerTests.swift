@@ -48,12 +48,13 @@ private final class Harness: Sendable {
 
     func request(
         role: LinuxVMRole = .run, memory: UInt64 = 2 * gib, keepVM: Bool = false,
-        buildId: BuildID? = nil, diskSize: UInt64? = nil
+        buildId: BuildID? = nil, diskSize: UInt64? = nil,
+        share: (any VerifiedShareFolder)? = nil
     ) -> VMStartRequest {
         VMStartRequest(
             role: role, imageId: .golden(ImageID(generator: ULIDGenerator())),
             sourceDisk: sourceDisk, buildId: buildId, diskSize: diskSize, cpuCount: 2,
-            memorySize: memory, keepVM: keepVM)
+            memorySize: memory, keepVM: keepVM, share: share)
     }
 
     func row(_ id: VMID) async throws -> VM? {
@@ -76,6 +77,18 @@ private final class Harness: Sendable {
 
 private func exists(_ url: URL) -> Bool {
     FileManager.default.fileExists(atPath: url.path)
+}
+
+/// A share root whose check passes or fails as the test says, and counts its calls.
+private final class FakeShare: VerifiedShareFolder {
+    let fails: Bool
+    let calls = Mutex(0)
+    init(fails: Bool = false) { self.fails = fails }
+
+    func verify() throws(AviaryError) {
+        calls.withLock { $0 += 1 }
+        if fails { throw AviaryError(.shareRefused, message: "the root changed") }
+    }
 }
 
 @Suite(.timeLimit(.minutes(1))) struct VMManagerTests {
@@ -673,5 +686,73 @@ private func exists(_ url: URL) -> Bool {
 
     @Test func theDefaultIsSeventyFivePercentOfMemory() {
         #expect(MemoryBudget(physicalMemory: 16 * gib).totalBytes == 12 * gib)
+    }
+
+    // MARK: Workspace share (task 6, MC-2)
+
+    @Test func aRunWithAShareGetsItsFolderAndOneDevice() async throws {
+        let h = try Harness()
+        let share = FakeShare()
+        let vm = try await h.manager.start(h.request(share: share))
+        let folder = try #require(vm.shareFolder)
+        #expect(share.calls.withLock { $0 } == 1, "verify ran once, at the start")
+        #expect(folder == vm.folder.appendingPathComponent("share", isDirectory: true))
+        var isDirectory: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory))
+        #expect(isDirectory.boolValue)
+        #expect(h.driver(0).fileSystemDevices == 1)
+        _ = try await h.manager.stop(vm.id)
+        await h.remove()
+    }
+
+    @Test func aRunWithoutAShareHasNoShareFolder() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request())
+        #expect(vm.shareFolder == nil)
+        #expect(!exists(vm.folder.appendingPathComponent("share")))
+        #expect(h.driver(0).fileSystemDevices == 0)
+        _ = try await h.manager.stop(vm.id)
+        await h.remove()
+    }
+
+    @Test func aBuildVMWithAShareIsRefusedBeforeAnythingIsMade() async throws {
+        let h = try Harness()
+        let share = FakeShare()
+        let build = h.request(
+            role: .goldenBuild, buildId: BuildID(generator: ULIDGenerator()), share: share)
+        do {
+            _ = try await h.manager.start(build)
+            Issue.record("a build VM with a share was started")
+        } catch {
+            #expect(error.code == .shareRefused)
+        }
+        #expect(share.calls.withLock { $0 } == 0)
+        #expect(h.factory.drivers.isEmpty, "no VM was made")
+        let running = await h.manager.runningVMs
+        #expect(running.isEmpty)
+        await h.remove()
+    }
+
+    @Test func aShareThatFailsItsCheckStopsTheStartAndLeavesNothing() async throws {
+        let h = try Harness()
+        do {
+            _ = try await h.manager.start(h.request(share: FakeShare(fails: true)))
+            Issue.record("the start went on after a failed identity check")
+        } catch {
+            #expect(error.code == .shareRefused)
+        }
+        #expect(h.factory.drivers.isEmpty, "no VM was made")
+        let vms = try FileManager.default.contentsOfDirectory(atPath: h.folder.vms.path)
+        #expect(vms.isEmpty, "the VM folder and its share folder are gone: \(vms)")
+        await h.remove()
+    }
+
+    @Test func theShareFolderGoesWithTheVMFolder() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request(share: FakeShare()))
+        let folder = try #require(vm.shareFolder)
+        _ = try await h.manager.stop(vm.id)
+        #expect(await eventually { !exists(folder) }, "the share folder is removed with the VM")
+        await h.remove()
     }
 }

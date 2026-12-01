@@ -392,21 +392,43 @@ public struct GuestChannelsStatus: Sendable, Equatable {
 
 // MARK: Guest channels
 
+/// The kind of VM the channels belong to. A run VM also opens the terminal channel (port 1021);
+/// a build VM never does.
+public enum GuestVMKind: Sendable, Equatable, Hashable {
+    case build
+    case run
+}
+
+/// Takes the frames the guest sends on the terminal channel, in order. Called on the channels'
+/// actor; it must return quickly and never block.
+public protocol TerminalReceiver: Sendable {
+    func receive(_ frame: TerminalFrame)
+    /// The host refused what the guest sent on the terminal channel. The channel is not opened
+    /// again, so no further frame and no `exit` frame will come.
+    func terminalRefused(_ reason: String)
+}
+
+extension TerminalReceiver {
+    public func terminalRefused(_ reason: String) {}
+}
+
 /// The guest channels of one VM: connecting, the `hello` check, the heartbeat, the events and
 /// their acknowledgements, and the rate limit.
 ///
-/// Spec is silent on which channels M1 opens. The host opens the control and events channels.
-/// The terminal channel carries run sessions (M2) and the bulk channel files (`image.files` is
-/// not in v1, the build CA is M3), so neither is opened yet. The guest still holds their ports,
-/// so no unprivileged guest process can take them (A1).
+/// Spec is silent on which channels the host opens. A build VM gets the control and events
+/// channels. A run VM also gets the terminal channel (M2, plan ruling R5). The bulk channel
+/// carries files (`image.files` is not in v1, the build CA is M3), so it is not opened. The guest
+/// still holds its port, so no unprivileged guest process can take it (A1).
 ///
 /// The owner calls `close()` when the VM stops. Until then the running channels keep the object
 /// alive.
 public actor GuestChannels {
     /// The words of spec 8.8 step 7 and amendment B18.
     public static let noResponseMessage = "No response from the VM."
-    /// The ports the host opens in M1.
+    /// The ports the host opens on a build VM.
     public static let openedPorts: [GuestPort] = [.control, .events]
+    /// The ports the host opens on a run VM: the build VM's and the terminal.
+    public static let runPorts: [GuestPort] = [.control, .terminal, .events]
     /// The most bytes one read takes from a channel.
     static let readChunk = 64 * 1024
 
@@ -419,6 +441,8 @@ public actor GuestChannels {
     private let settings: GuestChannelSettings
     private let clock: any TelemetryClock
     private let handlers: GuestChannelHandlers
+    private let kind: GuestVMKind
+    private var terminalReceiver: (any TerminalReceiver)?
 
     private var limiter: RateLimiter
     private var ingest: EventIngest
@@ -452,8 +476,10 @@ public actor GuestChannels {
         connector: any GuestConnector,
         settings: GuestChannelSettings = GuestChannelSettings(),
         clock: any TelemetryClock = SuspendingTelemetryClock(),
-        handlers: GuestChannelHandlers = GuestChannelHandlers()
+        handlers: GuestChannelHandlers = GuestChannelHandlers(),
+        kind: GuestVMKind = .build
     ) {
+        self.kind = kind
         self.connector = connector
         self.settings = settings
         self.clock = clock
@@ -468,7 +494,7 @@ public actor GuestChannels {
     public func start() {
         guard startedAt == nil, !closed else { return }
         startedAt = clock.now()
-        for port in Self.openedPorts {
+        for port in kind == .run ? Self.runPorts : Self.openedPorts {
             tasks.append(Task { await self.runChannel(port) })
         }
         tasks.append(Task { await self.monitor() })
@@ -501,6 +527,24 @@ public actor GuestChannels {
     /// R22-4). Does nothing while no events connection is open.
     public func reconnectEvents() {
         connections[.events]?.close()
+    }
+
+    /// Sets who takes the guest's terminal frames. A run VM only. Call it before the agent starts:
+    /// a terminal frame that comes while no receiver is set is refused and closes the channel.
+    public func attachTerminal(_ receiver: any TerminalReceiver) {
+        terminalReceiver = receiver
+    }
+
+    /// Sends one terminal frame to the guest, in order with the frames sent before it. Throws
+    /// unless this is a run VM with the terminal channel open, and for a frame that may not
+    /// travel to the guest.
+    public func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {
+        let bytes = try frame.frame(direction: .toGuest).encoded()
+        guard kind == .run, let connection = connections[.terminal] else {
+            throw unavailable()
+                ?? AviaryError(.invalidState, message: "The VM's terminal channel is not open.")
+        }
+        try await connection.write(bytes)
     }
 
     /// The time since the last heartbeat, on the clock that stands still during sleep.
@@ -566,6 +610,8 @@ public actor GuestChannels {
         case incompatible
         /// `close()` was called.
         case closed
+        /// The terminal channel delivered the agent's exit. It is not opened again.
+        case completed
     }
 
     private func shouldConnect(_ port: GuestPort) -> Bool {
@@ -594,6 +640,7 @@ public actor GuestChannels {
                 refusals[port] = error.message
                 handlers.record(.refused(port, error.message))
                 if port == .control { failHelloWaiters(error) }
+                if port == .terminal { terminalReceiver?.terminalRefused(error.message) }
             }
             connection.close()
             connections[port] = nil
@@ -618,7 +665,7 @@ public actor GuestChannels {
     private func readLoop(
         _ port: GuestPort, _ connection: any GuestConnection, generation: Int
     ) async -> Ending {
-        var decoder = FrameDecoder()
+        var decoder = port == .terminal ? TerminalFrame.makeDecoder() : FrameDecoder()
         while !closed {
             let chunk: [UInt8]
             do {
@@ -687,9 +734,27 @@ public actor GuestChannels {
         case .events:
             try await handleEvent(frame, connection)
             return nil
-        case .terminal, .bulk:
-            throw Self.refusal(port, "this channel carries nothing in M1")
+        case .terminal:
+            return try handleTerminal(frame)
+        case .bulk:
+            throw Self.refusal(port, "this channel carries nothing in this version")
         }
+    }
+
+    /// A frame from the guest on the terminal channel. A wrong direction, a bad length and a
+    /// value out of range are refused; the decoder has already refused unknown types and
+    /// payloads over the limit. Nothing reaches the receiver in those cases.
+    private func handleTerminal(_ frame: Frame) throws(AviaryError) -> Ending? {
+        guard kind == .run else {
+            throw Self.refusal(.terminal, "a build VM has no terminal channel")
+        }
+        let terminalFrame = try TerminalFrame.decode(frame: frame, direction: .fromGuest)
+        guard let terminalReceiver else {
+            throw Self.refusal(.terminal, "no terminal is attached")
+        }
+        terminalReceiver.receive(terminalFrame)
+        if case .exit = terminalFrame { return .completed }
+        return nil
     }
 
     private func handleControl(_ frame: Frame) throws(AviaryError) -> Ending? {
@@ -722,7 +787,11 @@ public actor GuestChannels {
         case .heartbeat(let beat):
             heartbeat.record(beat, now: now)
             markResponding()
-        case .ready, .status, .stepResult, .manifest:
+        case .ready, .status, .stepResult, .manifest, .agentExited:
+            // `agentExited` is an answer of a run VM. A build VM has no agent.
+            if case .agentExited = message, kind != .run {
+                throw Self.refusal(.control, "\(message.typeName) from a build VM")
+            }
             // R22-7: the guest numbers its answers and sends again, after a reconnect, those
             // it has no sign the host read. One the host already passed on is dropped here.
             let number = nextAnswerNumber

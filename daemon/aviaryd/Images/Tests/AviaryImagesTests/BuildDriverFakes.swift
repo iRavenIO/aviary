@@ -359,7 +359,7 @@ final class FakeBuildSession: BuildVMSession {
             continuation.yield(script.manifestAnswer ?? .manifest(script.manifest))
         case .cleanImage:
             continuation.yield(.status(GuestStatus(state: script.cleanAnswer)))
-        case .poweroff:
+        case .poweroff, .configureRun, .startAgent, .signal:
             break
         }
     }

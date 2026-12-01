@@ -127,6 +127,104 @@ func FuzzFrame(f *testing.F) {
 	})
 }
 
+// FuzzTerminal checks the terminal channel: the push decoder, the stream
+// reader and DecodeAllTerminal agree, no frame is larger than the limit, and
+// a frame that decodes in a direction encodes back to the same bytes.
+func FuzzTerminal(f *testing.F) {
+	frames, _ := fixtureSeeds(f)
+	for _, b := range frames {
+		f.Add(b, uint8(0))
+		f.Add(b, uint8(5))
+	}
+	f.Add([]byte{0x00, 0x01, 0x00, 0x01, 0x01}, uint8(1))
+	f.Add([]byte{0xFF, 0xFF, 0xFF, 0xFF, 0x01}, uint8(1))
+	f.Fuzz(func(t *testing.T, data []byte, piece uint8) {
+		all, errAll := DecodeAllTerminal(data)
+
+		size := int(piece%31) + 1
+		d := NewTerminalDecoder()
+		var pieces []Frame
+		var errPieces error
+	feed:
+		for i := 0; i < len(data); i += size {
+			input := data[i:min(i+size, len(data))]
+			for {
+				fr, rest, err := d.Next(input)
+				if err != nil {
+					errPieces = err
+					break feed
+				}
+				if d.Buffered() > HeaderLength+TerminalPayloadBytes {
+					t.Fatalf("the decoder holds %d bytes", d.Buffered())
+				}
+				input = rest
+				if fr == nil {
+					break
+				}
+				pieces = append(pieces, *fr)
+			}
+		}
+		if errPieces == nil {
+			errPieces = d.Finish()
+		}
+
+		r := NewTerminalReader(bytes.NewReader(data))
+		var read []Frame
+		var errRead error
+		for {
+			fr, err := r.ReadFrame()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				errRead = err
+				break
+			}
+			read = append(read, fr)
+		}
+
+		if (errAll == nil) != (errPieces == nil) || (errAll == nil) != (errRead == nil) {
+			t.Fatalf("DecodeAllTerminal %v, in pieces %v, reader %v", errAll, errPieces, errRead)
+		}
+		if errAll != nil {
+			var fe *FrameError
+			if !errors.As(errAll, &fe) || !errors.As(errPieces, &fe) || !errors.As(errRead, &fe) {
+				t.Fatalf("not a FrameError: %v, %v, %v", errAll, errPieces, errRead)
+			}
+			return
+		}
+		if !sameFrames(all, pieces) || !sameFrames(all, read) {
+			t.Fatal("the decoders disagree")
+		}
+		for _, fr := range all {
+			if len(fr.Payload) > TerminalPayloadBytes {
+				t.Fatalf("a frame of %d bytes", len(fr.Payload))
+			}
+			for _, dir := range []TerminalDirection{ToGuest, FromGuest} {
+				m, err := DecodeTerminalFrame(fr, dir)
+				if err != nil {
+					var me *MessageError
+					if !errors.As(err, &me) {
+						t.Fatalf("not a MessageError: %v", err)
+					}
+					continue
+				}
+				if err := m.Validate(); err != nil || !m.AllowedIn(dir) {
+					t.Fatalf("a decoded frame fails its own checks: %v", err)
+				}
+				want, err := fr.Encode()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := MarshalTerminalFrame(m, dir)
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("encodes to %x, %v, want %x", got, err, want)
+				}
+			}
+		}
+	})
+}
+
 func sameFrames(a, b []Frame) bool {
 	if len(a) != len(b) {
 		return false
@@ -210,7 +308,7 @@ func TestFuzzSeedsDecode(t *testing.T) {
 	hexFiles, jsonFiles := map[string]bool{}, map[string]bool{}
 	for _, c := range loadCases(t) {
 		hexFiles[c.File] = true
-		if c.Expect != "refuseFrame" {
+		if c.Expect != "refuseFrame" && c.Channel != "terminal" {
 			jsonFiles[c.File] = true
 		}
 	}

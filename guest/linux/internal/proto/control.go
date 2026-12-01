@@ -3,6 +3,7 @@ package proto
 import (
 	"io"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -15,9 +16,9 @@ import (
 // a value of the wrong kind are refused. Both sides write canonical JSON
 // (RFC 8785) and read any valid JSON.
 //
-// Run-VM messages of spec 14.3 (agentExited, flushed, sensorState,
-// configureRun, startAgent, signal, flush, collectState) are M2. In M1 they
-// are refused as unknown.
+// The run-VM messages configureRun, startAgent, signal and agentExited are in
+// run.go. The others of spec 14.3 (flushed, sensorState, flush, collectState)
+// are later work and are refused as unknown.
 //
 // Integers are int64 everywhere, so a value from the wire is never cut down
 // before it is checked.
@@ -509,6 +510,9 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 			SetuidFiles:     f.setuidFiles("setuidFiles", SetuidFiles),
 		}
 		err = f.err
+	case "agentExited":
+		f := newFields(members, typ, "code", "signal")
+		m, err = AgentExited{Code: f.integer("code"), Signal: f.integer("signal")}, f.err
 	default:
 		return nil, unknownType(typ, contextGuestControl)
 	}
@@ -554,6 +558,13 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 		m, err = CleanImage{ProjectPath: f.string("projectPath")}, f.err
 	case "poweroff":
 		m, err = Poweroff{}, newFields(members, typ).err
+	case "configureRun":
+		m, err = decodeConfigureRun(members, typ)
+	case "startAgent":
+		m, err = decodeStartAgent(members, typ)
+	case "signal":
+		f := newFields(members, typ, "name")
+		m, err = Signal{Name: f.string("name")}, f.err
 	default:
 		return nil, unknownType(typ, contextHostControl)
 	}
@@ -781,6 +792,15 @@ const (
 	environmentName
 	// absolutePath: starts with '/'; no U+0000.
 	absolutePath
+	// cleanAbsolutePath: starts with '/', then one or more components; no
+	// empty, "." or ".." component, no C0, C1 or DEL control and no trailing
+	// '/'. The root alone is refused.
+	cleanAbsolutePath
+	// cleanRelativePath: like cleanAbsolutePath without the leading '/'.
+	cleanRelativePath
+	// userName: a lowercase letter or '_', then lowercase letters, digits, '_'
+	// and '-'.
+	userName
 )
 
 type check struct {
@@ -913,6 +933,28 @@ func allowed(s string, class charClass) bool {
 			allRunes(s, func(r rune) bool { return isLetter(r) || isDigit(r) || r == '_' })
 	case absolutePath:
 		return first == '/' && allRunes(s, func(r rune) bool { return r != 0 })
+	case cleanAbsolutePath:
+		return first == '/' && cleanComponents(s[1:])
+	case cleanRelativePath:
+		return first != '/' && cleanComponents(s)
+	case userName:
+		isLower := func(r rune) bool { return 'a' <= r && r <= 'z' }
+		return (isLower(first) || first == '_') &&
+			allRunes(s, func(r rune) bool { return isLower(r) || isDigit(r) || r == '_' || r == '-' })
 	}
 	return false
+}
+
+// cleanComponents reports whether s is components joined by '/', none empty,
+// "." or "..", with no control character.
+func cleanComponents(s string) bool {
+	if !allRunes(s, func(r rune) bool { return r > 0x1F && (r < 0x7F || r > 0x9F) }) {
+		return false
+	}
+	for _, part := range strings.Split(s, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
 }

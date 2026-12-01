@@ -6,7 +6,8 @@ import Virtualization
 public struct ConfigViolation: Sendable, Equatable, Hashable, CustomStringConvertible {
     /// The rule a violation breaks.
     public enum Rule: String, Sendable, CaseIterable, Hashable {
-        /// MC-2: build VMs have no file system device; a run VM has only the Rosetta share in M1.
+        /// MC-2: build VMs have no file system device; a run VM has only the Rosetta share and
+        /// the workspace share.
         case share
         /// MC-5: exactly one network device, on a file-handle attachment.
         case network
@@ -45,17 +46,26 @@ public struct ConfigViolation: Sendable, Equatable, Hashable, CustomStringConver
 public enum ConfigInspection {
     /// The tag of the Rosetta share (spec 8.2 optional row).
     public static let rosettaTag = "rosetta"
+    /// The tag of the workspace share of a run VM (M2 plan task 6, spec 8.2 share row).
+    public static let shareTag = "share"
 
     /// What the configuration must look like.
     public struct Expectation: Sendable, Equatable {
         public var role: LinuxVMRole
         /// `image.rosetta` of the image the VM boots from. A build VM never gets the share.
         public var rosetta: Bool
+        /// The folder the run VM's `share` device must expose. Nil: no workspace share. A build
+        /// VM never has one, whatever is set here.
+        public var shareFolder: URL?
 
-        public init(role: LinuxVMRole, rosetta: Bool) {
+        public init(role: LinuxVMRole, rosetta: Bool, shareFolder: URL? = nil) {
             self.role = role
             self.rosetta = rosetta
+            self.shareFolder = shareFolder
         }
+
+        /// True when the VM must have the `share` device over `shareFolder`.
+        public var wantsWorkspaceShare: Bool { shareFolder != nil && !role.isBuild }
 
         /// True when the VM must have exactly one file system device: the Rosetta share.
         public var wantsRosettaShare: Bool { rosetta && !role.isBuild }
@@ -219,57 +229,101 @@ public enum ConfigInspection {
         let devices = config.directorySharingDevices
         var found: [ConfigViolation] = []
         if expectation.role.isBuild {
+            // MC-2: a build VM has no file system device, whatever else was asked for.
             if !devices.isEmpty {
                 found.append(
                     .init(
                         .share, "a build VM has \(devices.count) file system devices; it has none")
                 )
             }
-        } else if expectation.wantsRosettaShare {
-            if devices.count != 1 {
-                found.append(
-                    .init(
-                        .share,
-                        "\(devices.count) file system devices where only the Rosetta share belongs"
-                    )
-                )
-            }
-        } else if !devices.isEmpty {
+            return found
+        }
+        let wanted =
+            (expectation.wantsRosettaShare ? 1 : 0) + (expectation.wantsWorkspaceShare ? 1 : 0)
+        if devices.count != wanted {
             found.append(
                 .init(
                     .share,
-                    "\(devices.count) file system devices on a VM that has none in M1"
+                    "\(devices.count) file system devices where the VM has \(wanted) "
+                        + "(the Rosetta share and the workspace share, as the request names them)"
                 )
             )
         }
+        var seen: Set<String> = []
         for device in devices {
-            found += rosettaShapeViolations(device)
+            found += shareShapeViolations(device, expectation, seen: &seen)
         }
         return found
     }
 
-    /// The only file system device M1 allows is a virtio device with tag `rosetta` over the
-    /// framework's Rosetta share. Anything else could expose host files (MC-2).
-    private static func rosettaShapeViolations(
-        _ device: VZDirectorySharingDeviceConfiguration
+    /// A file system device is allowed only as the virtio device with tag `rosetta` over the
+    /// framework's Rosetta share, or with tag `share` over one `VZSingleDirectoryShare` of the
+    /// folder the request named, read-write. Anything else could expose host files (MC-2).
+    private static func shareShapeViolations(
+        _ device: VZDirectorySharingDeviceConfiguration,
+        _ expectation: Expectation,
+        seen: inout Set<String>
     ) -> [ConfigViolation] {
         guard let virtio = device as? VZVirtioFileSystemDeviceConfiguration else {
             return [.init(.share, "a file system device is \(typeName(device)), not virtio")]
         }
         var found: [ConfigViolation] = []
-        if virtio.tag != rosettaTag {
-            found.append(.init(.share, "a file system device has tag \(virtio.tag), not rosetta"))
+        if !seen.insert(virtio.tag).inserted {
+            found.append(.init(.share, "two file system devices have tag \(virtio.tag)"))
         }
-        if let share = virtio.share {
-            if !(share is VZLinuxRosettaDirectoryShare) {
+        switch virtio.tag {
+        case rosettaTag:
+            if !expectation.wantsRosettaShare {
+                found.append(.init(.share, "a rosetta share on a VM that does not get it"))
+            }
+            if let share = virtio.share {
+                if !(share is VZLinuxRosettaDirectoryShare) {
+                    found.append(
+                        .init(.share, "the rosetta device shares \(typeName(share)), not Rosetta")
+                    )
+                }
+            } else {
+                found.append(.init(.share, "the rosetta device has no share"))
+            }
+        case shareTag:
+            guard expectation.wantsWorkspaceShare, let folder = expectation.shareFolder else {
+                found.append(.init(.share, "a share device on a VM that does not get one"))
+                break
+            }
+            guard let share = virtio.share else {
+                found.append(.init(.share, "the share device has no share"))
+                break
+            }
+            guard let single = share as? VZSingleDirectoryShare else {
                 found.append(
-                    .init(.share, "a file system device shares \(typeName(share)), not Rosetta")
+                    .init(.share, "the share device shares \(typeName(share)), not one folder")
+                )
+                break
+            }
+            if single.directory.isReadOnly {
+                found.append(.init(.share, "the share device is read-only; it must be read-write"))
+            }
+            if canonical(single.directory.url) != canonical(folder) {
+                found.append(
+                    .init(
+                        .share,
+                        "the share device shares \(single.directory.url.path), not \(folder.path)"
+                    )
                 )
             }
-        } else {
-            found.append(.init(.share, "a file system device has no share"))
+        default:
+            found.append(
+                .init(
+                    .share,
+                    "a file system device has tag \(virtio.tag), not \(rosettaTag) or \(shareTag)"
+                )
+            )
         }
         return found
+    }
+
+    private static func canonical(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
     }
 
     private static func networkViolations(

@@ -138,6 +138,10 @@ targets:
         product: AviaryStorage
       - package: Aviary
         product: AviaryImages
+      - package: Aviary
+        product: AviaryWorkspace
+      - package: Aviary
+        product: AviaryRuns
 
   aviary-cli:
     type: tool

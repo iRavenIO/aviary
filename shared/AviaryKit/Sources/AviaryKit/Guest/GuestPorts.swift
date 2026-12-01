@@ -6,7 +6,7 @@
 public enum GuestPort: UInt32, Sendable, CaseIterable, Hashable {
     /// JSON control messages, both ways. The heartbeat is a control message.
     case control = 1020
-    /// Binary terminal frames, both ways (run VMs, M2).
+    /// Binary terminal frames, both ways (run VMs): `TerminalFrame`, at most 64 KiB each.
     case terminal = 1021
     /// Build step output from the guest, and the host's acknowledgements.
     case events = 1022

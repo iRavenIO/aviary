@@ -39,7 +39,8 @@ public struct LinuxVMRequest {
     public var seedDisk: URL?
     /// `image.rosetta` of the image (spec 13.4). Only run VMs get the share; see `LinuxConfig`.
     public var rosetta: Bool
-    /// A folder to share. Never offered in M1: refused for build VMs (MC-2) and for runs.
+    /// The folder of the run VM's `share` device: `vms/<vm-id>/share/`, made by the manager.
+    /// Refused for build VMs (MC-2).
     public var sharedFolder: URL?
     /// The write end of the console pipe, read into the guest log or the build log.
     public var consoleOutput: FileHandle
@@ -124,7 +125,8 @@ public struct LinuxConfig: Sendable {
     public func make(_ request: LinuxVMRequest) throws(AviaryError) -> LinuxVMConfiguration {
         try refuseShare(request)
         try checkSeed(request)
-        let expectation = ConfigInspection.Expectation(role: request.role, rosetta: request.rosetta)
+        let expectation = ConfigInspection.Expectation(
+            role: request.role, rosetta: request.rosetta, shareFolder: request.sharedFolder)
         if expectation.wantsRosettaShare {
             try checkRosettaInstalled()
         }
@@ -183,11 +185,15 @@ public struct LinuxConfig: Sendable {
                     + "was not shared."
             )
         }
-        throw AviaryError(
-            .shareRefused,
-            message: "Shared folders for runs come in a later version of Aviary, so "
-                + "\(folder.path) was not shared."
-        )
+        // The share must be a real folder, not a link: the framework would follow a link.
+        var info = stat()
+        guard lstat(folder.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {
+            throw AviaryError(
+                .shareRefused,
+                message: "The share folder \(folder.path) is not a plain folder, so it was not "
+                    + "shared."
+            )
+        }
     }
 
     private func checkSeed(_ request: LinuxVMRequest) throws(AviaryError) {
@@ -357,7 +363,15 @@ public struct LinuxConfig: Sendable {
     private func directorySharingDevices(
         _ expectation: ConfigInspection.Expectation
     ) throws(AviaryError) -> [VZDirectorySharingDeviceConfiguration] {
-        guard expectation.wantsRosettaShare else { return [] }
+        var devices: [VZDirectorySharingDeviceConfiguration] = []
+        if expectation.wantsWorkspaceShare, let folder = expectation.shareFolder {
+            // Spec 8.2 share row: read-write, tag `share`, one folder. Spike 2 measured it.
+            let device = VZVirtioFileSystemDeviceConfiguration(tag: ConfigInspection.shareTag)
+            device.share = VZSingleDirectoryShare(
+                directory: VZSharedDirectory(url: folder, readOnly: false))
+            devices.append(device)
+        }
+        guard expectation.wantsRosettaShare else { return devices }
         let share: VZLinuxRosettaDirectoryShare
         do {
             share = try VZLinuxRosettaDirectoryShare()
@@ -369,6 +383,7 @@ public struct LinuxConfig: Sendable {
         }
         let device = VZVirtioFileSystemDeviceConfiguration(tag: ConfigInspection.rosettaTag)
         device.share = share
-        return [device]
+        devices.append(device)
+        return devices
     }
 }

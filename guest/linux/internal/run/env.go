@@ -1,0 +1,101 @@
+package run
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
+)
+
+// DefaultPath is the PATH of the agent when the host gives none.
+const DefaultPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// agentShell is the SHELL of the agent when the host gives none.
+const agentShell = "/bin/bash"
+
+// agentEnvironment returns the agent's whole environment: what the host
+// gave, plus HOME, USER, LOGNAME, SHELL and PATH, plus TERM when a terminal is
+// used. A value the host gave wins over each of these. Nothing comes from the
+// guest's own environment.
+func agentEnvironment(u proto.GuestUser, given map[string]string, term string, tty bool) map[string]string {
+	env := map[string]string{
+		"HOME":    u.Home,
+		"USER":    u.Name,
+		"LOGNAME": u.Name,
+		"SHELL":   agentShell,
+		"PATH":    DefaultPath,
+	}
+	if tty {
+		env["TERM"] = term
+	}
+	for k, v := range given {
+		env[k] = v
+	}
+	return env
+}
+
+// environList turns the map into NAME=value entries in name order.
+func environList(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// resolveProgram finds the agent's program. A name with a slash is used as it
+// is. A bare name is searched in the PATH of the agent's environment, not in
+// the guest agent's own.
+func resolveProgram(name, path string) (string, error) {
+	if strings.Contains(name, "/") {
+		return name, nil
+	}
+	for _, dir := range strings.Split(path, ":") {
+		if dir == "" || !filepath.IsAbs(dir) {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s: not found in PATH", name)
+}
+
+// supplementaryGroups returns the groups of a user: the primary group first,
+// then every group of the file whose member list holds the name. This is
+// initgroups(3) for the files of a simple Linux guest. file is /etc/group.
+func supplementaryGroups(file, name string, gid uint32) ([]uint32, error) {
+	groups := []uint32{gid}
+	f, err := os.Open(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return groups, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		// name:password:gid:member,member
+		fields := strings.Split(sc.Text(), ":")
+		if len(fields) < 4 || !slices.Contains(strings.Split(fields[3], ","), name) {
+			continue
+		}
+		n, err := strconv.ParseUint(fields[2], 10, 32)
+		if err != nil {
+			continue
+		}
+		if g := uint32(n); !slices.Contains(groups, g) {
+			groups = append(groups, g)
+		}
+	}
+	return groups, sc.Err()
+}

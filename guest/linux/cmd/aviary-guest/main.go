@@ -1,7 +1,8 @@
 // Command aviary-guest is the guest agent of a Linux VM (spec 6.1, 14.5). It
 // runs as root under systemd, grows the root disk, sets up Rosetta when the
 // VM has its share, and serves the vsock channels that aviaryd connects to
-// (amendment A1).
+// (amendment A1). A build VM runs provisioning steps; a run VM mounts the
+// share and starts the agent as the unprivileged guest user.
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"gitlab.com/koushamad/aviary/guest/linux/internal/agent"
@@ -21,6 +23,7 @@ import (
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/provision"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/rosetta"
+	runvm "gitlab.com/koushamad/aviary/guest/linux/internal/run"
 )
 
 const name = "aviary-guest"
@@ -104,7 +107,14 @@ func config(console io.Writer) agent.Config {
 	collector := &manifest.Collector{Root: root, Runner: stdout}
 	cleaner := &clean.Cleaner{Root: root, Runner: stdout}
 	network := &provision.Network{Root: root}
+	var consoleMu sync.Mutex
+	runner := runvm.New(runvm.NewSystem(func(format string, args ...any) {
+		consoleMu.Lock()
+		defer consoleMu.Unlock()
+		_, _ = fmt.Fprintf(console, name+": "+format+"\n", args...)
+	}))
 	return agent.Config{
+		Run:         runner,
 		Version:     version,
 		Root:        root,
 		IsHost:      isHost,

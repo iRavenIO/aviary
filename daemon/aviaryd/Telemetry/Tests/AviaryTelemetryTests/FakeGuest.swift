@@ -11,15 +11,17 @@ import Synchronization
 /// The guest's end of one connection.
 final class GuestEnd: Sendable {
     let descriptor: Int32
-    private let reader = Mutex(Reader())
+    private let reader: Mutex<Reader>
 
     private struct Reader {
-        var decoder = FrameDecoder()
+        var decoder: FrameDecoder
         var pending: [UInt8] = []
     }
 
-    init(descriptor: Int32) {
+    /// `terminal` makes the reader accept the frame types of the terminal channel.
+    init(descriptor: Int32, terminal: Bool = false) {
         self.descriptor = descriptor
+        reader = Mutex(Reader(decoder: terminal ? TerminalFrame.makeDecoder() : FrameDecoder()))
         var on: Int32 = 1
         _ = setsockopt(
             descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
@@ -128,12 +130,13 @@ final class GuestEnd: Sendable {
 }
 
 /// A socket pair: the host's end as a connection, the guest's end for the test.
-func makeSocketPair() -> (host: FileDescriptorConnection, guest: GuestEnd) {
+func makeSocketPair(terminal: Bool = false) -> (host: FileDescriptorConnection, guest: GuestEnd) {
     var descriptors: [Int32] = [-1, -1]
     let result = socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors)
     precondition(result == 0, "socketpair failed")
     return (
-        FileDescriptorConnection(adopting: descriptors[0]), GuestEnd(descriptor: descriptors[1])
+        FileDescriptorConnection(adopting: descriptors[0]),
+        GuestEnd(descriptor: descriptors[1], terminal: terminal)
     )
 }
 
@@ -185,7 +188,7 @@ final class TestConnector: GuestConnector {
         guard listening else {
             throw AviaryError(.invalidState, message: "Nothing listens on \(port.rawValue).")
         }
-        let (host, guest) = makeSocketPair()
+        let (host, guest) = makeSocketPair(terminal: port == .terminal)
         state.withLock { state in
             state.connections[port, default: 0] += 1
             state.open[port, default: 0] += 1
