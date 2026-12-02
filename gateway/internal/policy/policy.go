@@ -1,0 +1,459 @@
+// Package policy is the network policy engine of spec 10.4, as changed by
+// amendments A7, B2, B4 and B11 and by the M3 rulings.
+//
+// Decide is a pure function: it reads only its arguments, does no I/O, reads
+// no clock and keeps no state. av-proxy runs it on every request and
+// av-injector runs it again before it connects.
+//
+// What this package does not do: it does not know the Mac's own addresses
+// and does not resolve names. The injector checks the real address just
+// before it connects (spec 10.4, fixed blocks). Decide checks only an
+// address the request names directly.
+package policy
+
+import (
+	"fmt"
+	"net/netip"
+)
+
+// Mode is run.network.mode.
+type Mode string
+
+// The two modes of spec 10.4.
+const (
+	ModeAllowlist Mode = "allowlist"
+	ModeOpen      Mode = "open"
+)
+
+// Rule protocols of spec 10.4.
+const (
+	ProtocolHTTP = "http"
+	ProtocolTCP  = "tcp"
+)
+
+// DefaultMaxRequestBytes is the body limit of a rule that sets none
+// (spec 10.4: "1 MiB unless the rule says otherwise").
+const DefaultMaxRequestBytes int64 = 1 << 20
+
+// NoLimit in Decision.MaxRequestBytes means the request has no body limit:
+// open mode with no matching rule (amendment B11).
+const NoLimit int64 = -1
+
+// UnknownBodyBytes in Request.BodyBytes means the size is not known yet
+// (a chunked or streamed body). The caller then enforces
+// Decision.MaxRequestBytes while it streams.
+const UnknownBodyBytes int64 = -1
+
+// Spec is silent: what a rule with no methods allows. The stricter reading
+// is taken: only the read methods GET and HEAD. A rule that must allow a
+// write lists its methods.
+func isDefaultMethod(m string) bool { return m == "GET" || m == "HEAD" }
+
+// Rule is one network rule of spec 10.4, with the fields of
+// schemas/rule.schema.json and AviaryKit's Rule. Only enabled rules in scope
+// are passed in; the configuration fold has already applied
+// run.network.disable and an Allow during the run (ruling G1).
+type Rule struct {
+	ID   string
+	Name string
+	// Protocol is "http" (the default when empty) or "tcp". tcp rules are
+	// deferred in v1 (ADR 0006) and never match.
+	Protocol string
+	// Host is an exact name, or *.example.com for every subdomain of
+	// example.com but not example.com itself.
+	Host string
+	// Port is the rule's port, 0 when absent.
+	// Spec is silent: an absent port means the default port of the
+	// request's scheme (80 for http, 443 for https), not any port.
+	// A rule that names a credential matches https only (review finding
+	// A-2), so for it an absent port means 443.
+	Port int
+	// Methods in capitals. Empty means GET and HEAD (see defaultMethods).
+	Methods []string
+	// Paths are path patterns of amendment B2. Empty means every path.
+	Paths []string
+	// Credential is a credential slot, or empty.
+	Credential string
+	// MaxRequestBytes is the body limit; nil means DefaultMaxRequestBytes.
+	MaxRequestBytes *int64
+	// WebSocket allows a WebSocket upgrade in allowlist mode.
+	WebSocket bool
+	// Schema is a request schema the body must match, or empty.
+	Schema string
+}
+
+// Policy is everything Decide needs besides the request.
+type Policy struct {
+	Mode  Mode
+	Rules []Rule
+	// Deny is run.network.deny: host patterns blocked in both modes.
+	Deny []string
+	// AllowPrivate is run.network.allowPrivate. Each entry must lie inside
+	// 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or fc00::/7, as the address
+	// guard of gateway/internal/netcheck requires. An entry outside them
+	// blocks every request, as the guard refuses every address. An entry
+	// opens only the plain form of an address, never an IPv4 address carried
+	// inside an IPv6 one.
+	AllowPrivate []netip.Prefix
+}
+
+// Request is the request as the proxy read it after strict validation.
+type Request struct {
+	// Scheme is "http" or "https".
+	Scheme string
+	// Host is the name or address the request is for, without the port.
+	// An IPv6 address may be written in brackets.
+	Host string
+	// Port is the destination port.
+	Port int
+	// Method is the request method, in capitals.
+	Method string
+	// Path is the request target in origin form: a path and an optional
+	// query. It is canonicalized and checked here (spec 10.7).
+	Path string
+	// BodyBytes is the body size, or UnknownBodyBytes.
+	BodyBytes int64
+	// WebSocket is true for a WebSocket upgrade.
+	WebSocket bool
+}
+
+// Reason says why a request was allowed or blocked. The values are stable
+// and may be written to records.
+type Reason string
+
+// Every reason Decide gives.
+const (
+	ReasonRuleMatched     Reason = "rule matched"
+	ReasonOpenMode        Reason = "open mode"
+	ReasonInvalidMode     Reason = "invalid network mode"
+	ReasonInvalidDeny     Reason = "invalid always-blocked entry"
+	ReasonInvalidPrivate  Reason = "invalid allowPrivate entry"
+	ReasonBadScheme       Reason = "scheme not supported"
+	ReasonBadPort         Reason = "invalid port"
+	ReasonBadMethod       Reason = "invalid method"
+	ReasonConnect         Reason = "CONNECT is not allowed"
+	ReasonBadHost         Reason = "invalid host"
+	ReasonBlockedName     Reason = "always-blocked name"
+	ReasonDenied          Reason = "always-blocked by run.network.deny"
+	ReasonBlockedAddress  Reason = "blocked address"
+	ReasonDirectAddress   Reason = "no name: direct address"
+	ReasonBadPath         Reason = "invalid path"
+	ReasonNoRule          Reason = "no rule matches"
+	ReasonBodyTooLarge    Reason = "body over the rule's limit"
+	ReasonWebSocketDenied Reason = "WebSocket not allowed by the rule"
+	ReasonOutsideRule     Reason = "request outside the rule for this host"
+	ReasonCleartext       Reason = "credential rule needs https"
+)
+
+// Decision is the result of Decide.
+type Decision struct {
+	Allowed bool
+	Reason  Reason
+	// Detail adds facts for the record, such as the host or the range.
+	Detail string
+	// RuleID is the id of the matching rule, or empty.
+	RuleID string
+	// Credential and Schema come from the matching rule.
+	Credential string
+	Schema     string
+	// MaxRequestBytes is the body limit to enforce while streaming, or
+	// NoLimit.
+	MaxRequestBytes int64
+	// Host and Path are the canonical forms the decision was made on, when
+	// they could be read.
+	Host string
+	Path string
+}
+
+func block(r Reason, detail string) Decision {
+	return Decision{Reason: r, Detail: detail}
+}
+
+// isMethodToken is the method form of schemas/rule.schema.json: capitals only.
+func isMethodToken(m string) bool {
+	if m == "" {
+		return false
+	}
+	for i := 0; i < len(m); i++ {
+		if m[i] < 'A' || m[i] > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// Decide returns whether the request may go out. It fails closed: anything
+// it cannot read is blocked.
+func Decide(p Policy, req Request) Decision {
+	if p.Mode != ModeAllowlist && p.Mode != ModeOpen {
+		return block(ReasonInvalidMode, string(p.Mode))
+	}
+	deny := make([]hostPattern, 0, len(p.Deny))
+	for _, d := range p.Deny {
+		hp, err := parseHostPattern(d)
+		if err != nil {
+			// Spec is silent: an always-blocked entry that cannot be read
+			// blocks everything, so a typo never opens what it meant to close.
+			return block(ReasonInvalidDeny, err.Error())
+		}
+		deny = append(deny, hp)
+	}
+	if err := validateAllowPrivate(p.AllowPrivate); err != nil {
+		// The address guard refuses every address in this case, so the
+		// policy blocks every request rather than record it as allowed.
+		return block(ReasonInvalidPrivate, err.Error())
+	}
+
+	defaultPort := 0
+	switch req.Scheme {
+	case "http":
+		defaultPort = 80
+	case "https":
+		defaultPort = 443
+	default:
+		return block(ReasonBadScheme, "")
+	}
+	if req.Port < 1 || req.Port > 65535 {
+		return block(ReasonBadPort, fmt.Sprint(req.Port))
+	}
+	if !isMethodToken(req.Method) {
+		return block(ReasonBadMethod, "")
+	}
+	if req.Method == "CONNECT" {
+		return block(ReasonConnect, "")
+	}
+
+	host, addr, err := CanonicalHost(req.Host)
+	if err != nil {
+		return block(ReasonBadHost, err.Error())
+	}
+	if isBlockedName(host) {
+		d := block(ReasonBlockedName, host)
+		d.Host = host
+		return d
+	}
+	for _, hp := range deny {
+		if hp.matchDeny(host) {
+			d := block(ReasonDenied, hp.String())
+			d.Host = host
+			return d
+		}
+	}
+	if addr.IsValid() {
+		if why := addressBlocked(addr, p.AllowPrivate); why != "" {
+			d := block(ReasonBlockedAddress, why)
+			d.Host = host
+			return d
+		}
+		if p.Mode == ModeAllowlist {
+			// Spec is silent on a rule whose host is an address. The stricter
+			// reading: in allowlist mode a request must name a host.
+			d := block(ReasonDirectAddress, host)
+			d.Host = host
+			return d
+		}
+	}
+
+	path, segments, err := CanonicalPath(req.Path)
+	if err != nil {
+		d := block(ReasonBadPath, err.Error())
+		d.Host = host
+		return d
+	}
+
+	// A near miss is a request that a rule matches on host but not on
+	// everything else. The strongest near miss gives the reason.
+	nearMiss := ReasonNoRule
+	detail := ""
+	rank := func(r Reason) int {
+		switch r {
+		case ReasonCleartext:
+			return 4
+		case ReasonBodyTooLarge:
+			return 3
+		case ReasonOutsideRule:
+			return 2
+		case ReasonWebSocketDenied:
+			return 1
+		}
+		return 0
+	}
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		res, limit, why := matchRule(r, p.Mode, host, req, defaultPort, segments)
+		miss := ReasonNoRule
+		switch res {
+		case matchYes:
+			return Decision{
+				Allowed: true, Reason: ReasonRuleMatched, RuleID: r.ID,
+				Credential: r.Credential, Schema: r.Schema, MaxRequestBytes: limit,
+				Host: host, Path: path,
+			}
+		case matchCleartext:
+			miss = ReasonCleartext
+		case matchTooLarge:
+			miss = ReasonBodyTooLarge
+		case matchOutsideRule:
+			miss = ReasonOutsideRule
+		case matchNoWebSocket:
+			miss = ReasonWebSocketDenied
+		}
+		if rank(miss) > rank(nearMiss) {
+			nearMiss = miss
+			detail = "rule " + r.ID + ": " + why
+		}
+	}
+
+	// In open mode a request passes unless a rule that matches its host
+	// refuses it. A rule refuses a request over its body size, and a rule
+	// that names a schema or a credential refuses every request that misses
+	// its method, path, port or scheme: otherwise the request would pass
+	// without the rule's schema check (spec 10.4: rules decide schemas in
+	// both modes; review finding A-1).
+	if p.Mode == ModeOpen && rank(nearMiss) < rank(ReasonOutsideRule) {
+		return Decision{
+			Allowed: true, Reason: ReasonOpenMode, MaxRequestBytes: NoLimit,
+			Host: host, Path: path,
+		}
+	}
+	if nearMiss == ReasonOutsideRule && p.Mode == ModeAllowlist {
+		// In allowlist mode no rule matches, as for any other miss.
+		nearMiss = ReasonNoRule
+	}
+	if nearMiss == ReasonNoRule {
+		detail = ""
+	}
+	d := block(nearMiss, detail)
+	d.Host = host
+	d.Path = path
+	return d
+}
+
+type matchResult int
+
+const (
+	matchNo matchResult = iota
+	matchYes
+	matchTooLarge
+	matchNoWebSocket
+	// matchOutsideRule: a rule that names a schema or a credential matches
+	// the host, but not the port, method or path.
+	matchOutsideRule
+	// matchCleartext: a rule that names a credential matches the host, but
+	// the request is plain http.
+	matchCleartext
+)
+
+// guarded reports whether a rule carries a check that open mode must not
+// skip: a schema or a credential.
+func (r *Rule) guarded() bool { return r.Schema != "" || r.Credential != "" }
+
+func matchRule(r *Rule, mode Mode, host string, req Request, defaultPort int, segments []string) (matchResult, int64, string) {
+	if r.Protocol != "" && r.Protocol != ProtocolHTTP {
+		return matchNo, 0, ""
+	}
+	hp, err := parseHostPattern(r.Host)
+	if err != nil || !hp.matchRule(host) {
+		return matchNo, 0, ""
+	}
+	miss := func(what string) (matchResult, int64, string) {
+		if r.guarded() {
+			return matchOutsideRule, 0, what
+		}
+		return matchNo, 0, ""
+	}
+	// A credential is never sent over plain http (review finding A-2).
+	if r.Credential != "" && req.Scheme != "https" {
+		return matchCleartext, 0, "scheme"
+	}
+	port := r.Port
+	if port == 0 {
+		port = defaultPort
+	}
+	if port != req.Port {
+		return miss("port")
+	}
+	found := len(r.Methods) == 0 && isDefaultMethod(req.Method)
+	for _, m := range r.Methods {
+		if m == req.Method {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return miss("method")
+	}
+	if len(r.Paths) > 0 {
+		found = false
+		for _, p := range r.Paths {
+			pat, err := parsePathPattern(p)
+			if err == nil && matchPath(pat, segments) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return miss("path")
+		}
+	}
+	limit := DefaultMaxRequestBytes
+	if r.MaxRequestBytes != nil {
+		limit = *r.MaxRequestBytes
+		if limit < 0 {
+			return miss("invalid maxRequestBytes")
+		}
+	}
+	if req.BodyBytes != UnknownBodyBytes && (req.BodyBytes < 0 || req.BodyBytes > limit) {
+		return matchTooLarge, 0, "size"
+	}
+	// Spec 10.7: WebSocket is relayed for websocket: true rules in allowlist
+	// mode and for every host in open mode.
+	if req.WebSocket && !r.WebSocket && mode == ModeAllowlist {
+		return matchNoWebSocket, 0, "websocket"
+	}
+	return matchYes, limit, ""
+}
+
+// Validate reports every part of the policy that Decide cannot read. Decide
+// fails closed on these; a caller can show them when the policy is loaded.
+func Validate(p Policy) []error {
+	var out []error
+	if p.Mode != ModeAllowlist && p.Mode != ModeOpen {
+		out = append(out, fmt.Errorf("mode %q is not allowlist or open", p.Mode))
+	}
+	for _, d := range p.Deny {
+		if _, err := parseHostPattern(d); err != nil {
+			out = append(out, fmt.Errorf("deny %q: %w", d, err))
+		}
+	}
+	for _, pr := range p.AllowPrivate {
+		if err := validateAllowPrivate([]netip.Prefix{pr}); err != nil {
+			out = append(out, fmt.Errorf("allowPrivate: %w", err))
+		}
+	}
+	for _, r := range p.Rules {
+		if _, err := parseHostPattern(r.Host); err != nil {
+			out = append(out, fmt.Errorf("rule %q host: %w", r.ID, err))
+		}
+		if r.Protocol != "" && r.Protocol != ProtocolHTTP && r.Protocol != ProtocolTCP {
+			out = append(out, fmt.Errorf("rule %q: protocol %q", r.ID, r.Protocol))
+		}
+		if r.Port < 0 || r.Port > 65535 {
+			out = append(out, fmt.Errorf("rule %q: port %d", r.ID, r.Port))
+		}
+		for _, m := range r.Methods {
+			if !isMethodToken(m) {
+				out = append(out, fmt.Errorf("rule %q: method %q", r.ID, m))
+			}
+		}
+		for _, p := range r.Paths {
+			if _, err := parsePathPattern(p); err != nil {
+				out = append(out, fmt.Errorf("rule %q path %q: %w", r.ID, p, err))
+			}
+		}
+		if r.MaxRequestBytes != nil && *r.MaxRequestBytes < 0 {
+			out = append(out, fmt.Errorf("rule %q: negative maxRequestBytes", r.ID))
+		}
+	}
+	return out
+}

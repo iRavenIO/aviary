@@ -80,6 +80,22 @@ let package = Package(
             path: "daemon/aviaryd/Gateway/Tests"
         ),
         .target(
+            name: "AviaryCredentials",
+            dependencies: [
+                "AviaryKit", "AviaryStorage", .product(name: "GRDB", package: "GRDB.swift"),
+            ],
+            path: "daemon/aviaryd/Credentials",
+            exclude: ["Tests"]
+        ),
+        .testTarget(
+            name: "AviaryCredentialsTests",
+            dependencies: [
+                "AviaryCredentials", "AviaryStorage", "AviaryKit",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
+            path: "daemon/aviaryd/Credentials/Tests"
+        ),
+        .target(
             name: "AviaryVM",
             dependencies: ["AviaryKit", "AviaryStorage", "AviaryTelemetry", "AviaryGateway"],
             path: "daemon/aviaryd/VM",
