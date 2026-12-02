@@ -191,6 +191,16 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
+### State on 2 December 2026, after the real runs of M2a
+
+This subsection is newer than the rest of section 14. Where they differ, this one is right.
+
+- M2a is built and run: plan `docs/plans/m2-plan.md`, tasks 1 to 19. All eight run scenarios pass on real VMs (`run-version`, `run-shell`, `run-resize`, `run-pipe`, `run-workspace`, `run-boundary`, `run-stop`, `run-filter`). Cold start of `claude --version`: 4.6 s under load, budget 15 s.
+- The real runs showed four faults, each fixed with a test: a terminal frame sent before the guest's channel was open ended the run (R21); an argument with a line feed was refused (R20); the guest got an empty list of VM-local folders, so `node_modules` written in the VM reached the output folder (R22); a link at the project's file folder was followed. Two more were faults of the test runner: its pty gave the program no controlling terminal, and a script longer than one argument.
+- The owner asked for helper agents again (builders on a smaller model, the managing session checks and gates). "How to run a helper" below is in use, with `docs/plans/builder-rules.md`.
+- For a run by hand: `aviary-integration run-hands-on` (owner's test plan, 4.2). It is in no gate.
+- Next: the M6 shell for the preview, then M2b and M3. Open from M2a: runner review L3 to L6 (`.build/` holds no copy after a clean; the findings are low), `buildAndWait` has no deadline, FS-8 and the root half of FS-10, `project.yml` lacks the run modules for a Release build, each scenario builds the base image again (about 2 minutes each).
+
 ### State on 27 November 2026, after the real boots
 
 This subsection is newer than the rest of section 14. Where they differ, this one is right.

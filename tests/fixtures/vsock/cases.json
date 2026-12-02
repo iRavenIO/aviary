@@ -1781,8 +1781,8 @@
       "file": "configure-run-argv-newline",
       "channel": "control",
       "direction": "hostToGuest",
-      "expect": "refuseMessage",
-      "reason": "a line break in an argument"
+      "expect": "value",
+      "reason": "a line break in an argument, which exec takes as it is"
     },
     {
       "name": "configure-run-argv-number",

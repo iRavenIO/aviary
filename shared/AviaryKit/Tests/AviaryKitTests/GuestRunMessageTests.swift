@@ -77,6 +77,7 @@ extension GuestFixtures {
         },
         "configure-run-argv-64-entries": run { $0.argv = Array(repeating: "a", count: 64) },
         "configure-run-argv-max": run { $0.argv = [String(repeating: "a", count: 1024)] },
+        "configure-run-argv-newline": run { $0.argv = ["claude", "a\nb"] },
         "configure-run-local-folders-max-length": run {
             $0.vmLocalFolders = [String(repeating: "a", count: 512)]
         },
@@ -333,7 +334,8 @@ extension GuestFixtures {
                 )
             })
         run.argv = Array(
-            repeating: String(repeating: quote, count: GuestLimits.argumentBytes),
+            // An argument may hold a line break, two bytes in JSON like the quote.
+            repeating: String(repeating: "\n", count: GuestLimits.argumentBytes),
             count: GuestLimits.argvEntries)
         run.caCertificate = String(repeating: "\u{1}", count: GuestLimits.caCertificateBytes)
         run.vmLocalFolders = (0..<GuestLimits.vmLocalFolders).map {

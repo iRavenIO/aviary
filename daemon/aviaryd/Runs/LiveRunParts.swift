@@ -158,11 +158,38 @@ public struct LiveRunWorkspaces: RunWorkspaces {
                     data: data, vmLocalNames: config.vmLocalNames, exclude: config.exclude)
                 let outcome = try builder.build(project: root, share: share, run: run, vm: vm)
                 return RunWorkspaceOutcome(
-                    vmLocalFolders: outcome.workspace.skippedVMLocal,
+                    vmLocalFolders: Self.vmLocalFolders(
+                        names: config.vmLocalNames, skipped: outcome.baseline.skippedVMLocal),
                     excludedCount: outcome.excluded.count,
                     gitDataRemoved: outcome.git.gitData == .removed)
             }.value
         }
+    }
+
+    /// The folders the guest covers with empty VM-local folders (spec 9.4): each configured
+    /// name at the project's root, which the guest makes when it is absent, then the folders
+    /// the walk from the project left out. The walk from the baseline to the workspace finds
+    /// none, so its report is not the source. No more than the guest's limit are sent.
+    /// Whether the guest accepts the path. One it would refuse is left out, so it cannot fail
+    /// the whole run: that folder is then not covered, and a nested one is absent in the share
+    /// anyway.
+    static func sendable(_ path: String) -> Bool {
+        !path.isEmpty && path.utf8.count <= GuestLimits.relativePathBytes
+            && path.unicodeScalars.allSatisfy {
+                $0.value >= 0x20 && !(0x7F...0x9F).contains($0.value)
+            }
+    }
+
+    static func vmLocalFolders(names: [String], skipped: [String]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for folder in names + skipped
+        where out.count < GuestLimits.vmLocalFolders && sendable(folder)
+            && seen.insert(folder).inserted
+        {
+            out.append(folder)
+        }
+        return out
     }
 
     public func movedWorkspace(run: RunID) -> URL? {

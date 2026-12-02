@@ -160,6 +160,32 @@ private final class World {
         #expect(w.records.rows.count == 1)
     }
 
+    @Test func missingFileOfARecordedProjectIsWrittenAgain() async throws {
+        let w = try World()
+        let folder = try w.folder("Projects/gone")
+        let first = try await w.creation.project(forFolder: folder)
+        let file = w.root.projectFilePath(id: first.id)!
+        let original = try String(contentsOfFile: file, encoding: .utf8)
+        try FileManager.default.removeItem(atPath: file)
+
+        let second = try await w.creation.project(forFolder: folder)
+        #expect(second == first)
+        #expect(w.records.rows.count == 1)
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == original)
+    }
+
+    @Test func existingFileOfARecordedProjectIsLeftAlone() async throws {
+        let w = try World()
+        let folder = try w.folder("Projects/kept")
+        let first = try await w.creation.project(forFolder: folder)
+        let file = w.root.projectFilePath(id: first.id)!
+        let edited = try String(contentsOfFile: file, encoding: .utf8) + "# mine\n"
+        try edited.write(toFile: file, atomically: true, encoding: .utf8)
+
+        _ = try await w.creation.project(forFolder: folder)
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == edited)
+    }
+
     @Test func collisionTakesAnotherIdOfSixHex() async throws {
         let w = try World()
         let folder = try w.folder("app")

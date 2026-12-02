@@ -212,6 +212,7 @@ func configure(h Host, m proto.ConfigureRun, log func(string, ...any)) error {
 		if err != nil {
 			return fmt.Errorf("bind a local folder over %s: %w", t.rel, err)
 		}
+		log("VM-local folder %s bound", t.rel)
 		n++
 	}
 	return nil

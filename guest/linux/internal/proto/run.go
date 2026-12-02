@@ -245,8 +245,9 @@ func (m ConfigureRun) Validate() error {
 		return refuse(c.context, `"argv" has no entry`)
 	}
 	for i, a := range m.Argv {
-		// The program may not be empty; a later argument may be.
-		if err := c.str(a, "argv", singleLine, ArgumentBytes, i > 0); err != nil {
+		// The program may not be empty; a later argument may be. An argument
+		// goes to exec as it is, so it may hold line breaks and tabs; other controls stay refused.
+		if err := c.str(a, "argv", multiLine, ArgumentBytes, i > 0); err != nil {
 			return err
 		}
 	}

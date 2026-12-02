@@ -87,6 +87,7 @@ final class DrivenProgram: Sendable {
         var outputRead: Int32 = -1
         var errorRead: Int32 = -1
         var childEnds: [Int32] = []
+        var launch = (executable, arguments)
         switch mode {
         case .pty(let rows, let columns):
             master = posix_openpt(O_RDWR | O_NOCTTY)
@@ -99,10 +100,16 @@ final class DrivenProgram: Sendable {
             heldSlave = open(String(cString: name), O_RDWR | O_NOCTTY)
             var size = winsize(ws_row: rows, ws_col: columns, ws_xpixel: 0, ws_ypixel: 0)
             _ = ioctl(heldSlave >= 0 ? heldSlave : master, UInt(TIOCSWINSZ), &size)
-            // A new session, and the slave opened without O_NOCTTY: it becomes the controlling
-            // terminal, so a resize reaches the program as SIGWINCH.
+            // A new session. The file action below opens the slave before the session exists,
+            // so it gives no controlling terminal. A shell therefore opens the slave again as
+            // the session leader and then becomes the program (same process): the pty is the
+            // controlling terminal and a resize reaches the program as SIGWINCH.
             flags |= Int32(POSIX_SPAWN_SETSID)
             let slave = String(cString: name)
+            launch = (
+                "/bin/sh",
+                ["-c", "exec 0<>\"$0\" 1>&0 2>&0; exec \"$@\"", slave, executable] + arguments
+            )
             posix_spawn_file_actions_addopen(&actions, 0, slave, O_RDWR, 0)
             posix_spawn_file_actions_adddup2(&actions, 0, 1)
             posix_spawn_file_actions_adddup2(&actions, 0, 2)
@@ -126,12 +133,12 @@ final class DrivenProgram: Sendable {
         posix_spawnattr_setflags(&attributes, Int16(flags))
 
         var pid: pid_t = 0
-        let argv = ([executable] + arguments).map { strdup($0) } + [nil]
+        let argv = ([launch.0] + launch.1).map { strdup($0) } + [nil]
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer {
             for pointer in argv + envp { free(pointer) }
         }
-        let result = posix_spawn(&pid, executable, &actions, &attributes, argv, envp)
+        let result = posix_spawn(&pid, launch.0, &actions, &attributes, argv, envp)
         for fd in childEnds { close(fd) }
         if heldSlave >= 0 { close(heldSlave) }
         guard result == 0 else {

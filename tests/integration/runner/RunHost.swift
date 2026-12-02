@@ -63,13 +63,18 @@ struct RunLayout: Sendable, Equatable {
     /// The configuration root: `aviaryd serve --root` and `AVIARY_ROOT`.
     var configRoot: URL { base.appendingPathComponent("root", isDirectory: true) }
     var contents: URL { base.appendingPathComponent("app-contents", isDirectory: true) }
-    /// The home the driven `aviary` sees, so it cannot read the real one.
+    /// The home the driven `aviary` sees. `HOME` and `CFFIXED_USER_HOME` both point here, so
+    /// Foundation's `NSHomeDirectory()` cannot fall back to the real one.
     var cliHome: URL { base.appendingPathComponent("home", isDirectory: true) }
     /// A file outside the project that the guest must never see (FS-5).
     var outside: URL { base.appendingPathComponent("outside", isDirectory: true) }
     var plist: URL { base.appendingPathComponent("daemon.plist") }
+    /// The runner's pid, so a later runner can tell a dead scenario from a live one.
+    var pidFile: URL { base.appendingPathComponent("runner.pid") }
     var daemonLog: URL { base.appendingPathComponent("daemon.log") }
-    var label: String { "com.iraven.aviary.test.\(token)" }
+    var label: String { RunLayout.label(token: token) }
+    static let labelPrefix = "com.iraven.aviary.test."
+    static func label(token: String) -> String { labelPrefix + token }
     /// The Mach service name the daemon and the CLI both compute from the root (R3).
     var service: String { ServiceName.debug(root: configRoot.standardized.path) }
 
@@ -132,10 +137,16 @@ struct RunLayout: Sendable, Equatable {
 final class HostSession: @unchecked Sendable {
     let layout: RunLayout
     let host: HostContext
-    private let closed = Mutex(false)
-    private let programs = Mutex<[DrivenProgram]>([])
+    /// What the clean-up needs, under one lock so a program cannot be added after the snapshot.
+    private struct State {
+        var closed = false
+        var registered = false
+        var programs: [DrivenProgram] = []
+    }
+    private let state = Mutex(State())
+    /// Held for the whole clean-up. A second caller waits here until the first has finished.
+    private let cleaned = Mutex(false)
     private let sources = Mutex<[any DispatchSourceSignal]>([])
-    private let registered = Mutex(false)
 
     var aviaryd: URL { host.repo.cli.deletingLastPathComponent().appendingPathComponent("aviaryd") }
     var userID: uid_t { getuid() }
@@ -143,6 +154,28 @@ final class HostSession: @unchecked Sendable {
     init(layout: RunLayout, host: HostContext) {
         self.layout = layout
         self.host = host
+        keepConsoles()
+    }
+
+    /// A run VM's folder is deleted when the run ends, and its console log is the only trace of
+    /// what the guest did. Until the session closes, this copies every VM's console log into
+    /// the results folder a few times a second.
+    private func keepConsoles() {
+        let vms = layout.dataRoot.appendingPathComponent("vms")
+        let results = host.roots.results
+        let name = host.info.name
+        Task.detached { [weak self] in
+            let fm = FileManager.default
+            while let self, !self.state.withLock({ $0.closed }) {
+                for vm in (try? fm.contentsOfDirectory(atPath: vms.path)) ?? [] {
+                    let log = vms.appendingPathComponent(vm).appendingPathComponent("console.log")
+                    guard let data = try? Data(contentsOf: log) else { continue }
+                    try? data.write(
+                        to: results.appendingPathComponent("\(name)-\(vm)-console.log"))
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
     }
 
     /// Makes the root, starts the daemon and waits until `aviary ps` answers. On any failure the
@@ -155,6 +188,8 @@ final class HostSession: @unchecked Sendable {
             home: host.home, scenario: host.info.name, token: token, agent: agent,
             roots: host.roots)
         if let refusal = layout.refusal() { throw ScenarioFailure(refusal) }
+        // Before this session registers anything: remove what dead runners left behind.
+        RunSweep.sweep(home: host.home, uid: getuid(), log: host.log)
         let session = HostSession(layout: layout, host: host)
         session.watchSignals()
         do {
@@ -180,6 +215,7 @@ final class HostSession: @unchecked Sendable {
             try fm.createDirectory(
                 at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         }
+        try Data("\(getpid())\n".utf8).write(to: layout.pidFile)
         try makeContents()
         // The daemon needs the virtualization entitlement, as the runner itself does.
         let sign = try runCommand(
@@ -199,7 +235,7 @@ final class HostSession: @unchecked Sendable {
                 "base", "build", "--root", layout.configRoot.path, "--data-root",
                 layout.dataRoot.path, "--app-contents", layout.contents.path,
             ], environment: cliEnvironment(), mode: .pipes)
-        track(base)
+        try track(base)
         let began = ContinuousClock.now
         let baseExit = try await base.waitForExit(timeout: .seconds(3600))
         host.log.event(
@@ -282,10 +318,20 @@ final class HostSession: @unchecked Sendable {
         let plist = try PropertyListSerialization.data(
             fromPropertyList: layout.daemonPlist(aviaryd: aviaryd.path), format: .xml, options: 0)
         try plist.write(to: layout.plist)
-        registered.withLock { $0 = true }
+        let open = state.withLock { s -> Bool in
+            if s.closed { return false }
+            s.registered = true
+            return true
+        }
+        try require(open, "The session is closed; the daemon is not started.")
         let boot = try runCommand(
             "/bin/launchctl", ["bootstrap", "gui/\(userID)", layout.plist.path])
         try require(boot.status == 0, "launchctl bootstrap failed: \(boot.output)")
+        // A clean-up that ran between the check and the bootstrap missed this job: remove it now.
+        if state.withLock({ $0.closed }) {
+            RunSweep.stopJob(label: layout.label, uid: userID)
+            throw ScenarioFailure("The session was closed while the daemon started.")
+        }
         host.log.event(
             "daemon", ["service": .string(layout.service), "label": .string(layout.label)])
         let clock = ContinuousClock()
@@ -313,21 +359,35 @@ final class HostSession: @unchecked Sendable {
     func cliEnvironment() -> [String: String] {
         [
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": layout.cliHome.path,
-            "AVIARY_ROOT": layout.configRoot.path, "TERM": "xterm-256color",
+            "CFFIXED_USER_HOME": layout.cliHome.path, "AVIARY_ROOT": layout.configRoot.path,
+            "TERM": "xterm-256color",
             "LANG": "en_US.UTF-8",
         ]
     }
 
-    func track(_ program: DrivenProgram) { programs.withLock { $0.append(program) } }
+    /// Remembers a program so the clean-up can stop it. After the session is closed the program
+    /// is killed at once and this throws.
+    func track(_ program: DrivenProgram) throws {
+        let added = state.withLock { s -> Bool in
+            if s.closed { return false }
+            s.programs.append(program)
+            return true
+        }
+        if !added {
+            kill(program.pid, SIGKILL)
+            throw ScenarioFailure("The session is closed; no more programs can be started.")
+        }
+    }
 
     /// Starts `aviary <arguments>` in the project folder (or `directory`).
     func spawn(_ arguments: [String], mode: DriverMode, directory: URL? = nil) throws
         -> DrivenProgram
     {
+        try require(!state.withLock({ $0.closed }), "The session is closed; nothing is started.")
         let program = try DrivenProgram.start(
             host.repo.cli.path, arguments, environment: cliEnvironment(),
             directory: directory ?? layout.projectRoot, mode: mode)
-        track(program)
+        try track(program)
         return program
     }
 
@@ -343,34 +403,37 @@ final class HostSession: @unchecked Sendable {
 
     // MARK: Ending
 
-    /// Stops the daemon and removes the root. Safe to call twice and from a signal handler.
+    /// Stops the daemon and removes the root. Safe to call twice and from a signal handler. A
+    /// second caller waits until the clean-up in progress has finished.
     func closeNow() {
-        guard
-            closed.withLock({ state -> Bool in
-                defer { state = true }
-                return !state
-            })
-        else { return }
-        for program in programs.withLock({ $0 }) where program.exited == nil {
-            kill(program.pid, SIGKILL)
+        cleaned.withLock { done in
+            if done { return }
+            defer { done = true }
+            let (programs, registered) = state.withLock { s -> ([DrivenProgram], Bool) in
+                s.closed = true
+                return (s.programs, s.registered)
+            }
+            for program in programs where program.exited == nil {
+                kill(program.pid, SIGKILL)
+            }
+            if registered { RunSweep.stopJob(label: layout.label, uid: userID) }
+            // The daemon's log is the only trace of a daemon fault, so it outlives the root.
+            let kept = host.roots.results.appendingPathComponent(
+                "\(host.info.name)-\(layout.label)-daemon.log")
+            try? FileManager.default.removeItem(at: kept)
+            try? FileManager.default.copyItem(at: layout.daemonLog, to: kept)
+            try? FileManager.default.removeItem(at: layout.base)
+            try? FileManager.default.removeItem(at: layout.projectRoot)
+            for source in sources.withLock({ $0 }) { source.cancel() }
         }
-        if registered.withLock({ $0 }) {
-            // launchd sends SIGTERM and SIGKILL after the plist's ExitTimeOut.
-            _ = try? runCommand("/bin/launchctl", ["bootout", "gui/\(userID)/\(layout.label)"])
-        }
-        // A last check: nothing started from this root may be left.
-        _ = try? runCommand(
-            "/usr/bin/pkill", ["-KILL", "-f", "serve --root \(layout.configRoot.path)"])
-        try? FileManager.default.removeItem(at: layout.base)
-        try? FileManager.default.removeItem(at: layout.projectRoot)
-        for source in sources.withLock({ $0 }) { source.cancel() }
     }
 
     func close() async { closeNow() }
 
-    /// SIGINT and SIGTERM end the daemon and remove the root before the runner exits.
+    /// SIGINT, SIGTERM, SIGHUP and SIGQUIT run the whole clean-up, then end the runner here, so
+    /// the main path cannot exit before the clean-up has finished.
     private func watchSignals() {
-        let made = [SIGINT, SIGTERM].map { number -> any DispatchSourceSignal in
+        let made = [SIGINT, SIGTERM, SIGHUP, SIGQUIT].map { number -> any DispatchSourceSignal in
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
             source.setEventHandler { [self] in
@@ -408,11 +471,14 @@ extension RunnerCommand {
             let log = try ResultLog(scenario: info.name, file: file)
             defer { log.close() }
             let repo = try RepoPaths.locate(environment)
+            let guardian = BootGuard(
+                load: SystemLoad(), disk: SystemDisk(), folder: roots.root, log: log)
+            // The same rule as the M1 scenarios: the load is still read and recorded, but it
+            // does not refuse a boot. Free disk is always checked.
+            if environment["AVIARY_LOAD_WARN_ONLY"] == "1" { guardian.setLoadCheck(false) }
             let host = HostContext(
                 info: info, environment: environment, home: home, roots: roots, repo: repo,
-                log: log,
-                guardian: BootGuard(
-                    load: SystemLoad(), disk: SystemDisk(), folder: roots.root, log: log))
+                log: log, guardian: guardian)
             do {
                 try await scenario.runHosted(host)
             } catch {
@@ -426,6 +492,97 @@ extension RunnerCommand {
         } catch {
             printError("\(info.name): could not start: \(error)")
             return 1
+        }
+    }
+}
+
+/// Clean-up of what a dead runner left behind, and the launchd job helpers.
+enum RunSweep {
+    /// The 8 hex characters at the end of `aviary-m2-<scenario>-<token>`, or nil.
+    static func token(ofFolder name: String) -> String? {
+        guard name.hasPrefix("aviary-m2-"), let dash = name.lastIndex(of: "-") else { return nil }
+        let token = String(name[name.index(after: dash)...])
+        let hex = Set("0123456789abcdef")
+        guard token.count == 8, token.allSatisfy({ hex.contains($0) }) else { return nil }
+        return token
+    }
+
+    /// False only when the system says no such process exists.
+    static func isAlive(_ pid: pid_t) -> Bool {
+        if pid <= 0 { return false }
+        if kill(pid, 0) == 0 { return true }
+        return errno != ESRCH
+    }
+
+    /// Whether a folder may be removed: its runner is dead, or it has no pid file and is older
+    /// than one hour. A live runner's folder is never stale.
+    static func isStale(pid: pid_t?, age: TimeInterval) -> Bool {
+        if let pid { return !isAlive(pid) }
+        return age > 3600
+    }
+
+    /// The pid in the output of `launchctl print`, from the line `pid = <number>`.
+    static func pid(inPrint output: String) -> pid_t? {
+        for line in output.split(separator: "\n") {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("pid = "), let value = pid_t(text.dropFirst(6)) { return value }
+        }
+        return nil
+    }
+
+    /// Boots the job out and kills its process by pid, only if that pid is still alive after the
+    /// boot-out. When no pid can be read nothing is killed.
+    static func stopJob(label: String, uid: uid_t) {
+        let target = "gui/\(uid)/\(label)"
+        var job: pid_t?
+        if let printed = try? runCommand("/bin/launchctl", ["print", target]), printed.status == 0 {
+            job = pid(inPrint: printed.output)
+        }
+        // launchd sends SIGTERM and SIGKILL after the plist's ExitTimeOut.
+        _ = try? runCommand("/bin/launchctl", ["bootout", target])
+        // The pid may belong to another program by now: kill it only if it still is `aviaryd`.
+        if let job, isAlive(job), isDaemon(job) { kill(job, SIGKILL) }
+    }
+
+    /// Whether the program at a pid is an `aviaryd` binary, by its path.
+    static func isDaemon(_ pid: pid_t) -> Bool {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        return String(cString: buffer).hasSuffix("/aviaryd")
+    }
+
+    /// Removes `~/Library/Caches/aviary-m2-*` folders of dead runners and boots out their jobs.
+    /// Touches nothing else.
+    static func sweep(home: URL, uid: uid_t, log: ResultLog) {
+        let fm = FileManager.default
+        let caches = home.appendingPathComponent("Library/Caches", isDirectory: true)
+        for name in (try? fm.contentsOfDirectory(atPath: caches.path)) ?? []
+        where name.hasPrefix("aviary-m2-") && token(ofFolder: name) != nil {
+            let folder = caches.appendingPathComponent(name, isDirectory: true)
+            let attributes = try? fm.attributesOfItem(atPath: folder.path)
+            // A link or a plain file is not one of ours.
+            guard attributes?[.type] as? FileAttributeType == .typeDirectory else { continue }
+            let recorded =
+                (try? String(
+                    contentsOf: folder.appendingPathComponent("runner.pid"),
+                    encoding: .utf8))
+                .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            let modified = (attributes?[.modificationDate] as? Date) ?? Date()
+            guard isStale(pid: recorded, age: Date().timeIntervalSince(modified)) else { continue }
+            var label: String?
+            if let data = try? Data(contentsOf: folder.appendingPathComponent("daemon.plist")),
+                let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
+                    as? [String: Any], let found = plist["Label"] as? String
+            {
+                label = found
+            } else if let token = token(ofFolder: name) {
+                label = RunLayout.label(token: token)
+            }
+            if let label, label.hasPrefix(RunLayout.labelPrefix) {
+                stopJob(label: label, uid: uid)
+            }
+            try? fm.removeItem(at: folder)
+            log.event("sweep", ["folder": .string(name)])
         }
     }
 }

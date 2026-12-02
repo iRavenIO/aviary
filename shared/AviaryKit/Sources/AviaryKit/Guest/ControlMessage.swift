@@ -1480,6 +1480,9 @@ struct WireCheck {
         case visibleASCII
         /// Any character except the C0 and C1 controls and DEL.
         case singleLine
+        /// As `singleLine`, and also the tab, the line feed and the carriage return. Each takes
+        /// two bytes in JSON, so the worst case of a message stays as with `"`.
+        case multiLine
         /// Any character except U+0000.
         case noNUL
         /// An ASCII letter or `_`, then ASCII letters, digits and `_`.
@@ -1579,10 +1582,12 @@ struct WireCheck {
         guard !run.argv.isEmpty else {
             throw GuestWireError.message(context, "\"argv\" has no entry")
         }
-        // The program may not be empty; a later argument may be.
+        // The program may not be empty; a later argument may be. An argument goes to exec as
+        // it is, with no shell between, so it may hold line breaks and tabs (a prompt often
+        // does). Other controls stay refused: they would cost six JSON bytes each.
         for (position, argument) in run.argv.enumerated() {
             try string(
-                argument, "argv", .singleLine, GuestLimits.argumentBytes,
+                argument, "argv", .multiLine, GuestLimits.argumentBytes,
                 allowEmpty: position > 0)
         }
         try string(
@@ -1662,6 +1667,11 @@ struct WireCheck {
         case .singleLine:
             return scalars.allSatisfy {
                 !((0x00...0x1F).contains($0.value) || (0x7F...0x9F).contains($0.value))
+            }
+        case .multiLine:
+            return scalars.allSatisfy {
+                $0.value == 0x09 || $0.value == 0x0A || $0.value == 0x0D
+                    || !((0x00...0x1F).contains($0.value) || (0x7F...0x9F).contains($0.value))
             }
         case .noNUL:
             return !scalars.contains("\u{0}")

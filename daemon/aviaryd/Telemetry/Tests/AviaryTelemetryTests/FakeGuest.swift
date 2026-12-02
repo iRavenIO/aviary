@@ -401,12 +401,14 @@ enum Fixture {
         helloWait: Duration = .seconds(60),
         heartbeatSilence: Duration = .seconds(30),
         rateLimit: RateLimit = .perVM,
-        protocolCurrent: Int = GuestProtocol.current
+        protocolCurrent: Int = GuestProtocol.current,
+        terminalOpenWait: Duration = .milliseconds(200)
     ) -> GuestChannelSettings {
         GuestChannelSettings(
             helloWait: helloWait, heartbeatSilence: heartbeatSilence,
             monitorInterval: .milliseconds(10), connectRetry: .milliseconds(10),
-            rateLimit: rateLimit, protocolCurrent: protocolCurrent)
+            rateLimit: rateLimit, protocolCurrent: protocolCurrent,
+            terminalOpenWait: terminalOpenWait)
     }
 }
 

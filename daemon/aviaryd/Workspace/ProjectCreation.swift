@@ -54,12 +54,22 @@ public struct ProjectCreation: Sendable {
     }
 
     /// The project of the root of `startingFolder`. A second call for the same root returns the
-    /// same project and writes nothing.
+    /// same project and writes nothing, unless its Project file is gone.
     public func project(forFolder startingFolder: String) async throws(AviaryError)
         -> ProjectRecord
     {
         let folder = ProjectRoot.find(startingFolder: startingFolder, homeFolder: home)
-        if let existing = try await records.find(path: folder) { return existing }
+        if let existing = try await records.find(path: folder) {
+            // The row outlives its file when the user deletes the file or the settings folder
+            // is replaced. Without the file no run of this folder can resolve its settings, so
+            // the minimal file is written again. A file that is there is never touched.
+            if let file = root.projectFilePath(id: existing.id),
+                try await !store.read(path: file).exists
+            {
+                try await write(id: existing.id, name: existing.name, path: folder, to: file)
+            }
+            return existing
+        }
 
         var info = stat()
         guard stat(folder, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {

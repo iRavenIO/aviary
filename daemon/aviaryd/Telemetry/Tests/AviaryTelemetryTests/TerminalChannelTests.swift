@@ -124,6 +124,34 @@ extension GuestEnd {
         }
     }
 
+    @Test func aFrameSentBeforeTheChannelOpensWaitsForIt() async throws {
+        // The guest refuses port 1021 until it is configured; the client may type before that.
+        let connector = TestConnector(listening: [.control, .events])
+        let channels = GuestChannels(
+            connector: connector, settings: Fixture.fastSettings(terminalOpenWait: .seconds(5)),
+            handlers: Recorder().handlers, kind: .run)
+        await channels.start()
+        defer { Task { await channels.close() } }
+        await channels.attachTerminal(FrameCollector())
+        let sending = Task { try await channels.sendTerminal(.data([7, 8])) }
+        try await Task.sleep(for: .milliseconds(100))
+        connector.listen(.terminal)
+        let guest = try #require(await connector.nextGuest(.terminal))
+        try await sending.value
+        #expect(guest.readTerminal() == .data([7, 8]))
+    }
+
+    @Test func aFrameForAChannelThatNeverOpensFailsAfterTheWait() async throws {
+        let connector = TestConnector(listening: [.control, .events])
+        let channels = await makeChannels(connector, Recorder())
+        defer { Task { await channels.close() } }
+        let began = ContinuousClock.now
+        await #expect(throws: AviaryError.self) {
+            try await channels.sendTerminal(.data([1]))
+        }
+        #expect(ContinuousClock.now - began >= .milliseconds(200))
+    }
+
     @Test func dataComesFromTheGuestInOrder() async throws {
         let connector = TestConnector(listening: [.control, .events, .terminal])
         let channels = await makeChannels(connector, Recorder())

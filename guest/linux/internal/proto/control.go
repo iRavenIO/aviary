@@ -785,6 +785,9 @@ const (
 	visibleASCII
 	// singleLine: any character except the C0 and C1 controls and DEL.
 	singleLine
+	// multiLine: as singleLine, and also the tab, the line feed and the carriage
+	// return. Each takes two bytes in JSON.
+	multiLine
 	// noNUL: any character except U+0000.
 	noNUL
 	// environmentName: an ASCII letter or '_', then ASCII letters, digits
@@ -926,6 +929,10 @@ func allowed(s string, class charClass) bool {
 		return allRunes(s, func(r rune) bool { return 0x21 <= r && r <= 0x7E })
 	case singleLine:
 		return allRunes(s, func(r rune) bool { return r > 0x1F && (r < 0x7F || r > 0x9F) })
+	case multiLine:
+		return allRunes(s, func(r rune) bool {
+			return r == '\t' || r == '\n' || r == '\r' || (r > 0x1F && (r < 0x7F || r > 0x9F))
+		})
 	case noNUL:
 		return allRunes(s, func(r rune) bool { return r != 0 })
 	case environmentName:

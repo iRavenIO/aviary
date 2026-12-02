@@ -206,3 +206,32 @@ import Testing
         #expect(w.images.chooseSettings.withLock { $0.isEmpty })
     }
 }
+
+@Suite struct VMLocalFolderListTests {
+    @Test func aPathTheGuestWouldRefuseIsLeftOut() {
+        let long = String(repeating: "x", count: 513)
+        let list = LiveRunWorkspaces.vmLocalFolders(
+            names: ["node_modules", "bad\tname", ""], skipped: [long, "a\u{1}b/venv", "ok/venv"])
+        #expect(list == ["node_modules", "ok/venv"])
+    }
+
+    @Test func configuredNamesComeFirstThenTheFoldersTheWalkLeftOut() {
+        let list = LiveRunWorkspaces.vmLocalFolders(
+            names: ["node_modules", "target"],
+            skipped: ["node_modules", "packages/a/node_modules"])
+        #expect(list == ["node_modules", "target", "packages/a/node_modules"])
+    }
+
+    @Test func aProjectWithNoSuchFolderStillSendsTheNames() {
+        #expect(
+            LiveRunWorkspaces.vmLocalFolders(names: ["node_modules"], skipped: []) == [
+                "node_modules"
+            ])
+    }
+
+    @Test func theListStopsAtTheGuestLimit() {
+        let skipped = (0..<200).map { "p\($0)/node_modules" }
+        let list = LiveRunWorkspaces.vmLocalFolders(names: ["node_modules"], skipped: skipped)
+        #expect(list.count == GuestLimits.vmLocalFolders && list.first == "node_modules")
+    }
+}

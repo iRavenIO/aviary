@@ -102,6 +102,73 @@ What the managing session measured on 27 November 2026, with the load between 2.
 
 Not verified by anyone yet: the timings on a quiet Mac; boot timing under a set load (task 32, optional); a run VM with a workspace, a terminal or Claude Code started in it (M2); any network policy (M3). The build network in these runs is the Debug relay with no policy.
 
-## 4. M2 and later
+## 4. M2, the run path
+
+### 4.1 Automated runs on real VMs
+
+| Step | Command | Expected |
+|---|---|---|
+| 4.1.1 | `df -g / \| tail -1` | At least 15 GB free |
+| 4.1.2 | `swift build --product aviary --product aviaryd` | Ends without an error |
+| 4.1.3 | `AVIARY_ALLOW_VM=1 AVIARY_LOAD_WARN_ONLY=1 scripts/test-wrap.sh make m2-integration` | Every run scenario ends with exit 0 (about 35 minutes; each scenario builds the base image again) |
+
+What the eight scenarios cover: `run-version` (Claude Code prints its pinned version),
+`run-shell` (exit codes, Ctrl-C, death by a signal), `run-resize`, `run-pipe` (bytes through
+stdin and stdout unchanged), `run-workspace` (the project is never changed; FS-2, FS-16),
+`run-boundary` (FS-1, FS-5, FS-6, FS-7, FS-10, FS-12), `run-stop`, `run-filter` (S-7).
+
+### 4.2 A run by hand, in a real terminal
+
+The automated scenarios use a pty made by the test runner. Nobody has yet used a run in a real
+terminal window. This set-up starts a scratch daemon and a scratch project; it never touches
+the real `~/.aviary`.
+
+| Step | Do | Expected |
+|---|---|---|
+| 4.2.1 | Terminal A: `AVIARY_ALLOW_VM=1 AVIARY_LOAD_WARN_ONLY=1 "$(swift build --show-bin-path)/aviary-integration" run-hands-on` | After about 3 minutes it prints "Ready" and waits |
+| 4.2.2 | Terminal B: `.build/hands-on-aviary run` | The banner lines on stderr, then a bash prompt as user `agent` inside the VM, in under 15 seconds |
+| 4.2.3 | `ls; cat notes.txt` | `README.md` and `notes.txt`; three lines |
+| 4.2.4 | `stty size`, then resize the window, then `stty size` again | The second size is the new size of the window |
+| 4.2.5 | `less notes.txt`, then `q`; `vi notes.txt`, type, `:wq` | Full-screen programs draw correctly and leave the screen clean |
+| 4.2.6 | Paste a text of several lines at the prompt | It arrives complete and in order |
+| 4.2.7 | `sleep 30`, then Ctrl-C | The sleep ends; the shell stays |
+| 4.2.8 | `echo x > new.txt; exit 3` | The result line names the output folder. `echo $?` in terminal B prints 3. The scratch project has no `new.txt`; the output folder has it |
+| 4.2.9 | Terminal B: `.build/hands-on-aviary run`; in a third terminal `.build/hands-on-aviary ps`, then `.build/hands-on-aviary stop <run id>` | `ps` lists the run; after `stop` the run in terminal B ends and exits 130 |
+| 4.2.10 | Close the terminal window during a run | The run ends as Interrupted; `ps` shows no running run |
+| 4.2.11 | `touch .build/hands-on.stop` | Terminal A ends; no `aviaryd` process stays: `pgrep -fl "aviaryd serve"` prints nothing |
+
+For Claude Code in place of bash, start step 4.2.1 with `AVIARY_HANDS_ON_AGENT=real` in front.
+Claude Code then starts in the VM and shows its first screen. It cannot sign in yet: the
+gateway and the credentials are M3. Check only that the screen draws, that focus and paste
+work, and that Ctrl-C twice leaves it.
+
+If a runner is killed and leaves a daemon behind, the next run scenario removes it. By hand:
+`launchctl print gui/$(id -u) | grep com.iraven.aviary.test` shows such a job, and
+`launchctl bootout gui/$(id -u)/<label>` removes it.
+
+### 4.3 Known limits of the preview
+
+- One argument of `aviary run -- ...` may hold at most 1,024 bytes. A longer prompt goes
+  through standard input.
+- The output folder of a run holds up to eight empty folders (`node_modules`, `.venv`, `venv`,
+  `target`, `.gradle`, `DerivedData`, `__pycache__`, `.pytest_cache`). They are the covers of
+  the VM-local folders (spec 9.4). The review view of M4 hides them.
+- Dependency folders start empty in every run. A VM-local folder below the root of the project
+  is not covered: it is simply absent in the VM.
+- The run VM has the Debug relay as its network, with no policy (M3).
+
+### 4.4 Not verified by anyone yet
+
+- Everything in 4.2: a real terminal window, full-screen programs, paste, closing the window,
+  Claude Code's own screen.
+- The shim (`aviary shims install`) in a real login shell; it is tested only in a scratch home.
+- FS-8 and the root half of FS-10.
+- A Release or Xcode build of the run path: `project.yml` lacks the run modules and the team
+  identifier (M11).
+- Timings on a quiet Mac. Every run so far was measured under load.
+- 11 old `aviaryd-*.ips` crash reports from earlier development lie in
+  `~/Library/Logs/DiagnosticReports`. They are outside the repository, so they were left.
+
+## 5. M3 and later
 
 Added as each milestone is built.

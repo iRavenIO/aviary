@@ -224,6 +224,11 @@ public struct GuestChannelSettings: Sendable, Equatable {
     /// Spec is silent: control messages from the guest that the host may hold before its
     /// reader takes them. A guest that sends more is refused and its control channel closed.
     public var inboundLimit: Int
+    /// Spec is silent: how long a terminal frame for the guest waits for the terminal channel
+    /// to open. The guest refuses that port until `configureRun`, so the host's first
+    /// connection is closed and the next one comes `connectRetry` later; a client that types
+    /// or pipes at once sends its first frame inside that gap.
+    public var terminalOpenWait: Duration
 
     public init(
         helloWait: Duration = .seconds(60),
@@ -234,7 +239,8 @@ public struct GuestChannelSettings: Sendable, Equatable {
         ackInterval: Duration = EventIngest.defaultAckInterval,
         rateLimit: RateLimit = .perVM,
         protocolCurrent: Int = GuestProtocol.current,
-        inboundLimit: Int = 256
+        inboundLimit: Int = 256,
+        terminalOpenWait: Duration = .seconds(10)
     ) {
         self.helloWait = helloWait
         self.heartbeatSilence = heartbeatSilence
@@ -245,6 +251,7 @@ public struct GuestChannelSettings: Sendable, Equatable {
         self.rateLimit = rateLimit
         self.protocolCurrent = protocolCurrent
         self.inboundLimit = max(inboundLimit, 1)
+        self.terminalOpenWait = terminalOpenWait
     }
 }
 
@@ -540,9 +547,26 @@ public actor GuestChannels {
     /// travel to the guest.
     public func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {
         let bytes = try frame.frame(direction: .toGuest).encoded()
-        guard kind == .run, let connection = connections[.terminal] else {
-            throw unavailable()
-                ?? AviaryError(.invalidState, message: "The VM's terminal channel is not open.")
+        guard kind == .run else {
+            throw AviaryError(.invalidState, message: "A build VM has no terminal channel.")
+        }
+        // The actor is free during each pause, so the channel can open meanwhile. The relay
+        // sends one frame at a time, so the frames keep their order.
+        let pause = Duration.milliseconds(20)
+        var waited = Duration.zero
+        while connections[.terminal] == nil {
+            if let error = unavailable() { throw error }
+            guard waited < settings.terminalOpenWait else {
+                throw AviaryError(
+                    .invalidState, message: "The VM's terminal channel is not open.")
+            }
+            do { try await Task.sleep(for: pause) } catch {
+                throw AviaryError(.invalidState, message: "The terminal frame was not sent.")
+            }
+            waited += pause
+        }
+        guard let connection = connections[.terminal] else {
+            throw AviaryError(.invalidState, message: "The VM's terminal channel is not open.")
         }
         try await connection.write(bytes)
     }

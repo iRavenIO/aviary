@@ -128,7 +128,7 @@ struct RunResizeScenario: HostScenario {
         let resized = try? await run.wait(for: "SIZE2 40 120", after: mark, timeout: .seconds(30))
         checks.expect(
             resized != nil, "run-resize", "stty size is 40 120 after the resize",
-            measured: "\(run.text(after: mark).suffix(60))")
+            measured: "\(run.text(after: mark).suffix(400))")
         run.send("exit\n")
         let status = try await run.waitForExit(timeout: RunKit.exitLimit)
         checks.expect(status.shellStatus == 0, "run-resize", "exit status 0", measured: "\(status)")

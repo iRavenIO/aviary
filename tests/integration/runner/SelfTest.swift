@@ -110,7 +110,8 @@ enum SelfTest {
             }
             try require(Set(names).count == names.count, "a name appears twice")
             try require(
-                names.count == Catalog.plannedNames.count + 1 + Catalog.m2Names.count,
+                // One that boots nothing, the M2 scenarios, and the owner's hands-on set-up.
+                names.count == Catalog.plannedNames.count + 1 + Catalog.m2Names.count + 1,
                 "\(names.count) scenarios")
         },
         Case(name: "the task numbers follow plan tasks 29 to 32") {
@@ -131,7 +132,7 @@ enum SelfTest {
         },
         Case(name: "every booting scenario lists the guard, health and cleanup steps") {
             for scenario in Catalog.all
-            where scenario.info.boots && !Catalog.m2Names.contains(scenario.info.name) {
+            where scenario.info.boots && !(scenario is any HostScenario) {
                 let steps = scenario.info.steps
                 for common in [CommonSteps.guards, CommonSteps.health, CommonSteps.end] {
                     try require(steps.contains(common), "\(scenario.info.name) lacks a common step")

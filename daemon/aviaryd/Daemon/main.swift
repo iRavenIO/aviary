@@ -19,7 +19,10 @@ let work = Task { await runner.run(Array(CommandLine.arguments.dropFirst())) }
 let signalSources = [SIGINT, SIGTERM, SIGHUP].map { number in
     signal(number, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-    source.setEventHandler { work.cancel() }
+    // Top-level code is on the main actor, and a closure made here inherits that. The handler
+    // runs on a global queue, so it must not carry the main actor's isolation check: with it,
+    // the first signal ended the daemon with a trap instead of a clean stop.
+    source.setEventHandler { @Sendable in work.cancel() }
     source.resume()
     return source
 }

@@ -15,14 +15,14 @@ commits are measured.
 | Preparation | Design review, amendments, ADRs, spike 1 | (outside the weights) | 100% | Done |
 | M0 | Foundations | 10% | 100% | Built, reviewed, pushed |
 | M1 | Linux VM and images | 15% | 97% | Built and run on real VMs; the optional load timing is left |
-| M2 | Run path | 15% | 0% | Not planned |
+| M2 | Run path | 15% | 65% | M2a (the preview's run path) built and run on real VMs, 8 of 8 scenarios; M2b follows the preview |
 | M3 | Gateway | 17% | 0% | Not planned; the base netstack exists from M1 |
 | M4 | Changes | 12% | 0% | Not planned |
 | M5 | Record | 10% | 0% | Not planned |
 | M6 | Screens | 10% | 0% | Not planned; the app shell exists from M0 |
 | M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |
 | M11 | Release | 4% | 0% | Not planned |
-| **All of v1** | | 100% | **about 25%** | |
+| **All of v1** | | 100% | **about 34%** | |
 
 ## 2. What is done
 

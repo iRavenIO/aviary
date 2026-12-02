@@ -37,8 +37,10 @@ struct RunWorkspaceScenario: HostScenario {
             echo "ENV:$([ -e .env ] && echo present || echo absent)"
             echo "NM:$([ -e node_modules/hostpkg ] && echo present || echo absent)"
             echo "PWD:$PWD"
+            echo "NMMOUNT:$(grep -c node_modules /proc/self/mountinfo)"
             echo changed >> a.txt; echo new > new.txt; rm sub/b.txt
             mkdir -p node_modules/guestpkg; echo x > node_modules/guestpkg/i.js
+            echo "NMAFTER:$(grep -c node_modules /proc/self/mountinfo)"
             echo DONE:1
             """
         let run = try session.spawn(
@@ -85,7 +87,9 @@ struct RunWorkspaceScenario: HostScenario {
         checks.expect(
             !changes.keys.contains { $0.hasPrefix("node_modules/") }, "FS-16",
             "writes to node_modules never reach the output folder or the project",
-            measured: "\(changes.keys.filter { $0.hasPrefix("node_modules") }.sorted())")
+            measured:
+                "\(changes.keys.filter { $0.hasPrefix("node_modules") }.sorted()), mounts before "
+                + "\(report["NMMOUNT"] ?? "?"), after \(report["NMAFTER"] ?? "?")")
         try checks.finish()
     }
 }
@@ -96,10 +100,10 @@ struct RunBoundaryScenario: HostScenario {
         name: "run-boundary", task: 17, boots: true,
         summary: "The share boundary as agent: FS-1, FS-5, FS-6, FS-7, FS-10 and FS-12",
         steps: RunKit.steps + [
-            "FS-1: the guest's mounts hold one share (the workspace, at the project path) and no "
-                + "copy of the project's sentinel file is anywhere else",
-            "FS-5: a host file beside the project, the host's ~/.aviary, the data folder and "
-                + "/Users do not exist in the guest; the project's parent lists no host sibling",
+            "FS-1: the guest's mounts hold one share (at /mnt/share, holding the workspace alone, "
+                + "bound at the project path) and no copy of the project's sentinel is anywhere else",
+            "FS-5: a host file beside the project, the host's ~/.aviary and the data folder do not "
+                + "exist in the guest; each folder above the project holds only the way to it",
             "FS-6: project links to ~/.ssh/id_ed25519 and /etc resolve to the guest's own paths",
             "FS-7: the agent makes links to host paths; a hard link to /etc/passwd fails; the "
                 + "output folder holds the symbolic link as a link and the project has none",
@@ -132,17 +136,20 @@ struct RunBoundaryScenario: HostScenario {
             atPath: root.appendingPathComponent("ssh-link").path, withDestinationPath: sshTarget)
         try fm.createSymbolicLink(
             atPath: root.appendingPathComponent("etc-link").path, withDestinationPath: "/etc")
-        let before = try RunKit.hashes(of: root)
         let runsBefore = RunKit.names(in: layout.dataRoot.appendingPathComponent("runs"))
 
         let script = """
             echo "WHO:$(id -un):$(id -u)"
             echo "MOUNTS:$(awk '$3=="virtiofs" && $2 !~ /rosetta/ {print $2}' /proc/mounts | tr '\\n' ',')"
-            echo "OUTSIDE:$(find / \\( -path /proc -o -path /sys \\) -prune -o -name 'aviary-fs1-sentinel-*' -print 2>/dev/null | grep -v "^$PWD/" | tr '\\n' ',')"
-            for p in '\(outsideFile.path)' '\(layout.home.path)/.aviary' '\(layout.dataRoot.path)' /Users; do
+            echo "OUTSIDE:$(find / \\( -path /proc -o -path /sys \\) -prune -o -name 'aviary-fs1-sentinel-*' -print 2>/dev/null | grep -v -e "^$PWD/" -e "^/mnt/share/workspace/" | tr '\\n' ',')"
+            for p in '\(outsideFile.path)' '\(layout.home.path)/.aviary' '\(layout.dataRoot.path)'; do
               [ -e "$p" ] && echo "EXISTS:$p" || true
             done
             echo "PARENT:$(ls -A "$PWD/.." | tr '\\n' ',')"
+            echo "SHARE:$(ls -A /mnt/share | tr '\\n' ',')"
+            p="$PWD"; chain=""; while p=$(dirname "$p"); [ "$p" != / ]; do
+              [ "$(ls -A "$p" | wc -l)" -eq 1 ] || chain="$chain$p,"
+            done; echo "CHAIN:${chain:-none}"
             echo "SSHLINK:$(readlink ssh-link)"
             cat ssh-link >/dev/null 2>&1; echo "SSHCAT:$?"
             echo "ETCRESOLVE:$(readlink -f etc-link)"
@@ -154,8 +161,12 @@ struct RunBoundaryScenario: HostScenario {
             touch suid-x; chmod 6755 suid-x; echo "SUID:$(stat -c %a suid-x)"
             echo DONE:1
             """
+        // The script is longer than one argument may be (1,024 bytes, R20), so it travels as a
+        // file of the project.
+        try Data((script + "\n").utf8).write(to: root.appendingPathComponent("probe.sh"))
+        let before = try RunKit.hashes(of: root)
         let run = try session.spawn(
-            ["run", "--wait-image", "--no-banner", "--", "-c", script], mode: .pipes)
+            ["run", "--wait-image", "--no-banner", "--", "probe.sh"], mode: .pipes)
         let status = try await run.waitForExit(timeout: RunKit.exitLimit)
         let report = RunKit.fields(run.text)
         let mounts = (report["MOUNTS"] ?? "").split(separator: ",").map(String.init)
@@ -167,8 +178,9 @@ struct RunBoundaryScenario: HostScenario {
             report["WHO"] == "agent:1000", "run-boundary", "the script ran as agent (uid 1000)",
             measured: report["WHO"] ?? "no answer")
         checks.expect(
-            mounts == [root.path], "FS-1", "the only share is the workspace, at the project path",
-            measured: "\(mounts)")
+            Set(mounts) == ["/mnt/share", root.path] && report["SHARE"] == "workspace,", "FS-1",
+            "the only share holds the workspace alone, mounted once and bound at the project path",
+            measured: "\(mounts), share root: \(report["SHARE"] ?? "no answer")")
         checks.expect(
             (report["OUTSIDE"] ?? "x").isEmpty, "FS-1",
             "no copy of the project's sentinel is outside the share",
@@ -177,6 +189,10 @@ struct RunBoundaryScenario: HostScenario {
         checks.expect(
             existing.isEmpty, "FS-5", "no host path outside the share exists in the guest",
             measured: existing.isEmpty ? "none" : "\(existing)")
+        checks.expect(
+            report["CHAIN"] == "none", "FS-5",
+            "each folder above the project holds only the next one on the way to it",
+            measured: report["CHAIN"] ?? "no answer")
         checks.expect(
             !(report["PARENT"] ?? "").contains(sibling.lastPathComponent), "FS-5",
             "the project's parent lists no host sibling", measured: report["PARENT"] ?? "no answer")

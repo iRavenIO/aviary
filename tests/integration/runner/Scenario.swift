@@ -53,6 +53,7 @@ enum Catalog {
         RunBoundaryScenario(),
         RunStopScenario(),
         RunFilterScenario(),
+        RunHandsOnScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.

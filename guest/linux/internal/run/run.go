@@ -596,6 +596,8 @@ func (r *Runner) apply(m proto.TerminalFrame) {
 		if master != nil {
 			if err := r.cfg.Terminals.Resize(master, uint16(m.Rows), uint16(m.Columns)); err != nil {
 				r.cfg.Log("terminal channel: resize failed: %v", err)
+			} else {
+				r.cfg.Log("terminal resized to %d rows, %d columns", m.Rows, m.Columns)
 			}
 		}
 	case proto.TerminalSignal:

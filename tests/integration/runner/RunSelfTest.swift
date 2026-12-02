@@ -152,6 +152,20 @@ enum RunSelfTest {
                 throw error
             }
         },
+        SelfTest.Case(name: "a pty is the controlling terminal of a program that is not a shell") {
+            // Without a controlling terminal /dev/tty cannot be opened, and no SIGWINCH arrives.
+            let program = try DrivenProgram.start(
+                "/bin/stty", ["-f", "/dev/tty", "size"], environment: environment,
+                mode: .pty(rows: 24, columns: 80))
+            do {
+                try await program.wait(for: "24 80", timeout: .seconds(10))
+                let exit = try await program.waitForExit(timeout: .seconds(10))
+                try require(exit.shellStatus == 0, "\(exit)")
+            } catch {
+                await program.terminate()
+                throw error
+            }
+        },
         SelfTest.Case(name: "a pty turns a typed byte into input and Ctrl-C into an interrupt") {
             let program = try DrivenProgram.start(
                 shell,
@@ -199,6 +213,17 @@ enum RunSelfTest {
     // MARK: Teardown
 
     static let teardownCases: [SelfTest.Case] = [
+        SelfTest.Case(name: "the sweep reads tokens, pids and stale folders") {
+            try require(
+                RunSweep.token(ofFolder: "aviary-m2-run-stop-0a1b2c3d") == "0a1b2c3d", "token")
+            try require(RunSweep.token(ofFolder: "aviary-m2-run-stop-xyz") == nil, "bad token")
+            try require(RunSweep.token(ofFolder: "other-0a1b2c3d") == nil, "prefix")
+            try require(RunSweep.isStale(pid: getpid(), age: 99999) == false, "live pid")
+            try require(RunSweep.isStale(pid: nil, age: 60) == false, "young, no pid")
+            try require(RunSweep.isStale(pid: nil, age: 7200), "old, no pid")
+            try require(RunSweep.pid(inPrint: "x = {\n\tpid = 4242\n}") == 4242, "pid line")
+            try require(RunSweep.pid(inPrint: "no pid here") == nil, "no pid")
+        },
         SelfTest.Case(name: "closing a session kills its programs, removes the root and runs once")
         {
             let home = try SelfTest.temporaryFolder()
@@ -220,15 +245,22 @@ enum RunSelfTest {
                 at: item.projectRoot, withIntermediateDirectories: true)
             let program = try DrivenProgram.start(
                 shell, ["-c", "sleep 30"], environment: environment, mode: .pipes)
-            session.track(program)
+            try session.track(program)
             session.closeNow()
             session.closeNow()
+            let late = try DrivenProgram.start(
+                shell, ["-c", "sleep 30"], environment: environment, mode: .pipes)
+            var refused = false
+            do { try session.track(late) } catch { refused = true }
+            try require(refused, "a closed session still tracks programs")
+            let lateExit = try await late.waitForExit(timeout: .seconds(10))
+            try require(lateExit.signal == SIGKILL, "\(lateExit)")
             try require(!FileManager.default.fileExists(atPath: item.base.path), "the root is left")
             try require(
                 !FileManager.default.fileExists(atPath: item.projectRoot.path),
                 "the project folder is left")
             let exit = try await program.waitForExit(timeout: .seconds(10))
             try require(exit.signal == SIGKILL, "\(exit)")
-        }
+        },
     ]
 }

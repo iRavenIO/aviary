@@ -91,6 +91,7 @@ func runExpectedValues() map[string]Message {
 		"configure-run-env-64-entries":  runWith(func(r *ConfigureRun) { r.Environment = env64 }),
 		"configure-run-argv-64-entries": runWith(func(r *ConfigureRun) { r.Argv = argv64 }),
 		"configure-run-argv-max":        runWith(func(r *ConfigureRun) { r.Argv = []string{strings.Repeat("a", 1024)} }),
+		"configure-run-argv-newline":    runWith(func(r *ConfigureRun) { r.Argv = []string{"claude", "a\nb"} }),
 		"configure-run-local-folders-max-length": runWith(func(r *ConfigureRun) {
 			r.VMLocalFolders = []string{strings.Repeat("a", 512)}
 		}),
