@@ -131,15 +131,39 @@ type AgentExited struct {
 	Signal int64
 }
 
+// Flush asks the guest, right before the host takes a checkpoint, to freeze
+// what is left of the run's processes and to sync the share (spec 9.5 and
+// 14.3, plan ruling H3). Token is echoed in Flushed.
+type Flush struct {
+	// Token is an identifier of at most IdentifierBytes. Spec is silent:
+	// its form; it is checked as the other identifiers are.
+	Token string
+}
+
+// Flushed is the guest's answer to Flush.
+type Flushed struct {
+	// Token is the token of the Flush it answers.
+	Token string
+	// Frozen is the number of processes the guest stopped, 0 to FrozenMax.
+	// Spec is silent: spec 14.3 names the token only (plan ruling H3).
+	Frozen int64
+	// Synced is whether syncfs on the share worked.
+	Synced bool
+}
+
 func (ConfigureRun) Type() string { return "configureRun" }
 func (StartAgent) Type() string   { return "startAgent" }
 func (Signal) Type() string       { return "signal" }
 func (AgentExited) Type() string  { return "agentExited" }
+func (Flush) Type() string        { return "flush" }
+func (Flushed) Type() string      { return "flushed" }
 
 func (ConfigureRun) hostControl() {}
 func (StartAgent) hostControl()   {}
 func (Signal) hostControl()       {}
 func (AgentExited) guestControl() {}
+func (Flush) hostControl()        {}
+func (Flushed) guestControl()     {}
 
 func stringsValue(list []string) value {
 	out := make([]value, 0, len(list))
@@ -201,6 +225,18 @@ func (m Signal) members() map[string]value {
 
 func (m AgentExited) members() map[string]value {
 	return map[string]value{"code": intValue(m.Code), "signal": intValue(m.Signal)}
+}
+
+func (m Flush) members() map[string]value {
+	return map[string]value{"token": stringValue(m.Token)}
+}
+
+func (m Flushed) members() map[string]value {
+	return map[string]value{
+		"token":  stringValue(m.Token),
+		"frozen": intValue(m.Frozen),
+		"synced": {kind: kindBool, b: m.Synced},
+	}
 }
 
 // Validate checks every field against the schema and the limits.
@@ -343,6 +379,25 @@ func (m AgentExited) Validate() error {
 		c.integer(m.Code, "code", 0, AgentExitCodeMax),
 		c.integer(m.Signal, "signal", 0, AgentSignalMax),
 	)
+}
+
+// Validate checks the token.
+func (m Flush) Validate() error {
+	return newCheck(contextHostControl, m).str(m.Token, "token", identifier, IdentifierBytes, false)
+}
+
+// Validate checks the token and the range of frozen.
+func (m Flushed) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	return firstError(
+		c.str(m.Token, "token", identifier, IdentifierBytes, false),
+		c.integer(m.Frozen, "frozen", 0, FrozenMax),
+	)
+}
+
+func (f *fields) boolean(key string) bool {
+	v, _ := f.get(key, kindBool, "a boolean")
+	return v.b
 }
 
 func (c check) literal(v, field, expected string) error {

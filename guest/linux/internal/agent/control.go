@@ -369,6 +369,9 @@ func (a *Agent) run(m proto.HostControl) {
 	case proto.Signal:
 		a.signalAgent(m)
 		return
+	case proto.Flush:
+		a.flush(m)
+		return
 	case proto.RestoreState:
 		a.restoreState(ctx, m)
 		return
@@ -530,4 +533,19 @@ func (a *Agent) signalAgent(m proto.Signal) {
 	if err := a.cfg.Run.Signal(m.Name); err != nil {
 		a.logf("signal %s: %v", m.Name, err)
 	}
+}
+
+// flush freezes the run's processes and syncs the share before the host takes
+// a checkpoint (plan ruling H3), then answers flushed.
+func (a *Agent) flush(m proto.Flush) {
+	if a.cfg.Run == nil || a.currentKind() != kindRun {
+		a.refuse(m, "this is not a run VM")
+		return
+	}
+	answer, err := a.cfg.Run.Flush(m)
+	if err != nil {
+		a.refuse(m, err.Error())
+		return
+	}
+	a.reply(answer)
 }

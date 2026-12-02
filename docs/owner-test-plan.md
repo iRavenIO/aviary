@@ -509,3 +509,16 @@ Real VM result on 2 December 2026, by the `gateway` scenario: 19 of 19 checks pa
 ## 9. M4 and later
 
 Added as each milestone is built.
+
+### 9.1 M4 wave A (2 December 2026)
+
+Nothing to try by hand yet: wave A is building blocks with no screen and no command. The hand
+tests for Review and Apply come with wave C.
+
+Not verified:
+
+- No VM was booted. The guest's `flush` was tested with stand-ins for `/proc`, not on Linux.
+- Apply on a volume that is not APFS (no `RENAME_SWAP`), and on a case-sensitive volume.
+- Whether an ACL on a checkpoint file survives a cloned write into the project.
+- A program that keeps a project file open and writes to it during an apply can lose those
+  bytes; a save by name is safe (ruling H33).

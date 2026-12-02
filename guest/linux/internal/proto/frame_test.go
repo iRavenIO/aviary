@@ -311,7 +311,7 @@ func TestPorts(t *testing.T) {
 			t.Fatalf("port %d is not privileged", p)
 		}
 	}
-	if ProtocolNumber != 1 {
+	if ProtocolNumber != 2 {
 		t.Fatalf("protocol number %d", ProtocolNumber)
 	}
 }

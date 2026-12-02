@@ -628,7 +628,10 @@ func TestRunVMMessagesAreRefused(t *testing.T) {
 	for _, payload := range []string{
 		`{"columns":80,"rows":24,"term":"xterm-256color","type":"startAgent"}`,
 		`{"errors":0,"loadedRules":0,"type":"sensorState"}`,
-		`{"token":"t1","type":"flush"}`,
+		// flush is known since protocol 2; one with a bad token or an extra
+		// field is still refused.
+		`{"token":"t 1","type":"flush"}`,
+		`{"pid":1,"token":"t1","type":"flush"}`,
 	} {
 		h := &host{t: t}
 		deadline := time.Now().Add(wait)

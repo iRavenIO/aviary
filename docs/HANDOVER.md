@@ -191,9 +191,20 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, M4 planned
+### State on 2 December 2026, M4 wave A built
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- Wave A of M4 is built, reviewed and committed: the helper `av-diff` (`helpers/av-diff`, its own Go module), safe file operations (`daemon/aviaryd/Changes/SafeFS`), the apply journal (`daemon/aviaryd/Changes/Journal`), the storage functions for change sets, and the guest messages `flush` and `flushed`. The guest protocol number is now 2, so the base image must be rebuilt before a real checkpoint (wave B, task 10).
+- Reviews: `docs/plans/m4-review-a.md` (0 High, 5 Medium, 10 Low) and a second pass on the SafeFS fix, `docs/plans/m4-review-a2.md` (0 High, 3 Medium, 6 Low). All Medium findings are fixed. What stays open is ruling H33 of the plan: accepted limits and the points handed to tasks 8 and 10.
+- Checked by the managing session: full build, `AviaryChangesTests` (90), `AviaryStorageTests` (104), `AviaryKitTests` (172), `AviaryTelemetryTests` (136), `AviaryImagesTests` (219), guest and helper Go tests with the race detector, four fuzz targets of the helper for 30 s each, `make lint`. Not run: the full Swift suite, `make m3-gate`, any VM.
+- Unstable test, older than M4: `TestTheAgentInheritsOnlyItsOwnDescriptors` in `guest/linux/internal/run` failed once under the race detector (the test's log function is called after the test ended) and passed in four later runs. A fault of the test; to fix when the file is next touched.
+- Not answered by the guest fix: a failed process listing in `flush` still answers success.
+- Next: wave B, tasks 7 and 9 first, then 8 and 10.
+
+### State on 2 December 2026, M4 planned
+
+An older subsection; the one above is newer.
 
 - M3 is closed: `make m3-gate` passed, commit `a8c1818` is pushed. Two unstable tests were fixed on the way; both were faults of the test.
 - M4 (changes) is planned and not started: `docs/plans/m4-plan.md` with rulings H1 to H32, and `docs/plans/m4-survey.md` (requirements in parts A to G, the code in part H, the files each task owns at the end). Amendment C11 adds the call `resumeApply`.

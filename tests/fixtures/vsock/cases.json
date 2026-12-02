@@ -305,14 +305,6 @@
       "reason": "a run-VM message, M2"
     },
     {
-      "name": "run-vm-flushed",
-      "file": "run-vm-flushed",
-      "channel": "control",
-      "direction": "guestToHost",
-      "expect": "refuseMessage",
-      "reason": "a run-VM message, M2"
-    },
-    {
       "name": "wrong-direction-poweroff",
       "file": "poweroff",
       "channel": "control",
@@ -3007,6 +2999,222 @@
       "direction": "hostToGuest",
       "expect": "refuseMessage",
       "reason": "persist that is a string"
+    },
+    {
+      "name": "flush",
+      "file": "flush",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "flush with token ck_01"
+    },
+    {
+      "name": "flush-token-max",
+      "file": "flush-token-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "a token of 128 bytes, the limit"
+    },
+    {
+      "name": "flush-token-long",
+      "file": "flush-token-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token of 129 bytes"
+    },
+    {
+      "name": "flush-token-empty",
+      "file": "flush-token-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty token"
+    },
+    {
+      "name": "flush-token-space",
+      "file": "flush-token-space",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token with a space"
+    },
+    {
+      "name": "flush-token-slash",
+      "file": "flush-token-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token with a slash"
+    },
+    {
+      "name": "flush-token-nul",
+      "file": "flush-token-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "a token with U+0000"
+    },
+    {
+      "name": "flush-token-number",
+      "file": "flush-token-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the token as a number"
+    },
+    {
+      "name": "flush-missing-token",
+      "file": "flush-missing-token",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "flush without a token"
+    },
+    {
+      "name": "flush-unknown-field",
+      "file": "flush-unknown-field",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "flush with an unknown field"
+    },
+    {
+      "name": "flush-from-guest",
+      "file": "flush-from-guest",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flush sent by the guest"
+    },
+    {
+      "name": "flushed",
+      "file": "flushed",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "three processes stopped and the share synced"
+    },
+    {
+      "name": "flushed-not-synced",
+      "file": "flushed-not-synced",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "no process stopped and syncfs failed"
+    },
+    {
+      "name": "flushed-frozen-max",
+      "file": "flushed-frozen-max",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "value",
+      "reason": "frozen 4194304 and a token of 128 bytes, the limits"
+    },
+    {
+      "name": "flushed-frozen-over",
+      "file": "flushed-frozen-over",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "frozen above 4194304"
+    },
+    {
+      "name": "flushed-frozen-negative",
+      "file": "flushed-frozen-negative",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a negative frozen"
+    },
+    {
+      "name": "flushed-frozen-string",
+      "file": "flushed-frozen-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "frozen is a string"
+    },
+    {
+      "name": "flushed-synced-number",
+      "file": "flushed-synced-number",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "synced is a number"
+    },
+    {
+      "name": "flushed-synced-string",
+      "file": "flushed-synced-string",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "synced is a string"
+    },
+    {
+      "name": "flushed-synced-null",
+      "file": "flushed-synced-null",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "synced is null"
+    },
+    {
+      "name": "flushed-token-long",
+      "file": "flushed-token-long",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a token of 129 bytes"
+    },
+    {
+      "name": "flushed-token-empty",
+      "file": "flushed-token-empty",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "an empty token"
+    },
+    {
+      "name": "flushed-token-control",
+      "file": "flushed-token-control",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "a token with an escape character"
+    },
+    {
+      "name": "flushed-missing-synced",
+      "file": "flushed-missing-synced",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flushed without synced"
+    },
+    {
+      "name": "flushed-missing-token",
+      "file": "flushed-missing-token",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flushed without a token"
+    },
+    {
+      "name": "flushed-unknown-field",
+      "file": "flushed-unknown-field",
+      "channel": "control",
+      "direction": "guestToHost",
+      "expect": "refuseMessage",
+      "reason": "flushed with an unknown field"
+    },
+    {
+      "name": "flushed-from-host",
+      "file": "flushed-from-host",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "flushed sent by the host"
     }
   ]
 }

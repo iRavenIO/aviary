@@ -491,11 +491,18 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 1)
+        #expect(GuestProtocol.current == 2)
+        // Protocol 2 added flush and flushed; a guest of protocol 1 is the previous one and is
+        // still accepted, 0 and 3 are not (B13).
+        #expect(GuestProtocol.accepts(2))
         #expect(GuestProtocol.accepts(1))
         #expect(!GuestProtocol.accepts(0))
-        #expect(!GuestProtocol.accepts(2))
+        #expect(!GuestProtocol.accepts(3))
+        try GuestProtocol.check(2)
         try GuestProtocol.check(1)
+        #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
+            try GuestProtocol.check(3)
+        }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(4, current: 5)
         try GuestProtocol.check(5, current: 5)
@@ -529,7 +536,7 @@ import Testing
 
     @Test func fixturesAreFound() {
         // The Go side pins the same count (fixtures_test.go).
-        #expect(GuestFixtures.cases.count == 376)
+        #expect(GuestFixtures.cases.count == 402)
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
     }
@@ -642,6 +649,7 @@ import Testing
             "agentExitCodeMax": GuestLimits.agentExitCode.upperBound,
             "agentSignalMax": GuestLimits.agentSignal.upperBound,
             "terminalPayloadBytes": GuestLimits.terminalPayloadBytes,
+            "frozenMax": GuestLimits.frozen.upperBound,
             "portControl": Int(GuestPort.control.rawValue),
             "portTerminal": Int(GuestPort.terminal.rawValue),
             "portEvents": Int(GuestPort.events.rawValue),
@@ -649,6 +657,7 @@ import Testing
         ]
         #expect(limits == swift)
         #expect(GuestLimits.stepIndex.lowerBound == 0)
+        #expect(GuestLimits.frozen.lowerBound == 0)
     }
 }
 

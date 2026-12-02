@@ -125,12 +125,17 @@ func runExpectedValues() map[string]Message {
 		"start-agent-max": startWith(func(s *StartAgent) {
 			s.Columns, s.Rows, s.Term = 65535, 65535, strings.Repeat("x", 64)
 		}),
-		"start-agent-min": startWith(func(s *StartAgent) { s.Columns, s.Rows, s.Term = 1, 1, "a" }),
-		"signal-term":     Signal{Name: "TERM"},
-		"signal-int":      Signal{Name: "INT"},
-		"signal-hup":      Signal{Name: "HUP"},
-		"signal-quit":     Signal{Name: "QUIT"},
-		"signal-kill":     Signal{Name: "KILL"},
+		"start-agent-min":    startWith(func(s *StartAgent) { s.Columns, s.Rows, s.Term = 1, 1, "a" }),
+		"signal-term":        Signal{Name: "TERM"},
+		"signal-int":         Signal{Name: "INT"},
+		"signal-hup":         Signal{Name: "HUP"},
+		"signal-quit":        Signal{Name: "QUIT"},
+		"signal-kill":        Signal{Name: "KILL"},
+		"flush":              Flush{Token: "ck_01"},
+		"flush-token-max":    Flush{Token: strings.Repeat("a", 128)},
+		"flushed":            Flushed{Token: "ck_01", Frozen: 3, Synced: true},
+		"flushed-not-synced": Flushed{Token: "ck_01", Frozen: 0, Synced: false},
+		"flushed-frozen-max": Flushed{Token: strings.Repeat("a", 128), Frozen: FrozenMax, Synced: true},
 	}
 }
 

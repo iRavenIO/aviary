@@ -1616,7 +1616,7 @@ public final class BuildDriver: Sendable {
                     "The project path", clean.projectPath.utf8.count, GuestLimits.pathBytes,
                     "bytes")
             }
-        case .collectManifest, .poweroff, .configureRun, .startAgent, .signal:
+        case .collectManifest, .poweroff, .configureRun, .startAgent, .signal, .flush:
             // Run messages are not sent by a build; the generic check below names the field.
             break
         }

@@ -12,3 +12,4 @@ DerivedData/
 /gateway/av-netstack
 /gateway/av-proxy
 /gateway/av-injector
+/helpers/av-diff/av-diff

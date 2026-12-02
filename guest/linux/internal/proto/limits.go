@@ -26,9 +26,9 @@ const (
 // ProtocolNumber is the guest protocol number this build speaks (amendment
 // B13). The guest sends it in hello. Raise it on any change of a message or
 // a frame rule once a guest has shipped. The host accepts the current number
-// and the previous one. No guest has shipped yet, so the protocol is still
-// 1: no image with an older form of a message exists.
-const ProtocolNumber = 1
+// and the previous one. Protocol 2 adds flush and flushed (M4, plan ruling
+// H29).
+const ProtocolNumber = 2
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //
@@ -145,4 +145,8 @@ const (
 	AgentSignalMax int64 = 64
 	// TerminalPayloadBytes limits the payload of a terminal frame.
 	TerminalPayloadBytes = 64 * 1024
+	// FrozenMax bounds frozen in flushed: the most processes Linux can
+	// have (PID_MAX_LIMIT on a 64-bit kernel). A flush token is an
+	// identifier of at most IdentifierBytes.
+	FrozenMax int64 = 4_194_304
 )

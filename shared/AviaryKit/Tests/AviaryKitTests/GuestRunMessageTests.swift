@@ -132,6 +132,14 @@ extension GuestFixtures {
         "signal-hup": .host(.signal(.hup)),
         "signal-quit": .host(.signal(.quit)),
         "signal-kill": .host(.signal(.kill)),
+        "flush": .host(.flush(Flush(token: "ck_01"))),
+        "flush-token-max": .host(.flush(Flush(token: String(repeating: "a", count: 128)))),
+        "flushed": .guest(.flushed(Flushed(token: "ck_01", frozen: 3, synced: true))),
+        "flushed-not-synced": .guest(.flushed(Flushed(token: "ck_01", frozen: 0, synced: false))),
+        "flushed-frozen-max": .guest(
+            .flushed(
+                Flushed(
+                    token: String(repeating: "a", count: 128), frozen: 4_194_304, synced: true))),
         "terminal-data-to-guest": toGuest(.data(Array("hello\r\n".utf8))),
         "terminal-data-from-guest": fromGuest(.data(Array("$ ".utf8))),
         "terminal-data-empty": toGuest(.data([])),
@@ -416,7 +424,7 @@ extension GuestFixtures {
     @Test func theLaterRunMessagesStayRefused() {
         for json in [
             #"{"token":"t","type":"flushed"}"#, #"{"type":"collectState"}"#,
-            #"{"errors":0,"loadedRules":0,"type":"sensorState"}"#, #"{"token":"t","type":"flush"}"#,
+            #"{"errors":0,"loadedRules":0,"type":"sensorState"}"#,
         ] {
             #expect(throws: AviaryError.self) {
                 try GuestControlMessage.decode(payload: Array(json.utf8))
@@ -425,6 +433,50 @@ extension GuestFixtures {
                 try HostControlMessage.decode(payload: Array(json.utf8))
             }
         }
+    }
+
+    /// `flush` and `flushed` (M4, plan ruling H3): what the writer refuses, the direction rule,
+    /// and the refusals of the reader beyond the fixtures.
+    @Test func flushAndFlushedAreStrict() throws {
+        let long = String(repeating: "a", count: GuestLimits.identifierBytes + 1)
+        for message in [
+            HostControlMessage.flush(Flush(token: long)), .flush(Flush(token: "")),
+            .flush(Flush(token: "a/b")), .flush(Flush(token: "ck\u{0}")),
+        ] {
+            #expect(throws: AviaryError.self, "\(message)") { try message.payload() }
+        }
+        for message in [
+            GuestControlMessage.flushed(Flushed(token: long, frozen: 0, synced: true)),
+            .flushed(Flushed(token: "t", frozen: -1, synced: true)),
+            .flushed(Flushed(token: "t", frozen: 4_194_305, synced: true)),
+            .flushed(Flushed(token: "", frozen: 0, synced: true)),
+        ] {
+            #expect(throws: AviaryError.self, "\(message)") { try message.payload() }
+        }
+
+        let flushed = GuestControlMessage.flushed(Flushed(token: "t", frozen: 2, synced: false))
+        let bytes = try flushed.payload()
+        #expect(bytes == Array(#"{"frozen":2,"synced":false,"token":"t","type":"flushed"}"#.utf8))
+        #expect(try GuestControlMessage.decode(payload: bytes) == flushed)
+        #expect(throws: AviaryError.self) { try HostControlMessage.decode(payload: bytes) }
+        let flush = try HostControlMessage.flush(Flush(token: "t")).payload()
+        #expect(flush == Array(#"{"token":"t","type":"flush"}"#.utf8))
+        #expect(throws: AviaryError.self) { try GuestControlMessage.decode(payload: flush) }
+
+        for json in [
+            #"{"frozen":1e300,"synced":true,"token":"t","type":"flushed"}"#,
+            #"{"frozen":2.5,"synced":true,"token":"t","type":"flushed"}"#,
+            #"{"frozen":2,"synced":"false","token":"t","type":"flushed"}"#,
+            #"{"frozen":2,"synced":true,"token":"t","type":"flushed","frozen":3}"#,
+            #"{"frozen":2,"synced":true,"thawed":true,"token":"t","type":"flushed"}"#,
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") {
+                try GuestControlMessage.decode(payload: Array(json.utf8))
+            }
+        }
+        decodeRefused(#"{"token":"\#(long)","type":"flush"}"#, "a 129-byte token")
+        decodeRefused(#"{"token":"t","type":"flush","pid":1}"#, "an unknown field")
+        decodeRefused(#"{"token":["t"],"type":"flush"}"#, "a token as a list")
     }
 
     @Test func aSignalIsOneOfFiveNames() {

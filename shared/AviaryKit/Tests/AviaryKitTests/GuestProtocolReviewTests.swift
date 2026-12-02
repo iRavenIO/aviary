@@ -99,7 +99,8 @@ import Testing
     @Test func r22_5_newerGuestHelloIsReportedAsNewer() {
         let payload = Array(
             ("{\"bootTime\":1,\"guestVersion\":\"2.0.0\",\"imageId\":\"\",\"os\":\"Ubuntu\","
-                + "\"protocolNumber\":2,\"sessionId\":\"s1\",\"type\":\"hello\"}").utf8)
+                + "\"protocolNumber\":\(GuestProtocol.current + 1),\"sessionId\":\"s1\","
+                + "\"type\":\"hello\"}").utf8)
         do throws(AviaryError) {
             _ = try GuestControlMessage.decode(payload: payload)
             Issue.record("a hello with an unknown field was taken")

@@ -286,3 +286,39 @@ func TestSignalNumbers(t *testing.T) {
 		t.Error("USR1 is not a protocol signal")
 	}
 }
+
+// flush and flushed: what the writer refuses, and the direction rule. The
+// fixtures cover what the reader refuses.
+func TestFlushLimits(t *testing.T) {
+	long := strings.Repeat("a", IdentifierBytes+1)
+	refusedMessage(t, Flush{Token: long}, "flush with a 129-byte token")
+	refusedMessage(t, Flush{}, "flush with no token")
+	refusedMessage(t, Flush{Token: "a/b"}, "flush with a slash")
+	refusedMessage(t, Flushed{Token: long, Frozen: 1}, "flushed with a 129-byte token")
+	refusedMessage(t, Flushed{Token: "t", Frozen: -1}, "flushed with a negative frozen")
+	refusedMessage(t, Flushed{Token: "t", Frozen: FrozenMax + 1}, "flushed above FrozenMax")
+
+	b, err := Marshal(Flushed{Token: "t", Frozen: 2, Synced: false})
+	if err != nil || string(b) != `{"frozen":2,"synced":false,"token":"t","type":"flushed"}` {
+		t.Fatalf("flushed encodes to %s, %v", b, err)
+	}
+	if _, err := DecodeHostControl(b); !isMessageError(err) {
+		t.Errorf("the host direction accepted flushed: %v", err)
+	}
+	m, err := DecodeGuestControl(b)
+	if err != nil || m != (Flushed{Token: "t", Frozen: 2}) {
+		t.Errorf("flushed decodes to %#v, %v", m, err)
+	}
+	f, err := Marshal(Flush{Token: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecodeGuestControl(f); !isMessageError(err) {
+		t.Errorf("the guest direction accepted flush: %v", err)
+	}
+	// A large frozen as a JSON number beyond the safe range is refused by the
+	// reader, not cut down.
+	if _, err := DecodeGuestControl([]byte(`{"frozen":1e300,"synced":true,"token":"t","type":"flushed"}`)); err == nil {
+		t.Error("frozen 1e300 was accepted")
+	}
+}

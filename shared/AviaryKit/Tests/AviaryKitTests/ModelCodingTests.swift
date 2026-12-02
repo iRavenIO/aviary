@@ -146,14 +146,20 @@ struct ModelCodingTests {
         try roundTrip(
             ChangeSet(
                 id: "cs", runId: run, checkpointN: 1, state: .partial, incomplete: true,
-                stats: attrs, createdAt: date, decidedAt: date))
+                stats: ChangeSetStats(added: 2, addedLines: 5, flagged: 1), createdAt: date,
+                decidedAt: date))
         try roundTrip(
             Change(
-                changesetId: "cs", path: "a/b", kind: .modeChanged, flags: attrs,
-                baseHash: "x", agentHash: "y", mode: 0o755, decision: .held))
+                changesetId: "cs", path: "a/b", kind: .renamed, flags: [.large, .protected],
+                oldPath: "a/c", reason: "r", baseHash: "x", agentHash: "y", mode: 0o755,
+                decision: .held))
         try roundTrip(
             Apply(
-                id: "ap", runId: run, changesetId: "cs", mode: .auto, ts: date, files: attrs,
+                id: "ap", runId: run, changesetId: "cs", mode: .auto, ts: date,
+                files: [
+                    ApplyFileEntry(
+                        path: "a/b", preHash: "x", postHash: "y", preMode: 0o644, postMode: 0o755)
+                ],
                 undoneAt: date))
     }
 

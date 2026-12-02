@@ -2,7 +2,7 @@ GO ?= /opt/homebrew/bin/go
 export GOTOOLCHAIN = local
 export CGO_ENABLED = 0
 
-GO_MODULES := gateway guest/linux imagebuilder
+GO_MODULES := gateway guest/linux imagebuilder helpers/av-diff
 SWIFT_DIRS := shared daemon apps cli tools tests
 
 XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration Debug \
@@ -28,6 +28,7 @@ build-go:
 		-ldflags "-X main.version=$(APP_VERSION)" -o ../../.build/go/aviary-guest-health ./cmd/aviary-guest
 	cd gateway && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
 	cd imagebuilder && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
+	cd helpers/av-diff && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../../.build/go/ ./cmd/...
 
 test-go:
 	@set -e; for m in $(GO_MODULES); do \

@@ -1061,10 +1061,15 @@ public actor GuestChannels {
         case .heartbeat(let beat):
             heartbeat.record(beat, now: now)
             markResponding()
-        case .ready, .status, .stepResult, .manifest, .agentExited:
-            // `agentExited` is an answer of a run VM. A build VM has no agent.
-            if case .agentExited = message, kind != .run {
-                throw Self.refusal(.control, "\(message.typeName) from a build VM")
+        case .ready, .status, .stepResult, .manifest, .agentExited, .flushed:
+            // `agentExited` and `flushed` are answers of a run VM. A build VM has no agent
+            // and no checkpoint.
+            if kind != .run {
+                switch message {
+                case .agentExited, .flushed:
+                    throw Self.refusal(.control, "\(message.typeName) from a build VM")
+                default: break
+                }
             }
             // R22-7: the guest numbers its answers and sends again, after a reconnect, those
             // it has no sign the host read. One the host already passed on is dropped here.

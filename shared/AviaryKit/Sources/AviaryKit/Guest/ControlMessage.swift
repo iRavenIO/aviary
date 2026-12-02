@@ -13,16 +13,17 @@ import Foundation
 // read and written here (M2a, plan section 3). `configureRun` carries `persist`, the home
 // folders whose saved state the bulk channel moves (M2b). `restoreState` and `collectState`
 // are in `BulkFrame.swift` as `AgentStateRequest`; the guest answers them with `status`.
-// `flushed`, `sensorState` and `flush` are later milestones and are refused as unknown.
+// `flush` and `flushed` frame the checkpoint (M4, plan ruling H3). `sensorState` is a later
+// milestone and is refused as unknown.
 
 // MARK: Protocol number
 
 /// The guest protocol number (amendment B13). `aviary-guest` sends it in `hello`.
 public enum GuestProtocol {
     /// The number this build speaks. Raise it on any change of a message or a frame rule once
-    /// a guest has shipped. No guest has shipped yet, so the protocol is still 1: no image with
-    /// an older form of a message exists for the host to accept (B13).
-    public static let current = 1
+    /// a guest has shipped. Protocol 2 adds `flush` and `flushed` (M4, plan ruling H29). A
+    /// guest of protocol 1 is still accepted (B13); it refuses `flush` as unknown.
+    public static let current = 2
 
     /// The message for a guest older than the previous protocol.
     public static let olderGuestMessage =
@@ -170,6 +171,9 @@ public enum GuestLimits {
     public static let agentSignal: ClosedRange<Int> = 0...64
     /// The payload of a terminal frame (plan section 3).
     public static let terminalPayloadBytes = 64 * 1024
+    /// `frozen` in `flushed`: the most processes Linux can have (`PID_MAX_LIMIT` on a 64-bit
+    /// kernel). The flush `token` is an identifier of at most `identifierBytes`.
+    public static let frozen: ClosedRange<Int> = 0...4_194_304
 }
 
 // MARK: Messages, guest to host
@@ -339,6 +343,7 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     case stepResult(StepResult)
     case manifest(GuestManifest)
     case agentExited(AgentExited)
+    case flushed(Flushed)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -350,6 +355,7 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
         case .stepResult: "stepResult"
         case .manifest: "manifest"
         case .agentExited: "agentExited"
+        case .flushed: "flushed"
         }
     }
 }
@@ -559,6 +565,37 @@ public struct AgentExited: Sendable, Equatable, Hashable {
     }
 }
 
+/// `flush`, sent by the host right before it takes a checkpoint (spec 9.5, 14.3, plan ruling
+/// H3). The guest freezes what is left of the run's processes, syncs the share and answers
+/// `flushed` with the same token.
+public struct Flush: Sendable, Equatable, Hashable {
+    /// Spec is silent: the token's form. It is checked as the other identifiers are: ASCII
+    /// letters, digits, `_`, `.` and `-`, 1 to `GuestLimits.identifierBytes` bytes.
+    public var token: String
+
+    public init(token: String) {
+        self.token = token
+    }
+}
+
+/// `flushed`, the guest's answer to `flush`. It comes from the untrusted guest: the host uses
+/// it only to know that the guest answered in time.
+public struct Flushed: Sendable, Equatable, Hashable {
+    /// The token of the `flush` it answers.
+    public var token: String
+    /// The number of processes the guest stopped. Spec is silent: spec 14.3 names the token
+    /// only; `frozen` and `synced` are added for the record (plan ruling H3).
+    public var frozen: Int
+    /// Whether `syncfs` on the share worked.
+    public var synced: Bool
+
+    public init(token: String, frozen: Int, synced: Bool) {
+        self.token = token
+        self.frozen = frozen
+        self.synced = synced
+    }
+}
+
 /// A control message from the host to a build VM or a run VM (spec 14.3).
 public enum HostControlMessage: Sendable, Equatable, Hashable {
     case configureBuild(ConfigureBuild)
@@ -569,6 +606,7 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
     case configureRun(ConfigureRun)
     case startAgent(StartAgent)
     case signal(RunSignal)
+    case flush(Flush)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -581,6 +619,7 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
         case .configureRun: "configureRun"
         case .startAgent: "startAgent"
         case .signal: "signal"
+        case .flush: "flush"
         }
     }
 }
@@ -694,6 +733,12 @@ extension GuestControlMessage: GuestWireMessage {
             let f = try WireFields(members, type, keys: ["code", "signal"])
             message = .agentExited(
                 AgentExited(code: try f.integer("code"), signal: try f.integer("signal")))
+        case "flushed":
+            let f = try WireFields(members, type, keys: ["token", "frozen", "synced"])
+            message = .flushed(
+                Flushed(
+                    token: try f.string("token"), frozen: try f.integer("frozen"),
+                    synced: try f.bool("synced")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -749,6 +794,10 @@ extension GuestControlMessage: GuestWireMessage {
         case .agentExited(let exited):
             members["code"] = WireJSON.integer(exited.code)
             members["signal"] = WireJSON.integer(exited.signal)
+        case .flushed(let flushed):
+            members["token"] = .string(flushed.token)
+            members["frozen"] = WireJSON.integer(flushed.frozen)
+            members["synced"] = .bool(flushed.synced)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -800,6 +849,10 @@ extension GuestControlMessage: GuestWireMessage {
         case .agentExited(let exited):
             try check.integer(exited.code, "code", GuestLimits.agentExitCode)
             try check.integer(exited.signal, "signal", GuestLimits.agentSignal)
+        case .flushed(let flushed):
+            try check.string(
+                flushed.token, "token", .identifier, GuestLimits.identifierBytes)
+            try check.integer(flushed.frozen, "frozen", GuestLimits.frozen)
         }
     }
 }
@@ -878,6 +931,9 @@ extension HostControlMessage: GuestWireMessage {
         case "signal":
             let f = try WireFields(members, type, keys: ["name"])
             message = .signal(try f.choice("name", RunSignal.self))
+        case "flush":
+            let f = try WireFields(members, type, keys: ["token"])
+            message = .flush(Flush(token: try f.string("token")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -934,6 +990,8 @@ extension HostControlMessage: GuestWireMessage {
             members["stderr"] = .string(start.stderr.rawValue)
         case .signal(let signal):
             members["name"] = .string(signal.rawValue)
+        case .flush(let flush):
+            members["token"] = .string(flush.token)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -976,6 +1034,8 @@ extension HostControlMessage: GuestWireMessage {
             try check.string(start.term, "term", .identifier, GuestLimits.termBytes)
         case .signal:
             break
+        case .flush(let flush):
+            try check.string(flush.token, "token", .identifier, GuestLimits.identifierBytes)
         }
     }
 }
@@ -1353,6 +1413,12 @@ struct WireFields {
         let value = value(key)
         guard case .integer(let number) = value else { throw wrongKind(key, value, "a number") }
         return number
+    }
+
+    func bool(_ key: String) throws(AviaryError) -> Bool {
+        let value = value(key)
+        guard case .bool(let flag) = value else { throw wrongKind(key, value, "a boolean") }
+        return flag
     }
 
     func array(_ key: String, limit: Int) throws(AviaryError) -> [WireValue] {

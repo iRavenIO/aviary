@@ -10,23 +10,48 @@ public enum ChangeKind: String, Sendable, Codable, CaseIterable {
     case typeChanged = "type-changed"
 }
 
+/// Ruling H24. `held` stays in the schema and is not written in v1 (H2).
 public enum ChangeDecision: String, Sendable, Codable, CaseIterable {
     case pending, held, applied, skipped, discarded
 }
 
+/// Ruling H15: the marks the daemon puts on a change.
+public enum ChangeFlag: String, Sendable, Codable, CaseIterable, Comparable {
+    case protected
+    case executableAdded
+    case symlink
+    case special
+    case hiddenChars
+    case large
+    case binary
+    case ignored
+    case notAppliable
+
+    public static func < (a: ChangeFlag, b: ChangeFlag) -> Bool { a.rawValue < b.rawValue }
+}
+
 /// Spec 13.10, table `changes` (key: changesetId, path).
+///
+/// The table has no column for the old path of a rename or for the reason a change is not
+/// appliable (H12). Both travel in the `flags` column, which holds a JSON object with the keys
+/// `flags`, `oldPath` and `reason`. No migration is needed (H29).
 public struct Change: Sendable, Equatable, Codable {
     public var changesetId: String
     public var path: String
     public var kind: ChangeKind
-    public var flags: RecordJSON?
+    public var flags: Set<ChangeFlag>
+    /// The path before a `renamed` change.
+    public var oldPath: String?
+    /// Why a `notAppliable` change cannot be applied (H12).
+    public var reason: String?
     public var baseHash: String?
     public var agentHash: String?
     public var mode: Int?
     public var decision: ChangeDecision
 
     public init(
-        changesetId: String, path: String, kind: ChangeKind, flags: RecordJSON? = nil,
+        changesetId: String, path: String, kind: ChangeKind, flags: Set<ChangeFlag> = [],
+        oldPath: String? = nil, reason: String? = nil,
         baseHash: String? = nil, agentHash: String? = nil, mode: Int? = nil,
         decision: ChangeDecision = .pending
     ) {
@@ -34,6 +59,8 @@ public struct Change: Sendable, Equatable, Codable {
         self.path = path
         self.kind = kind
         self.flags = flags
+        self.oldPath = oldPath
+        self.reason = reason
         self.baseHash = baseHash
         self.agentHash = agentHash
         self.mode = mode

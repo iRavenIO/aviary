@@ -180,8 +180,8 @@ func expectedValues() map[string]Message {
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 376 {
-		t.Errorf("cases.json has %d cases, want 376", len(cases))
+	if len(cases) != 402 {
+		t.Errorf("cases.json has %d cases, want 402", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}
@@ -450,6 +450,7 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"agentExitCodeMax":      AgentExitCodeMax,
 		"agentSignalMax":        AgentSignalMax,
 		"terminalPayloadBytes":  TerminalPayloadBytes,
+		"frozenMax":             FrozenMax,
 		"portControl":           int64(PortControl),
 		"portTerminal":          int64(PortTerminal),
 		"portEvents":            int64(PortEvents),

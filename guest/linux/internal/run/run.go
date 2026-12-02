@@ -77,6 +77,10 @@ type Config struct {
 	// Sessions kills every process of the agent's session. Nil means
 	// ProcSessions, which scans /proc.
 	Sessions SessionKiller
+	// Flush stops processes and syncs the share for flush. Nil means the
+	// system's (flush_linux.go); off Linux there is none and flush answers
+	// with synced false.
+	Flush FlushOps
 	// InputQueue overrides InputQueueBytes; zero keeps it.
 	InputQueue int
 	// Log receives one line per event; no secret values. Nil discards.
@@ -128,6 +132,9 @@ func New(cfg Config) *Runner {
 	}
 	if cfg.Sessions == nil {
 		cfg.Sessions = ProcSessions{Dir: "/proc"}
+	}
+	if cfg.Flush == nil {
+		cfg.Flush = systemFlushOps()
 	}
 	if cfg.InputQueue <= 0 {
 		cfg.InputQueue = InputQueueBytes

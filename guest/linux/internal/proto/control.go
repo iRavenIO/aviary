@@ -16,10 +16,10 @@ import (
 // a value of the wrong kind are refused. Both sides write canonical JSON
 // (RFC 8785) and read any valid JSON.
 //
-// The run-VM messages configureRun, startAgent, signal and agentExited are in
-// run.go; restoreState and collectState, which start a transfer of saved
-// agent state on the bulk channel, are in bulk.go. The others of spec 14.3
-// (flushed, sensorState, flush) are later work and are refused as unknown.
+// The run-VM messages configureRun, startAgent, signal, agentExited, flush and
+// flushed are in run.go; restoreState and collectState, which start a
+// transfer of saved agent state on the bulk channel, are in bulk.go. The last
+// one of spec 14.3, sensorState, is later work and is refused as unknown.
 //
 // Integers are int64 everywhere, so a value from the wire is never cut down
 // before it is checked.
@@ -514,6 +514,10 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 	case "agentExited":
 		f := newFields(members, typ, "code", "signal")
 		m, err = AgentExited{Code: f.integer("code"), Signal: f.integer("signal")}, f.err
+	case "flushed":
+		f := newFields(members, typ, "token", "frozen", "synced")
+		m = Flushed{Token: f.string("token"), Frozen: f.integer("frozen"), Synced: f.boolean("synced")}
+		err = f.err
 	default:
 		return nil, unknownType(typ, contextGuestControl)
 	}
@@ -566,6 +570,9 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 	case "signal":
 		f := newFields(members, typ, "name")
 		m, err = Signal{Name: f.string("name")}, f.err
+	case "flush":
+		f := newFields(members, typ, "token")
+		m, err = Flush{Token: f.string("token")}, f.err
 	case "restoreState":
 		m, err = RestoreState{}, newFields(members, typ).err
 	case "collectState":

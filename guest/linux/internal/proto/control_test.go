@@ -40,6 +40,8 @@ func TestUnknownMessageTypeAndFieldAreRefused(t *testing.T) {
 
 func TestRunVMMessagesAreRefusedInM1(t *testing.T) {
 	for _, typ := range []string{
+		// flush and flushed are known since protocol 2; without their fields
+		// they are still refused.
 		"agentExited", "flushed", "sensorState", "configureRun", "startAgent", "signal", "flush",
 	} {
 		payload := []byte(`{"type":"` + typ + `"}`)
