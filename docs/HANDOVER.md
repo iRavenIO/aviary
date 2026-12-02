@@ -191,9 +191,20 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, after M3 wave C
+### State on 2 December 2026, M4 planned
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- M3 is closed: `make m3-gate` passed, commit `a8c1818` is pushed. Two unstable tests were fixed on the way; both were faults of the test.
+- M4 (changes) is planned and not started: `docs/plans/m4-plan.md` with rulings H1 to H32, and `docs/plans/m4-survey.md` (requirements in parts A to G, the code in part H, the files each task owns at the end). Amendment C11 adds the call `resumeApply`.
+- The plan has three waves. A: `av-diff`, safe file operations, the journal, storage functions, the guest flush message. B: the apply planner and executor with undo and recovery, the `av-diff` runner under `diff.sb`, the checkpoint in the run path. C: the daemon API, `aviary review`, the Review window, the scenarios on real VMs and `make m4-gate`.
+- Open and not in M4: the hourly retention sweep for old workspaces, checkpoints and undo data (ruling H30). It must be built before the full v1.
+- Ledger for M4: `~/.claude/ledgers/aviary/m4.md`.
+- Next: wave A of M4, tasks 1 to 6.
+
+### State on 2 December 2026, after M3 wave C
+
+An older subsection; the one above is newer.
 
 - M3 wave C is built: the daemon starts a gateway (`av-netstack`, `av-proxy`, `av-injector`) for every run VM and build VM, stores the helpers' records, and has the credential commands (`aviary credential set`, `list`, `remove`) and the daemon call that adds an allow rule to a running gateway (no command or screen for it yet). Rulings G21 to G25 are in `docs/plans/m3-plan.md`.
 - Real VM: the `gateway` scenario passes. It builds the base image through the build gateway, then runs a probe in allowlist mode and in open mode against real hosts that need no credential (ruling G22). 19 of 19 checks passed on 2 December 2026 (macOS 27.2.1), in the fifth run. Runs one to three stopped at the two faults of rulings G24 and G25; run four failed one check through a fault of the scenario's own query.

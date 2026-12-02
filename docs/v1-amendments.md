@@ -339,6 +339,17 @@ makes the CA is the reviewed Go package of M3 wave A; `aviaryd` would have neede
 X.509 writer in Swift. The promise of 10.6 that the key is never on disk and never logged is
 unchanged. A build gets its certificate the same way.
 
+### C11. One call for an interrupted apply (spec 9.8, 14.1)
+
+The specification says that after a crash in the middle of an Apply the person is offered
+Finish or Undo, and it names no daemon call for that choice. v1 adds one method to the Changes
+group: `resumeApply(applyId, choice)`, where the choice is `finish` or `undo`. `changeSet(id)`
+reports an interrupted apply so a client knows to ask.
+
+Reason: `apply` takes selections and starts a new apply, and `undo` is defined for a finished
+one. Using either for a half-done apply would give one call two meanings. The M4 plan, ruling
+H25, has the detail.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.
