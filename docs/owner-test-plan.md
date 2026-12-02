@@ -434,6 +434,24 @@ without a state; when the transfer itself failed or took too long, the stored st
 - A restore that fails on a real VM, and the `state.bad` file it leaves. Tested with fakes.
 - A stop of a run with a large saved state (the terminal waits up to 75 seconds for the end).
 
-## 8. M3 and later
+## 8. M3: the gateway
+
+Not built yet. The plan is `docs/plans/m3-plan.md`.
+
+### 8.1 Waiting on the owner
+
+1. A real Claude credential. Vault names `kv/platform/anthropic`, but it held no current
+   value on 2 December 2026. Put a key there, or enter it with `aviary credential set` once
+   M3 is built. Task 23 of the plan (Claude Code answers a prompt in both network modes) needs
+   it and has not run.
+
+### 8.2 Decided without the owner, to confirm
+
+1. A blocked placeholder or foreign credential does not pause the run in v1; it is blocked
+   and recorded (amendment C8).
+2. `aviary credential set`, `list` and `remove` exist in v1 (amendment C9).
+3. An Allow adds a rule even when its id is in `run.network.disable` (ruling G1).
+
+## 9. M4 and later
 
 Added as each milestone is built.

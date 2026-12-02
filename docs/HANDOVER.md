@@ -202,7 +202,7 @@ This subsection is the newest of section 14. Where they differ, this one is righ
 - Gates: `make m2b-gate` (no VM) and `make m2b-integration` (four scenarios, needs `AVIARY_ALLOW_VM=1`).
 - Two old timing tests fail now and then when the whole Swift suite runs in parallel on a loaded Mac: `RunCoordinatorTests.vmThatStopsWhileTheRunStartsFailsTheRunAtOnce` and `GuestChannelsTests.aFloodIsLimited` (each once in four full runs on 2 December; alone they passed six of six). They are open: make them independent of timing before M3 adds load.
 - The fixes of T18 had the manager's checks and the real runs, but no fourth review.
-- Next: M3 (the gateway and the keys), in the order of `docs/plans/roadmap.md`. Real credentials come from Vault only.
+- Next: M3 (the gateway and the keys). The plan is `docs/plans/m3-plan.md` (rulings G1 to G18, amendments C8 and C9, three waves); its facts are in `docs/plans/m3-survey.md`. Nothing of it is built. The Allow question is closed by G1. Vault names `kv/platform/anthropic` but holds no current value (checked 2 December), so the run with a real credential (task 23) is an owner step.
 
 ### State on 2 December 2026, after M2b waves A and B
 

@@ -16,7 +16,7 @@ commits are measured.
 | M0 | Foundations | 10% | 100% | Built, reviewed, pushed |
 | M1 | Linux VM and images | 15% | 97% | Built and run on real VMs; the optional load timing is left |
 | M2 | Run path | 15% | 97% | M2a built and run on real VMs, 8 of 8 scenarios. M2b waves A and B (attach, the terminal recording, sleep and disk pauses, the folder access check, the tracked-file warning, the login service wrapper) built, reviewed and run on real VMs; wave C (image commands behind XPC, saved agent state) built, reviewed twice and run on real VMs. Left: the owner's hand tests |
-| M3 | Gateway | 17% | 0% | Not planned; the base netstack exists from M1 |
+| M3 | Gateway | 17% | 3% | Planned on 2 December (`docs/plans/m3-plan.md`, survey `m3-survey.md`); the base netstack exists from M1; nothing else is built |
 | M4 | Changes | 12% | 0% | Not planned |
 | M5 | Record | 10% | 0% | Not planned |
 | M6 | Screens | 10% | 40% | Part a (the preview: Dashboard, Runs, Images, Settings, menu bar, the app's own background service) built and tried on real VMs; part b is the rest of ADR 0006 |
@@ -188,7 +188,7 @@ less quota.
 2. Confirm the Ubuntu key fingerprint (`docs/owner-test-plan.md` step 3.4).
 3. Go through `docs/owner-test-plan.md` sections 1 and 3.
 4. A real credential for spike 3 and the Claude Code bring-up, if it is not in Vault.
-5. Before M3: the Allow answer for `run.network.disable`.
+5. (Decided on 2 December by M3 ruling G1: Allow adds the rule.) A real Claude credential for task 23 of the M3 plan: Vault names `kv/platform/anthropic` but holds no current value.
 6. Before M6: the 13 colour pairs.
 7. Before any public step: the check of the name, the two PDFs, a Developer ID.
 

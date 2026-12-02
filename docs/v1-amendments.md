@@ -243,6 +243,8 @@ The review suggests one gateway process per run (network stack and proxy togethe
 
 Spike 1 adds one fact: a listener inside the network stack, in the same process, served the guest at about 2 Gbit/s. It did not measure a hand-off to a second process, so it does not decide the question. Spike 3 builds the interception and is the place to compare.
 
+Settled by the managing session on 2 December 2026 (M3 ruling G2): the two helpers stay separate, as the specification says. A fault in the frame parser must not reach the run CA key, which lives in the proxy.
+
 ### C4. A preview release before the full v1 (spec 16, ADR 0006)
 
 The owner wants an app with every section visible before the full v1 is done, and confirmed
@@ -307,6 +309,22 @@ The specification lists `subscribeBuild(buildId, sink)`, a sink in the client th
 Change, decided by the managing session on 2 December 2026 (M2b ruling T14): v1 builds `readBuildLog(buildId, offset)` in its place. One call returns at most 64 KiB of the log, the next offset and whether the build has ended. `listBuilds` and `imageStatus` give the state. `aviary image build` and `aviary image logs -f` ask once a second.
 
 Reason: a pull cannot flood a client, and the daemon keeps no list of sinks and no rule for a slow one. A build log grows by a few lines a second, so a pull once a second loses nothing a person can see. The sink can come back if a screen needs it.
+
+### C8. A network alert blocks and records; it does not pause (spec 7.10, NP-13, NP-15, NP-16, S-11)
+
+The specification pauses the VM, cuts its network and notifies when a placeholder goes to the wrong place or a foreign credential reaches a model API.
+
+Change, decided by the managing session on 2 December 2026 (M3 ruling G5): v1 blocks the request, records an alert and adds a note to the run. The run goes on. The four tests expect "blocked and recorded".
+
+Reason: ADR 0006 defers the monitor's pause rules and canaries, so v1 has no pause to give the person a choice. The placeholder is worth nothing outside the injector, so a blocked request leaks nothing. Ending the run for it would punish a false alarm. The pause comes back with the monitor.
+
+### C9. Credential commands in the CLI (spec 12.7, 14.2)
+
+The specification gives credentials a sheet in Settings and no command.
+
+Change, decided by the managing session on 2 December 2026 (M3 ruling G14): v1 adds `aviary credential set <slot>`, `list` and `remove`. `set` reads the secret from a terminal prompt with no echo or from standard input, never from an argument, a file path or the environment. `list` never prints a secret.
+
+Reason: the gateway is built before the Settings screen, and the owner needs a way to enter a key for the hand tests. The command stays afterwards for scripts. The Test button waits for the screen.
 
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
