@@ -83,7 +83,12 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
         failed.close()
     }
 
-    private func perform<T: Sendable>(
+    /// - Parameters:
+    ///   - limit: the time limit of this call; the client's own limit when nil.
+    ///   - retry: whether a failed call on a kept connection may be sent again. It must be false
+    ///     for a call that changes the project: a second send could apply twice.
+    fileprivate func perform<T: Sendable>(
+        limit customLimit: TimeInterval? = nil, retry: Bool = true,
         _ call: @escaping @Sendable (DaemonConnection) async throws -> T
     ) async throws -> T {
         var attempt = 0
@@ -91,7 +96,7 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
             attempt += 1
             let (conn, reused) = try current()
             let timedOut = Flag()
-            let limit = timeout
+            let limit = customLimit ?? timeout
             let timer = Task {
                 try? await Task.sleep(nanoseconds: UInt64(max(0, limit) * 1_000_000_000))
                 guard !Task.isCancelled else { return }
@@ -109,9 +114,59 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
                     throw AviaryError(
                         .internal, message: "The Aviary daemon did not answer in time.")
                 }
-                if reused && attempt == 1 { continue }
+                if retry && reused && attempt == 1 { continue }
                 throw error
             }
+        }
+    }
+}
+
+// MARK: Changes
+
+/// The seven change calls of the Review window (M4 plan task 13). Tests use a fake.
+public protocol ChangesClient: Sendable {
+    func changeSets(runId: String) async throws -> [ChangeSetSummary]
+    func changeSet(_ request: ChangeSetRequest) async throws -> ChangeSetPage
+    func apply(_ request: ApplyChangesRequest) async throws -> ApplyResult
+    func discard(_ request: ChangeSetRef) async throws -> ChangeSetSummary
+    func undo(_ request: ApplyRef) async throws -> ApplyResult
+    func fileDiff(_ request: FileDiffRequest) async throws -> FileDiffReply
+    func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult
+}
+
+extension LiveDaemonClient: ChangesClient {
+    /// Spec is silent: the limit of a call that writes into the project. A large apply takes
+    /// longer than the 2 seconds of a read.
+    static let writeLimit: TimeInterval = 300
+
+    public func changeSets(runId: String) async throws -> [ChangeSetSummary] {
+        try await perform { try await $0.changeSets(runId: runId) }
+    }
+
+    public func changeSet(_ request: ChangeSetRequest) async throws -> ChangeSetPage {
+        try await perform { try await $0.changeSet(request) }
+    }
+
+    public func apply(_ request: ApplyChangesRequest) async throws -> ApplyResult {
+        try await perform(limit: Self.writeLimit, retry: false) { try await $0.apply(request) }
+    }
+
+    public func discard(_ request: ChangeSetRef) async throws -> ChangeSetSummary {
+        try await perform(retry: false) { try await $0.discard(request) }
+    }
+
+    public func undo(_ request: ApplyRef) async throws -> ApplyResult {
+        try await perform(limit: Self.writeLimit, retry: false) { try await $0.undo(request) }
+    }
+
+    public func fileDiff(_ request: FileDiffRequest) async throws -> FileDiffReply {
+        // A diff is made on request and can take longer than a plain read (H16).
+        try await perform(limit: 30) { try await $0.fileDiff(request) }
+    }
+
+    public func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult {
+        try await perform(limit: Self.writeLimit, retry: false) {
+            try await $0.resumeApply(request)
         }
     }
 }

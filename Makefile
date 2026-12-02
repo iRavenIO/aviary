@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-integration
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-gate m4-integration
 
 build: build-go build-swift app
 
@@ -258,6 +258,16 @@ m3-gate:
 	if [ $$status -eq 0 ]; then echo "m3-gate: passed"; else echo "m3-gate: failed" >&2; fi; \
 	exit $$status
 
+# The M4 gate: the M3 gate (every Swift, Go and Xcode test, lint), av-diff with the race
+# detector and the sandbox profile of av-diff. The real VM scenarios are `m4-integration`.
+m4-gate:
+	@status=0; \
+	{ $(MAKE) m3-gate \
+	&& (cd helpers/av-diff && GOPROXY=off $(GO) vet ./... && GOPROXY=off $(GO) test -race ./...) \
+	&& bash tests/security/sandbox-diff.sh; } || status=$$?; \
+	if [ $$status -eq 0 ]; then echo "m4-gate: passed"; else echo "m4-gate: failed" >&2; fi; \
+	exit $$status
+
 # The VM scenario of M3 plan task 22. It boots VMs, so this target refuses without
 # AVIARY_ALLOW_VM=1.
 m3-integration:
@@ -266,10 +276,14 @@ m3-integration:
 	"$$(swift build --show-bin-path)/aviary-integration" gateway
 	@echo "m3-integration: passed"
 
-# The VM scenario of M4 plan task 10. It boots a VM, so this target refuses without
+# The VM scenarios of M4 plan tasks 10 and 14. They boot VMs, so this target refuses without
 # AVIARY_ALLOW_VM=1.
+M4_SCENARIOS := run-checkpoint run-apply-undo run-hostile-workspace
+
 m4-integration:
 	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m4-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }
 	$(MAKE) integration-build
-	"$$(swift build --show-bin-path)/aviary-integration" run-checkpoint
+	@set -e; for s in $(M4_SCENARIOS); do \
+		echo "m4-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
+	done
 	@echo "m4-integration: passed"

@@ -54,8 +54,13 @@ enum RunText {
 
     /// `finished in <time> · changes kept in <folder>`, as `RunBanner.resultLine` words it, without
     /// the prefix. The folder comes from the daemon, so it is cleaned. No folder, no second part.
-    static func resultLine(elapsed: String, folder: String?) -> String {
+    static func resultLine(elapsed: String, folder: String?, changes: Int? = nil) -> String {
         var text = "finished in " + elapsed
+        // Ruling H28: "N files changed · review open in Aviary", only when there is a change set.
+        if let changes, changes > 0 {
+            text += " \u{00B7} " + (changes == 1 ? "1 file changed" : "\(changes) files changed")
+            text += " \u{00B7} review open in Aviary"
+        }
         if let folder, !folder.isEmpty {
             text += " \u{00B7} changes kept in " + SafeText.clean(folder, keepNewlines: false)
         }

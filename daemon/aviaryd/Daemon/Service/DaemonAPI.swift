@@ -535,6 +535,65 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    // MARK: Changes (M4 task 11). Checks: `ChangeRequests`; ids against the database: service.
+
+    func changeSets(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> [ChangeSetSummary] in
+            try await services.changes.changeSets(run: try Self.runID(runId))
+        }
+    }
+
+    func changeSet(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> ChangeSetPage in
+            try await services.changes.changeSet(try ChangeRequests.changeSet(request))
+        }
+    }
+
+    func apply(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ApplyResult in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.changes.apply(try ChangeRequests.apply(request))
+        }
+    }
+
+    func discard(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ChangeSetSummary in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.changes.discard(try ChangeRequests.discard(request))
+        }
+    }
+
+    func undo(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ApplyResult in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.changes.undo(try ChangeRequests.undo(request))
+        }
+    }
+
+    func fileDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> FileDiffReply in
+            try await services.changes.fileDiff(try ChangeRequests.fileDiff(request))
+        }
+    }
+
+    func resumeApply(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ApplyResult in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.changes.resumeApply(try ChangeRequests.resume(request))
+        }
+    }
+
     /// Closes the daemon's end of the terminal socket. A closed or null handle is left alone.
     static func closeDaemonCopy(of terminal: FileHandle) {
         guard terminal !== FileHandle.nullDevice else { return }

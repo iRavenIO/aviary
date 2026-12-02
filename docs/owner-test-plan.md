@@ -545,3 +545,55 @@ Not verified:
   can stay in the project. It is listed as kept and is safe to delete by hand (ruling H34).
 - One row that changed on disk since the review stops the whole apply; deselect it and apply
   again (ruling H34).
+
+### 9.3 M4 wave C (2 December 2026): Review, Apply and Undo by hand
+
+Use a Debug build and a root of its own, as in section 5 (`make app`, then open the app and
+copy the command from Dashboard). Work in a scratch git project, not in a project you need.
+
+| Step | Do | Expected |
+|---|---|---|
+| 9.3.1 | In the scratch project run `aviary run` and let the agent change one file, add one file and delete one file. End the run. | The last line reads `finished in <time> · 3 files changed · review open in Aviary`. The project folder is unchanged: `git status` shows nothing new |
+| 9.3.2 | `aviary review <run-id>` (the id is on the Runs page; `aviary ps` lists only active runs) | One count line in the terminal. The Aviary app comes to the front with a Review window for that run |
+| 9.3.3 | On the Runs page select the run | A chip with the number of changes. Pressing it opens the same Review window |
+| 9.3.4 | In the Review window select each row | The diff of the file on the right: added lines green, removed lines red. A binary file shows a note, not text |
+| 9.3.5 | Untick one row, then press Apply | Only the ticked rows arrive in the project. `git status` shows exactly them. The window shows the apply as done |
+| 9.3.6 | Press Undo | The project is as before step 9.3.5. A second Undo is refused with a plain message |
+| 9.3.7 | Run again. Before Apply, edit by hand a file the agent also edited. Then Apply everything | The apply stops, nothing is written, and the window names the row that stopped it. Your edit is intact |
+| 9.3.8 | Run again and press Discard | The change set is gone from the Runs page. The project is unchanged |
+| 9.3.9 | In Terminal: `open "aviary://review/<run-id>"` | The Review window of that run opens. A made-up id opens nothing or shows a plain message |
+
+Verified on real VMs on 2 December 2026, each scenario once after its last fix
+(`make m4-integration`): `run-checkpoint`, `run-apply-undo` (15 checks: the change set over the
+daemon's API, the diff of one file, apply of all rows, the project byte-identical to the
+agent's result, modes, Undo, a second Undo refused, a conflict with a hand edit that is not
+overwritten) and `run-hostile-workspace`.
+`run-apply-undo` passed again after the review fixes; the other two were not run again.
+`make m4-gate` passed in full after the fixes.
+
+Found by the first real run and fixed (ruling H35): a project folder that was deleted and made
+again at the same path could never be applied to. The record now follows the folder at each
+run start.
+
+Changed after the one review of wave C (`docs/plans/m4-review-c.md`, ruling H36): each run now
+records the identity of the project folder it started on, and Apply, Undo and resume check
+against that record. If you delete the project folder and make it again between a run and its
+Apply, expect a refusal that says the folder was moved or replaced. After Undo only the rows
+that Undo restored are ticked again.
+
+Known fault, open: inside the VM `chmod` on a file that came from the project fails
+("Operation not permitted"), because the guest shows those files as owned by root. The agent
+can still edit, replace and delete them, and `chmod` works on a file the agent made itself.
+An agent that needs `chmod +x` on an existing file must copy it, change the copy and move it
+back. A fix belongs to the guest's mount (user mapping) and is not planned yet.
+
+Not verified:
+
+- Nothing of the Review window was seen on screen by anyone. Its model has unit tests only.
+- The Up and Down keys in the row list, and whether an empty window appears at launch.
+- The Review window differs from the specification where the daemon's API gives no data yet:
+  conflicts show only after an apply reports them, rows show no added and removed line
+  counts, the diff is unified only, and the "Yours" column of a conflict is a text note.
+- Apply progress is not sent to the app; a large apply shows no progress bar.
+- Cancelling a running diff, and the retention sweep of old change sets (ruling H30).
+- Checkpoint timing for a large project (10,000 files, ruling H31).

@@ -188,6 +188,10 @@ public struct LiveRunWorkspaces: RunWorkspaces {
                 let builder = WorkspaceBuilder(
                     data: data, vmLocalNames: config.vmLocalNames, exclude: config.exclude)
                 let outcome = try builder.build(project: root, share: share, run: run, vm: vm)
+                // H36: the folder this run was made from, for the checks of apply and Undo.
+                try RunProjectIdentity.write(
+                    FolderIdentity(device: UInt64(root.device), inode: UInt64(root.inode)),
+                    data: data, run: run)
                 return RunWorkspaceOutcome(
                     vmLocalFolders: Self.vmLocalFolders(
                         names: config.vmLocalNames, skipped: outcome.baseline.skippedVMLocal),

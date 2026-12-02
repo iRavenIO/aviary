@@ -12,6 +12,7 @@ struct RunsPage: View {
     /// The clock for the row times. Tests pass a fixed one.
     private let now: () -> Date
     @State private var stopping: RunSummary?
+    @Environment(\.openWindow) private var openWindow
 
     init(model: AppModel, now: @escaping () -> Date = { Date() }) {
         self.model = model
@@ -41,6 +42,8 @@ struct RunsPage: View {
         .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
+        // Asks the daemon about the change sets of ended runs when the list changes (test UX-4).
+        .task(id: model.runs) { await model.changes.refresh(runs: model.runs) }
         .alert(
             "Stop this run?", isPresented: stopAlertShown, presenting: stopping
         ) { run in
@@ -49,6 +52,10 @@ struct RunsPage: View {
         } message: { _ in
             Text(AppModel.stopConfirmation)
         }
+    }
+
+    private func openReview(_ run: RunSummary) {
+        openWindow(id: ReviewWindowID.scene, value: run.id)
     }
 
     private var stopAlertShown: Binding<Bool> {
@@ -81,6 +88,8 @@ struct RunsPage: View {
                 if let run = model.selectedRun {
                     RunDetailPane(
                         run: run, duration: model.duration(of: run),
+                        chip: model.changes.chip(for: run),
+                        onReview: { openReview(run) },
                         onStop: { stopping = run },
                         onClose: { model.selectedRunID = nil }
                     )
@@ -122,14 +131,18 @@ struct RunsPage: View {
         // The row's own menu lists actions the preview does not have, so it is hidden; the
         // context menu below holds the actions that work.
         RunRow(
-            RunsRowMapper.model(run, now: now()), selected: run.id == model.selectedRunID,
-            showsMenu: false, showsChange: false
+            RunsRowMapper.model(run, now: now(), chip: model.changes.chip(for: run)),
+            selected: run.id == model.selectedRunID,
+            showsMenu: false, showsChange: true
         )
         .contentShape(Rectangle())
         .onTapGesture { model.selectedRunID = run.id }
         .contextMenu {
             if Formatting.isActive(run.state) {
                 Button("Stop") { stopping = run }
+            }
+            if RunsRowMapper.hasChanges(model.changes.chip(for: run)) {
+                Button("Review changes") { openReview(run) }
             }
             if RunsFolder.exists(run.outputFolder) {
                 Button("Show Output Folder") { RunsFolder.reveal(run.outputFolder) }
@@ -141,7 +154,17 @@ struct RunsPage: View {
 
 /// Turns a `RunSummary` into what `RunRow` shows.
 enum RunsRowMapper {
-    static func model(_ run: RunSummary, now: Date) -> RunRowModel {
+    /// The change chip of the design system for a daemon chip. The run state and the change
+    /// status stay apart (test UX-4): a pending change and a direct write differ in symbol
+    /// and in text.
+    static func changeStatus(_ chip: RunChangeChip) -> AviaryDesignSystem.ChangeStatus {
+        AviaryDesignSystem.ChangeStatus(rawValue: chip.status.rawValue) ?? .none
+    }
+
+    /// Whether the run has a change set the window can show.
+    static func hasChanges(_ chip: RunChangeChip) -> Bool { chip.status != .none }
+
+    static func model(_ run: RunSummary, now: Date, chip: RunChangeChip = .none) -> RunRowModel {
         let state = AviaryDesignSystem.RunState(rawValue: run.state.rawValue) ?? .failed
         let started = run.startedAt.map(Formatting.date(from:))
         let ended = run.endedAt.map(Formatting.date(from:))
@@ -149,7 +172,8 @@ enum RunsRowMapper {
             id: run.id, agentName: agentName(run.agentId), agentColor: agentColor(run.agentId),
             projectName: run.projectId, state: state,
             elapsed: started.map { now.timeIntervalSince($0) },
-            endedAgo: ended.map { now.timeIntervalSince($0) })
+            endedAgo: ended.map { now.timeIntervalSince($0) },
+            change: changeStatus(chip), toReview: chip.toReview, applied: chip.applied)
     }
 
     // Spec spells out three agents (4.3); any other id is shown as it is.
@@ -188,5 +212,12 @@ enum RunsFolder {
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+extension RunsRowMapper {
+    /// The chip text of spec 4.3, as the Info rows and the tests read it.
+    static func changeText(_ chip: RunChangeChip) -> String {
+        changeStatus(chip).chipText(toReview: chip.toReview, applied: chip.applied)
     }
 }

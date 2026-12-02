@@ -8,6 +8,8 @@ import SwiftUI
 struct RunDetailPane: View {
     let run: RunSummary
     let duration: String?
+    var chip: RunChangeChip = .none
+    var onReview: () -> Void = {}
     let onStop: () -> Void
     let onClose: () -> Void
 
@@ -62,6 +64,7 @@ struct RunDetailPane: View {
             rows.append(KeyValueRow(key: "Duration", value: duration + live))
         }
         rows.append(KeyValueRow(key: "Status", value: state.word))
+        rows.append(KeyValueRow(key: "Changes", value: RunsRowMapper.changeText(chip)))
         if let code = run.exitCode {
             rows.append(KeyValueRow(key: "Exit code", value: String(code)))
         }
@@ -76,6 +79,11 @@ struct RunDetailPane: View {
         HStack(spacing: Tokens.Spacing.s) {
             if Formatting.isActive(run.state) {
                 Button("Stop", role: .destructive, action: onStop)
+            }
+            if RunsRowMapper.hasChanges(chip) {
+                // Ruling H27: "Review changes" opens the Review window of this run.
+                Button("Review changes", action: onReview)
+                    .accessibilityLabel("Review changes of this run")
             }
             if RunsFolder.exists(run.outputFolder) {
                 Button("Show Output Folder") { RunsFolder.reveal(run.outputFolder) }

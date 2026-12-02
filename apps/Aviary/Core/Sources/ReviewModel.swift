@@ -1,0 +1,532 @@
+import AviaryKit
+import Foundation
+import Observation
+
+/// The three groups of the file list (spec 5.12), plus the collapsed group of ignored files
+/// (spec 9.6, ruling H14).
+public enum ReviewGroup: String, Sendable, CaseIterable {
+    case attention
+    case conflicts
+    case changes
+    case ignored
+
+    public var title: String {
+        switch self {
+        case .attention: "Needs attention"
+        case .conflicts: "Conflicts"
+        case .changes: "Changes"
+        case .ignored: "Ignored by .gitignore"
+        }
+    }
+}
+
+/// What the window says after an apply, an Undo or a resume. Plain text, made from the daemon's
+/// `ApplyResult`.
+public struct ReviewOutcome: Equatable, Sendable {
+    public enum Kind: Sendable, Equatable { case applied, rolledBack, undone, undoPending }
+
+    public var kind: Kind
+    public var headline: String
+    public var details: [String]
+    /// For a rollback: the row that stopped the apply (ruling H34), with its reason.
+    public var stoppedRow: String?
+    /// Paths Aviary left alone because someone else changed them (AI-11, H34).
+    public var kept: [String]
+}
+
+/// The state and the actions of the Review window for one run (M4 plan task 13). It holds no view
+/// code. File names come from the guest: the model keeps them as text and the views show them as
+/// text.
+@MainActor @Observable
+public final class ReviewModel {
+    public let runId: String
+
+    // MARK: State
+
+    public private(set) var summary: ChangeSetSummary?
+    public private(set) var rows: [ChangeRow] = []
+    /// Paths that are ticked.
+    public private(set) var selection: Set<String> = []
+    /// The row whose diff is on the right.
+    public private(set) var selectedPath: String?
+    public private(set) var diff: FileDiffReply?
+    public private(set) var diffError: String?
+    /// Paths whose diff was shown. A protected file can be ticked only after that (spec 5.12).
+    public private(set) var shownDiffs: Set<String> = []
+    /// Rows the last apply reported as `conflict`; they await a choice.
+    public private(set) var conflictPaths: Set<String> = []
+    public private(set) var resolutions: [String: ChangeResolution] = [:]
+    public private(set) var result: ApplyResult?
+    public private(set) var isLoaded = false
+    public private(set) var isBusy = false
+    public private(set) var errorText: String?
+
+    @ObservationIgnored private let client: any ChangesClient
+    @ObservationIgnored private let timeZone: TimeZone
+    @ObservationIgnored private var diffToken = 0
+    /// Called after a call that may have changed the change status, so the Runs list can ask
+    /// again.
+    @ObservationIgnored public var didChange: (@MainActor () -> Void)?
+
+    public init(runId: String, client: any ChangesClient, timeZone: TimeZone = .current) {
+        self.runId = runId
+        self.client = client
+        self.timeZone = timeZone
+    }
+
+    // MARK: Loading
+
+    /// Reads the run's change set and all its rows. A first load ticks the default rows.
+    public func load() async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let sets = try await client.changeSets(runId: runId)
+            // One change set per run in v1 (H2); the newest one wins if there are more.
+            summary = sets.max { $0.changeSet.createdAt < $1.changeSet.createdAt }
+            try await loadRows()
+            selection = Set(rows.filter(Self.isTickedByDefault).map(\.change.path))
+            isLoaded = true
+            errorText = nil
+        } catch {
+            errorText = Self.describe(error)
+            isLoaded = true
+        }
+    }
+
+    private func loadRows() async throws {
+        guard let summary else {
+            rows = []
+            return
+        }
+        var all: [ChangeRow] = []
+        var after: String?
+        // The page count is bounded so a daemon that never ends the list cannot hold the window.
+        for _ in 0..<200 {
+            let page = try await client.changeSet(
+                ChangeSetRequest(
+                    runId: runId, changeSetId: summary.changeSet.id, after: after,
+                    limit: ChangeSetRequest.maxLimit))
+            self.summary = page.summary
+            all += page.rows
+            guard let next = page.nextAfter else { break }
+            after = next
+        }
+        rows = all
+    }
+
+    // MARK: Rows
+
+    public static func isPending(_ row: ChangeRow) -> Bool {
+        row.change.decision == .pending || row.change.decision == .held
+    }
+
+    /// A row that can be ticked at all: it waits for a decision and is not `notAppliable` (H12).
+    public static func isSelectable(_ row: ChangeRow) -> Bool {
+        isPending(row) && !row.change.flags.contains(.notAppliable)
+    }
+
+    /// Protected rows and ignored rows start unticked (spec 5.12, ruling H14).
+    public static func isTickedByDefault(_ row: ChangeRow) -> Bool {
+        isSelectable(row) && !row.change.flags.contains(.protected)
+            && !row.change.flags.contains(.ignored)
+    }
+
+    public func row(_ path: String) -> ChangeRow? { rows.first { $0.change.path == path } }
+
+    public func group(of row: ChangeRow) -> ReviewGroup {
+        let flags = row.change.flags
+        if conflictPaths.contains(row.change.path) { return .conflicts }
+        if flags.contains(.ignored) && !flags.contains(.protected) { return .ignored }
+        if !flags.subtracting([.ignored]).isEmpty { return .attention }
+        return .changes
+    }
+
+    /// The non-empty groups in window order. Rows that were decided already stay visible, in
+    /// their group, so the list still shows what the apply did.
+    public var groups: [(group: ReviewGroup, rows: [ChangeRow])] {
+        ReviewGroup.allCases.compactMap { group in
+            let inGroup = rows.filter { self.group(of: $0) == group }
+            return inGroup.isEmpty ? nil : (group, inGroup)
+        }
+    }
+
+    public var attentionCount: Int {
+        rows.filter { Self.isPending($0) && group(of: $0) == .attention }.count
+    }
+
+    public var conflictCount: Int {
+        rows.filter { Self.isPending($0) && conflictPaths.contains($0.change.path) }.count
+    }
+
+    // MARK: Selection
+
+    public func isTicked(_ path: String) -> Bool { selection.contains(path) }
+
+    /// Whether the box of a row can be ticked now: the row is selectable, and a protected row
+    /// needs its diff shown first (spec 5.12). Unticking is always possible.
+    public func canTick(_ path: String) -> Bool {
+        guard let row = row(path), Self.isSelectable(row) else { return false }
+        if row.change.flags.contains(.protected) { return shownDiffs.contains(path) }
+        return true
+    }
+
+    /// Ticks or unticks a row. Returns whether the selection changed.
+    @discardableResult
+    public func toggle(_ path: String) -> Bool {
+        if selection.contains(path) {
+            selection.remove(path)
+            return true
+        }
+        guard canTick(path) else { return false }
+        selection.insert(path)
+        return true
+    }
+
+    // MARK: Diff
+
+    /// Makes a row the selected one and loads its diff. A diff that arrives after another row
+    /// was chosen is dropped.
+    public func show(_ path: String) async {
+        guard row(path) != nil else { return }
+        selectedPath = path
+        diff = nil
+        diffError = nil
+        diffToken += 1
+        let token = diffToken
+        do {
+            let reply = try await client.fileDiff(FileDiffRequest(runId: runId, path: path))
+            guard token == diffToken else { return }
+            diff = reply
+            shownDiffs.insert(path)
+        } catch {
+            guard token == diffToken else { return }
+            diffError = Self.describe(error)
+        }
+    }
+
+    // MARK: Conflicts
+
+    /// The choices offered for a conflicting row. Keep both is not offered for a deletion: the
+    /// agent's version is absent (ruling H18). Whether the project's file is absent is not known
+    /// to the window; the daemon refuses that case in the result.
+    public func resolutionChoices(for path: String) -> [ChangeResolution] {
+        guard let row = row(path), conflictPaths.contains(path) else { return [] }
+        return row.change.kind == .deleted
+            ? [.keepMine, .takeAgents] : [.keepMine, .takeAgents, .keepBoth]
+    }
+
+    public func resolve(_ path: String, as choice: ChangeResolution?) {
+        guard conflictPaths.contains(path) else { return }
+        if let choice, resolutionChoices(for: path).contains(choice) {
+            resolutions[path] = choice
+        } else if choice == nil {
+            resolutions[path] = nil
+        }
+    }
+
+    /// Ticked conflicting rows that have no choice yet. Apply stays off while there are any.
+    public var unresolvedConflicts: [String] {
+        selection.filter { conflictPaths.contains($0) && resolutions[$0] == nil }.sorted()
+    }
+
+    // MARK: Apply
+
+    public var interrupted: InterruptedApply? { summary?.interrupted.first }
+
+    public var canApply: Bool {
+        guard !isBusy, interrupted == nil, let summary else { return false }
+        let state = summary.changeSet.state
+        return !selection.isEmpty && unresolvedConflicts.isEmpty
+            && (state == .pending || state == .partial)
+    }
+
+    public var applyTitle: String {
+        selection.count == 1 ? "Apply 1 file" : "Apply \(selection.count) files"
+    }
+
+    /// The request `apply` sends: the ticked paths in path order, and the choices for the ticked
+    /// conflicting rows.
+    public func applyRequest() -> ApplyChangesRequest? {
+        guard let summary else { return nil }
+        let chosen = selection.sorted()
+        var choices: [String: ChangeResolution] = [:]
+        for path in chosen where conflictPaths.contains(path) {
+            if let choice = resolutions[path] { choices[path] = choice }
+        }
+        return ApplyChangesRequest(
+            runId: runId, changeSetId: summary.changeSet.id, selections: chosen,
+            resolutions: choices)
+    }
+
+    public func apply() async {
+        guard canApply, let request = applyRequest() else { return }
+        await perform { [client] in try await client.apply(request) }
+    }
+
+    public var canUndo: Bool {
+        !isBusy && interrupted == nil && summary?.undoableApplyId != nil
+    }
+
+    public func undo() async {
+        guard canUndo, let applyId = summary?.undoableApplyId else { return }
+        let ref = ApplyRef(runId: runId, applyId: applyId)
+        await perform { [client] in try await client.undo(ref) }
+    }
+
+    /// Finish or Undo for an interrupted apply (rulings H22, H25).
+    public func resume(_ choice: ResumeApplyChoice) async {
+        guard !isBusy, let pending = interrupted, pending.choices.contains(choice) else { return }
+        let request = ResumeApplyRequest(
+            runId: runId, applyId: pending.applyId, choice: choice)
+        await perform { [client] in try await client.resumeApply(request) }
+    }
+
+    public var canDiscard: Bool {
+        guard !isBusy, interrupted == nil, let summary else { return false }
+        return summary.changeSet.state == .pending || summary.changeSet.state == .partial
+    }
+
+    public func discard() async {
+        guard canDiscard, let summary else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let updated = try await client.discard(
+                ChangeSetRef(runId: runId, changeSetId: summary.changeSet.id))
+            self.summary = updated
+            result = nil
+            selection = []
+            conflictPaths = []
+            resolutions = [:]
+            try await loadRows()
+            errorText = nil
+            didChange?()
+        } catch {
+            errorText = Self.describe(error)
+        }
+    }
+
+    private func perform(_ call: @Sendable () async throws -> ApplyResult) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        let appliedBefore = Set(
+            rows.filter { $0.change.decision == .applied }.map(\.change.path))
+        do {
+            let reply = try await call()
+            result = reply
+            errorText = nil
+            // The daemon's own account of the change set is used when it sent one; the rows are
+            // read again either way, because decisions changed.
+            if let updated = reply.changeSet { summary = updated }
+            try await loadRows()
+            settle(after: reply, appliedBefore: appliedBefore)
+            didChange?()
+        } catch {
+            errorText = Self.describe(error)
+        }
+    }
+
+    /// Brings selection and conflicts in line with the rows after a reply.
+    private func settle(after reply: ApplyResult, appliedBefore: Set<String>) {
+        switch reply.status {
+        case .applied:
+            conflictPaths = Set(reply.rows.filter { $0.outcome == .conflict }.map(\.path))
+        case .rolledBack:
+            // Nothing changed: the selection stays so the person can untick the stopping row.
+            break
+        case .undone:
+            conflictPaths = []
+            resolutions = [:]
+        }
+        resolutions = resolutions.filter { conflictPaths.contains($0.key) }
+        let selectable = Set(rows.filter(Self.isSelectable).map(\.change.path))
+        selection = selection.intersection(selectable)
+        if reply.status == .undone {
+            // Only the rows this Undo made pending again get their default ticks. A row the
+            // person left unticked before the apply stays unticked.
+            let restored = rows.filter {
+                appliedBefore.contains($0.change.path) && Self.isTickedByDefault($0)
+            }
+            selection.formUnion(restored.map(\.change.path))
+        }
+    }
+
+    // MARK: Texts
+
+    /// "12 files · +340 −58 · checkpoint at 10:24:05" (spec 5.12). Lines are left out when the
+    /// daemon has no count. Spec is silent: the trigger "(run end)" is not in the reply, so it is
+    /// left out.
+    public var headerText: String {
+        guard let summary else { return "No changes" }
+        var parts = [summary.total == 1 ? "1 file" : "\(summary.total) files"]
+        if let stats = summary.changeSet.stats, let added = stats.addedLines,
+            let removed = stats.removedLines
+        {
+            parts.append("+\(added) \u{2212}\(removed)")
+        }
+        parts.append("checkpoint at " + Self.clock(summary.changeSet.createdAt, timeZone))
+        return parts.joined(separator: " · ")
+    }
+
+    public var attentionChipText: String? {
+        let n = attentionCount
+        return n == 0 ? nil : (n == 1 ? "1 needs attention" : "\(n) need attention")
+    }
+
+    public var conflictChipText: String? {
+        let n = conflictCount
+        return n == 0 ? nil : (n == 1 ? "1 conflict" : "\(n) conflicts")
+    }
+
+    /// The text of the incomplete-checkpoint warning (ruling H4), when it applies.
+    public var warningText: String? {
+        summary?.warning
+            ?? (summary?.changeSet.incomplete == true ? ChangeSetWarning.incomplete : nil)
+    }
+
+    /// Why a flagged file needs a careful read, shown above its diff (spec 5.12).
+    public func attentionReason(for row: ChangeRow) -> String? {
+        let flags = row.change.flags
+        if flags.contains(.notAppliable) {
+            return row.change.reason ?? "Aviary never applies this kind of change."
+        }
+        if flags.contains(.protected) {
+            if row.change.path == "package.json" {
+                return "package.json scripts run during installs and builds. "
+                    + "Read this change before applying it."
+            }
+            return "This is a protected file. Read this change before applying it."
+        }
+        if flags.contains(.hiddenChars) {
+            return "The name or the text holds hidden characters. They are shown as markers."
+        }
+        if flags.contains(.executableAdded) { return "This change makes the file executable." }
+        if flags.contains(.large) { return "This file is large." }
+        return nil
+    }
+
+    /// One tooltip per flag, in a fixed order (spec 5.12).
+    public func flagTooltips(for row: ChangeRow) -> [String] {
+        ChangeFlag.allCases.filter { row.change.flags.contains($0) }.map(Self.tooltip)
+    }
+
+    public static func tooltip(_ flag: ChangeFlag) -> String {
+        switch flag {
+        case .protected: "Protected file"
+        case .executableAdded: "Permission change: made executable"
+        case .symlink: "Symbolic link"
+        case .special: "Special file"
+        case .hiddenChars: "Hidden characters"
+        case .large: "Large file"
+        case .binary: "Binary file"
+        case .ignored: "Ignored by .gitignore"
+        case .notAppliable: "Aviary does not apply this change"
+        }
+    }
+
+    /// The letter of a change kind: A, M, D or R (spec 5.12). Other kinds show M.
+    public static func letter(_ kind: ChangeKind) -> String {
+        switch kind {
+        case .added: "A"
+        case .deleted: "D"
+        case .renamed: "R"
+        case .modified, .modeChanged, .typeChanged: "M"
+        }
+    }
+
+    /// The window's account of the last reply.
+    public var outcome: ReviewOutcome? {
+        guard let result else { return nil }
+        let kept = result.kept.map { "\(ChangePathDisplay.display($0.path)): \($0.reason)" }
+        if result.undoPending {
+            return ReviewOutcome(
+                kind: .undoPending,
+                headline: "The reversal did not finish. The project may be partly changed.",
+                details: ["Choose Finish or Undo to settle it."], stoppedRow: nil, kept: kept)
+        }
+        switch result.status {
+        case .applied:
+            let done = result.rows.filter { $0.outcome == .applied || $0.outcome == .alreadyEqual }
+            var details: [String] = []
+            let skipped = result.rows.filter { $0.outcome == .skipped }.count
+            if skipped > 0 { details.append(Self.count(skipped, "file") + " kept as it was") }
+            let both = result.rows.filter { $0.keptBothPath != nil }
+            for row in both {
+                details.append(
+                    "Agent's version of \(ChangePathDisplay.display(row.path)) written to "
+                        + ChangePathDisplay.display(row.keptBothPath ?? ""))
+            }
+            let conflicts = result.rows.filter { $0.outcome == .conflict }.count
+            if conflicts > 0 {
+                details.append(Self.count(conflicts, "file") + " need a choice")
+            }
+            for row in result.rows where row.outcome == .failed || row.outcome == .refused {
+                details.append(
+                    "Not written: \(ChangePathDisplay.display(row.path))"
+                        + (row.reason.map { ": \($0)" } ?? ""))
+            }
+            return ReviewOutcome(
+                kind: .applied,
+                headline: "Applied " + Self.count(done.count, "file"),
+                details: details, stoppedRow: nil, kept: kept)
+        case .rolledBack:
+            var details = ["Nothing was applied. The project is as it was."]
+            if let message = result.error?.message { details.append(message) }
+            var stopped: String?
+            if let row = Self.stoppingRow(result.rows) {
+                stopped =
+                    ChangePathDisplay.display(row.path) + (row.reason.map { ": \($0)" } ?? "")
+                details.append("Untick that file and apply again.")
+            }
+            return ReviewOutcome(
+                kind: .rolledBack, headline: "The apply was rolled back", details: details,
+                stoppedRow: stopped, kept: kept)
+        case .undone:
+            return ReviewOutcome(
+                kind: .undone, headline: "Undone", details: [], stoppedRow: nil, kept: kept)
+        }
+    }
+
+    /// The row that stopped a rolled-back apply (ruling H34): the first one the daemon marked
+    /// refused or failed, else the first one that carries a reason.
+    static func stoppingRow(_ rows: [ApplyRowResult]) -> ApplyRowResult? {
+        rows.first { $0.outcome == .refused || $0.outcome == .failed }
+            ?? rows.first { $0.reason != nil }
+    }
+
+    private static func count(_ n: Int, _ noun: String) -> String {
+        n == 1 ? "1 \(noun)" : "\(n) \(noun)s"
+    }
+
+    private static func clock(_ micros: EpochMicroseconds, _ zone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: Formatting.date(from: micros))
+    }
+
+    static func describe(_ error: Error) -> String {
+        if let known = error as? AviaryError { return known.message }
+        return "The background service did not answer."
+    }
+}
+
+/// Text that came from the guest, made safe to show (spec 7.x hardening table, ruling H15).
+public enum ReviewText {
+    /// Hidden characters become visible markers. A tab stays, because a diff line needs it.
+    public static func safe(_ text: String) -> String {
+        var out = ""
+        for scalar in text.unicodeScalars {
+            if scalar == "\t" {
+                out.unicodeScalars.append(scalar)
+            } else {
+                out += ChangePathDisplay.display(String(scalar))
+            }
+        }
+        return out
+    }
+}

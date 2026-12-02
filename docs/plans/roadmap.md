@@ -17,7 +17,7 @@ commits are measured.
 | M1 | Linux VM and images | 15% | 97% | Built and run on real VMs; the optional load timing is left |
 | M2 | Run path | 15% | 97% | M2a built and run on real VMs, 8 of 8 scenarios. M2b waves A and B (attach, the terminal recording, sleep and disk pauses, the folder access check, the tracked-file warning, the login service wrapper) built, reviewed and run on real VMs; wave C (image commands behind XPC, saved agent state) built, reviewed twice and run on real VMs. Left: the owner's hand tests |
 | M3 | Gateway | 17% | 95% | Waves A to C built, reviewed and run on a real VM (the `gateway` scenario, 19 of 19 checks). Task 23, Claude Code with a real credential, waits on the owner |
-| M4 | Changes | 12% | 60% | Waves A and B of three built and reviewed (helper, safe file operations, journal, storage, planner, apply and Undo, diff runner, final checkpoint, one real VM scenario); wave C open (daemon API, CLI, Review window, gate) |
+| M4 | Changes | 12% | 92% | Waves A to C built, reviewed and run on real VMs (`run-checkpoint`, `run-apply-undo`, `run-hostile-workspace`); `make m4-gate` passes. Left: the Review window has not been seen on screen, apply progress, the retention sweep, the 10,000-file timing |
 | M5 | Record | 10% | 0% | Not planned |
 | M6 | Screens | 10% | 40% | Part a (the preview: Dashboard, Runs, Images, Settings, menu bar, the app's own background service) built and tried on real VMs; part b is the rest of ADR 0006 |
 | M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |

@@ -191,9 +191,20 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, M4 wave B built
+### State on 2 December 2026, M4 wave C built, M4 closed
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- Wave C of M4 is built, reviewed once and committed. The daemon's change API (`changeSets`, `changeSet`, `fileDiff`, `apply`, `undo`, `discard`, `resumeApply`; XPC protocol version 2; `daemon/aviaryd/Changes/Service`), `aviary review <run-id>` and the count line at run end (`cli/aviary/Run/ReviewCommand.swift`), the Review window with the chip on the Runs page and the URL scheme `aviary://review/<run-id>` (`apps/Aviary/Features/Review`, `apps/Aviary/Core/Sources/ReviewModel.swift`), the real VM scenarios `run-apply-undo` and `run-hostile-workspace`, and `make m4-gate`.
+- Review: `docs/plans/m4-review-c.md` (C-1 to C-8). Fixed in one round: C-1 and C-5 by ruling H36 (each run records the identity of its project folder in `runs/<id>/project-root.json`; Apply, Undo and resume check against it), C-2 (after Undo only restored rows are ticked) and C-8 (a real backslash is doubled in the display form). Accepted for M7 in H36: C-3, C-4, C-6, C-7. No second review pass was made.
+- Found by the first real run and fixed in the product (ruling H35): the project record kept the folder identity from project creation, so a folder deleted and made again could never be applied to. The record is refreshed at each run start.
+- Checked by the managing session after the fixes: `make m4-gate` passed in full (`m0` to `m3` gates, the helper's tests with the race detector and its fuzz targets, `tests/security/sandbox-diff.sh` with 26 checks), and on real VMs `run-checkpoint`, `run-hostile-workspace` and `run-apply-undo` (15 of 15, run again after the H36 fix). `run-checkpoint` and `run-hostile-workspace` were not run again after the review fixes.
+- Open fault: inside the VM `chmod` on a file that came from the project fails with "Operation not permitted", because the guest shows project files as owned by root. Edit, replace and delete work. The fix belongs to the guest's mount (user mapping) and is not planned. The scenario makes its mode change by copy, `chmod`, move.
+- Open, recorded in `docs/owner-test-plan.md` 9.3: nobody has seen the Review window on screen; conflicts show only after an apply reports them; no line counts per row; unified diff only; apply progress is not sent over XPC; cancelling a diff; the retention sweep (H30); the 10,000-file checkpoint timing (H31). The guest test `TestTheAgentInheritsOnlyItsOwnDescriptors` is unstable.
+- This is the agreed stopping point for a first hand trial by the owner: a run, a review, Apply and Undo work end to end with the fake agent. Not usable yet as a product: Claude Code with a real credential is untested (M3 task 23), there is no installer and no signing for other Macs, and M5, M6 part b, M7 and M11 are not built.
+- Next: the owner's hand test of sections 5 to 9.3 of the test plan. Then M5 (record) needs a plan. Check the weekly usage first (`.claude/rules/project.md`); the reset is 4 December 2026, 06:00 UTC.
+
+### State on 2 December 2026, M4 wave B built
 
 - Wave B of M4 is built, reviewed and committed: the apply planner (`daemon/aviaryd/Changes/Plan`), the apply executor with recovery and Undo (`Changes/Apply`), the sandboxed `av-diff` runner and the change set builder (`Changes/Diff`, `sandbox/diff.sb`), the final checkpoint (`Changes/Checkpoint`) and its wiring into the daemon (`LiveRunCheckpoints` in `daemon/aviaryd/Runs/LiveRunParts.swift`, `VMManager.pauseForCheckpoint`).
 - Review: `docs/plans/m4-review-b.md` (0 High, 3 Medium, 10 Low, by reading). Fixed in one round: B-1, B-2, B-3, B-5, B-6, B-10 (sync only), B-13 and the first half of B-12. Accepted as ruling H34 of the plan: B-4, B-7, B-8, B-9, B-11 and the second half of B-12. No second review pass was made; the managing session read the rollback and Finish paths after the fix.

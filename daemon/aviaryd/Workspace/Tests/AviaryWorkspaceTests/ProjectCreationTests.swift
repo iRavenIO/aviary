@@ -11,6 +11,14 @@ private final class FakeRecords: ProjectRecords, @unchecked Sendable {
     func find(path: String) throws(AviaryError) -> ProjectRecord? { rows.first { $0.path == path } }
     func find(id: String) throws(AviaryError) -> ProjectRecord? { rows.first { $0.id == id } }
     func insert(_ record: ProjectRecord) throws(AviaryError) { rows.append(record) }
+    func setIdentity(id: String, volumeID: UInt64, fileID: UInt64) throws(AviaryError) {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else {
+            throw AviaryError(.notFound, message: "no row")
+        }
+        let old = rows[index]
+        rows[index] = ProjectRecord(
+            id: old.id, path: old.path, name: old.name, volumeID: volumeID, fileID: fileID)
+    }
 }
 
 private final class World {
@@ -116,6 +124,28 @@ private final class World {
         #expect(
             ProjectCreation.projectID(name: "x", resolvedPath: "/p")
                 != ProjectCreation.projectID(name: "x", resolvedPath: "/p", attempt: 1))
+    }
+
+    // Plan M4 ruling H35: the record follows a folder that was made again at the same path.
+    @Test func aFolderMadeAgainKeepsItsProjectAndGetsTheNewIdentity() async throws {
+        let w = try World()
+        let folder = try w.folder("Projects/again")
+        let first = try await w.creation.project(forFolder: folder)
+        let other = try w.folder("Projects/other")
+        try FileManager.default.removeItem(atPath: folder)
+        try FileManager.default.moveItem(atPath: other, toPath: folder)
+        var info = stat()
+        #expect(stat(folder, &info) == 0)
+        #expect(UInt64(info.st_ino) != first.fileID)
+
+        let second = try await w.creation.project(forFolder: folder)
+        #expect(second.id == first.id && second.path == first.path)
+        #expect(second.volumeID == UInt64(info.st_dev) && second.fileID == UInt64(info.st_ino))
+        #expect(w.records.rows == [second])
+
+        // An unchanged folder writes nothing more.
+        let third = try await w.creation.project(forFolder: folder)
+        #expect(third == second && w.records.rows == [second])
     }
 
     @Test func createsFileRowAndLoads() async throws {

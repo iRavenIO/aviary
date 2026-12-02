@@ -93,6 +93,10 @@ public final class AppModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let runInterval: TimeInterval
     @ObservationIgnored private let imageEvery: Int
+    /// The change calls, for the Review window; nil when the app has no daemon to ask.
+    @ObservationIgnored public let changesClient: (any ChangesClient)?
+    /// The change chips of the Runs list (test UX-4).
+    public let changes: RunChangesModel
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var started = false
@@ -122,10 +126,13 @@ public final class AppModel {
             try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
         },
         now: @escaping @Sendable () -> Date = { Date() },
-        runInterval: TimeInterval = 2, imageInterval: TimeInterval = 10
+        runInterval: TimeInterval = 2, imageInterval: TimeInterval = 10,
+        changesClient: (any ChangesClient)? = nil
     ) {
         self.supervisor = supervisor
         self.client = client
+        self.changesClient = changesClient
+        self.changes = RunChangesModel(client: changesClient)
         self.appVersion = appVersion
         self.diskFree = diskFree
         self.fileExists = fileExists
@@ -186,7 +193,8 @@ public final class AppModel {
         let data = roots.dataRoot
         return AppModel(
             supervisor: supervisor, client: client, roots: roots, home: home,
-            appVersion: version, diskFree: { AppModel.availableBytes(at: data) })
+            appVersion: version, diskFree: { AppModel.availableBytes(at: data) },
+            changesClient: client)
     }
 
     private static func refused(_ text: String, home: URL, version: String) -> AppModel {

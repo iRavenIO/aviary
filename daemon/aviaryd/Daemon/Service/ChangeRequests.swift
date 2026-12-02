@@ -1,0 +1,115 @@
+import AviaryChanges
+import AviaryKit
+import Foundation
+
+extension ChangeService: ChangeManaging {}
+
+/// The XPC boundary checks of the Changes methods (M4 task 11). Each id must have the form the
+/// daemon makes (a run id, or a lowercase UUID); anything else is answered as unknown and is
+/// never echoed. A path must be a relative path of at most `Limit.pathBytes` bytes without NUL;
+/// the service then requires it to be the path of a row of the run's change set.
+enum ChangeRequests {
+    /// Spec is silent: the largest `apply` request. A selection of 200,000 rows of long paths
+    /// fits; every other Changes request uses `DaemonAPI.Limit.requestBytes`.
+    static let applyRequestBytes = 64 << 20
+    /// Spec is silent: the most rows one apply selects.
+    static let maxSelections = 200_000
+
+    static func changeSet(_ data: Data) throws(AviaryError) -> ChangeSetRequest {
+        let request = try decode(ChangeSetRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try id(request.changeSetId, unknown: changeSetUnknown)
+        if let after = request.after { try path(after) }
+        guard (1...ChangeSetRequest.maxLimit).contains(request.limit) else {
+            throw AviaryError(
+                .invalidState, message: "A page holds 1 to \(ChangeSetRequest.maxLimit) changes.")
+        }
+        return request
+    }
+
+    static func apply(_ data: Data) throws(AviaryError) -> ApplyChangesRequest {
+        let request = try decode(ApplyChangesRequest.self, data, limit: applyRequestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try id(request.changeSetId, unknown: changeSetUnknown)
+        guard request.selections.count <= maxSelections,
+            request.resolutions.count <= request.selections.count
+        else {
+            throw AviaryError(
+                .invalidState, message: "An apply selects at most \(maxSelections) changes.")
+        }
+        for selection in request.selections { try path(selection) }
+        for key in request.resolutions.keys { try path(key) }
+        return request
+    }
+
+    static func discard(_ data: Data) throws(AviaryError) -> ChangeSetRef {
+        let request = try decode(ChangeSetRef.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try id(request.changeSetId, unknown: changeSetUnknown)
+        return request
+    }
+
+    static func undo(_ data: Data) throws(AviaryError) -> ApplyRef {
+        let request = try decode(ApplyRef.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try id(request.applyId, unknown: applyUnknown)
+        return request
+    }
+
+    static func resume(_ data: Data) throws(AviaryError) -> ResumeApplyRequest {
+        let request = try decode(ResumeApplyRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try id(request.applyId, unknown: applyUnknown)
+        return request
+    }
+
+    static func fileDiff(_ data: Data) throws(AviaryError) -> FileDiffRequest {
+        let request = try decode(FileDiffRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try path(request.path)
+        return request
+    }
+
+    // MARK: Checks
+
+    static var changeSetUnknown: AviaryError {
+        AviaryError(.notFound, message: "This run has no such change set.")
+    }
+
+    static var applyUnknown: AviaryError {
+        AviaryError(.notFound, message: "This run has no such apply.")
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, _ data: Data, limit: Int)
+        throws(AviaryError) -> T
+    {
+        guard data.count <= limit else { throw DaemonAPI.tooLarge("The request") }
+        return try XPCEnvelope.decode(type, from: data)
+    }
+
+    /// A change set or apply id: 1 to `Limit.nameBytes` bytes of lowercase letters, digits and
+    /// `-`, the form of the UUIDs the daemon makes.
+    static func id(_ text: String, unknown: AviaryError) throws(AviaryError) {
+        guard !text.isEmpty, text.utf8.count <= DaemonAPI.Limit.nameBytes,
+            text.utf8.allSatisfy({
+                ($0 >= UInt8(ascii: "a") && $0 <= UInt8(ascii: "z"))
+                    || ($0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9"))
+                    || $0 == UInt8(ascii: "-")
+            })
+        else { throw unknown }
+    }
+
+    /// A row path: not empty, at most `Limit.pathBytes` bytes, no NUL, and relative. The one
+    /// exception to "relative" is the stored form of a name that is not UTF-8
+    /// (`/base64:...`), which only ever matches such a row and is never applied.
+    static func path(_ text: String) throws(AviaryError) {
+        let valid =
+            !text.isEmpty && text.utf8.count <= DaemonAPI.Limit.pathBytes
+            && !text.utf8.contains(0)
+            && (!text.hasPrefix("/") || text.hasPrefix(DiffPath.storedPrefix))
+        guard valid else {
+            throw AviaryError(
+                .invalidState, message: "A path must be the path of a change in the change set.")
+        }
+    }
+}

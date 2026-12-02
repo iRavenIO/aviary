@@ -1,0 +1,249 @@
+import AviaryKit
+import AviaryStorage
+import AviaryWorkspace
+import Darwin
+import Foundation
+import GRDB
+
+/// The Changes methods of the daemon (M4 plan task 11): it maps a run and a change set to
+/// their folders, checks every id the client sends against the database, calls the planner and
+/// the engine, and writes each outcome in one database transaction.
+///
+/// Every request names its run. An id of another run is answered as an unknown one, so a client
+/// learns nothing about runs it did not name. A path is only ever the `path` of a row of the
+/// run's change set; the folders on the Mac come from the database and the data folder.
+///
+/// Writes are serialised per project root (device and inode): while an apply, an Undo, a
+/// resume or a discard runs on a root, a second one on that root is refused with
+/// `invalidState`.
+public actor ChangeService {
+    let data: DataFolder
+    let database: AviaryDatabase
+    let helper: DiffHelper?
+    let forbidden: [FolderIdentity]
+    let clock: @Sendable () -> EpochMicroseconds
+    let faults: ApplyFaults
+
+    /// The roots with a write in progress.
+    var busyRoots: Set<String> = []
+    /// The apply folders in use, which never read as interrupted.
+    var activeFolders: Set<String> = []
+
+    public init(
+        data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
+        forbidden: [FolderIdentity],
+        clock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds }
+    ) {
+        self.init(
+            data: data, database: database, helper: helper, forbidden: forbidden, clock: clock,
+            faults: ApplyFaults())
+    }
+
+    /// For tests: `faults` reach the engine.
+    init(
+        data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
+        forbidden: [FolderIdentity], clock: @escaping @Sendable () -> EpochMicroseconds,
+        faults: ApplyFaults
+    ) {
+        self.data = data
+        self.database = database
+        self.helper = helper
+        self.forbidden = forbidden
+        self.clock = clock
+        self.faults = faults
+    }
+
+    /// The identities of folders an apply never writes into: the home folder, `~/.aviary`,
+    /// the data folder, the system folders, `/` and `/Volumes` (`ShareRoot.swift`). A folder
+    /// that does not exist is left out.
+    public static func forbiddenIdentities(_ folders: ForbiddenFolders) -> [FolderIdentity] {
+        let paths =
+            [folders.homeFolder, folders.configRoot, folders.dataFolder, "/", "/Volumes"]
+            + folders.systemFolders
+        return paths.compactMap { path in
+            var st = stat()
+            guard stat(path, &st) == 0 else { return nil }
+            return FolderIdentity(st)
+        }
+    }
+
+    // MARK: Start
+
+    /// Daemon start (H22, H25, review B-2): lists every interrupted apply, so its change set
+    /// offers Finish and Undo, and records each complete apply that has no `applies` row yet.
+    /// Returns one line per finding for the daemon's log.
+    public func start() async -> [String] {
+        var notes: [String] = []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: data.runs.path)) ?? []
+        for name in names.sorted() {
+            guard let run = RunID(rawValue: name) else { continue }
+            let applies = Self.appliesFolder(data, run)
+            for folder in ApplyEngine.interruptedApplies(in: applies) {
+                notes.append(
+                    "Apply \(folder.lastPathComponent) of run \(name) was interrupted. "
+                        + "Its change set offers Finish and Undo.")
+            }
+            let found: [UnrecordedApply]
+            do {
+                found = try await database.read { db in
+                    ApplyEngine.unrecordedApplies(in: applies) { try db.apply(id: $0) != nil }
+                }
+            } catch {
+                notes.append("The applies of run \(name) could not be checked: \(error)")
+                continue
+            }
+            for item in found {
+                switch item.update {
+                case .success(let update):
+                    do {
+                        try await database.write { try $0.recordApply(update) }
+                        notes.append(
+                            "Recorded apply \(update.applyId) of run \(name), which a stop "
+                                + "had left unrecorded.")
+                    } catch {
+                        notes.append("Apply \(update.applyId) could not be recorded: \(error)")
+                    }
+                case .failure(let error):
+                    notes.append(
+                        "Apply \(item.folder.lastPathComponent) of run \(name) could not be "
+                            + "read: \(error.description)")
+                }
+            }
+        }
+        return notes
+    }
+
+    // MARK: Reading
+
+    public func changeSets(run: RunID) async throws(AviaryError) -> [ChangeSetSummary] {
+        let read = try await db { db -> ([ChangeSet], [Int], Apply?)? in
+            guard try db.run(id: run) != nil else { return nil }
+            let sets = try db.changeSets(runId: run)
+            return (
+                sets, try sets.map { try db.changeCount(changesetId: $0.id) },
+                try db.latestApply(runId: run)
+            )
+        }
+        guard let (sets, counts, latest) = read else { throw Self.unknownRun(run) }
+        let interrupted = interruptedApplies(run)
+        return zip(sets, counts).map {
+            Self.summary($0, total: $1, interrupted: interrupted, latest: latest)
+        }
+    }
+
+    public func changeSet(_ request: ChangeSetRequest) async throws(AviaryError) -> ChangeSetPage {
+        let run = try Self.runID(request.runId)
+        guard (1...ChangeSetRequest.maxLimit).contains(request.limit) else {
+            throw AviaryError(
+                .invalidState,
+                message: "A page holds 1 to \(ChangeSetRequest.maxLimit) changes.")
+        }
+        let id = request.changeSetId
+        let limit = request.limit
+        let after = request.after
+        let read = try await db { db -> (ChangeSet, Int, [Change], Apply?)? in
+            guard let set = try db.changeSet(id: id), set.runId == run else { return nil }
+            return (
+                set, try db.changeCount(changesetId: id),
+                try db.changes(changesetId: id, after: after, limit: limit + 1),
+                try db.latestApply(runId: run)
+            )
+        }
+        guard let (set, total, fetched, latest) = read else { throw Self.unknownChangeSet() }
+        let rows = Array(fetched.prefix(limit))
+        return ChangeSetPage(
+            summary: Self.summary(
+                set, total: total, interrupted: interruptedApplies(run), latest: latest),
+            rows: rows.map(ChangeRow.init),
+            nextAfter: fetched.count > limit ? rows.last?.path : nil)
+    }
+
+    /// The text diff of one row of the run's change set, within av-diff's caps (H6, H16).
+    public func fileDiff(_ request: FileDiffRequest) async throws(AviaryError) -> FileDiffReply {
+        let run = try Self.runID(request.runId)
+        guard request.checkpoint == CheckpointFolders.number else {
+            throw AviaryError(
+                .invalidState, message: "A run has one checkpoint, number 1, in this version.")
+        }
+        let path = request.path
+        let read = try await db { db -> (Bool, Change?) in
+            guard try db.run(id: run) != nil else { return (false, nil) }
+            for set in try db.changeSets(runId: run).reversed()
+            where set.checkpointN == CheckpointFolders.number {
+                if let row = try Self.row(db, changeSet: set.id, path: path) {
+                    return (true, row)
+                }
+            }
+            return (true, nil)
+        }
+        guard read.0 else { throw Self.unknownRun(run) }
+        guard let row = read.1 else { throw Self.unknownPath() }
+        // The row's path is checked again as a path inside a root: a stored path that is not
+        // UTF-8 (`/base64:`) has no text diff.
+        guard (try? RelativePath(row.path)) != nil else {
+            throw AviaryError(
+                .invalidState, message: "This change has no text diff: its name is not UTF-8.")
+        }
+        guard let helper else {
+            throw AviaryError(.invalidState, message: "Diffs are not available in this build.")
+        }
+        // Spec is silent: the diff of a renamed row compares the same path on both sides, so
+        // it shows the agent's file as added; the row names the old path.
+        let diff: FileDiff
+        do {
+            diff = try await helper.file(
+                base: data.baseline(run).path,
+                head: Self.checkpointPath(data, run), path: row.path)
+        } catch let failure as DiffFailure {
+            throw AviaryError(.internal, message: "The diff failed: \(failure.description)")
+        } catch {
+            throw AviaryError(.internal, message: "The diff failed: \(error)")
+        }
+        return Self.reply(row.path, diff)
+    }
+
+    // MARK: Shared helpers
+
+    /// Runs `body` in a read or write transaction. An `AviaryError` passes through; any other
+    /// error becomes `internal`.
+    func db<T: Sendable>(
+        write: Bool = false, _ body: @escaping @Sendable (GRDB.Database) throws -> T
+    ) async throws(AviaryError) -> T {
+        do {
+            return write ? try await database.write(body) : try await database.read(body)
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(.internal, message: "The change records could not be used: \(error)")
+        }
+    }
+
+    static func row(_ db: GRDB.Database, changeSet: String, path: String) throws -> Change? {
+        try Change.fetchOne(
+            db, sql: "SELECT * FROM changes WHERE changesetId = ? AND path = ?",
+            arguments: [changeSet, path])
+    }
+
+    static func runID(_ text: String) throws(AviaryError) -> RunID {
+        guard let id = RunID(rawValue: text) else {
+            throw AviaryError(.notFound, message: "The run does not exist.")
+        }
+        return id
+    }
+
+    static func unknownRun(_ run: RunID) -> AviaryError {
+        AviaryError(.notFound, message: "The run \(run.rawValue) does not exist.")
+    }
+
+    static func unknownChangeSet() -> AviaryError {
+        AviaryError(.notFound, message: "This run has no such change set.")
+    }
+
+    static func unknownApply() -> AviaryError {
+        AviaryError(.notFound, message: "This run has no such apply.")
+    }
+
+    static func unknownPath() -> AviaryError {
+        AviaryError(.notFound, message: "This run's change set has no change at that path.")
+    }
+}

@@ -1,0 +1,254 @@
+import AviaryKit
+import Foundation
+import Testing
+
+@testable import aviaryd
+
+// The Changes methods of the daemon API (M4 task 11). The service is a fake: these tests check
+// the XPC boundary only. Nothing reads or changes the real `~/.aviary` or data folder.
+
+/// A fake Changes service. It records every request that reaches it.
+final class FakeChanges: ChangeManaging {
+    let calls = Shared<[String]>([])
+
+    private func record(_ name: String) { calls.withLock { $0.append(name) } }
+
+    static let summary = ChangeSetSummary(
+        changeSet: ChangeSet(
+            id: "cs-1", runId: RunID(generator: ULIDGenerator()), checkpointN: 1,
+            state: .pending, createdAt: 1),
+        total: 1)
+
+    func changeSets(run: RunID) async throws(AviaryError) -> [ChangeSetSummary] {
+        record("changeSets")
+        return [Self.summary]
+    }
+    func changeSet(_ request: ChangeSetRequest) async throws(AviaryError) -> ChangeSetPage {
+        record("changeSet")
+        return ChangeSetPage(summary: Self.summary, rows: [])
+    }
+    func apply(_ request: ApplyChangesRequest) async throws(AviaryError) -> ApplyResult {
+        record("apply")
+        return ApplyResult(applyId: "ap-1", status: .applied)
+    }
+    func discard(_ request: ChangeSetRef) async throws(AviaryError) -> ChangeSetSummary {
+        record("discard")
+        return Self.summary
+    }
+    func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult {
+        record("undo")
+        return ApplyResult(applyId: request.applyId, status: .undone)
+    }
+    func fileDiff(_ request: FileDiffRequest) async throws(AviaryError) -> FileDiffReply {
+        record("fileDiff")
+        return FileDiffReply(path: request.path, hunks: [])
+    }
+    func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError) -> ApplyResult {
+        record("resumeApply")
+        return ApplyResult(applyId: request.applyId, status: .applied)
+    }
+}
+
+private func ask<T: Decodable & Sendable>(
+    _ type: T.Type, _ call: (@escaping @Sendable (Data?, Data?) -> Void) -> Void
+) async -> Result<T, AviaryError> {
+    let data: (Data?, Data?) = await withCheckedContinuation { continuation in
+        call { payload, error in continuation.resume(returning: (payload, error)) }
+    }
+    do {
+        return .success(try XPCEnvelope.decodeReply(T.self, payload: data.0, error: data.1))
+    } catch {
+        return .failure(error)
+    }
+}
+
+private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
+    if case .failure(let error) = result { return error.code }
+    return nil
+}
+
+@Suite struct ChangeAPITests {
+    private func api(
+        _ changes: FakeChanges, _ fixture: ServeFixture, state: ServeState = ServeState()
+    )
+        -> DaemonAPI
+    {
+        var services = fixture.services
+        services.changes = changes
+        return DaemonAPI(services: services, state: state)
+    }
+
+    private func encode<T: Encodable>(_ value: T) -> Data { try! XPCEnvelope.encode(value) }
+
+    private let run = RunID(generator: ULIDGenerator()).rawValue
+    private let set = "0b5c1d3e-0000-4000-8000-000000000001"
+
+    @Test func everyGoodRequestReachesTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        _ = try await ask([ChangeSetSummary].self) { api.changeSets(runId: run, reply: $0) }.get()
+        _ = try await ask(ChangeSetPage.self) {
+            api.changeSet(
+                request: encode(ChangeSetRequest(runId: run, changeSetId: set, after: "a/b")),
+                reply: $0)
+        }.get()
+        _ = try await ask(ApplyResult.self) {
+            api.apply(
+                request: encode(
+                    ApplyChangesRequest(
+                        runId: run, changeSetId: set, selections: ["a/b", "/base64:AAEC"],
+                        resolutions: ["a/b": .keepBoth])), reply: $0)
+        }.get()
+        _ = try await ask(ChangeSetSummary.self) {
+            api.discard(request: encode(ChangeSetRef(runId: run, changeSetId: set)), reply: $0)
+        }.get()
+        _ = try await ask(ApplyResult.self) {
+            api.undo(request: encode(ApplyRef(runId: run, applyId: set)), reply: $0)
+        }.get()
+        _ = try await ask(FileDiffReply.self) {
+            api.fileDiff(request: encode(FileDiffRequest(runId: run, path: "a/b")), reply: $0)
+        }.get()
+        _ = try await ask(ApplyResult.self) {
+            api.resumeApply(
+                request: encode(ResumeApplyRequest(runId: run, applyId: set, choice: .undo)),
+                reply: $0)
+        }.get()
+        #expect(
+            changes.calls.withLock { $0 }
+                == [
+                    "changeSets", "changeSet", "apply", "discard", "undo", "fileDiff",
+                    "resumeApply",
+                ])
+    }
+
+    /// Security negative test: an id that is not of the daemon's form is answered as unknown
+    /// and never reaches the service, and the error does not echo it.
+    @Test func aMalformedIdNeverReachesTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let hostile = "../../etc\u{0}" + String(repeating: "A", count: 300)
+        let r1 = await ask([ChangeSetSummary].self) { api.changeSets(runId: hostile, reply: $0) }
+        #expect(code(r1) == .notFound)
+        if case .failure(let error) = r1 {
+            #expect(!error.message.contains(String(repeating: "A", count: 50)))
+        }
+        for bad in ["", "CS-UPPER", "a/b", "x\u{202E}", String(repeating: "a", count: 129)] {
+            let page = await ask(ChangeSetPage.self) {
+                api.changeSet(
+                    request: encode(ChangeSetRequest(runId: run, changeSetId: bad)), reply: $0)
+            }
+            #expect(code(page) == .notFound, "\(bad)")
+            let undo = await ask(ApplyResult.self) {
+                api.undo(request: encode(ApplyRef(runId: run, applyId: bad)), reply: $0)
+            }
+            #expect(code(undo) == .notFound, "\(bad)")
+            let resume = await ask(ApplyResult.self) {
+                api.resumeApply(
+                    request: encode(ResumeApplyRequest(runId: run, applyId: bad, choice: .finish)),
+                    reply: $0)
+            }
+            #expect(code(resume) == .notFound, "\(bad)")
+        }
+        let badRun = await ask(ChangeSetSummary.self) {
+            api.discard(
+                request: encode(ChangeSetRef(runId: "run_nope", changeSetId: set)), reply: $0)
+        }
+        #expect(code(badRun) == .notFound)
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    /// Security negative test: an absolute path, a path with NUL, an empty or an over-long
+    /// path never reaches the service, as a selection, a choice or a diff path.
+    @Test func aClientPathThatIsNotARowPathNeverReachesTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let bad = [
+            "/etc/passwd", "/Users/x/.ssh/id_rsa", "a\u{0}b", "",
+            String(repeating: "a", count: 4097),
+        ]
+        for path in bad {
+            let apply = await ask(ApplyResult.self) {
+                api.apply(
+                    request: encode(
+                        ApplyChangesRequest(runId: run, changeSetId: set, selections: [path])),
+                    reply: $0)
+            }
+            #expect(code(apply) == .invalidState)
+            let choice = await ask(ApplyResult.self) {
+                api.apply(
+                    request: encode(
+                        ApplyChangesRequest(
+                            runId: run, changeSetId: set, selections: ["a"],
+                            resolutions: [path: .keepMine])),
+                    reply: $0)
+            }
+            #expect(code(choice) == .invalidState)
+            let diff = await ask(FileDiffReply.self) {
+                api.fileDiff(request: encode(FileDiffRequest(runId: run, path: path)), reply: $0)
+            }
+            #expect(code(diff) == .invalidState)
+            let page = await ask(ChangeSetPage.self) {
+                api.changeSet(
+                    request: encode(ChangeSetRequest(runId: run, changeSetId: set, after: path)),
+                    reply: $0)
+            }
+            #expect(code(page) == .invalidState)
+        }
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    /// Security negative test: requests over the limits are refused before they are decoded
+    /// in full or reach the service.
+    @Test func oversizedRequestsAreRefused() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let big = Data(count: DaemonAPI.Limit.requestBytes + 1)
+        let page = await ask(ChangeSetPage.self) { api.changeSet(request: big, reply: $0) }
+        #expect(code(page) == .invalidState)
+        let many = ApplyChangesRequest(
+            runId: run, changeSetId: set,
+            selections: (0...ChangeRequests.maxSelections).map { "f\($0)" })
+        let apply = await ask(ApplyResult.self) { api.apply(request: encode(many), reply: $0) }
+        #expect(code(apply) == .invalidState)
+        let limit = await ask(ChangeSetPage.self) {
+            api.changeSet(
+                request: encode(ChangeSetRequest(runId: run, changeSetId: set, limit: 5001)),
+                reply: $0)
+        }
+        #expect(code(limit) == .invalidState)
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    @Test func writesAreRefusedWhileTheDaemonStops() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let state = ServeState()
+        state.beginStop()
+        let api = api(changes, fixture, state: state)
+        let apply = await ask(ApplyResult.self) {
+            api.apply(
+                request: encode(
+                    ApplyChangesRequest(runId: run, changeSetId: set, selections: ["a"])),
+                reply: $0)
+        }
+        #expect(code(apply) != nil)
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    @Test func theDefaultServiceAnswersNotAvailable() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let api = DaemonAPI(services: fixture.services, state: ServeState())
+        let result = await ask([ChangeSetSummary].self) { api.changeSets(runId: run, reply: $0) }
+        #expect(code(result) == .invalidState)
+    }
+}

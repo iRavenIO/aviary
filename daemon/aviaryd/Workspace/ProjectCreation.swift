@@ -30,6 +30,8 @@ public protocol ProjectRecords: Sendable {
     func find(path: String) async throws(AviaryError) -> ProjectRecord?
     func find(id: String) async throws(AviaryError) -> ProjectRecord?
     func insert(_ record: ProjectRecord) async throws(AviaryError)
+    /// Stores the folder identity of an existing project (plan M4 ruling H35).
+    func setIdentity(id: String, volumeID: UInt64, fileID: UInt64) async throws(AviaryError)
 }
 
 /// Creates a project for a folder, or returns the one that exists (spec 3.2 step 1).
@@ -68,7 +70,7 @@ public struct ProjectCreation: Sendable {
             {
                 try await write(id: existing.id, name: existing.name, path: folder, to: file)
             }
-            return existing
+            return try await refreshed(existing, folder: folder)
         }
 
         var info = stat()
@@ -90,6 +92,23 @@ public struct ProjectCreation: Sendable {
             return record
         }
         throw AviaryError(.internal, message: "No free project id for \(folder).")
+    }
+
+    /// The record with the identity the folder has now (plan M4 ruling H35). A folder that was
+    /// deleted and made again at the same path has a new inode; the run that starts now works
+    /// on that folder, so the record follows it. A folder that cannot be read keeps its record.
+    private func refreshed(_ existing: ProjectRecord, folder: String) async throws(AviaryError)
+        -> ProjectRecord
+    {
+        var info = stat()
+        guard stat(folder, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return existing }
+        let volume = UInt64(info.st_dev)
+        let file = UInt64(info.st_ino)
+        if volume == existing.volumeID && file == existing.fileID { return existing }
+        try await records.setIdentity(id: existing.id, volumeID: volume, fileID: file)
+        return ProjectRecord(
+            id: existing.id, path: existing.path, name: existing.name, volumeID: volume,
+            fileID: file)
     }
 
     // MARK: Id rule (plan ruling R8)

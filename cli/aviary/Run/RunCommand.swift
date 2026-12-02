@@ -166,14 +166,20 @@ struct RunCommand: ContextCommand {
             case .exited where state != .interrupted:
                 context.printError(
                     RunText.prefix
-                        + RunText.resultLine(elapsed: elapsed, folder: final?.outputFolder))
+                        + RunText.resultLine(
+                            elapsed: elapsed, folder: final?.outputFolder,
+                            changes: await Self.changeCount(
+                                of: runId, connection: connection, services: services)))
             // Ruling T18, E-5: a daemon that answers with a final state did not go away, whether
             // or not an earlier answer showed the run ending.
             case .daemonGone where state == .completed:
                 // The run ended on its own while its end work went on: as for an exit frame.
                 context.printError(
                     RunText.prefix
-                        + RunText.resultLine(elapsed: elapsed, folder: final?.outputFolder))
+                        + RunText.resultLine(
+                            elapsed: elapsed, folder: final?.outputFolder,
+                            changes: await Self.changeCount(
+                                of: runId, connection: connection, services: services)))
                 return Self.status(of: final?.exitCode)
             case .daemonGone where state == .failed:
                 context.printError(RunText.prefix + "the run failed after " + elapsed)
@@ -248,6 +254,20 @@ struct RunCommand: ContextCommand {
             if services.clock() >= deadline { return (state, ending) }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
+    }
+
+    /// The number of files in the run's change set, or nil when it has none or the daemon cannot
+    /// say. A failed question only leaves the count out of the result line.
+    private static func changeCount(
+        of runId: String, connection: DaemonConnection, services: RunServices
+    ) async -> Int? {
+        guard
+            let sets = try? await DaemonCall.within(
+                services.stateTimeout, closing: connection,
+                { try await connection.changeSets(runId: runId) }),
+            let last = sets.last
+        else { return nil }
+        return last.changeSet.stats?.total ?? last.total
     }
 
     /// The exit status for a run that completed with `code` (R15): the code when it fits,

@@ -135,6 +135,46 @@ struct UnavailableAllow: AllowRuleAdding {
     }
 }
 
+/// The Changes methods (M4 task 11). `DaemonAPI` has checked the size and form of every id and
+/// path before it calls these; the service checks each id against the database and that it
+/// belongs to the request's run.
+protocol ChangeManaging: Sendable {
+    func changeSets(run: RunID) async throws(AviaryError) -> [ChangeSetSummary]
+    func changeSet(_ request: ChangeSetRequest) async throws(AviaryError) -> ChangeSetPage
+    func apply(_ request: ApplyChangesRequest) async throws(AviaryError) -> ApplyResult
+    func discard(_ request: ChangeSetRef) async throws(AviaryError) -> ChangeSetSummary
+    func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult
+    func fileDiff(_ request: FileDiffRequest) async throws(AviaryError) -> FileDiffReply
+    func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError) -> ApplyResult
+}
+
+/// The Changes methods before they are wired: each one answers that it is not available.
+struct UnavailableChanges: ChangeManaging {
+    static var error: AviaryError {
+        AviaryError(.invalidState, message: "Changes are not available in this build of Aviary.")
+    }
+
+    func changeSets(run: RunID) async throws(AviaryError) -> [ChangeSetSummary] {
+        throw Self.error
+    }
+    func changeSet(_ request: ChangeSetRequest) async throws(AviaryError) -> ChangeSetPage {
+        throw Self.error
+    }
+    func apply(_ request: ApplyChangesRequest) async throws(AviaryError) -> ApplyResult {
+        throw Self.error
+    }
+    func discard(_ request: ChangeSetRef) async throws(AviaryError) -> ChangeSetSummary {
+        throw Self.error
+    }
+    func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult { throw Self.error }
+    func fileDiff(_ request: FileDiffRequest) async throws(AviaryError) -> FileDiffReply {
+        throw Self.error
+    }
+    func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError) -> ApplyResult {
+        throw Self.error
+    }
+}
+
 /// What `serve` runs on, once the data folder is locked.
 struct ServeServices: Sendable {
     var runs: any RunControlling
@@ -158,6 +198,8 @@ struct ServeServices: Sendable {
     var credentials: any CredentialManaging = UnavailableCredentials()
     /// Allow of ruling G1. The default answers "not available".
     var allow: any AllowRuleAdding = UnavailableAllow()
+    /// The Changes methods of M4 task 11. The default answers "not available".
+    var changes: any ChangeManaging = UnavailableChanges()
     /// Marks the builds a dead daemon left running as failed (H1). Returns their ids.
     var recoverBuilds: @Sendable () async throws(AviaryError) -> [String]
     /// Deletes the staging folders a dead daemon left. Returns their names.

@@ -1,3 +1,4 @@
+import AviaryChanges
 import AviaryConfig
 import AviaryCredentials
 import AviaryGateway
@@ -171,6 +172,20 @@ enum LiveServeServices {
             },
             log: { [log = setup.log] line in log.write(line) })
 
+        // M4 plan task 11: the Changes methods. A diff helper that can't be set up leaves
+        // `fileDiff` unavailable; the rest works. Start-up recovery (H22, H25, review B-2)
+        // runs here, before the listener opens.
+        let diffHelper = try? DiffHelper(
+            executable: resources.helpers.appendingPathComponent("av-diff").path,
+            profile: resources.sandboxProfiles.appendingPathComponent("diff.sb").path)
+        let changes = ChangeService(
+            data: setup.folder, database: database, helper: diffHelper,
+            forbidden: ChangeService.forbiddenIdentities(
+                ForbiddenFolders(
+                    homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
+                    dataFolder: setup.folder.root.path)))
+        for line in await changes.start() { setup.log.write(line) }
+
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
@@ -246,6 +261,7 @@ enum LiveServeServices {
             images: images,
             credentials: StoredCredentials(store: credentials),
             allow: LiveAllowRules(store: store, root: setup.configRoot, gateways: runGateways),
+            changes: changes,
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },

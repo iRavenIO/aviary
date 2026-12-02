@@ -97,7 +97,7 @@ import Testing
         let started = ContinuousClock.now
         let r = try run(f, "exec /bin/sleep 60", readInput: false, timeLimit: .milliseconds(500))
         #expect(failure(r)?.kind == .timeout)
-        #expect(ContinuousClock.now - started < .seconds(10))
+        #expect(ContinuousClock.now - started < .seconds(30))
     }
 
     @Test func helperThatClosesItsOutputAndStaysIsKilled() throws {

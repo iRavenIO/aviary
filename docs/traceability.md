@@ -188,3 +188,37 @@ built the base image through the build gateway (rulings G24 and G25).
 | S-11 | A placeholder sent to a host outside its rule: the run pauses and the user is notified | Same tests as NP-15 | Partly covered. Same as NP-15: block and alert in the notes are covered. The pause is not in v1 (ADR 0006) |
 | S-15 | A malicious provisioning step tries to reach the Mac, the data folder or a credential during a build | `Img/BuildNetworkTests.swift`: `noNetworkSectionGivesTheBaseHostsInAllowlistMode`, `allowRulesAddHostsAfterTheBaseHosts`, `openModeIsRefusedWithTheKeyNamed`, `theDriverRegistersBeforeBootSendsTheCAAndReleases`, `aFailedStepReleasesAndUsesTheGatewaysStopMessage`. `VM/BuildNetworkTests.swift`: `theDefaultPlanOpensOnlyTheBuildHosts`, `everyBuildGivesVMsTheGateway`, `aDeadGatewayStopsItsBuildVM`. The address tests of NP-11 apply (the injector guards the build too) | Partly covered. The build runs behind the same gateway with no credential, and the host list is tested. No test runs a hostile step on a real VM (the `gateway` scenario boots runs, not builds) |
 | Spec 6.1 `imagebuilder.sb` | The image builder runs in a sandbox | `tests/security/sandbox-imagebuilder.sh`. `Img/BuildNetworkTests.swift`: `theSpecRunsTheHelperUnderSandboxExecWithOnlyTMPDIR`, `theRealProfileKeepsTheHelperInsideItsFolders`, `theHelperGetsItsTemporaryFolder`. `Img/BaseImageTests.swift`: `aMissingSandboxProfileRefusesToStartTheImageBuilder` | Covered (the gap of the M1 row closes in M3) |
+
+## M4 changes: apply-integrity suite (spec 17.5) and the security cases M4 touches
+
+Written for M4 plan task 15. `Chg/` means `daemon/aviaryd/Changes/Tests/AviaryChangesTests/`.
+`Diff/` means `helpers/av-diff/`. The real VM scenarios are `run-checkpoint`, `run-apply-undo`
+and `run-hostile-workspace` (`tests/integration/runner/`, `make m4-integration`). This table
+names the test file of each case. A test-by-test audit of the rows is left to M7.
+
+| Case | Covered by |
+|---|---|
+| AI-1 | `Chg/PlanRuleTests.swift`, `Chg/ApplyScenarioTests.swift`; real VM: `run-apply-undo` checks AI-1a to AI-1l |
+| AI-2 | `Chg/PlanRuleTests.swift`, `Chg/PlanHostileTests.swift` |
+| AI-3 | `Chg/ApplyScenarioTests.swift`, `Chg/ApplyReviewBTests.swift` (the second check of ruling H17 at write time) |
+| AI-4 | `Chg/SafeFSPathTests.swift`, `Chg/PlanHostileTests.swift`; real VM: `run-hostile-workspace` checks AI-4a to AI-4d |
+| AI-5 | `Chg/SafeFSPathTests.swift`, `Chg/PlanHostileTests.swift` |
+| AI-6 | `Chg/SafeFSPathTests.swift`, `Chg/SafeFSOrderTests.swift`, `Chg/PlanHostileTests.swift` |
+| AI-7 | `Chg/SafeFSWriteTests.swift` (quarantine set before the rename), `Chg/ApplyDiskTests.swift` |
+| AI-8, AI-9, AI-18 | Deferred. They belong to automatic apply, which ADR 0006 moves out of v1 |
+| AI-10 | `Chg/ApplyRecoveryTests.swift` (the daemon killed during Apply, the first test of ADR 0007) |
+| AI-11 | `Chg/ApplyReviewBTests.swift`; the app side in `apps/Aviary/Core/Tests/ReviewModelTests.swift` |
+| AI-12 | `Diff/` tree tests, `Chg/DiffBuilderTests.swift`, `Chg/PlanHostileTests.swift` |
+| AI-13 | `Diff/main_test.go` (the helper starts no process), `tests/security/sandbox-diff.sh` (the profile `diff.sb` refuses process start, 26 checks) |
+| AI-14 | `Chg/PlanHostileTests.swift`; real VM: `run-hostile-workspace` check AI-14a |
+| AI-15 | `Chg/ChangeServiceTests.swift`: `tenThousandFilesFirstDiffWithinASecondAndApplyCompletes`. Progress is not sent to the app yet |
+| AI-16 | Real VM: `run-apply-undo` checks AI-16 and AI-16a (the project is unchanged until Apply) |
+| AI-17 | `Chg/SafeFSPathTests.swift`, `Chg/RunProjectIdentityTests.swift` (rulings H20, H35, H36) |
+| AI-19 | `Chg/ApplyScenarioTests.swift`, `Chg/DiffBuilderTests.swift` (`.git` is left out of change sets, so Apply cannot reach it); real VM: `run-apply-undo` plants `.git/config` and compares the whole project |
+| ADR 0007, disk full during Apply | `Chg/ApplyDiskTests.swift` |
+| MC-8 | `Chg/CheckpointTests.swift`, `Diff/main_test.go`, `tests/security/sandbox-diff.sh` (26 checks) |
+| MC-9 | `Chg/SafeFSPathTests.swift`, `Chg/JournalWriterTests.swift` (no file is opened through a link) |
+| MC-11, apply half | `Chg/DiffBuilderTests.swift` |
+
+Not covered by any test: the Review window on screen, apply progress in the app, cancelling a
+running diff, the retention sweep (ruling H30) and the 10,000-file timing (ruling H31).

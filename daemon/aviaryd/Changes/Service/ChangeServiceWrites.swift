@@ -1,0 +1,404 @@
+import AviaryKit
+import AviaryStorage
+import AviaryWorkspace
+import Darwin
+import Foundation
+import GRDB
+import Synchronization
+
+/// How far an apply is, for a progress line.
+public struct ApplyProgress: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable {
+        /// The rows and the run's saved files are being checked.
+        case checking
+        /// Operation `operationsDone` is on disk.
+        case writing
+        /// The outcome is being written to the database.
+        case recording
+        case done
+    }
+
+    public var phase: Phase
+    public var operationsDone: Int
+
+    public init(phase: Phase, operationsDone: Int = 0) {
+        self.phase = phase
+        self.operationsDone = operationsDone
+    }
+}
+
+extension ChangeService {
+    // MARK: Apply
+
+    public func apply(_ request: ApplyChangesRequest) async throws(AviaryError) -> ApplyResult {
+        try await apply(request, progress: nil)
+    }
+
+    /// Applies the selected rows (H17 to H22). Every selected row must be a pending row of the
+    /// change set that H12 allows; a choice must name a selected row.
+    public func apply(
+        _ request: ApplyChangesRequest, progress: (@Sendable (ApplyProgress) -> Void)?
+    ) async throws(AviaryError) -> ApplyResult {
+        let run = try Self.runID(request.runId)
+        let setId = request.changeSetId
+        let (runRow, project) = try await loadRun(run)
+        guard try await db({ try $0.changeSet(id: setId)?.runId == run }) else {
+            throw Self.unknownChangeSet()
+        }
+        let identity = try Self.identity(project)
+        let key = Self.rootKey(project, run: run)
+        try claim(key)
+        defer { release(key) }
+        try refuseInterrupted(run)
+        try Self.checkSelections(request)
+        progress?(ApplyProgress(phase: .checking))
+
+        let rows = try await db { db in
+            try Change.fetchAll(
+                db, sql: "SELECT * FROM changes WHERE changesetId = ?", arguments: [setId])
+        }
+        let byPath = Dictionary(rows.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        var chosen: [Change] = []
+        for path in request.selections {
+            guard let row = byPath[path] else { throw Self.unknownPath() }
+            guard row.decision == .pending else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The change \(ChangePathDisplay.display(path)) is already "
+                        + "\(row.decision.rawValue). Only pending changes can be applied.")
+            }
+            if let refusal = Self.refusal(row) { throw refusal }
+            chosen.append(row)
+        }
+
+        let checkpoint = Self.checkpointPath(data, run)
+        let baseline = data.baseline(run).path
+        let selected = chosen
+        let (changes, folders) = try await Self.detached {
+            try Self.planChanges(selected, baseline: baseline, checkpoint: checkpoint)
+        }
+        let folder = Self.nextApplyFolder(data, run)
+        let location = ApplyLocation(
+            projectPath: project.path, projectIdentity: identity, forbidden: forbidden,
+            checkpointPath: checkpoint, applyFolder: folder)
+        let applyRequest = ApplyRequest(
+            applyId: UUID().uuidString.lowercased(), runId: run, changeSetId: setId,
+            changes: changes, resolutions: request.resolutions.mapValues(Self.resolution),
+            exclusions: Exclusions(
+                extraPatterns: CheckpointRunSettings(effectiveConfig: runRow.effectiveConfig)
+                    .exclude),
+            checkpointFolders: folders)
+        activeFolders.insert(folder.path)
+        defer { activeFolders.remove(folder.path) }
+        let faults = engineFaults(progress)
+        let now = clock()
+        let report = try await Self.detached {
+            try ApplyEngine.apply(applyRequest, at: location, faults: faults, now: now)
+        }
+        progress?(ApplyProgress(phase: .recording))
+        try await record(report)
+        let summary = try await currentSummary(setId, run: run)
+        progress?(ApplyProgress(phase: .done))
+        return Self.result(report, changeSet: summary)
+    }
+
+    // MARK: Undo
+
+    /// Undoes the run's latest apply that is not undone (H23, H34).
+    public func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult {
+        let run = try Self.runID(request.runId)
+        let applyId = request.applyId
+        let (_, project) = try await loadRun(run)
+        guard let apply = try await db({ try $0.apply(id: applyId) }), apply.runId == run else {
+            throw Self.unknownApply()
+        }
+        let identity = try Self.identity(project)
+        let key = Self.rootKey(project, run: run)
+        try claim(key)
+        defer { release(key) }
+        try refuseInterrupted(run)
+        try await db { try $0.checkUndoAllowed(applyId: applyId, runId: run) }
+        guard let folder = completeApplyFolder(run, applyId: applyId) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The saved copies of this apply are gone, so it can't be undone.")
+        }
+        let location = ApplyLocation(
+            projectPath: project.path, projectIdentity: identity, forbidden: forbidden,
+            checkpointPath: Self.checkpointPath(data, run), applyFolder: folder)
+        activeFolders.insert(folder.path)
+        defer { activeFolders.remove(folder.path) }
+        let faults = faults
+        let now = clock()
+        let report = try await Self.detached {
+            try ApplyEngine.undo(at: location, faults: faults, now: now)
+        }
+        try await record(report)
+        return Self.result(
+            report, changeSet: try await currentSummary(apply.changesetId, run: run))
+    }
+
+    // MARK: Resume
+
+    /// Finish or Undo of an interrupted apply of the run (H22, H25).
+    public func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError)
+        -> ApplyResult
+    {
+        let run = try Self.runID(request.runId)
+        let applyId = request.applyId
+        let (_, project) = try await loadRun(run)
+        let key = Self.rootKey(project, run: run)
+        try claim(key)
+        defer { release(key) }
+        guard let found = interruptedApplies(run).first(where: { $0.applyId == applyId }) else {
+            let known = try await db { try $0.apply(id: applyId)?.runId == run }
+            if known {
+                throw AviaryError(
+                    .invalidState,
+                    message: "This apply was not interrupted, so there is nothing to finish "
+                        + "or undo.")
+            }
+            throw Self.unknownApply()
+        }
+        let location = ApplyLocation(
+            projectPath: project.path, projectIdentity: try Self.identity(project),
+            forbidden: forbidden, checkpointPath: Self.checkpointPath(data, run),
+            applyFolder: found.folder)
+        activeFolders.insert(found.folder.path)
+        defer { activeFolders.remove(found.folder.path) }
+        let choice: ResumeChoice = request.choice == .finish ? .finish : .undo
+        let faults = faults
+        let now = clock()
+        let report = try await Self.detached {
+            try ApplyEngine.resumeApply(at: location, choice: choice, faults: faults, now: now)
+        }
+        try await record(report)
+        let setId = found.changeSetId
+        let ours = try await db { try $0.changeSet(id: setId)?.runId == run }
+        return Self.result(
+            report, changeSet: ours ? try await currentSummary(setId, run: run) : nil)
+    }
+
+    // MARK: Discard
+
+    /// Marks every pending row `discarded` (H24). The project is not touched.
+    public func discard(_ request: ChangeSetRef) async throws(AviaryError) -> ChangeSetSummary {
+        let run = try Self.runID(request.runId)
+        let setId = request.changeSetId
+        let (_, project) = try await loadRun(run)
+        guard try await db({ try $0.changeSet(id: setId)?.runId == run }) else {
+            throw Self.unknownChangeSet()
+        }
+        let key = Self.rootKey(project, run: run)
+        try claim(key)
+        defer { release(key) }
+        try refuseInterrupted(run)
+        let now = clock()
+        try await db(write: true) { db in
+            let pending = try String.fetchAll(
+                db, sql: "SELECT path FROM changes WHERE changesetId = ? AND decision = ?",
+                arguments: [setId, ChangeDecision.pending.rawValue])
+            guard !pending.isEmpty else {
+                throw AviaryError(
+                    .invalidState, message: "This change set has no pending changes to discard.")
+            }
+            try db.setDecisions(changesetId: setId, paths: pending, to: .discarded, at: now)
+        }
+        return try await currentSummary(setId, run: run)
+    }
+
+    // MARK: Helpers
+
+    /// The run and its project, with the folder identity the run recorded at its start when it
+    /// recorded one. An unknown run is `notFound`.
+    func loadRun(_ run: RunID) async throws(AviaryError) -> (Run, Project) {
+        let read = try await db { db -> (Run?, Project?) in
+            guard let row = try db.run(id: run) else { return (nil, nil) }
+            return (row, try db.project(id: row.projectId))
+        }
+        guard let row = read.0 else { throw Self.unknownRun(run) }
+        guard var project = read.1 else {
+            throw AviaryError(.invalidState, message: "The project of this run is not recorded.")
+        }
+        // H36: the folder the run was started on, not the folder the project has now.
+        if let identity = try RunProjectIdentity.read(data: data, run: run) {
+            project.volumeId = String(identity.device)
+            project.fileId = String(identity.inode)
+        }
+        return (row, project)
+    }
+
+    static func identity(_ project: Project) throws(AviaryError) -> FolderIdentity {
+        guard let identity = projectIdentity(project) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The project's folder identity is not recorded, so Aviary can't check "
+                    + "that it writes to the right folder. Nothing was written.")
+        }
+        return identity
+    }
+
+    func refuseInterrupted(_ run: RunID) throws(AviaryError) {
+        guard interruptedApplies(run).isEmpty else {
+            throw AviaryError(
+                .invalidState,
+                message: "An earlier apply of this run was interrupted. Choose Finish or Undo "
+                    + "for it first.")
+        }
+    }
+
+    func record(_ report: ApplyReport) async throws(AviaryError) {
+        guard let store = report.store else { return }
+        try await db(write: true) { try $0.recordApply(store) }
+    }
+
+    func currentSummary(_ setId: String, run: RunID) async throws(AviaryError)
+        -> ChangeSetSummary
+    {
+        let read = try await db { db -> (ChangeSet, Int, Apply?)? in
+            guard let set = try db.changeSet(id: setId), set.runId == run else { return nil }
+            return (set, try db.changeCount(changesetId: setId), try db.latestApply(runId: run))
+        }
+        guard let (set, total, latest) = read else { throw Self.unknownChangeSet() }
+        return Self.summary(
+            set, total: total, interrupted: interruptedApplies(run), latest: latest)
+    }
+
+    /// The engine's hooks, with a progress line after each operation. The observer never
+    /// stops the engine.
+    func engineFaults(_ progress: (@Sendable (ApplyProgress) -> Void)?) -> ApplyFaults {
+        var result = faults
+        guard let progress else { return result }
+        let inner = faults.stop
+        let done = Mutex(0)
+        result.stop = { step in
+            if case .afterOperation = step {
+                let count = done.withLock { value in
+                    value += 1
+                    return value
+                }
+                progress(ApplyProgress(phase: .writing, operationsDone: count))
+            }
+            return inner?(step) ?? false
+        }
+        return result
+    }
+
+    /// The request's shape: at least one selection, none twice, and each choice for a
+    /// selected row.
+    static func checkSelections(_ request: ApplyChangesRequest) throws(AviaryError) {
+        guard !request.selections.isEmpty else {
+            throw AviaryError(.invalidState, message: "Select at least one change to apply.")
+        }
+        let selected = Set(request.selections)
+        guard selected.count == request.selections.count else {
+            throw AviaryError(.invalidState, message: "A change is selected twice.")
+        }
+        guard request.resolutions.keys.allSatisfy(selected.contains) else {
+            throw AviaryError(
+                .invalidState, message: "A choice names a change that is not selected.")
+        }
+    }
+
+    /// H12: a row Aviary never applies.
+    static func refusal(_ row: Change) -> AviaryError? {
+        let display = ChangePathDisplay.display(row.path)
+        if row.kind == .typeChanged {
+            return AviaryError(
+                .invalidState,
+                message: "The change \(display) changes a file's type, which Aviary can't apply.")
+        }
+        for flag in [ChangeFlag.notAppliable, .symlink, .special] where row.flags.contains(flag) {
+            let why = row.reason.map { ": \($0)" } ?? " (\(flag.rawValue))"
+            return AviaryError(
+                .invalidState, message: "The change \(display) can't be applied\(why).")
+        }
+        return nil
+    }
+
+    static func resolution(_ choice: ChangeResolution) -> ConflictResolution {
+        switch choice {
+        case .keepMine: .keepMine
+        case .takeAgents: .takeAgents
+        case .keepBoth: .keepBoth
+        }
+    }
+
+    /// Runs engine work off the actor. Errors become `AviaryError` as the engine maps them.
+    static func detached<T: Sendable>(
+        _ work: @escaping @Sendable () throws -> T
+    ) async throws(AviaryError) -> T {
+        do {
+            return try await Task.detached { try work() }.value
+        } catch let error as ApplyError {
+            throw error.aviaryError
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw ApplyEngine.mapped(error)
+        }
+    }
+
+    /// B and A of each row, read from the run's baseline and checkpoint, and the folders of
+    /// the checkpoint above the rows (H17, H19). Each value must match the row's hashes, so
+    /// the apply writes what the person reviewed.
+    static func planChanges(_ rows: [Change], baseline: String, checkpoint: String) throws
+        -> ([PlanChange], Set<String>)
+    {
+        let base = try openOwn(baseline)
+        let head = try openOwn(checkpoint)
+        var changes: [PlanChange] = []
+        var folders: Set<String> = []
+        var seen: Set<String> = []
+        for row in rows {
+            let display = ChangePathDisplay.display(row.path)
+            let path: RelativePath
+            let old: RelativePath?
+            do {
+                path = try RelativePath(row.path)
+                old = try row.oldPath.map { try RelativePath($0) }
+            } catch {
+                throw AviaryError(
+                    .invalidState, message: "The change \(display) has a path Aviary can't apply.")
+            }
+            let b = try base.planState(old ?? path)
+            let a = try head.planState(path)
+            guard matches(b, row.baseHash), matches(a, row.agentHash) else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The run's saved copy of \(display) no longer matches its change "
+                        + "set. Nothing was written.")
+            }
+            changes.append(
+                PlanChange(
+                    path: row.path, kind: row.kind, oldPath: row.oldPath, base: b, agent: a,
+                    flags: row.flags, reason: row.reason))
+            for count in 1..<path.parts.count {
+                let prefix = path.parts[0..<count].joined(separator: "/")
+                guard seen.insert(prefix).inserted, let folder = try? RelativePath(prefix)
+                else { continue }
+                if (try? head.planState(folder)) == .directory { folders.insert(prefix) }
+            }
+        }
+        return (changes, folders)
+    }
+
+    static func matches(_ state: PlanPathState, _ hash: String?) -> Bool {
+        switch state {
+        case .absent: hash == nil
+        case .file(let found, _): hash == found
+        case .directory, .symlink, .other: false
+        }
+    }
+
+    /// Opens a folder of the data folder (baseline or checkpoint) for reads.
+    static func openOwn(_ path: String) throws -> ProjectRoot {
+        var st = stat()
+        guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFDIR else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run's saved files are gone, so its changes can't be applied.")
+        }
+        return try ProjectRoot(path: path, expected: FolderIdentity(st), forbidden: [])
+    }
+}

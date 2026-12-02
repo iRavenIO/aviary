@@ -34,6 +34,16 @@ public struct StoredProjectRecords: ProjectRecords {
         }
     }
 
+    public func setIdentity(id: String, volumeID: UInt64, fileID: UInt64) async throws(AviaryError)
+    {
+        try await run { database in
+            try await database.write {
+                try $0.setProjectIdentity(
+                    id: id, volumeId: String(volumeID), fileId: String(fileID))
+            }
+        }
+    }
+
     // A row written before M2 has no volume or file id; it reads as 0, which matches no folder.
     private static func record(_ row: Project) -> ProjectRecord {
         ProjectRecord(

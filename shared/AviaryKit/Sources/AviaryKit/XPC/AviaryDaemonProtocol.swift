@@ -187,6 +187,51 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ added: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Changes (spec 14.1; M4 rulings H16, H22 to H25, amendment C11). Protocol 2 (H29).
+
+    /// `changeSets(runId) -> [ChangeSetSummary]`.
+    func changeSets(
+        runId: String,
+        reply: @escaping @Sendable (_ changeSets: Data?, _ error: Data?) -> Void
+    )
+
+    /// `changeSet(ChangeSetRequest) -> ChangeSetPage`.
+    func changeSet(
+        request: Data,
+        reply: @escaping @Sendable (_ page: Data?, _ error: Data?) -> Void
+    )
+
+    /// `apply(ApplyChangesRequest) -> ApplyResult`.
+    func apply(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
+    /// `discard(ChangeSetRef) -> ChangeSetSummary`: every pending row becomes `discarded`.
+    func discard(
+        request: Data,
+        reply: @escaping @Sendable (_ changeSet: Data?, _ error: Data?) -> Void
+    )
+
+    /// `undo(ApplyRef) -> ApplyResult`: the run's latest apply that is not undone (H23, H34).
+    func undo(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
+    /// `fileDiff(FileDiffRequest) -> FileDiffReply`.
+    func fileDiff(
+        request: Data,
+        reply: @escaping @Sendable (_ diff: Data?, _ error: Data?) -> Void
+    )
+
+    /// `resumeApply(ResumeApplyRequest) -> ApplyResult`: Finish or Undo of an interrupted
+    /// apply (H25).
+    func resumeApply(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

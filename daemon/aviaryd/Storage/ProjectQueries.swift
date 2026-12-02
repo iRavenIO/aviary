@@ -26,4 +26,14 @@ extension GRDB.Database {
             throw AviaryError(.notFound, message: "The project \(id) does not exist.")
         }
     }
+
+    /// Sets the folder identity of a project. Throws `.notFound` when the project has no row.
+    public func setProjectIdentity(id: String, volumeId: String, fileId: String) throws {
+        try execute(
+            sql: "UPDATE projects SET volumeId = ?, fileId = ? WHERE id = ?",
+            arguments: [volumeId, fileId, id])
+        if changesCount == 0 {
+            throw AviaryError(.notFound, message: "The project \(id) does not exist.")
+        }
+    }
 }

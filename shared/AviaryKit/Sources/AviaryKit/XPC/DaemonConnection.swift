@@ -246,6 +246,70 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Changes (M4 task 11)
+
+    public func changeSets(runId: String) async throws -> [ChangeSetSummary] {
+        try await call { proxy, call in
+            proxy.changeSets(runId: runId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func changeSet(_ request: ChangeSetRequest) async throws -> ChangeSetPage {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.changeSet(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func apply(_ request: ApplyChangesRequest) async throws -> ApplyResult {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.apply(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func discard(_ request: ChangeSetRef) async throws -> ChangeSetSummary {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.discard(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func undo(_ request: ApplyRef) async throws -> ApplyResult {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.undo(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func fileDiff(_ request: FileDiffRequest) async throws -> FileDiffReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.fileDiff(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.resumeApply(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Plumbing
 
     private func call<T: Sendable>(

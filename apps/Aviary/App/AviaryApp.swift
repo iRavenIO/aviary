@@ -21,10 +21,18 @@ struct AviaryApp: App {
         // One window: opening it again brings the existing one to the front.
         Window("Aviary", id: AppWindow.main) {
             RootView(model: model, navigation: navigation)
+                // `aviary://review/<run-id>` opens the Review window of that run (ruling H28).
+                .modifier(ReviewURLOpener())
         }
         .defaultSize(width: 1280, height: 800)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+
+        // The Review window (spec 5.12), one per run.
+        WindowGroup("Review changes", id: ReviewWindowID.scene, for: String.self) { $runId in
+            ReviewWindowRoot(appModel: model, runId: runId)
+        }
+        .defaultSize(width: ReviewWindowID.width, height: ReviewWindowID.height)
 
         MenuBarExtra {
             MenuBarPopover(model: model, navigation: navigation)
