@@ -70,13 +70,19 @@ let package = Package(
         ),
         .target(
             name: "AviaryGateway",
-            dependencies: ["AviaryKit"],
+            dependencies: [
+                "AviaryKit", "AviaryCredentials", "AviaryStorage",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             path: "daemon/aviaryd/Gateway",
             exclude: ["Tests"]
         ),
         .testTarget(
             name: "AviaryGatewayTests",
-            dependencies: ["AviaryGateway"],
+            dependencies: [
+                "AviaryGateway", "AviaryStorage", "AviaryKit",
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ],
             path: "daemon/aviaryd/Gateway/Tests"
         ),
         .target(
@@ -108,7 +114,9 @@ let package = Package(
         ),
         .target(
             name: "AviaryImages",
-            dependencies: ["AviaryKit", "AviaryConfig", "AviaryStorage", "AviaryVM"],
+            dependencies: [
+                "AviaryKit", "AviaryConfig", "AviaryStorage", "AviaryVM", "AviaryGateway",
+            ],
             path: "daemon/aviaryd/Images",
             exclude: ["Tests"]
         ),
@@ -132,7 +140,7 @@ let package = Package(
             name: "AviaryRuns",
             dependencies: [
                 "AviaryKit", "AviaryConfig", "AviaryStorage", "AviaryTelemetry", "AviaryVM",
-                "AviaryImages", "AviaryWorkspace",
+                "AviaryImages", "AviaryWorkspace", "AviaryGateway", "AviaryCredentials",
             ],
             path: "daemon/aviaryd/Runs",
             exclude: ["Tests"]

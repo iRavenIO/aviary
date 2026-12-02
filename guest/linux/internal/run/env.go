@@ -21,9 +21,10 @@ const agentShell = "/bin/bash"
 
 // agentEnvironment returns the agent's whole environment: what the host
 // gave, plus HOME, USER, LOGNAME, SHELL and PATH, plus TERM when a terminal is
-// used. A value the host gave wins over each of these. Nothing comes from the
+// used. A value the host gave wins over each of these, except the CA trust
+// variables, which are set only with an installed CA and always to the system bundle. Nothing comes from the
 // guest's own environment.
-func agentEnvironment(u proto.GuestUser, given map[string]string, term string, tty bool) map[string]string {
+func agentEnvironment(u proto.GuestUser, given map[string]string, term string, tty, caInstalled bool) map[string]string {
 	env := map[string]string{
 		"HOME":    u.Home,
 		"USER":    u.Name,
@@ -36,6 +37,9 @@ func agentEnvironment(u proto.GuestUser, given map[string]string, term string, t
 	}
 	for k, v := range given {
 		env[k] = v
+	}
+	if caInstalled {
+		applyCATrust(env)
 	}
 	return env
 }

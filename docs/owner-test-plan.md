@@ -436,14 +436,38 @@ without a state; when the transfer itself failed or took too long, the stored st
 
 ## 8. M3: the gateway
 
-Not built yet. The plan is `docs/plans/m3-plan.md`.
+Built (waves A to C). The plan with its rulings is `docs/plans/m3-plan.md`. Every run and every
+build now reaches the network only through Aviary's gateway.
+
+### 8.0 What to try by hand
+
+Use a Debug build and a root of its own, as in section 5. Each step names the expected result.
+
+1. `aviary credential list`: prints "No credentials." with the command to add one. No secret
+   is ever printed.
+2. `aviary credential set anthropic`: asks for the key with no echo and stores it in the login
+   Keychain. `aviary credential list` then shows the slot with "stored" in the Secret column.
+   This is the first real Keychain write (see 8.3 point 2).
+3. Build the base image. Expected: it ends Ready. The build log shows the steps `base.node`,
+   `agent.install` and `agent.verify` after the packages.
+4. In a project with `run.network.mode: allowlist` and one rule for a host, run a shell agent
+   and `curl` the allowed host (200), another host (403 with a text that starts "Aviary
+   blocked this request") and `http://192.168.1.1/` (no answer).
+5. Allow during a run has no command and no screen yet: the daemon call exists and the app
+   will use it in a later milestone. Nothing to try by hand here.
+6. Run Claude Code with the key from step 2 and give it a prompt (task 23). Expected: it
+   answers; the key is nowhere in the VM (`env`, `~/.claude.json` hold a placeholder only).
+7. `aviary credential remove anthropic`: the list no longer shows a stored secret and the
+   Keychain item is gone (Keychain Access, search "com.iraven.aviary").
+
+Real VM result on 2 December 2026, by the `gateway` scenario: 19 of 19 checks passed on 2 December 2026 (macOS 27.2.1), in the fifth run. Runs one to three stopped at the two faults of rulings G24 and G25; run four failed one check through a fault of the scenario's own query.
 
 ### 8.1 Waiting on the owner
 
 1. A real Claude credential. Vault names `kv/platform/anthropic`, but it held no current
    value on 2 December 2026. Put a key there, or enter it with `aviary credential set` once
-   M3 is built. Task 23 of the plan (Claude Code answers a prompt in both network modes) needs
-   it and has not run.
+   step 2 of 8.0. Task 23 of the plan (Claude Code answers a prompt in both network modes)
+   needs it and has not run.
 
 ### 8.2 Decided without the owner, to confirm
 
@@ -453,6 +477,11 @@ Not built yet. The plan is `docs/plans/m3-plan.md`.
 3. An Allow adds a rule even when its id is in `run.network.disable` (ruling G1).
 4. A credential slot's host is an exact name: no wildcard and no IP address (ruling G19).
 5. A rule that names a credential answers `https` only (ruling G19).
+6. The real VM scenario uses real hosts that need no credential, since no shipped helper can
+   use a fake upstream (ruling G22).
+7. An Allow never replaces a rule: an id the run already has is refused (ruling G24).
+8. A base build installs Node.js and the agent as build steps of the host, after the guest has
+   the gateway's CA, not in cloud-init (ruling G25).
 
 ### 8.3 Not verified
 
@@ -462,14 +491,20 @@ Not built yet. The plan is `docs/plans/m3-plan.md`.
    that names the field; add it to the file in `apps/Aviary/Resources/rules/`, no code change.
 2. The Keychain code has run against a fake only. The first real `aviary credential set` is
    the test.
-3. The helpers of wave B (`av-netstack`, `av-proxy`, `av-injector`) have run in Go tests only,
-   with in-memory pipes and a fake upstream. No VM has used them yet; that is wave C.
+3. The credential path (a secret put into a request by `av-injector`) has run in Go tests
+   against a fake upstream only. On a real VM it waits for task 23.
 4. The sandbox profiles in `sandbox/` were tried on macOS 27.2.1 only. On another macOS run
    `bash tests/security/sandbox-netstack.sh` and the three scripts beside it; each ends with
    "all N checks passed".
 5. HTTP/2 through the proxy allows 16 streams per connection and 16 KiB of headers per
    request. If the real agent gets a 431 or a 503 that says "too many HTTP/2 requests in
    flight", note it; the limits are named constants.
+6. Keychain accessibility (review C-5): the item asks for "this device only, when unlocked",
+   but macOS may honour that only for a signed app with a keychain group. Check on the first
+   signed build where the item lives.
+7. Allow during a run (the daemon call that adds a rule to a running gateway) has run in unit
+   tests with a fake gateway, not on a real VM.
+8. The change of ruling G25 had no independent review; it came after the two review passes.
 
 ## 9. M4 and later
 

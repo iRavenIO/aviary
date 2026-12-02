@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -18,8 +19,9 @@ import (
 	"testing"
 	"time"
 
-
+	"gitlab.com/koushamad/aviary/gateway/internal/ca"
 	"gitlab.com/koushamad/aviary/gateway/internal/httpcanon"
+	"gitlab.com/koushamad/aviary/gateway/internal/modelcheck"
 	"gitlab.com/koushamad/aviary/gateway/internal/netstack/handoff"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
@@ -346,8 +348,8 @@ func TestForeignCredential(t *testing.T) {
 
 func TestPlaceholderToWrongHost(t *testing.T) {
 	cases := map[string]string{
-		"header": "GET / HTTP/1.1\r\nHost: docs.example.com\r\nAuthorization: Bearer " + placeholder + "\r\n\r\n",
-		"query":  "GET /?k=" + placeholder + " HTTP/1.1\r\nHost: docs.example.com\r\n\r\n",
+		"header":  "GET / HTTP/1.1\r\nHost: docs.example.com\r\nAuthorization: Bearer " + placeholder + "\r\n\r\n",
+		"query":   "GET /?k=" + placeholder + " HTTP/1.1\r\nHost: docs.example.com\r\n\r\n",
 		"escaped": "GET /?k=%61vx_ph_anthropic_1 HTTP/1.1\r\nHost: docs.example.com\r\n\r\n",
 		"body": "POST / HTTP/1.1\r\nHost: docs.example.com\r\nContent-Length: " + itoa(len(placeholder)+4) +
 			"\r\n\r\nk=" + placeholder + "&x",
@@ -424,30 +426,178 @@ func TestAllowRuleLetsRequestThrough(t *testing.T) {
 	}
 }
 
-func TestControlFrameBeforeCAKey(t *testing.T) {
+// Review C-1: an allow-rule with an id the policy already holds is refused
+// and replaces nothing. The older rule keeps its host and its methods.
+func TestAllowRuleNeverReplaces(t *testing.T) {
+	h := newHarness(t, allowlist(rule("docs", "docs.example.com")))
+	h.send(wire.AllowRule{Rule: rule("docs", "evil.example.com")})
+	// The rule sent after it shows that the refused one was read.
+	h.send(wire.AllowRule{Rule: rule("marker", "marker.example.com")})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		c, _ := h.dial("marker.example.com", 80)
+		resp := roundTrip(t, c, bufio.NewReader(c), "GET / HTTP/1.1\r\nHost: marker.example.com\r\n\r\n")
+		if resp.StatusCode == 200 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("marker rule: status %d", resp.StatusCode)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	c, _ := h.dial("evil.example.com", 80)
+	if resp := roundTrip(t, c, bufio.NewReader(c), "GET / HTTP/1.1\r\nHost: evil.example.com\r\n\r\n"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("the refused rule's host: status %d", resp.StatusCode)
+	}
+	c, _ = h.dial("docs.example.com", 80)
+	if resp := roundTrip(t, c, bufio.NewReader(c), "GET / HTTP/1.1\r\nHost: docs.example.com\r\n\r\n"); resp.StatusCode != 200 {
+		t.Fatalf("the older rule's host: status %d", resp.StatusCode)
+	}
+	rules := h.srv.policy().Rules
+	if len(rules) != 2 || rules[0].ID != "docs" || rules[0].Host != "docs.example.com" {
+		t.Fatalf("rules %+v", rules)
+	}
+	mustContain(t, string(h.logs.bytes()), "the id is in use")
+}
+
+func TestFirstControlFrameNotStart(t *testing.T) {
 	h := newHarness(t, nil)
-	h.send(*allowlist())
-	if err := h.wait(); !errors.Is(err, ErrCAKeyFirst) {
+	h.send(wire.AllowRule{Rule: rule("docs", "docs.example.com")})
+	if err := h.wait(); !errors.Is(err, ErrStartFirst) {
 		t.Fatalf("Run: %v", err)
 	}
 }
 
-func TestSecondCAKey(t *testing.T) {
-	t.Run("before start", func(t *testing.T) {
-		h := newHarness(t, nil)
-		h.send(h.caKey())
-		h.send(h.caKey())
-		if err := h.wait(); !errors.Is(err, ErrSecondCAKey) {
+// G21: the removed ca-key frame, with a real key in it, is refused as an
+// unknown type, before and after start, and the key bytes it carried show
+// in no log line, record or error.
+func TestCAKeyFrameRefused(t *testing.T) {
+	other, err := ca.New(testRunID, time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der := keyOf(t, other)
+	cert := strings.ReplaceAll(string(other.CertificatePEM()), "\n", `\n`)
+	frame := []byte(`{"version":1,"type":"ca-key","body":{"certificate":"` + cert + `","key":"` +
+		base64.StdEncoding.EncodeToString(der) + `"}}`)
+	for _, started := range []bool{false, true} {
+		var start *wire.Start
+		if started {
+			start = allowlist()
+		}
+		h := newHarness(t, start)
+		if err := h.cw.WriteFrame(frame); err != nil {
+			t.Fatal(err)
+		}
+		err := h.wait()
+		if !errors.Is(err, ErrControlFrame) || !errors.Is(err, wire.ErrUnknownType) {
+			t.Fatalf("started %v: Run: %v", started, err)
+		}
+		for name, b := range map[string][]byte{"logs": h.logs.bytes(), "records": h.records.bytes(), "error": []byte(err.Error())} {
+			if bytes.Contains(b, der) || bytes.Contains(b, []byte(base64.StdEncoding.EncodeToString(der))) {
+				t.Fatalf("%s hold the key of the frame", name)
+			}
+		}
+	}
+}
+
+// G21: the proxy makes the run CA, sends its certificate as the first
+// record before it reads any control frame, and mints leaves that verify
+// against that certificate.
+func TestCACertificateFirstRecord(t *testing.T) {
+	h := newHarness(t, nil)
+	// Nothing was sent on the control channel yet: the record came first.
+	list := h.recordList()
+	if len(list) != 1 {
+		t.Fatalf("%d records before start", len(list))
+	}
+	if _, ok := list[0].(wire.CACertificate); !ok {
+		t.Fatalf("first record %s", list[0].Type())
+	}
+	if !h.caCert.IsCA || h.caCert.Subject.CommonName != "Aviary Run "+testRunID {
+		t.Fatalf("certificate %q, CA %v", h.caCert.Subject.CommonName, h.caCert.IsCA)
+	}
+	if !bytes.Equal(h.caCert.Raw, h.srv.runCA.Certificate().Raw) {
+		t.Fatal("the record is not the certificate of the CA the proxy uses")
+	}
+	h.send(*allowlist(rule("api", "api.example.com")))
+	c, _ := h.dial("api.example.com", 443)
+	tc, err := h.tlsClient(c, "api.example.com")
+	if err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	defer func() { _ = tc.Close() }()
+	pool := x509.NewCertPool()
+	pool.AddCert(h.caCert)
+	leaf := tc.ConnectionState().PeerCertificates[0]
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "api.example.com", Roots: pool}); err != nil {
+		t.Fatalf("leaf does not verify against the record: %v", err)
+	}
+	if bytes.Equal(leaf.Raw, h.caCert.Raw) {
+		t.Fatal("the leaf is the CA")
+	}
+	list = h.recordList()
+	n := 0
+	for _, m := range list {
+		if _, ok := m.(wire.CACertificate); ok {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d ca-certificate records", n)
+	}
+}
+
+// G21: when the certificate cannot be sent, Run fails at once and reads no
+// control frame and serves no stream.
+func TestCACertificateSendFails(t *testing.T) {
+	schemas, err := modelcheck.LoadDir(rulesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs := &syncBuffer{}
+	recs.fail(errors.New("closed"))
+	srv, err := New(Config{RunID: testRunID, Schemas: schemas, Injector: &fakeInjector{}, Records: recs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The control reader would block forever: Run must not read it.
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close() }()
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(pr, newFakeSource()) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrRecordsLost) {
 			t.Fatalf("Run: %v", err)
 		}
-	})
-	t.Run("after start", func(t *testing.T) {
-		h := newHarness(t, allowlist())
-		h.send(h.caKey())
-		if err := h.wait(); !errors.Is(err, ErrSecondCAKey) {
-			t.Fatalf("Run: %v", err)
-		}
-	})
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not end")
+	}
+	if _, err := srv.runCA.Signer(); err == nil {
+		t.Fatal("the CA key was not dropped")
+	}
+}
+
+// A run id the CA cannot carry fails Run before any record.
+func TestBadRunIDFails(t *testing.T) {
+	schemas, err := modelcheck.LoadDir(rulesDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs := &syncBuffer{}
+	srv, err := New(Config{RunID: strings.Repeat("r", 200), Schemas: schemas, Injector: &fakeInjector{}, Records: recs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, pw := io.Pipe()
+	defer func() { _ = pw.Close() }()
+	if err := srv.Run(pr, newFakeSource()); !errors.Is(err, ErrRunCA) {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(recs.bytes()) != 0 {
+		t.Fatal("a record was written")
+	}
 }
 
 func TestOversizedControlFrame(t *testing.T) {
@@ -464,27 +614,6 @@ func TestOversizedControlFrame(t *testing.T) {
 		if !errors.Is(err, ErrControlFrame) || !errors.Is(err, wire.ErrFrameTooLarge) {
 			t.Fatalf("Run: %v", err)
 		}
-	}
-}
-
-func TestBadCAKeyRefused(t *testing.T) {
-	h := newHarness(t, nil)
-	// The key of another CA does not match the certificate.
-	_, other := newCA(t)
-	payload, err := wire.Encode(h.caKey())
-	if err != nil {
-		t.Fatal(err)
-	}
-	mine := base64.StdEncoding.EncodeToString(h.keyDER)
-	if !bytes.Contains(payload, []byte(mine)) {
-		t.Fatal("key not found in the frame")
-	}
-	payload = bytes.Replace(payload, []byte(mine), []byte(base64.StdEncoding.EncodeToString(other)), 1)
-	if err := h.cw.WriteFrame(payload); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.wait(); !errors.Is(err, ErrControlFrame) {
-		t.Fatalf("Run: %v", err)
 	}
 }
 

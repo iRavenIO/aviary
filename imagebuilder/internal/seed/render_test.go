@@ -256,7 +256,12 @@ func TestEveryItemIsPresent(t *testing.T) {
 		} {
 			indexOf(t, commands(script), want)
 		}
-		indexOf(t, cmds, NodeInstallScript)
+		// The host runs it as a build step, after the build CA is in place (M3 plan G25).
+		for _, l := range cmds {
+			if l == NodeInstallScript {
+				t.Error("cloud-init runs the Node.js install before the guest has the build CA")
+			}
+		}
 	})
 
 	t.Run("Claude Code as the pinned native binary", func(t *testing.T) {
@@ -276,7 +281,11 @@ func TestEveryItemIsPresent(t *testing.T) {
 		if strings.Contains(script, "bash \"$stage") || strings.Contains(script, "install.sh") {
 			t.Error("the install step runs an installer script")
 		}
-		indexOf(t, cmds, ClaudeInstallScript+" '0.0.1'")
+		for _, l := range cmds {
+			if strings.HasPrefix(l, ClaudeInstallScript) {
+				t.Error("cloud-init runs the agent install before the guest has the build CA")
+			}
+		}
 	})
 
 	t.Run("console=hvc0 and update-grub", func(t *testing.T) {
@@ -317,6 +326,20 @@ func TestEveryItemIsPresent(t *testing.T) {
 		}
 	})
 
+	t.Run("git over HTTPS only, root owned 0644", func(t *testing.T) {
+		content, owner, perms := writeFile(t, ud, "/etc/gitconfig")
+		if owner != "root:root" || perms != "'0644'" {
+			t.Errorf("gitconfig owner %s mode %s", owner, perms)
+		}
+		want := "[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = ssh://git@github.com/\n"
+		if content != want {
+			t.Errorf("gitconfig = %q, want %q", content, want)
+		}
+		if strings.Contains(content, "credential") {
+			t.Error("gitconfig names a credential helper")
+		}
+	})
+
 	t.Run("image id for hello", func(t *testing.T) {
 		content, _, _ := writeFile(t, ud, "/etc/aviary/image.json")
 		var got map[string]string
@@ -340,8 +363,6 @@ func TestEveryItemIsPresent(t *testing.T) {
 	t.Run("steps in the order of 8.3", func(t *testing.T) {
 		order := []string{
 			"apt-get update",
-			NodeInstallScript,
-			ClaudeInstallScript + " '0.0.1'",
 			"update-grub",
 			"systemctl enable aviary-guest.service",
 			"apt-get purge -y openssh-server snapd unattended-upgrades",
@@ -513,8 +534,8 @@ func TestUserDataIsYAML(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsers := [][]string{
-		{"ruby", "-ryaml", "-e", "d = YAML.safe_load(File.read(ARGV[0])); exit(d.is_a?(Hash) && d['users'][0]['uid'] == 1000 && d['write_files'].length == 7 ? 0 : 3)", p},
-		{"python3", "-c", "import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); sys.exit(0 if d['users'][0]['uid'] == 1000 and len(d['write_files']) == 7 else 3)", p},
+		{"ruby", "-ryaml", "-e", "d = YAML.safe_load(File.read(ARGV[0])); exit(d.is_a?(Hash) && d['users'][0]['uid'] == 1000 && d['write_files'].length == 8 ? 0 : 3)", p},
+		{"python3", "-c", "import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); sys.exit(0 if d['users'][0]['uid'] == 1000 and len(d['write_files']) == 8 else 3)", p},
 	}
 	for _, args := range parsers {
 		if _, err := exec.LookPath(args[0]); err != nil {

@@ -1,0 +1,858 @@
+import AviaryKit
+import Darwin
+import Foundation
+import Synchronization
+
+// One VM's network gateway (spec 14, plan rulings G10, G15 and G21): `av-netstack`, `av-proxy`
+// and `av-injector`, each under `sandbox-exec` with its own profile, an empty environment and
+// only the descriptors listed below.
+//
+//   av-netstack  3 VM end (datagram)   4 proxy link   5 control   6 records
+//   av-proxy     3 netstack link       4 injector link 5 control  6 records
+//   av-injector  3 proxy link          4 control      5 records
+//
+// Control order (G21): netstack gets start, then only stop. The proxy gets start, then allow-rule
+// and stop; its first record is the run CA certificate. The injector gets injector-config, then
+// start, then allow-rule and stop.
+
+/// What a VM's gateway enforces, made from the run's `network` block (spec 10.3).
+public struct GatewayPlan: Sendable {
+    /// The run's id. It names the CA ("Aviary Run <id>"): 1 to 53 bytes of `[A-Za-z0-9._-]`.
+    public var runID: String
+    public var mode: GatewayMode
+    /// The allow rules, with every default filled in.
+    public var rules: [GatewayRule]
+    /// `run.network.deny` and the always-blocked hosts, merged.
+    public var deny: [String]
+    /// `run.network.allowPrivate`, CIDR ranges.
+    public var allowPrivate: [String]
+    /// The run's credentials. A rule names one by its slot.
+    public var credentials: [GatewayCredential]
+    /// The VM's MAC address, for `av-netstack --mac`.
+    public var macAddress: String
+    /// The folder with `av-netstack`, `av-proxy` and `av-injector`.
+    public var helpersFolder: URL
+    /// The folder with `netstack.sb`, `proxy.sb` and `injector.sb`.
+    public var sandboxFolder: URL
+    /// The model API rules folder `av-proxy --rules` reads.
+    public var rulesFolder: URL
+
+    public init(
+        runID: String, mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
+        allowPrivate: [String] = [], credentials: [GatewayCredential] = [], macAddress: String,
+        helpersFolder: URL, sandboxFolder: URL, rulesFolder: URL
+    ) {
+        self.runID = runID
+        self.mode = mode
+        self.rules = rules
+        self.deny = deny
+        self.allowPrivate = allowPrivate
+        self.credentials = credentials
+        self.macAddress = macAddress
+        self.helpersFolder = helpersFolder
+        self.sandboxFolder = sandboxFolder
+        self.rulesFolder = rulesFolder
+    }
+
+    /// The `start` message: the rules' hosts as names, in rule order, each once.
+    public var start: GatewayStart {
+        var seen = Set<String>()
+        let names = rules.map(\.host).filter { seen.insert($0).inserted }
+        var denySeen = Set<String>()
+        let deny = self.deny.filter { denySeen.insert($0).inserted }
+        return GatewayStart(
+            mode: mode, names: names,
+            policy: GatewayPolicy(rules: rules, deny: deny, allowPrivate: allowPrivate))
+    }
+
+    public var injectorConfig: GatewayInjectorConfig {
+        GatewayInjectorConfig(credentials: credentials, allowPrivate: allowPrivate)
+    }
+}
+
+/// Test hooks. Not for the daemon.
+struct RunGatewayOptions: Sendable {
+    /// Called with every descriptor the gateway made, before any helper starts.
+    var onDescriptorsMade: (@Sendable ([Int32]) -> Void)?
+    var caCertificateTimeout: Duration = RunGateway.caCertificateTimeout
+    var stopGrace: Duration = RunGateway.stopGrace
+    var startCheck: Duration = RunGateway.startCheck
+}
+
+/// One VM's three gateway helpers.
+public final class RunGateway: Sendable {
+    /// How long the start waits for the proxy's CA certificate. Spec is silent: 10 seconds.
+    public static let caCertificateTimeout: Duration = .seconds(10)
+    /// How long the start waits for the last helper to end at once, for example on a bad
+    /// argument. Spec is silent: 300 ms. A helper that dies later fires `onStopped`.
+    public static let startCheck: Duration = .milliseconds(300)
+    /// The time between the stop message and SIGTERM, and between SIGTERM and SIGKILL. Spec is
+    /// silent: 2 seconds each.
+    public static let stopGrace: Duration = .seconds(2)
+    /// How long a control write may block on a full channel. Spec is silent: 2 seconds.
+    public static let controlWriteTimeout = 2
+    /// How long `stop` waits for the record readers to drain. Spec is silent: 2 seconds.
+    public static let readerDrain: Duration = .seconds(2)
+    /// How long a closed record channel of a live helper is given before it counts as a fault.
+    /// Spec is silent: 500 ms, so the helper's exit status wins when it is ending anyway.
+    static let closedChannelGrace: Duration = .milliseconds(500)
+    /// The start of the message when a gateway ends on its own (ADR 0007).
+    public static let stoppedMessage = "network gateway stopped"
+    /// The longest run id: a CA common name is at most 64 bytes ("Aviary Run " is 11).
+    public static let maxRunIDBytes = 64 - GatewayWire.caCommonNamePrefix.utf8.count
+
+    private enum Phase {
+        case starting
+        case running
+        case stopping
+        case stopped
+    }
+
+    private struct State {
+        var phase: Phase = .starting
+        var helpers: [GatewayHelper: HelperProcess] = [:]
+        var caCertificate: String?
+        var caWaiter: CheckedContinuation<Void, Never>?
+        var startFault: String?
+        var fired = false
+        /// The ids of the rules the helpers hold: the plan's and every rule pushed since.
+        var ruleIDs: Set<String> = []
+    }
+
+    public let runID: String
+    private let state = Mutex(State())
+    private let supervisor: HelperSupervisor
+    private let descriptors = DescriptorSet()
+    private let channels: Mutex<[GatewayHelper: ControlChannel]> = Mutex([:])
+    private let readers: Mutex<[RecordReader]> = Mutex([])
+    private let readersDone = DispatchGroup()
+    private let pacer = RecordPacer()
+    private let log: @Sendable (String) -> Void
+    private let records: @Sendable (GatewayRecord) -> Void
+    private let onStopped: @Sendable (String) -> Void
+    private let options: RunGatewayOptions
+
+    private init(
+        runID: String, log: @escaping @Sendable (String) -> Void,
+        records: @escaping @Sendable (GatewayRecord) -> Void,
+        onStopped: @escaping @Sendable (String) -> Void, options: RunGatewayOptions
+    ) {
+        self.runID = runID
+        self.log = log
+        self.records = records
+        self.onStopped = onStopped
+        self.options = options
+        self.supervisor = HelperSupervisor { line in
+            log("\(line.helper)[\(line.pid)]: \(line.text)")
+        }
+    }
+
+    /// The run CA certificate in PEM, for the VM's trust store. Set once the start is through.
+    public var caCertificatePEM: String {
+        state.withLock { $0.caCertificate } ?? ""
+    }
+
+    /// Starts the gateway of one VM and returns once `av-proxy` has sent its CA certificate.
+    ///
+    /// - Parameters:
+    ///   - vmEnd: the host end of the VM's datagram socket pair. Its owner's `closeParentCopy`
+    ///     runs once `av-netstack` runs; when the start fails before that, it stays with the
+    ///     caller.
+    ///   - log: helper standard error lines and the gateway's start and end, for the daemon log.
+    ///     No line holds a secret.
+    ///   - records: every record the helpers send, decoded and checked, on a background thread.
+    ///   - onStopped: called once when the gateway ends on its own after the start (a helper
+    ///     died, or sent a record that was refused), with a message that starts with
+    ///     "network gateway stopped". The other helpers are stopped too.
+    /// A failed start leaves no helper and no descriptor of its own behind.
+    public static func start(
+        plan: GatewayPlan, vmEnd: HandedDescriptor,
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        records: @escaping @Sendable (GatewayRecord) -> Void = { _ in },
+        onStopped: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws(AviaryError) -> RunGateway {
+        try await start(
+            plan: plan, vmEnd: vmEnd, log: log, records: records, onStopped: onStopped,
+            options: RunGatewayOptions())
+    }
+
+    static func start(
+        plan: GatewayPlan, vmEnd: HandedDescriptor,
+        log: @escaping @Sendable (String) -> Void,
+        records: @escaping @Sendable (GatewayRecord) -> Void,
+        onStopped: @escaping @Sendable (String) -> Void,
+        options: RunGatewayOptions
+    ) async throws(AviaryError) -> RunGateway {
+        try checkRunID(plan.runID)
+        let paths = try Paths(plan: plan)
+        let frames: [GatewayHelper: [GatewayFrame]]
+        do {
+            let start = try GatewayWire.frame(.start(plan.start))
+            frames = [
+                .netstack: [start],
+                .proxy: [start],
+                .injector: [try GatewayWire.frame(.injectorConfig(plan.injectorConfig)), start],
+            ]
+        } catch {
+            throw AviaryError(
+                .configInvalid, message: "The network plan of \(plan.runID) was refused: \(error)")
+        }
+        let gateway = RunGateway(
+            runID: plan.runID, log: log, records: records, onStopped: onStopped, options: options)
+        let ruleIDs = Set(plan.start.policy.rules.map(\.id))
+        gateway.state.withLock { $0.ruleIDs = ruleIDs }
+        do throws(AviaryError) {
+            try await gateway.launch(plan: plan, paths: paths, frames: frames, vmEnd: vmEnd)
+        } catch {
+            await gateway.tearDown()
+            throw error
+        }
+        return gateway
+    }
+
+    static func checkRunID(_ runID: String) throws(AviaryError) {
+        let bytes = Array(runID.utf8)
+        let allowed = bytes.allSatisfy { b in
+            (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || (b >= 0x30 && b <= 0x39)
+                || b == 0x2E || b == 0x5F || b == 0x2D
+        }
+        guard !bytes.isEmpty, bytes.count <= maxRunIDBytes, allowed else {
+            throw AviaryError(
+                .configInvalid,
+                message: "The run id is not 1 to \(maxRunIDBytes) bytes of letters, digits, "
+                    + "dots, underscores and hyphens, so it cannot name a run CA.")
+        }
+    }
+
+    /// The real paths of the helpers, their profiles and the rules folder.
+    struct Paths {
+        var helpers: [GatewayHelper: String] = [:]
+        var profiles: [GatewayHelper: String] = [:]
+        var helpersFolder: String
+        var rulesFolder: String
+
+        init(plan: GatewayPlan) throws(AviaryError) {
+            guard let folder = Self.real(plan.helpersFolder.path) else {
+                throw AviaryError(
+                    .notFound,
+                    message: "The network helpers folder \(plan.helpersFolder.path) is missing.")
+            }
+            helpersFolder = folder
+            guard let rules = Self.real(plan.rulesFolder.path) else {
+                throw AviaryError(
+                    .notFound,
+                    message: "The model API rules folder \(plan.rulesFolder.path) is missing.")
+            }
+            rulesFolder = rules
+            for helper in GatewayHelper.allCases {
+                let path = plan.helpersFolder.appendingPathComponent(helper.name).path
+                guard let real = Self.real(path),
+                    FileManager.default.isExecutableFile(atPath: real)
+                else {
+                    throw AviaryError(
+                        .notFound,
+                        message: "The network helper \(path) is missing, so the VM would have "
+                            + "no network.")
+                }
+                helpers[helper] = real
+                let profile = plan.sandboxFolder.appendingPathComponent(helper.profileName).path
+                guard let realProfile = Self.real(profile) else {
+                    throw AviaryError(
+                        .notFound, message: "The sandbox profile \(profile) is missing.")
+                }
+                profiles[helper] = realProfile
+            }
+        }
+
+        static func real(_ path: String) -> String? {
+            guard let resolved = realpath(path, nil) else { return nil }
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+    }
+
+    // MARK: Start
+
+    private func launch(
+        plan: GatewayPlan, paths: Paths, frames: [GatewayHelper: [GatewayFrame]],
+        vmEnd: HandedDescriptor
+    ) async throws(AviaryError) {
+        let netstackProxy = try descriptors.pair()
+        let proxyInjector = try descriptors.pair()
+        var controls: [GatewayHelper: (parent: Int32, child: Int32)] = [:]
+        var recordEnds: [GatewayHelper: (parent: Int32, child: Int32)] = [:]
+        for helper in GatewayHelper.allCases {
+            let control = try descriptors.pair()
+            // aviaryd only writes control frames and only reads records.
+            _ = shutdown(control.parent, SHUT_RD)
+            var timeout = timeval(tv_sec: Self.controlWriteTimeout, tv_usec: 0)
+            _ = setsockopt(
+                control.parent, SOL_SOCKET, SO_SNDTIMEO, &timeout,
+                socklen_t(MemoryLayout<timeval>.size))
+            controls[helper] = control
+            let record = try descriptors.pair()
+            _ = shutdown(record.parent, SHUT_WR)
+            recordEnds[helper] = record
+        }
+        options.onDescriptorsMade?(descriptors.all)
+
+        channels.withLock { channels in
+            for (helper, control) in controls {
+                channels[helper] = ControlChannel(fd: control.parent, descriptors: descriptors)
+            }
+        }
+        for helper in GatewayHelper.allCases {
+            guard let end = recordEnds[helper]?.parent else { continue }
+            startReader(helper, fd: end)
+        }
+
+        func handed(_ fd: Int32, _ number: Int32) -> HandedDescriptor {
+            HandedDescriptor(fd, as: number) { [descriptors] in descriptors.close(fd) }
+        }
+        let specs: [(GatewayHelper, [String], [HandedDescriptor], [String: String])] = [
+            (
+                .netstack,
+                [
+                    "--vm-fd", "3", "--proxy-fd", "4", "--control-fd", "5", "--record-fd", "6",
+                    "--mac", plan.macAddress,
+                ],
+                [
+                    HandedDescriptor(
+                        vmEnd.descriptor, as: 3, closeParentCopy: vmEnd.closeParentCopy),
+                    handed(netstackProxy.child, 4), handed(controls[.netstack]!.child, 5),
+                    handed(recordEnds[.netstack]!.child, 6),
+                ],
+                ["HELPER": paths.helpers[.netstack]!]
+            ),
+            (
+                .proxy,
+                [
+                    "--netstack-fd", "3", "--injector-fd", "4", "--control-fd", "5",
+                    "--record-fd", "6", "--rules", paths.rulesFolder, "--run-id", plan.runID,
+                ],
+                [
+                    handed(netstackProxy.parent, 3), handed(proxyInjector.child, 4),
+                    handed(controls[.proxy]!.child, 5), handed(recordEnds[.proxy]!.child, 6),
+                ],
+                ["HELPER": paths.helpers[.proxy]!, "RULES_DIR": paths.rulesFolder]
+            ),
+            (
+                .injector,
+                [
+                    "--proxy-fd", "3", "--control-fd", "4", "--record-fd", "5", "--run-id",
+                    plan.runID,
+                ],
+                [
+                    handed(proxyInjector.parent, 3), handed(controls[.injector]!.child, 4),
+                    handed(recordEnds[.injector]!.child, 5),
+                ],
+                ["HELPER": paths.helpers[.injector]!, "HELPER_DIR": paths.helpersFolder]
+            ),
+        ]
+
+        for (helper, arguments, handedDescriptors, parameters) in specs {
+            let spec = HelperSpec(
+                name: helper.name, executable: paths.helpers[helper]!, arguments: arguments,
+                environment: [:], descriptors: handedDescriptors,
+                sandboxProfile: paths.profiles[helper], sandboxParameters: parameters)
+            let process = try await supervisor.start(spec) { [weak self] _, exit in
+                self?.helperExited(helper, exit)
+            }
+            state.withLock { $0.helpers[helper] = process }
+            log("\(helper.name) for \(runID) started as process \(process.pid).")
+            for frame in frames[helper] ?? [] {
+                try send(frame, to: helper)
+            }
+            if let fault = state.withLock({ $0.startFault }) {
+                throw AviaryError(.internal, message: fault)
+            }
+        }
+
+        // G21: av-proxy makes the CA and sends its certificate as its first record.
+        let timeout = options.caCertificateTimeout
+        let timer = Task { [weak self] in
+            // A cancelled timer must not fail the start: the CA came in time.
+            guard (try? await Task.sleep(for: timeout)) != nil else { return }
+            self?.startFailed("\(GatewayHelper.proxy.name) sent no CA certificate in time.")
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let ready = state.withLock { state -> Bool in
+                if state.caCertificate != nil || state.startFault != nil { return true }
+                state.caWaiter = continuation
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+        timer.cancel()
+
+        // The start check: the injector started last, so it gets `startCheck` to show that it
+        // ends at once. Then a helper that has already ended fails the start, also when its
+        // exit has not been reported yet.
+        let helpers = state.withLock { $0.helpers }
+        if state.withLock({ $0.startFault == nil }), let injector = helpers[.injector] {
+            _ = await injector.waitForExit(timeout: options.startCheck)
+        }
+        let dead = GatewayHelper.allCases.first { helper in
+            guard let process = helpers[helper] else { return true }
+            return process.exit != nil || Self.hasEnded(process.pid)
+        }
+        let outcome: String? = state.withLock { state in
+            if let fault = state.startFault { return fault }
+            if let dead { return "\(dead.name) ended at once." }
+            state.phase = .running
+            return nil
+        }
+        if let outcome {
+            throw AviaryError(
+                .internal,
+                message: "The network gateway of \(runID) did not start: \(outcome) The VM "
+                    + "would have no network. The helpers' last lines are in the daemon's log.")
+        }
+        log("The network gateway of \(runID) runs.")
+    }
+
+    /// Ends a start that failed: every helper, every reader and every descriptor.
+    private func tearDown() async {
+        let helpers = state.withLock { state in
+            state.phase = .stopping
+            return Array(state.helpers.values)
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for helper in helpers {
+                group.addTask { [supervisor] in
+                    await supervisor.stop(helper, grace: .milliseconds(500))
+                }
+            }
+        }
+        await endReaders(drain: .zero)
+        descriptors.closeAll()
+        state.withLock { $0.phase = .stopped }
+    }
+
+    /// Fails the start with `fault`. False when the start is already over.
+    @discardableResult
+    private func startFailed(_ fault: String) -> Bool {
+        let (starting, waiter) = state.withLock {
+            state -> (Bool, CheckedContinuation<Void, Never>?) in
+            guard state.phase == .starting else { return (false, nil) }
+            if state.startFault == nil { state.startFault = fault }
+            defer { state.caWaiter = nil }
+            return (true, state.caWaiter)
+        }
+        waiter?.resume()
+        return starting
+    }
+
+    /// A fault of a helper: during the start it fails the start; after it, it stops the gateway
+    /// once. One decision under the lock, so no fault falls between the two.
+    private func fault(_ text: String, ended: Bool = false) {
+        if !startFailed(text) { fail(text, ended: ended) }
+    }
+
+    /// True when the process has ended, reaped or not. It is not reaped here.
+    static func hasEnded(_ pid: Int32) -> Bool {
+        var info = siginfo_t()
+        info.si_pid = 0
+        let result = waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT)
+        if result == -1 { return errno == ECHILD }
+        return info.si_pid == pid
+    }
+
+    // MARK: Control
+
+    /// Adds an allow rule to the running gateway (`aviary allow`, ruling G21). It goes to
+    /// `av-proxy` and `av-injector`; `av-netstack` takes no rule. A rule that names a
+    /// credential is refused (review B2-9). So is a rule whose id the gateway already holds,
+    /// from the plan or from an earlier push: a pushed rule never replaces one (review C-1).
+    public func push(allowRule rule: GatewayRule) throws(AviaryError) {
+        if let credential = rule.credential, !credential.isEmpty {
+            throw AviaryError(
+                .configInvalid,
+                message: "A rule added to a running gateway cannot name a credential.")
+        }
+        let frame: GatewayFrame
+        do {
+            frame = try GatewayWire.frame(.allowRule(rule))
+        } catch {
+            throw AviaryError(.configInvalid, message: "The allow rule was refused: \(error)")
+        }
+        // The id is taken before the send, so two pushes of one id cannot both go out.
+        let taken: Bool? = state.withLock { state in
+            guard state.phase == .running else { return nil }
+            return state.ruleIDs.insert(rule.id).inserted
+        }
+        guard let taken else {
+            throw AviaryError(
+                .invalidState, message: "The network gateway of \(runID) is not running.")
+        }
+        guard taken else {
+            throw AviaryError(
+                .configInvalid,
+                message: "The run already has a rule with the id \(rule.id). "
+                    + "Give the new rule another id.")
+        }
+        do throws(AviaryError) {
+            try send(frame, to: .proxy)
+            try send(frame, to: .injector)
+        } catch {
+            // The two helpers may now disagree, so the gateway fails closed.
+            fail("could not take a new rule (\(error.message))")
+            throw error
+        }
+    }
+
+    /// Stops the gateway: the stop message, then SIGTERM after `stopGrace`, then SIGKILL after
+    /// another `stopGrace`. Records the helpers write while they stop are still delivered. Does
+    /// not call `onStopped`.
+    public func stop() async {
+        let helpers: [GatewayHelper: HelperProcess]? = state.withLock { state in
+            switch state.phase {
+            case .stopping, .stopped: return nil
+            case .starting, .running:
+                state.phase = .stopping
+                return state.helpers
+            }
+        }
+        guard let helpers else { return }
+        if let stop = try? GatewayWire.frame(.stop(reason: nil)) {
+            for helper in GatewayHelper.allCases where helpers[helper] != nil {
+                try? send(stop, to: helper)
+            }
+        }
+        await endHelpers(helpers)
+        state.withLock { $0.phase = .stopped }
+        log("The network gateway of \(runID) stopped.")
+    }
+
+    /// `asked`: the helpers were sent the stop message and get `stopGrace` before SIGTERM.
+    private func endHelpers(_ helpers: [GatewayHelper: HelperProcess], asked: Bool = true) async {
+        let grace = options.stopGrace
+        await withTaskGroup(of: Void.self) { group in
+            for helper in helpers.values {
+                group.addTask { [supervisor] in
+                    if !asked {
+                        await supervisor.stop(helper, grace: grace)
+                    } else if await helper.waitForExit(timeout: grace) == nil {
+                        await supervisor.stop(helper, grace: grace)
+                    }
+                }
+            }
+        }
+        await endReaders(drain: Self.readerDrain)
+        descriptors.closeAll()
+    }
+
+    private func send(_ frame: GatewayFrame, to helper: GatewayHelper) throws(AviaryError) {
+        guard let channel = channels.withLock({ $0[helper] }) else {
+            throw AviaryError(
+                .invalidState, message: "The control channel of \(helper.name) is closed.")
+        }
+        guard channel.write(frame) else {
+            throw AviaryError(
+                .internal, message: "\(helper.name) of \(runID) did not take a control message.")
+        }
+    }
+
+    // MARK: Faults
+
+    private func helperExited(_ helper: GatewayHelper, _ exit: HelperExit) {
+        log("\(helper.name) for \(runID) ended: \(Self.describe(exit)).")
+        fault("\(helper.name) of \(runID) ended (\(Self.describe(exit))).", ended: true)
+    }
+
+    /// Ends a running gateway on its own: `onStopped` once, then the other helpers stop.
+    private func fail(_ reason: String, ended: Bool = false) {
+        let helpers: [GatewayHelper: HelperProcess]? = state.withLock { state in
+            guard state.phase == .running, !state.fired else { return nil }
+            state.fired = true
+            state.phase = .stopping
+            return state.helpers
+        }
+        guard let helpers else { return }
+        let text = ended ? reason : "\(runID): \(reason)"
+        let message = "\(Self.stoppedMessage): \(text) The VM has no network any more."
+        log(message)
+        onStopped(message)
+        Task {
+            await self.endHelpers(helpers, asked: false)
+            self.state.withLock { $0.phase = .stopped }
+        }
+    }
+
+    static func describe(_ exit: HelperExit) -> String {
+        switch exit {
+        case .exited(let code): return "exit status \(code)"
+        case .signaled(let signal): return "signal \(signal)"
+        case .unknown: return "its status is not known"
+        }
+    }
+
+    // MARK: Records
+
+    private func startReader(_ helper: GatewayHelper, fd: Int32) {
+        let reader = RecordReader(helper: helper, fd: fd, descriptors: descriptors, pacer: pacer)
+        readers.withLock { $0.append(reader) }
+        readersDone.enter()
+        let thread = Thread { [weak self, readersDone] in
+            reader.run { event in self?.readerEvent(helper, event) }
+            readersDone.leave()
+        }
+        thread.name = "aviary-gateway-records-\(helper.name)"
+        thread.start()
+    }
+
+    private func readerEvent(_ helper: GatewayHelper, _ event: RecordReader.Event) {
+        switch event {
+        case .record(let message):
+            if case .caCertificate(let pem) = message {
+                caCertificateArrived(pem)
+                return
+            }
+            records(GatewayRecord(helper: helper, message: message))
+        case .refused(let error):
+            let fault = "\(helper.name) sent a record that was refused (\(error))."
+            log("The network gateway of \(runID): \(fault)")
+            self.fault(fault)
+        case .closed:
+            // A live helper that closes its record channel would hide what it does.
+            let grace = Self.closedChannelGrace
+            Task { [weak self] in
+                try? await Task.sleep(for: grace)
+                guard let self else { return }
+                let alive = self.state.withLock { $0.helpers[helper]?.exit == nil }
+                guard alive else { return }
+                self.fault("\(helper.name) closed its record channel.")
+            }
+        }
+    }
+
+    private func caCertificateArrived(_ pem: String) {
+        do {
+            try GatewayWire.checkCommonName(ofCertificate: pem, runID: runID)
+        } catch {
+            startFailed("\(GatewayHelper.proxy.name) sent a CA certificate refused: \(error).")
+            return
+        }
+        let waiter = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            guard state.phase == .starting, state.caCertificate == nil else { return nil }
+            state.caCertificate = pem
+            defer { state.caWaiter = nil }
+            return state.caWaiter
+        }
+        waiter?.resume()
+    }
+
+    /// Lets the readers read what is left, up to `drain`, then ends them and waits.
+    private func endReaders(drain: Duration) async {
+        let group = readersDone
+        if drain > .zero {
+            await Self.wait(group, for: drain)
+        }
+        for reader in readers.withLock({ $0 }) { reader.end() }
+        await Self.wait(group, for: .seconds(5))
+    }
+
+    private static func wait(_ group: DispatchGroup, for duration: Duration) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                _ = group.wait(timeout: .now() + .milliseconds(Int(duration / .milliseconds(1))))
+                continuation.resume()
+            }
+        }
+    }
+}
+
+// MARK: Descriptors
+
+/// Every descriptor a gateway made, each closed once.
+final class DescriptorSet: Sendable {
+    private let open = Mutex(Set<Int32>())
+
+    /// A Unix stream socket pair, close-on-exec, with no SIGPIPE.
+    func pair() throws(AviaryError) -> (parent: Int32, child: Int32) {
+        var fds: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
+            throw AviaryError(
+                .internal,
+                message:
+                    "A gateway socket pair could not be made: \(String(cString: strerror(errno))).")
+        }
+        open.withLock { $0.formUnion(fds) }
+        for fd in fds {
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+            var on: Int32 = 1
+            _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        }
+        return (fds[0], fds[1])
+    }
+
+    var all: [Int32] { open.withLock { Array($0) } }
+
+    func close(_ fd: Int32) {
+        open.withLock { open in
+            if open.remove(fd) != nil { _ = Darwin.close(fd) }
+        }
+    }
+
+    /// Shuts a socket down when it is still open, under the same lock as `close`, so the number
+    /// is never one the system has given to another file.
+    func shutdown(_ fd: Int32) {
+        open.withLock { open in
+            if open.contains(fd) { _ = Darwin.shutdown(fd, SHUT_RDWR) }
+        }
+    }
+
+    /// Runs `body` with `fd` while it is open; false when it was closed.
+    func with(_ fd: Int32, _ body: (Int32) -> Void) -> Bool {
+        open.withLock { open in
+            guard open.contains(fd) else { return false }
+            body(fd)
+            return true
+        }
+    }
+
+    func closeAll() {
+        open.withLock { open in
+            for fd in open { _ = Darwin.close(fd) }
+            open.removeAll()
+        }
+    }
+}
+
+/// aviaryd's end of one helper's control channel. Writes are whole frames, one at a time.
+final class ControlChannel: Sendable {
+    private let fd: Int32
+    private let descriptors: DescriptorSet
+    private let lock = Mutex(())
+
+    init(fd: Int32, descriptors: DescriptorSet) {
+        self.fd = fd
+        self.descriptors = descriptors
+    }
+
+    /// False when the frame could not be written whole.
+    func write(_ frame: GatewayFrame) -> Bool {
+        lock.withLock { _ in
+            var ok = false
+            let open = descriptors.with(fd) { fd in
+                ok = frame.withBytes { bytes in
+                    var offset = 0
+                    while offset < bytes.count {
+                        let n = Darwin.write(fd, bytes.baseAddress! + offset, bytes.count - offset)
+                        if n > 0 {
+                            offset += n
+                        } else if n < 0 && errno == EINTR {
+                            continue
+                        } else {
+                            return false
+                        }
+                    }
+                    return true
+                }
+            }
+            return open && ok
+        }
+    }
+}
+
+/// Reads one helper's record channel on its own thread.
+final class RecordReader: Sendable {
+    enum Event {
+        case record(GatewayRecordMessage)
+        case refused(GatewayWireError)
+        case closed
+    }
+
+    let helper: GatewayHelper
+    private let fd: Int32
+    private let descriptors: DescriptorSet
+    private let pacer: RecordPacer
+
+    init(helper: GatewayHelper, fd: Int32, descriptors: DescriptorSet, pacer: RecordPacer) {
+        self.helper = helper
+        self.fd = fd
+        self.descriptors = descriptors
+        self.pacer = pacer
+    }
+
+    /// Unblocks `run`.
+    func end() { descriptors.shutdown(fd) }
+
+    /// Reads until the channel ends or a frame is refused. After a refusal it reads no more.
+    func run(_ deliver: (Event) -> Void) {
+        defer { descriptors.close(fd) }
+        var count = 0
+        while true {
+            var header = [UInt8](repeating: 0, count: GatewayWire.headerBytes)
+            switch readFully(&header) {
+            case .ended:
+                deliver(.closed)
+                return
+            case .cut:
+                deliver(.refused(GatewayWireError(.truncated, "")))
+                return
+            case .full:
+                break
+            }
+            let size: Int
+            do {
+                size = try GatewayWire.payloadSize(header: header[...])
+            } catch {
+                deliver(.refused(error))
+                return
+            }
+            // G15: a helper over its budget waits on a full socket.
+            let wait = pacer.reserve(bytes: GatewayWire.headerBytes + size)
+            if wait > .zero {
+                Thread.sleep(forTimeInterval: Double(wait / .microseconds(1)) / 1e6)
+            }
+            var payload = [UInt8](repeating: 0, count: size)
+            guard case .full = readFully(&payload) else {
+                deliver(.refused(GatewayWireError(.truncated, "")))
+                return
+            }
+            let message: GatewayRecordMessage
+            do {
+                message = try GatewayWire.decodeRecord(payload)
+            } catch {
+                deliver(.refused(error))
+                return
+            }
+            // The proxy's first record is its CA certificate, and only the first.
+            let isCA: Bool
+            if case .caCertificate = message { isCA = true } else { isCA = false }
+            let allowed =
+                helper.recordTypes.contains(message.typeName)
+                && (helper != .proxy || (count == 0) == isCA)
+            guard allowed else {
+                deliver(.refused(GatewayWireError(.notFromThisHelper, message.typeName)))
+                return
+            }
+            count += 1
+            deliver(.record(message))
+        }
+    }
+
+    private enum ReadResult {
+        case full
+        case ended
+        case cut
+    }
+
+    private func readFully(_ buffer: inout [UInt8]) -> ReadResult {
+        var offset = 0
+        while offset < buffer.count {
+            let n = buffer.withUnsafeMutableBytes { raw in
+                Darwin.read(fd, raw.baseAddress! + offset, raw.count - offset)
+            }
+            if n > 0 {
+                offset += n
+            } else if n < 0 && errno == EINTR {
+                continue
+            } else {
+                return offset == 0 ? .ended : .cut
+            }
+        }
+        return .full
+    }
+}

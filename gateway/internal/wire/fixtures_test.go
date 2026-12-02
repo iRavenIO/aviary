@@ -84,7 +84,6 @@ func samples(t testing.TB) []Message {
 			Rules: []Rule{sampleRule()}, Deny: []string{"evil.example"}, AllowPrivate: []string{"10.1.0.0/16"},
 		}},
 		Start{Mode: ModeOpen},
-		CAKey{Certificate: ca.certPEM, Key: NewSecret(ca.keyDER)},
 		InjectorConfig{Credentials: []Credential{sampleCredential(), {
 			Slot: "git", Kind: CredentialBasic, Placeholder: "avx_ph_git_fedcba9876543210", Secret: NewSecret([]byte(marker + ":x")),
 		}}, AllowPrivate: []string{"192.168.5.0/24", "fd00::/8"}},
@@ -104,6 +103,7 @@ func samples(t testing.TB) []Message {
 		DropCounters{},
 		Alert{Ts: 1764633600000000, Kind: AlertPlaceholderMisuse, Host: "evil.example", Slot: "anthropic",
 			ConnectionID: 1, ExchangeID: 2, Detail: "placeholder sent to a host outside its rule"},
+		CACertificate{Certificate: ca.certPEM},
 	}
 }
 

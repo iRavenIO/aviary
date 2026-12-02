@@ -1,4 +1,6 @@
 import AviaryConfig
+import AviaryCredentials
+import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryRuns
@@ -81,6 +83,58 @@ struct UnavailableImageBuilds: ImageBuilding {
     { throw Self.error }
 }
 
+/// The credential methods of ruling G14. `DaemonAPI` has checked every argument before it calls
+/// one of these: the slot name, the label, the kind, the hosts and the placeholder prefix are
+/// valid, and the secret is already a `Secret`.
+protocol CredentialManaging: Sendable {
+    func set(_ credential: CheckedCredential, secret: Secret) async throws(AviaryError)
+        -> CredentialSummary
+    func remove(_ slot: SlotName) async throws(AviaryError)
+    func list() async throws(AviaryError) -> [CredentialSummary]
+}
+
+/// A `setCredential` request after the checks at the XPC boundary.
+struct CheckedCredential: Sendable, Equatable {
+    var slot: SlotName
+    var label: String
+    var kind: CredentialKind
+    var hosts: [String]
+    var placeholderPrefix: String
+}
+
+/// The credential methods before they are wired: each one answers that it is not available.
+struct UnavailableCredentials: CredentialManaging {
+    static var error: AviaryError {
+        AviaryError(
+            .invalidState, message: "Credentials are not available in this build of Aviary.")
+    }
+
+    func set(_ credential: CheckedCredential, secret: Secret) async throws(AviaryError)
+        -> CredentialSummary
+    { throw Self.error }
+
+    func remove(_ slot: SlotName) async throws(AviaryError) { throw Self.error }
+
+    func list() async throws(AviaryError) -> [CredentialSummary] { throw Self.error }
+}
+
+/// Allow (spec 10.11, 13.8; ruling G1). `DaemonAPI` has checked the rule
+/// (`AllowRules.gatewayRule`) and that the run is Running before it calls this.
+protocol AllowRuleAdding: Sendable {
+    /// Writes `written` to the run's project file and pushes `rule` to the run's gateway.
+    func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
+        -> AllowRuleReply
+}
+
+/// Allow before it is wired: it answers that it is not available.
+struct UnavailableAllow: AllowRuleAdding {
+    func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
+        -> AllowRuleReply
+    {
+        throw AviaryError(.invalidState, message: "Allow is not available in this build of Aviary.")
+    }
+}
+
 /// What `serve` runs on, once the data folder is locked.
 struct ServeServices: Sendable {
     var runs: any RunControlling
@@ -100,6 +154,10 @@ struct ServeServices: Sendable {
     var listImages: @Sendable () async throws(AviaryError) -> [ImageSummary] = { [] }
     /// The image builds of ruling T14. The default answers "not available".
     var images: any ImageBuilding = UnavailableImageBuilds()
+    /// The credential slots of ruling G14. The default answers "not available".
+    var credentials: any CredentialManaging = UnavailableCredentials()
+    /// Allow of ruling G1. The default answers "not available".
+    var allow: any AllowRuleAdding = UnavailableAllow()
     /// Marks the builds a dead daemon left running as failed (H1). Returns their ids.
     var recoverBuilds: @Sendable () async throws(AviaryError) -> [String]
     /// Deletes the staging folders a dead daemon left. Returns their names.

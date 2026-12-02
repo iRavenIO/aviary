@@ -40,10 +40,13 @@ type Result struct {
 	Removed []string // paths removed, as seen in the guest
 }
 
-// historyNames are the shell and tool histories removed from every home.
+// historyNames are the shell and tool histories, and per-run state, removed from every home.
 var historyNames = []string{
 	".bash_history", ".zsh_history", ".sh_history", ".history", ".python_history",
 	".node_repl_history", ".lesshst", ".psql_history", ".mysql_history", ".viminfo",
+	// The pre-seeded Claude Code state of a run holds a placeholder's tail. A
+	// run writes it at its own start, so no image keeps one.
+	".claude.json",
 }
 
 // emptyDirs are folders whose content is removed and which stay in place.

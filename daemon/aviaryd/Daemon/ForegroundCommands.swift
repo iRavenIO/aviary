@@ -1,6 +1,9 @@
 import AviaryConfig
+import AviaryCredentials
+import AviaryGateway
 import AviaryImages
 import AviaryKit
+import AviaryRuns
 import AviaryStorage
 import AviaryVM
 import Darwin
@@ -959,11 +962,21 @@ final class LiveForegroundServices: ForegroundServices {
     let golden: GoldenImageBuilder
     let base: BaseImageBuilder
     let output: DaemonOutput
+    /// Every VM's network: its gateway and the registered plans (M3 plan task 15).
+    let network: BuildNetwork
+    /// Writes the gateways' records to the database.
+    let sink: RecordSink
+    /// Takes the sink's alerts to the run gateways once they exist.
+    let alerts: RunAlertRelay
 
     private init(
         folder: DataFolder, database: AviaryDatabase, manager: VMManager, driver: BuildDriver,
-        golden: GoldenImageBuilder, base: BaseImageBuilder, output: DaemonOutput
+        golden: GoldenImageBuilder, base: BaseImageBuilder, output: DaemonOutput,
+        network: BuildNetwork, sink: RecordSink, alerts: RunAlertRelay
     ) {
+        self.network = network
+        self.sink = sink
+        self.alerts = alerts
         self.folder = folder
         self.database = database
         self.manager = manager
@@ -996,11 +1009,19 @@ final class LiveForegroundServices: ForegroundServices {
         }
         let output = setup.output
         let log = setup.log
-        // Plan task 27: in a Debug build a build VM gets av-netstack, which sits beside the
-        // image builder in Contents/Helpers; a Release build drains every VM's network.
+        // Every VM gets the three gateway helpers from Contents/Helpers, with their sandbox
+        // profiles and the model API rules from Contents/Resources.
+        // The records of every gateway go to the database; an alert becomes a note of its run.
+        let alerts = RunAlertRelay()
+        let sink = RecordSink(
+            database: database, log: { log.write($0) },
+            onAlert: { alerts.forward($0, $1) })
         let network = BuildNetwork(
-            netstack: setup.resources.imageBuilder.deletingLastPathComponent()
-                .appendingPathComponent(BuildNetwork.netstackName),
+            helpersFolder: setup.resources.helpers,
+            sandboxFolder: setup.resources.sandboxProfiles,
+            rulesFolder: setup.resources.gatewayRules,
+            owner: GatewayPlans.owner(in: database),
+            records: { sink.receive(vm: $0, record: $1) },
             log: { log.write($0) }, report: { output.printError("error: \($0)") })
         let manager = VMManager(
             folder: setup.folder, records: DatabaseVMRecords(database: database),
@@ -1020,17 +1041,28 @@ final class LiveForegroundServices: ForegroundServices {
             notes: { text in
                 log.write(text)
                 output.printError("note: \(text)")
-            })
+            }, gateways: LiveBuildGateways(network: network))
         // The records let the start-up sweep end an image builder a dead daemon left running.
         let tool = HelperImageBuilder(
-            executable: setup.resources.imageBuilder,
+            resources: setup.resources,
             processRecords: BaseImageBuilder.helperRecordsFolder(in: setup.folder))
         let base = BaseImageBuilder(
             driver: driver, tool: tool, resources: setup.resources, guest: guest,
             helperLog: { line in output.printError("\(line.helper): \(line.text)") })
         return LiveForegroundServices(
             folder: setup.folder, database: database, manager: manager, driver: driver,
-            golden: GoldenImageBuilder(driver: driver, guest: guest), base: base, output: output)
+            golden: GoldenImageBuilder(driver: driver, guest: guest), base: base, output: output,
+            network: network, sink: sink, alerts: alerts)
+    }
+
+    /// The gateways of runs over this network, reading secrets from `credentials`. Made once,
+    /// where the run coordinator is made; its alerts reach the runs from then on.
+    func runGateways(credentials: CredentialStore) -> LiveRunGateways {
+        let gateways = LiveRunGateways(
+            plans: network.plans, access: .network(network), credentials: credentials,
+            records: sink)
+        alerts.set { gateways.alert(run: $0, $1) }
+        return gateways
     }
 
     func recoverVMs() async throws(AviaryError) -> [String] {
@@ -1069,6 +1101,7 @@ final class LiveForegroundServices: ForegroundServices {
     }
 
     func close() async {
+        await sink.flush()
         try? await database.close()
     }
 

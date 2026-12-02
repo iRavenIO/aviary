@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
@@ -151,9 +152,12 @@ func (f *fakeInjector) requests() []seen {
 
 // harness is one Server with its channels.
 type harness struct {
-	t        *testing.T
-	srv      *Server
-	runCA    *ca.CA
+	t   *testing.T
+	srv *Server
+	// caCert is the run CA certificate read from the first record.
+	caCert *x509.Certificate
+	// keyDER is the run CA key the server made, learned through onCA so
+	// checkSecrets can look for it.
 	keyDER   []byte
 	control  *io.PipeWriter
 	cw       *wire.Writer
@@ -167,12 +171,9 @@ type harness struct {
 	finished bool
 }
 
-func newCA(t *testing.T) (*ca.CA, []byte) {
+// keyOf returns the PKCS#8 DER form of the CA key.
+func keyOf(t *testing.T, c *ca.CA) []byte {
 	t.Helper()
-	c, err := ca.New(testRunID, time.Now(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	enc, err := c.EncodeKey()
 	if err != nil {
 		t.Fatal(err)
@@ -181,24 +182,20 @@ func newCA(t *testing.T) (*ca.CA, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c, der
+	return der
 }
 
-func (h *harness) caKey() wire.CAKey {
-	return wire.CAKey{Certificate: string(h.runCA.CertificatePEM()), Key: wire.NewSecret(append([]byte(nil), h.keyDER...))}
-}
-
-// newHarness starts a server. It sends ca-key and start unless raw is set.
+// newHarness starts a server and waits for its first record, the run CA
+// certificate. It then sends start unless start is nil.
 func newHarness(t *testing.T, start *wire.Start, opts ...func(*Config)) *harness {
 	t.Helper()
 	schemas, err := modelcheck.LoadDir(rulesDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, der := newCA(t)
 	pr, pw := io.Pipe()
 	h := &harness{
-		t: t, runCA: c, keyDER: der, control: pw, cw: wire.NewWriter(pw),
+		t: t, control: pw, cw: wire.NewWriter(pw),
 		records: &syncBuffer{}, logs: &syncBuffer{}, src: newFakeSource(), inj: &fakeInjector{},
 		done: make(chan error, 1), nextID: 1,
 	}
@@ -213,16 +210,49 @@ func newHarness(t *testing.T, start *wire.Start, opts ...func(*Config)) *harness
 	if err != nil {
 		t.Fatal(err)
 	}
+	// onCA runs in Run before the record write; the harness reads keyDER
+	// only after it has seen that record, so the two do not race.
+	h.srv.onCA = func(c *ca.CA) { h.keyDER = keyOf(t, c) }
 	go func() { h.done <- h.srv.Run(pr, h.src) }()
-	if start != nil {
-		h.send(h.caKey())
-		h.send(*start)
-	}
 	t.Cleanup(func() {
 		h.stop()
 		h.checkSecrets()
 	})
+	h.caCert = h.firstRecord()
+	if start != nil {
+		h.send(*start)
+	}
 	return h
+}
+
+// firstRecord waits for the first record, checks that it is the run CA
+// certificate and returns the certificate.
+func (h *harness) firstRecord() *x509.Certificate {
+	h.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		r := wire.NewReader(bytes.NewReader(h.records.bytes()))
+		m, err := wire.ReadMessage(r, wire.RecordChannel)
+		if errors.Is(err, io.EOF) || errors.Is(err, wire.ErrTruncated) {
+			time.Sleep(2 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			h.t.Fatalf("first record: %v", err)
+		}
+		cc, ok := m.(wire.CACertificate)
+		if !ok {
+			h.t.Fatalf("first record is %s, not ca-certificate", m.Type())
+		}
+		block, _ := pem.Decode([]byte(cc.Certificate))
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		return cert
+	}
+	h.t.Fatal("no first record")
+	return nil
 }
 
 func (h *harness) send(m wire.Message) {
@@ -261,13 +291,16 @@ func (h *harness) stop() {
 // from every log line, record and Run error.
 func (h *harness) checkSecrets() {
 	h.t.Helper()
+	if len(h.keyDER) == 0 {
+		h.t.Fatal("the harness never learned the CA key")
+	}
 	pemKey := base64.StdEncoding.EncodeToString(h.keyDER)
 	var errText string
 	if h.runErr != nil {
 		errText = h.runErr.Error()
 	}
 	for name, b := range map[string][]byte{"logs": h.logs.bytes(), "records": h.records.bytes(), "error": []byte(errText)} {
-		for _, bad := range [][]byte{[]byte(secretMarker), []byte(pemKey), []byte(pemKey[:24]), h.keyDER} {
+		for _, bad := range [][]byte{[]byte(secretMarker), []byte(pemKey), []byte(pemKey[:24]), h.keyDER, []byte("PRIVATE KEY")} {
 			if bytes.Contains(b, bad) {
 				h.t.Errorf("%s hold a secret", name)
 			}
@@ -360,7 +393,7 @@ func (h *harness) dial(name string, port uint16) (net.Conn, uint64) {
 // tlsClient runs a TLS handshake as the guest, trusting the run CA.
 func (h *harness) tlsClient(c net.Conn, sni string, alpn ...string) (*tls.Conn, error) {
 	pool := x509.NewCertPool()
-	pool.AddCert(h.runCA.Certificate())
+	pool.AddCert(h.caCert)
 	if len(alpn) == 0 {
 		alpn = []string{"http/1.1"}
 	}

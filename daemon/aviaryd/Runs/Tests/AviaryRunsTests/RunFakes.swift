@@ -137,10 +137,11 @@ final class FakeConfig: RunConfigResolving, Sendable {
 
 struct FakeAgents: RunAgentCatalog {
     var persist: [String] = []
+    var credentials: [RunAgentCredential] = []
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         RunAgentLaunch(
             displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"],
-            persist: persist)
+            persist: persist, credentials: credentials)
     }
 }
 
@@ -485,6 +486,8 @@ final class FakeVMHost: RunVMHost, Sendable {
     let holdStop = Mutex(false)
     /// Called while the VM starts, after its folder exists (a guest that acts early).
     let onStart = Mutex<(@Sendable (FakeChannels) -> Void)?>(nil)
+    /// Called once the VM has its id, as the network attacher is: a throw fails the start.
+    let onAttach = Mutex<(@Sendable (RunID, VMID) throws(AviaryError) -> Void)?>(nil)
 
     init(log: CallLog, root: URL) {
         self.log = log
@@ -505,6 +508,7 @@ final class FakeVMHost: RunVMHost, Sendable {
             state.count += 1
             return VMID(number: state.count) ?? VMID(rawValue: "vm-\(state.count)")
         }
+        if let attach = onAttach.withLock({ $0 }) { try attach(request.runId, id) }
         let share = root.appendingPathComponent("vms/\(id.rawValue)/share", isDirectory: true)
         try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
         let channels = FakeChannels(log: log, script: script.withLock { $0 })

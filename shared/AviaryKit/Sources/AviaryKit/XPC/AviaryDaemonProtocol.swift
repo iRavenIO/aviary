@@ -17,7 +17,8 @@ import Foundation
 ///   `listBuilds`, `subscribeBuild`, `deleteImageVersion`): `listImages` in M6 part a, the
 ///   build methods in M2b (`readBuildLog` in place of `subscribeBuild`, amendment C7)
 /// - VMs (`listVMs`, `stopVM`, `prepareWarmVM`): M1
-/// - Credentials and agents (`credentials`, `testCredential`, `listAgents`, `getAgent`): M2
+/// - Credentials and agents (`credentials`, `testCredential`, `listAgents`, `getAgent`): M2;
+///   in M3 `setCredential`, `removeCredential` and `listCredentials` (ruling G14)
 /// - Export (`exportRun`): M5
 @objc(AviaryDaemonProtocol)
 public protocol AviaryDaemonProtocol {
@@ -154,6 +155,140 @@ public protocol AviaryDaemonProtocol {
         offset: Int,
         reply: @escaping @Sendable (_ chunk: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Credentials (M3 ruling G14, amendment C9). Additive: the protocol version stays 1.
+
+    /// `setCredential(SetCredentialRequest, secret) -> CredentialSummary`. `request` is a JSON
+    /// `SetCredentialRequest`. `secret` is the secret's bytes, apart from the JSON so it is
+    /// never part of an encoded value; the daemon never sends it back, logs it or puts it in
+    /// an error.
+    func setCredential(
+        request: Data,
+        secret: Data,
+        reply: @escaping @Sendable (_ credential: Data?, _ error: Data?) -> Void
+    )
+
+    /// `removeCredential(slot) -> CredentialRemoved`. Removes the record and the secret.
+    func removeCredential(
+        slot: String,
+        reply: @escaping @Sendable (_ removed: Data?, _ error: Data?) -> Void
+    )
+
+    /// `listCredentials() -> [CredentialSummary]`. Never holds a secret.
+    func listCredentials(
+        reply: @escaping @Sendable (_ credentials: Data?, _ error: Data?) -> Void
+    )
+
+    // MARK: Allow (spec 10.11, 13.8; M3 ruling G1). Additive: the protocol version stays 1.
+
+    /// `allowRule(AllowRuleRequest) -> AllowRuleReply`: adds one allow rule to a Running run
+    /// and to its project's configuration file.
+    func allowRule(
+        request: Data,
+        reply: @escaping @Sendable (_ added: Data?, _ error: Data?) -> Void
+    )
+}
+
+/// How a credential reaches a request (spec 10.6, amendment B3).
+public enum CredentialKindName: String, Codable, Sendable, Equatable, CaseIterable {
+    /// A header: `header` with the value `format`, where `{secret}` is the secret.
+    case header
+    /// HTTP basic auth; the secret is the password.
+    case basic
+}
+
+/// The record part of `setCredential`. The secret travels beside it, never inside it.
+public struct SetCredentialRequest: Codable, Sendable, Equatable {
+    public var slot: String
+    public var label: String
+    public var kind: CredentialKindName
+    /// The header name, for kind `header`.
+    public var header: String?
+    /// `<prefix>{secret}`, for kind `header`; `{secret}` when absent.
+    public var format: String?
+    public var hosts: [String]
+    /// The text the slot's placeholder starts with (ruling G6); `avx_ph_` when absent.
+    public var placeholderPrefix: String?
+
+    public init(
+        slot: String, label: String, kind: CredentialKindName, header: String? = nil,
+        format: String? = nil, hosts: [String], placeholderPrefix: String? = nil
+    ) {
+        self.slot = slot
+        self.label = label
+        self.kind = kind
+        self.header = header
+        self.format = format
+        self.hosts = hosts
+        self.placeholderPrefix = placeholderPrefix
+    }
+}
+
+/// A credential slot as the daemon shows it. Never holds the secret.
+public struct CredentialSummary: Codable, Sendable, Equatable {
+    public var slot: String
+    public var label: String
+    public var kind: CredentialKindName
+    /// The header name, lower case; `authorization` for basic auth.
+    public var header: String
+    /// The text before the secret in the header, such as `Bearer `; empty for basic auth.
+    public var formatPrefix: String
+    public var hosts: [String]
+    public var placeholderPrefix: String
+    /// Whether the Keychain holds a secret for the slot.
+    public var hasSecret: Bool
+    public var createdAt: EpochMicroseconds
+    public var lastUsedAt: EpochMicroseconds?
+
+    public init(
+        slot: String, label: String, kind: CredentialKindName, header: String,
+        formatPrefix: String, hosts: [String], placeholderPrefix: String, hasSecret: Bool,
+        createdAt: EpochMicroseconds, lastUsedAt: EpochMicroseconds? = nil
+    ) {
+        self.slot = slot
+        self.label = label
+        self.kind = kind
+        self.header = header
+        self.formatPrefix = formatPrefix
+        self.hosts = hosts
+        self.placeholderPrefix = placeholderPrefix
+        self.hasSecret = hasSecret
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+/// The reply of `removeCredential`.
+public struct CredentialRemoved: Codable, Sendable, Equatable {
+    public var slot: String
+
+    public init(slot: String) { self.slot = slot }
+}
+
+/// `allowRule`: one rule of spec 10.4 for a Running run. The rule must have an id and a host,
+/// and may not name a credential or a request schema.
+public struct AllowRuleRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var rule: ConfigRule
+
+    public init(runId: String, rule: ConfigRule) {
+        self.runId = runId
+        self.rule = rule
+    }
+}
+
+/// The reply of `allowRule`: the rule is in force for the run and saved in `file`.
+public struct AllowRuleReply: Codable, Sendable, Equatable {
+    public var runId: String
+    public var ruleId: String
+    /// The project configuration file the rule was saved in.
+    public var file: String
+
+    public init(runId: String, ruleId: String, file: String) {
+        self.runId = runId
+        self.ruleId = ruleId
+        self.file = file
+    }
 }
 
 /// The sink the client exports for `startRun`. The daemon calls it with a JSON `RunProgress`

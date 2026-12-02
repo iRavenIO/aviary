@@ -43,6 +43,7 @@ final class FakeImageBuilder: ImageBuilderTool {
     var seeds: [SeedRequest] { state.withLock { $0.seeds } }
 
     func set(failAt step: String?) { state.withLock { $0.failAt = step } }
+    static let refusal = "The image builder's sandbox profile is missing."
     func set(refuse: Bool) { state.withLock { $0.refuse = refuse } }
     func set(onFetch: @escaping @Sendable () -> Void) { state.withLock { $0.onFetch = onFetch } }
 
@@ -51,7 +52,7 @@ final class FakeImageBuilder: ImageBuilderTool {
             state.calls.append("checkCanStart")
             return state.refuse
         }
-        if refuse { throw AviaryError(.invalidState, message: HelperImageBuilder.releaseRefusal) }
+        if refuse { throw AviaryError(.notFound, message: Self.refusal) }
     }
 
     private func line(_ text: String) -> HelperLogLine {
@@ -381,13 +382,23 @@ private func goldenRequest() throws -> GoldenBuildRequest {
         let kinds = session.sent.map(\.typeName)
         #expect(
             kinds == [
-                "configureBuild", "provisionStep", "collectManifest", "cleanImage", "poweroff",
+                "configureBuild", "provisionStep", "provisionStep", "provisionStep",
+                "collectManifest", "cleanImage", "poweroff",
             ])
-        #expect(session.stepNames == [BuildJob.agentVerifyStepName])
+        // The two HTTPS installs run after configureBuild gave the guest the build CA (G25).
+        #expect(
+            session.stepNames == [
+                BuildJob.nodeInstallStepName, BuildJob.agentInstallStepName,
+                BuildJob.agentVerifyStepName,
+            ])
+        var scripts: [String] = []
         for message in session.sent {
-            if case .provisionStep(let step) = message {
-                #expect(step.script == "claude --version")
-            }
+            if case .provisionStep(let step) = message { scripts.append(step.script) }
+        }
+        #expect(scripts.first == BuildJob.nodeInstallScript)
+        #expect(scripts.last == "claude --version")
+        #expect(scripts.count == 3 && !scripts[1].contains("${version}"))
+        for message in session.sent {
             if case .cleanImage(let clean) = message { #expect(clean.projectPath == "") }
         }
 
@@ -684,33 +695,34 @@ private func goldenRequest() throws -> GoldenBuildRequest {
         await h.remove()
     }
 
-    @Test func aReleaseBuildRefusesToStartTheUnsandboxedImageBuilder() async throws {
+    /// Ruling G10, security: without its sandbox profile the image builder never starts, and
+    /// there is no switch that starts it bare.
+    @Test func aMissingSandboxProfileRefusesToStartTheImageBuilder() async throws {
         let h = try await BaseHarness()
         let scripts = try ScriptFolder()
         let marker = scripts.url.appendingPathComponent("ran")
         let helper = try scripts.script("helper", "printf ran > '\(marker.path)'\nexit 0")
-        let release = HelperImageBuilder(executable: helper, allowsUnsandboxed: false)
-
-        #expect(throws: AviaryError.self) { try release.checkCanStart() }
-        await #expect {
-            _ = try await release.fetch(into: scripts.url, log: { _ in })
-        } throws: { error in
-            (error as? AviaryError)?.message == HelperImageBuilder.releaseRefusal
+        let bare = HelperImageBuilder(
+            executable: helper,
+            sandboxProfile: scripts.url.appendingPathComponent("missing/imagebuilder.sb"),
+            inputs: scripts.url)
+        let isRefusal: @Sendable (any Error) -> Bool = { error in
+            let error = error as? AviaryError
+            return error?.code == .notFound
+                && error?.message.contains("sandbox profile is missing") == true
         }
+
+        #expect(performing: { try bare.checkCanStart() }, throws: isRefusal)
+        await #expect(
+            performing: { _ = try await bare.fetch(into: scripts.url, log: { _ in }) },
+            throws: isRefusal)
 
         let builder = BaseImageBuilder(
-            driver: h.driver, tool: release, resources: h.resources, guest: h.guest)
-        await #expect {
-            _ = try await builder.build(h.request())
-        } throws: { error in
-            let error = error as? AviaryError
-            return error?.code == .invalidState
-                && error?.message == HelperImageBuilder.releaseRefusal
-        }
+            driver: h.driver, tool: bare, resources: h.resources, guest: h.guest)
+        await #expect(performing: { _ = try await builder.build(h.request()) }, throws: isRefusal)
         #expect(!FileManager.default.fileExists(atPath: marker.path), "the helper never ran")
         #expect(try await h.builds().isEmpty)
         h.expectNothingLeft()
-        #expect(HelperImageBuilder.isDebugBuild, "tests run in a Debug build")
         await h.remove()
     }
 
@@ -808,7 +820,7 @@ extension BaseImageTests {
                 printf '{"baseURL":"https://cloud-images.ubuntu.com/noble/","release":"20261101","image":"noble.img","imagePath":"%s/noble.img","sha256":"\(Self.sha)","bytes":0,"verifiedAt":"2026-11-01T00:00:00Z","cached":true}\\n' "$3"
                 """)
             let sink = LineSink()
-            let download = try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+            let download = try await scripts.tool(helper)
                 .fetch(into: downloads, log: sink.function)
             #expect(try scripts.arguments() == ["fetch", "-dir", downloads.path])
             #expect(download.release == "20261101")
@@ -831,7 +843,7 @@ extension BaseImageTests {
                 exit 1
                 """)
             await #expect {
-                _ = try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+                _ = try await scripts.tool(helper)
                     .fetch(into: scripts.url, log: { _ in })
             } throws: { error in
                 let error = error as? AviaryError
@@ -845,7 +857,7 @@ extension BaseImageTests {
             let scripts = try ScriptFolder()
             let helper = try scripts.script("avx-imagebuilder", "printf 'usage\\n' >&2\nexit 2")
             await #expect {
-                _ = try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+                _ = try await scripts.tool(helper)
                     .fetch(into: scripts.url, log: { _ in })
             } throws: { error in
                 (error as? AviaryError)?.code == .internal
@@ -864,7 +876,7 @@ extension BaseImageTests {
             try FileManager.default.createDirectory(
                 at: downloads, withIntermediateDirectories: true)
             await #expect {
-                _ = try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+                _ = try await scripts.tool(helper)
                     .fetch(into: downloads, log: { _ in })
             } throws: { error in
                 (error as? AviaryError)?.message.contains("is not in") == true
@@ -895,7 +907,7 @@ extension BaseImageTests {
             let request = ConvertRequest(
                 source: scripts.url.appendingPathComponent("noble.img"),
                 output: scripts.url.appendingPathComponent("disk.raw"), sizeBytes: 107_374_182_400)
-            try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+            try await scripts.tool(helper)
                 .convert(request, log: { _ in })
             let expected = [
                 "convert", "-in", request.source.path, "-out", request.output.path, "-size",
@@ -916,7 +928,10 @@ extension BaseImageTests {
                 guestUnit: scripts.url.appendingPathComponent("aviary-guest.service"),
                 imageId: BaseImageID(generator: ids), instanceId: BuildID(generator: ids),
                 agentVersion: "2.1.3", output: scripts.url.appendingPathComponent("seed.iso"))
-            try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+            for input in [request.templates, request.guestBinary, request.guestUnit] {
+                try Data().write(to: input)
+            }
+            try await scripts.tool(helper)
                 .seed(request, log: { _ in })
             let expected = [
                 "seed", "-templates", request.templates.path, "-guest", request.guestBinary.path,
@@ -936,7 +951,7 @@ extension BaseImageTests {
                 source: scripts.url.appendingPathComponent("noble.img"),
                 output: scripts.url.appendingPathComponent("disk.raw"), sizeBytes: 1)
             await #expect(throws: AviaryError.self) {
-                try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+                try await scripts.tool(helper)
                     .convert(request, log: { _ in })
             }
         }
@@ -946,7 +961,7 @@ extension BaseImageTests {
             let helper = try scripts.script("avx-imagebuilder", "exec /bin/sleep 30")
             let started = ContinuousClock.now
             let task = Task {
-                try await HelperImageBuilder(executable: helper, allowsUnsandboxed: true)
+                try await scripts.tool(helper)
                     .fetch(into: scripts.url, log: { _ in })
             }
             try await Task.sleep(for: .milliseconds(300))
@@ -958,7 +973,8 @@ extension BaseImageTests {
         @Test func aMissingHelperIsReported() {
             let missing = HelperImageBuilder(
                 executable: URL(fileURLWithPath: "/nonexistent/avx-imagebuilder"),
-                allowsUnsandboxed: true)
+                sandboxProfile: URL(fileURLWithPath: "/nonexistent/imagebuilder.sb"),
+                inputs: URL(fileURLWithPath: "/"))
             #expect {
                 try missing.checkCanStart()
             } throws: { error in

@@ -57,10 +57,29 @@ public enum CredentialKind: Sendable, Equatable {
     /// (`wire/limits.go`), so every stored format has a faithful wire form.
     public static let maximumPrefixLength = 32
 
-    // Spec is silent: the `credentials` table (13.10) has no kind column. Basic auth is stored
-    // as this header and format, and a header kind may not use them.
+    // Spec is silent: the `credentials` table (13.10) has no kind column. Migration 2 adds one
+    // (`kind`); basic auth is still stored as this header and format, and a header kind may not
+    // use them.
     static let basicHeader = "authorization"
     static let basicFormat = "Basic {secret}"
+
+    /// The value of the `kind` column (Migration 2) and of the wire kind.
+    public var name: String {
+        switch self {
+        case .header: return "header"
+        case .basicAuth: return "basic"
+        }
+    }
+
+    /// The text before `{secret}` in the format of a header kind, such as `Bearer `; empty for
+    /// basic auth. What `av-injector` puts before the secret (`GatewayCredential.prefix`).
+    public var formatPrefix: String {
+        switch self {
+        case .header(_, let format):
+            return String(format.dropLast(Self.secretMarker.count))
+        case .basicAuth: return ""
+        }
+    }
 
     /// The `header` and `format` columns for this kind. The header name is stored in lower
     /// case, the only form the wire accepts.
@@ -79,11 +98,24 @@ public enum CredentialKind: Sendable, Equatable {
         return .header(name: header, format: format)
     }
 
+    /// The kind stored in `kind`, `header` and `format` (Migration 2). A `kind` the column check
+    /// does not allow is refused rather than guessed.
+    static func fromColumns(kind: String, header: String, format: String) throws
+        -> CredentialKind
+    {
+        switch kind {
+        case "basic": return .basicAuth
+        case "header": return .header(name: header, format: format)
+        default:
+            throw AviaryError(.internal, message: "A credential row has an unknown kind.")
+        }
+    }
+
     /// Refuses a header name that is not an RFC 9110 token, a format that is not
     /// `<prefix>{secret}` with a prefix of at most `maximumPrefixLength` bytes of printable
     /// ASCII (0x20 to 0x7E), and a header kind that spells basic auth. The error text never
     /// repeats the rejected value.
-    func validate() throws {
+    public func validate() throws {
         guard case .header(let name, let format) = self else { return }
         guard !name.isEmpty, name.utf8.count <= Self.maximumFieldLength,
             name.utf8.allSatisfy(Self.isTokenByte)
@@ -146,17 +178,21 @@ public struct CredentialSlot: Sendable, Equatable {
     public let label: String
     public let kind: CredentialKind
     public let hosts: [String]
+    /// The text the slot's placeholder starts with (ruling G6), `avx_ph_` by default.
+    public let placeholderPrefix: String
     public let createdAt: EpochMicroseconds
     public let lastUsedAt: EpochMicroseconds?
 
     public init(
         name: SlotName, label: String, kind: CredentialKind, hosts: [String],
+        placeholderPrefix: String = Placeholder.defaultPrefix,
         createdAt: EpochMicroseconds, lastUsedAt: EpochMicroseconds?
     ) {
         self.name = name
         self.label = label
         self.kind = kind
         self.hosts = hosts
+        self.placeholderPrefix = placeholderPrefix
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
     }

@@ -1,3 +1,4 @@
+import AviaryGateway
 import AviaryKit
 import AviaryTelemetry
 import AviaryVM
@@ -23,6 +24,8 @@ public struct RunCoordinatorParts: Sendable {
     public var timings: RunTimings
     /// The network a run VM really has in this build; the banner says it (M4 of the review).
     public var network: RunBanner.Network
+    /// The runs' network gateways (M3 plan task 15).
+    public var gateways: any RunGateways
     /// Writes one line to the daemon's log, for example a note about the agent's state (C-16).
     public var log: @Sendable (String) -> Void
 
@@ -40,8 +43,10 @@ public struct RunCoordinatorParts: Sendable {
         },
         timings: RunTimings = RunTimings(),
         network: RunBanner.Network = RunBanner.Network.thisBuild,
+        gateways: any RunGateways = NoRunGateways(),
         log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+        self.gateways = gateways
         self.records = records
         self.projects = projects
         self.config = config
@@ -130,6 +135,8 @@ public actor RunCoordinator {
         try Self.refuseUnsupported(config)
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         let launch = try parts.agents.launch(agentId: request.agentId)
+        // A rule the gateway cannot take is refused before a run exists.
+        _ = try RunNetworkPlan.make(config.network, agentRules: launch.rules)
         let decision = try await parts.images.choose(
             projectId: project.id, agentId: request.agentId, settings: config.image)
 
@@ -373,6 +380,17 @@ public actor RunCoordinator {
         try project.verify()
         try check(s)
 
+        // The secrets are read now, just before the VM and its gateway start. The coordinator
+        // keeps only the placeholders.
+        let id = s.id
+        s.gatewayEnvironment = try await parts.gateways.prepare(
+            try RunNetworkPlan.make(s.config.network, agentRules: s.launch.rules), run: id,
+            agentCredentials: s.launch.credentials,
+            handlers: RunGatewayHandlers(
+                stopped: { message in Task { await self.gatewayStopped(id, message) } },
+                alert: { text in Task { await self.gatewayAlert(id, text) } }))
+        try check(s)
+
         let vm = try await parts.vms.start(
             RunVMStart(
                 runId: s.id, image: image, cpus: s.config.cpus,
@@ -381,6 +399,13 @@ public actor RunCoordinator {
         watchVM(s, vm.id)
         try await parts.records.setVM(s.id, vm: vm.id)
         try check(s)
+        if let pem = try parts.gateways.caCertificate(run: s.id) {
+            guard !pem.isEmpty else {
+                throw AviaryError(
+                    .internal, message: "The run's network gateway has no CA certificate.")
+            }
+            s.caCertificate = pem
+        }
 
         let workspace = try await parts.workspaces.buildWorkspace(
             project: project, run: s.id, vm: vm.id, config: s.config)
@@ -479,7 +504,7 @@ public actor RunCoordinator {
             case .readyTimeout:
                 throw AviaryError(
                     .invalidState, message: "The guest did not answer configureRun in time.")
-            case .vmStopped, .stopRequested, .clientClosed, .relayFailed, .flood:
+            case .vmStopped, .stopRequested, .clientClosed, .relayFailed, .flood, .gatewayStopped:
                 throw RunAborted()
             case .exit, .graceOver:
                 continue
@@ -502,7 +527,11 @@ public actor RunCoordinator {
             case .guest(let message):
                 return .failed("The guest sent \(message.typeName) while the agent was running.")
             case .vmStopped:
+                // The gateway's death stops the VM; the stop may come before its own event.
+                if gatewayEnded(s) { return .interrupted(.gatewayStopped, exit: nil) }
                 return .failed("The VM stopped while the agent was running.")
+            case .gatewayStopped:
+                return await stopAgent(s, .gatewayStopped)
             case .relayFailed(let reason):
                 return .failed(reason)
             case .flood:
@@ -531,7 +560,7 @@ public actor RunCoordinator {
                 return .interrupted(cause, exit: (code, signal))
             case .graceOver, .vmStopped, .relayFailed, .flood:
                 return .interrupted(cause, exit: nil)
-            case .guest, .clientClosed, .stopRequested, .readyTimeout:
+            case .guest, .clientClosed, .stopRequested, .readyTimeout, .gatewayStopped:
                 continue
             }
         }
@@ -579,6 +608,9 @@ public actor RunCoordinator {
             } catch {}
         }
         s.inbox.finish()
+        // Every end, a failed start too: the plan entry, the records' binding, the
+        // placeholders and the gateway go.
+        await parts.gateways.release(run: s.id)
 
         // The work of a run that reached Running is kept, whatever ended it. A run that never
         // got there has no work: its run folder goes with the rest. Every step is safe to
@@ -622,6 +654,11 @@ public actor RunCoordinator {
                 try? await parts.records.setExit(
                     s.id, code: Self.exitCode(exit.code, exit.signal), endedAt: ended)
             }
+            if case .interrupted(.gatewayStopped, _) = result {
+                // ADR 0007: the run ends as a Stop does, with the reason kept.
+                try? await parts.records.setFailure(s.id, reason: RunGateway.stoppedMessage)
+                note(s, Self.gatewayStoppedNote)
+            }
             try? await parts.records.move(s.id, to: .interrupted, startedAt: nil, endedAt: ended)
         case .failed(let reason, _):
             if let exit = seenExit {
@@ -661,7 +698,10 @@ public actor RunCoordinator {
             case .clientClosed: return .interrupted(.clientClosed, exit: nil)
             case .relayFailed(let reason): return .failed(reason)
             case .flood: return .failed(Self.floodMessage)
-            default: return .failed("The VM stopped before the agent was ready.")
+            case .gatewayStopped: return .interrupted(.gatewayStopped, exit: nil)
+            default:
+                if gatewayEnded(s) { return .interrupted(.gatewayStopped, exit: nil) }
+                return .failed("The VM stopped before the agent was ready.")
             }
         }
         // M3: the kind of the failure reaches the client (`capacity` is exit 69).
@@ -688,6 +728,43 @@ public actor RunCoordinator {
     /// client 128 plus the signal number, and the run records the same number.
     static func exitCode(_ code: Int, _ signal: Int) -> Int {
         signal > 0 ? 128 + signal : code
+    }
+
+    // MARK: The gateway
+
+    static let gatewayStoppedNote =
+        "The run ended because its \(RunGateway.stoppedMessage)."
+
+    /// Whether the run's gateway ended on its own. Read from the gateways too, since the VM's
+    /// stop can reach the run before the gateway's own event does.
+    private func gatewayEnded(_ s: RunSession) -> Bool {
+        if s.gatewayStopped == nil, let message = parts.gateways.stoppedMessage(run: s.id) {
+            s.gatewayStopped = message
+        }
+        return s.gatewayStopped != nil
+    }
+
+    private func gatewayStopped(_ id: RunID, _ message: String) {
+        guard let s = sessions[id] else { return }
+        s.gatewayStopped = s.gatewayStopped ?? message
+        deliver(id, .gatewayStopped(message))
+    }
+
+    /// Ruling G5, C8: the alert blocked the request; the run goes on with a note.
+    private func gatewayAlert(_ id: RunID, _ text: String) {
+        guard let s = sessions[id] else { return }
+        note(s, text)
+    }
+
+    /// Adds an allow rule to a live run's gateway (ruling G1). A run that is not live is
+    /// refused with `invalidState`.
+    public func push(allowRule rule: GatewayRule, run id: RunID) async throws(AviaryError) {
+        guard let s = sessions[id], s.phase < .ending else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(id.rawValue) is not live, so the rule cannot be added to it.")
+        }
+        try await parts.gateways.push(allowRule: rule, run: id)
     }
 
     // MARK: Events
@@ -902,9 +979,11 @@ public actor RunCoordinator {
             runId: s.id.rawValue, mountPath: s.project.path,
             // Spec is silent: the guest user's gid and home. `agent` is uid and gid 1000.
             guestUser: RunGuestUser(name: "agent", uid: 1000, gid: 1000, home: "/home/agent"),
-            workingFolder: s.workingFolder, environment: Self.environment(s),
+            workingFolder: s.workingFolder,
+            // The placeholders come last, so no other variable can replace one.
+            environment: Self.environment(s).merging(s.gatewayEnvironment) { _, new in new },
             argv: s.launch.argv + s.config.agentArguments + s.request.arguments,
-            caCertificate: "", vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
+            caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
             persist: keepsState(s) ? s.launch.persist : [])
     }
 
@@ -1006,7 +1085,8 @@ extension RunCoordinator {
                     throw AviaryError(
                         .invalidState,
                         message: "The guest sent \(message.typeName) during the restore.")
-                case .vmStopped, .stopRequested, .clientClosed, .relayFailed, .flood:
+                case .vmStopped, .stopRequested, .clientClosed, .relayFailed, .flood,
+                    .gatewayStopped:
                     await Self.endTransfer(channels, watchdog, feed, writer)
                     throw RunAborted()
                 case .exit, .graceOver:
@@ -1123,8 +1203,10 @@ extension RunCoordinator {
                 case .guest(let message):
                     problem = "the guest sent \(message.typeName)"
                     break wait
-                case .stopRequested, .clientClosed, .relayFailed, .flood, .exit, .graceOver:
-                    // The agent has exited already. A Stop now waits for the save.
+                case .stopRequested, .clientClosed, .relayFailed, .flood, .exit, .graceOver,
+                    .gatewayStopped:
+                    // The agent has exited already. A Stop now waits for the save. A gateway
+                    // that died stops the VM, which ends the wait.
                     continue
                 }
             }

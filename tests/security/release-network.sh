@@ -1,17 +1,19 @@
 #!/bin/bash
 # Release network guard (plan task 21; spec NP-12 and MC-5, question Q1).
 # Fails when a build of aviaryd, Release or Debug, references a NAT or bridged network
-# attachment, or when the Release av-netstack holds the development relay.
+# attachment, or when a shipped helper holds the development relay (the relay is deleted).
 #   release-network.sh              build and check
 #   release-network.sh --self-test  prove the scan can fail, without any build
-# Spec is silent: the development relay is recognised by the text "devrelay" (the Go build tag
-# aviary_devrelay or a package named devrelay). The relay code must keep that word.
+# Spec is silent: the development relay was recognised by the text "devrelay" (a Go build tag or
+# package name). No shipped helper may hold it, and gateway/internal/devrelay must not exist.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRATCH="$ROOT/.build/release-check"
 FORBIDDEN_NET='VZNATNetworkDeviceAttachment|VZBridgedNetworkDeviceAttachment'
 RELAY_MARK='devrelay'
+HELPERS='av-netstack av-proxy av-injector'
+PROFILES='imagebuilder injector netstack proxy'
 
 # scan_file <pattern> <file> <label>: exit 1 and say why when the file holds the pattern.
 scan_file() {
@@ -56,11 +58,29 @@ main() {
 	bin="$(swift build --product aviaryd --show-bin-path)/aviaryd"
 	scan_file "$FORBIDDEN_NET" "$bin" "Debug aviaryd" || status=1
 
-	echo "release-network: building av-netstack for Release (no development tags)"
-	mkdir -p "$SCRATCH"
+	echo "release-network: building the helpers for Release (no tags)"
+	mkdir -p "$SCRATCH/helpers"
 	(cd gateway && GOTOOLCHAIN=local CGO_ENABLED=0 /opt/homebrew/bin/go build -trimpath \
-		-o "$SCRATCH/av-netstack" ./cmd/av-netstack)
-	scan_file "$RELAY_MARK" "$SCRATCH/av-netstack" "Release av-netstack" || status=1
+		-o "$SCRATCH/helpers/" ./cmd/av-netstack ./cmd/av-proxy ./cmd/av-injector)
+	local h p
+	for h in $HELPERS; do
+		if [ ! -f "$SCRATCH/helpers/$h" ]; then
+			echo "release-network: FAIL: helper $h is missing" >&2
+			status=1
+			continue
+		fi
+		scan_file "$RELAY_MARK" "$SCRATCH/helpers/$h" "Release $h" || status=1
+	done
+	for p in $PROFILES; do
+		if [ ! -f "sandbox/$p.sb" ]; then
+			echo "release-network: FAIL: sandbox/$p.sb is missing" >&2
+			status=1
+		fi
+	done
+	if [ -e gateway/internal/devrelay ]; then
+		echo "release-network: FAIL: gateway/internal/devrelay exists" >&2
+		status=1
+	fi
 
 	if [ "$status" -ne 0 ]; then
 		exit 1

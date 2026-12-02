@@ -43,7 +43,8 @@ final class World: Sendable {
         helloReport: Duration = .milliseconds(150), readyWait: Duration = .milliseconds(300),
         stopGrace: Duration = .milliseconds(300), network: RunBanner.Network = .developmentRelay,
         persist: [String] = [], stateTransfer: Duration = .seconds(10), stateRoot: URL? = nil,
-        sleep: (@Sendable (Duration) async throws -> Void)? = nil
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+        gateways: any RunGateways = NoRunGateways(), agentCredentials: [RunAgentCredential] = []
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -66,7 +67,9 @@ final class World: Sendable {
         coordinator = RunCoordinator(
             parts: RunCoordinatorParts(
                 records: records, projects: FakeProjects(path: Self.projectPath, log: log),
-                config: config, agents: FakeAgents(persist: persist), images: images,
+                config: config,
+                agents: FakeAgents(persist: persist, credentials: agentCredentials),
+                images: images,
                 workspaces: workspaces,
                 vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },
                 now: { Date().epochMicroseconds }, newRunID: { RunID(generator: ids) },
@@ -74,7 +77,7 @@ final class World: Sendable {
                 timings: RunTimings(
                     helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace,
                     stateTransfer: stateTransfer),
-                network: network, log: { line in daemonLog.add(line) }))
+                network: network, gateways: gateways, log: { line in daemonLog.add(line) }))
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }

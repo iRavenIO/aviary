@@ -1,6 +1,12 @@
 package wire
 
-import "strconv"
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/x509"
+	"encoding/pem"
+	"strconv"
+)
 
 // Visibility words (spec 10.5; AviaryKit Visibility).
 const (
@@ -274,3 +280,43 @@ func (m Alert) Validate() error {
 }
 
 func (m Alert) wireBody() any { return m }
+
+// CACertificate carries the run CA certificate from av-proxy to aviaryd
+// (ruling G21, amendment C10). av-proxy makes the CA when it starts and
+// sends this as its first record. The key never leaves av-proxy.
+type CACertificate struct {
+	// Certificate is the CA certificate as exactly one PEM block.
+	Certificate string `json:"certificate"`
+}
+
+// Type returns TypeCACertificate.
+func (CACertificate) Type() Type { return TypeCACertificate }
+
+// Validate checks that Certificate is exactly one PEM CERTIFICATE block in
+// its canonical form (no text before or after it, no PEM headers, standard
+// line lengths), that it parses, and that it is a CA certificate for an
+// ECDSA P-256 key. aviaryd checks the common name against its run.
+func (m CACertificate) Validate() error {
+	if m.Certificate == "" {
+		return invalid("certificate", "empty")
+	}
+	if len(m.Certificate) > MaxCertificateBytes {
+		return invalid("certificate", "longer than %d bytes", MaxCertificateBytes)
+	}
+	block, rest := pem.Decode([]byte(m.Certificate))
+	if block == nil || block.Type != "CERTIFICATE" || len(rest) != 0 || len(block.Headers) != 0 ||
+		string(pem.EncodeToMemory(block)) != m.Certificate {
+		return invalid("certificate", "not exactly one PEM certificate")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !cert.IsCA || !cert.BasicConstraintsValid {
+		return invalid("certificate", "not a CA certificate")
+	}
+	key, ok := cert.PublicKey.(*ecdsa.PublicKey)
+	if !ok || key.Curve != elliptic.P256() {
+		return invalid("certificate", "not for an ECDSA P-256 key")
+	}
+	return nil
+}
+
+func (m CACertificate) wireBody() any { return m }

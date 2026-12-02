@@ -20,9 +20,12 @@ import Testing
         func remove() { try? FileManager.default.removeItem(at: home) }
     }
 
-    /// A stand-in second migration, to exercise the path from version 1 to 2.
+    /// A stand-in next migration, to exercise the path from the current version to the next.
     private static let migration2 = Migration(
-        version: 2, sql: "CREATE TABLE simulated_v2 (id INTEGER NOT NULL PRIMARY KEY);")
+        version: SchemaVersion.current + 1,
+        sql: "CREATE TABLE simulated_next (id INTEGER NOT NULL PRIMARY KEY);")
+    private static let now = SchemaVersion.current
+    private static let next = SchemaVersion.current + 1
 
     private static let runID = RunID(rawValue: "run_01JD0000000000000000000000")!
     private static let otherRunID = RunID(rawValue: "run_01JD0000000000000000000001")!
@@ -57,7 +60,9 @@ import Testing
 
         let database = try AviaryDatabase(folder: fixture.folder)
         #expect(database.url == fixture.folder.root.appendingPathComponent("aviary.sqlite"))
-        #expect(database.migration == .init(fromVersion: 0, toVersion: 1, backup: nil))
+        #expect(
+            database.migration
+                == .init(fromVersion: 0, toVersion: SchemaVersion.current, backup: nil))
         #expect(try await database.schemaVersion() == SchemaVersion.current)
         #expect(Migrations.all.last?.version == SchemaVersion.current)
 
@@ -91,8 +96,12 @@ import Testing
         try await first.close()
 
         let second = try AviaryDatabase(folder: fixture.folder)
-        #expect(second.migration == .init(fromVersion: 1, toVersion: 1, backup: nil))
-        #expect(try await second.schemaVersion() == 1)
+        #expect(
+            second.migration
+                == .init(
+                    fromVersion: SchemaVersion.current, toVersion: SchemaVersion.current,
+                    backup: nil))
+        #expect(try await second.schemaVersion() == SchemaVersion.current)
         let (schemaAfter, project) = try await second.read { db in
             (
                 try String?.fetchAll(db, sql: "SELECT sql FROM sqlite_master ORDER BY name"),
@@ -125,24 +134,25 @@ import Testing
 
         let second = try AviaryDatabase(
             folder: fixture.folder, migrations: Migrations.all + [Self.migration2])
-        let backup = fixture.folder.root.appendingPathComponent("aviary.sqlite.v1.bak")
-        #expect(second.migration == .init(fromVersion: 1, toVersion: 2, backup: backup))
-        #expect(try await second.schemaVersion() == 2)
-        #expect(try await second.read { try self.tableNames($0) }.contains("simulated_v2"))
+        let backup = fixture.folder.root.appendingPathComponent("aviary.sqlite.v\(Self.now).bak")
+        #expect(
+            second.migration == .init(fromVersion: Self.now, toVersion: Self.next, backup: backup))
+        #expect(try await second.schemaVersion() == Self.next)
+        #expect(try await second.read { try self.tableNames($0) }.contains("simulated_next"))
         try await second.close()
 
-        // Open the copy on its own: it is version 1 with every row the original had.
+        // Open the copy on its own: it is the current version with every row the original had.
         #expect(FileManager.default.fileExists(atPath: backup.path))
         let leftovers = try FileManager.default.contentsOfDirectory(
             atPath: fixture.folder.root.path
-        ).filter { $0.hasPrefix("aviary.sqlite.v1.bak-") }
+        ).filter { $0.hasPrefix("aviary.sqlite.v\(Self.now).bak-") }
         #expect(leftovers.isEmpty, "checking the copy leaves no -wal or -shm beside it")
         let copy = try DatabaseQueue(path: backup.path)
         let (copyVersion, copyCounts) = try await copy.read { db in
             (try Int.fetchOne(db, sql: "PRAGMA user_version"), try Migrations.rowCounts(db))
         }
         try copy.close()
-        #expect(copyVersion == 1)
+        #expect(copyVersion == Self.now)
         #expect(copyCounts == countsBefore)
         #expect(copyCounts["projects"] == 2)
         #expect(copyCounts["events"] == 1)
@@ -153,12 +163,12 @@ import Testing
         defer { fixture.remove() }
         try await AviaryDatabase(folder: fixture.folder).close()
         let broken = Migration(
-            version: 2, sql: "CREATE TABLE half_done (id INTEGER); THIS IS NOT SQL;")
+            version: Self.next, sql: "CREATE TABLE half_done (id INTEGER); THIS IS NOT SQL;")
         #expect(throws: AviaryError.self) {
             _ = try AviaryDatabase(folder: fixture.folder, migrations: Migrations.all + [broken])
         }
         let reopened = try AviaryDatabase(folder: fixture.folder)
-        #expect(try await reopened.schemaVersion() == 1)
+        #expect(try await reopened.schemaVersion() == Self.now)
         #expect(try await !reopened.read { try self.tableNames($0) }.contains("half_done"))
         try await reopened.close()
     }
@@ -175,8 +185,8 @@ import Testing
             _ = try AviaryDatabase(folder: fixture.folder)
         }
         #expect(error?.code == .invalidState)
-        #expect(error?.message.contains("schema version 2") == true)
-        #expect(error?.message.contains("up to version 1") == true)
+        #expect(error?.message.contains("schema version \(Self.next)") == true)
+        #expect(error?.message.contains("up to version \(Self.now)") == true)
         #expect(try Data(contentsOf: fixture.databaseURL) == before)
         let names = try FileManager.default.contentsOfDirectory(atPath: fixture.folder.root.path)
         #expect(!names.contains { $0.hasSuffix(".bak") })
@@ -191,7 +201,7 @@ import Testing
         config.journalMode = .wal
         let pool = try DatabasePool(path: fixture.databaseURL.path, configuration: config)
         try await pool.write { db in try db.execute(sql: "PRAGMA user_version = 7") }
-        #expect(try Migrations.headerUserVersion(of: fixture.databaseURL) == 1)
+        #expect(try Migrations.headerUserVersion(of: fixture.databaseURL) == SchemaVersion.current)
 
         let error = #expect(throws: AviaryError.self) {
             _ = try AviaryDatabase(folder: fixture.folder)

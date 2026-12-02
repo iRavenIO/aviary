@@ -204,6 +204,48 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Credentials (ruling G14)
+
+    /// Sets a slot. `secret` is the secret's bytes; it goes to the daemon as data and is not
+    /// kept by this connection.
+    public func setCredential(_ request: SetCredentialRequest, secret: Data) async throws
+        -> CredentialSummary
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setCredential(request: data, secret: secret) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func removeCredential(_ slot: String) async throws -> CredentialRemoved {
+        try await call { proxy, call in
+            proxy.removeCredential(slot: slot) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func listCredentials() async throws -> [CredentialSummary] {
+        try await call { proxy, call in
+            proxy.listCredentials { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    // MARK: Allow (ruling G1)
+
+    public func allowRule(_ request: AllowRuleRequest) async throws -> AllowRuleReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.allowRule(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Plumbing
 
     private func call<T: Sendable>(

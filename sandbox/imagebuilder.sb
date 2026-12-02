@@ -96,6 +96,9 @@
 ;; pinned source is an https URL on its default port. No UDP: names resolve
 ;; through mDNSResponder below.
 (allow network-outbound (remote tcp "*:443"))
+;; Never this Mac itself (review C-4). A profile cannot name other hosts, so
+;; the local network on port 443 stays open to the address guard alone.
+(deny network-outbound (remote tcp "localhost:*"))
 ;; ---- Name resolution.
 
 ;; Go resolves through libSystem, which asks mDNSResponder over its Unix

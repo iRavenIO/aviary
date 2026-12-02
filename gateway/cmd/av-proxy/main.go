@@ -1,5 +1,5 @@
 // Command av-proxy is the HTTP and TLS proxy of one run (spec 10.3, plan
-// rulings G3 to G6, G9, G12 and G19).
+// rulings G3 to G6, G9, G19 and G21).
 //
 // aviaryd starts it through the helper supervisor and passes four inherited
 // descriptors, each by number:
@@ -8,19 +8,21 @@
 //     TCP stream of the guest arrives with its own socket (package handoff);
 //   - --injector-fd: a Unix stream socket to av-injector, over which av-proxy
 //     hands one stream per allowed request;
-//   - --control-fd: control messages from aviaryd (ca-key, start, then
-//     allow-rule and stop);
-//   - --record-fd: records to aviaryd (connection, exchange, alert).
+//   - --control-fd: control messages from aviaryd (start, then allow-rule
+//     and stop);
+//   - --record-fd: records to aviaryd (ca-certificate first, then
+//     connection, exchange, alert).
 //
 // --rules names the rules folder that holds the model API request schemas.
 // --run-id names the run; the run CA's common name must carry it.
 //
-// It opens no listening socket and dials nothing. The run CA key arrives in
-// the first control frame only, stays in memory and is never logged.
+// It opens no listening socket and dials nothing. It makes the run CA itself
+// at start (amendment C10) and sends only the certificate, as the first
+// record. The key stays in memory, is never written and never logged.
 //
 // It writes JSON lines to standard error. It exits with status 0 after a
-// stop message or SIGTERM, with 1 when a channel fails or a control frame is
-// refused, and with 2 on bad flags.
+// stop message or SIGTERM, with 1 when the run CA cannot be made or sent, a
+// channel fails or a control frame is refused, and with 2 on bad flags.
 package main
 
 import (
@@ -88,8 +90,8 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	fs.IntVar(&o.fds.control, "control-fd", -1, "control messages from aviaryd")
 	fs.IntVar(&o.fds.record, "record-fd", -1, "records to aviaryd")
 	fs.StringVar(&o.rules, "rules", "", "rules folder with the model API request schemas")
-	// Spec is silent: the start frame carries no run id, and ca.Load needs
-	// one to check the CA's common name, so aviaryd passes it as a flag.
+	// Spec is silent: the start frame carries no run id, and the run CA's
+	// common name needs one (G6), so aviaryd passes it as a flag.
 	fs.StringVar(&o.runID, "run-id", "", "the run this proxy serves")
 	fs.BoolVar(&o.version, "version", false, "print the name and version")
 	if err := fs.Parse(args); err != nil {

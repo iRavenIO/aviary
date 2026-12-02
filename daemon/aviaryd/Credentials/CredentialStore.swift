@@ -35,27 +35,34 @@ public struct CredentialStore: Sendable {
     // MARK: set
 
     /// Creates or replaces a slot. A replacement keeps `createdAt` and `lastUsedAt`.
+    /// `placeholderPrefix` is the text the slot's placeholder starts with (ruling G6).
     public func set(
-        slot: SlotName, label: String, kind: CredentialKind, hosts: [String], secret: Secret
+        slot: SlotName, label: String, kind: CredentialKind, hosts: [String],
+        placeholderPrefix: String = Placeholder.defaultPrefix, secret: Secret
     ) async throws {
         try Self.validate(label: label)
         try kind.validate()
         try Self.validate(hosts: hosts)
+        try Self.validate(placeholderPrefix: placeholderPrefix)
         let hostsText = try Self.encode(hosts: hosts)
         let columns = kind.columns
+        let kindName = kind.name
         let createdAt = now()
         try await change(slot: slot, action: "set") { db in
             try secrets.write(slot: slot, secret: secret)
             try db.execute(
                 sql: """
-                    INSERT INTO credentials (id, label, header, format, hosts, createdAt)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO credentials
+                        (id, label, header, format, hosts, createdAt, kind, placeholderPrefix)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO UPDATE SET label = excluded.label,
                         header = excluded.header, format = excluded.format,
-                        hosts = excluded.hosts
+                        hosts = excluded.hosts, kind = excluded.kind,
+                        placeholderPrefix = excluded.placeholderPrefix
                     """,
                 arguments: [
                     slot.rawValue, label, columns.header, columns.format, hostsText, createdAt,
+                    kindName, placeholderPrefix,
                 ])
         }
     }
@@ -105,6 +112,36 @@ public struct CredentialStore: Sendable {
         }
     }
 
+    // MARK: cleanup (ruling G19, A-5)
+
+    /// Deletes every secret-store item whose slot has no row in `credentials`: what a crash
+    /// between the Keychain write and the database commit can leave. Keeps every item that has
+    /// a row. Returns the slots it deleted. Runs at daemon start.
+    @discardableResult public func removeOrphanSecrets() async throws -> [SlotName] {
+        let secrets = self.secrets
+        let database = self.database
+        let removed = Removed()
+        try await ChangeGate.shared.run {
+            do {
+                // A write transaction, so no other connection adds a row while the items are
+                // compared with the rows.
+                try await database.write { db in
+                    let rows = Set(
+                        try String.fetchAll(db, sql: "SELECT id FROM credentials"))
+                    for slot in try secrets.storedSlots() where !rows.contains(slot.rawValue) {
+                        if try secrets.delete(slot: slot) { removed.append(slot) }
+                    }
+                }
+            } catch let error as AviaryError {
+                throw error
+            } catch {
+                throw AviaryError(
+                    .internal, message: "The credential cleanup could not read the database.")
+            }
+        }
+        return removed.all
+    }
+
     // MARK: list
 
     /// Every slot, by name. Reads only the database, never a secret.
@@ -112,6 +149,14 @@ public struct CredentialStore: Sendable {
         try await database.read { db in
             try Row.fetchAll(db, sql: "SELECT * FROM credentials ORDER BY id").map(Self.slot)
         }
+    }
+
+    /// Every slot with whether the secret store holds its secret. Lists the store's slot names
+    /// and never reads a secret.
+    public func listWithSecretState() async throws -> [CredentialListing] {
+        let slots = try await list()
+        let stored = Set(try secrets.storedSlots())
+        return slots.map { CredentialListing(slot: $0, hasSecret: stored.contains($0.name)) }
     }
 
     // MARK: read for a run
@@ -132,7 +177,8 @@ public struct CredentialStore: Sendable {
             var found = try Self.slot(row)
             found = CredentialSlot(
                 name: found.name, label: found.label, kind: found.kind, hosts: found.hosts,
-                createdAt: found.createdAt, lastUsedAt: usedAt)
+                placeholderPrefix: found.placeholderPrefix, createdAt: found.createdAt,
+                lastUsedAt: usedAt)
             return (found, secret)
         }
     }
@@ -153,11 +199,25 @@ public struct CredentialStore: Sendable {
         }
         return CredentialSlot(
             name: try SlotName(id), label: row["label"],
-            kind: CredentialKind.fromColumns(header: row["header"], format: row["format"]),
-            hosts: hosts, createdAt: row["createdAt"], lastUsedAt: row["lastUsedAt"])
+            kind: try CredentialKind.fromColumns(
+                kind: row["kind"], header: row["header"], format: row["format"]),
+            hosts: hosts, placeholderPrefix: row["placeholderPrefix"],
+            createdAt: row["createdAt"], lastUsedAt: row["lastUsedAt"])
     }
 
-    static func validate(label: String) throws {
+    /// Refuses a placeholder prefix that is not 1 to `Placeholder.maximumPrefixLength` of
+    /// `A-Z a-z 0-9 _ -` (ruling G6).
+    public static func validate(placeholderPrefix: String) throws {
+        guard Placeholder.isValidPrefix(placeholderPrefix) else {
+            throw AviaryError(
+                .invalidState,
+                message:
+                    "A placeholder prefix has 1 to \(Placeholder.maximumPrefixLength) letters, "
+                    + "digits, underscores or hyphens.")
+        }
+    }
+
+    public static func validate(label: String) throws {
         guard !label.isEmpty, label.count <= maximumLabelLength,
             !label.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
         else {
@@ -174,7 +234,7 @@ public struct CredentialStore: Sendable {
     /// policy refuses: lower case; labels of 1 to 63 letters, digits and inner hyphens; no
     /// empty label and no trailing dot; a last label that is neither all digits nor `0x` and
     /// hexadecimal; not `localhost` or a name under it. No wildcard and no address.
-    static func validate(hosts: [String]) throws {
+    public static func validate(hosts: [String]) throws {
         guard hosts.count <= maximumHosts else {
             throw AviaryError(
                 .invalidState, message: "A credential slot names at most \(maximumHosts) hosts.")
@@ -189,7 +249,7 @@ public struct CredentialStore: Sendable {
         }
     }
 
-    static func isValid(host: String) -> Bool {
+    public static func isValid(host: String) -> Bool {
         let bytes = Array(host.utf8)
         guard !bytes.isEmpty, bytes.count <= maximumHostLength else { return false }
         let labels = bytes.split(separator: UInt8(ascii: "."), omittingEmptySubsequences: false)
@@ -224,6 +284,21 @@ public struct CredentialStore: Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return String(decoding: try encoder.encode(hosts), as: UTF8.self)
     }
+}
+
+/// A slot as `listCredentials` shows it: the record and whether a secret is stored.
+public struct CredentialListing: Sendable, Equatable {
+    public let slot: CredentialSlot
+    public let hasSecret: Bool
+}
+
+/// The slots a cleanup deleted, collected inside the database write.
+private final class Removed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var slots: [SlotName] = []
+
+    func append(_ slot: SlotName) { lock.withLock { slots.append(slot) } }
+    var all: [SlotName] { lock.withLock { slots } }
 }
 
 /// What the secret store held before a change, so a failed change can put it back.

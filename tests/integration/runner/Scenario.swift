@@ -57,6 +57,7 @@ enum Catalog {
         RunCastScenario(),
         ImageXPCScenario(),
         RunStateScenario(),
+        GatewayScenario(),
         RunHandsOnScenario(),
     ]
 
@@ -75,6 +76,8 @@ enum Catalog {
 
     /// The scenarios of M2b plan tasks 9 and 18, in the order of `M2B_SCENARIOS`.
     static let m2bNames = ["run-attach", "run-cast", "image-xpc", "run-state"]
+    /// The M3 scenario (M3 plan task 22).
+    static let m3Names = ["gateway"]
     /// Those of task 18.
     static let m2bWaveCNames = ["image-xpc", "run-state"]
 

@@ -43,10 +43,9 @@ const (
 	MinPlaceholderBytes = 16
 	// MaxCredentialBytes limits one credential secret.
 	MaxCredentialBytes = 16384
-	// MaxCAKeyBytes limits the DER form of the run CA key (P-256 PKCS#8 is
-	// about 138 bytes).
-	MaxCAKeyBytes = 1024
-	// MaxCertificateBytes limits the PEM form of the run CA certificate.
+	// MaxCertificateBytes limits the PEM form of the run CA certificate in a
+	// ca-certificate record. It equals ca.MaxCertificatePEMLength; a P-256
+	// run CA is about 700 bytes.
 	MaxCertificateBytes = 16384
 
 	// MaxNames limits the allowed names sent to av-netstack.

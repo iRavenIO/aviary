@@ -17,9 +17,6 @@ const (
 	// TypeStart starts a helper with the mode, the allowed names and the
 	// policy. av-netstack and av-proxy each get one.
 	TypeStart Type = "start"
-	// TypeCAKey carries the run CA to av-proxy (ruling G12). It is the first
-	// frame on av-proxy's control descriptor.
-	TypeCAKey Type = "ca-key"
 	// TypeInjectorConfig carries the run's credentials and allowPrivate
 	// ranges to av-injector.
 	TypeInjectorConfig Type = "injector-config"
@@ -39,6 +36,10 @@ const (
 	TypeDropCounters Type = "drop-counters"
 	// TypeAlert records a blocked misuse of a credential (ruling G5).
 	TypeAlert Type = "alert"
+	// TypeCACertificate carries the run CA certificate that av-proxy made
+	// (ruling G21, amendment C10). It is the first record on av-proxy's
+	// record descriptor.
+	TypeCACertificate Type = "ca-certificate"
 )
 
 // Channel is the direction a message type belongs to. A decoder for one
@@ -83,7 +84,6 @@ type entry struct {
 
 var registry = map[Type]entry{
 	TypeStart:          {ControlChannel, decodePlain[Start]},
-	TypeCAKey:          {ControlChannel, decodeCAKey},
 	TypeInjectorConfig: {ControlChannel, decodeInjectorConfig},
 	TypeAllowRule:      {ControlChannel, decodePlain[AllowRule]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
@@ -91,6 +91,7 @@ var registry = map[Type]entry{
 	TypeExchange:       {RecordChannel, decodePlain[Exchange]},
 	TypeDropCounters:   {RecordChannel, decodePlain[DropCounters]},
 	TypeAlert:          {RecordChannel, decodePlain[Alert]},
+	TypeCACertificate:  {RecordChannel, decodePlain[CACertificate]},
 }
 
 // ChannelOf returns the channel of a message type, or 0 for an unknown type.

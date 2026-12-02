@@ -497,7 +497,7 @@ func TestSpecOfTheAgentProcess(t *testing.T) {
 	e := newEnv(t, func(c *Config) { c.GroupFile = groupFile })
 	e.configure(func(m *proto.ConfigureRun) {
 		m.GuestUser = proto.GuestUser{Name: "agent", UID: 1000, GID: 1000, Home: e.home}
-		m.Environment = map[string]string{"ANTHROPIC_API_KEY": "placeholder", "PATH": "/opt/x/bin"}
+		m.Environment = map[string]string{"AN_API_KEY": "placeholder", "PATH": "/opt/x/bin"}
 		m.HomeFiles = nil
 		m.HomeFiles = []proto.HomeFile{}
 	}, "/usr/bin/true")
@@ -516,7 +516,7 @@ func TestSpecOfTheAgentProcess(t *testing.T) {
 		t.Fatalf("setctty %v ctty %d", spec.Setctty, spec.Ctty)
 	}
 	want := []string{
-		"ANTHROPIC_API_KEY=placeholder", "HOME=" + e.home, "LOGNAME=agent", "PATH=/opt/x/bin",
+		"AN_API_KEY=placeholder", "HOME=" + e.home, "LOGNAME=agent", "PATH=/opt/x/bin",
 		"SHELL=/bin/bash", "TERM=xterm-256color", "USER=agent",
 	}
 	if fmt.Sprint(spec.Env) != fmt.Sprint(want) {
@@ -549,13 +549,13 @@ func TestEnvironmentIsExactlyTheGivenOneAndNothingInherited(t *testing.T) {
 }
 
 func TestTermComesFromTheMessageOnlyWhenATerminalIsUsed(t *testing.T) {
-	if got := agentEnvironment(proto.GuestUser{Name: "agent", Home: "/h"}, nil, "xterm", false); got["TERM"] != "" {
+	if got := agentEnvironment(proto.GuestUser{Name: "agent", Home: "/h"}, nil, "xterm", false, false); got["TERM"] != "" {
 		t.Errorf("TERM %q without a terminal", got["TERM"])
 	}
-	if got := agentEnvironment(proto.GuestUser{Name: "agent", Home: "/h"}, nil, "xterm", true); got["TERM"] != "xterm" {
+	if got := agentEnvironment(proto.GuestUser{Name: "agent", Home: "/h"}, nil, "xterm", true, false); got["TERM"] != "xterm" {
 		t.Errorf("TERM %q", got["TERM"])
 	}
-	if got := agentEnvironment(proto.GuestUser{Name: "agent", Home: "/h"}, map[string]string{"TERM": "dumb"}, "xterm", true); got["TERM"] != "dumb" {
+	if got := agentEnvironment(proto.GuestUser{Name: "agent", Home: "/h"}, map[string]string{"TERM": "dumb"}, "xterm", true, false); got["TERM"] != "dumb" {
 		t.Errorf("the host's TERM does not win: %q", got["TERM"])
 	}
 }

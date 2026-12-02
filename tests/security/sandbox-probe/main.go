@@ -29,7 +29,8 @@
 //
 // It starts the command with one inherited descriptor per comma-separated
 // kind, numbered from 3: "dgram" or "stream" (one end of a Unix socket pair)
-// or "pipe" (the read end of a pipe). The probe keeps the other ends open, so
+// "pipe" (the read end of a pipe) or "records" (the write end of a pipe the
+// probe reads and drops). The probe keeps the other ends open, so
 // the command waits on them. After a settle time it checks that the command
 // is still running, sends SIGTERM and returns the command's exit status. It
 // exits 12 when the command ended before the signal or was killed by one.
@@ -281,6 +282,15 @@ func launch(args []string) int {
 				return exitOther
 			}
 			a, b = w, r
+		case "records":
+			r, w, err := os.Pipe()
+			if err != nil {
+				fmt.Println("launch: pipe:", err)
+				return exitOther
+			}
+			// The command writes its records here; read them so it never blocks.
+			go func() { _, _ = io.Copy(io.Discard, r) }()
+			a, b = r, w
 		default:
 			fmt.Println("launch: unknown descriptor kind", kind)
 			return exitUsage

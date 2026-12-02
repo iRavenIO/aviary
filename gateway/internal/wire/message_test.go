@@ -34,23 +34,11 @@ func TestRoundTripEveryType(t *testing.T) {
 }
 
 func TestSecretsSurviveTheWire(t *testing.T) {
-	ca := fixtureCA(t)
-	payload, err := Encode(CAKey{Certificate: ca.certPEM, Key: NewSecret(ca.keyDER)})
+	payload, err := Encode(InjectorConfig{Credentials: []Credential{sampleCredential()}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m, err := DecodeControl(payload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(m.(CAKey).Key.Reveal(), ca.keyDER) {
-		t.Fatal("CA key changed on the wire")
-	}
-	payload, err = Encode(InjectorConfig{Credentials: []Credential{sampleCredential()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m, err = DecodeControl(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,13 +129,18 @@ func TestValidationRefusals(t *testing.T) {
 		"placeholder short":        cred(func(c *Credential) { c.Placeholder = "avx_ph_x" }),
 		"placeholder space":        cred(func(c *Credential) { c.Placeholder = "avx_ph_anthropic 0123456789" }),
 		"duplicate slot":           InjectorConfig{Credentials: []Credential{sampleCredential(), sampleCredential()}},
-		"ca key empty":             CAKey{Certificate: ca.certPEM},
-		"ca key not matching cert": CAKey{Certificate: ca.certPEM, Key: NewSecret(other.keyDER)},
-		"ca cert not a CA":         CAKey{Certificate: notCA.certPEM, Key: NewSecret(notCA.keyDER)},
-		"ca P-384":                 CAKey{Certificate: p384.certPEM, Key: NewSecret(p384.keyDER)},
-		"ca key garbage":           CAKey{Certificate: ca.certPEM, Key: NewSecret([]byte(marker))},
-		"ca two certificates":      CAKey{Certificate: ca.certPEM + ca.certPEM, Key: NewSecret(ca.keyDER)},
-		"ca cert garbage":          CAKey{Certificate: "x", Key: NewSecret(ca.keyDER)},
+		"ca empty":                 CACertificate{},
+		"ca too long":              CACertificate{Certificate: strings.Repeat("a", MaxCertificateBytes+1)},
+		"ca cert not a CA":         CACertificate{Certificate: notCA.certPEM},
+		"ca P-384":                 CACertificate{Certificate: p384.certPEM},
+		"ca two certificates":      CACertificate{Certificate: ca.certPEM + other.certPEM},
+		"ca cert garbage":          CACertificate{Certificate: "x"},
+		"ca trailing data":         CACertificate{Certificate: ca.certPEM + "x"},
+		"ca trailing newline":      CACertificate{Certificate: ca.certPEM + "\n"},
+		"ca leading data":          CACertificate{Certificate: "x\n" + ca.certPEM},
+		"ca private key block":     CACertificate{Certificate: strings.ReplaceAll(ca.certPEM, "CERTIFICATE", "PRIVATE KEY")},
+		"ca PEM header":            CACertificate{Certificate: strings.Replace(ca.certPEM, "-----\n", "-----\nProc-Type: 4,ENCRYPTED\n\n", 1)},
+		"ca bad line length":       CACertificate{Certificate: strings.Replace(ca.certPEM, "\n", "", 2)},
 		"connection id zero":       conn(func(c *Connection) { c.ID = 0 }),
 		"connection end before":    conn(func(c *Connection) { c.StartTs, c.EndTs = 10, 5 }),
 		"connection protocol":      conn(func(c *Connection) { c.Protocol = "quic" }),
@@ -191,13 +184,14 @@ func TestDecodeRunsValidation(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString(ca.keyDER)
 	cert := strings.ReplaceAll(ca.certPEM, "\n", `\n`)
 	cases := map[string][]byte{
-		"header injection in secret": frameOf("injector-config", `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"`+marker+`\r\nx: y"}],"allowPrivate":[]}`),
-		"ca key not base64":          frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+marker+`!"}`),
-		"ca key base64 url form":     frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+strings.NewReplacer("+", "-", "/", "_").Replace(key)+`x"}`),
-		"ca key base64 truncated":    frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+key[:len(key)-2]+`"}`),
-		"ca key base64 with newline": frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+key[:8]+`\n`+key[8:]+`"}`),
-		"ca key too long":            frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+strings.Repeat("A", 4*MaxCAKeyBytes)+`"}`),
-		"blocked without reason":     frameOf("exchange", strings.Replace(goodExchange, `"decision":"allowed"`, `"decision":"blocked"`, 1)),
+		"header injection in secret":  frameOf("injector-config", `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"`+marker+`\r\nx: y"}],"allowPrivate":[]}`),
+		"ca-certificate extra field":  frameOf("ca-certificate", `{"certificate":"`+cert+`","key":"`+key+`"}`),
+		"ca-certificate twice":        frameOf("ca-certificate", `{"certificate":"`+cert+`","certificate":"`+cert+`"}`),
+		"ca-certificate two blocks":   frameOf("ca-certificate", `{"certificate":"`+cert+cert+`"}`),
+		"ca-certificate trailing":     frameOf("ca-certificate", `{"certificate":"`+cert+`x"}`),
+		"ca-certificate oversized":    frameOf("ca-certificate", `{"certificate":"`+cert+strings.Repeat("A", MaxCertificateBytes)+`"}`),
+		"ca-certificate not a string": frameOf("ca-certificate", `{"certificate":["`+cert+`"]}`),
+		"blocked without reason":      frameOf("exchange", strings.Replace(goodExchange, `"decision":"allowed"`, `"decision":"blocked"`, 1)),
 	}
 	for name, in := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -209,9 +203,39 @@ func TestDecodeRunsValidation(t *testing.T) {
 			}
 		})
 	}
-	// The good CA frame, built the same way, is accepted: the cases above
-	// fail for the reason they name.
-	if _, err := DecodeControl(frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+key+`"}`)); err != nil {
+	// The good certificate record, built the same way, is accepted: the
+	// cases above fail for the reason they name.
+	if _, err := DecodeRecord(frameOf("ca-certificate", `{"certificate":"`+cert+`"}`)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// G21: ca-certificate is a record only, and the removed ca-key control
+// message is an unknown type on both channels.
+func TestCACertificateChannelAndCAKeyGone(t *testing.T) {
+	ca := fixtureCA(t)
+	cert := strings.ReplaceAll(ca.certPEM, "\n", `\n`)
+	key := base64.StdEncoding.EncodeToString(ca.keyDER)
+	good := frameOf("ca-certificate", `{"certificate":"`+cert+`"}`)
+	m, err := DecodeRecord(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.(CACertificate).Certificate; got != ca.certPEM {
+		t.Fatal("certificate changed on the wire")
+	}
+	if _, err := DecodeControl(good); !errors.Is(err, ErrWrongChannel) {
+		t.Fatalf("ca-certificate on the control channel: %v", err)
+	}
+	if ChannelOf(Type("ca-key")) != 0 {
+		t.Fatal("ca-key is still a known type")
+	}
+	old := frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+key+`"}`)
+	for _, ch := range []Channel{ControlChannel, RecordChannel} {
+		_, err := Decode(ch, old)
+		if !errors.Is(err, ErrUnknownType) {
+			t.Fatalf("ca-key on channel %d: %v", ch, err)
+		}
+		assertNoSecret(t, "ca-key error", err.Error())
 	}
 }

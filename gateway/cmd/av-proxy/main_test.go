@@ -2,9 +2,18 @@ package main
 
 import (
 	"bytes"
+	"crypto/x509"
+	"encoding/pem"
+	"io"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
+	"time"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
 func TestVersion(t *testing.T) {
@@ -80,4 +89,100 @@ func TestMissingRules(t *testing.T) {
 	if !strings.Contains(errb.String(), `"level":"ERROR"`) {
 		t.Fatalf("log %q", errb.String())
 	}
+}
+
+// G21: the command makes the run CA and its first record is the CA
+// certificate, before it reads the start frame; no private key form shows
+// on standard error or in the records.
+func TestFirstRecordIsCACertificate(t *testing.T) {
+	cr, cw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr, rw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inj, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, fd := range []int{ns[1], inj[1]} {
+			_ = syscall.Close(fd)
+		}
+		_ = cw.Close()
+		_ = rr.Close()
+	}()
+	const runID = "run-main-1"
+	args := []string{
+		"--netstack-fd", strconv.Itoa(ns[0]), "--injector-fd", strconv.Itoa(inj[0]),
+		"--control-fd", strconv.Itoa(int(cr.Fd())), "--record-fd", strconv.Itoa(int(rw.Fd())),
+		"--rules", "../../../apps/Aviary/Resources/rules", "--run-id", runID,
+	}
+	var out, errb syncWriter
+	done := make(chan int, 1)
+	go func() { done <- run(args, &out, &errb, nil) }()
+
+	// The first record arrives with nothing written on the control pipe.
+	_ = rr.SetReadDeadline(time.Now().Add(10 * time.Second))
+	r := wire.NewReader(rr)
+	m, err := wire.ReadMessage(r, wire.RecordChannel)
+	if err != nil {
+		t.Fatalf("first record: %v", err)
+	}
+	cc, ok := m.(wire.CACertificate)
+	if !ok {
+		t.Fatalf("first record %s", m.Type())
+	}
+	block, _ := pem.Decode([]byte(cc.Certificate))
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !cert.IsCA || cert.Subject.CommonName != "Aviary Run "+runID {
+		t.Fatalf("certificate %v %v", err, cert)
+	}
+
+	w := wire.NewWriter(cw)
+	for _, msg := range []wire.Message{wire.Start{Mode: wire.ModeAllowlist}, wire.Stop{}} {
+		if err := wire.WriteMessage(w, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, errb.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("av-proxy did not stop")
+	}
+	rest, _ := io.ReadAll(rr)
+	for name, b := range map[string]string{"stderr": errb.String(), "records": string(rest)} {
+		// The fixed start of a P-256 PKCS#8 key in base64, and the PEM label.
+		for _, bad := range []string{"PRIVATE KEY", "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEH"} {
+			if strings.Contains(b, bad) {
+				t.Fatalf("%s holds a key form", name)
+			}
+		}
+	}
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (w *syncWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
+}
+
+func (w *syncWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.String()
 }

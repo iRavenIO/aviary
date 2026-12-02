@@ -1,6 +1,6 @@
 # Aviary development roadmap
 
-State on 27 November 2026. This file says what is built, what is left, in which order, and
+State on 2 December 2026. This file says what is built, what is left, in which order, and
 what it costs. The detail of each milestone is in its own plan (`m0-plan.md`, `m1-plan.md`);
 the day-to-day state is in `docs/HANDOVER.md` section 14. Milestone content and order come
 from amendment C2 in `docs/v1-amendments.md`.
@@ -16,13 +16,13 @@ commits are measured.
 | M0 | Foundations | 10% | 100% | Built, reviewed, pushed |
 | M1 | Linux VM and images | 15% | 97% | Built and run on real VMs; the optional load timing is left |
 | M2 | Run path | 15% | 97% | M2a built and run on real VMs, 8 of 8 scenarios. M2b waves A and B (attach, the terminal recording, sleep and disk pauses, the folder access check, the tracked-file warning, the login service wrapper) built, reviewed and run on real VMs; wave C (image commands behind XPC, saved agent state) built, reviewed twice and run on real VMs. Left: the owner's hand tests |
-| M3 | Gateway | 17% | 3% | Planned on 2 December (`docs/plans/m3-plan.md`, survey `m3-survey.md`); the base netstack exists from M1; nothing else is built |
+| M3 | Gateway | 17% | 95% | Waves A to C built, reviewed and run on a real VM (the `gateway` scenario, 19 of 19 checks). Task 23, Claude Code with a real credential, waits on the owner |
 | M4 | Changes | 12% | 0% | Not planned |
 | M5 | Record | 10% | 0% | Not planned |
 | M6 | Screens | 10% | 40% | Part a (the preview: Dashboard, Runs, Images, Settings, menu bar, the app's own background service) built and tried on real VMs; part b is the rest of ADR 0006 |
 | M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |
 | M11 | Release | 4% | 0% | Not planned |
-| **All of v1** | | 100% | **about 38%** | |
+| **All of v1** | | 100% | **about 59%** | |
 
 ## 2. What is done
 

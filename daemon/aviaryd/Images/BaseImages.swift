@@ -24,8 +24,8 @@ import Synchronization
 // off. The VM then stops before its `hello`, and the driver fails the build at step `hello`
 // with the console lines in the log.
 //
-// Ruling Q16: the image builder runs without a sandbox in M1. A Release build therefore refuses
-// to start it, until `imagebuilder.sb` exists in M3. This is an open gap until then.
+// Ruling G10: the image builder always runs under `sandbox-exec` with `imagebuilder.sb`, in
+// Debug and Release builds alike. There is no way to start it without the sandbox.
 
 // MARK: Image builder
 
@@ -143,8 +143,10 @@ extension ImageBuilderTool {
     public func endOrphans() async -> [Int32] { [] }
 }
 
-/// Runs `avx-imagebuilder` from the app bundle under the helper supervisor, with no sandbox
-/// prefix (ruling Q16), in Debug builds only.
+/// Runs `avx-imagebuilder` from the app bundle under the helper supervisor, always in its
+/// sandbox (ruling G10): `/usr/bin/sandbox-exec -f <Contents/Resources/sandbox/imagebuilder.sb>`.
+/// A missing profile or a `sandbox-exec` that cannot start fails the command; nothing starts the
+/// helper without the sandbox, in Debug or Release.
 ///
 /// The helper writes JSON lines to standard error, which go to the log; its result is one JSON
 /// object on standard output, which it receives as a pipe at descriptor 1. Exit code 0 is
@@ -157,6 +159,20 @@ extension ImageBuilderTool {
 ///     avx-imagebuilder seed -templates <dir> -guest <binary> -unit <unit file>
 ///         -image-id <base id> -instance-id <build id> -agent-version <version> -out <iso>
 ///
+/// Each runs as (the parameters of `sandbox/imagebuilder.sb`, every path resolved, since the
+/// profile compares real paths):
+///
+///     /usr/bin/sandbox-exec -D HELPER=<helper> -D HELPER_DIR=<its folder>
+///         -D INPUTS_DIR=<Contents/Resources> -D OUTPUT_DIR=<folder> -D WORK_DIR=<folder>
+///         -f <imagebuilder.sb> <helper> <command> ...
+///
+/// with `TMPDIR=<WORK_DIR>/tmp` as the whole environment. `OUTPUT_DIR` is
+/// `downloads/<os-image>/` for `fetch` and `convert`, and the work folder for `seed`, which reads
+/// no download. `WORK_DIR` is the folder of the output file for `convert` and `seed` (the
+/// build's staging folder), and the download folder for `fetch`, which writes nothing else.
+/// Both folders and `tmp` are made before the start: the profile does not let the tool see
+/// their parents.
+///
 /// Every path is absolute. `fetch` prints a `fetch.Marker`; `convert` and `seed` print
 /// `{"path": "<output>", ...}` and leave the output file in place only on success.
 public struct HelperImageBuilder: ImageBuilderTool {
@@ -164,41 +180,60 @@ public struct HelperImageBuilder: ImageBuilderTool {
     public static let helperName = "avx-imagebuilder"
     /// The most a result on standard output may hold. Spec is silent: 1 MiB, far above a marker.
     public static let maxResultBytes = 1 << 20
-
-    /// True in a Debug build. Only a Debug build starts the unsandboxed image builder (Q16).
-    public static var isDebugBuild: Bool {
-        #if DEBUG
-            return true
-        #else
-            return false
-        #endif
-    }
-
-    /// The message of a Release build that refuses to start the image builder.
-    public static let releaseRefusal =
-        "This build of Aviary cannot build base images yet. The image builder has no sandbox "
-        + "profile until a later version, so only development builds start it."
+    /// The profile's file name in `Contents/Resources/sandbox/`.
+    public static let profileName = "imagebuilder.sb"
+    /// The folder inside the work folder that `TMPDIR` names. The ISO library stages its files
+    /// under `TMPDIR`, which the profile allows only inside the work folder.
+    // Spec is silent on its name.
+    public static let temporaryFolderName = "tmp"
+    /// The program that applies the profile and then executes the helper in the same process.
+    public static let sandboxExec = HelperSupervisor.sandboxExec
 
     /// `Contents/Helpers/avx-imagebuilder`.
     public let executable: URL
-    let allowsUnsandboxed: Bool
+    /// `Contents/Resources/sandbox/imagebuilder.sb`.
+    public let sandboxProfile: URL
+    /// The folder the helper may read its inputs from: `Contents/Resources`. The seed's
+    /// templates, guest binary and unit file must lie inside it.
+    public let inputs: URL
     /// The folder where each running helper has a record, so the next start can end a helper
     /// a dead daemon left (`endOrphans`). Nil keeps no records.
     public let processRecords: URL?
 
     /// - Parameters:
     ///   - executable: the helper binary.
-    ///   - allowsUnsandboxed: whether this build may start the helper with no sandbox. It is
-    ///     `isDebugBuild` in the product; tests pass false to see a Release build's refusal. A
-    ///     Release build refuses whatever this says.
+    ///   - sandboxProfile: `imagebuilder.sb`.
+    ///   - inputs: the folder that holds the seed's inputs, `Contents/Resources`.
     ///   - processRecords: `BaseImageBuilder.helperRecordsFolder(in:)` in the daemon.
     public init(
-        executable: URL, allowsUnsandboxed: Bool = HelperImageBuilder.isDebugBuild,
-        processRecords: URL? = nil
+        executable: URL, sandboxProfile: URL, inputs: URL, processRecords: URL? = nil
     ) {
         self.executable = executable
-        self.allowsUnsandboxed = allowsUnsandboxed && Self.isDebugBuild
+        self.sandboxProfile = sandboxProfile
+        self.inputs = inputs
         self.processRecords = processRecords
+    }
+
+    /// The image builder of `resources`: its helper, its profile in `sandboxProfiles`, and the
+    /// folder that holds `cloud-init/` as the inputs.
+    public init(resources: BaseImageResources, processRecords: URL? = nil) {
+        self.init(
+            executable: resources.imageBuilder,
+            sandboxProfile: resources.sandboxProfiles.appendingPathComponent(Self.profileName),
+            inputs: resources.cloudInitTemplates.deletingLastPathComponent(),
+            processRecords: processRecords)
+    }
+
+    /// The image builder of an app bundle, from the helper's place in it
+    /// (`Contents/Helpers/avx-imagebuilder`): the profile is
+    /// `Contents/Resources/sandbox/imagebuilder.sb` and the inputs `Contents/Resources`.
+    public init(executable: URL, processRecords: URL? = nil) {
+        let resources = executable.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources", isDirectory: true)
+        self.init(
+            executable: executable,
+            sandboxProfile: resources.appendingPathComponent("sandbox/\(Self.profileName)"),
+            inputs: resources, processRecords: processRecords)
     }
 
     public func endOrphans() async -> [Int32] {
@@ -207,16 +242,107 @@ public struct HelperImageBuilder: ImageBuilderTool {
     }
 
     public func checkCanStart() throws(AviaryError) {
-        guard allowsUnsandboxed else {
-            throw AviaryError(.invalidState, message: Self.releaseRefusal)
-        }
-        guard executable.path.hasPrefix("/"),
-            access(executable.path, X_OK) == 0
+        _ = try startPaths()
+    }
+
+    /// The real paths of the helper, its folder, the profile and the inputs, or why the helper
+    /// cannot start.
+    func startPaths() throws(AviaryError) -> (
+        helper: String, helperFolder: String, profile: String, inputs: String
+    ) {
+        guard executable.path.hasPrefix("/"), let helper = Self.real(executable.path),
+            access(helper, X_OK) == 0
         else {
             throw AviaryError(
                 .notFound,
                 message: "The image builder is missing from the app at \(executable.path).")
         }
+        guard sandboxProfile.path.hasPrefix("/"), let profile = Self.real(sandboxProfile.path),
+            FileManager.default.isReadableFile(atPath: profile)
+        else {
+            throw AviaryError(
+                .notFound,
+                message: "The image builder's sandbox profile is missing at "
+                    + "\(sandboxProfile.path), so the image builder cannot start. Aviary never "
+                    + "starts it without its sandbox.")
+        }
+        guard access(Self.sandboxExec, X_OK) == 0 else {
+            throw AviaryError(
+                .notFound,
+                message: "\(Self.sandboxExec) is missing from this Mac, so the image builder "
+                    + "cannot start in its sandbox. Aviary never starts it without one.")
+        }
+        var isFolder: ObjCBool = false
+        guard inputs.path.hasPrefix("/"), let inputs = Self.real(inputs.path),
+            FileManager.default.fileExists(atPath: inputs, isDirectory: &isFolder),
+            isFolder.boolValue
+        else {
+            throw AviaryError(
+                .notFound,
+                message: "The app's resources folder \(self.inputs.path) is missing, so the "
+                    + "image builder has no inputs.")
+        }
+        return (
+            helper, URL(fileURLWithPath: helper).deletingLastPathComponent().path, profile, inputs
+        )
+    }
+
+    /// What the supervisor starts for `arguments`: the helper under `sandbox-exec` with the
+    /// profile and its parameters, and `TMPDIR` inside `work` as the whole environment. Makes
+    /// `work`, its `tmp` folder and `output` first.
+    func spec(
+        _ arguments: [String], work: URL, output: URL, descriptors: [HandedDescriptor] = []
+    ) throws(AviaryError) -> HelperSpec {
+        let paths = try startPaths()
+        let temporary = work.appendingPathComponent(Self.temporaryFolderName, isDirectory: true)
+        for folder in [work, temporary, output] {
+            do {
+                try FileManager.default.createDirectory(
+                    at: folder, withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: 0o700])
+            } catch {
+                throw AviaryError(
+                    .imageBuildFailed,
+                    message: "The image builder's folder \(folder.path) could not be made: "
+                        + "\(error.localizedDescription)")
+            }
+        }
+        guard let realWork = Self.real(work.path), let realOutput = Self.real(output.path),
+            let realTemporary = Self.real(temporary.path)
+        else {
+            throw AviaryError(
+                .imageBuildFailed,
+                message: "The image builder's folders \(work.path) and \(output.path) could not "
+                    + "be resolved.")
+        }
+        return HelperSpec(
+            name: Self.helperName, executable: paths.helper, arguments: arguments,
+            environment: ["TMPDIR": realTemporary], descriptors: descriptors,
+            sandboxProfile: paths.profile,
+            sandboxParameters: [
+                "HELPER": paths.helper, "HELPER_DIR": paths.helperFolder,
+                "INPUTS_DIR": paths.inputs, "OUTPUT_DIR": realOutput, "WORK_DIR": realWork,
+            ])
+    }
+
+    /// Throws when a seed input is not inside the inputs folder, which is all the profile lets
+    /// the helper read.
+    func checkInputs(_ request: SeedRequest) throws(AviaryError) {
+        let inputs = try startPaths().inputs
+        for file in [request.templates, request.guestBinary, request.guestUnit] {
+            guard let real = Self.real(file.path), real.hasPrefix(inputs + "/") else {
+                throw AviaryError(
+                    .imageBuildFailed,
+                    message: "The seed input \(file.path) is not inside \(self.inputs.path), the "
+                        + "only folder the image builder's sandbox lets it read.")
+            }
+        }
+    }
+
+    static func real(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
     }
 
     // MARK: Command lines
@@ -246,7 +372,9 @@ public struct HelperImageBuilder: ImageBuilderTool {
     public func fetch(into folder: URL, log: @escaping ImageBuilderLog) async throws(AviaryError)
         -> OSImageDownload
     {
-        let output = try await run(Self.fetchArguments(folder: folder), log: log)
+        // `fetch` writes only into the download folder, so that folder is its work folder too.
+        let output = try await run(
+            Self.fetchArguments(folder: folder), work: folder, output: folder, log: log)
         let download: OSImageDownload
         do {
             download = try JSONDecoder().decode(OSImageDownload.self, from: output)
@@ -270,24 +398,29 @@ public struct HelperImageBuilder: ImageBuilderTool {
     public func convert(_ request: ConvertRequest, log: @escaping ImageBuilderLog)
         async throws(AviaryError)
     {
-        let output = try await run(Self.convertArguments(request), log: log)
+        let output = try await run(
+            Self.convertArguments(request), work: request.output.deletingLastPathComponent(),
+            output: request.source.deletingLastPathComponent(), log: log)
         try Self.checkPathResult(output, command: "convert", expected: request.output)
     }
 
     public func seed(_ request: SeedRequest, log: @escaping ImageBuilderLog)
         async throws(AviaryError)
     {
-        let output = try await run(Self.seedArguments(request), log: log)
+        try checkInputs(request)
+        let work = request.output.deletingLastPathComponent()
+        let output = try await run(Self.seedArguments(request), work: work, output: work, log: log)
         try Self.checkPathResult(output, command: "seed", expected: request.output)
     }
 
-    /// Starts the helper, collects its result from descriptor 1 and waits for its exit. A
-    /// cancel stops the helper (SIGTERM, then SIGKILL).
-    func run(_ arguments: [String], log: @escaping ImageBuilderLog) async throws(AviaryError)
-        -> Data
-    {
-        try checkCanStart()
+    /// Starts the helper in its sandbox with `work` and `output` as its folders, collects its
+    /// result from descriptor 1 and waits for its exit. A cancel stops the helper (SIGTERM,
+    /// then SIGKILL).
+    func run(
+        _ arguments: [String], work: URL, output: URL, log: @escaping ImageBuilderLog
+    ) async throws(AviaryError) -> Data {
         let command = arguments.first ?? ""
+        let unstarted = try spec(arguments, work: work, output: output)
         var ends: [Int32] = [-1, -1]
         guard pipe(&ends) == 0 else {
             throw AviaryError(
@@ -304,11 +437,8 @@ public struct HelperImageBuilder: ImageBuilderTool {
             lines.add(line)
             log(line)
         }
-        let spec = HelperSpec(
-            name: Self.helperName, executable: executable.path, arguments: arguments,
-            environment: [:], descriptors: [.owned(writeEnd, as: 1)],
-            // Ruling Q16: no sandbox in M1, Debug builds only (checked above).
-            sandboxProfile: nil)
+        var spec = unstarted
+        spec.descriptors = [.owned(writeEnd, as: 1)]
         let process: HelperProcess
         do {
             process = try await supervisor.start(spec)
@@ -318,7 +448,11 @@ public struct HelperImageBuilder: ImageBuilderTool {
             close(writeEnd)
             throw error
         }
-        let record = processRecords.flatMap { HelperOrphans.record(process.pid, in: $0) }
+        // `sandbox-exec` applies the profile and executes the helper in its own process, so the
+        // pid is the helper's. The record names the helper, which the process becomes.
+        let record = processRecords.flatMap {
+            HelperOrphans.record(process.pid, executable: spec.executable, in: $0)
+        }
         let reader = Task { await Self.readAll(readEnd, limit: Self.maxResultBytes) }
         let exit = await withTaskCancellationHandler {
             await process.waitForExit()
@@ -341,6 +475,12 @@ public struct HelperImageBuilder: ImageBuilderTool {
                 message: "The image builder refused its command line for \(command): "
                     + lines.failureText())
         case .exited(let code):
+            if let refusal = lines.sandboxRefusal() {
+                throw AviaryError(
+                    .imageBuildFailed,
+                    message: "The image builder could not start in its sandbox for \(command) "
+                        + "(exit code \(code)): \(refusal)")
+            }
             throw AviaryError(
                 .imageBuildFailed,
                 message: "The image builder's \(command) failed (exit code \(code)): "
@@ -437,6 +577,14 @@ final class HelperLines: Sendable {
         }
     }
 
+    /// The line of `sandbox-exec` itself when it refused to start the helper: a bad or missing
+    /// profile. Its deprecation notice does not count.
+    func sandboxRefusal() -> String? {
+        all.last {
+            $0.text.hasPrefix("sandbox-exec:") && !$0.text.contains("deprecated")
+        }?.text
+    }
+
     /// The last error the helper reported: the `msg` and `error` of its last JSON line at
     /// level ERROR, or else its last line.
     func failureText() -> String {
@@ -502,13 +650,18 @@ enum HelperOrphans {
             decoding: buffer.prefix(Int(count)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    /// Writes the record of helper `pid`, run by this process. Returns its file, or nil when it
-    /// could not be written (the helper then runs without one).
-    static func record(_ pid: Int32, in folder: URL) -> URL? {
+    /// Writes the record of helper `pid`, run by this process, whose program is `executable`
+    /// (a real path). Returns its file, or nil when it could not be written (the helper then
+    /// runs without one).
+    ///
+    /// The helper starts as `sandbox-exec`, which applies the profile and then executes the
+    /// helper in the same process: same pid, same start time. The record names the helper's
+    /// program, not what the process runs at this moment.
+    static func record(_ pid: Int32, executable path: String, in folder: URL) -> URL? {
         let me = getpid()
-        guard let helperStart = Self.start(of: pid), let path = Self.executable(of: pid),
-            let ownerStart = Self.start(of: me)
-        else { return nil }
+        guard let helperStart = Self.start(of: pid), let ownerStart = Self.start(of: me) else {
+            return nil
+        }
         let record = Record(
             pid: pid, start: helperStart, executable: path, owner: me, ownerStart: ownerStart)
         let file = folder.appendingPathComponent("\(pid).json", isDirectory: false)
@@ -523,9 +676,13 @@ enum HelperOrphans {
         return file
     }
 
-    /// True when the recorded helper still runs as the same process.
+    /// True when the recorded helper still runs as the same process: same pid and start time,
+    /// running the helper, or still `sandbox-exec` when the daemon died before the exec.
     static func isRunning(_ record: Record) -> Bool {
-        start(of: record.pid) == record.start && executable(of: record.pid) == record.executable
+        guard start(of: record.pid) == record.start, let path = executable(of: record.pid) else {
+            return false
+        }
+        return path == record.executable || path == HelperSupervisor.sandboxExec
     }
 
     /// Ends every recorded helper whose daemon is gone and removes its record. A record of this
@@ -581,10 +738,23 @@ public struct BaseImageResources: Sendable, Equatable {
     public var cloudInitTemplates: URL
     /// `Contents/Resources/agents/`, the agent definitions.
     public var agents: URL
+    /// `Contents/Resources/sandbox/`, the helpers' sandbox profiles.
+    public var sandboxProfiles: URL
+    /// `Contents/Resources/rules/`, the model API rules `av-proxy` reads.
+    public var gatewayRules: URL
+
+    /// `Contents/Helpers`, the folder with the image builder and the gateway helpers.
+    public var helpers: URL { imageBuilder.deletingLastPathComponent() }
 
     public init(
-        imageBuilder: URL, guestBinary: URL, guestUnit: URL, cloudInitTemplates: URL, agents: URL
+        imageBuilder: URL, guestBinary: URL, guestUnit: URL, cloudInitTemplates: URL, agents: URL,
+        sandboxProfiles: URL? = nil, gatewayRules: URL? = nil
     ) {
+        let resources = guestBinary.deletingLastPathComponent().deletingLastPathComponent()
+        self.sandboxProfiles =
+            sandboxProfiles ?? resources.appendingPathComponent("sandbox", isDirectory: true)
+        self.gatewayRules =
+            gatewayRules ?? resources.appendingPathComponent("rules", isDirectory: true)
         self.imageBuilder = imageBuilder
         self.guestBinary = guestBinary
         self.guestUnit = guestUnit
@@ -807,13 +977,17 @@ public struct BaseImageBuilder: Sendable {
             return outcome(report, cached: false, startedAt: startedAt, deleted: [])
         }
 
+        // The request was checked for a pinned version, so this does not throw here. If it
+        // ever did, the agent would be missing and the verify step would fail the build.
+        let steps =
+            (try? BuildJob.baseBuildSteps(agent)) ?? [BuildJob.agentVerifyStep(agent, index: 1)]
         let job = BuildJob(
             buildId: buildId, line: line, trigger: request.trigger, imageKey: prepared.key,
             imageId: .base(baseId), role: .baseBuild,
             // Spec is silent on the `vms.imageId` of a base build VM, which boots from the OS
             // image rather than from an image version: it is the base being built.
             vmImageId: .base(baseId), sourceDisk: prepared.disk, diskBytes: request.diskBytes,
-            seedDisk: prepared.seed, steps: [BuildJob.agentVerifyStep(agent, index: 1)],
+            seedDisk: prepared.seed, steps: steps,
             cleanPath: "", base: nil, configSchema: nil, configHash: nil,
             guestVersion: guest.version, agentVersion: agent.install.version,
             keepVM: request.keepVM, profile: request.profile,

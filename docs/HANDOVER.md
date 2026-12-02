@@ -191,9 +191,28 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, after M3 waves A and B
+### State on 2 December 2026, after M3 wave C
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- M3 wave C is built: the daemon starts a gateway (`av-netstack`, `av-proxy`, `av-injector`) for every run VM and build VM, stores the helpers' records, and has the credential commands (`aviary credential set`, `list`, `remove`) and the daemon call that adds an allow rule to a running gateway (no command or screen for it yet). Rulings G21 to G25 are in `docs/plans/m3-plan.md`.
+- Real VM: the `gateway` scenario passes. It builds the base image through the build gateway, then runs a probe in allowlist mode and in open mode against real hosts that need no credential (ruling G22). 19 of 19 checks passed on 2 December 2026 (macOS 27.2.1), in the fifth run. Runs one to three stopped at the two faults of rulings G24 and G25; run four failed one check through a fault of the scenario's own query.
+- Two faults showed only on a real VM, and both are fixed. (1) macOS loses a socket handed to another process when the sender closes it first; the proxy now waits for the injector's confirmation (G24). (2) A base build downloaded over HTTPS before the guest had the gateway's CA; the host now runs the Node.js and agent installs as build steps (G25).
+- Reviews: `docs/plans/m3-review-c.md` (0 High, 1 Medium, fixed) and `m3-review-c2.md` (0 High, 0 Medium). G25 came after the reviews and had none; it moves two existing scripts from cloud-init to build steps and changes no boundary.
+- Not done: task 23 (Claude Code answers a prompt through the gateway). It needs a real credential; Vault `kv/platform/anthropic` holds none. See `docs/owner-test-plan.md` section 8.
+- Known limits, all recorded in the plan or the reviews:
+  - No shipped helper can use a fake upstream, so the credential path on a real VM waits for task 23.
+  - The `anthropic-account` rule waits for spike 3.
+  - A model API request body is limited to 32 MiB.
+  - There is no git credential helper.
+  - `agentRuleIDs` is not passed to the resolver, so a project rule with an agent rule's id fails at run start, not at config load.
+  - Review findings accepted as Low: C-2 (a record reader and a reused descriptor), C-5 (Keychain accessibility, to confirm on a signed build), C-6 (16 home files plus the pre-seeded one), C2-1 to C2-3 (the stream channel's lock and limits, the rule limit on a push).
+  - A blocked exchange is stored with no status; the 403 the agent sees is Aviary's own.
+- Next: M4 (changes) by `docs/plans/roadmap.md`. It is not planned yet. Section 8 of the owner test plan waits on the owner and does not block it.
+
+### State on 2 December 2026, after M3 waves A and B
+
+An older subsection; the one above is newer.
 
 - M3 waves A and B are built (plan `docs/plans/m3-plan.md`, rulings G1 to G20). Wave A: the policy engine, the address guard, the wire format, the run CA and the credential store. Wave B: `av-netstack` in full (`gateway/internal/netstack`, `dnsgate`), the canonical HTTP layer (`httpcanon`), the model API checker (`modelcheck`, rule files in `apps/Aviary/Resources/rules/`), `av-proxy` (`gateway/internal/proxy`), `av-injector` (`gateway/internal/inject`) and the four sandbox profiles (`sandbox/`). The development relay is deleted.
 - Reviews: `docs/plans/m3-review-a.md` (with its second pass), `m3-review-b1.md`, `m3-review-b2.md` and `m3-review-b-pass2.md`. No path was found for a secret to reach a wrong host or for guest traffic to pass the hand-off.

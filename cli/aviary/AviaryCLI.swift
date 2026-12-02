@@ -103,7 +103,7 @@ struct AviaryCommand: ParsableCommand {
         version: "0.0.0",
         subcommands: [
             ConfigCommand.self, ImageCommands.self, ShimsCommand.self, RunCommand.self,
-            PsCommand.self, StopCommand.self, AttachCommand.self,
+            PsCommand.self, StopCommand.self, AttachCommand.self, CredentialCommand.self,
         ])
 }
 
@@ -112,6 +112,10 @@ enum AviaryCLI {
     /// Runs `aviary` with `arguments` (without the program name) in `context` and returns the
     /// exit status: 0 valid, 78 invalid configuration, 64 usage, 70 any other failure.
     static func run(arguments: [String], context: CLIContext) async -> Int32 {
+        // A secret option is refused with its reason wherever it stands, even before the slot.
+        if let status = CredentialCommand.Set.refuseSecretOptions(in: arguments, context: context) {
+            return status
+        }
         let command: any ParsableCommand
         do {
             command = try AviaryCommand.parseAsRoot(arguments)

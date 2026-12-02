@@ -326,6 +326,19 @@ Change, decided by the managing session on 2 December 2026 (M3 ruling G14): v1 a
 
 Reason: the gateway is built before the Settings screen, and the owner needs a way to enter a key for the hand tests. The command stays afterwards for scripts. The Test button waits for the screen.
 
+### C10. `av-proxy` creates the run CA (spec 10.6, 14.4)
+
+The specification says `aviaryd` creates the certificate authority of a run and sends its key to
+`av-proxy`. In v1 `av-proxy` creates the key and the certificate itself when it starts, and sends
+only the certificate to `aviaryd`, as the first record on its record channel. `aviaryd` gives
+that certificate to the guest.
+
+Reason: the key then never leaves the one sandboxed process that uses it. It does not cross a
+descriptor, and it never sits in the memory of `aviaryd`, which is not sandboxed. The code that
+makes the CA is the reviewed Go package of M3 wave A; `aviaryd` would have needed a second
+X.509 writer in Swift. The promise of 10.6 that the key is never on disk and never logged is
+unchanged. A build gets its certificate the same way.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

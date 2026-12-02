@@ -128,6 +128,10 @@ struct RunLayout: Sendable, Equatable {
         launch["argv"] = ["/bin/bash"]
         launch["rootEnv"] = [:] as [String: String]
         object["launch"] = launch
+        // Bash sends nothing to the model API, so the definition's own rules and the
+        // credential they need are left out (plan ruling G23).
+        object["rules"] = nil
+        object["credentials"] = nil
         return try JSONSerialization.data(
             withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
     }
@@ -293,7 +297,7 @@ final class HostSession: @unchecked Sendable {
         for url in [guest, agents, helpers] {
             try fm.createDirectory(at: url, withIntermediateDirectories: true)
         }
-        let links: [(URL, URL)] = [
+        let copies: [(URL, URL)] = [
             (
                 guest.appendingPathComponent("aviary-guest-linux-arm64"),
                 go.appendingPathComponent("aviary-guest")
@@ -301,13 +305,25 @@ final class HostSession: @unchecked Sendable {
             (guest.appendingPathComponent("aviary-guest.service"), repo.guestUnit),
             (layout.contents.appendingPathComponent("Resources/cloud-init"), repo.templates),
             (helpers.appendingPathComponent("avx-imagebuilder"), repo.imageBuilder),
-            (helpers.appendingPathComponent("av-netstack"), repo.netstack),
+            (
+                helpers.appendingPathComponent("av-netstack"),
+                go.appendingPathComponent("av-netstack")
+            ),
+            (helpers.appendingPathComponent("av-proxy"), go.appendingPathComponent("av-proxy")),
+            (
+                helpers.appendingPathComponent("av-injector"),
+                go.appendingPathComponent("av-injector")
+            ),
+            (layout.contents.appendingPathComponent("Resources/sandbox"), repo.sandbox),
+            (layout.contents.appendingPathComponent("Resources/rules"), repo.rules),
         ]
-        for (link, target) in links {
+        for (link, target) in copies {
             try require(
                 fm.fileExists(atPath: target.path),
                 "\(target.path) is missing; run `make build-go`.")
-            try fm.createSymbolicLink(at: link, withDestinationURL: target)
+            // Copies, not links: the sandboxed image builder and the helpers read only below
+            // `Contents`, by real path.
+            try fm.copyItem(at: target.resolvingSymlinksInPath(), to: link)
         }
         let real = try Data(contentsOf: repo.agents.appendingPathComponent("claude-code.json"))
         let used = try RunLayout.definition(real: real, agent: layout.agent)

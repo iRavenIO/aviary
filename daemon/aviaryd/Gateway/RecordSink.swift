@@ -1,0 +1,552 @@
+import AviaryKit
+import AviaryStorage
+import Foundation
+import GRDB
+import Synchronization
+
+/// Writes the records of a run's three gateway helpers to `connections`, `exchanges`,
+/// `drop_counters` and `events` (ruling G8). One sink serves every VM of the daemon.
+///
+/// Records are untrusted data from a sandboxed helper (ruling G15). The wire decoder has
+/// already bounded and checked every field; the sink still writes with bound parameters only,
+/// never logs a helper's text, and never holds more than a fixed number of records per VM.
+///
+/// `receive` is called on a helper's reader thread and never waits for the database: it takes
+/// one lock, appends to a bounded queue and returns. Writes happen in batches, one transaction
+/// per batch, in the order the records arrived, on a short timer or when a batch is full.
+///
+/// Identity. Each helper numbers its own connections and exchanges, and both tables are keyed
+/// by `(runId, id)` with no helper column. Spec is silent: the stored id is the helper's id
+/// shifted left by two bits with the helper's code in the low two bits (`storedID`). An
+/// exchange's `connectionId` is stored the same way with the sending helper, so it names the
+/// connection row of that helper whether the connection record came first or later. Realistic
+/// ids stay below 2^53, so JSON readers keep them exact.
+///
+/// Drop counters. A helper reports the total for each kind since the run started, and the
+/// table is keyed by `(runId, kind)` with no helper column. The sink keeps the latest total of
+/// each helper and kind, and replaces the row with the sum over the helpers, the earliest
+/// `firstTs` and the latest `lastTs`. Rows are replaced, never added to.
+///
+/// Alerts (ruling G5) become an `events` row (kind `alert`, source `host.gateway`, status
+/// `blocked`) and always go to `onAlert`, after the write, whether or not the write succeeded.
+/// `caCertificate` records are not the sink's business and are ignored.
+public final class RecordSink: Sendable {
+    // Ruling G17: starting values in named constants; the specification gives no numbers.
+
+    /// How long a record may wait before its batch is written.
+    public static let flushInterval: Duration = .milliseconds(250)
+    /// The most records in one write transaction; a full batch is written at once.
+    public static let batchRecords = 256
+    /// The most records of one VM waiting or being written. With the wire's limit of 2000
+    /// records a second per run, this is one second of records, about 20 MiB at the largest
+    /// record size.
+    public static let maxQueuedRecordsPerVM = 2048
+    /// Alerts have their own small queue, so a flood of other records cannot crowd one out.
+    public static let maxQueuedAlertsPerVM = 64
+    /// The most (helper, kind) drop totals the sink keeps for one VM.
+    public static let maxDropKindsPerVM = 256
+    /// A full queue is reported at most once in this interval.
+    public static let overflowLogInterval: Duration = .seconds(10)
+    /// The most VMs whose unbound records are logged; further VMs are only counted.
+    public static let maxUnboundVMsLogged = 64
+    /// The most log lines about refused connections and requests of VMs with no run.
+    public static let maxUnboundFaultLines = 256
+
+    /// One log line for a connection that did not complete or a request that was blocked; nil
+    /// for every other record. It holds the host, the port, the status and the reason, never a
+    /// path or a header.
+    static func faultLine(_ message: GatewayRecordMessage) -> String? {
+        func plain(_ text: String) -> String {
+            String(
+                text.unicodeScalars.prefix(120).map { scalar -> Character in
+                    (0x21...0x7e).contains(scalar.value) || scalar == " " ? Character(scalar) : "?"
+                })
+        }
+        switch message {
+        case .connection(let c) where c.status != "completed":
+            let host = c.name.isEmpty ? c.address : c.name
+            return "connection to \(plain(host)):\(c.port) \(plain(c.status)): \(plain(c.reason))"
+        case .exchange(let e) where e.decision != "allowed":
+            return "request to \(plain(e.host)) \(plain(e.decision)) with \(e.status): "
+                + plain(e.reason)
+        default:
+            return nil
+        }
+    }
+
+    /// The bounds of one sink. Tests pass small values; the daemon uses `standard`.
+    public struct Limits: Sendable {
+        public var flushInterval: Duration
+        public var batchRecords: Int
+        public var maxQueuedRecordsPerVM: Int
+        public var maxQueuedAlertsPerVM: Int
+        public var maxDropKindsPerVM: Int
+        public var overflowLogInterval: Duration
+
+        public static let standard = Limits(
+            flushInterval: RecordSink.flushInterval, batchRecords: RecordSink.batchRecords,
+            maxQueuedRecordsPerVM: RecordSink.maxQueuedRecordsPerVM,
+            maxQueuedAlertsPerVM: RecordSink.maxQueuedAlertsPerVM,
+            maxDropKindsPerVM: RecordSink.maxDropKindsPerVM,
+            overflowLogInterval: RecordSink.overflowLogInterval)
+
+        public init(
+            flushInterval: Duration, batchRecords: Int, maxQueuedRecordsPerVM: Int,
+            maxQueuedAlertsPerVM: Int, maxDropKindsPerVM: Int, overflowLogInterval: Duration
+        ) {
+            self.flushInterval = flushInterval
+            self.batchRecords = max(1, batchRecords)
+            self.maxQueuedRecordsPerVM = max(1, maxQueuedRecordsPerVM)
+            self.maxQueuedAlertsPerVM = max(1, maxQueuedAlertsPerVM)
+            self.maxDropKindsPerVM = max(1, maxDropKindsPerVM)
+            self.overflowLogInterval = overflowLogInterval
+        }
+    }
+
+    /// What the sink has counted since it was made.
+    public struct Counters: Sendable, Equatable {
+        /// Records for a VM with no run bound.
+        public var unbound = 0
+        /// Records dropped because their VM's queue was full.
+        public var overflow = 0
+        /// Drop totals not kept because the VM already had `maxDropKindsPerVM` of them.
+        public var dropKindOverflow = 0
+        /// Rows whose write failed.
+        public var failedRows = 0
+        /// Rows written.
+        public var writtenRows = 0
+    }
+
+    /// The stored id of a helper's connection or exchange id (see the type's comment).
+    public static func storedID(_ helper: GatewayHelper, _ id: UInt64) -> Int64 {
+        Int64(bitPattern: id << 2) | helperCode(helper)
+    }
+
+    /// The helper's code in the low two bits of a stored id.
+    public static func helperCode(_ helper: GatewayHelper) -> Int64 {
+        switch helper {
+        case .netstack: return 1
+        case .proxy: return 2
+        case .injector: return 3
+        }
+    }
+
+    fileprivate enum Item: Sendable {
+        case connection(GatewayHelper, GatewayConnection)
+        case exchange(GatewayHelper, GatewayExchange)
+        case drops([GatewayDropCounter])
+        case alert(GatewayHelper, GatewayAlert)
+
+        var isAlert: Bool {
+            if case .alert = self { return true }
+            return false
+        }
+    }
+
+    private struct Entry: Sendable {
+        let vm: VMID
+        let run: RunID
+        let item: Item
+    }
+
+    private struct DropKey: Hashable {
+        let helper: GatewayHelper
+        let kind: String
+    }
+
+    private struct Queued {
+        var records = 0
+        var alerts = 0
+    }
+
+    private struct State {
+        var bindings: [VMID: RunID] = [:]
+        var pending: [Entry] = []
+        var queued: [VMID: Queued] = [:]
+        var dropTotals: [VMID: [DropKey: GatewayDropCounter]] = [:]
+        var unboundLogged: Set<VMID> = []
+        var unboundFaultLines = 0
+        var overflowSinceLog = 0
+        var lastOverflowLog: ContinuousClock.Instant?
+        var timer: Task<Void, Never>?
+        var tail: Task<Void, Never>?
+        var counters = Counters()
+    }
+
+    private enum Next {
+        case nothing, armTimer, flushNow
+    }
+
+    private let database: AviaryDatabase
+    private let log: @Sendable (String) -> Void
+    private let onAlert: @Sendable (RunID, GatewayAlert) -> Void
+    private let limits: Limits
+    private let state = Mutex(State())
+
+    /// - Parameters:
+    ///   - database: the daemon's database.
+    ///   - limits: the bounds; tests pass smaller ones.
+    ///   - log: one line for the daemon log. It never carries a helper's text.
+    ///   - onAlert: each alert of a bound run, so the runs code can add it to the run's notes.
+    public init(
+        database: AviaryDatabase,
+        limits: Limits = .standard,
+        log: @escaping @Sendable (String) -> Void,
+        onAlert: @escaping @Sendable (RunID, GatewayAlert) -> Void = { _, _ in }
+    ) {
+        self.database = database
+        self.limits = limits
+        self.log = log
+        self.onAlert = onAlert
+    }
+
+    /// The counts so far.
+    public var counters: Counters { state.withLock { $0.counters } }
+
+    /// Writes the records of `vm` from now on under `run`.
+    public func bind(vm: VMID, run: RunID) {
+        state.withLock { s in
+            if s.bindings[vm] != run { s.dropTotals[vm] = nil }
+            s.bindings[vm] = run
+            s.unboundLogged.remove(vm)
+        }
+    }
+
+    /// Stops writing the records of `vm` and returns once the records it already took are
+    /// written. Records that arrive later are counted as unbound.
+    public func unbind(vm: VMID) async {
+        state.withLock { s in
+            s.bindings[vm] = nil
+            s.dropTotals[vm] = nil
+        }
+        await flush()
+    }
+
+    /// Writes every record taken so far and returns when they are written.
+    public func flush() async {
+        await startFlush().value
+    }
+
+    /// Takes one record of a helper of `vm`. Never waits for the database.
+    public func receive(vm: VMID, record: GatewayRecord) {
+        if case .caCertificate = record.message { return }
+        var lines: [String] = []
+        let next: Next = state.withLock { s in
+            guard let run = s.bindings[vm] else {
+                s.counters.unbound += 1
+                if s.unboundLogged.count < Self.maxUnboundVMsLogged,
+                    s.unboundLogged.insert(vm).inserted
+                {
+                    lines.append(
+                        "gateway records: \(vm.rawValue) has no run; its records are not stored")
+                }
+                // A build VM has no run, so a refused connection would leave no trace and a
+                // failed build no reason. A bounded number of them goes to the log.
+                if s.unboundFaultLines < Self.maxUnboundFaultLines,
+                    let fault = Self.faultLine(record.message)
+                {
+                    s.unboundFaultLines += 1
+                    lines.append("gateway records: \(vm.rawValue) \(record.helper.name): \(fault)")
+                }
+                return .nothing
+            }
+            let item: Item
+            switch record.message {
+            case .connection(let c): item = .connection(record.helper, c)
+            case .exchange(let e): item = .exchange(record.helper, e)
+            case .alert(let a): item = .alert(record.helper, a)
+            case .dropCounters(let counters):
+                item = .drops(Self.updateDrops(&s, vm, record.helper, counters, limits))
+            case .caCertificate: return .nothing
+            }
+            var queued = s.queued[vm, default: Queued()]
+            let full =
+                item.isAlert
+                ? queued.alerts >= limits.maxQueuedAlertsPerVM
+                : queued.records >= limits.maxQueuedRecordsPerVM
+            if full {
+                s.counters.overflow += 1
+                s.overflowSinceLog += 1
+                let now = ContinuousClock.now
+                if s.lastOverflowLog.map({ now - $0 >= limits.overflowLogInterval }) ?? true {
+                    lines.append(
+                        "gateway records: queue full, \(s.overflowSinceLog) records dropped "
+                            + "(latest from \(vm.rawValue))")
+                    s.overflowSinceLog = 0
+                    s.lastOverflowLog = now
+                }
+                return .nothing
+            }
+            if item.isAlert { queued.alerts += 1 } else { queued.records += 1 }
+            s.queued[vm] = queued
+            s.pending.append(Entry(vm: vm, run: run, item: item))
+            if s.pending.count >= limits.batchRecords { return .flushNow }
+            return s.timer == nil ? .armTimer : .nothing
+        }
+        for line in lines { log(line) }
+        switch next {
+        case .nothing: break
+        case .flushNow: _ = startFlush()
+        case .armTimer: armTimer()
+        }
+    }
+
+    // MARK: Queue
+
+    /// Keeps the helper's totals and returns the summed rows of the kinds it reported.
+    private static func updateDrops(
+        _ s: inout State, _ vm: VMID, _ helper: GatewayHelper,
+        _ counters: [GatewayDropCounter], _ limits: Limits
+    ) -> [GatewayDropCounter] {
+        var totals = s.dropTotals[vm, default: [:]]
+        var kinds: [String] = []
+        for counter in counters {
+            let key = DropKey(helper: helper, kind: counter.kind)
+            if totals[key] == nil && totals.count >= limits.maxDropKindsPerVM {
+                s.counters.dropKindOverflow += 1
+                continue
+            }
+            totals[key] = counter
+            kinds.append(counter.kind)
+        }
+        s.dropTotals[vm] = totals
+        return kinds.map { kind in
+            var sum = GatewayDropCounter(kind: kind, packets: 0, firstTs: 0, lastTs: 0)
+            for helper in GatewayHelper.allCases {
+                guard let c = totals[DropKey(helper: helper, kind: kind)] else { continue }
+                // Each total is at most 2^53 - 1 (wire), so three never overflow.
+                sum.packets += c.packets
+                if c.firstTs != 0 && (sum.firstTs == 0 || c.firstTs < sum.firstTs) {
+                    sum.firstTs = c.firstTs
+                }
+                sum.lastTs = max(sum.lastTs, c.lastTs)
+            }
+            return sum
+        }
+    }
+
+    private func armTimer() {
+        let interval = limits.flushInterval
+        state.withLock { s in
+            guard s.timer == nil else { return }
+            s.timer = Task { [weak self] in
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled, let self else { return }
+                let empty = self.state.withLock { s in
+                    s.timer = nil
+                    return s.pending.isEmpty
+                }
+                if !empty { _ = self.startFlush() }
+            }
+        }
+    }
+
+    /// Takes everything pending and writes it after the batches before it, so rows land in
+    /// the order their records arrived.
+    private func startFlush() -> Task<Void, Never> {
+        state.withLock { s in
+            s.timer?.cancel()
+            s.timer = nil
+            let batch = s.pending
+            s.pending = []
+            let previous = s.tail
+            let task = Task {
+                await previous?.value
+                await self.write(batch)
+            }
+            s.tail = task
+            return task
+        }
+    }
+
+    // MARK: Writes
+
+    private struct Outcome: Sendable {
+        var written = 0
+        var failed = 0
+        var firstError: String?
+    }
+
+    private func write(_ batch: [Entry]) async {
+        guard !batch.isEmpty else { return }
+        var start = 0
+        while start < batch.count {
+            let chunk = Array(batch[start..<min(start + limits.batchRecords, batch.count)])
+            start += chunk.count
+            let outcome: Outcome
+            do {
+                outcome = try await database.write { db in
+                    var outcome = Outcome()
+                    for entry in chunk {
+                        do {
+                            try db.writeGatewayEntry(entry.run, entry.item)
+                            outcome.written += 1
+                        } catch {
+                            outcome.failed += 1
+                            if outcome.firstError == nil { outcome.firstError = "\(error)" }
+                        }
+                    }
+                    return outcome
+                }
+            } catch {
+                outcome = Outcome(written: 0, failed: chunk.count, firstError: "\(error)")
+            }
+            if outcome.failed > 0 {
+                log(
+                    "gateway records: \(outcome.failed) of \(chunk.count) rows not written: "
+                        + (outcome.firstError ?? "unknown error"))
+            }
+            for entry in chunk {
+                if case .alert(_, let alert) = entry.item { onAlert(entry.run, alert) }
+            }
+            state.withLock { s in
+                s.counters.writtenRows += outcome.written
+                s.counters.failedRows += outcome.failed
+                for entry in chunk {
+                    guard var queued = s.queued[entry.vm] else { continue }
+                    if entry.item.isAlert {
+                        queued.alerts -= 1
+                    } else {
+                        queued.records -= 1
+                    }
+                    s.queued[entry.vm] =
+                        queued.records <= 0 && queued.alerts <= 0 ? nil : queued
+                }
+            }
+        }
+    }
+}
+
+// The SQL of the sink. Every value is a bound parameter; no statement text is built from a
+// helper's data.
+extension GRDB.Database {
+    /// One record in its own savepoint, so a record that fails leaves no part of itself and
+    /// the rest of the batch is still written.
+    fileprivate func writeGatewayEntry(_ run: RunID, _ item: RecordSink.Item) throws {
+        try inSavepoint {
+            try writeGatewayItem(run, item)
+            return .commit
+        }
+    }
+
+    private func writeGatewayItem(_ run: RunID, _ item: RecordSink.Item) throws {
+        switch item {
+        case .connection(let helper, let c): try upsertGatewayConnection(run, helper, c)
+        case .exchange(let helper, let e): try upsertGatewayExchange(run, helper, e)
+        case .drops(let counters):
+            for counter in counters { try replaceGatewayDropCounter(run, counter) }
+        case .alert(let helper, let a): try insertGatewayAlert(run, helper, a)
+        }
+    }
+
+    /// A later record of the same connection replaces the gateway's columns; `pid` and
+    /// `pidTrust` belong to other writers and are kept.
+    private func upsertGatewayConnection(
+        _ run: RunID, _ helper: GatewayHelper, _ c: GatewayConnection
+    ) throws {
+        try execute(
+            sql: """
+                INSERT INTO connections (runId, id, startTs, endTs, protocol, visibility, name,
+                    address, port, sni, alpn, bytesUp, bytesDown, packetsUp, packetsDown, status,
+                    ruleId, reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (runId, id) DO UPDATE SET
+                    startTs = excluded.startTs, endTs = excluded.endTs,
+                    protocol = excluded.protocol, visibility = excluded.visibility,
+                    name = excluded.name, address = excluded.address, port = excluded.port,
+                    sni = excluded.sni, alpn = excluded.alpn, bytesUp = excluded.bytesUp,
+                    bytesDown = excluded.bytesDown, packetsUp = excluded.packetsUp,
+                    packetsDown = excluded.packetsDown, status = excluded.status,
+                    ruleId = excluded.ruleId, reason = excluded.reason
+                """,
+            arguments: [
+                run.rawValue, RecordSink.storedID(helper, c.id), c.startTs,
+                c.endTs == 0 ? nil : c.endTs, c.networkProtocol, c.visibility,
+                Self.text(c.name), Self.text(c.address), c.port == 0 ? nil : c.port,
+                Self.text(c.sni), Self.text(c.alpn), Self.count(c.bytesUp),
+                Self.count(c.bytesDown), Self.count(c.packetsUp), Self.count(c.packetsDown),
+                c.status, Self.text(c.ruleId), Self.text(c.reason),
+            ])
+    }
+
+    /// The decision is `allowed` or `blocked` (the wire refuses anything else), so the
+    /// `blocked` column holds it in full. Bodies are not stored in M3 (ruling G8):
+    /// `requestBlob`, `responseBlob`, `timings` and `tls` stay empty.
+    private func upsertGatewayExchange(
+        _ run: RunID, _ helper: GatewayHelper, _ e: GatewayExchange
+    ) throws {
+        try execute(
+            sql: """
+                INSERT INTO exchanges (runId, id, connectionId, ts, method, host, path, status,
+                    bytesUp, bytesDown, durationMs, ruleId, blocked, reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (runId, id) DO UPDATE SET
+                    connectionId = excluded.connectionId, ts = excluded.ts,
+                    method = excluded.method, host = excluded.host, path = excluded.path,
+                    status = excluded.status, bytesUp = excluded.bytesUp,
+                    bytesDown = excluded.bytesDown, durationMs = excluded.durationMs,
+                    ruleId = excluded.ruleId, blocked = excluded.blocked,
+                    reason = excluded.reason
+                """,
+            arguments: [
+                run.rawValue, RecordSink.storedID(helper, e.id),
+                RecordSink.storedID(helper, e.connectionId), e.ts, e.method, e.host, e.path,
+                e.status == 0 ? nil : e.status, Self.count(e.bytesUp), Self.count(e.bytesDown),
+                Self.count(e.durationMs), Self.text(e.ruleId), e.decision == "blocked" ? 1 : 0,
+                Self.text(e.reason),
+            ])
+    }
+
+    private func replaceGatewayDropCounter(_ run: RunID, _ c: GatewayDropCounter) throws {
+        try execute(
+            sql: """
+                INSERT INTO drop_counters (runId, kind, packets, firstTs, lastTs)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (runId, kind) DO UPDATE SET
+                    packets = excluded.packets, firstTs = excluded.firstTs,
+                    lastTs = excluded.lastTs
+                """,
+            arguments: [
+                run.rawValue, c.kind, Self.count(c.packets), c.firstTs == 0 ? nil : c.firstTs,
+                c.lastTs == 0 ? nil : c.lastTs,
+            ])
+    }
+
+    /// Spec is silent: how a gateway alert is stored. It is an `events` row of kind `alert`,
+    /// source `host.gateway`, trust `host` (the helper is a host process) and status
+    /// `blocked`, with the alert's fields in `attrs`. The id is the next one of the run, taken
+    /// in this write transaction. `prevHash` and `hash` stay empty: no writer keeps the event
+    /// chain in M3.
+    private func insertGatewayAlert(
+        _ run: RunID, _ helper: GatewayHelper, _ a: GatewayAlert
+    ) throws {
+        // RecordSink is the only writer of `events`, and this read is inside its write
+        // transaction. Another writer of the table must take its ids the same way (review C-3).
+        let last =
+            try Int.fetchOne(
+                self, sql: "SELECT MAX(id) FROM events WHERE runId = ?",
+                arguments: [run.rawValue]) ?? 0
+        var attrs: [String: RecordJSON] = [
+            "alert": .string(a.kind), "host": .string(a.host), "helper": .string(helper.name),
+            "detail": .string(a.detail),
+        ]
+        if !a.slot.isEmpty { attrs["slot"] = .string(a.slot) }
+        if a.connectionId != 0 {
+            attrs["connectionId"] = .int(RecordSink.storedID(helper, a.connectionId))
+        }
+        if a.exchangeId != 0 {
+            attrs["exchangeId"] = .int(RecordSink.storedID(helper, a.exchangeId))
+        }
+        let event = Event(
+            runId: run, id: last + 1, ts: a.ts, kind: .alert, source: .hostGateway,
+            trust: .host,
+            summary: Event.truncatedSummary("Network alert: \(a.kind) to \(a.host), blocked"),
+            status: .blocked, attrs: .object(attrs))
+        try insertEvent(event, searchContent: a.detail)
+    }
+
+    private static func text(_ value: String) -> String? { value.isEmpty ? nil : value }
+
+    /// The wire keeps every count at or below 2^53 - 1, so this never clamps in practice.
+    private static func count(_ value: UInt64) -> Int64 { Int64(clamping: value) }
+}

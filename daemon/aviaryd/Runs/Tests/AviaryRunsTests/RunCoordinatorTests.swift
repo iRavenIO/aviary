@@ -344,7 +344,10 @@ import Testing
         await #expect(throws: AviaryError.self) { try await task.value }
         let run = try #require(w.onlyRun)
         #expect(run.state == .failed)
-        #expect(w.records.failure(run.id)?.contains("VM has stopped") == true)
+        // Two reports race: the closed channels ("The VM has stopped or ...") and the VM's own
+        // stop ("The VM stopped before the agent was ready."). Either names the stop.
+        let reason = w.records.failure(run.id) ?? ""
+        #expect(reason.contains("VM has stopped") || reason.contains("VM stopped before"))
         w.expectClean(keptWorkspace: false)
     }
 

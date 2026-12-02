@@ -81,6 +81,25 @@ func TestCleanRemovesEverythingOnTheList(t *testing.T) {
 	}
 }
 
+func TestCleanRemovesRunStateAndKeepsTheSystemGitConfig(t *testing.T) {
+	root := populated(t)
+	put(t, root, "/home/agent/.claude.json", "{}")
+	put(t, root, "/root/.claude.json", "{}")
+	put(t, root, "/etc/gitconfig", "[url]")
+	c := &Cleaner{Root: root, Runner: &fakeRunner{}}
+	if _, err := c.Clean(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"/home/agent/.claude.json", "/root/.claude.json", BuildCAPath} {
+		if exists(root, gone) {
+			t.Errorf("%s still exists", gone)
+		}
+	}
+	if !exists(root, "/etc/gitconfig") {
+		t.Error("the system git configuration was removed")
+	}
+}
+
 func TestCleanWithoutCADoesNotRefreshStore(t *testing.T) {
 	root := t.TempDir()
 	r := &fakeRunner{}

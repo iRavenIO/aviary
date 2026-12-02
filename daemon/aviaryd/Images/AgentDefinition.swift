@@ -25,6 +25,9 @@ public struct AgentDefinition: Sendable, Equatable {
     /// home that are saved at run end and restored at the next start (plan rulings T15, T16).
     /// Empty when the definition has none.
     public let persist: [String]
+    /// The ids in `rules` of spec 12.1: the agent's own network rules. Empty when the
+    /// definition has none.
+    public let rules: [String]
 
     /// The most `persist` entries (ruling T15).
     public static let maxPersistEntries = PersistEntry.maxEntries
@@ -113,10 +116,11 @@ public struct AgentDefinition: Sendable, Equatable {
 
     public init(
         id: String, name: String, command: String, install: Install, launch: Launch? = nil,
-        persist: [String] = []
+        persist: [String] = [], rules: [String] = []
     ) {
         self.launch = launch
         self.persist = persist
+        self.rules = rules
         self.id = id
         self.name = name
         self.command = command
@@ -167,7 +171,8 @@ public struct AgentDefinition: Sendable, Equatable {
             command: try string(top, "command", path: "command"),
             install: install,
             launch: try launch(top["launch"]),
-            persist: try persist(top["persist"])
+            persist: try persist(top["persist"]),
+            rules: try top["rules"].map { try strings($0, path: "rules") } ?? []
         )
     }
 

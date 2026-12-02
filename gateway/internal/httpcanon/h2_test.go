@@ -125,10 +125,15 @@ func (c *h2Client) readLoop() {
 			case c.settings <- m:
 			default:
 			}
-			// The pipe may already be closed at the end of a test.
-			c.mu.Lock()
-			_ = c.fr.WriteSettingsAck()
-			c.mu.Unlock()
+			// The ack is written from its own goroutine. net.Pipe has no
+			// buffer: if this loop blocked on the write while the server
+			// was writing a frame of its own, neither side would read
+			// again. The pipe may already be closed at the end of a test.
+			go func() {
+				c.mu.Lock()
+				_ = c.fr.WriteSettingsAck()
+				c.mu.Unlock()
+			}()
 		case *http2.MetaHeadersFrame:
 			c.streams <- struct {
 				id uint32

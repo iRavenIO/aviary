@@ -1,11 +1,6 @@
 package wire
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/x509"
-	"encoding/base64"
-	"encoding/pem"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -205,90 +200,6 @@ func (Stop) Type() Type { return TypeStop }
 func (m Stop) Validate() error { return checkText("reason", m.Reason, MaxReasonBytes, false) }
 
 func (m Stop) wireBody() any { return m }
-
-// CAKey carries the run CA to av-proxy (ruling G12, spec 10.6). Key is the
-// PKCS#8 DER form of an ECDSA P-256 private key. aviaryd wipes it after the
-// send; av-proxy keeps it in memory only.
-type CAKey struct {
-	// Certificate is the CA certificate in PEM form.
-	Certificate string
-	Key         Secret
-}
-
-type caKeyWire struct {
-	Certificate string `json:"certificate"`
-	Key         string `json:"key"`
-}
-
-// Type returns TypeCAKey.
-func (CAKey) Type() Type { return TypeCAKey }
-
-// Validate checks that the certificate is one CA certificate for a P-256
-// key and that the key is a P-256 key matching it.
-func (m CAKey) Validate() error {
-	if m.Certificate == "" {
-		return invalid("certificate", "empty")
-	}
-	if len(m.Certificate) > MaxCertificateBytes {
-		return invalid("certificate", "longer than %d bytes", MaxCertificateBytes)
-	}
-	block, rest := pem.Decode([]byte(m.Certificate))
-	if block == nil || block.Type != "CERTIFICATE" || len(strings.TrimSpace(string(rest))) != 0 {
-		return invalid("certificate", "not exactly one PEM certificate")
-	}
-	cert, err := x509.ParseCertificate(block.Bytes)
-	if err != nil || !cert.IsCA {
-		return invalid("certificate", "not a CA certificate")
-	}
-	certKey, ok := cert.PublicKey.(*ecdsa.PublicKey)
-	if !ok || certKey.Curve != elliptic.P256() {
-		return invalid("certificate", "not for an ECDSA P-256 key")
-	}
-	if m.Key.Len() == 0 {
-		return invalid("key", "empty")
-	}
-	if m.Key.Len() > MaxCAKeyBytes {
-		return invalid("key", "longer than %d bytes", MaxCAKeyBytes)
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(m.Key.Reveal())
-	if err != nil {
-		return invalid("key", "not a PKCS#8 private key")
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok || key.Curve != elliptic.P256() {
-		return invalid("key", "not an ECDSA P-256 key")
-	}
-	if !key.PublicKey.Equal(certKey) {
-		return invalid("key", "does not match the certificate")
-	}
-	return nil
-}
-
-func (m CAKey) wireBody() any {
-	return caKeyWire{Certificate: m.Certificate, Key: base64.StdEncoding.EncodeToString(m.Key.Reveal())}
-}
-
-func decodeCAKey(body []byte) (Message, error) {
-	var w caKeyWire
-	if err := decodeStrict(body, &w); err != nil {
-		return nil, err
-	}
-	if len(w.Key) > base64.StdEncoding.EncodedLen(MaxCAKeyBytes) {
-		return nil, invalid("key", "longer than %d bytes", MaxCAKeyBytes)
-	}
-	// Strict base64 still skips CR and LF; the wire form has neither.
-	raw, err := base64.StdEncoding.Strict().DecodeString(w.Key)
-	if err != nil || strings.ContainsAny(w.Key, "\r\n") {
-		wipe(raw)
-		return nil, invalid("key", "not standard base64")
-	}
-	m := CAKey{Certificate: w.Certificate, Key: Secret{b: raw}}
-	if err := m.Validate(); err != nil {
-		m.Key.Wipe()
-		return nil, err
-	}
-	return m, nil
-}
 
 // Credential kinds (spec 10.7).
 const (

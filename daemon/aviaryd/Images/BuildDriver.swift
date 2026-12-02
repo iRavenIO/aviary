@@ -255,8 +255,11 @@ public struct BuildJob: Sendable {
     public var seedDisk: URL?
     /// Every step, in order, with the agent's verify command last.
     public var steps: [ProvisionStepPlan]
-    /// Sends `configureBuild` first. Its CA and environment are always empty in M1.
+    /// Sends `configureBuild` first, with the build's CA from its gateway and no environment.
     public var sendsConfigureBuild: Bool
+    /// What the build VM's gateway enforces (ruling G11): the base hosts, plus the hosts of
+    /// `image.build.network.allow` for a Golden Image.
+    public var network: BuildNetworkPolicy
     /// The project's absolute path for `cleanImage`; empty for a base build.
     public var cleanPath: String
     /// The base image of a Golden Image; nil for a base image.
@@ -283,8 +286,10 @@ public struct BuildJob: Sendable {
         base: ImageManifest.BaseReference?, configSchema: Int?, configHash: String?,
         guestVersion: String, agentVersion: String, keepVM: Bool,
         keepVersions: Int = ImageSettings.defaultKeepVersions,
-        profile: BuildVMProfile = .small, skipIfKeyExists: Bool = true
+        profile: BuildVMProfile = .small, skipIfKeyExists: Bool = true,
+        network: BuildNetworkPolicy = .base
     ) {
+        self.network = network
         self.buildId = buildId
         self.line = line
         self.trigger = trigger
@@ -319,6 +324,31 @@ public struct BuildJob: Sendable {
         ProvisionStepPlan(
             index: index, name: agentVerifyStepName, script: agent.install.verify,
             timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .verify)
+    }
+
+    /// The names of the two install steps of a base build.
+    // Spec is silent on the names; they are shown in the log and stored as `failedStep`.
+    public static let nodeInstallStepName = "base.node"
+    public static let agentInstallStepName = "agent.install"
+
+    /// The seed's script that installs Node.js (`imagebuilder/internal/seed`,
+    /// `NodeInstallScript`).
+    public static let nodeInstallScript = "/usr/local/libexec/aviary-install-node"
+
+    /// The steps of a base build after the guest's hello: Node.js, the agent, then the agent's
+    /// verify command. The two installs download over HTTPS through the build gateway, so they
+    /// run here, after `configureBuild` gave the guest the gateway's CA, and not in cloud-init
+    /// (M3 plan ruling G25). Throws when the agent's version is not pinned.
+    public static func baseBuildSteps(_ agent: AgentDefinition) throws -> [ProvisionStepPlan] {
+        [
+            ProvisionStepPlan(
+                index: 1, name: nodeInstallStepName, script: nodeInstallScript,
+                timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .step),
+            ProvisionStepPlan(
+                index: 2, name: agentInstallStepName, script: try agent.install.resolvedScript(),
+                timeoutSeconds: StepFormat.defaultTimeoutSeconds, source: .step),
+            agentVerifyStep(agent, index: 3),
+        ]
     }
 
     /// Throws `internal` for a job whose parts do not fit together.
@@ -435,6 +465,8 @@ public final class BuildDriver: Sendable {
     let notes: @Sendable (String) -> Void
     /// See `defaultStepOutputWait`.
     let stepOutputWait: Duration
+    /// The network gateways of build VMs: the plan before boot, the CA after it.
+    let gateways: any BuildGateways
     /// The images that submitted builds still clone, with how many builds clone each: from
     /// `submit` until the build ends. Base retention keeps them (spec 8.6: "any version in
     /// use"). A build queued or running lives only in this process (spec 6.4), so memory is
@@ -452,6 +484,8 @@ public final class BuildDriver: Sendable {
     ///   - notes: what cannot go to a build log, such as a failed retention delete.
     ///   - stepOutputWait: see `defaultStepOutputWait`; on the clock that stands still during
     ///     sleep.
+    ///   - gateways: the build VMs' gateways; `LiveBuildGateways` in the daemon. With
+    ///     `NoBuildGateways` a build VM gets the attacher's default plan and no CA.
     public init(
         folder: DataFolder, database: AviaryDatabase, host: any BuildVMHost,
         queue: BuildQueue = BuildQueue(),
@@ -459,8 +493,10 @@ public final class BuildDriver: Sendable {
         clock: any TelemetryClock = SuspendingTelemetryClock(),
         wallClock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
         notes: @escaping @Sendable (String) -> Void = { _ in },
-        stepOutputWait: Duration = BuildDriver.defaultStepOutputWait
+        stepOutputWait: Duration = BuildDriver.defaultStepOutputWait,
+        gateways: any BuildGateways = NoBuildGateways()
     ) {
+        self.gateways = gateways
         self.folder = folder
         self.database = database
         self.host = host
@@ -652,25 +688,49 @@ public final class BuildDriver: Sendable {
                 + "\(job.trigger.rawValue), image key \(job.imageKey)).")
 
         var session: (any BuildVMSession)?
+        var registered = false
         let answers = GuestAnswers(clock: clock)
+        let report: BuildReport
         do throws(BuildStop) {
+            try registerNetwork(job, log: log)
+            registered = true
             session = try await startVM(job, answers: answers, log: log)
             let guest = try await converse(job, session: session!, answers: answers, log: log)
             if Task.isCancelled { throw BuildStop.cancelled(at: "seal") }
             let ended = session
-            return await detached {
+            report = await detached {
                 await self.seal(
                     job, log: log, buildFolder: buildFolder, startedAt: startedAt,
                     guest: guest, session: ended)
             }
         } catch {
             let failed = session
-            return await detached {
+            report = await detached {
                 await self.fail(
                     job, stop: error, log: log, buildFolder: buildFolder, session: failed,
                     storedLog: nil)
             }
         }
+        // The VM has powered off or been stopped by now, on every path: the plan goes. A plan
+        // this build could not register belongs to no one it may remove.
+        if registered {
+            let gateways = self.gateways
+            let id = job.buildId
+            await Task { await gateways.release(build: id) }.value
+        }
+        return report
+    }
+
+    /// Registers what the build VM's gateway enforces, before the VM boots (ruling G11).
+    private func registerNetwork(_ job: BuildJob, log: BuildLog) throws(BuildStop) {
+        do {
+            try gateways.register(job.network, build: job.buildId)
+        } catch {
+            throw BuildStop(step: "network", message: error.message, cancelled: false)
+        }
+        log.note(
+            "The build VM's network gateway allows only these hosts: "
+                + job.network.hosts.joined(separator: ", ") + ". No credential.")
     }
 
     private func startVM(
@@ -743,10 +803,16 @@ public final class BuildDriver: Sendable {
                 + "protocol \(hello.protocolNumber).")
 
         if job.sendsConfigureBuild {
-            // No CA and no credential: the build CA comes with M3, and build VMs never receive
-            // credentials (spec 7.8, TODO-14).
+            // The build's own CA from its gateway (ruling G11), and no credential: build VMs never
+            // receive credentials (spec 7.8, TODO-14). The guest's clean step removes the CA.
+            let certificate: String?
+            do {
+                certificate = try gateways.caCertificate(build: job.buildId)
+            } catch {
+                throw BuildStop(step: "configureBuild", message: error.message, cancelled: false)
+            }
             let configure = ConfigureBuild(
-                buildId: job.buildId.rawValue, caCertificate: "", environment: [:])
+                buildId: job.buildId.rawValue, caCertificate: certificate ?? "", environment: [:])
             try await send(.configureBuild(configure), step: "configureBuild", session, log)
             try await answer(
                 answers, step: "configureBuild", timeout: Self.messageAnswerTimeout, session, log
@@ -1141,7 +1207,9 @@ public final class BuildDriver: Sendable {
         // build's reason and the step's own words follow it in the log.
         var adjusted = stop
         var sawItself: String?
-        if !stop.cancelled, let fault = await session?.stopFault() {
+        var fault = await session?.stopFault()
+        if fault == nil { fault = gateways.stoppedMessage(build: job.buildId) }
+        if !stop.cancelled, let fault {
             sawItself = stop.message
             adjusted.message = fault
         }
@@ -1685,6 +1753,9 @@ public struct GoldenImageBuilder: Sendable {
             throw AviaryError(.imageMissing, message: ImageStore.noBaseMessage)
         }
         guard let image = request.image else { return .usesBase(base) }
+        // Ruling G11: refused before anything is recorded, like any other image section v1
+        // cannot build.
+        let network = try BuildNetworkPolicy(image)
 
         let key = try ImageKey.compute(
             ImageKey.Inputs(
@@ -1717,7 +1788,7 @@ public struct GoldenImageBuilder: Sendable {
             guestVersion: guest.version,
             agentVersion: Self.agentVersion(of: base, agent: request.agent),
             keepVM: request.keepVM, keepVersions: request.keepVersions,
-            profile: request.profile)
+            profile: request.profile, network: network)
         return .build(job)
     }
 

@@ -17,8 +17,8 @@ check_shared_base
 check_no_user_paths
 
 # (1) The real helper, with a datagram socket for the VM, a stream socket to
-# av-proxy and two pipes for control and records.
-check_helper_waits dgram,stream,pipe,pipe "$SCRATCH/av-netstack" -- \
+# av-proxy and a pipe for control and a pipe for records.
+check_helper_waits dgram,stream,pipe,records "$SCRATCH/av-netstack" -- \
 	--vm-fd 3 --proxy-fd 4 --control-fd 5 --record-fd 6 --mac 02:00:00:00:00:01
 
 # (2) What the helper needs.

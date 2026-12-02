@@ -292,7 +292,11 @@ import Testing
         // them and changes nothing in the file.
         let again = try DataFolder.open(home: home)
         let second = try AviaryDatabase(folder: again)
-        #expect(second.migration == .init(fromVersion: 1, toVersion: 1, backup: nil))
+        #expect(
+            second.migration
+                == .init(
+                    fromVersion: SchemaVersion.current, toVersion: SchemaVersion.current,
+                    backup: nil))
         let (schemaAfter, kept) = try await second.read { db in
             (
                 try String?.fetchAll(db, sql: "SELECT sql FROM sqlite_master ORDER BY name"),

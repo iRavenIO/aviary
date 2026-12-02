@@ -10,6 +10,8 @@ public protocol SecretStore: Sendable {
     func write(slot: SlotName, secret: Secret) throws
     /// Deletes the item of `slot`. Returns false when there was none.
     @discardableResult func delete(slot: SlotName) throws -> Bool
+    /// The slots that hold an item, read without reading any secret (ruling G19, A-5).
+    func storedSlots() throws -> [SlotName]
 }
 
 /// An in-memory `SecretStore` for tests, with a switch per operation to make it fail.
@@ -19,10 +21,14 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
         public var read = false
         public var write = false
         public var delete = false
-        public init(read: Bool = false, write: Bool = false, delete: Bool = false) {
+        public var list = false
+        public init(
+            read: Bool = false, write: Bool = false, delete: Bool = false, list: Bool = false
+        ) {
             self.read = read
             self.write = write
             self.delete = delete
+            self.list = list
         }
     }
 
@@ -58,6 +64,13 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
         try lock.withLock {
             if failuresValue.delete { throw Self.failure("delete") }
             return items.removeValue(forKey: slot) != nil
+        }
+    }
+
+    public func storedSlots() throws -> [SlotName] {
+        try lock.withLock {
+            if failuresValue.list { throw Self.failure("list") }
+            return items.keys.sorted { $0.rawValue < $1.rawValue }
         }
     }
 

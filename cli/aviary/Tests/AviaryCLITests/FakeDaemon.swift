@@ -57,6 +57,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     let state = Mutex(State())
+    /// The credential methods' record and answers (`FakeDaemonCredentialStubs.swift`).
+    let credentials = Mutex(CredentialFake())
     private let listener: DaemonListener
 
     override init() {

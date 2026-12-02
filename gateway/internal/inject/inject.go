@@ -284,10 +284,7 @@ func controlError(err error) error {
 }
 
 func wipeMessage(m wire.Message) {
-	switch v := m.(type) {
-	case wire.CAKey:
-		v.Key.Wipe()
-	case wire.InjectorConfig:
+	if v, ok := m.(wire.InjectorConfig); ok {
 		v.Wipe()
 	}
 }
@@ -378,7 +375,7 @@ func newState(p policy.Policy) *state {
 }
 
 // addRule adds a rule to the live policy (spec 10.11), as av-proxy does: a
-// rule with the id of an existing one replaces it.
+// rule with the id of an existing one is refused.
 //
 // The slot hosts are fixed by the start frame (review B2-9). An allow-rule
 // never carries a credential, so one that names a slot, or that would
@@ -396,24 +393,21 @@ func (s *Server) addRule(r wire.Rule) {
 		s.refuseRule(old, r, slotName)
 		return
 	}
-	next := old.pol
-	next.Rules = make([]policy.Rule, 0, len(old.pol.Rules)+1)
-	replaced := false
+	// A rule never replaces one (review C-1), as in av-proxy.
 	for _, have := range old.pol.Rules {
 		if have.ID == r.ID {
-			next.Rules = append(next.Rules, ruleFromWire(r))
-			replaced = true
-			continue
-		}
-		next.Rules = append(next.Rules, have)
-	}
-	if !replaced {
-		if len(old.pol.Rules) >= wire.MaxRules {
-			s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
+			s.log.Error("allow-rule refused", "reason", "the id is in use", "rule", r.ID)
 			return
 		}
-		next.Rules = append(next.Rules, ruleFromWire(r))
 	}
+	if len(old.pol.Rules) >= wire.MaxRules {
+		s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
+		return
+	}
+	next := old.pol
+	next.Rules = make([]policy.Rule, 0, len(old.pol.Rules)+1)
+	next.Rules = append(next.Rules, old.pol.Rules...)
+	next.Rules = append(next.Rules, ruleFromWire(r))
 	s.st.Store(&state{pol: next, slotHost: old.slotHost})
 	s.log.Info("rule added", "rule", r.ID)
 }

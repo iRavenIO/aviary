@@ -477,7 +477,10 @@ import Testing
         // 25 frames over the burst at 100 a second: at least 250 ms, nothing lost.
         #expect(elapsed >= .milliseconds(240))
         #expect(recorder.outputs.count == 30)
-        #expect(recorder.records.filter { $0 == .rateLimited(.events) }.count == 1)
+        // One record for each time the limit sets in, not one for each frame. On a busy
+        // machine a late wake-up lets the allowance refill, and the limit then sets in again.
+        let limited = recorder.records.filter { $0 == .rateLimited(.events) }.count
+        #expect(limited >= 1 && limited < 25)
         #expect(await channels.status().refused.isEmpty)
     }
 

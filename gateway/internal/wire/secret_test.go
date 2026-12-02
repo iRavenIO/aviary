@@ -35,12 +35,10 @@ func assertNoSecret(t *testing.T, where, out string) {
 }
 
 func secretHolders(t *testing.T) []any {
-	ca := fixtureCA(t)
-	cak := CAKey{Certificate: ca.certPEM, Key: NewSecret(ca.keyDER)}
 	inj := InjectorConfig{Credentials: []Credential{sampleCredential()}}
 	return []any{
-		NewSecret([]byte(marker)), sampleCredential(), cak, &cak, inj, &inj,
-		[]Message{cak, inj}, map[string]any{"m": inj},
+		NewSecret([]byte(marker)), sampleCredential(), inj, &inj,
+		[]Message{inj}, map[string]any{"m": inj},
 	}
 }
 
@@ -109,10 +107,10 @@ func TestErrorTextsCarryNoSecret(t *testing.T) {
 		frameOf("injector-config", strings.Replace(cred(marker), `"secret":"`+marker+`"`, `"secret":["`+marker+`"]`, 1)),
 		frameOf("injector-config", strings.Replace(cred(marker), `"slot"`, `"`+marker+`"`, 1)),
 		frameOf("injector-config", strings.Replace(cred(marker), `"secret":"`+marker+`"`, `"secret":"`+marker+`","secret":"`+marker+`"`, 1)),
-		frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+marker+`"}`),
-		frameOf("ca-key", `{"certificate":"`+marker+`","key":"`+base64.StdEncoding.EncodeToString(ca.keyDER)+`"}`),
-		frameOf("ca-key", `{"certificate":"x","key":"`+base64.StdEncoding.EncodeToString(ca.keyDER)+`"}`),
-		frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+base64.StdEncoding.EncodeToString(ca.keyDER)+`","x":1}`),
+		// The removed ca-key message, with a key, is refused as unknown.
+		frameOf("ca-key", `{"certificate":"`+cert+`","key":"`+base64.StdEncoding.EncodeToString(ca.keyDER)+`"}`),
+		frameOf("ca-certificate", `{"certificate":"`+marker+`"}`),
+		frameOf("ca-certificate", `{"certificate":"`+cert+`","key":"`+base64.StdEncoding.EncodeToString(ca.keyDER)+`"}`),
 		[]byte(`{"version":1,"type":"` + marker + `","body":{}}`),
 		[]byte(`{"version":1,"type":"stop","body":{},"` + marker + `":1}`),
 		[]byte(`{"version":"` + marker + `","type":"stop","body":{}}`),
@@ -134,12 +132,11 @@ func TestErrorTextsCarryNoSecret(t *testing.T) {
 	// Encode errors for bad secrets.
 	for _, m := range []Message{
 		InjectorConfig{Credentials: []Credential{{Slot: "a", Kind: "header", Header: "x-api-key", Placeholder: "avx_ph_a_0123456789abcdef", Secret: NewSecret([]byte(marker + "\n"))}}},
-		CAKey{Certificate: ca.certPEM, Key: NewSecret([]byte(marker))},
-		CAKey{Certificate: marker, Key: NewSecret(ca.keyDER)},
+		CACertificate{Certificate: marker},
 	} {
 		_, err := Encode(m)
 		if err == nil {
-			t.Fatal("Encode accepted a bad secret")
+			t.Fatal("Encode accepted a bad message")
 		}
 		assertNoSecret(t, "encode error", err.Error())
 	}

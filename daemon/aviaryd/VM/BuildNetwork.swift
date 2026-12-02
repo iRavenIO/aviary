@@ -4,36 +4,25 @@ import Darwin
 import Foundation
 import Synchronization
 
-// The network of a build VM in M1 (plan ruling Q1, task 27; MC-5).
-//
-// In a Debug build a build VM's socket pair goes to its own `av-netstack`, started through the
-// helper supervisor, whose development relay lets the build download (DNS, TCP 80 and 443 to
-// public addresses). In a Release build every VM, build VMs included, gets the drained socket pair
-// of ruling R7: no network until M3. A Release base build then cannot download; the base build's
-// own Release refusal (task 18, Q16) already stops it before that. No build of aviaryd has a NAT
-// or bridged attachment (MC-5, NP-12). In a Debug build a run VM gets `av-netstack` too (M2 ruling
-// R6); in a Release build it keeps the drain.
+// The network of every VM from M3 on (spec 14, plan task 13). Each VM's socket pair goes to its
+// own network gateway, `RunGateway`: `av-netstack`, `av-proxy` and `av-injector`, each in its
+// sandbox. This holds for Debug and Release builds alike. No build of aviaryd has a NAT or
+// bridged attachment (MC-5, NP-12).
 
-/// The network attacher of the daemon and the integration runner, with what it does when a build
-/// VM's `av-netstack` dies.
+/// The network attacher of the daemon and the integration runner, with what it does when a VM's
+/// gateway dies.
 ///
 /// Use it in three steps: make it, give `attacher` to the `VMManager`, then call
-/// `stopsVMs(of:)` with that manager, so a dead netstack stops its build VM.
+/// `stopsVMs(of:)` with that manager, so a dead gateway stops its VM.
 public final class BuildNetwork: Sendable {
-    /// The helper's name in the bundle, `Contents/Helpers/av-netstack` (spec 15.4).
-    public static let netstackName = "av-netstack"
+    /// The netstack helper's name in the bundle, `Contents/Helpers/av-netstack` (spec 15.4).
+    public static let netstackName = GatewayHelper.netstack.name
 
-    /// True when this build of aviaryd gives build VMs `av-netstack`: Debug builds only.
-    public static var startsNetstack: Bool {
-        #if DEBUG
-            return true
-        #else
-            return false
-        #endif
-    }
+    /// What the `VMManager` gets.
+    public var attacher: any VMNetworkAttacher { gateways }
 
-    /// What the `VMManager` gets. Debug: `NetstackAttacher`. Release: `DrainingNetworkAttacher`.
-    public let attacher: any VMNetworkAttacher
+    /// The attacher, with each VM's gateway.
+    public let gateways: GatewayAttacher
 
     private struct WeakManager: Sendable {
         weak var value: VMManager?
@@ -42,44 +31,98 @@ public final class BuildNetwork: Sendable {
     private let manager = Mutex(WeakManager())
     private let report: @Sendable (String) -> Void
 
+    /// The registered plans: what the VM of a run or a build enforces.
+    public let plans: GatewayPlans
+
     /// - Parameters:
-    ///   - netstack: the `av-netstack` binary. Used only in a Debug build.
-    ///   - log: every line the helper writes to standard error, and its start and end, for the
-    ///     daemon's log.
-    ///   - report: the message when a build VM's netstack dies, for the person.
-    ///   - netstackArguments: the helper's arguments for a VM's MAC address; nil is
-    ///     `--fd 3 --mac <address>`. Tests give other ones.
+    ///   - helpersFolder: the folder with the three helpers, `Contents/Helpers` in the bundle.
+    ///   - sandboxFolder: the folder with their sandbox profiles.
+    ///   - rulesFolder: the model API rules folder `av-proxy` reads.
+    ///   - plans: the registered plans. A VM whose owner has an entry gets that entry.
+    ///   - owner: finds the run or build a VM serves (`GatewayPlans.owner(in:)`); nil means no
+    ///     VM has a registered plan.
+    ///   - plan: what a VM's gateway enforces when its owner registered nothing, from its id,
+    ///     role and MAC address; nil is `defaultPlan`.
+    ///   - records: every record of every gateway, with its VM.
+    ///   - log: helper standard error lines and each gateway's start and end, for the daemon log.
+    ///   - report: the message when a VM's gateway dies, for the person.
     public init(
-        netstack: URL,
+        helpersFolder: URL,
+        sandboxFolder: URL,
+        rulesFolder: URL,
+        plans: GatewayPlans = GatewayPlans(),
+        owner: (@Sendable (VMID) async -> GatewayOwner?)? = nil,
+        plan: (@Sendable (VMID, LinuxVMRole, String) -> GatewayPlan)? = nil,
+        records: @escaping @Sendable (VMID, GatewayRecord) -> Void = { _, _ in },
         log: @escaping @Sendable (String) -> Void = { _ in },
-        report: @escaping @Sendable (String) -> Void = { _ in },
-        netstackArguments: (@Sendable (_ macAddress: String) -> [String])? = nil
+        report: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.report = report
-        #if DEBUG
-            let lost = Mutex<(@Sendable (VMID, String) -> Void)?>(nil)
-            attacher = NetstackAttacher(
-                executable: netstack,
-                arguments: netstackArguments ?? NetstackAttacher.defaultArguments, log: log,
-                onGatewayStopped: { vm, message in
-                    lost.withLock { $0 }?(vm, message)
-                })
-            // The handler is set once `self` exists. It holds `self` weakly, since the manager
-            // holds the attacher.
-            let handler: @Sendable (VMID, String) -> Void = { [weak self] vm, message in
-                self?.gatewayStopped(vm, message)
+        self.plans = plans
+        let lost = Mutex<(@Sendable (VMID, String) -> Void)?>(nil)
+        let makePlan =
+            plan ?? { vm, role, mac in
+                BuildNetwork.defaultPlan(
+                    vm: vm, role: role, macAddress: mac, helpersFolder: helpersFolder,
+                    sandboxFolder: sandboxFolder, rulesFolder: rulesFolder)
             }
-            lost.withLock { $0 = handler }
-        #else
-            _ = netstack
-            _ = log
-            _ = netstackArguments
-            attacher = DrainingNetworkAttacher()
-        #endif
+        let registered: (@Sendable (VMID, String) async -> GatewayPlan?)?
+        if let owner {
+            registered = { vm, mac in
+                guard let found = await owner(vm), let entry = plans.claim(found, vm: vm) else {
+                    return nil
+                }
+                return entry.plan(
+                    vm: vm, macAddress: mac, helpersFolder: helpersFolder,
+                    sandboxFolder: sandboxFolder, rulesFolder: rulesFolder)
+            }
+        } else {
+            registered = nil
+        }
+        gateways = GatewayAttacher(
+            plan: makePlan, registered: registered, records: records, log: log,
+            onDetached: { plans.detached(vm: $0) },
+            onGatewayStopped: { vm, message in lost.withLock { $0 }?(vm, message) })
+        // The handler is set once `self` exists. It holds `self` weakly, since the manager holds
+        // the attacher.
+        let handler: @Sendable (VMID, String) -> Void = { [weak self] vm, message in
+            self?.gatewayStopped(vm, message)
+        }
+        lost.withLock { $0 = handler }
     }
 
-    /// The manager whose build VMs this network serves. A VM whose netstack dies is stopped
-    /// through it.
+    /// The hosts a build VM may reach: Ubuntu packages, Node.js and the Claude Code download.
+    /// A run VM gets no rule; the run's own plan brings its rules.
+    public static let buildRules: [GatewayRule] = [
+        GatewayRule(id: "ubuntu-ports-https", host: "ports.ubuntu.com", port: 443),
+        GatewayRule(id: "ubuntu-ports-http", host: "ports.ubuntu.com", port: 80),
+        GatewayRule(id: "nodejs", host: "nodejs.org", port: 443),
+        GatewayRule(id: "claude-downloads", host: "downloads.claude.ai", port: 443),
+    ]
+
+    /// The plan when none is given: allowlist mode, `buildRules` for a build VM, no rule for a
+    /// run VM, and no credential. The VM's id is the run id of its CA.
+    public static func defaultPlan(
+        vm: VMID, role: LinuxVMRole, macAddress: String, helpersFolder: URL, sandboxFolder: URL,
+        rulesFolder: URL
+    ) -> GatewayPlan {
+        GatewayPlan(
+            runID: vm.rawValue, mode: .allowlist, rules: role.isBuild ? buildRules : [],
+            macAddress: macAddress, helpersFolder: helpersFolder, sandboxFolder: sandboxFolder,
+            rulesFolder: rulesFolder)
+    }
+
+    /// The running gateway of a VM, for its CA certificate and `push(allowRule:)`.
+    public func gateway(for vm: VMID) -> RunGateway? {
+        gateways.gateway(for: vm)
+    }
+
+    /// The running gateway of the VM of `owner`, once the attacher gave it the owner's plan.
+    public func gateway(for owner: GatewayOwner) -> RunGateway? {
+        plans.vm(of: owner).flatMap { gateways.gateway(for: $0) }
+    }
+
+    /// The manager whose VMs this network serves. A VM whose gateway dies is stopped through it.
     public func stopsVMs(of manager: VMManager) {
         self.manager.withLock { $0.value = manager }
     }
@@ -94,10 +137,13 @@ public final class BuildNetwork: Sendable {
     /// the build reads "network gateway stopped" as its reason, and the stop is never clean.
     ///
     /// Spec is silent, and ADR 0007 and B16 do not say when a gateway death stops mattering. The
-    /// safe reading: a death at any time before the VM has stopped fails the build, also after
-    /// `cleanImage`, since aviaryd cannot know whether the guest still needed the network.
+    /// safe reading: a death at any time before the VM has stopped fails it, since aviaryd
+    /// cannot know whether the guest still needed the network.
     private func gatewayStopped(_ vm: VMID, _ message: String) {
         report(message)
+        // The owner learns of it before the VM is stopped, so a run reads the stop as the
+        // gateway's and not as a VM that failed.
+        plans.gatewayStopped(vm: vm, message: message)
         let manager = self.manager.withLock { $0.value }
         guard let manager else {
             report("No VM manager is set to stop \(vm.rawValue); it keeps running without network.")
@@ -110,8 +156,8 @@ public final class BuildNetwork: Sendable {
                     try await manager.stop(vm, fault: message)
                     return
                 } catch  where error.code == .notFound {
-                    // The netstack died while the VM was still starting, before the manager
-                    // knew it. It is tried again until the start is through.
+                    // The gateway died while the VM was still starting, before the manager knew
+                    // it. It is tried again until the start is through.
                     if attempt == Self.stopTries { return }
                     try? await Task.sleep(for: Self.stopRetryDelay)
                 } catch {
@@ -123,177 +169,106 @@ public final class BuildNetwork: Sendable {
     }
 }
 
-#if DEBUG
+/// Starts one `RunGateway` per VM, with the host end of the VM's socket pair at the netstack's
+/// descriptor 3 (spec 14.4).
+public final class GatewayAttacher: VMNetworkAttacher {
+    private let plan: @Sendable (VMID, LinuxVMRole, String) -> GatewayPlan
+    private let registered: (@Sendable (VMID, String) async -> GatewayPlan?)?
+    private let records: @Sendable (VMID, GatewayRecord) -> Void
+    private let log: @Sendable (String) -> Void
+    private let onDetached: @Sendable (VMID) -> Void
+    private let onGatewayStopped: @Sendable (VMID, String) -> Void
+    private let attached = Mutex<[VMID: RunGateway]>([:])
 
-    /// Starts one `av-netstack` per build VM through the helper supervisor, with the host end of the
-    /// VM's socket pair at descriptor 3 (spec 14.4), and also serves run VMs (R6).
-    /// Exists only in Debug builds.
-    public final class NetstackAttacher: VMNetworkAttacher {
-        /// The descriptor number the helper reads the VM's frames on.
-        public static let childDescriptor: Int32 = 3
-        /// How long the start waits for a helper that ends at once, for example on a bad argument.
-        /// Spec is silent: 500 ms. A helper that dies later is a gateway crash like any other.
-        public static let startCheck: Duration = .milliseconds(500)
-        /// Time between SIGTERM and SIGKILL when the VM stops. Spec is silent: 2 seconds.
-        public static let stopGrace: Duration = .seconds(2)
-
-        private let executable: URL
-        private let arguments: @Sendable (_ macAddress: String) -> [String]
-        private let supervisor: HelperSupervisor
-        private let log: @Sendable (String) -> Void
-        private let onGatewayStopped: @Sendable (VMID, String) -> Void
-
-        /// - Parameters:
-        ///   - executable: the `av-netstack` binary.
-        ///   - arguments: its arguments for a VM's MAC address. Tests give other ones.
-        ///   - log: the helper's standard error lines and its start and end.
-        ///   - onGatewayStopped: called once, on a background queue, when a build VM's netstack
-        ///     ends while the VM still needs it, with a message that says so.
-        /// `--fd 3 --mac <address>`, as `av-netstack` takes them.
-        public static let defaultArguments: @Sendable (_ macAddress: String) -> [String] = {
-            ["--fd", "\(childDescriptor)", "--mac", $0]
-        }
-
-        public init(
-            executable: URL,
-            arguments: @escaping @Sendable (_ macAddress: String) -> [String] = defaultArguments,
-            log: @escaping @Sendable (String) -> Void = { _ in },
-            onGatewayStopped: @escaping @Sendable (VMID, String) -> Void
-        ) {
-            self.executable = executable
-            self.arguments = arguments
-            self.log = log
-            self.onGatewayStopped = onGatewayStopped
-            self.supervisor = HelperSupervisor { line in
-                log("\(line.helper)[\(line.pid)]: \(line.text)")
-            }
-        }
-
-        public func attach(
-            _ pair: NetworkSocketPair, vm: VMID, role: LinuxVMRole, macAddress: String
-        ) async throws(AviaryError) -> any VMNetworkAttachment {
-            // R6: a run VM gets the same netstack as a build VM in a Debug build.
-            guard FileManager.default.isExecutableFile(atPath: executable.path) else {
-                throw AviaryError(
-                    .notFound,
-                    message: "The build network helper \(executable.path) is missing, so the "
-                        + "build VM would have no network. A Debug build of Aviary needs "
-                        + "av-netstack built with the aviary_devrelay tag there.")
-            }
-            let hostEnd = pair.hostEnd
-            guard hostEnd >= 0 else {
-                throw AviaryError(
-                    .internal, message: "The host end of the VM's network socket pair is closed.")
-            }
-            let attachment = NetstackAttachment(
-                vm: vm, supervisor: supervisor, log: log, onGatewayStopped: onGatewayStopped)
-            // Amendment B16: the supervisor closes this process's copy of the host end once the
-            // helper runs, so the pair does not outlive the helper.
-            let spec = HelperSpec(
-                name: BuildNetwork.netstackName, executable: executable.path,
-                arguments: arguments(macAddress),
-                descriptors: [
-                    HandedDescriptor(hostEnd, as: Self.childDescriptor) { pair.closeHostEnd() }
-                ])
-            let helper = try await supervisor.start(spec) { _, exit in
-                attachment.helperEnded(exit)
-            }
-            log("\(BuildNetwork.netstackName) for \(vm.rawValue) started as process \(helper.pid).")
-            if let exit = await helper.waitForExit(timeout: Self.startCheck) {
-                attachment.helperEnded(exit)
-            }
-            try attachment.started(helper)
-            return attachment
-        }
+    /// - Parameters:
+    ///   - plan: what a VM's gateway enforces when no plan was registered for it.
+    ///   - registered: the plan registered for a VM, from its id and MAC address, or nil.
+    ///   - records: every record, with its VM.
+    ///   - log: helper standard error lines and each gateway's start and end.
+    ///   - onDetached: called when a VM's gateway is gone, after a failed start too.
+    ///   - onGatewayStopped: called once, on a background queue, when a VM's gateway ends on its
+    ///     own, with a message that starts with "network gateway stopped".
+    public init(
+        plan: @escaping @Sendable (VMID, LinuxVMRole, String) -> GatewayPlan,
+        registered: (@Sendable (VMID, String) async -> GatewayPlan?)? = nil,
+        records: @escaping @Sendable (VMID, GatewayRecord) -> Void = { _, _ in },
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        onDetached: @escaping @Sendable (VMID) -> Void = { _ in },
+        onGatewayStopped: @escaping @Sendable (VMID, String) -> Void
+    ) {
+        self.plan = plan
+        self.registered = registered
+        self.records = records
+        self.log = log
+        self.onDetached = onDetached
+        self.onGatewayStopped = onGatewayStopped
     }
 
-    /// One build VM's `av-netstack`.
-    final class NetstackAttachment: VMNetworkAttachment {
-        private enum Phase {
-            case starting
-            case running(HelperProcess)
-            case detaching
-            case ended
-        }
-
-        private struct State {
-            var phase: Phase = .starting
-            var exit: HelperExit?
-        }
-
-        let vm: VMID
-        private let supervisor: HelperSupervisor
-        private let log: @Sendable (String) -> Void
-        private let onGatewayStopped: @Sendable (VMID, String) -> Void
-        private let state = Mutex(State())
-
-        init(
-            vm: VMID, supervisor: HelperSupervisor, log: @escaping @Sendable (String) -> Void,
-            onGatewayStopped: @escaping @Sendable (VMID, String) -> Void
-        ) {
-            self.vm = vm
-            self.supervisor = supervisor
-            self.log = log
-            self.onGatewayStopped = onGatewayStopped
-        }
-
-        /// The helper's exit, once it has ended.
-        var exit: HelperExit? { state.withLock { $0.exit } }
-
-        /// Called when the start check is over. Throws when the helper already ended.
-        func started(_ helper: HelperProcess) throws(AviaryError) {
-            let exit: HelperExit? = state.withLock { state in
-                if let exit = state.exit { return exit }
-                state.phase = .running(helper)
-                return nil
-            }
-            if let exit {
-                throw AviaryError(
-                    .internal,
-                    message: "The build network helper \(BuildNetwork.netstackName) ended at once "
-                        + "(\(Self.describe(exit))), so the build VM would have no network. "
-                        + "Its last lines are in the daemon's log.")
-            }
-        }
-
-        /// Called once when the helper has been reaped.
-        func helperEnded(_ exit: HelperExit) {
-            let lost: Bool = state.withLock { state in
-                guard state.exit == nil else { return false }
-                state.exit = exit
-                if case .running = state.phase {
-                    state.phase = .ended
-                    return true
-                }
-                return false
-            }
-            log("\(BuildNetwork.netstackName) for \(vm.rawValue) ended: \(Self.describe(exit)).")
-            if lost {
-                onGatewayStopped(
-                    vm,
-                    "network gateway stopped: \(BuildNetwork.netstackName) of \(vm.rawValue) ended "
-                        + "(\(Self.describe(exit))). The build VM has no network any more, so it "
-                        + "is stopped and its build fails.")
-            }
-        }
-
-        func detach() async {
-            let helper: HelperProcess? = state.withLock { state in
-                guard case .running(let helper) = state.phase else { return nil }
-                state.phase = .detaching
-                return helper
-            }
-            guard let helper else { return }
-            await supervisor.stop(helper, grace: NetstackAttacher.stopGrace)
-        }
-
-        static func describe(_ exit: HelperExit) -> String {
-            switch exit {
-            case .exited(let code): return "exit status \(code)"
-            case .signaled(let signal): return "signal \(signal)"
-            case .unknown: return "its status is not known"
-            }
-        }
+    /// The running gateway of a VM.
+    public func gateway(for vm: VMID) -> RunGateway? {
+        attached.withLock { $0[vm] }
     }
 
-#endif
+    public func attach(
+        _ pair: NetworkSocketPair, vm: VMID, role: LinuxVMRole, macAddress: String
+    ) async throws(AviaryError) -> any VMNetworkAttachment {
+        let hostEnd = pair.hostEnd
+        guard hostEnd >= 0 else {
+            throw AviaryError(
+                .internal, message: "The host end of the VM's network socket pair is closed.")
+        }
+        let records = self.records
+        let onGatewayStopped = self.onGatewayStopped
+        let onDetached = self.onDetached
+        let chosen: GatewayPlan
+        if let registered, let found = await registered(vm, macAddress) {
+            chosen = found
+        } else {
+            chosen = plan(vm, role, macAddress)
+        }
+        // Amendment B16: the host end is closed here once av-netstack runs.
+        let gateway: RunGateway
+        do throws(AviaryError) {
+            gateway = try await RunGateway.start(
+                plan: chosen,
+                vmEnd: HandedDescriptor(hostEnd, as: 3) { pair.closeHostEnd() },
+                log: log,
+                records: { records(vm, $0) },
+                onStopped: { onGatewayStopped(vm, $0) })
+        } catch {
+            onDetached(vm)
+            throw error
+        }
+        attached.withLock { $0[vm] = gateway }
+        return GatewayAttachment(vm: vm, gateway: gateway) { [weak self] in
+            self?.attached.withLock { _ = $0.removeValue(forKey: vm) }
+            onDetached(vm)
+        }
+    }
+}
+
+/// One VM's gateway, stopped after the VM stops.
+public final class GatewayAttachment: VMNetworkAttachment {
+    public let vm: VMID
+    public let gateway: RunGateway
+    private let forget: @Sendable () -> Void
+
+    init(vm: VMID, gateway: RunGateway, forget: @escaping @Sendable () -> Void) {
+        self.vm = vm
+        self.gateway = gateway
+        self.forget = forget
+    }
+
+    /// The run CA certificate in PEM.
+    public var caCertificatePEM: String { gateway.caCertificatePEM }
+
+    /// Adds an allow rule to the running gateway.
+    public func push(allowRule rule: GatewayRule) throws(AviaryError) {
+        try gateway.push(allowRule: rule)
+    }
+
+    public func detach() async {
+        forget()
+        await gateway.stop()
+    }
+}

@@ -178,7 +178,7 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 	if err := configure(r.cfg.Host, m, r.cfg.Log); err != nil {
 		return err
 	}
-	if err := WriteHomeFiles(m.GuestUser.Home, int(m.GuestUser.UID), int(m.GuestUser.GID), m.HomeFiles); err != nil {
+	if err := WriteHomeFiles(m.GuestUser.Home, int(m.GuestUser.UID), int(m.GuestUser.GID), homeFilesFor(m)); err != nil {
 		return err
 	}
 	// Input that arrives before startAgent waits for the agent.
@@ -231,7 +231,7 @@ func (r *Runner) Start(m proto.StartAgent) error {
 
 func (r *Runner) start(conf proto.ConfigureRun, m proto.StartAgent) error {
 	tty := m.Stdin == proto.AgentStreamTTY || m.Stdout == proto.AgentStreamTTY || m.Stderr == proto.AgentStreamTTY
-	env := agentEnvironment(conf.GuestUser, conf.Environment, m.Term, tty)
+	env := agentEnvironment(conf.GuestUser, conf.Environment, m.Term, tty, conf.CACertificate != "")
 	program, err := resolveProgram(conf.Argv[0], env["PATH"])
 	if err != nil {
 		return err

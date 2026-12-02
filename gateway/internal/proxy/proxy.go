@@ -6,12 +6,13 @@
 // and dials nothing.
 //
 // Every byte from the guest and every byte of an upstream answer is
-// untrusted. The run CA key arrives in the first control frame (ruling G12),
-// stays in memory, and never reaches a log line, an error text or a record.
+// untrusted. The proxy makes the run CA itself when Run starts (ruling G21,
+// amendment C10) and sends only its certificate, as the first record. The
+// key stays in this process's memory and never reaches a log line, an error
+// text, a record or a descriptor.
 package proxy
 
 import (
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -99,10 +100,9 @@ const (
 
 // Errors that end Run. None of them carries a byte of a frame.
 var (
-	ErrCAKeyFirst   = errors.New("proxy: the first control frame is not ca-key")
-	ErrStartSecond  = errors.New("proxy: the second control frame is not start")
-	ErrSecondCAKey  = errors.New("proxy: a second ca-key frame")
+	ErrStartFirst   = errors.New("proxy: the first control frame is not start")
 	ErrSecondStart  = errors.New("proxy: a second start frame")
+	ErrRunCA        = errors.New("proxy: run CA not made")
 	ErrControlFrame = errors.New("proxy: control frame refused")
 	ErrControlLost  = errors.New("proxy: control channel ended")
 	ErrRecordsLost  = errors.New("proxy: record channel failed")
@@ -119,7 +119,7 @@ type StreamSource interface {
 
 // Config is what a Server needs besides its channels.
 type Config struct {
-	// RunID is the run the proxy serves. The CA's common name must name it.
+	// RunID is the run the proxy serves. The CA's common name names it.
 	RunID string
 	// Schemas are the model API request schemas of the rules folder.
 	Schemas *modelcheck.Set
@@ -165,6 +165,10 @@ type Server struct {
 
 	fatalOnce sync.Once
 	fatalCh   chan error
+
+	// onCA, when set, sees the run CA before its certificate is sent. Only
+	// tests set it, to learn the key bytes they then look for in the output.
+	onCA func(*ca.CA)
 }
 
 // New returns a Server.
@@ -207,10 +211,12 @@ func New(cfg Config) (*Server, error) {
 func (s *Server) Run(control io.Reader, streams StreamSource) error {
 	defer func() { _ = streams.Close() }()
 	defer s.dropKey()
-	cr := wire.NewReader(control)
-	if err := s.readCAKey(cr); err != nil {
+	// The CA and its record come first: before any control frame is read
+	// and before any stream is served (G21).
+	if err := s.makeCA(); err != nil {
 		return err
 	}
+	cr := wire.NewReader(control)
 	if err := s.readStart(cr); err != nil {
 		return err
 	}
@@ -225,6 +231,11 @@ func (s *Server) Run(control io.Reader, streams StreamSource) error {
 	case err = <-ctrl:
 	case err = <-s.fatalCh:
 	}
+	// Mark the server closing before the source closes, so the accept loop
+	// does not take its own end for a lost channel after a stop.
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
 	_ = streams.Close()
 	s.shutdown()
 	if err == nil {
@@ -249,34 +260,31 @@ func (s *Server) dropKey() {
 	}
 }
 
-// readCAKey reads the first control frame, which must be ca-key (G12).
-func (s *Server) readCAKey(cr *wire.Reader) error {
-	m, err := wire.ReadMessage(cr, wire.ControlChannel)
-	if err != nil {
-		return controlError(err)
-	}
-	k, ok := m.(wire.CAKey)
-	if !ok {
-		wipeMessage(m)
-		return ErrCAKeyFirst
-	}
-	enc := ca.EncodedKey(base64.StdEncoding.EncodeToString(k.Key.Reveal()))
-	k.Key.Wipe()
-	c, err := ca.Load([]byte(k.Certificate), enc, s.cfg.RunID, s.cfg.Now())
+// makeCA makes the run CA (G21, amendment C10), keeps the key in memory and
+// writes the certificate as the first record. A failed write ends Run: the
+// guest cannot trust a CA aviaryd never got.
+func (s *Server) makeCA() error {
+	c, err := ca.New(s.cfg.RunID, s.cfg.Now(), nil)
 	if err != nil {
 		// ca errors are fixed texts with no key material.
-		return fmt.Errorf("proxy: run CA refused: %w", err)
+		return fmt.Errorf("%w: %w", ErrRunCA, err)
 	}
-	m2, err := tlsmint.New(c)
+	m, err := tlsmint.New(c)
 	if err != nil {
 		c.Drop()
-		return fmt.Errorf("proxy: run CA refused: %w", err)
+		return fmt.Errorf("%w: %w", ErrRunCA, err)
 	}
-	s.runCA, s.minter = c, m2
+	s.runCA, s.minter = c, m
+	if s.onCA != nil {
+		s.onCA(c)
+	}
+	if err := wire.WriteMessage(s.records, wire.CACertificate{Certificate: string(c.CertificatePEM())}); err != nil {
+		return ErrRecordsLost
+	}
 	return nil
 }
 
-// readStart reads the second control frame, which must be start.
+// readStart reads the first control frame, which must be start.
 func (s *Server) readStart(cr *wire.Reader) error {
 	m, err := wire.ReadMessage(cr, wire.ControlChannel)
 	if err != nil {
@@ -290,12 +298,9 @@ func (s *Server) readStart(cr *wire.Reader) error {
 		}
 		s.pol.Store(p)
 		return nil
-	case wire.CAKey:
-		v.Key.Wipe()
-		return ErrSecondCAKey
 	default:
 		wipeMessage(m)
-		return ErrStartSecond
+		return ErrStartFirst
 	}
 }
 
@@ -310,9 +315,6 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 			s.addRule(v.Rule)
 		case wire.Stop:
 			return nil
-		case wire.CAKey:
-			v.Key.Wipe()
-			return ErrSecondCAKey
 		case wire.Start:
 			return ErrSecondStart
 		default:
@@ -331,10 +333,7 @@ func controlError(err error) error {
 }
 
 func wipeMessage(m wire.Message) {
-	switch v := m.(type) {
-	case wire.CAKey:
-		v.Key.Wipe()
-	case wire.InjectorConfig:
+	if v, ok := m.(wire.InjectorConfig); ok {
 		v.Wipe()
 	}
 }
@@ -365,31 +364,28 @@ func ruleFromWire(r wire.Rule) policy.Rule {
 }
 
 // addRule adds a rule to the live policy (spec 10.11). Open streams keep
-// going; the next request sees the rule. A rule with the id of an existing
-// one replaces it.
+// going; the next request sees the rule.
 //
-// Spec is silent on a repeated id. The newer rule wins, as in ruling G1:
-// the person asked for it by name, and that is the newer act.
+// A rule never replaces one: an id the policy already holds is refused, and
+// the run goes on with the rules it had (review C-1). Replacing would drop
+// the older rule's credential, schema, methods and paths. aviaryd refuses
+// such a rule before it sends it; this is the second check.
 func (s *Server) addRule(r wire.Rule) {
 	old := s.pol.Load()
-	next := *old
-	next.Rules = make([]policy.Rule, 0, len(old.Rules)+1)
-	replaced := false
 	for _, have := range old.Rules {
 		if have.ID == r.ID {
-			next.Rules = append(next.Rules, ruleFromWire(r))
-			replaced = true
-			continue
-		}
-		next.Rules = append(next.Rules, have)
-	}
-	if !replaced {
-		if len(old.Rules) >= wire.MaxRules {
-			s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
+			s.log.Error("allow-rule refused", "reason", "the id is in use", "rule", r.ID)
 			return
 		}
-		next.Rules = append(next.Rules, ruleFromWire(r))
 	}
+	if len(old.Rules) >= wire.MaxRules {
+		s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
+		return
+	}
+	next := *old
+	next.Rules = make([]policy.Rule, 0, len(old.Rules)+1)
+	next.Rules = append(next.Rules, old.Rules...)
+	next.Rules = append(next.Rules, ruleFromWire(r))
 	s.pol.Store(&next)
 	s.log.Info("rule added", "rule", r.ID)
 }

@@ -44,7 +44,7 @@ struct BuildBaseScenario: Scenario {
             agent.install.isPinned,
             "The agent definition's version is not pinned yet (approval point B2).")
         let builder = BaseImageBuilder(
-            driver: h.driver, tool: HelperImageBuilder(executable: h.repo.imageBuilder),
+            driver: h.driver, tool: h.repo.imageBuilderTool,
             resources: h.resources, guest: h.guest,
             helperLog: { [log = h.log] line in
                 log.event("imagebuilder", ["text": .string(line.text)])

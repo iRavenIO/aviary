@@ -20,14 +20,9 @@ public enum RunBanner {
         /// M3: the policy is enforced, so the configured mode and rules are what the VM gets.
         case policy
 
-        /// What this build gives a run VM in M2a (ruling R6).
-        public static var thisBuild: Network {
-            #if DEBUG
-                .developmentRelay
-            #else
-                .none
-            #endif
-        }
+        /// What every build gives a run VM from M3 on: its own gateway with the run's policy
+        /// (M3 plan task 15).
+        public static var thisBuild: Network { .policy }
     }
 
     /// The lines of the banner. The first names every dimension (spec 3.3 step 7): agent,

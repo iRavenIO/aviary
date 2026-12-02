@@ -1,4 +1,6 @@
 import AviaryConfig
+import AviaryCredentials
+import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryStorage
@@ -8,6 +10,7 @@ import AviaryWorkspace
 import Darwin
 import Foundation
 import GRDB
+import Synchronization
 
 // The live conformances of the run coordinator's parts. Every root is a parameter. Nothing here
 // asks for the real home folder or the real data folder; the daemon passes them in (task 14).
@@ -387,7 +390,9 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
         let definition = try load(agentId)
         return RunAgentLaunch(
             displayName: definition.name, argv: definition.launchArgv,
-            persist: definition.persist)
+            persist: definition.persist,
+            credentials: RunAgentCredential.builtIn(agentId: definition.id),
+            rules: AgentRules.builtIn(definition.rules))
     }
 }
 
@@ -561,7 +566,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             vmLocalNames: run.filesystem?.vmLocal ?? CloneWalk.defaultVMLocalNames,
             exclude: run.security?.exclude ?? [], image: image,
             effectiveConfig: try Self.record(config.canonicalJSON),
-            configOrigins: try Self.record(config.originsJSON), configHash: config.configHash)
+            configOrigins: try Self.record(config.originsJSON), configHash: config.configHash,
+            network: run.network ?? ConfigRun.Network())
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`
@@ -641,5 +647,239 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             ])
         guard let body = run.1 else { return nil }
         return mapping([("run", body)])
+    }
+}
+
+// MARK: Network gateways
+
+/// Where the records of a run's VM go: `RecordSink` in the product, a fake in tests.
+public protocol RunRecordBinding: Sendable {
+    func bind(vm: VMID, run: RunID)
+    func unbind(vm: VMID) async
+}
+
+extension RecordSink: RunRecordBinding {}
+
+/// The running gateway of a VM, as the runs code reaches it. `BuildNetwork` in the product.
+public struct RunGatewayAccess: Sendable {
+    /// The run CA certificate of the VM's gateway; nil when no gateway runs for it.
+    public var certificate: @Sendable (VMID) -> String?
+    public var push: @Sendable (VMID, GatewayRule) throws(AviaryError) -> Void
+    /// Stops the VM's gateway if it still runs.
+    public var stop: @Sendable (VMID) async -> Void
+
+    public init(
+        certificate: @escaping @Sendable (VMID) -> String?,
+        push: @escaping @Sendable (VMID, GatewayRule) throws(AviaryError) -> Void,
+        stop: @escaping @Sendable (VMID) async -> Void
+    ) {
+        self.certificate = certificate
+        self.push = push
+        self.stop = stop
+    }
+
+    /// The gateways of `network`.
+    public static func network(_ network: BuildNetwork) -> RunGatewayAccess {
+        RunGatewayAccess(
+            certificate: { network.gateway(for: $0)?.caCertificatePEM },
+            push: { vm, rule throws(AviaryError) in
+                guard let gateway = network.gateway(for: vm) else {
+                    throw AviaryError(
+                        .invalidState, message: "The run's network gateway is not running.")
+                }
+                try gateway.push(allowRule: rule)
+            },
+            stop: { await network.gateway(for: $0)?.stop() })
+    }
+}
+
+/// Takes the alerts of the record sink, which is made before the gateways, to the gateways.
+public final class RunAlertRelay: Sendable {
+    private let target = Mutex<(@Sendable (RunID, GatewayAlert) -> Void)?>(nil)
+
+    public init() {}
+
+    public func set(_ handler: @escaping @Sendable (RunID, GatewayAlert) -> Void) {
+        target.withLock { $0 = handler }
+    }
+
+    public func forward(_ run: RunID, _ alert: GatewayAlert) {
+        target.withLock { $0 }?(run, alert)
+    }
+}
+
+/// The network gateways of runs (M3 plan task 15): the plan, the secrets, the placeholders,
+/// the records and the end of each run's gateway.
+public final class LiveRunGateways: RunGateways {
+    private let plans: GatewayPlans
+    private let access: RunGatewayAccess
+    private let credentials: CredentialStore
+    private let minter: PlaceholderMinter
+    private let records: any RunRecordBinding
+    private let alerts = Mutex<[RunID: @Sendable (String) -> Void]>([:])
+
+    public init(
+        plans: GatewayPlans, access: RunGatewayAccess, credentials: CredentialStore,
+        minter: PlaceholderMinter = PlaceholderMinter(), records: any RunRecordBinding
+    ) {
+        self.plans = plans
+        self.access = access
+        self.credentials = credentials
+        self.minter = minter
+        self.records = records
+    }
+
+    public func prepare(
+        _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
+        handlers: RunGatewayHandlers
+    ) async throws(AviaryError) -> [String: String] {
+        let owner = GatewayOwner.run(run)
+        guard !plans.contains(owner) else {
+            throw AviaryError(.conflict, message: "The \(owner) has a network plan already.")
+        }
+        var made: [GatewayCredential] = []
+        var environment: [String: String] = [:]
+        do throws(AviaryError) {
+            for name in plan.slots {
+                let slot = try SlotName.checked(name)
+                let (stored, secret) = try await read(slot)
+                // A rule may send a slot's secret only to the hosts the slot names. Otherwise
+                // a project file could send the secret to any host.
+                for rule in plan.rules where rule.credential == name {
+                    guard stored.hosts.contains(rule.host) else {
+                        throw AviaryError(
+                            .configInvalid,
+                            message: "The rule \(rule.id) sends credential slot \(name) to a host "
+                                + "the slot does not list. Add the host with `aviary credential "
+                                + "set \(name)`, or change the rule.")
+                    }
+                }
+                let placeholder: String
+                do {
+                    placeholder = try minter.mint(
+                        run: run.rawValue, slot: slot, prefix: stored.placeholderPrefix)
+                } catch {
+                    throw (error as? AviaryError)
+                        ?? AviaryError(.internal, message: "No placeholder could be made.")
+                }
+                switch stored.kind {
+                case .header(let header, let format):
+                    made.append(
+                        GatewayCredential(
+                            slot: name, kind: .header, header: header.lowercased(),
+                            prefix: stored.kind.formatPrefix, placeholder: placeholder,
+                            secret: secret))
+                    // Spec is silent on a slot the agent definition does not name: no variable
+                    // carries its placeholder.
+                    if let variable = agentCredentials.first(where: { $0.slot == name })?
+                        .environment(header: header, format: format)
+                    {
+                        environment[variable] = placeholder
+                    }
+                case .basicAuth:
+                    made.append(
+                        GatewayCredential(
+                            slot: name, kind: .basic, placeholder: placeholder, secret: secret))
+                }
+            }
+            let entry = GatewayPlanEntry(
+                mode: plan.mode, rules: plan.rules, deny: plan.deny,
+                allowPrivate: plan.allowPrivate, credentials: made, caName: run.rawValue,
+                onAttached: { [records] vm in records.bind(vm: vm, run: run) },
+                onStopped: handlers.stopped)
+            try plans.register(entry, for: owner)
+        } catch {
+            minter.release(run: run.rawValue)
+            throw error
+        }
+        alerts.withLock { $0[run] = handlers.alert }
+        return environment
+    }
+
+    private func read(_ slot: SlotName) async throws(AviaryError) -> (CredentialSlot, Secret) {
+        do {
+            let found = try await credentials.readForRun(slot: slot)
+            return (found.slot, found.secret)
+        } catch let error as AviaryError where error.code == .credentialMissing {
+            throw AviaryError(
+                .credentialMissing,
+                message: "The credential slot \(slot) holds no credential, and the run's rules "
+                    + "need it. Set it with `aviary credential set \(slot)`.")
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(
+                .internal, message: "The credential slot \(slot) could not be read.")
+        }
+    }
+
+    public func caCertificate(run: RunID) throws(AviaryError) -> String? {
+        guard let vm = plans.vm(of: .run(run)) else {
+            throw AviaryError(
+                .internal, message: "The run's VM did not get its network gateway.")
+        }
+        return access.certificate(vm) ?? ""
+    }
+
+    public func stoppedMessage(run: RunID) -> String? {
+        plans.stoppedMessage(of: .run(run))
+    }
+
+    public func push(allowRule: GatewayRule, run: RunID) async throws(AviaryError) {
+        guard let vm = plans.vm(of: .run(run)) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(run.rawValue) has no running network gateway, so the rule "
+                    + "cannot be added to it.")
+        }
+        try access.push(vm, allowRule)
+    }
+
+    public func release(run: RunID) async {
+        alerts.withLock { _ = $0.removeValue(forKey: run) }
+        let vm = plans.remove(.run(run))
+        minter.release(run: run.rawValue)
+        if let vm {
+            await records.unbind(vm: vm)
+            await access.stop(vm)
+        }
+    }
+
+    /// Ruling G5, C8: an alert blocked a request; the run gets a note and goes on. The note
+    /// names the kind, the host and the slot. The helper's own text is not used, and a host
+    /// that holds one of the run's placeholders is not shown.
+    public func alert(run: RunID, _ alert: GatewayAlert) {
+        self.alert(run: run, kind: alert.kind, host: alert.host, slot: alert.slot)
+    }
+
+    /// The note of an alert from its kind, host and slot. A field that holds one of the run's
+    /// placeholders is shown as `(hidden)`.
+    public func alert(run: RunID, kind: String, host: String, slot: String) {
+        guard let handler = alerts.withLock({ $0[run] }) else { return }
+        let shown = { (field: String) -> String in
+            self.minter.holdsPlaceholder(of: run.rawValue, in: field)
+                ? "(hidden)" : Self.printable(field)
+        }
+        var text = "The network gateway blocked a request (\(shown(kind)))"
+        if !host.isEmpty { text += " to \(shown(host))" }
+        if !slot.isEmpty { text += " for credential slot \(shown(slot))" }
+        handler(text + ". The run goes on.")
+    }
+
+    /// Printable ASCII only, at most 64 characters.
+    private static func printable(_ text: String) -> String {
+        let kept = text.unicodeScalars.prefix(64).filter { $0.value >= 0x20 && $0.value < 0x7F }
+        return String(String.UnicodeScalarView(kept))
+    }
+}
+
+extension SlotName {
+    /// The slot name, or `configInvalid` without the rejected text.
+    static func checked(_ name: String) throws(AviaryError) -> SlotName {
+        guard SlotName.isValid(name), let slot = try? SlotName(name) else {
+            throw AviaryError(
+                .configInvalid, message: "A rule names a credential slot that is not valid.")
+        }
+        return slot
     }
 }

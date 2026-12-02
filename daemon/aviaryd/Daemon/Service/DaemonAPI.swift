@@ -1,4 +1,6 @@
 import AviaryConfig
+import AviaryCredentials
+import AviaryGateway
 import AviaryKit
 import AviaryRuns
 import Foundation
@@ -25,6 +27,11 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         static let page = 500
         /// The largest offset `readBuildLog` takes (1 TiB), so the next offset cannot overflow.
         static let logOffset = 1 << 40
+        /// The largest `setCredential` request without its secret. Spec is silent: starting
+        /// value (ruling G17), far above 32 hosts of 253 bytes.
+        static let credentialRequestBytes = 64 << 10
+        /// The largest `allowRule` request. Spec is silent: starting value (ruling G17).
+        static let allowRequestBytes = 64 << 10
     }
 
     private let services: ServeServices
@@ -379,6 +386,152 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             }
             let made = XPCEnvelope.reply(result)
             reply(made.payload, made.error)
+        }
+    }
+
+    // MARK: Credentials (ruling G14)
+
+    func setCredential(
+        request: Data, secret: Data, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> CredentialSummary in
+            // The secret becomes a `Secret` before anything else is read. The errors of its
+            // checks name a length or a rule, never a byte of the value.
+            let value = try Self.secret(secret)
+            guard request.count <= Limit.credentialRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(SetCredentialRequest.self, from: request)
+            return try await services.credentials.set(try Self.check(parsed), secret: value)
+        }
+    }
+
+    func removeCredential(slot: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> CredentialRemoved in
+            let name = try Self.slotName(slot)
+            try await services.credentials.remove(name)
+            return CredentialRemoved(slot: name.rawValue)
+        }
+    }
+
+    func listCredentials(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> [CredentialSummary] in
+            try await services.credentials.list()
+        }
+    }
+
+    /// The secret of `setCredential` as a `Secret`: 1 to `Secret.maximumBytes` bytes of
+    /// printable ASCII.
+    static func secret(_ data: Data) throws(AviaryError) -> Secret {
+        guard data.count <= Secret.maximumBytes else {
+            throw AviaryError(
+                .invalidState,
+                message: "The credential is longer than \(Secret.maximumBytes) bytes.")
+        }
+        do {
+            return try Secret(bytes: data)
+        } catch {
+            throw credentialError(error)
+        }
+    }
+
+    /// A slot name of the schema's `identifier` form. The text is not echoed back.
+    static func slotName(_ text: String) throws(AviaryError) -> SlotName {
+        guard text.utf8.count <= SlotName.maximumLength else {
+            throw credentialError(AviaryError(.invalidState, message: "The slot name is too long."))
+        }
+        // The real Keychain scope holds no `root-` name: other roots' items start so.
+        guard !text.hasPrefix(KeychainScope.reservedSlotPrefix) else {
+            throw KeychainSecretStore.reserved
+        }
+        do {
+            return try SlotName(text)
+        } catch {
+            throw credentialError(error)
+        }
+    }
+
+    /// The checks of a `setCredential` request, with the validators of the credential store:
+    /// the slot name, the label, the hosts (at least one), the kind and the placeholder prefix.
+    static func check(_ request: SetCredentialRequest) throws(AviaryError) -> CheckedCredential {
+        let slot = try slotName(request.slot)
+        let kind: CredentialKind
+        switch request.kind {
+        case .header:
+            guard let header = request.header else {
+                throw refuse("a header credential needs a header name")
+            }
+            // Spec is silent: a secret in a header that routes or frames the request could
+            // move or split it, so those names are refused (defence in depth; the gateway's
+            // HTTP client also sets them itself).
+            let lowered = header.lowercased()
+            guard !Self.reservedHeaders.contains(lowered), !lowered.hasPrefix("proxy-") else {
+                throw refuse("the header name is one the gateway sets itself")
+            }
+            kind = .header(
+                name: header, format: request.format ?? CredentialKind.secretMarker)
+        case .basic:
+            guard request.header == nil, request.format == nil else {
+                throw refuse("a basic auth credential takes no header and no format")
+            }
+            kind = .basicAuth
+        }
+        // Spec is silent: a slot with no host. The secret could go nowhere, so it is refused.
+        guard !request.hosts.isEmpty else { throw refuse("a credential names at least one host") }
+        let prefix = request.placeholderPrefix ?? Placeholder.defaultPrefix
+        do {
+            try CredentialStore.validate(label: request.label)
+            try CredentialStore.validate(hosts: request.hosts)
+            try kind.validate()
+            try CredentialStore.validate(placeholderPrefix: prefix)
+        } catch {
+            throw credentialError(error)
+        }
+        return CheckedCredential(
+            slot: slot, label: request.label, kind: kind, hosts: request.hosts,
+            placeholderPrefix: prefix)
+    }
+
+    /// Header names a credential may not fill: the ones that route or frame a request, and the
+    /// hop-by-hop ones (RFC 9110 7.6.1).
+    static let reservedHeaders: Set<String> = [
+        "host", "content-length", "transfer-encoding", "connection", "keep-alive", "te",
+        "trailer", "upgrade", "expect",
+    ]
+
+    /// An error of the credential code as an `AviaryError`. Another error's text is not
+    /// passed on, since it is not known to be free of the value.
+    static func credentialError(_ error: any Error) -> AviaryError {
+        (error as? AviaryError)
+            ?? AviaryError(.internal, message: "The credential request could not be handled.")
+    }
+
+    // MARK: Allow (ruling G1)
+
+    func allowRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> AllowRuleReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(AllowRuleRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            let rule = try AllowRules.gatewayRule(parsed.rule)
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            guard run.state == .running, await services.runs.activeRuns.contains(id) else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The run \(id.rawValue) is not Running. A rule can only be added "
+                        + "to a Running run.")
+            }
+            return try await services.allow.add(rule, written: parsed.rule, run: run)
         }
     }
 

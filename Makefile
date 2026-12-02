@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration
 
 build: build-go build-swift app
 
@@ -27,17 +27,12 @@ build-go:
 	cd guest/linux && GOOS=linux GOARCH=arm64 $(GO) build -trimpath -tags aviary_health \
 		-ldflags "-X main.version=$(APP_VERSION)" -o ../../.build/go/aviary-guest-health ./cmd/aviary-guest
 	cd gateway && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
-	# The development netstack carries the Debug-only relay (plan ruling Q1). Release builds
-	# use the plain one above; tests/security/release-network.sh checks that.
-	cd gateway && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -tags aviary_devrelay \
-		-o ../.build/go/av-netstack-dev ./cmd/av-netstack
 	cd imagebuilder && GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o ../.build/go/ ./cmd/...
 
 test-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "go test $$m"; (cd $$m && $(GO) test ./...); \
 	done
-	cd gateway && $(GO) test -tags aviary_devrelay ./...
 
 build-swift:
 	swift build
@@ -54,7 +49,6 @@ lint-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "golangci-lint $$m"; (cd $$m && golangci-lint run); \
 	done
-	cd gateway && golangci-lint run --build-tags aviary_devrelay
 
 # VM scenarios (plan R2). `make test` never boots a VM. The runner needs the virtualization
 # entitlement, so it is signed ad hoc with the daemon's entitlements.
@@ -239,3 +233,34 @@ m2b-integration:
 		echo "m2b-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
 	done
 	@echo "m2b-integration: passed"
+
+# The M3 gate (plan m3 task 24): the M2b gate, the gateway's Go tests with the race detector,
+# its fuzz targets for FUZZTIME each, and the four sandbox tests. It never boots a VM.
+M3_FUZZ_TARGETS := gateway:./internal/wire:FuzzFrame gateway:./internal/wire:FuzzDecodeStart \
+	gateway:./internal/wire:FuzzDecodeInjectorConfig gateway:./internal/wire:FuzzDecodeAllowRule \
+	gateway:./internal/wire:FuzzDecodeStop gateway:./internal/wire:FuzzDecodeConnection \
+	gateway:./internal/wire:FuzzDecodeExchange gateway:./internal/wire:FuzzDecodeDropCounters \
+	gateway:./internal/wire:FuzzDecodeAlert gateway:./internal/wire:FuzzDecodeCACertificate \
+	gateway:./internal/modelcheck:FuzzCheck gateway:./internal/httpcanon:FuzzReadRequest \
+	gateway:./internal/httpcanon:FuzzChunked gateway:./internal/proxy:FuzzInjectorHeader \
+	gateway:./internal/sniff:FuzzSniff gateway:./internal/dnsgate:FuzzAnswer \
+	gateway:./internal/netstack:FuzzClassifyFrame gateway:./internal/policy:FuzzDecide \
+	gateway:./internal/netstack/handoff:FuzzUnmarshal
+M3_SANDBOX_TESTS := netstack proxy injector imagebuilder
+
+m3-gate:
+	@status=0; \
+	{ $(MAKE) m2b-gate \
+	&& (cd gateway && GOPROXY=off $(GO) vet ./... && GOPROXY=off $(GO) test -race ./...) \
+	&& GOPROXY=off $(MAKE) m1-fuzz FUZZ_TARGETS="$(M3_FUZZ_TARGETS)" \
+	&& for t in $(M3_SANDBOX_TESTS); do bash tests/security/sandbox-$$t.sh || exit 1; done; } || status=$$?; \
+	if [ $$status -eq 0 ]; then echo "m3-gate: passed"; else echo "m3-gate: failed" >&2; fi; \
+	exit $$status
+
+# The VM scenario of M3 plan task 22. It boots VMs, so this target refuses without
+# AVIARY_ALLOW_VM=1.
+m3-integration:
+	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m3-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }
+	$(MAKE) integration-build
+	"$$(swift build --show-bin-path)/aviary-integration" gateway
+	@echo "m3-integration: passed"

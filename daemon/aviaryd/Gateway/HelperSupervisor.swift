@@ -51,6 +51,9 @@ public struct HelperSpec: Sendable {
     /// Absolute path of a sandbox profile. When set, the helper runs under
     /// `/usr/bin/sandbox-exec -f <profile>` (spec 15.5).
     public var sandboxProfile: String?
+    /// The profile's parameters, passed as `-D KEY=VALUE` before `-f`, in key order. A key is
+    /// upper-case letters, digits and underscores; a value is not empty and holds no NUL.
+    public var sandboxParameters: [String: String]
 
     public init(
         name: String,
@@ -58,7 +61,8 @@ public struct HelperSpec: Sendable {
         arguments: [String] = [],
         environment: [String: String] = [:],
         descriptors: [HandedDescriptor] = [],
-        sandboxProfile: String? = nil
+        sandboxProfile: String? = nil,
+        sandboxParameters: [String: String] = [:]
     ) {
         self.name = name
         self.executable = executable
@@ -66,6 +70,7 @@ public struct HelperSpec: Sendable {
         self.environment = environment
         self.descriptors = descriptors
         self.sandboxProfile = sandboxProfile
+        self.sandboxParameters = sandboxParameters
     }
 }
 
@@ -312,12 +317,37 @@ public actor HelperSupervisor {
             throw refusal("The helper \(spec.name) must be given by an absolute path.")
         }
         guard let profile = spec.sandboxProfile else {
+            guard spec.sandboxParameters.isEmpty else {
+                throw refusal("The helper \(spec.name) has sandbox parameters but no profile.")
+            }
             return (spec.executable, [spec.executable] + spec.arguments)
         }
         guard profile.hasPrefix("/") else {
             throw refusal("The sandbox profile of \(spec.name) must be an absolute path.")
         }
-        return (sandboxExec, [sandboxExec, "-f", profile, spec.executable] + spec.arguments)
+        var parameters: [String] = []
+        for (key, value) in spec.sandboxParameters.sorted(by: { $0.key < $1.key }) {
+            guard isParameterKey(key), !value.isEmpty, !value.utf8.contains(0) else {
+                throw refusal("A sandbox parameter of \(spec.name) is not in the allowed form.")
+            }
+            parameters += ["-D", "\(key)=\(value)"]
+        }
+        return (
+            sandboxExec,
+            [sandboxExec] + parameters + ["-f", profile, spec.executable] + spec.arguments
+        )
+    }
+
+    /// A sandbox parameter name: an upper-case letter or underscore, then upper-case letters,
+    /// digits and underscores. It never holds `=`, so the split in sandbox-exec is unambiguous.
+    private static func isParameterKey(_ key: String) -> Bool {
+        let bytes = Array(key.utf8)
+        guard let first = bytes.first, (first >= 0x41 && first <= 0x5A) || first == 0x5F else {
+            return false
+        }
+        return bytes.allSatisfy {
+            ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x5F
+        }
     }
 
     // MARK: Spawning

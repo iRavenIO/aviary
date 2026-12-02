@@ -562,8 +562,9 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         }
 
         let tool = HelperImageBuilder(
-            executable: URL(fileURLWithPath: "/usr/bin/false"), allowsUnsandboxed: true,
-            processRecords: folder)
+            executable: URL(fileURLWithPath: "/usr/bin/false"),
+            sandboxProfile: URL(fileURLWithPath: "/nonexistent/imagebuilder.sb"),
+            inputs: URL(fileURLWithPath: "/"), processRecords: folder)
         let builder = BaseImageBuilder(
             driver: h.driver, tool: tool, resources: h.resources, guest: h.guest)
         _ = await builder.sweepStaging()
@@ -581,9 +582,9 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         let scripts = try ScriptFolder()
         let helper = try scripts.script("avx-imagebuilder", "sleep 1\nexit 0")
         let folder = scripts.url.appendingPathComponent("records", isDirectory: true)
-        let tool = HelperImageBuilder(
-            executable: helper, allowsUnsandboxed: true, processRecords: folder)
-        let run = Task { try await tool.run(["fetch"], log: { _ in }) }
+        let tool = scripts.tool(helper, processRecords: folder)
+        let work = scripts.url.appendingPathComponent("work", isDirectory: true)
+        let run = Task { try await tool.run(["fetch"], work: work, output: work, log: { _ in }) }
         let names: @Sendable () -> [String] = {
             (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         }
@@ -592,6 +593,9 @@ private func baseBuildRow(_ id: BuildID, state: BuildState) -> ImageBuild {
         let record = try JSONDecoder().decode(
             HelperOrphans.Record.self, from: try Data(contentsOf: file))
         #expect(record.owner == getpid())
+        #expect(
+            record.executable == HelperImageBuilder.real(helper.path),
+            "the record names the helper, which sandbox-exec runs in its own process")
         _ = try await run.value
         #expect(names().isEmpty)
     }

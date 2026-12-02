@@ -1,0 +1,1780 @@
+import AviaryCredentials
+import AviaryKit
+import Darwin
+import Foundation
+import Security
+import Synchronization
+
+// The Swift side of the wire between aviaryd and the gateway helpers (spec 14.4, plan rulings
+// G8, G15 and G21). The source of truth is `gateway/internal/wire`: a frame is a 4-byte
+// big-endian length and that many bytes of JSON, one envelope `{"version","type","body"}`.
+//
+// aviaryd writes control messages and reads records. A helper parses guest bytes and may be
+// compromised, so every record is untrusted data: the decoder refuses unknown types, types of
+// the control channel, unknown fields, duplicate keys, null, wrong JSON types, integers with a
+// fraction or exponent, nesting deeper than `maxDepth`, invalid UTF-8, trailing bytes and any
+// field outside the limits of `limits.go`. Error texts name the field and the rule, never a
+// value, so a secret inside a bad frame cannot reach a log line through an error.
+
+/// The limits of the wire, the same numbers as `gateway/internal/wire/limits.go`.
+public enum GatewayWire {
+    /// The only envelope version.
+    public static let version = 1
+    /// The size of the length prefix.
+    public static let headerBytes = 4
+    /// The largest payload of one frame (spec 14.4: 1 MiB).
+    public static let maxFrameBytes = 1 << 20
+    /// The deepest nesting of objects and arrays in one frame (`strict.go`).
+    public static let maxDepth = 10
+
+    public static let maxIdentifierBytes = 64
+    public static let maxRuleNameBytes = 256
+    public static let maxHostBytes = 253
+    public static let maxAddressBytes = 45
+    public static let maxCIDRBytes = 49
+    public static let maxMethodBytes = 16
+    public static let maxPathBytes = 8192
+    public static let maxALPNBytes = 255
+    public static let maxReasonBytes = 1024
+    public static let maxDropKindBytes = 64
+    public static let maxHeaderNameBytes = 64
+    public static let maxPrefixBytes = 32
+    public static let maxPlaceholderBytes = 128
+    public static let minPlaceholderBytes = 16
+    public static let maxCredentialBytes = 16384
+    public static let maxCertificateBytes = 16384
+
+    public static let maxNames = 4096
+    public static let maxRules = 1024
+    public static let maxDenyEntries = 1024
+    public static let maxRanges = 256
+    public static let maxMethods = 16
+    public static let maxPaths = 256
+    public static let maxCredentials = 32
+    public static let maxDropCounters = 64
+
+    /// The largest integer every JSON reader keeps exact (2^53 - 1).
+    public static let maxSafeInteger: Int64 = (1 << 53) - 1
+
+    /// Ruling G15, a rate limit per run. Spec is silent and `limits.go` has no number: a
+    /// starting value (G17). The records of all three helpers of a run share one budget of
+    /// `recordsPerSecond` frames and `recordBytesPerSecond` bytes, with a burst of
+    /// `recordBurst` frames and `recordByteBurst` bytes. A helper over the budget is not
+    /// refused: aviaryd reads its channel more slowly, so the helper waits on a full socket
+    /// and aviaryd spends no more than the budget on it. No record is dropped.
+    public static let recordsPerSecond = 2000.0
+    public static let recordBurst = 4000.0
+    public static let recordBytesPerSecond = 16.0 * 1024 * 1024
+    public static let recordByteBurst = 4.0 * 1024 * 1024
+
+    /// The common name prefix of a run CA (ruling G6, `gateway/internal/ca`).
+    public static let caCommonNamePrefix = "Aviary Run "
+}
+
+/// A refusal of the wire. `detail` names the field path and the rule, never a value.
+public struct GatewayWireError: Error, Sendable, Equatable, CustomStringConvertible {
+    public enum Kind: Sendable, Equatable {
+        /// A frame of zero bytes.
+        case emptyFrame
+        /// A frame over `GatewayWire.maxFrameBytes`.
+        case frameTooLarge
+        /// The stream ended inside a frame.
+        case truncated
+        /// The JSON does not match the schema of its type.
+        case schema
+        /// A field is outside its limits or its form.
+        case invalid
+        /// A type the wire does not know.
+        case unknownType
+        /// A control message read on a record channel.
+        case wrongChannel
+        /// A record this helper never sends, or a second CA certificate.
+        case notFromThisHelper
+    }
+
+    public let kind: Kind
+    public let detail: String
+
+    public init(_ kind: Kind, _ detail: String) {
+        self.kind = kind
+        self.detail = detail
+    }
+
+    public var description: String {
+        switch kind {
+        case .emptyFrame: return "zero-length frame refused"
+        case .frameTooLarge: return "frame larger than 1 MiB refused"
+        case .truncated: return "truncated frame"
+        case .schema: return "frame does not match the schema: \(detail)"
+        case .invalid: return "message refused: \(detail)"
+        case .unknownType: return "unknown message type"
+        case .wrongChannel: return "message type not allowed on this channel"
+        case .notFromThisHelper: return "record not allowed from this helper: \(detail)"
+        }
+    }
+}
+
+// MARK: Helpers
+
+/// The three helpers of a run's gateway, in their start order.
+public enum GatewayHelper: String, Sendable, CaseIterable, Hashable {
+    case netstack = "av-netstack"
+    case proxy = "av-proxy"
+    case injector = "av-injector"
+
+    /// The binary's name in the helpers folder.
+    public var name: String { rawValue }
+
+    /// The sandbox profile's file name in the sandbox folder (ruling G10).
+    public var profileName: String {
+        switch self {
+        case .netstack: return "netstack.sb"
+        case .proxy: return "proxy.sb"
+        case .injector: return "injector.sb"
+        }
+    }
+
+    /// The record types this helper sends (`gateway/cmd/*/main.go`). Any other is refused.
+    public var recordTypes: Set<String> {
+        switch self {
+        case .netstack: return ["connection", "drop-counters"]
+        case .proxy: return ["ca-certificate", "connection", "exchange", "alert"]
+        case .injector: return ["connection", "alert"]
+        }
+    }
+}
+
+// MARK: Control messages
+
+/// `run.network.mode` (spec 10.3).
+public enum GatewayMode: String, Sendable, Equatable {
+    case allowlist
+    case open
+}
+
+/// One network rule, the Go `wire.Rule` (spec 10.4). aviaryd fills every default before it
+/// sends a rule, so `maxRequestBytes` is always set.
+public struct GatewayRule: Sendable, Equatable {
+    /// The default of `maxRequestBytes` (`schemas/rule.schema.json`: 1 MiB).
+    public static let defaultMaxRequestBytes: Int64 = 1024 * 1024
+
+    public var id: String
+    public var name: String?
+    /// Only `http` in v1 (ADR 0006).
+    public var networkProtocol: String
+    public var host: String
+    /// nil when the rule names no port.
+    public var port: Int?
+    public var methods: [String]
+    public var paths: [String]
+    public var credential: String?
+    public var maxRequestBytes: Int64
+    public var websocket: Bool
+    public var schema: String?
+
+    public init(
+        id: String, name: String? = nil, networkProtocol: String = "http", host: String,
+        port: Int? = nil, methods: [String] = [], paths: [String] = [],
+        credential: String? = nil, maxRequestBytes: Int64 = GatewayRule.defaultMaxRequestBytes,
+        websocket: Bool = false, schema: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.networkProtocol = networkProtocol
+        self.host = host
+        self.port = port
+        self.methods = methods
+        self.paths = paths
+        self.credential = credential
+        self.maxRequestBytes = maxRequestBytes
+        self.websocket = websocket
+        self.schema = schema
+    }
+}
+
+/// What `av-proxy` and `av-injector` decide with, the Go `wire.Policy`.
+public struct GatewayPolicy: Sendable, Equatable {
+    public var rules: [GatewayRule]
+    /// `run.network.deny` and the always-blocked hosts.
+    public var deny: [String]
+    /// `run.network.allowPrivate`, CIDR ranges.
+    public var allowPrivate: [String]
+
+    public init(rules: [GatewayRule] = [], deny: [String] = [], allowPrivate: [String] = []) {
+        self.rules = rules
+        self.deny = deny
+        self.allowPrivate = allowPrivate
+    }
+}
+
+/// The Go `wire.Start`: the first control message of `av-netstack` and `av-proxy`, and the
+/// second of `av-injector`.
+public struct GatewayStart: Sendable, Equatable {
+    public var mode: GatewayMode
+    /// The host names and patterns the netstack answers for.
+    public var names: [String]
+    public var policy: GatewayPolicy
+
+    public init(mode: GatewayMode, names: [String] = [], policy: GatewayPolicy = GatewayPolicy()) {
+        self.mode = mode
+        self.names = names
+        self.policy = policy
+    }
+}
+
+/// The kinds of a credential (spec 10.7, amendment B3).
+public enum GatewayCredentialKind: String, Sendable, Equatable {
+    /// The secret goes into a header, after a prefix.
+    case header
+    /// The secret is the password of HTTP basic auth.
+    case basic
+}
+
+/// One credential slot of a run, the Go `wire.Credential`. It never prints its secret.
+public struct GatewayCredential: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    public var slot: String
+    public var kind: GatewayCredentialKind
+    /// The header, lower case, for kind header.
+    public var header: String
+    /// The text before the secret in the header, such as `Bearer `.
+    public var prefix: String
+    /// What the VM holds instead of the secret.
+    public var placeholder: String
+    public var secret: Secret
+
+    public init(
+        slot: String, kind: GatewayCredentialKind = .header, header: String = "",
+        prefix: String = "", placeholder: String, secret: Secret
+    ) {
+        self.slot = slot
+        self.kind = kind
+        self.header = header
+        self.prefix = prefix
+        self.placeholder = placeholder
+        self.secret = secret
+    }
+
+    /// The prefix of a slot format `<prefix>{secret}` (review A-9), or nil when the format is
+    /// not of that form.
+    public static func prefix(ofFormat format: String) -> String? {
+        let marker = "{secret}"
+        guard format.hasSuffix(marker) else { return nil }
+        let prefix = String(format.dropLast(marker.count))
+        return prefix.contains(marker) ? nil : prefix
+    }
+
+    public var description: String { "credential \(slot) (\(kind.rawValue)) \(Secret.redacted)" }
+    public var debugDescription: String { description }
+}
+
+/// The Go `wire.InjectorConfig`: the first control message of `av-injector`.
+public struct GatewayInjectorConfig: Sendable {
+    public var credentials: [GatewayCredential]
+    public var allowPrivate: [String]
+
+    public init(credentials: [GatewayCredential] = [], allowPrivate: [String] = []) {
+        self.credentials = credentials
+        self.allowPrivate = allowPrivate
+    }
+}
+
+/// A control message aviaryd sends.
+public enum GatewayControl: Sendable {
+    case start(GatewayStart)
+    case injectorConfig(GatewayInjectorConfig)
+    case allowRule(GatewayRule)
+    case stop(reason: String?)
+
+    var typeName: String {
+        switch self {
+        case .start: return "start"
+        case .injectorConfig: return "injector-config"
+        case .allowRule: return "allow-rule"
+        case .stop: return "stop"
+        }
+    }
+}
+
+/// The bytes of one frame. The storage is wiped when the last reference goes, since a frame
+/// may hold a secret. It never prints its bytes.
+public final class GatewayFrame: @unchecked Sendable, CustomStringConvertible {
+    // Unchecked: the storage is written once in `init` and only read afterwards.
+    private let storage: UnsafeMutableBufferPointer<UInt8>
+
+    init(storage: UnsafeMutableBufferPointer<UInt8>) {
+        self.storage = storage
+    }
+
+    deinit {
+        if let base = storage.baseAddress {
+            _ = memset_s(base, storage.count, 0, storage.count)
+        }
+        storage.deallocate()
+    }
+
+    /// The length prefix and the payload.
+    public var count: Int { storage.count }
+
+    /// Lends the bytes to `body`. The pointer must not escape.
+    public func withBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
+        try body(UnsafeRawBufferPointer(storage))
+    }
+
+    /// A copy of the bytes, for tests of frames that hold no secret.
+    var bytes: [UInt8] { Array(storage) }
+
+    public var description: String { "frame of \(storage.count) bytes" }
+}
+
+extension GatewayWire {
+    /// Encodes a control message as one frame. Checks the limits of `limits.go` first; the
+    /// helper checks the rest again.
+    public static func frame(_ message: GatewayControl) throws(GatewayWireError) -> GatewayFrame {
+        try ControlCheck.check(message)
+        var counter = JSONSink(buffer: nil)
+        emit(message, into: &counter)
+        let payload = counter.count
+        guard payload <= maxFrameBytes else { throw GatewayWireError(.frameTooLarge, "") }
+        let storage = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: headerBytes + payload)
+        storage.initialize(repeating: 0)
+        storage[0] = UInt8(truncatingIfNeeded: payload >> 24)
+        storage[1] = UInt8(truncatingIfNeeded: payload >> 16)
+        storage[2] = UInt8(truncatingIfNeeded: payload >> 8)
+        storage[3] = UInt8(truncatingIfNeeded: payload)
+        var writer = JSONSink(
+            buffer: UnsafeMutableBufferPointer(rebasing: storage[headerBytes...]))
+        emit(message, into: &writer)
+        return GatewayFrame(storage: storage)
+    }
+
+    /// Wraps a payload in a frame, as `AppendFrame` does. For payloads without a secret.
+    public static func frame(payload: [UInt8]) throws(GatewayWireError) -> [UInt8] {
+        guard !payload.isEmpty else { throw GatewayWireError(.emptyFrame, "") }
+        guard payload.count <= maxFrameBytes else { throw GatewayWireError(.frameTooLarge, "") }
+        let n = UInt32(payload.count)
+        return [UInt8(n >> 24), UInt8((n >> 16) & 0xff), UInt8((n >> 8) & 0xff), UInt8(n & 0xff)]
+            + payload
+    }
+
+    /// Splits the first frame off `bytes`: its payload and the bytes after it. Refuses an empty
+    /// or oversized frame before it looks at the payload, and a frame cut short.
+    public static func splitFrame(
+        _ bytes: [UInt8]
+    ) throws(GatewayWireError) -> (payload: [UInt8], rest: [UInt8]) {
+        guard bytes.count >= headerBytes else { throw GatewayWireError(.truncated, "") }
+        let size = try payloadSize(header: bytes[0..<headerBytes])
+        guard bytes.count >= headerBytes + size else { throw GatewayWireError(.truncated, "") }
+        return (
+            Array(bytes[headerBytes..<(headerBytes + size)]),
+            Array(bytes[(headerBytes + size)...])
+        )
+    }
+
+    /// The payload length of a frame header, checked against the limits.
+    static func payloadSize(header: ArraySlice<UInt8>) throws(GatewayWireError) -> Int {
+        let start = header.startIndex
+        let size =
+            Int(header[start]) << 24 | Int(header[start + 1]) << 16 | Int(header[start + 2]) << 8
+            | Int(header[start + 3])
+        guard size > 0 else { throw GatewayWireError(.emptyFrame, "") }
+        guard size <= maxFrameBytes else { throw GatewayWireError(.frameTooLarge, "") }
+        return size
+    }
+
+    // MARK: Encoding
+
+    private static func emit(_ message: GatewayControl, into sink: inout JSONSink) {
+        sink.raw("{\"version\":\(version),\"type\":")
+        sink.string(message.typeName)
+        sink.raw(",\"body\":")
+        switch message {
+        case .start(let start):
+            sink.raw("{\"mode\":")
+            sink.string(start.mode.rawValue)
+            sink.raw(",\"names\":")
+            sink.strings(start.names)
+            sink.raw(",\"policy\":{\"rules\":[")
+            for (index, rule) in start.policy.rules.enumerated() {
+                if index > 0 { sink.raw(",") }
+                emit(rule, into: &sink)
+            }
+            sink.raw("],\"deny\":")
+            sink.strings(start.policy.deny)
+            sink.raw(",\"allowPrivate\":")
+            sink.strings(start.policy.allowPrivate)
+            sink.raw("}}")
+        case .injectorConfig(let config):
+            sink.raw("{\"credentials\":[")
+            for (index, credential) in config.credentials.enumerated() {
+                if index > 0 { sink.raw(",") }
+                sink.raw("{\"slot\":")
+                sink.string(credential.slot)
+                sink.raw(",\"kind\":")
+                sink.string(credential.kind.rawValue)
+                if !credential.header.isEmpty {
+                    sink.raw(",\"header\":")
+                    sink.string(credential.header)
+                }
+                if !credential.prefix.isEmpty {
+                    sink.raw(",\"prefix\":")
+                    sink.string(credential.prefix)
+                }
+                sink.raw(",\"placeholder\":")
+                sink.string(credential.placeholder)
+                sink.raw(",\"secret\":")
+                credential.secret.withBytes { sink.string(bytes: $0) }
+                sink.raw("}")
+            }
+            sink.raw("],\"allowPrivate\":")
+            sink.strings(config.allowPrivate)
+            sink.raw("}")
+        case .allowRule(let rule):
+            sink.raw("{\"rule\":")
+            emit(rule, into: &sink)
+            sink.raw("}")
+        case .stop(let reason):
+            if let reason, !reason.isEmpty {
+                sink.raw("{\"reason\":")
+                sink.string(reason)
+                sink.raw("}")
+            } else {
+                sink.raw("{}")
+            }
+        }
+        sink.raw("}")
+    }
+
+    /// The fields in the order of the Go struct, with `omitempty` fields left out when empty.
+    private static func emit(_ rule: GatewayRule, into sink: inout JSONSink) {
+        sink.raw("{\"id\":")
+        sink.string(rule.id)
+        if let name = rule.name, !name.isEmpty {
+            sink.raw(",\"name\":")
+            sink.string(name)
+        }
+        sink.raw(",\"protocol\":")
+        sink.string(rule.networkProtocol)
+        sink.raw(",\"host\":")
+        sink.string(rule.host)
+        if let port = rule.port, port != 0 {
+            sink.raw(",\"port\":\(port)")
+        }
+        if !rule.methods.isEmpty {
+            sink.raw(",\"methods\":")
+            sink.strings(rule.methods)
+        }
+        if !rule.paths.isEmpty {
+            sink.raw(",\"paths\":")
+            sink.strings(rule.paths)
+        }
+        if let credential = rule.credential, !credential.isEmpty {
+            sink.raw(",\"credential\":")
+            sink.string(credential)
+        }
+        sink.raw(",\"maxRequestBytes\":\(rule.maxRequestBytes)")
+        if rule.websocket {
+            sink.raw(",\"websocket\":true")
+        }
+        if let schema = rule.schema, !schema.isEmpty {
+            sink.raw(",\"schema\":")
+            sink.string(schema)
+        }
+        sink.raw("}")
+    }
+}
+
+/// Writes JSON bytes into a fixed buffer, or only counts them when there is none. The frame is
+/// made in two passes, so the buffer never grows and no partial copy of a secret is left in
+/// freed memory.
+private struct JSONSink {
+    var buffer: UnsafeMutableBufferPointer<UInt8>?
+    var count = 0
+
+    mutating func byte(_ value: UInt8) {
+        if let buffer { buffer[count] = value }
+        count += 1
+    }
+
+    mutating func raw(_ text: String) {
+        for value in text.utf8 { byte(value) }
+    }
+
+    mutating func string(_ text: String) {
+        byte(0x22)
+        for value in text.utf8 { escaped(value) }
+        byte(0x22)
+    }
+
+    mutating func string(bytes: UnsafeRawBufferPointer) {
+        byte(0x22)
+        for value in bytes { escaped(value) }
+        byte(0x22)
+    }
+
+    mutating func strings(_ list: [String]) {
+        byte(0x5B)
+        for (index, text) in list.enumerated() {
+            if index > 0 { byte(0x2C) }
+            string(text)
+        }
+        byte(0x5D)
+    }
+
+    private static let hex = Array("0123456789abcdef".utf8)
+
+    private mutating func escaped(_ value: UInt8) {
+        switch value {
+        case 0x22, 0x5C:
+            byte(0x5C)
+            byte(value)
+        // Go's `json.Marshal` also escapes <, > and &, so the bytes match the Go encoder's.
+        case 0..<0x20, 0x3C, 0x3E, 0x26:
+            for part in Array("\\u00".utf8) { byte(part) }
+            byte(Self.hex[Int(value >> 4)])
+            byte(Self.hex[Int(value & 0x0f)])
+        default:
+            byte(value)
+        }
+    }
+}
+
+/// The checks aviaryd makes before it sends a control message: the same limits and forms as
+/// the Go `Validate`, except the ranges `allowPrivate` may open, which the helpers check
+/// (`netcheck.ValidateAllowPrivate`).
+enum ControlCheck {
+    static func check(_ message: GatewayControl) throws(GatewayWireError) {
+        switch message {
+        case .start(let start):
+            try list("names", start.names.count, GatewayWire.maxNames)
+            for (index, name) in start.names.enumerated() {
+                try hostPattern("names[\(index)]", name)
+            }
+            try policy(start.policy)
+        case .injectorConfig(let config):
+            try list("credentials", config.credentials.count, GatewayWire.maxCredentials)
+            var slots = Set<String>()
+            var placeholders = Set<String>()
+            for (index, credential) in config.credentials.enumerated() {
+                let field = "credentials[\(index)]"
+                try self.credential(field, credential)
+                guard slots.insert(credential.slot).inserted else {
+                    throw invalid("\(field).slot", "duplicate slot")
+                }
+                guard placeholders.insert(credential.placeholder).inserted else {
+                    throw invalid("\(field).placeholder", "duplicate placeholder")
+                }
+            }
+            try ranges("allowPrivate", config.allowPrivate)
+        case .allowRule(let rule):
+            try self.rule("rule", rule)
+        case .stop(let reason):
+            try Check.text("reason", reason ?? "", GatewayWire.maxReasonBytes, required: false)
+        }
+    }
+
+    private static func policy(_ policy: GatewayPolicy) throws(GatewayWireError) {
+        try list("policy.rules", policy.rules.count, GatewayWire.maxRules)
+        var seen = Set<String>()
+        for (index, rule) in policy.rules.enumerated() {
+            try self.rule("policy.rules[\(index)]", rule)
+            guard seen.insert(rule.id).inserted else {
+                throw invalid("policy.rules[\(index)].id", "duplicate rule id")
+            }
+        }
+        try list("policy.deny", policy.deny.count, GatewayWire.maxDenyEntries)
+        for (index, host) in policy.deny.enumerated() {
+            try hostPattern("policy.deny[\(index)]", host)
+        }
+        try ranges("policy.allowPrivate", policy.allowPrivate)
+    }
+
+    private static func rule(_ field: String, _ rule: GatewayRule) throws(GatewayWireError) {
+        try Check.identifier("\(field).id", rule.id, required: true)
+        try Check.text(
+            "\(field).name", rule.name ?? "", GatewayWire.maxRuleNameBytes, required: false)
+        guard rule.networkProtocol == "http" else {
+            throw invalid("\(field).protocol", "not one of http")
+        }
+        try hostPattern("\(field).host", rule.host)
+        if let port = rule.port, port != 0, !(1...65535).contains(port) {
+            throw invalid("\(field).port", "not a port from 1 to 65535")
+        }
+        try list("\(field).methods", rule.methods.count, GatewayWire.maxMethods)
+        for (index, method) in rule.methods.enumerated() {
+            try Check.method("\(field).methods[\(index)]", method)
+        }
+        try list("\(field).paths", rule.paths.count, GatewayWire.maxPaths)
+        for (index, path) in rule.paths.enumerated() {
+            guard path.utf8.count <= GatewayWire.maxPathBytes, Check.isPathPattern(path) else {
+                throw invalid("\(field).paths[\(index)]", "not in the allowed form")
+            }
+        }
+        try Check.identifier("\(field).credential", rule.credential ?? "", required: false)
+        guard rule.maxRequestBytes >= 0, rule.maxRequestBytes <= GatewayWire.maxSafeInteger else {
+            throw invalid("\(field).maxRequestBytes", "not from 0 to 2^53 - 1")
+        }
+        try Check.identifier("\(field).schema", rule.schema ?? "", required: false)
+    }
+
+    private static func credential(
+        _ field: String, _ credential: GatewayCredential
+    ) throws(GatewayWireError) {
+        try Check.identifier("\(field).slot", credential.slot, required: true)
+        switch credential.kind {
+        case .header:
+            guard !credential.header.isEmpty,
+                credential.header.utf8.count <= GatewayWire.maxHeaderNameBytes,
+                credential.header.utf8.allSatisfy(Check.isHeaderNameByte)
+            else {
+                throw invalid("\(field).header", "not in the allowed form")
+            }
+            guard credential.prefix.utf8.count <= GatewayWire.maxPrefixBytes,
+                credential.prefix.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E })
+            else {
+                throw invalid("\(field).prefix", "longer than 32 bytes or not printable ASCII")
+            }
+        case .basic:
+            guard credential.header.isEmpty, credential.prefix.isEmpty else {
+                throw invalid(field, "basic credential with a header or prefix")
+            }
+        }
+        try Check.text(
+            "\(field).placeholder", credential.placeholder, GatewayWire.maxPlaceholderBytes,
+            required: true)
+        guard credential.placeholder.utf8.count >= GatewayWire.minPlaceholderBytes,
+            !credential.placeholder.utf8.contains(where: { $0 == 0x20 || $0 == 0x3A })
+        else {
+            throw invalid(
+                "\(field).placeholder", "shorter than 16 bytes, or holds a space or colon")
+        }
+        // `Secret` already holds 1 to 16 KiB of printable ASCII.
+        guard credential.secret.count <= GatewayWire.maxCredentialBytes else {
+            throw invalid("\(field).secret", "longer than 16384 bytes")
+        }
+        let same = credential.secret.withBytes { secret in
+            Array(credential.placeholder.utf8).withUnsafeBytes {
+                Secret.constantTimeEquals(secret, $0)
+            }
+        }
+        guard !same else { throw invalid("\(field).secret", "equals the placeholder") }
+    }
+
+    private static func ranges(_ field: String, _ ranges: [String]) throws(GatewayWireError) {
+        try list(field, ranges.count, GatewayWire.maxRanges)
+        for (index, range) in ranges.enumerated() {
+            guard range.utf8.count <= GatewayWire.maxCIDRBytes, Check.isMaskedCIDR(range) else {
+                throw invalid("\(field)[\(index)]", "not a CIDR range with zero host bits")
+            }
+        }
+    }
+
+    private static func hostPattern(_ field: String, _ host: String) throws(GatewayWireError) {
+        guard Check.isHostPattern(host) else { throw invalid(field, "not in the allowed form") }
+    }
+
+    private static func list(_ field: String, _ count: Int, _ max: Int) throws(GatewayWireError) {
+        guard count <= max else { throw invalid(field, "more than \(max) entries") }
+    }
+
+    private static func invalid(_ field: String, _ rule: String) -> GatewayWireError {
+        GatewayWireError(.invalid, "\(field): \(rule)")
+    }
+}
+
+// MARK: Records
+
+/// One row of the connections table (spec 13.10), as a helper reports it.
+public struct GatewayConnection: Sendable, Equatable {
+    public var id: UInt64
+    public var startTs: Int64
+    public var endTs: Int64
+    public var networkProtocol: String
+    public var visibility: String
+    public var name: String
+    public var address: String
+    public var port: Int
+    public var sni: String
+    public var alpn: String
+    public var bytesUp: UInt64
+    public var bytesDown: UInt64
+    public var packetsUp: UInt64
+    public var packetsDown: UInt64
+    public var status: String
+    public var ruleId: String
+    public var reason: String
+}
+
+/// One HTTP exchange (ruling G8). `status` 0 means no response.
+public struct GatewayExchange: Sendable, Equatable {
+    public var id: UInt64
+    public var connectionId: UInt64
+    public var ts: Int64
+    public var method: String
+    public var host: String
+    public var path: String
+    public var status: Int
+    public var bytesUp: UInt64
+    public var bytesDown: UInt64
+    public var durationMs: UInt64
+    public var ruleId: String
+    public var decision: String
+    public var reason: String
+}
+
+/// One drop counter, the total since the run started.
+public struct GatewayDropCounter: Sendable, Equatable {
+    public var kind: String
+    public var packets: UInt64
+    public var firstTs: Int64
+    public var lastTs: Int64
+}
+
+/// A blocked misuse of a credential (ruling G5). It never carries the credential.
+public struct GatewayAlert: Sendable, Equatable {
+    public var ts: Int64
+    public var kind: String
+    public var host: String
+    public var slot: String
+    public var connectionId: UInt64
+    public var exchangeId: UInt64
+    public var detail: String
+}
+
+/// What a record says.
+public enum GatewayRecordMessage: Sendable, Equatable {
+    case connection(GatewayConnection)
+    case exchange(GatewayExchange)
+    case dropCounters([GatewayDropCounter])
+    case alert(GatewayAlert)
+    /// The run CA certificate, in canonical PEM (ruling G21).
+    case caCertificate(String)
+
+    /// The wire type name.
+    public var typeName: String {
+        switch self {
+        case .connection: return "connection"
+        case .exchange: return "exchange"
+        case .dropCounters: return "drop-counters"
+        case .alert: return "alert"
+        case .caCertificate: return "ca-certificate"
+        }
+    }
+}
+
+/// A decoded record and the helper that sent it. Each helper numbers its own connections, so
+/// the sender is part of a connection's identity.
+public struct GatewayRecord: Sendable, Equatable {
+    public let helper: GatewayHelper
+    public let message: GatewayRecordMessage
+
+    public init(helper: GatewayHelper, message: GatewayRecordMessage) {
+        self.helper = helper
+        self.message = message
+    }
+}
+
+extension GatewayWire {
+    private static let controlTypes: Set<String> = [
+        "start", "injector-config", "allow-rule", "stop",
+    ]
+    private static let recordTypes: Set<String> = [
+        "connection", "exchange", "drop-counters", "alert", "ca-certificate",
+    ]
+
+    /// Decodes one record payload read on a record channel. Refuses everything the Go decoder
+    /// refuses, at the first bad field.
+    public static func decodeRecord(
+        _ payload: [UInt8]
+    ) throws(GatewayWireError) -> GatewayRecordMessage {
+        guard !payload.isEmpty else { throw GatewayWireError(.emptyFrame, "") }
+        guard payload.count <= maxFrameBytes else { throw GatewayWireError(.frameTooLarge, "") }
+        guard isValidUTF8(payload) else { throw GatewayWireError(.schema, "$: invalid UTF-8") }
+
+        var reader = StrictJSON(payload)
+        var versionValue: Int64?
+        var typeValue: String?
+        var body: Range<Int>?
+        try reader.openObject("$")
+        var first = true
+        var seen = Set<String>()
+        while let key = try reader.nextKey("$", first: &first, seen: &seen) {
+            switch key {
+            case "version": versionValue = try reader.int("$.version")
+            case "type": typeValue = try reader.string("$.type")
+            case "body": body = try reader.skipValue("$.body")
+            default: throw GatewayWireError(.schema, "$: unknown field")
+            }
+        }
+        try reader.end()
+        guard versionValue != nil else {
+            throw GatewayWireError(.schema, "$: missing field version")
+        }
+        guard let typeValue else { throw GatewayWireError(.schema, "$: missing field type") }
+        guard let body else { throw GatewayWireError(.schema, "$: missing field body") }
+        guard versionValue == Int64(version) else {
+            throw GatewayWireError(.invalid, "version: not \(version)")
+        }
+        if controlTypes.contains(typeValue) { throw GatewayWireError(.wrongChannel, "") }
+        guard recordTypes.contains(typeValue) else { throw GatewayWireError(.unknownType, "") }
+
+        var bodyReader = StrictJSON(payload, range: body, depth: 1)
+        let message: GatewayRecordMessage
+        switch typeValue {
+        case "connection": message = .connection(try RecordDecode.connection(&bodyReader))
+        case "exchange": message = .exchange(try RecordDecode.exchange(&bodyReader))
+        case "drop-counters": message = .dropCounters(try RecordDecode.dropCounters(&bodyReader))
+        case "alert": message = .alert(try RecordDecode.alert(&bodyReader))
+        default: message = .caCertificate(try RecordDecode.caCertificate(&bodyReader))
+        }
+        try bodyReader.end()
+        return message
+    }
+
+    /// Checks that a CA certificate from `av-proxy` names this run (ruling G6:
+    /// "Aviary Run <run-id>"). The decoder has already checked its form.
+    public static func checkCommonName(
+        ofCertificate pem: String, runID: String
+    ) throws(GatewayWireError) {
+        guard let certificate = RecordDecode.certificate(pem),
+            let name = commonName(certificate), name == caCommonNamePrefix + runID
+        else {
+            throw GatewayWireError(.invalid, "certificate: common name does not name this run")
+        }
+    }
+
+    private static func commonName(_ certificate: SecCertificate) -> String? {
+        var name: CFString?
+        guard SecCertificateCopyCommonName(certificate, &name) == errSecSuccess else { return nil }
+        return name as String?
+    }
+
+    static func isValidUTF8(_ bytes: [UInt8]) -> Bool {
+        var iterator = bytes.makeIterator()
+        var decoder = UTF8()
+        while true {
+            switch decoder.decode(&iterator) {
+            case .scalarValue: continue
+            case .emptyInput: return true
+            case .error: return false
+            }
+        }
+    }
+}
+
+/// The typed decoders of the record bodies, with the checks of `record.go`.
+private enum RecordDecode {
+    static let connectionProtocols: Set<String> = ["http", "https", "dns", "tcp", "udp"]
+    static let visibilities: Set<String> = ["inspected", "metadata-only", "blocked", "dropped"]
+    static let statuses: Set<String> = ["completed", "reset", "refused", "blocked", "timed-out"]
+    static let alertKinds: Set<String> = ["placeholder-misuse", "foreign-credential"]
+
+    static func connection(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayConnection {
+        var c = GatewayConnection(
+            id: 0, startTs: 0, endTs: 0, networkProtocol: "", visibility: "", name: "",
+            address: "", port: 0, sni: "", alpn: "", bytesUp: 0, bytesDown: 0, packetsUp: 0,
+            packetsDown: 0, status: "", ruleId: "", reason: "")
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            let path = "$.body.\(key)"
+            switch key {
+            case "id": c.id = try r.uint(path)
+            case "startTs": c.startTs = try r.int(path)
+            case "endTs": c.endTs = try r.int(path)
+            case "protocol": c.networkProtocol = try r.string(path)
+            case "visibility": c.visibility = try r.string(path)
+            case "name": c.name = try r.string(path)
+            case "address": c.address = try r.string(path)
+            case "port": c.port = Int(try r.int(path))
+            case "sni": c.sni = try r.string(path)
+            case "alpn": c.alpn = try r.string(path)
+            case "bytesUp": c.bytesUp = try r.uint(path)
+            case "bytesDown": c.bytesDown = try r.uint(path)
+            case "packetsUp": c.packetsUp = try r.uint(path)
+            case "packetsDown": c.packetsDown = try r.uint(path)
+            case "status": c.status = try r.string(path)
+            case "ruleId": c.ruleId = try r.string(path)
+            case "reason": c.reason = try r.string(path)
+            default: throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+        }
+        try required(
+            seen,
+            [
+                "id", "startTs", "protocol", "visibility", "bytesUp", "bytesDown", "packetsUp",
+                "packetsDown", "status",
+            ])
+        guard c.id != 0 else { throw invalid("id", "zero") }
+        try Check.count("id", c.id)
+        try Check.time("startTs", c.startTs, required: true)
+        try Check.time("endTs", c.endTs, required: false)
+        if c.endTs != 0 && c.endTs < c.startTs { throw invalid("endTs", "before startTs") }
+        try oneOf("protocol", c.networkProtocol, connectionProtocols)
+        try oneOf("visibility", c.visibility, visibilities)
+        try Check.host("name", c.name, required: false)
+        try Check.address("address", c.address)
+        try Check.port("port", c.port)
+        try Check.host("sni", c.sni, required: false)
+        try Check.text("alpn", c.alpn, GatewayWire.maxALPNBytes, required: false)
+        for (field, value) in [
+            ("bytesUp", c.bytesUp), ("bytesDown", c.bytesDown), ("packetsUp", c.packetsUp),
+            ("packetsDown", c.packetsDown),
+        ] {
+            try Check.count(field, value)
+        }
+        try oneOf("status", c.status, statuses)
+        try Check.identifier("ruleId", c.ruleId, required: false)
+        try Check.text("reason", c.reason, GatewayWire.maxReasonBytes, required: false)
+        return c
+    }
+
+    static func exchange(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayExchange {
+        var e = GatewayExchange(
+            id: 0, connectionId: 0, ts: 0, method: "", host: "", path: "", status: 0, bytesUp: 0,
+            bytesDown: 0, durationMs: 0, ruleId: "", decision: "", reason: "")
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            let path = "$.body.\(key)"
+            switch key {
+            case "id": e.id = try r.uint(path)
+            case "connectionId": e.connectionId = try r.uint(path)
+            case "ts": e.ts = try r.int(path)
+            case "method": e.method = try r.string(path)
+            case "host": e.host = try r.string(path)
+            case "path": e.path = try r.string(path)
+            case "status": e.status = Int(try r.int(path))
+            case "bytesUp": e.bytesUp = try r.uint(path)
+            case "bytesDown": e.bytesDown = try r.uint(path)
+            case "durationMs": e.durationMs = try r.uint(path)
+            case "ruleId": e.ruleId = try r.string(path)
+            case "decision": e.decision = try r.string(path)
+            case "reason": e.reason = try r.string(path)
+            default: throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+        }
+        try required(
+            seen,
+            [
+                "id", "connectionId", "ts", "method", "host", "path", "bytesUp", "bytesDown",
+                "decision",
+            ]
+        )
+        guard e.id != 0 else { throw invalid("id", "zero") }
+        guard e.connectionId != 0 else { throw invalid("connectionId", "zero") }
+        for (field, value) in [
+            ("id", e.id), ("connectionId", e.connectionId), ("bytesUp", e.bytesUp),
+            ("bytesDown", e.bytesDown), ("durationMs", e.durationMs),
+        ] {
+            try Check.count(field, value)
+        }
+        try Check.time("ts", e.ts, required: true)
+        try Check.method("method", e.method)
+        try Check.host("host", e.host, required: true)
+        try Check.requestPath("path", e.path)
+        if e.status != 0 && !(100...599).contains(e.status) {
+            throw invalid("status", "not an HTTP status from 100 to 599")
+        }
+        try Check.identifier("ruleId", e.ruleId, required: false)
+        try oneOf("decision", e.decision, ["allowed", "blocked"])
+        if e.decision == "blocked" && e.reason.isEmpty {
+            throw invalid("reason", "empty for a blocked exchange")
+        }
+        try Check.text("reason", e.reason, GatewayWire.maxReasonBytes, required: false)
+        return e
+    }
+
+    static func dropCounters(
+        _ r: inout StrictJSON
+    ) throws(GatewayWireError) -> [GatewayDropCounter] {
+        var counters: [GatewayDropCounter] = []
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            guard key == "counters" else {
+                throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+            try r.openArray("$.body.counters")
+            var firstElement = true
+            while try r.nextElement(first: &firstElement) {
+                let index = counters.count
+                guard index < GatewayWire.maxDropCounters else {
+                    throw invalid("counters", "more than \(GatewayWire.maxDropCounters) entries")
+                }
+                counters.append(try dropCounter(&r, "$.body.counters[\(index)]"))
+            }
+        }
+        try required(seen, ["counters"])
+        var kinds = Set<String>()
+        for (index, counter) in counters.enumerated() {
+            let field = "counters[\(index)]"
+            try Check.identifier("\(field).kind", counter.kind, required: true)
+            guard kinds.insert(counter.kind).inserted else {
+                throw invalid("\(field).kind", "duplicate kind")
+            }
+            try Check.count("\(field).packets", counter.packets)
+            try Check.time("\(field).firstTs", counter.firstTs, required: false)
+            try Check.time("\(field).lastTs", counter.lastTs, required: false)
+            if counter.firstTs != 0 && counter.lastTs != 0 && counter.lastTs < counter.firstTs {
+                throw invalid("\(field).lastTs", "before firstTs")
+            }
+        }
+        return counters
+    }
+
+    private static func dropCounter(
+        _ r: inout StrictJSON, _ path: String
+    ) throws(GatewayWireError) -> GatewayDropCounter {
+        var counter = GatewayDropCounter(kind: "", packets: 0, firstTs: 0, lastTs: 0)
+        var seen = Set<String>()
+        var first = true
+        try r.openObject(path)
+        while let key = try r.nextKey(path, first: &first, seen: &seen) {
+            switch key {
+            case "kind": counter.kind = try r.string("\(path).kind")
+            case "packets": counter.packets = try r.uint("\(path).packets")
+            case "firstTs": counter.firstTs = try r.int("\(path).firstTs")
+            case "lastTs": counter.lastTs = try r.int("\(path).lastTs")
+            default: throw GatewayWireError(.schema, "\(path): unknown field")
+            }
+        }
+        for name in ["kind", "packets"] where !seen.contains(name) {
+            throw GatewayWireError(.schema, "\(path): missing field \(name)")
+        }
+        return counter
+    }
+
+    static func alert(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayAlert {
+        var a = GatewayAlert(
+            ts: 0, kind: "", host: "", slot: "", connectionId: 0, exchangeId: 0, detail: "")
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            let path = "$.body.\(key)"
+            switch key {
+            case "ts": a.ts = try r.int(path)
+            case "kind": a.kind = try r.string(path)
+            case "host": a.host = try r.string(path)
+            case "slot": a.slot = try r.string(path)
+            case "connectionId": a.connectionId = try r.uint(path)
+            case "exchangeId": a.exchangeId = try r.uint(path)
+            case "detail": a.detail = try r.string(path)
+            default: throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+        }
+        try required(seen, ["ts", "kind", "host", "detail"])
+        try Check.time("ts", a.ts, required: true)
+        try oneOf("kind", a.kind, alertKinds)
+        try Check.host("host", a.host, required: true)
+        try Check.identifier("slot", a.slot, required: false)
+        try Check.count("connectionId", a.connectionId)
+        try Check.count("exchangeId", a.exchangeId)
+        try Check.text("detail", a.detail, GatewayWire.maxReasonBytes, required: true)
+        return a
+    }
+
+    static func caCertificate(_ r: inout StrictJSON) throws(GatewayWireError) -> String {
+        var pem: String?
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            guard key == "certificate" else {
+                throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+            pem = try r.string("$.body.certificate")
+        }
+        guard let pem else { throw GatewayWireError(.schema, "$.body: missing field certificate") }
+        guard !pem.isEmpty else { throw invalid("certificate", "empty") }
+        guard pem.utf8.count <= GatewayWire.maxCertificateBytes else {
+            throw invalid("certificate", "longer than \(GatewayWire.maxCertificateBytes) bytes")
+        }
+        guard let certificate = certificate(pem) else {
+            throw invalid("certificate", "not exactly one PEM certificate")
+        }
+        guard isCA(certificate) else { throw invalid("certificate", "not a CA certificate") }
+        guard isP256(certificate) else {
+            throw invalid("certificate", "not for an ECDSA P-256 key")
+        }
+        return pem
+    }
+
+    private static let pemHeader = "-----BEGIN CERTIFICATE-----\n"
+    private static let pemFooter = "-----END CERTIFICATE-----\n"
+
+    /// The certificate of exactly one PEM block in the canonical form `pem.EncodeToMemory`
+    /// writes: no text around it, no PEM headers, lines of 64 characters.
+    static func certificate(_ pem: String) -> SecCertificate? {
+        guard pem.hasPrefix(pemHeader), pem.hasSuffix(pemFooter),
+            pem.utf8.count > pemHeader.utf8.count + pemFooter.utf8.count
+        else { return nil }
+        let middle = pem.dropFirst(pemHeader.count).dropLast(pemFooter.count)
+        let text = middle.replacingOccurrences(of: "\n", with: "")
+        guard let der = Data(base64Encoded: text), !der.isEmpty else { return nil }
+        let canonical =
+            pemHeader
+            + der.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+            + "\n" + pemFooter
+        guard canonical == pem else { return nil }
+        return SecCertificateCreateWithData(nil, der as CFData)
+    }
+
+    private static func isP256(_ certificate: SecCertificate) -> Bool {
+        guard let key = SecCertificateCopyKey(certificate),
+            let attributes = SecKeyCopyAttributes(key) as? [String: Any],
+            let type = attributes[kSecAttrKeyType as String] as? String,
+            type == (kSecAttrKeyTypeECSECPrimeRandom as String)
+        else { return false }
+        let bits = attributes[kSecAttrKeySizeInBits as String] as? Int
+        return bits == 256
+    }
+
+    /// True when the basic constraints say the certificate is a CA.
+    private static func isCA(_ certificate: SecCertificate) -> Bool {
+        let keys = [kSecOIDBasicConstraints] as CFArray
+        guard let values = SecCertificateCopyValues(certificate, keys, nil) as? [String: Any],
+            let constraints = values[kSecOIDBasicConstraints as String] as? [String: Any],
+            let entries = constraints[kSecPropertyKeyValue as String] as? [[String: Any]]
+        else { return false }
+        for entry in entries {
+            let label = entry[kSecPropertyKeyLabel as String] as? String
+            let value = entry[kSecPropertyKeyValue as String] as? String
+            if label == "Certificate Authority" { return value == "Yes" }
+        }
+        return false
+    }
+
+    private static func required(
+        _ seen: Set<String>, _ names: [String]
+    ) throws(GatewayWireError) {
+        for name in names where !seen.contains(name) {
+            throw GatewayWireError(.schema, "$.body: missing field \(name)")
+        }
+    }
+
+    private static func oneOf(
+        _ field: String, _ value: String, _ allowed: Set<String>
+    ) throws(GatewayWireError) {
+        guard allowed.contains(value) else {
+            throw invalid(field, "not one of \(allowed.sorted().joined(separator: ", "))")
+        }
+    }
+
+    private static func invalid(_ field: String, _ rule: String) -> GatewayWireError {
+        GatewayWireError(.invalid, "\(field): \(rule)")
+    }
+}
+
+// MARK: Field checks
+
+/// The field checks of `limits.go`, kept in step with it (review A-8).
+enum Check {
+    static func invalid(_ field: String, _ rule: String) -> GatewayWireError {
+        GatewayWireError(.invalid, "\(field): \(rule)")
+    }
+
+    /// No control character and no line or paragraph separator.
+    static func isPrintable(_ text: String) -> Bool {
+        text.unicodeScalars.allSatisfy { scalar in
+            let v = scalar.value
+            return !(v < 0x20 || v == 0x7f || (v >= 0x80 && v < 0xa0) || v == 0x2028 || v == 0x2029)
+        }
+    }
+
+    static func text(
+        _ field: String, _ text: String, _ max: Int, required: Bool
+    ) throws(GatewayWireError) {
+        if text.isEmpty {
+            if required { throw invalid(field, "empty") }
+            return
+        }
+        guard text.utf8.count <= max else { throw invalid(field, "longer than \(max) bytes") }
+        guard isPrintable(text) else { throw invalid(field, "control character") }
+    }
+
+    private static func isLowerAlnum(_ b: UInt8) -> Bool {
+        (b >= 0x61 && b <= 0x7A) || (b >= 0x30 && b <= 0x39)
+    }
+
+    /// `^[a-z0-9][a-z0-9-]*$`.
+    static func isIdentifier(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard let first = bytes.first, isLowerAlnum(first) else { return false }
+        return bytes.allSatisfy { isLowerAlnum($0) || $0 == 0x2D }
+    }
+
+    static func identifier(
+        _ field: String, _ text: String, required: Bool
+    ) throws(GatewayWireError) {
+        if text.isEmpty {
+            if required { throw invalid(field, "empty") }
+            return
+        }
+        guard text.utf8.count <= GatewayWire.maxIdentifierBytes else {
+            throw invalid(field, "longer than \(GatewayWire.maxIdentifierBytes) bytes")
+        }
+        guard isIdentifier(text) else { throw invalid(field, "not in the allowed form") }
+    }
+
+    /// `^[A-Z]+$`, at most 16 bytes, required.
+    static func method(_ field: String, _ text: String) throws(GatewayWireError) {
+        guard !text.isEmpty else { throw invalid(field, "empty") }
+        guard text.utf8.count <= GatewayWire.maxMethodBytes else {
+            throw invalid(field, "longer than \(GatewayWire.maxMethodBytes) bytes")
+        }
+        guard text.utf8.allSatisfy({ $0 >= 0x41 && $0 <= 0x5A }) else {
+            throw invalid(field, "not in the allowed form")
+        }
+    }
+
+    /// The token grammar of RFC 9110, lower case.
+    static func isHeaderNameByte(_ b: UInt8) -> Bool {
+        isLowerAlnum(b) || Array("!#$%&'*+.^_|~-".utf8).contains(b)
+    }
+
+    /// One label of `hostPatternRE`: `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`.
+    private static func isLabel(_ label: ArraySlice<UInt8>) -> Bool {
+        guard let first = label.first, let last = label.last, label.count <= 63,
+            isLowerAlnum(first), isLowerAlnum(last)
+        else { return false }
+        return label.allSatisfy { isLowerAlnum($0) || $0 == 0x2D }
+    }
+
+    /// The policy's name rules: not `localhost` or a name under it, and a last label that a
+    /// resolver cannot read as a number.
+    private static func isHostName(_ labels: [ArraySlice<UInt8>]) -> Bool {
+        let name = labels.map { String(decoding: $0, as: UTF8.self) }
+        if name.last == "localhost" { return false }
+        guard let last = labels.last else { return false }
+        if last.starts(with: Array("0x".utf8)) {
+            return !last.dropFirst(2).allSatisfy {
+                ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66)
+            }
+        }
+        return !last.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
+    }
+
+    /// An exact name, or `*.` and a name (`checkHostPattern`).
+    static func isHostPattern(_ text: String) -> Bool {
+        guard !text.isEmpty, text.utf8.count <= GatewayWire.maxHostBytes else { return false }
+        var bytes = Array(text.utf8)[...]
+        if bytes.starts(with: Array("*.".utf8)) { bytes = bytes.dropFirst(2) }
+        let labels = bytes.split(separator: 0x2E, omittingEmptySubsequences: false)
+        guard labels.allSatisfy(isLabel) else { return false }
+        return isHostName(labels)
+    }
+
+    /// A host seen on a request: a name, or an IP address in canonical form with no zone.
+    static func host(_ field: String, _ text: String, required: Bool) throws(GatewayWireError) {
+        if text.isEmpty {
+            if required { throw invalid(field, "empty") }
+            return
+        }
+        guard text.utf8.count <= GatewayWire.maxHostBytes else {
+            throw invalid(field, "longer than \(GatewayWire.maxHostBytes) bytes")
+        }
+        if text.hasPrefix("*.") { throw invalid(field, "a pattern is not a host") }
+        if let canonical = IPText.canonical(text) {
+            guard canonical == text else {
+                throw invalid(field, "not an IP address in canonical form")
+            }
+            return
+        }
+        guard isHostPattern(text) else { throw invalid(field, "not in the allowed form") }
+    }
+
+    static func address(_ field: String, _ text: String) throws(GatewayWireError) {
+        if text.isEmpty { return }
+        guard text.utf8.count <= GatewayWire.maxAddressBytes else {
+            throw invalid(field, "longer than \(GatewayWire.maxAddressBytes) bytes")
+        }
+        guard IPText.canonical(text) == text else {
+            throw invalid(field, "not an IP address in canonical form")
+        }
+    }
+
+    static func requestPath(_ field: String, _ text: String) throws(GatewayWireError) {
+        try self.text(field, text, GatewayWire.maxPathBytes, required: true)
+        if text == "*" { return }
+        guard text.hasPrefix("/"), !text.utf8.contains(where: { $0 == 0x20 || $0 == 0x09 }) else {
+            throw invalid(field, "not an origin-form path")
+        }
+    }
+
+    /// `^/(([^/*\s]+|\*)/)*([^/*\s]*|\*|\*\*)$`, where `\s` is ASCII white space.
+    static func isPathPattern(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard bytes.first == 0x2F else { return false }
+        let segments = bytes.dropFirst().split(separator: 0x2F, omittingEmptySubsequences: false)
+        let space: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0C, 0x0D]
+        func plain(_ s: ArraySlice<UInt8>) -> Bool {
+            !s.contains(0x2A) && !s.contains(where: { space.contains($0) })
+        }
+        for (index, segment) in segments.enumerated() {
+            let isLast = index == segments.count - 1
+            if isLast {
+                if segment.elementsEqual([0x2A]) || segment.elementsEqual([0x2A, 0x2A]) {
+                    continue
+                }
+                guard plain(segment) else { return false }
+            } else {
+                if segment.elementsEqual([0x2A]) { continue }
+                guard !segment.isEmpty, plain(segment) else { return false }
+            }
+        }
+        return true
+    }
+
+    /// A CIDR range whose host bits are zero.
+    static func isMaskedCIDR(_ text: String) -> Bool {
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, let bits = Int(parts[1]), String(bits) == parts[1],
+            let bytes = IPText.bytes(String(parts[0])),
+            IPText.canonical(String(parts[0])) == String(parts[0]),
+            bits >= 0, bits <= bytes.count * 8
+        else { return false }
+        for index in 0..<bytes.count {
+            let kept = max(0, min(8, bits - index * 8))
+            let mask: UInt8 = kept == 0 ? 0 : UInt8(truncatingIfNeeded: 0xFF << (8 - kept))
+            if bytes[index] & ~mask != 0 { return false }
+        }
+        return true
+    }
+
+    static func port(_ field: String, _ port: Int) throws(GatewayWireError) {
+        if port == 0 { return }
+        guard (1...65535).contains(port) else {
+            throw invalid(field, "not a port from 1 to 65535")
+        }
+    }
+
+    static func count(_ field: String, _ value: UInt64) throws(GatewayWireError) {
+        guard value <= UInt64(GatewayWire.maxSafeInteger) else {
+            throw invalid(field, "above 2^53 - 1")
+        }
+    }
+
+    static func time(_ field: String, _ value: Int64, required: Bool) throws(GatewayWireError) {
+        if value == 0 && !required { return }
+        guard value > 0, value <= GatewayWire.maxSafeInteger else {
+            throw invalid(field, "not a time in microseconds since 1970")
+        }
+    }
+}
+
+/// IP addresses in text, in the canonical form of Go's `netip.Addr.String`.
+enum IPText {
+    /// The address bytes: 4 for IPv4, 16 for IPv6. nil when `text` is neither, or has a zone.
+    static func bytes(_ text: String) -> [UInt8]? {
+        var v4 = in_addr()
+        if inet_pton(AF_INET, text, &v4) == 1 {
+            return withUnsafeBytes(of: &v4) { Array($0) }
+        }
+        var v6 = in6_addr()
+        if inet_pton(AF_INET6, text, &v6) == 1 {
+            return withUnsafeBytes(of: &v6) { Array($0) }
+        }
+        return nil
+    }
+
+    /// The canonical text of an address, or nil when `text` is not one.
+    static func canonical(_ text: String) -> String? {
+        guard let bytes = bytes(text) else { return nil }
+        if bytes.count == 4 { return bytes.map(String.init).joined(separator: ".") }
+        if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF {
+            return "::ffff:" + bytes[12...].map(String.init).joined(separator: ".")
+        }
+        let words = (0..<8).map { UInt16(bytes[$0 * 2]) << 8 | UInt16(bytes[$0 * 2 + 1]) }
+        // RFC 5952: the first longest run of two or more zero words becomes "::".
+        var bestStart = -1
+        var bestLength = 0
+        var index = 0
+        while index < 8 {
+            if words[index] == 0 {
+                var end = index
+                while end < 8 && words[end] == 0 { end += 1 }
+                if end - index > bestLength {
+                    bestStart = index
+                    bestLength = end - index
+                }
+                index = end
+            } else {
+                index += 1
+            }
+        }
+        if bestLength < 2 { bestStart = -1 }
+        var out = ""
+        index = 0
+        while index < 8 {
+            if index == bestStart {
+                out += "::"
+                index += bestLength
+                continue
+            }
+            if !out.isEmpty && !out.hasSuffix(":") { out += ":" }
+            out += String(words[index], radix: 16)
+            index += 1
+        }
+        return out
+    }
+}
+
+// MARK: Strict JSON
+
+/// A reader of one JSON text that the typed decoders drive field by field, so a frame is refused
+/// at the first unknown field or wrong type without reading the rest (review A-7). It builds no
+/// tree. The input is already valid UTF-8.
+struct StrictJSON {
+    private let bytes: [UInt8]
+    private var index: Int
+    private let endIndex: Int
+    private var depth: Int
+
+    init(_ bytes: [UInt8]) {
+        self.bytes = bytes
+        self.index = 0
+        self.endIndex = bytes.count
+        self.depth = 0
+    }
+
+    /// A reader of the value at `range`, nested `depth` levels deep in its frame.
+    init(_ bytes: [UInt8], range: Range<Int>, depth: Int) {
+        self.bytes = bytes
+        self.index = range.lowerBound
+        self.endIndex = range.upperBound
+        self.depth = depth
+    }
+
+    private static func schema(_ path: String, _ rule: String) -> GatewayWireError {
+        GatewayWireError(.schema, "\(path): \(rule)")
+    }
+
+    private static let invalidJSON = GatewayWireError(.schema, "$: invalid JSON")
+
+    private mutating func skipSpace() {
+        while index < endIndex {
+            switch bytes[index] {
+            case 0x20, 0x09, 0x0A, 0x0D: index += 1
+            default: return
+            }
+        }
+    }
+
+    private mutating func peek() -> UInt8? {
+        skipSpace()
+        return index < endIndex ? bytes[index] : nil
+    }
+
+    private mutating func literal(_ text: String) -> Bool {
+        let expected = Array(text.utf8)
+        guard index + expected.count <= endIndex,
+            bytes[index..<(index + expected.count)].elementsEqual(expected)
+        else { return false }
+        index += expected.count
+        return true
+    }
+
+    /// Refuses null and a value of another JSON type before a typed read.
+    private mutating func expectStart(
+        _ path: String, _ want: String, _ accepts: (UInt8) -> Bool
+    ) throws(GatewayWireError) -> UInt8 {
+        guard let next = peek() else { throw Self.invalidJSON }
+        if next == 0x6E {
+            guard literal("null") else { throw Self.invalidJSON }
+            throw Self.schema(path, "null refused")
+        }
+        guard accepts(next) else {
+            try skipAny()
+            throw Self.schema(path, "want \(want)")
+        }
+        return next
+    }
+
+    mutating func openObject(_ path: String) throws(GatewayWireError) {
+        _ = try expectStart(path, "an object") { $0 == 0x7B }
+        try enter()
+        index += 1
+    }
+
+    mutating func openArray(_ path: String) throws(GatewayWireError) {
+        _ = try expectStart(path, "an array") { $0 == 0x5B }
+        try enter()
+        index += 1
+    }
+
+    private mutating func enter() throws(GatewayWireError) {
+        depth += 1
+        guard depth <= GatewayWire.maxDepth else {
+            throw Self.schema("$", "nesting deeper than \(GatewayWire.maxDepth)")
+        }
+    }
+
+    /// The next key of the object, or nil at its end. Refuses a duplicate key.
+    mutating func nextKey(
+        _ path: String, first: inout Bool, seen: inout Set<String>
+    ) throws(GatewayWireError) -> String? {
+        guard let next = peek() else { throw Self.invalidJSON }
+        if next == 0x7D {
+            index += 1
+            depth -= 1
+            return nil
+        }
+        if !first {
+            guard next == 0x2C else { throw Self.invalidJSON }
+            index += 1
+        }
+        first = false
+        guard peek() == 0x22 else { throw Self.invalidJSON }
+        let key = try rawString()
+        guard peek() == 0x3A else { throw Self.invalidJSON }
+        index += 1
+        guard seen.insert(key).inserted else { throw Self.schema(path, "duplicate key") }
+        return key
+    }
+
+    /// True when the array has another element.
+    mutating func nextElement(first: inout Bool) throws(GatewayWireError) -> Bool {
+        guard let next = peek() else { throw Self.invalidJSON }
+        if next == 0x5D {
+            index += 1
+            depth -= 1
+            return false
+        }
+        if !first {
+            guard next == 0x2C else { throw Self.invalidJSON }
+            index += 1
+        }
+        first = false
+        return true
+    }
+
+    mutating func string(_ path: String) throws(GatewayWireError) -> String {
+        _ = try expectStart(path, "a string") { $0 == 0x22 }
+        return try rawString()
+    }
+
+    mutating func int(_ path: String) throws(GatewayWireError) -> Int64 {
+        let text = try integerText(path)
+        guard let value = Int64(text) else { throw Self.schema(path, "want an integer in range") }
+        return value
+    }
+
+    mutating func uint(_ path: String) throws(GatewayWireError) -> UInt64 {
+        let text = try integerText(path)
+        guard !text.hasPrefix("-"), let value = UInt64(text) else {
+            throw Self.schema(path, "want a non-negative integer in range")
+        }
+        return value
+    }
+
+    private mutating func integerText(_ path: String) throws(GatewayWireError) -> String {
+        _ = try expectStart(path, "an integer") { $0 == 0x2D || ($0 >= 0x30 && $0 <= 0x39) }
+        let number = try rawNumber()
+        guard !number.isFraction else { throw Self.schema(path, "want an integer in range") }
+        return number.text
+    }
+
+    /// Skips one value of any type and returns its byte range. Checks its syntax and its
+    /// depth only.
+    mutating func skipValue(_ path: String) throws(GatewayWireError) -> Range<Int> {
+        guard let next = peek() else { throw Self.invalidJSON }
+        if next == 0x6E {
+            guard literal("null") else { throw Self.invalidJSON }
+            throw Self.schema(path, "null refused")
+        }
+        let start = index
+        try skipAny()
+        return start..<index
+    }
+
+    private mutating func skipAny() throws(GatewayWireError) {
+        guard let next = peek() else { throw Self.invalidJSON }
+        switch next {
+        case 0x7B:
+            try enter()
+            index += 1
+            var first = true
+            while true {
+                guard let c = peek() else { throw Self.invalidJSON }
+                if c == 0x7D {
+                    index += 1
+                    depth -= 1
+                    return
+                }
+                if !first {
+                    guard c == 0x2C else { throw Self.invalidJSON }
+                    index += 1
+                }
+                first = false
+                guard peek() == 0x22 else { throw Self.invalidJSON }
+                _ = try rawString()
+                guard peek() == 0x3A else { throw Self.invalidJSON }
+                index += 1
+                try skipAny()
+            }
+        case 0x5B:
+            try enter()
+            index += 1
+            var first = true
+            while try nextElement(first: &first) { try skipAny() }
+        case 0x22:
+            _ = try rawString()
+        case 0x74:
+            guard literal("true") else { throw Self.invalidJSON }
+        case 0x66:
+            guard literal("false") else { throw Self.invalidJSON }
+        case 0x6E:
+            guard literal("null") else { throw Self.invalidJSON }
+        default:
+            _ = try rawNumber()
+        }
+    }
+
+    /// Only white space may follow the value.
+    mutating func end() throws(GatewayWireError) {
+        skipSpace()
+        guard index == endIndex else { throw Self.schema("$", "trailing bytes after the value") }
+    }
+
+    /// A number in JSON grammar: `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`.
+    private mutating func rawNumber() throws(GatewayWireError) -> (text: String, isFraction: Bool) {
+        let start = index
+        func digit(_ i: Int) -> Bool { i < endIndex && bytes[i] >= 0x30 && bytes[i] <= 0x39 }
+        if index < endIndex && bytes[index] == 0x2D { index += 1 }
+        guard digit(index) else { throw Self.invalidJSON }
+        if bytes[index] == 0x30 {
+            index += 1
+        } else {
+            while digit(index) { index += 1 }
+        }
+        var isFraction = false
+        if index < endIndex && bytes[index] == 0x2E {
+            index += 1
+            guard digit(index) else { throw Self.invalidJSON }
+            while digit(index) { index += 1 }
+            isFraction = true
+        }
+        if index < endIndex && (bytes[index] == 0x65 || bytes[index] == 0x45) {
+            index += 1
+            if index < endIndex && (bytes[index] == 0x2B || bytes[index] == 0x2D) { index += 1 }
+            guard digit(index) else { throw Self.invalidJSON }
+            while digit(index) { index += 1 }
+            isFraction = true
+        }
+        return (String(decoding: bytes[start..<index], as: UTF8.self), isFraction)
+    }
+
+    /// A string at `index`, which holds the opening quote. Refuses a raw control character, a
+    /// bad escape and a lone surrogate.
+    private mutating func rawString() throws(GatewayWireError) -> String {
+        index += 1
+        var out: [UInt8] = []
+        while true {
+            guard index < endIndex else { throw Self.invalidJSON }
+            let c = bytes[index]
+            index += 1
+            switch c {
+            case 0x22:
+                return String(decoding: out, as: UTF8.self)
+            case 0x5C:
+                guard index < endIndex else { throw Self.invalidJSON }
+                let e = bytes[index]
+                index += 1
+                switch e {
+                case 0x22, 0x5C, 0x2F: out.append(e)
+                case 0x62: out.append(0x08)
+                case 0x66: out.append(0x0C)
+                case 0x6E: out.append(0x0A)
+                case 0x72: out.append(0x0D)
+                case 0x74: out.append(0x09)
+                case 0x75:
+                    var scalar = try hex4()
+                    if (0xD800...0xDBFF).contains(scalar) {
+                        guard literal("\\u") else { throw Self.invalidJSON }
+                        let low = try hex4()
+                        guard (0xDC00...0xDFFF).contains(low) else { throw Self.invalidJSON }
+                        scalar = 0x10000 + ((scalar - 0xD800) << 10) + (low - 0xDC00)
+                    } else if (0xDC00...0xDFFF).contains(scalar) {
+                        throw Self.invalidJSON
+                    }
+                    guard let value = Unicode.Scalar(scalar) else { throw Self.invalidJSON }
+                    out.append(contentsOf: Array(String(Character(value)).utf8))
+                default:
+                    throw Self.invalidJSON
+                }
+            case 0..<0x20:
+                throw Self.invalidJSON
+            default:
+                out.append(c)
+            }
+        }
+    }
+
+    private mutating func hex4() throws(GatewayWireError) -> UInt32 {
+        guard index + 4 <= endIndex else { throw Self.invalidJSON }
+        var value: UInt32 = 0
+        for _ in 0..<4 {
+            let c = bytes[index]
+            index += 1
+            let digit: UInt8
+            switch c {
+            case 0x30...0x39: digit = c - 0x30
+            case 0x61...0x66: digit = c - 0x61 + 10
+            case 0x41...0x46: digit = c - 0x41 + 10
+            default: throw Self.invalidJSON
+            }
+            value = value << 4 | UInt32(digit)
+        }
+        return value
+    }
+}
+
+// MARK: Rate limit
+
+/// The record budget of one run (ruling G15). Each frame reserves its share; the reader waits
+/// the time this returns before it decodes the frame.
+final class RecordPacer: Sendable {
+    private struct State {
+        var frames: Double
+        var bytes: Double
+        var last: ContinuousClock.Instant
+    }
+
+    private let state: Mutex<State>
+    private let framesPerSecond: Double
+    private let frameBurst: Double
+    private let bytesPerSecond: Double
+    private let byteBurst: Double
+
+    init(
+        framesPerSecond: Double = GatewayWire.recordsPerSecond,
+        frameBurst: Double = GatewayWire.recordBurst,
+        bytesPerSecond: Double = GatewayWire.recordBytesPerSecond,
+        byteBurst: Double = GatewayWire.recordByteBurst
+    ) {
+        self.framesPerSecond = framesPerSecond
+        self.frameBurst = frameBurst
+        self.bytesPerSecond = bytesPerSecond
+        self.byteBurst = byteBurst
+        state = Mutex(State(frames: frameBurst, bytes: byteBurst, last: .now))
+    }
+
+    /// Reserves one frame of `size` bytes and returns how long to wait before it is read.
+    func reserve(bytes size: Int) -> Duration {
+        state.withLock { state in
+            let now = ContinuousClock.now
+            let elapsed = now - state.last
+            let seconds =
+                Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+            state.last = now
+            state.frames = min(frameBurst, state.frames + seconds * framesPerSecond) - 1
+            state.bytes = min(byteBurst, state.bytes + seconds * bytesPerSecond) - Double(size)
+            let wait = max(0, -state.frames / framesPerSecond, -state.bytes / bytesPerSecond)
+            return .nanoseconds(Int64(wait * 1e9))
+        }
+    }
+}

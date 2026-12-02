@@ -24,6 +24,8 @@ public enum RunInterruption: Sendable, Equatable {
     case clientClosed
     /// The daemon restarted (`recover()`).
     case daemonRestarted
+    /// The run's network gateway ended on its own (ADR 0007): the run ends as a Stop does.
+    case gatewayStopped
 }
 
 /// How a run ended.
@@ -45,11 +47,14 @@ enum RunEvent: Sendable {
     case readyTimeout
     case graceOver
     case flood
+    /// The run's network gateway ended on its own, with its message (ADR 0007).
+    case gatewayStopped(String)
 
     /// An event that ends a run which has not reached Running.
     var abortsStart: Bool {
         switch self {
-        case .vmStopped, .clientClosed, .relayFailed, .stopRequested, .flood: true
+        case .vmStopped, .clientClosed, .relayFailed, .stopRequested, .flood, .gatewayStopped:
+            true
         default: false
         }
     }
@@ -161,6 +166,12 @@ final class RunSession {
     var image: RunImage?
     var vm: RunVMHandle?
     var vmStopped = false
+    /// The variables that carry the gateway's placeholders. Never logged.
+    var gatewayEnvironment: [String: String] = [:]
+    /// The run CA certificate in PEM, empty when this setup has no gateway.
+    var caCertificate = ""
+    /// The gateway's message when it ended on its own (ADR 0007).
+    var gatewayStopped: String?
     var projectShare: (any RunProjectShare)?
     var terminal: RunTerminal?
     var workspace: RunWorkspaceOutcome?

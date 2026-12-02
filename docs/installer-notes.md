@@ -145,6 +145,15 @@ What the installer must do:
    install time.
 4. macOS shows no permission prompt for our network path today (our own netstack, no packet
    filter, no VPN profile). If that changes, the installer text must change with it.
+5. Every build and run reaches the network through Aviary's own gateway. The gateway answers
+   HTTPS with a CA of its own that lives for one build or run. A base build therefore
+   downloads Node.js and the agent only after the guest has that CA (M3 plan ruling G25). A
+   Mac behind a firewall that inspects TLS adds a second CA in front of ours; the helpers
+   then check the upstream with the system's trust store. Unknown whether that works.
+6. macOS fact, tested on 27.2.1: a socket handed to another process over a Unix socket is
+   lost if the sender closes its end before the receiver has taken it. The helpers keep the
+   sent end open until the receiver confirms it (M3 plan ruling G24). Test the gateway on the
+   oldest supported macOS; this behaviour is not documented by Apple.
 
 ## 8. Update and uninstall
 
@@ -189,13 +198,33 @@ version tried so far:
 - A violation is logged without the remote address, only the port.
 - The image builder needs `TMPDIR` inside its work folder, and its output folder must exist
   before it starts.
+- The image builder reads its inputs from `Contents/Resources` (`INPUTS_DIR`) and its profile
+  from `Contents/Resources/sandbox`. The sandbox works on real paths, so these must be real
+  files inside the bundle. A bundle whose resources are symbolic links to another folder does
+  not work: the helper is refused its inputs. The installer must copy, never link.
 - `sandbox-exec` is marked deprecated by Apple but ships with the system. If a later macOS
   removes it or changes the profile language, the helpers will not start.
 
 Before the installer ships: run `tests/security/sandbox-*.sh` on the oldest and the newest
 supported macOS, and from an install path with a space and a non-ASCII letter.
 
-## 10. Test list before the installer ships
+## 10. Credentials in the Keychain
+
+Built in M3. The Keychain code has run against a fake only; no real item has been written yet.
+
+- Each credential slot is one generic password in the user's login Keychain, service
+  `com.iraven.aviary.credential.<slot>`, never synchronised to iCloud.
+- The Keychain is one per user, and a data folder is one per root. A daemon on any root but
+  the real `~/.aviary` uses the prefix `com.iraven.aviary.credential.root-<...>.`, so a Debug
+  or test daemon cannot see or change a slot of the installed app.
+- macOS ties an item of the login Keychain to the signature of the program that wrote it. With
+  ad-hoc signing every new build is another program, so an update can make macOS ask the user
+  to allow access again, or refuse silently. A Developer ID signature that stays the same
+  across versions avoids this. Test it with two versions before the installer ships.
+- The uninstaller must name these items: removing the app and the data folder leaves them.
+  `aviary credential remove <slot>` deletes one.
+
+## 11. Test list before the installer ships
 
 Run each on a Mac that never had the repository or Xcode:
 
@@ -210,5 +239,6 @@ Run each on a Mac that never had the repository or Xcode:
 9. Logout, restart, and sleep during a run.
 10. An Intel Mac and macOS 14: the refusal sentence appears.
 11. The sandbox tests of section 9 on each macOS version above.
+12. A credential set with one version of the app and read after an update to the next.
 
 Record each result in `docs/owner-test-plan.md`.

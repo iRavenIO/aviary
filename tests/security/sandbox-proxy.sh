@@ -24,9 +24,10 @@ check_shared_base
 check_no_user_paths
 
 # (1) The real helper, with stream sockets from av-netstack and to
-# av-injector and two pipes for control and records. It loads every schema in
-# the rules folder before it waits.
-check_helper_waits stream,stream,pipe,pipe "$SCRATCH/av-proxy" "${P[@]}" -- \
+# av-injector, a pipe for control and a pipe for its records (the CA
+# certificate is its first record). It loads every schema in the rules folder
+# before it waits.
+check_helper_waits stream,stream,pipe,records "$SCRATCH/av-proxy" "${P[@]}" -- \
 	--netstack-fd 3 --injector-fd 4 --control-fd 5 --record-fd 6 --rules "$RULES" --run-id sandbox-test
 
 # The same helper given a rules folder outside RULES_DIR cannot load it.

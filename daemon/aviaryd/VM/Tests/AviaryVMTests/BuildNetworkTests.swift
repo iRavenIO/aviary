@@ -8,8 +8,9 @@ import Testing
 
 @testable import AviaryVM
 
-// The build network of task 27 in a Debug build: av-netstack for build and run VMs, and the gateway crash of ADR 0007 when the helper dies. The helper here is /bin/sleep or
-// /bin/sh, never a real netstack, and no VM boots.
+// Every VM's network from M3 on: a RunGateway per VM, and the gateway crash of ADR 0007 when a
+// helper dies. The helpers here are shell scripts in a temporary folder under open test
+// profiles, never the real helpers, and no VM boots.
 
 /// Collects the messages of the attacher and the network.
 private final class Messages: Sendable {
@@ -23,19 +24,79 @@ private final class Messages: Sendable {
     func lose(_ vm: VMID, _ message: String) { losses.withLock { $0.append((vm, message)) } }
 }
 
-private let sleepFor30: @Sendable (String) -> [String] = { _ in ["30"] }
-
-private func attacher(
-    _ messages: Messages, executable: String = "/bin/sleep",
-    arguments: @escaping @Sendable (String) -> [String] = sleepFor30
-) -> NetstackAttacher {
-    NetstackAttacher(
-        executable: URL(fileURLWithPath: executable), arguments: arguments,
-        log: { messages.add($0) }, onGatewayStopped: { messages.lose($0, $1) })
-}
-
 private let vmID = VMID(rawValue: "vm-027")
 private let mac = "02:00:00:aa:bb:01"
+private let runID = "run-test-1"
+
+/// A CA certificate for "Aviary Run run-test-1", made with openssl; the key was thrown away.
+private let caPEM = """
+    -----BEGIN CERTIFICATE-----
+    MIIBdTCCARqgAwIBAgIUUdJXGd2TIzAssipOmqlEKuArEi4wCgYIKoZIzj0EAwIw
+    IDEeMBwGA1UEAwwVQXZpYXJ5IFJ1biBydW4tdGVzdC0xMB4XDTI2MTIwMjExNTkw
+    MFoXDTM2MTEyOTExNTkwMFowIDEeMBwGA1UEAwwVQXZpYXJ5IFJ1biBydW4tdGVz
+    dC0xMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeQXK5xEc3YR9f1VMzkEeSpVd
+    zHIGb2ly3IGik0p5hzpC2mGmPTUqwmDjBhTF76/z93qCy5j+bBZoorLXshAOuaMy
+    MDAwHQYDVR0OBBYEFDnfxGgj5HIfoWvirzyFhaq5xotFMA8GA1UdEwEB/wQFMAMB
+    Af8wCgYIKoZIzj0EAwIDSQAwRgIhALhEgMUt4W2d43cUCY61eHmjHwJuHLb73z2B
+    UM18Mta8AiEAw9hJBZDqv5u8li+pEGRaMOoLge9PCErqc2ogg4K0XAw=
+    -----END CERTIFICATE-----
+
+    """
+
+/// Fake helpers, profiles and a rules folder in a temporary folder.
+private final class FakeHelpers: Sendable {
+    let folder: URL
+    var helpers: URL { folder.appendingPathComponent("helpers") }
+    var sandbox: URL { folder.appendingPathComponent("sandbox") }
+    var rules: URL { folder.appendingPathComponent("rules") }
+
+    init() throws {
+        let resolved = try #require(realpath(NSTemporaryDirectory(), nil))
+        defer { free(resolved) }
+        folder = URL(fileURLWithPath: String(cString: resolved)).appendingPathComponent(
+            "aviary-buildnetwork-helpers-\(UUID().uuidString)")
+        for sub in [helpers, sandbox, rules] {
+            try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        }
+        for helper in GatewayHelper.allCases {
+            try "(version 1)\n(allow default)\n(allow file-read* (literal (param \"HELPER\")))\n"
+                .write(
+                    to: sandbox.appendingPathComponent(helper.profileName), atomically: true,
+                    encoding: .utf8)
+        }
+        let json = try JSONSerialization.data(withJSONObject: ["certificate": caPEM])
+        let payload =
+            Array(
+                "{\"version\":1,\"type\":\"ca-certificate\",\"body\":".utf8) + Array(json) + [0x7D]
+        let ca = folder.appendingPathComponent("ca.frame")
+        try Data(try GatewayWire.frame(payload: payload)).write(to: ca)
+        try script(.netstack, "test -S /dev/fd/3 || exit 7; exec /bin/cat <&5 >/dev/null")
+        try script(.proxy, "/bin/cat \(ca.path) >&6; exec /bin/cat <&5 >/dev/null")
+        try script(.injector, "exec /bin/cat <&4 >/dev/null")
+    }
+
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
+    func script(_ helper: GatewayHelper, _ body: String) throws {
+        let url = helpers.appendingPathComponent(helper.name)
+        try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+        chmod(url.path, 0o755)
+    }
+
+    func plan(_ vm: VMID, _ role: LinuxVMRole, _ macAddress: String) -> GatewayPlan {
+        var plan = BuildNetwork.defaultPlan(
+            vm: vm, role: role, macAddress: macAddress, helpersFolder: helpers,
+            sandboxFolder: sandbox, rulesFolder: rules)
+        plan.runID = runID
+        return plan
+    }
+
+    func attacher(_ messages: Messages) -> GatewayAttacher {
+        GatewayAttacher(
+            plan: { self.plan($0, $1, $2) }, log: { messages.add($0) },
+            onGatewayStopped: { messages.lose($0, $1) })
+    }
+}
 
 /// True once a send on `fd` fails for a reason other than a full buffer: the peer is gone.
 private func linkIsCut(_ fd: Int32) async -> Bool {
@@ -49,116 +110,92 @@ private func linkIsCut(_ fd: Int32) async -> Bool {
     return false
 }
 
-/// The pid of the helper the attacher started, from its start line.
-private func helperPID(_ messages: Messages) -> pid_t? {
-    for line in messages.all where line.contains("started as process ") {
+/// The pid of a helper the gateway started, from its start line.
+private func helperPID(_ messages: Messages, _ helper: GatewayHelper = .netstack) -> pid_t? {
+    for line in messages.all
+    where line.hasPrefix("\(helper.name) for ") && line.contains("started as process ") {
         let digits = line.split(separator: " ").last?.trimmingCharacters(in: .punctuationCharacters)
         return digits.flatMap { pid_t($0) }
     }
     return nil
 }
 
-@Suite(.timeLimit(.minutes(1))) struct NetstackAttacherTests {
-    @Test func theDefaultArgumentsGiveTheSocketAndTheMAC() {
-        #expect(NetstackAttacher.defaultArguments(mac) == ["--fd", "3", "--mac", mac])
+@Suite(.timeLimit(.minutes(1))) struct GatewayAttacherTests {
+    @Test func theDefaultPlanOpensOnlyTheBuildHosts() {
+        let folder = URL(fileURLWithPath: "/nonexistent")
+        let build = BuildNetwork.defaultPlan(
+            vm: vmID, role: .goldenBuild, macAddress: mac, helpersFolder: folder,
+            sandboxFolder: folder, rulesFolder: folder)
+        #expect(build.mode == .allowlist)
+        #expect(build.runID == vmID.rawValue)
+        #expect(build.credentials.isEmpty)
+        #expect(
+            build.rules.map { "\($0.host):\($0.port ?? 0)" } == [
+                "ports.ubuntu.com:443", "ports.ubuntu.com:80", "nodejs.org:443",
+                "downloads.claude.ai:443",
+            ])
+        #expect(build.rules.allSatisfy { $0.credential == nil && $0.maxRequestBytes == 1 << 20 })
+        let run = BuildNetwork.defaultPlan(
+            vm: vmID, role: .run, macAddress: mac, helpersFolder: folder, sandboxFolder: folder,
+            rulesFolder: folder)
+        #expect(run.mode == .allowlist && run.rules.isEmpty && run.credentials.isEmpty)
+        #expect(BuildNetwork.netstackName == "av-netstack")
     }
 
-    @Test func aBuildVMGetsAHelperAndTheParentDropsItsCopy() async throws {
+    @Test func aVMGetsAGatewayAndTheParentDropsItsCopy() async throws {
+        let fake = try FakeHelpers()
         let messages = Messages()
+        let attacher = fake.attacher(messages)
         let pair = try NetworkSocketPair()
-        let attachment = try await attacher(messages).attach(
+        let attachment = try await attacher.attach(
             pair, vm: vmID, role: .goldenBuild, macAddress: mac)
-        #expect(attachment is NetstackAttachment)
+        let gateway = try #require(attachment as? GatewayAttachment)
         #expect(pair.hostEnd == -1, "B16: the parent closed its copy of the helper's end")
-        #expect(helperPID(messages) != nil)
+        #expect(gateway.caCertificatePEM == caPEM)
+        #expect(attacher.gateway(for: vmID) === gateway.gateway)
+        try gateway.push(allowRule: GatewayRule(id: "extra", host: "example.com"))
         await attachment.detach()
-        #expect(await linkIsCut(pair.vmEnd), "the helper held the only other end")
+        #expect(attacher.gateway(for: vmID) == nil)
+        #expect(await linkIsCut(pair.vmEnd), "the netstack held the only other end")
         #expect(messages.lost.isEmpty, "a stop asked for is no gateway crash")
         pair.closeVMEnd()
     }
 
-    @Test func theHelperGetsTheSocketAtDescriptorThree() async throws {
-        let messages = Messages()
-        let pair = try NetworkSocketPair()
-        // The shell ends at once unless descriptor 3 is a socket, which the start check sees.
-        let checked = attacher(
-            messages, executable: "/bin/sh",
-            arguments: { _ in ["-c", "test -S /dev/fd/3 || exit 7; exec /bin/sleep 30"] })
-        let attachment = try await checked.attach(
-            pair, vm: vmID, role: .baseBuild, macAddress: mac)
-        await attachment.detach()
-        pair.closeVMEnd()
-
-        let other = try NetworkSocketPair()
-        let wrong = attacher(
-            messages, executable: "/bin/sh",
-            arguments: { _ in ["-c", "test -S /dev/fd/4 || exit 7; exec /bin/sleep 30"] })
-        await #expect(throws: AviaryError.self) {
-            _ = try await wrong.attach(other, vm: vmID, role: .baseBuild, macAddress: mac)
-        }
-    }
-
-    @Test func aRunVMGetsTheNetstackInADebugBuild() async throws {
-        // R6: in a Debug build a run VM attaches to av-netstack like a build VM. In a Release
-        // build BuildNetwork gives the drain (the Release scan is tests/security/release-network.sh).
-        let messages = Messages()
-        let pair = try NetworkSocketPair()
-        let attachment = try await attacher(messages).attach(
-            pair, vm: vmID, role: .run, macAddress: mac)
-        #expect(!(attachment is NetworkDrain), "R6: a Debug run VM has the netstack")
-        #expect(helperPID(messages) != nil, "a helper was started")
-        await attachment.detach()
-        pair.closeVMEnd()
-    }
-
     @Test func aKilledHelperIsAGatewayCrash() async throws {
+        let fake = try FakeHelpers()
         let messages = Messages()
         let pair = try NetworkSocketPair()
-        let attachment = try await attacher(messages).attach(
-            pair, vm: vmID, role: .goldenBuild, macAddress: mac)
-        let pid = try #require(helperPID(messages))
+        let attachment = try await fake.attacher(messages).attach(
+            pair, vm: vmID, role: .run, macAddress: mac)
+        let pid = try #require(helperPID(messages, .proxy))
         #expect(kill(pid, SIGKILL) == 0)
 
-        #expect(await eventually(timeout: 2) { !messages.lost.isEmpty })
+        #expect(await eventually(timeout: 5) { !messages.lost.isEmpty })
         let lost = messages.lost
         #expect(lost.count == 1)
         #expect(lost.first?.0 == vmID)
         let message = lost.first?.1 ?? ""
         #expect(message.hasPrefix("network gateway stopped"), "ADR 0007's reason: \(message)")
         #expect(message.contains("signal 9"))
-        #expect(message.contains(vmID.rawValue))
-        #expect(await linkIsCut(pair.vmEnd), "the guest loses its link with the helper")
+        #expect(await linkIsCut(pair.vmEnd), "the netstack is stopped with the proxy")
 
         await attachment.detach()
         #expect(messages.lost.count == 1, "the crash is reported once")
         pair.closeVMEnd()
     }
 
-    @Test func aHelperThatEndsAtOnceFailsTheStart() async throws {
+    @Test func aMissingHelperFailsTheStartAndTheCallerKeepsTheEnd() async throws {
+        let fake = try FakeHelpers()
+        try FileManager.default.removeItem(at: fake.helpers.appendingPathComponent("av-netstack"))
         let messages = Messages()
         let pair = try NetworkSocketPair()
-        let failing = attacher(messages, executable: "/usr/bin/false", arguments: { _ in [] })
         do {
-            _ = try await failing.attach(pair, vm: vmID, role: .goldenBuild, macAddress: mac)
-            Issue.record("the start of a helper that ended at once succeeded")
-        } catch {
-            #expect(error.message.contains("ended at once"))
-            #expect(error.message.contains("exit status 1"))
-        }
-        #expect(messages.lost.isEmpty, "a helper that never ran is no gateway crash")
-        pair.closeVMEnd()
-    }
-
-    @Test func aMissingHelperFailsTheStart() async throws {
-        let messages = Messages()
-        let pair = try NetworkSocketPair()
-        let missing = attacher(messages, executable: "/nonexistent/av-netstack")
-        do {
-            _ = try await missing.attach(pair, vm: vmID, role: .goldenBuild, macAddress: mac)
+            _ = try await fake.attacher(messages).attach(
+                pair, vm: vmID, role: .goldenBuild, macAddress: mac)
             Issue.record("the start without a helper succeeded")
         } catch {
             #expect(error.code == .notFound)
-            #expect(error.message.contains("/nonexistent/av-netstack"))
+            #expect(error.message.contains("av-netstack"))
         }
         #expect(pair.hostEnd >= 0, "the caller still owns the host end")
         pair.closeHostEnd()
@@ -166,13 +203,14 @@ private func helperPID(_ messages: Messages) -> pid_t? {
     }
 }
 
-/// A VM manager over a temporary data folder and the fake driver, with the build network.
+/// A VM manager over a temporary data folder and the fake driver, with the network.
 private final class NetworkHarness: Sendable {
     let home: URL
     let folder: DataFolder
     let database: AviaryDatabase
     let records: LoggingRecords
     let factory = FakeDriverFactory()
+    let fake: FakeHelpers
     let network: BuildNetwork
     let manager: VMManager
     let sourceDisk: URL
@@ -191,9 +229,12 @@ private final class NetworkHarness: Sendable {
         sourceDisk = imageFolder.appendingPathComponent("disk.raw")
         try Data(repeating: 0xA5, count: 64 * 1024).write(to: sourceDisk)
         let messages = self.messages
+        let fake = try FakeHelpers()
+        self.fake = fake
         network = BuildNetwork(
-            netstack: URL(fileURLWithPath: "/bin/sleep"), log: { messages.add($0) },
-            report: { messages.add("report: \($0)") }, netstackArguments: sleepFor30)
+            helpersFolder: fake.helpers, sandboxFolder: fake.sandbox, rulesFolder: fake.rules,
+            plan: { fake.plan($0, $1, $2) }, log: { messages.add($0) },
+            report: { messages.add("report: \($0)") })
         manager = VMManager(
             folder: folder, records: records, driverFactory: factory,
             config: LinuxConfig(rosettaAvailability: { .installed }, validator: { _ in }),
@@ -218,16 +259,18 @@ private final class NetworkHarness: Sendable {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct BuildNetworkTests {
-    @Test func aDebugBuildGivesBuildVMsTheNetstack() {
-        #expect(BuildNetwork.startsNetstack)
-        let network = BuildNetwork(netstack: URL(fileURLWithPath: "/bin/sleep"))
-        #expect(network.attacher is NetstackAttacher)
+    @Test func everyBuildGivesVMsTheGateway() throws {
+        let fake = try FakeHelpers()
+        let network = BuildNetwork(
+            helpersFolder: fake.helpers, sandboxFolder: fake.sandbox, rulesFolder: fake.rules)
+        #expect(network.attacher is GatewayAttacher)
     }
 
-    @Test func aDeadNetstackStopsItsBuildVM() async throws {
+    @Test func aDeadGatewayStopsItsBuildVM() async throws {
         let h = try NetworkHarness()
         let vm = try await h.manager.start(h.request(role: .goldenBuild))
         #expect(await eventually { h.records.states(of: vm.id).contains(.running) })
+        #expect(h.network.gateway(for: vm.id)?.caCertificatePEM == caPEM)
         let pid = try #require(helperPID(h.messages))
         #expect(kill(pid, SIGKILL) == 0)
 
@@ -241,31 +284,22 @@ private final class NetworkHarness: Sendable {
         #expect(
             await eventually { h.factory.drivers.first?.fake.received == [.poweroff] },
             "it ends as a Stop does")
-        // The fake guest powers off at once, yet the stop is forced, never clean, and carries
-        // the reason for the build (ADR 0007: the person sees "network gateway stopped").
         #expect(h.events.stopReason(vm.id) == .forced)
         #expect(vm.fault?.hasPrefix("network gateway stopped") == true, "\(vm.fault ?? "none")")
         #expect(vm.fault?.contains("signal 9") == true)
         await h.remove()
     }
 
-    @Test func aBuildVMThatStopsStopsItsNetstackWithoutACrash() async throws {
+    @Test(arguments: [LinuxVMRole.goldenBuild, .run])
+    func aVMThatStopsStopsItsGatewayWithoutACrash(_ role: LinuxVMRole) async throws {
         let h = try NetworkHarness()
-        let vm = try await h.manager.start(h.request(role: .goldenBuild))
-        let pid = try #require(helperPID(h.messages))
+        let vm = try await h.manager.start(h.request(role: role))
+        let pids = GatewayHelper.allCases.compactMap { helperPID(h.messages, $0) }
+        #expect(pids.count == 3)
         try await h.manager.stop(vm.id)
-        #expect(kill(pid, 0) == -1, "the helper is gone after the VM stopped")
+        for pid in pids { #expect(kill(pid, 0) == -1, "the helper is gone after the VM stopped") }
         #expect(h.messages.all.allSatisfy { !$0.hasPrefix("report: ") })
-        await h.remove()
-    }
-
-    @Test func aRunVMStartsANetstackAndStopsItWithTheVM() async throws {
-        // R6: in a Debug build a run VM has the netstack like a build VM.
-        let h = try NetworkHarness()
-        let vm = try await h.manager.start(h.request(role: .run))
-        let pid = try #require(helperPID(h.messages))
-        try await h.manager.stop(vm.id)
-        #expect(kill(pid, 0) == -1, "the helper is gone after the VM stopped")
+        #expect(h.network.gateway(for: vm.id) == nil)
         await h.remove()
     }
 }

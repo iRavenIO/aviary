@@ -422,6 +422,32 @@ func TestAllowRuleWithCredentialRefused(t *testing.T) {
 	if e.srv.st.Load().slotHost[apiSlot] != apiHost {
 		t.Fatal("slot host changed")
 	}
+	// A second rule with the same id is refused and replaces nothing
+	// (review C-1). The rule sent after it shows that it was read.
+	taken := e.srv.st.Load()
+	e.send(wire.AllowRule{Rule: wire.Rule{ID: "late", Protocol: "http", Host: "other.example.test",
+		Methods: []string{"GET"}, MaxRequestBytes: 1 << 20}})
+	e.send(wire.AllowRule{Rule: wire.Rule{ID: "later", Protocol: "http", Host: "later.example.test",
+		Methods: []string{"GET"}, MaxRequestBytes: 1 << 20}})
+	deadline = time.Now().Add(5 * time.Second)
+	for e.srv.st.Load() == taken {
+		if time.Now().After(deadline) {
+			t.Fatal("the rule after the refused one was not taken")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	late := 0
+	for _, r := range e.srv.st.Load().pol.Rules {
+		if r.ID == "late" {
+			late++
+			if r.Host != "new.example.test" {
+				t.Fatalf("the rule was replaced: host %q", r.Host)
+			}
+		}
+	}
+	if late != 1 {
+		t.Fatalf("%d rules with the id, want 1", late)
+	}
 	if err := e.stop(); err != nil {
 		t.Fatal(err)
 	}

@@ -80,17 +80,21 @@ targets:
           set -eu
           go_out="${SRCROOT}/.build/go"
           app="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
-          for f in avx-imagebuilder aviary-guest av-netstack av-netstack-dev; do
+          for f in avx-imagebuilder aviary-guest av-netstack av-proxy av-injector; do
             [ -f "${go_out}/${f}" ] || { echo "error: ${go_out}/${f} is missing; run make build-go" >&2; exit 1; }
           done
           mkdir -p "${app}/Helpers" "${app}/Resources/guest" "${app}/Resources/cloud-init"
           cp "${go_out}/avx-imagebuilder" "${app}/Helpers/avx-imagebuilder"
           codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/avx-imagebuilder"
-          # A Debug app carries the netstack with the development relay; any other
-          # configuration carries the plain one (plan ruling Q1).
-          if [ "${CONFIGURATION}" = Debug ]; then ns=av-netstack-dev; else ns=av-netstack; fi
-          cp "${go_out}/${ns}" "${app}/Helpers/av-netstack"
-          codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/av-netstack"
+          # The three gateway helpers, in every configuration.
+          for h in av-netstack av-proxy av-injector; do
+            cp "${go_out}/${h}" "${app}/Helpers/${h}"
+            codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/${h}"
+          done
+          # Their sandbox profiles, and the model API rules av-proxy reads.
+          mkdir -p "${app}/Resources/sandbox" "${app}/Resources/rules"
+          cp "${SRCROOT}"/sandbox/*.sb "${app}/Resources/sandbox/"
+          cp "${SRCROOT}"/apps/Aviary/Resources/rules/*.json "${app}/Resources/rules/"
           cp "${go_out}/aviary-guest" "${app}/Resources/guest/aviary-guest-linux-arm64"
           rsync -a --exclude .gitkeep "${SRCROOT}/imagebuilder/templates/" "${app}/Resources/cloud-init/"
           # The login service plist for SMAppService.agent(plistName:) (spec 15.4, ruling T8).
@@ -102,6 +106,8 @@ targets:
           mkdir -p "${app}/Resources/agents"
           rsync -a --exclude .gitkeep --include '*.json' --exclude '*' "${SRCROOT}/apps/Aviary/Resources/agents/" "${app}/Resources/agents/"
           rm -f "${app}/Resources/claude-code.json"
+          # The same for the rules: Xcode copies them flat; they belong in Resources/rules.
+          for r in "${SRCROOT}"/apps/Aviary/Resources/rules/*.json; do rm -f "${app}/Resources/$(basename "$r")"; done
 
   # Task 23: the view sources are compiled into this test bundle (no host app, so no window
   # is launched) and rendered with ImageRenderer.

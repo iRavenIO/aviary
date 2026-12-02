@@ -1,3 +1,5 @@
+import AviaryCredentials
+import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryTelemetry
@@ -39,6 +41,8 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var effectiveConfig: RecordJSON
     public var configOrigins: RecordJSON
     public var configHash: String
+    /// `run.network` as resolved: the rules, `deny` and `allowPrivate` the run's gateway gets.
+    public var network: ConfigRun.Network
 
     public init(
         profile: String = "strict", filesystemMode: FilesystemMode = .isolated,
@@ -49,8 +53,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
         vmLocalNames: [String] = CloneWalk.defaultVMLocalNames, exclude: [String] = [],
         image: RunImageSettings = RunImageSettings(),
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
-        configHash: String = ""
+        configHash: String = "", network: ConfigRun.Network = ConfigRun.Network()
     ) {
+        self.network = network
         self.profile = profile
         self.filesystemMode = filesystemMode
         self.guestUser = guestUser
@@ -112,11 +117,18 @@ public struct RunAgentLaunch: Sendable, Equatable {
     /// The definition's `persist` entries (plan ruling T15): the `~/...` paths kept between
     /// runs. Empty for an agent that keeps nothing.
     public var persist: [String]
+    /// The definition's `credentials`: how the agent reads the placeholder of each slot.
+    public var credentials: [RunAgentCredential]
+    /// The definition's own network rules, which every run of the agent gets (spec 12.1).
+    public var rules: [GatewayRule]
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
-        persist: [String] = []
+        persist: [String] = [], credentials: [RunAgentCredential] = [],
+        rules: [GatewayRule] = []
     ) {
+        self.credentials = credentials
+        self.rules = rules
         self.displayName = displayName
         self.argv = argv
         self.environment = environment
@@ -126,6 +138,217 @@ public struct RunAgentLaunch: Sendable, Equatable {
 
 public protocol RunAgentCatalog: Sendable {
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch
+}
+
+/// One `credentials` entry of an agent definition (spec 12.1): the slot, and the variable that
+/// carries its placeholder for each header form (survey G20).
+public struct RunAgentCredential: Sendable, Equatable {
+    public struct Choice: Sendable, Equatable {
+        /// The variable the agent reads, for example `ANTHROPIC_API_KEY`.
+        public var environment: String
+        /// The header, lower case.
+        public var header: String
+        /// `<prefix>{secret}`.
+        public var format: String
+
+        public init(environment: String, header: String, format: String) {
+            self.environment = environment
+            self.header = header.lowercased()
+            self.format = format
+        }
+    }
+
+    public var slot: String
+    public var choices: [Choice]
+
+    public init(slot: String, choices: [Choice]) {
+        self.slot = slot
+        self.choices = choices
+    }
+
+    /// The variable for a slot whose header and format are these, or nil.
+    public func environment(header: String, format: String) -> String? {
+        choices.first { $0.header == header.lowercased() && $0.format == format }?.environment
+    }
+
+    /// Spec is silent: `AgentDefinition` does not read the `credentials` block yet, so the
+    /// block of the built-in Claude Code definition (`agents/claude-code.json`) is copied here.
+    public static func builtIn(agentId: String) -> [RunAgentCredential] {
+        guard agentId == "claude-code" else { return [] }
+        return [
+            RunAgentCredential(
+                slot: "anthropic",
+                choices: [
+                    Choice(
+                        environment: "ANTHROPIC_API_KEY", header: "x-api-key", format: "{secret}"),
+                    Choice(
+                        environment: "CLAUDE_CODE_OAUTH_TOKEN", header: "authorization",
+                        format: "Bearer {secret}"),
+                ])
+        ]
+    }
+}
+
+// MARK: Network
+
+/// The network rules an agent definition names in `rules` (spec 12.1, plan ruling G23).
+public enum AgentRules {
+    /// Spec is silent on the size of a model API request. The model API takes requests of up
+    /// to 32 MB, so the agent's own rules allow that much.
+    public static let modelRequestBytes: Int64 = 32 * 1024 * 1024
+
+    /// The rules of the ids a definition names, in the order given. An id Aviary has no rule
+    /// for is left out: `anthropic-account` waits for spike 3 (amendment B13).
+    public static func builtIn(_ ids: [String]) -> [GatewayRule] {
+        var rules: [GatewayRule] = []
+        for id in ids where !rules.contains(where: { $0.id == id }) {
+            guard id == "anthropic-messages" else { continue }
+            // The request schema names one endpoint, so each endpoint has its own rule.
+            rules.append(model(id: id, path: "/v1/messages"))
+            rules.append(model(id: "anthropic-count-tokens", path: "/v1/messages/count_tokens"))
+        }
+        return rules
+    }
+
+    private static func model(id: String, path: String) -> GatewayRule {
+        GatewayRule(
+            id: id, host: "api.anthropic.com", port: 443, methods: ["POST"], paths: [path],
+            credential: "anthropic", maxRequestBytes: modelRequestBytes, schema: id)
+    }
+}
+
+/// What the run's gateway enforces, from the frozen `run.network` (spec 10.3, 10.4). Pure: it
+/// holds no secret, only the slot names the rules use.
+public struct RunNetworkPlan: Sendable, Equatable {
+    public var mode: GatewayMode
+    public var rules: [GatewayRule]
+    public var deny: [String]
+    public var allowPrivate: [String]
+    /// The slots the rules name, each once, in the order of the rules.
+    public var slots: [String]
+
+    public init(
+        mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
+        allowPrivate: [String] = [], slots: [String] = []
+    ) {
+        self.mode = mode
+        self.rules = rules
+        self.deny = deny
+        self.allowPrivate = allowPrivate
+        self.slots = slots
+    }
+
+    /// The plan of `network`. Ruling G1: the resolver has already dropped the rules `disable`
+    /// names, and Allow adds a rule even when `disable` names its id, so `disable` is not read
+    /// again here. A rule the gateway cannot take is refused with `configInvalid`.
+    ///
+    /// `agentRules` are the agent definition's own rules. They come first, `disable` cannot
+    /// drop them, and a configuration rule may not take one of their ids.
+    public static func make(
+        _ network: ConfigRun.Network, agentRules: [GatewayRule] = []
+    ) throws(AviaryError) -> RunNetworkPlan {
+        var rules: [GatewayRule] = agentRules
+        var slots: [String] = []
+        for slot in agentRules.compactMap(\.credential) where !slots.contains(slot) {
+            slots.append(slot)
+        }
+        for (index, rule) in (network.allow ?? []).enumerated() {
+            var plain = rule
+            // Spec is silent: a configuration rule without an id gets `allow-<n>`, n from 1.
+            plain.id = rule.id ?? "allow-\(index + 1)"
+            if agentRules.contains(where: { $0.id == plain.id }) {
+                throw AviaryError(
+                    .configInvalid,
+                    message: "Rule \(index + 1) of run.network.allow has the id "
+                        + "\(plain.id ?? ""), which is the id of one of the agent's own rules. "
+                        + "Give it another id.")
+            }
+            plain.credential = nil
+            plain.schema = nil
+            var made: GatewayRule
+            do throws(AviaryError) {
+                made = try AllowRules.gatewayRule(plain)
+            } catch {
+                throw AviaryError(
+                    .configInvalid,
+                    message: "Rule \(index + 1) of run.network.allow: "
+                        + error.message.replacingOccurrences(
+                            of: "The allow rule is not valid: ", with: ""))
+            }
+            made.schema = rule.schema
+            if let slot = rule.credential {
+                guard SlotName.isValid(slot) else {
+                    throw AviaryError(
+                        .configInvalid,
+                        message: "Rule \(index + 1) of run.network.allow names a credential slot "
+                            + "that is not a valid slot name.")
+                }
+                made.credential = slot
+                if !slots.contains(slot) { slots.append(slot) }
+            }
+            rules.append(made)
+        }
+        return RunNetworkPlan(
+            mode: network.mode == .open ? .open : .allowlist, rules: rules,
+            deny: network.deny ?? [], allowPrivate: network.allowPrivate ?? [], slots: slots)
+    }
+}
+
+/// What the coordinator learns from the run's gateway. The handlers are called on a background
+/// queue.
+public struct RunGatewayHandlers: Sendable {
+    /// The gateway ended on its own, with a message that starts with "network gateway stopped".
+    public var stopped: @Sendable (String) -> Void
+    /// A note for the run: an alert that blocked a request (ruling G5, C8). It names the kind,
+    /// the host and the slot, never a secret or a placeholder.
+    public var alert: @Sendable (String) -> Void
+
+    public init(
+        stopped: @escaping @Sendable (String) -> Void,
+        alert: @escaping @Sendable (String) -> Void
+    ) {
+        self.stopped = stopped
+        self.alert = alert
+    }
+}
+
+/// The network gateways of runs (M3 plan task 15).
+public protocol RunGateways: RunGatewayPushing {
+    /// Reads the secrets of `plan.slots`, mints a placeholder for each and registers the plan,
+    /// before the VM boots. Returns the variables that carry the placeholders. Throws
+    /// `credentialMissing` naming the slot when a slot holds no secret.
+    func prepare(
+        _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
+        handlers: RunGatewayHandlers
+    ) async throws(AviaryError) -> [String: String]
+    /// The run CA certificate in PEM once the VM booted. Nil when this setup has no gateway;
+    /// throws when the run should have one and its certificate is missing.
+    func caCertificate(run: RunID) throws(AviaryError) -> String?
+    /// The message of the run's gateway when it ended on its own.
+    func stoppedMessage(run: RunID) -> String?
+    /// Removes the plan, unbinds the records, releases the placeholders and stops the gateway
+    /// if it still runs. Safe to repeat.
+    func release(run: RunID) async
+}
+
+/// No gateway of its own: the run VM gets the attacher's default, a closed network.
+public struct NoRunGateways: RunGateways {
+    public init() {}
+
+    public func prepare(
+        _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
+        handlers: RunGatewayHandlers
+    ) async throws(AviaryError) -> [String: String] { [:] }
+
+    public func caCertificate(run: RunID) throws(AviaryError) -> String? { nil }
+
+    public func stoppedMessage(run: RunID) -> String? { nil }
+
+    public func push(allowRule: GatewayRule, run: RunID) async throws(AviaryError) {
+        try await NoRunGateway().push(allowRule: allowRule, run: run)
+    }
+
+    public func release(run: RunID) async {}
 }
 
 // MARK: Images

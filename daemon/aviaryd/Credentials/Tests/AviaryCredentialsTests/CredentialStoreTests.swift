@@ -29,6 +29,8 @@ final class HookedSecretStore: SecretStore, @unchecked Sendable {
     @discardableResult func delete(slot: SlotName) throws -> Bool {
         try inner.delete(slot: slot)
     }
+
+    func storedSlots() throws -> [SlotName] { try inner.storedSlots() }
 }
 
 @Suite struct CredentialStoreTests {

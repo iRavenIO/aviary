@@ -1,0 +1,109 @@
+import Darwin
+import Foundation
+
+/// Where a secret comes from: a prompt with no echo on a terminal, else one line of standard
+/// input. Never an argument, a file path or the environment.
+enum SecretInput {
+    /// The most bytes of one secret line read; the daemon's own limit is lower.
+    static let maximumBytes = 65_536
+
+    static func read(slot: String, context: CLIContext) throws(SecretInputError) -> Data {
+        if isatty(STDIN_FILENO) != 0 {
+            return try prompt(slot: slot, from: STDIN_FILENO)
+        }
+        return try readLine(from: STDIN_FILENO)
+    }
+
+    /// One line from `fd`: bytes up to the first line feed, with that line feed (and a
+    /// carriage return before it) removed. End of input ends the line. The rest is not read.
+    static func readLine(from fd: Int32) throws(SecretInputError) -> Data {
+        var bytes = [UInt8]()
+        defer { zero(&bytes) }
+        var one: UInt8 = 0
+        while true {
+            let count = Darwin.read(fd, &one, 1)
+            if count < 0 {
+                if errno == EINTR { continue }
+                throw SecretInputError(message: "the secret could not be read.")
+            }
+            if count == 0 || one == 0x0A { break }
+            guard bytes.count < maximumBytes else {
+                throw SecretInputError(message: "the secret is longer than \(maximumBytes) bytes.")
+            }
+            bytes.append(one)
+        }
+        if bytes.last == 0x0D { bytes.removeLast() }
+        return Data(bytes)
+    }
+
+    /// Asks on standard error with echo off, reads one line, and restores the terminal on
+    /// every path: a normal end, an error, and SIGINT, SIGTERM or SIGHUP.
+    static func prompt(slot: String, from fd: Int32) throws(SecretInputError) -> Data {
+        var original = termios()
+        guard tcgetattr(fd, &original) == 0 else {
+            throw SecretInputError(message: "the terminal could not be read.")
+        }
+        var quiet = original
+        quiet.c_lflag &= ~tcflag_t(ECHO)
+        let guardian = TerminalGuard(descriptor: fd, original: original)
+        guardian.arm()
+        defer { guardian.restore() }
+        guard tcsetattr(fd, TCSAFLUSH, &quiet) == 0 else {
+            throw SecretInputError(message: "the terminal echo could not be turned off.")
+        }
+        let text = "Secret for \(slot) (not shown): "
+        _ = text.withCString { Darwin.write(STDERR_FILENO, $0, strlen($0)) }
+        defer { _ = Darwin.write(STDERR_FILENO, "\n", 1) }
+        return try readLine(from: fd)
+    }
+
+    static func zero(_ bytes: inout [UInt8]) {
+        bytes.withUnsafeMutableBytes { buffer in
+            if let base = buffer.baseAddress { _ = memset_s(base, buffer.count, 0, buffer.count) }
+        }
+    }
+}
+
+// The saved terminal state for the signal handler, which may use no Swift runtime.
+nonisolated(unsafe) private var savedDescriptor: Int32 = -1
+nonisolated(unsafe) private var savedTermios = termios()
+
+private func restoreAndRaise(_ signalNumber: Int32) {
+    if savedDescriptor >= 0 { tcsetattr(savedDescriptor, TCSANOW, &savedTermios) }
+    _ = Darwin.write(STDERR_FILENO, "\n", 1)
+    signal(signalNumber, SIG_DFL)
+    raise(signalNumber)
+}
+
+/// Restores the terminal's settings on `restore()` and when a terminating signal arrives.
+final class TerminalGuard {
+    private let descriptor: Int32
+    private let original: termios
+    private var previous: [(Int32, sigaction)] = []
+
+    init(descriptor: Int32, original: termios) {
+        self.descriptor = descriptor
+        self.original = original
+    }
+
+    func arm() {
+        savedDescriptor = descriptor
+        savedTermios = original
+        for number in [SIGINT, SIGTERM, SIGHUP] {
+            var action = sigaction()
+            action.__sigaction_u.__sa_handler = restoreAndRaise
+            sigemptyset(&action.sa_mask)
+            var old = sigaction()
+            sigaction(number, &action, &old)
+            previous.append((number, old))
+        }
+    }
+
+    func restore() {
+        var settings = original
+        tcsetattr(descriptor, TCSANOW, &settings)
+        for (number, var old) in previous { sigaction(number, &old, nil) }
+        previous = []
+        savedDescriptor = -1
+    }
+}

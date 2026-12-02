@@ -39,7 +39,7 @@ struct SmokeScenario: Scenario {
 
     func run(_ h: Harness) async throws {
         try h.guardian.check(.build, what: "smoke download and convert")
-        let tool = HelperImageBuilder(executable: h.repo.imageBuilder)
+        let tool = h.repo.imageBuilderTool
         do {
             try tool.checkCanStart()
         } catch {

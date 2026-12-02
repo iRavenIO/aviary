@@ -1,4 +1,5 @@
 import AviaryConfig
+import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryStorage
@@ -21,7 +22,19 @@ struct RepoPaths: Sendable {
 
     var healthGuest: URL { root.appendingPathComponent(".build/go/aviary-guest-health") }
     var imageBuilder: URL { root.appendingPathComponent(".build/go/avx-imagebuilder") }
-    var netstack: URL { root.appendingPathComponent(".build/go/av-netstack-dev") }
+    var helpers: URL { root.appendingPathComponent(".build/go", isDirectory: true) }
+    /// The image builder in its sandbox. The repository root stands in for
+    /// `Contents/Resources`: the templates, the guest binary and the unit file all lie in it.
+    var imageBuilderTool: HelperImageBuilder {
+        HelperImageBuilder(
+            executable: imageBuilder,
+            sandboxProfile: sandbox.appendingPathComponent(HelperImageBuilder.profileName),
+            inputs: root)
+    }
+    var sandbox: URL { root.appendingPathComponent("sandbox", isDirectory: true) }
+    var rules: URL {
+        root.appendingPathComponent("apps/Aviary/Resources/rules", isDirectory: true)
+    }
     var guestUnit: URL {
         root.appendingPathComponent("guest/linux/packaging/aviary-guest.service")
     }
@@ -396,8 +409,14 @@ final class Harness: Sendable {
         } catch {
             throw failure(error, while: "Opening the integration database")
         }
+        // As in aviaryd: the records of every gateway go to the database, and a VM's plan is
+        // found through the run or build its row names.
+        let sink = RecordSink(
+            database: database, log: { log.event("gateway-records", ["text": .string($0)]) })
         let network = BuildNetwork(
-            netstack: repo.netstack,
+            helpersFolder: repo.helpers, sandboxFolder: repo.sandbox, rulesFolder: repo.rules,
+            owner: GatewayPlans.owner(in: database),
+            records: { sink.receive(vm: $0, record: $1) },
             log: { log.event("netstack", ["text": .string($0)]) },
             report: { log.event("gateway-stopped", ["text": .string($0)]) })
         let manager = VMManager(
@@ -409,7 +428,8 @@ final class Harness: Sendable {
         let driver = BuildDriver(
             folder: folder, database: database,
             host: RunnerBuildHost(manager: manager, hooks: hooks),
-            notes: { log.event("driver-note", ["text": .string($0)]) })
+            notes: { log.event("driver-note", ["text": .string($0)]) },
+            gateways: LiveBuildGateways(network: network))
         do {
             let vms = try await manager.recoverAfterRestart()
             let builds = try await driver.recoverAfterRestart()

@@ -1,4 +1,6 @@
 import AviaryConfig
+import AviaryCredentials
+import AviaryGateway
 import AviaryImages
 import AviaryKit
 import AviaryRuns
@@ -76,6 +78,14 @@ struct StoredRunReader: RunReading {
 
 enum LiveServeServices {
     static func make(_ setup: ServeSetup) async throws(AviaryError) -> ServeServices {
+        try await make(setup, gateways: NoRunGateway())
+    }
+
+    /// The services, with `gateways` for the Allow push (ruling G1). The runs task supplies the
+    /// real one; until then every push is refused and Allow saves nothing.
+    static func make(_ setup: ServeSetup, gateways: any RunGatewayPushing) async throws(AviaryError)
+        -> ServeServices
+    {
         let base = try await LiveForegroundServices.make(
             ForegroundSetup(
                 folder: setup.folder, resources: setup.resources, config: setup.config,
@@ -85,7 +95,7 @@ enum LiveServeServices {
             throw AviaryError(.internal, message: "The live services are not the expected ones.")
         }
         do {
-            return try await assemble(live, setup)
+            return try await assemble(live, setup, gateways: gateways)
         } catch {
             await live.close()
             throw error
@@ -93,7 +103,7 @@ enum LiveServeServices {
     }
 
     private static func assemble(
-        _ live: LiveForegroundServices, _ setup: ServeSetup
+        _ live: LiveForegroundServices, _ setup: ServeSetup, gateways: any RunGatewayPushing
     ) async throws(AviaryError) -> ServeServices {
         let database = live.database
         let resources = setup.resources
@@ -143,6 +153,13 @@ enum LiveServeServices {
                 homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
                 dataFolder: setup.folder.root.path))
 
+        let credentials = CredentialStore(
+            database: database,
+            secrets: KeychainSecretStore(
+                scope: KeychainScope(root: setup.configRoot.path, realRoot: realConfigRoot())))
+        // Task 15: the gateways of runs, also the target of the Allow push (ruling G1).
+        let runGateways = live.runGateways(credentials: credentials)
+
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
@@ -165,6 +182,7 @@ enum LiveServeServices {
                 try FreeSpace.freeBytes(at: setup.folder.root)
             },
             network: ServeBuild.network,
+            gateways: runGateways,
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) })
 
@@ -180,6 +198,8 @@ enum LiveServeServices {
             pauseChanged: { await coordinator.vmPauseChanged(paused: $0) },
             log: { log.write($0) })
         watches.start()
+
+        await cleanCredentials(credentials, setup: setup)
 
         return ServeServices(
             runs: coordinator, reader: StoredRunReader(database: database),
@@ -212,6 +232,8 @@ enum LiveServeServices {
                     database, maxAgeDays: maxAge, now: Date().epochMicroseconds)
             },
             images: images,
+            credentials: StoredCredentials(store: credentials),
+            allow: LiveAllowRules(store: store, root: setup.configRoot, gateways: runGateways),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },
@@ -226,6 +248,290 @@ enum LiveServeServices {
                 await images.close()
                 await live.close()
             })
+    }
+}
+
+/// Ruling G19, A-5: deletes the Keychain items that have no row in `credentials`, once at start.
+/// The configuration root under the real home folder of the process user, from the user
+/// database: not `HOME` and not `ServeSetup.homeDirectory`, which a test or a Debug option may
+/// set. With no entry the result names no folder, so every root gets a scope of its own.
+func realConfigRoot() -> String {
+    guard let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir else {
+        return "/nonexistent/aviary-no-home-folder"
+    }
+    return ConfigRoot(homeDirectory: String(cString: directory)).path
+}
+
+/// Removes the Keychain items of this root's scope that have no row (ruling G19, A-5). It runs
+/// for every root: the store sees only its own scope (`KeychainScope`), so a daemon on another
+/// root cannot take the real root's slots for orphans.
+private func cleanCredentials(_ store: CredentialStore, setup: ServeSetup) async {
+    do {
+        let removed = try await store.removeOrphanSecrets()
+        if !removed.isEmpty {
+            setup.log.write(
+                "Removed \(removed.count) Keychain item(s) with no credential record: "
+                    + removed.map(\.rawValue).joined(separator: ", ") + ".")
+        }
+    } catch {
+        let reason = (error as? AviaryError)?.message ?? "the Keychain could not be read"
+        setup.log.write("The credential cleanup did not run: \(reason)")
+    }
+}
+
+/// The credential slots of ruling G14, over the store and the Keychain.
+struct StoredCredentials: CredentialManaging {
+    let store: CredentialStore
+
+    func set(_ credential: CheckedCredential, secret: Secret) async throws(AviaryError)
+        -> CredentialSummary
+    {
+        do {
+            try await store.set(
+                slot: credential.slot, label: credential.label, kind: credential.kind,
+                hosts: credential.hosts, placeholderPrefix: credential.placeholderPrefix,
+                secret: secret)
+        } catch {
+            throw DaemonAPI.credentialError(error)
+        }
+        guard let listed = try await list().first(where: { $0.slot == credential.slot.rawValue })
+        else {
+            throw AviaryError(.internal, message: "The credential slot was saved but not found.")
+        }
+        return listed
+    }
+
+    func remove(_ slot: SlotName) async throws(AviaryError) {
+        do {
+            try await store.remove(slot: slot)
+        } catch {
+            throw DaemonAPI.credentialError(error)
+        }
+    }
+
+    func list() async throws(AviaryError) -> [CredentialSummary] {
+        do {
+            return try await store.listWithSecretState().map(Self.summary)
+        } catch {
+            throw DaemonAPI.credentialError(error)
+        }
+    }
+
+    static func summary(_ listing: CredentialListing) -> CredentialSummary {
+        let slot = listing.slot
+        let header: String
+        switch slot.kind {
+        case .header(let name, _): header = name
+        case .basicAuth: header = "authorization"
+        }
+        return CredentialSummary(
+            slot: slot.name.rawValue, label: slot.label,
+            kind: slot.kind == .basicAuth ? .basic : .header, header: header,
+            formatPrefix: slot.kind.formatPrefix, hosts: slot.hosts,
+            placeholderPrefix: slot.placeholderPrefix, hasSecret: listing.hasSecret,
+            createdAt: slot.createdAt, lastUsedAt: slot.lastUsedAt)
+    }
+}
+
+/// Allow (spec 10.11, 13.8; ruling G1). The rule goes to `run.network.allow` of the run's
+/// Project file, the level spec 10.11 names (the Agent level is deferred, ADR 0006).
+///
+/// Order: the edited file text is checked by the configuration's own three passes, then the
+/// rule is pushed to the run's gateway, then the file is saved atomically by `ConfigStore`. A
+/// refused rule, a run that is not Running and a failed push leave the file unchanged. Only a
+/// save that fails after the push leaves the rule in force for this run but not saved, and the
+/// error says so.
+struct LiveAllowRules: AllowRuleAdding {
+    let store: ConfigStore
+    let root: ConfigRoot
+    let gateways: any RunGatewayPushing
+
+    func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
+        -> AllowRuleReply
+    {
+        guard let path = root.projectFilePath(id: run.projectId) else {
+            throw AviaryError(
+                .invalidState, message: "The run \(run.id.rawValue) has no project file.")
+        }
+        let file = try await store.read(path: path)
+        guard file.diagnostics.isEmpty else {
+            throw AviaryError.configInvalid(
+                file.diagnostics,
+                message: "The project file has problems, so the rule was not added. Fix the file "
+                    + "first.")
+        }
+        let text = try AllowRuleFile.adding(written, to: file.text, path: path)
+        let problems = try await store.validate(path: path, text: text)
+        guard problems.isEmpty else {
+            throw AviaryError.configInvalid(
+                problems, message: "The rule was not added: the project file would not be valid.")
+        }
+        try await gateways.push(allowRule: rule, run: run.id)
+        do {
+            _ = try await store.save(path: path, text: text, baseHash: file.hash)
+        } catch {
+            throw AviaryError(
+                error.code,
+                message: "The rule \(rule.id) is in force for run \(run.id.rawValue) until it "
+                    + "ends, but it was not saved in the project file: \(error.message)")
+        }
+        return AllowRuleReply(runId: run.id.rawValue, ruleId: rule.id, file: path)
+    }
+}
+
+/// Adds one rule to `run.network.allow` of a configuration file's text, keeping every other
+/// line, comment and blank line as it is.
+///
+/// The rule is written as one line in flow form (JSON, which YAML reads). The new text is parsed
+/// again and must hold exactly the old tree plus the new rule at the end of the list; anything
+/// else (a flow-style section, an unusual layout) is refused, and the person adds the rule to
+/// the file by hand.
+enum AllowRuleFile {
+    static func adding(_ rule: ConfigRule, to text: String, path: String) throws(AviaryError)
+        -> String
+    {
+        let url = URL(fileURLWithPath: path)
+        let old = try parse(text, url)
+        let flow = try flowText(rule)
+        var lines = text.isEmpty ? [] : text.components(separatedBy: "\n")
+        // A text that ends with a newline splits into a last empty line; it stays last.
+        let endsWithNewline = text.hasSuffix("\n")
+        if endsWithNewline { lines.removeLast() }
+
+        let allowPath = ["run", "network", "allow"]
+        var existing: [(key: String, entry: ConfigNode.Entry)] = []
+        var node: ConfigNode? = old
+        for key in allowPath {
+            guard let entry = node?.entry(key) else { break }
+            existing.append((key, entry))
+            node = entry.value
+        }
+
+        if existing.isEmpty {
+            lines += ["run:", "  network:", "    allow:", "      - " + flow]
+        } else if existing.count == 3, let items = existing[2].entry.value.sequence,
+            let first = items.first, let last = items.last
+        {
+            guard let dash = dashColumn(lines, before: first.mark) else { throw layout() }
+            var end = last.mark.line - 1
+            var index = end + 1
+            while index < lines.count {
+                let line = lines[index]
+                let content = line.drop(while: { $0 == " " })
+                if content.isEmpty || content.hasPrefix("#") {
+                    index += 1
+                    continue
+                }
+                if line.count - content.count <= dash { break }
+                end = index
+                index += 1
+            }
+            lines.insert(String(repeating: " ", count: dash) + "- " + flow, at: end + 1)
+        } else {
+            let (_, entry) = existing[existing.count - 1]
+            let value = entry.value
+            let indent: Int
+            if let children = value.entries, let firstChild = children.first {
+                indent = firstChild.keyMark.column - 1
+            } else if value.isNull {
+                indent = entry.keyMark.column - 1 + 2
+            } else {
+                throw layout()
+            }
+            let missing = allowPath.dropFirst(existing.count)
+            var added: [String] = []
+            for (depth, key) in missing.enumerated() {
+                added.append(String(repeating: " ", count: indent + 2 * depth) + key + ":")
+            }
+            added.append(String(repeating: " ", count: indent + 2 * missing.count) + "- " + flow)
+            let keyLine = entry.keyMark.line - 1
+            guard keyLine >= 0, keyLine < lines.count else { throw layout() }
+            lines.insert(contentsOf: added, at: keyLine + 1)
+        }
+
+        let edited = lines.joined(separator: "\n") + "\n"
+        try confirm(old: old, new: try parse(edited, url), flow: flow, url: url)
+        return edited
+    }
+
+    /// The rule as one JSON object with sorted keys.
+    static func flowText(_ rule: ConfigRule) throws(AviaryError) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        do {
+            return String(decoding: try encoder.encode(rule), as: UTF8.self)
+        } catch {
+            throw AviaryError(.internal, message: "The rule could not be written as text.")
+        }
+    }
+
+    /// The 0-based column of the `-` of the sequence item that starts at `mark`, or nil when
+    /// the item is not in block form.
+    private static func dashColumn(_ lines: [String], before mark: SourceMark) -> Int? {
+        guard mark.line >= 1, mark.line <= lines.count else { return nil }
+        let scalars = Array(lines[mark.line - 1].unicodeScalars)
+        var index = min(mark.column - 2, scalars.count - 1)
+        while index >= 0, scalars[index] == " " { index -= 1 }
+        guard index >= 0, scalars[index] == "-" else { return nil }
+        // Only spaces before the dash: a block sequence item at the start of its line.
+        guard scalars[..<index].allSatisfy({ $0 == " " }) else { return nil }
+        return index
+    }
+
+    /// Refuses the edit unless `new` is `old` with one more rule, `flow`, at the end of
+    /// `run.network.allow`, and nothing else changed.
+    private static func confirm(old: ConfigNode, new: ConfigNode, flow: String, url: URL)
+        throws(AviaryError)
+    {
+        let expected = try parse("rule: " + flow + "\n", url)["rule"]
+        let oldItems = old.node(at: KeyPath(keys: "run", "network", "allow"))?.sequence ?? []
+        guard let newItems = new.node(at: KeyPath(keys: "run", "network", "allow"))?.sequence,
+            newItems.count == oldItems.count + 1,
+            let expected, let added = newItems.last, added.isEqualIgnoringMarks(to: expected),
+            zip(oldItems, newItems).allSatisfy({ $0.isEqualIgnoringMarks(to: $1) }),
+            withoutAllow(old).isEqualIgnoringMarks(to: withoutAllow(new))
+        else { throw layout() }
+    }
+
+    /// `root` without `run.network.allow`, and without `run.network` and `run` when they are
+    /// left empty or null.
+    static func withoutAllow(_ root: ConfigNode) -> ConfigNode {
+        func pruned(_ node: ConfigNode, _ keys: ArraySlice<String>) -> ConfigNode? {
+            guard let key = keys.first else { return nil }
+            guard let entries = node.entries else { return node }
+            var kept: [ConfigNode.Entry] = []
+            for entry in entries {
+                if entry.key != key {
+                    kept.append(entry)
+                    continue
+                }
+                let child = keys.count == 1 ? nil : pruned(entry.value, keys.dropFirst())
+                if let child, !(child.isNull || child.entries?.isEmpty == true) {
+                    kept.append(
+                        ConfigNode.Entry(key: entry.key, keyMark: entry.keyMark, value: child))
+                }
+            }
+            return ConfigNode(.mapping(kept), mark: node.mark)
+        }
+        return pruned(root, ["run", "network", "allow"][...]) ?? root
+    }
+
+    private static func parse(_ text: String, _ url: URL) throws(AviaryError) -> ConfigNode {
+        do {
+            return try YamsParser().parse(Data(text.utf8), fileURL: url).root
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(.internal, message: "The project file could not be read.")
+        }
+    }
+
+    private static func layout() -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The rule was not added: Aviary cannot add it to this layout of "
+                + "run.network.allow without changing other lines. Add it to the project file "
+                + "by hand.")
     }
 }
 

@@ -21,7 +21,7 @@ check_no_user_paths
 
 # (1) The real helper, with a stream socket from av-proxy and two pipes for
 # control and records. It loads the system roots before it waits.
-check_helper_waits stream,pipe,pipe "$SCRATCH/av-injector" "${P[@]}" -- \
+check_helper_waits stream,pipe,records "$SCRATCH/av-injector" "${P[@]}" -- \
 	--proxy-fd 3 --control-fd 4 --record-fd 5 --run-id sandbox-test
 
 # (2) What the helper needs. Resolving localhost goes to mDNSResponder and

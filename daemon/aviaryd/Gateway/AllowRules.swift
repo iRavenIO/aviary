@@ -1,0 +1,123 @@
+import AviaryCredentials
+import AviaryKit
+import Foundation
+
+/// Pushes one allow rule to the network gateway of a running run (spec 13.8, 10.11; ruling
+/// G1). The runs task supplies the real one, over `RunGateway.push(allowRule:)`.
+public protocol RunGatewayPushing: Sendable {
+    /// Sends `allowRule` to the gateway of `run`. Throws when the run has no gateway or the
+    /// gateway refused or did not take the rule; the rule is then not in force.
+    func push(allowRule: GatewayRule, run: RunID) async throws(AviaryError)
+}
+
+/// The pusher until the runs task wires the real one: every push is refused.
+public struct NoRunGateway: RunGatewayPushing {
+    public init() {}
+
+    public func push(allowRule: GatewayRule, run: RunID) async throws(AviaryError) {
+        throw AviaryError(
+            .invalidState,
+            message: "The run \(run.rawValue) has no network gateway, so the rule cannot be "
+                + "added to it.")
+    }
+}
+
+/// The checks of an allow rule that a person adds to a running run, before anything is written
+/// or pushed. The whole-file checks of the configuration (schema, unique ids, path grammar of
+/// amendment B2) run on the edited project file afterwards, in the daemon.
+public enum AllowRules {
+    /// The longest rule id, as a credential slot name (schema `identifier`). Spec is silent:
+    /// starting value (ruling G17).
+    public static let maximumIDLength = SlotName.maximumLength
+    /// The longest rule name. Spec is silent: starting value (G17).
+    public static let maximumNameLength = 128
+    /// The most methods and the most paths of one rule. Spec is silent: starting values (G17).
+    public static let maximumMethods = 16
+    public static let maximumPaths = 64
+    /// The longest path pattern, in bytes. Spec is silent: starting value (G17).
+    public static let maximumPathLength = 1024
+    /// The largest `maxRequestBytes` one rule may set (1 GiB). Spec is silent (G17).
+    public static let maximumRequestBytes = 1 << 30
+    /// The methods a rule may name (`schemas/rule.schema.json`).
+    public static let methods: Set<String> = [
+        "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS",
+    ]
+
+    /// `rule` as the gateway takes it, or the reason it is refused. The error text never
+    /// repeats a value the client sent.
+    ///
+    /// Refused: a rule without an id or a host; a rule that names a credential (review B2-9:
+    /// `av-injector` refuses such an allow rule) or a request schema; protocol `tcp` (ADR
+    /// 0006); a host that is not a lowercase host name or `*.` and one, by the host rules of
+    /// the policy (ruling G19, A-8), which also refuses an address, `localhost` and every name
+    /// under it; a port outside 1 to 65535; an unknown method; a path that does not start
+    /// with `/`.
+    public static func gatewayRule(_ rule: ConfigRule) throws(AviaryError) -> GatewayRule {
+        guard let id = rule.id, SlotName.isValid(id) else {
+            throw refuse(
+                "the id uses lowercase letters, digits and hyphens, starts with a letter or "
+                    + "digit and has at most \(maximumIDLength) characters")
+        }
+        if rule.credential != nil {
+            throw refuse(
+                "a rule added with Allow cannot name a credential; add it to the project's "
+                    + "configuration file instead")
+        }
+        if rule.schema != nil {
+            throw refuse("a rule added with Allow cannot name a request schema")
+        }
+        if let networkProtocol = rule.protocol, networkProtocol != .http {
+            throw refuse("only protocol http is in this version of Aviary")
+        }
+        guard let host = rule.host, isValid(host: host) else {
+            throw refuse(
+                "the host is a lowercase host name, or *. followed by one; not an address and "
+                    + "not localhost")
+        }
+        if let name = rule.name {
+            guard !name.isEmpty, name.count <= maximumNameLength,
+                !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+            else { throw refuse("the name has 1 to \(maximumNameLength) characters") }
+        }
+        if let port = rule.port, !(1...65535).contains(port) {
+            throw refuse("the port is 1 to 65535")
+        }
+        let methods = rule.methods ?? []
+        guard methods.count <= maximumMethods, methods.allSatisfy(Self.methods.contains) else {
+            throw refuse("the methods are among \(Self.methods.sorted().joined(separator: ", "))")
+        }
+        let paths = rule.paths ?? []
+        guard paths.count <= maximumPaths,
+            paths.allSatisfy({
+                $0.hasPrefix("/") && $0.utf8.count <= maximumPathLength
+                    && !$0.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value == 0x7F })
+            })
+        else {
+            throw refuse(
+                "at most \(maximumPaths) paths, each starting with / and without spaces or "
+                    + "control characters")
+        }
+        if let bytes = rule.maxRequestBytes, !(0...maximumRequestBytes).contains(bytes) {
+            throw refuse("maxRequestBytes is 0 to \(maximumRequestBytes)")
+        }
+        return GatewayRule(
+            id: id, name: rule.name, host: host, port: rule.port, methods: methods,
+            paths: paths,
+            maxRequestBytes: rule.maxRequestBytes.map(Int64.init)
+                ?? GatewayRule.defaultMaxRequestBytes,
+            websocket: rule.websocket ?? false)
+    }
+
+    /// An exact host name by the policy's rules, or `*.` and one.
+    static func isValid(host: String) -> Bool {
+        if host.hasPrefix("*.") {
+            let base = String(host.dropFirst(2))
+            return base.contains(".") && CredentialStore.isValid(host: base)
+        }
+        return CredentialStore.isValid(host: host)
+    }
+
+    private static func refuse(_ reason: String) -> AviaryError {
+        AviaryError(.invalidState, message: "The allow rule is not valid: \(reason).")
+    }
+}
