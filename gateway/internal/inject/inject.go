@@ -1,0 +1,572 @@
+// Package inject is av-injector (spec 10.2, 10.7; plan M3 task 10). It is
+// the only gateway process that holds real credentials and the only one that
+// dials the real network. One process serves one run.
+//
+// For every request av-proxy opens a stream, writes a proxy.InjectorHeader
+// and the canonical request into it, and reads the answer from it. The
+// injector trusts none of that: it decodes the header strictly, reads the
+// request again with httpcanon, decides it again with policy.Decide and
+// refuses it when its own decision differs from the header in any way. It
+// puts a secret into the request only when its own decision names the slot,
+// the scheme is https and the host equals the slot's host exactly. It dials
+// through the address guard of netcheck, verifies the upstream certificate
+// against the system roots, and streams the answer back with every secret of
+// the run masked.
+//
+// Secrets arrive only in the injector-config control frame. They never reach
+// a log line, an error text, a record or a byte written back to av-proxy.
+package inject
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/netcheck"
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
+	"gitlab.com/koushamad/aviary/gateway/internal/wire"
+)
+
+// Limits. The specification gives none of these numbers; they are starting
+// values (ruling G17, in the manner of ADR 0007).
+const (
+	// MaxUpstreamConnections bounds the requests served at once. Each
+	// request uses one upstream connection, so this also bounds those. It
+	// equals proxy.MaxStreams, the stream limit of av-proxy.
+	MaxUpstreamConnections = 512
+	// RequestHeadTimeout bounds the read of the injector header and the
+	// request head from av-proxy.
+	RequestHeadTimeout = 30 * time.Second
+	// DialTimeout bounds name resolution and the TCP connect. It equals
+	// netcheck.DialTimeout.
+	DialTimeout = netcheck.DialTimeout
+	// HandshakeTimeout bounds the TLS handshake with the upstream server.
+	HandshakeTimeout = 10 * time.Second
+	// ResponseHeaderTimeout bounds the wait for the upstream answer's head
+	// after the request is written. It is long because a model API answer
+	// that does not stream sends its head only when it is complete. It
+	// equals proxy.IdleTimeout.
+	ResponseHeaderTimeout = 10 * time.Minute
+	// IdleTimeout ends an exchange that moves no byte in either direction
+	// for this long. It equals proxy.IdleTimeout.
+	IdleTimeout = 10 * time.Minute
+	// StopGrace bounds the wait for open exchanges to end after a stop.
+	StopGrace = 5 * time.Second
+)
+
+// Errors that end Run. None of them carries a byte of a frame.
+var (
+	ErrConfigFirst  = errors.New("inject: the first control frame is not injector-config")
+	ErrStartSecond  = errors.New("inject: the second control frame is not start")
+	ErrSecondConfig = errors.New("inject: a second injector-config frame")
+	ErrSecondStart  = errors.New("inject: a second start frame")
+	ErrControlFrame = errors.New("inject: control frame refused")
+	ErrControlLost  = errors.New("inject: control channel ended")
+	ErrRecordsLost  = errors.New("inject: record channel failed")
+	ErrStreamsLost  = errors.New("inject: stream channel from av-proxy ended")
+)
+
+// StreamSource gives the streams av-proxy opens, one per request.
+type StreamSource interface {
+	// Accept returns the next stream. Any error ends the source.
+	Accept() (net.Conn, error)
+	Close() error
+}
+
+// DialFunc connects to an upstream host and port. g is the address guard
+// built from the run's allowPrivate ranges.
+type DialFunc func(ctx context.Context, g *netcheck.Guard, network, address string) (net.Conn, error)
+
+// GuardDial is the dial of the command: the system resolver and the address
+// guard of netcheck, which checks every address of the answer, dials only
+// the checked addresses and checks each again just before the connect.
+func GuardDial(ctx context.Context, g *netcheck.Guard, network, address string) (net.Conn, error) {
+	return g.DialContext(ctx, network, address)
+}
+
+// Config is what a Server needs besides its channels.
+type Config struct {
+	// RunID is the run this injector serves. Every injector header must
+	// name it.
+	RunID string
+	// Records takes the record frames.
+	Records io.Writer
+	// Logger takes the injector's own log lines. It never gets a header
+	// value, a body byte or a secret.
+	Logger *slog.Logger
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+	// Dial connects upstream. The command sets GuardDial; tests replace it.
+	Dial DialFunc
+	// Roots verify upstream certificates. The command sets the system pool,
+	// which on macOS verifies with the platform verifier; tests replace it.
+	// There is no option that turns verification off.
+	Roots *x509.CertPool
+	// LookupNetIP and LocalAddrs go into the address guard; nil means the
+	// system resolver and the Mac's interfaces. Tests replace them.
+	LookupNetIP func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	LocalAddrs  func() ([]netip.Addr, error)
+}
+
+// state is the decision state of the run. A new one replaces it whole when
+// a rule is added.
+type state struct {
+	pol policy.Policy
+	// slotHost is the exact host each slot may go to.
+	slotHost map[string]string
+}
+
+// Server is one av-injector.
+type Server struct {
+	cfg     Config
+	log     *slog.Logger
+	records *wire.Writer
+	sem     chan struct{}
+	ids     atomic.Uint64
+
+	// slots and guard are set once, before st is first stored, and only
+	// read after that.
+	slots   map[string]*slot
+	needles [][]byte
+	guard   *netcheck.Guard
+	st      atomic.Pointer[state]
+
+	mu      sync.Mutex
+	open    map[net.Conn]struct{}
+	closing bool
+	wg      sync.WaitGroup
+
+	fatalOnce sync.Once
+	fatalCh   chan error
+}
+
+// New returns a Server.
+func New(cfg Config) (*Server, error) {
+	if cfg.Records == nil || cfg.Dial == nil || cfg.Roots == nil {
+		return nil, errors.New("inject: records, dial and roots are required")
+	}
+	if cfg.RunID == "" {
+		return nil, errors.New("inject: run id is required")
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return &Server{
+		cfg:     cfg,
+		log:     logger,
+		records: wire.NewWriter(cfg.Records),
+		sem:     make(chan struct{}, MaxUpstreamConnections),
+		open:    make(map[net.Conn]struct{}),
+		fatalCh: make(chan error, 1),
+	}, nil
+}
+
+// Run reads the control channel and serves streams until a stop frame, or
+// until a channel fails. It returns nil after a stop and an error otherwise;
+// the command exits non-zero on an error, and aviaryd then stops the run
+// (ADR 0007). Streams that arrive before the configuration is complete are
+// refused.
+func (s *Server) Run(control io.Reader, streams StreamSource) error {
+	go s.acceptLoop(streams)
+	ctrl := make(chan error, 1)
+	go func() { ctrl <- s.controlLoop(wire.NewReader(control)) }()
+
+	var err error
+	select {
+	case err = <-ctrl:
+	case err = <-s.fatalCh:
+	}
+	s.beginClosing()
+	_ = streams.Close()
+	if s.shutdown() {
+		s.wipe()
+	}
+	if err == nil {
+		// A record write that failed while the exchanges ended still fails
+		// the run: a record may be missing.
+		select {
+		case err = <-s.fatalCh:
+		default:
+		}
+	}
+	if err != nil {
+		s.log.Error("stopped", "reason", err.Error())
+	} else {
+		s.log.Info("stopped")
+	}
+	return err
+}
+
+// controlLoop reads injector-config, then start, then allow-rule and stop.
+//
+// Spec is silent: the injector-config frame carries the credentials and
+// allowPrivate but no mode and no rules, and the injector must decide every
+// request again (spec 10.7). The plainest reading of the existing wire is
+// taken: the injector gets the same start frame av-proxy gets, second, and
+// the same allow-rule frames.
+func (s *Server) controlLoop(cr *wire.Reader) error {
+	m, err := wire.ReadMessage(cr, wire.ControlChannel)
+	if err != nil {
+		return controlError(err)
+	}
+	cfg, ok := m.(wire.InjectorConfig)
+	if !ok {
+		wipeMessage(m)
+		return ErrConfigFirst
+	}
+	allow, err := s.configure(cfg)
+	cfg.Wipe()
+	if err != nil {
+		return err
+	}
+
+	m, err = wire.ReadMessage(cr, wire.ControlChannel)
+	if err != nil {
+		return controlError(err)
+	}
+	start, ok := m.(wire.Start)
+	if !ok {
+		wipeMessage(m)
+		if _, again := m.(wire.InjectorConfig); again {
+			return ErrSecondConfig
+		}
+		return ErrStartSecond
+	}
+	p, err := policyFromStart(start, allow)
+	if err != nil {
+		return err
+	}
+	s.st.Store(newState(p))
+	s.log.Info("started", "slots", len(s.slots), "rules", len(p.Rules))
+
+	for {
+		m, err := wire.ReadMessage(cr, wire.ControlChannel)
+		if err != nil {
+			return controlError(err)
+		}
+		switch v := m.(type) {
+		case wire.AllowRule:
+			s.addRule(v.Rule)
+		case wire.Stop:
+			return nil
+		case wire.InjectorConfig:
+			v.Wipe()
+			return ErrSecondConfig
+		case wire.Start:
+			return ErrSecondStart
+		default:
+			wipeMessage(m)
+			return ErrControlFrame
+		}
+	}
+}
+
+func controlError(err error) error {
+	if errors.Is(err, io.EOF) {
+		return ErrControlLost
+	}
+	// wire errors name the field and the rule, never a value.
+	return fmt.Errorf("%w: %w", ErrControlFrame, err)
+}
+
+func wipeMessage(m wire.Message) {
+	switch v := m.(type) {
+	case wire.CAKey:
+		v.Key.Wipe()
+	case wire.InjectorConfig:
+		v.Wipe()
+	}
+}
+
+// configure takes the slots and the allowPrivate ranges of the config
+// frame. The secrets are copied; the caller wipes the frame's own.
+func (s *Server) configure(m wire.InjectorConfig) ([]netip.Prefix, error) {
+	allow, err := netcheck.ParseAllowPrivate(m.AllowPrivate)
+	if err != nil {
+		return nil, fmt.Errorf("%w: allowPrivate", ErrControlFrame)
+	}
+	slots := make(map[string]*slot, len(m.Credentials))
+	needles := [][]byte{[]byte(strings.ToLower(PlaceholderPrefix))}
+	for _, c := range m.Credentials {
+		sl := &slot{
+			name: c.Slot, kind: c.Kind, header: c.Header, prefix: c.Prefix,
+			placeholder: c.Placeholder, secret: slices.Clone(c.Secret.Reveal()),
+		}
+		if sl.kind == wire.CredentialBasic {
+			sl.header = basicHeader
+		}
+		slots[c.Slot] = sl
+		needles = append(needles, []byte(strings.ToLower(c.Placeholder)))
+	}
+	s.slots = slots
+	s.needles = needles
+	s.guard = &netcheck.Guard{
+		AllowPrivate: allow,
+		LookupNetIP:  s.cfg.LookupNetIP,
+		LocalAddrs:   s.cfg.LocalAddrs,
+	}
+	return allow, nil
+}
+
+// policyFromStart builds the policy. Its allowPrivate must equal the one of
+// the config frame, so the policy and the address guard never disagree.
+func policyFromStart(m wire.Start, allow []netip.Prefix) (policy.Policy, error) {
+	p := policy.Policy{Mode: policy.Mode(m.Mode)}
+	for _, r := range m.Policy.Rules {
+		p.Rules = append(p.Rules, ruleFromWire(r))
+	}
+	p.Deny = append([]string(nil), m.Policy.Deny...)
+	fromStart, err := netcheck.ParseAllowPrivate(m.Policy.AllowPrivate)
+	if err != nil || !slices.Equal(fromStart, allow) {
+		return policy.Policy{}, fmt.Errorf("%w: policy.allowPrivate differs from the injector config", ErrControlFrame)
+	}
+	p.AllowPrivate = allow
+	return p, nil
+}
+
+func ruleFromWire(r wire.Rule) policy.Rule {
+	limit := r.MaxRequestBytes
+	return policy.Rule{
+		ID: r.ID, Name: r.Name, Protocol: r.Protocol, Host: r.Host, Port: r.Port,
+		Methods: append([]string(nil), r.Methods...), Paths: append([]string(nil), r.Paths...),
+		Credential: r.Credential, MaxRequestBytes: &limit, WebSocket: r.WebSocket, Schema: r.Schema,
+	}
+}
+
+// newState computes the slot hosts of p.
+//
+// Spec is silent: a credential slot carries no host on the wire. The host of
+// a slot is the host of the rules that name it, and it counts only when
+// every such rule names the same exact name: no wildcard and no address
+// (ruling G19, review A-9). Otherwise the slot has no host and its secret
+// is never sent.
+func newState(p policy.Policy) *state {
+	hosts := map[string]string{}
+	bad := map[string]bool{}
+	for _, r := range p.Rules {
+		if r.Credential == "" {
+			continue
+		}
+		h, addr, err := policy.CanonicalHost(r.Host)
+		if err != nil || addr.IsValid() {
+			bad[r.Credential] = true
+			continue
+		}
+		if prev, ok := hosts[r.Credential]; ok && prev != h {
+			bad[r.Credential] = true
+		}
+		hosts[r.Credential] = h
+	}
+	for name := range bad {
+		delete(hosts, name)
+	}
+	return &state{pol: p, slotHost: hosts}
+}
+
+// addRule adds a rule to the live policy (spec 10.11), as av-proxy does: a
+// rule with the id of an existing one replaces it.
+//
+// The slot hosts are fixed by the start frame (review B2-9). An allow-rule
+// never carries a credential, so one that names a slot, or that would
+// replace a rule that names one, is refused and is an alert. The run goes
+// on with the rules it had.
+func (s *Server) addRule(r wire.Rule) {
+	old := s.st.Load()
+	slotName := r.Credential
+	for _, have := range old.pol.Rules {
+		if have.ID == r.ID && have.Credential != "" && slotName == "" {
+			slotName = have.Credential
+		}
+	}
+	if slotName != "" {
+		s.refuseRule(old, r, slotName)
+		return
+	}
+	next := old.pol
+	next.Rules = make([]policy.Rule, 0, len(old.pol.Rules)+1)
+	replaced := false
+	for _, have := range old.pol.Rules {
+		if have.ID == r.ID {
+			next.Rules = append(next.Rules, ruleFromWire(r))
+			replaced = true
+			continue
+		}
+		next.Rules = append(next.Rules, have)
+	}
+	if !replaced {
+		if len(old.pol.Rules) >= wire.MaxRules {
+			s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
+			return
+		}
+		next.Rules = append(next.Rules, ruleFromWire(r))
+	}
+	s.st.Store(&state{pol: next, slotHost: old.slotHost})
+	s.log.Info("rule added", "rule", r.ID)
+}
+
+// refuseRule logs and records a refused allow-rule. The alert names the
+// slot's own host when it has one, else the rule's host; it carries no
+// value of the rule beyond the host and the slot name.
+func (s *Server) refuseRule(st *state, r wire.Rule, slotName string) {
+	s.log.Error("allow-rule refused", "reason", "an allow-rule may not name or replace a credential rule",
+		"rule", r.ID, "slot", slotName)
+	host := st.slotHost[slotName]
+	if host == "" {
+		host = r.Host
+	}
+	a := wire.Alert{Ts: s.micros(), Kind: wire.AlertPlaceholderMisuse, Host: host, Slot: slotName, Detail: detailAllowRule}
+	if a.Validate() != nil {
+		a.Slot = ""
+		if a.Validate() != nil {
+			s.log.Error("alert not recordable", "kind", a.Kind, "rule", r.ID)
+			return
+		}
+	}
+	s.record(a)
+}
+
+func (s *Server) fatal(err error) {
+	s.fatalOnce.Do(func() { s.fatalCh <- err })
+}
+
+func (s *Server) acceptLoop(streams StreamSource) {
+	for {
+		c, err := streams.Accept()
+		if err != nil {
+			s.mu.Lock()
+			closing := s.closing
+			s.mu.Unlock()
+			if !closing {
+				s.fatal(ErrStreamsLost)
+			}
+			return
+		}
+		select {
+		case s.sem <- struct{}{}:
+		default:
+			s.log.Error("stream refused", "reason", ReasonBusy)
+			_ = c.Close()
+			continue
+		}
+		if !s.track(c) {
+			<-s.sem
+			_ = c.Close()
+			continue
+		}
+		go func() {
+			defer s.wg.Done()
+			defer func() { <-s.sem }()
+			defer func() {
+				_ = c.Close()
+				s.untrack(c)
+			}()
+			s.serve(c)
+		}()
+	}
+}
+
+// track registers a stream from av-proxy so shutdown can close it and wait
+// for its exchange. It refuses once shutdown has begun. The wait group is
+// counted under the same lock, so shutdown never waits on a group that may
+// still grow.
+func (s *Server) track(c net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.open[c] = struct{}{}
+	s.wg.Add(1)
+	return true
+}
+
+// trackUpstream registers an upstream connection so shutdown can close it.
+// Its exchange is already counted.
+func (s *Server) trackUpstream(c net.Conn) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.open[c] = struct{}{}
+	return true
+}
+
+// beginClosing marks the start of shutdown, before the stream source is
+// closed, so the accept loop does not take the close for a lost channel.
+func (s *Server) beginClosing() {
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
+}
+
+func (s *Server) untrack(c net.Conn) {
+	s.mu.Lock()
+	delete(s.open, c)
+	s.mu.Unlock()
+}
+
+// shutdown closes every open connection and waits for the exchanges. It
+// reports whether they all ended in time.
+func (s *Server) shutdown() bool {
+	s.mu.Lock()
+	s.closing = true
+	for c := range s.open {
+		_ = c.Close()
+	}
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(StopGrace):
+		s.log.Error("exchanges did not end in time")
+		return false
+	}
+}
+
+// wipe overwrites every secret. It runs only when no exchange can read one.
+// Before the state is stored the control loop may still be filling the
+// slots, so nothing is wiped then; the process ends anyway.
+func (s *Server) wipe() {
+	if s.st.Load() == nil {
+		return
+	}
+	for _, sl := range s.slots {
+		clear(sl.secret)
+	}
+}
+
+func (s *Server) micros() int64 { return s.cfg.Now().UnixMicro() }
+
+// record writes one record. A record that fails its own check is a fault of
+// the injector and is logged; a write that fails ends the run, since a
+// record may be missing.
+func (s *Server) record(m wire.Message) {
+	payload, err := wire.Encode(m)
+	if err != nil {
+		s.log.Error("record refused by its own check", "type", string(m.Type()), "reason", err.Error())
+		return
+	}
+	if err := s.records.WriteFrame(payload); err != nil {
+		s.fatal(ErrRecordsLost)
+	}
+}

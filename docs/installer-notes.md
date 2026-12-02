@@ -173,7 +173,29 @@ Unknown, not designed:
 - A crash of the preview leaves its job loaded until the next launch or logout (tested, see
   test plan 5.3). The release must not have this gap.
 
-## 9. Test list before the installer ships
+## 9. Sandbox profiles of the helpers
+
+The network helpers and the image builder start through `sandbox-exec -f` with a profile from
+`Contents/Resources/sandbox` (ruling G10 of the M3 plan). Found on macOS 27.2.1, the only
+version tried so far:
+
+- A profile needs read access to the program file itself and to `/`, or the helper does not
+  start. The profiles take the paths as parameters (`HELPER_DIR`, `RULES_DIR`, `WORK_DIR`,
+  `INPUTS_DIR`, `OUTPUT_DIR`), so they hold no absolute path and work wherever the app is
+  installed.
+- `av-injector` and the image builder must be able to list their own folder, or the system's
+  certificate check fails. They also need the resolver socket and the trust daemon.
+- The sandbox does not check the creation of a socket. It checks connect, bind and listen.
+- A violation is logged without the remote address, only the port.
+- The image builder needs `TMPDIR` inside its work folder, and its output folder must exist
+  before it starts.
+- `sandbox-exec` is marked deprecated by Apple but ships with the system. If a later macOS
+  removes it or changes the profile language, the helpers will not start.
+
+Before the installer ships: run `tests/security/sandbox-*.sh` on the oldest and the newest
+supported macOS, and from an install path with a space and a non-ASCII letter.
+
+## 10. Test list before the installer ships
 
 Run each on a Mac that never had the repository or Xcode:
 
@@ -187,5 +209,6 @@ Run each on a Mac that never had the repository or Xcode:
 8. Low disk (under 13 GB) and no network at first build.
 9. Logout, restart, and sleep during a run.
 10. An Intel Mac and macOS 14: the refusal sentence appears.
+11. The sandbox tests of section 9 on each macOS version above.
 
 Record each result in `docs/owner-test-plan.md`.

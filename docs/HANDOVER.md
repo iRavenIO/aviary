@@ -191,9 +191,29 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, after M2b wave C
+### State on 2 December 2026, after M3 waves A and B
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- M3 waves A and B are built (plan `docs/plans/m3-plan.md`, rulings G1 to G20). Wave A: the policy engine, the address guard, the wire format, the run CA and the credential store. Wave B: `av-netstack` in full (`gateway/internal/netstack`, `dnsgate`), the canonical HTTP layer (`httpcanon`), the model API checker (`modelcheck`, rule files in `apps/Aviary/Resources/rules/`), `av-proxy` (`gateway/internal/proxy`), `av-injector` (`gateway/internal/inject`) and the four sandbox profiles (`sandbox/`). The development relay is deleted.
+- Reviews: `docs/plans/m3-review-a.md` (with its second pass), `m3-review-b1.md`, `m3-review-b2.md` and `m3-review-b-pass2.md`. No path was found for a secret to reach a wrong host or for guest traffic to pass the hand-off.
+- Exercised: Go tests with the race detector in every gateway package, `make lint`, `make build`, and the four `tests/security/sandbox-*.sh` scripts on macOS 27.2.1. Not exercised: anything on a real VM. No VM can boot until task 13 of wave C: `daemon/aviaryd/VM/BuildNetwork.swift` still starts `av-netstack` with the old `--fd 3` flag, and the relay is gone.
+- Known limits of v1, recorded so nobody "fixes" them by accident:
+  - B2-6: `av-injector` does not repeat the schema check of `av-proxy`. It would need the rules folder and a second parser in the process that holds the secrets.
+  - B2-7: `av-proxy` holds the run CA key as a string in memory.
+  - Answer masking in `av-injector` covers the secret as sent, percent-encoded, JSON-escaped and in base64 of the basic pair, also across reads and frames. It does not cover a server that changes the secret in another way, nor a cut-off start shorter than 8 bytes at the end of a body or of a WebSocket frame.
+  - HTTP/2 in `av-proxy`: at most 256 requests in flight per run, 16 streams per connection, 16 KiB of headers per request. A guest can still make the proxy hold about 148 MiB of header memory (about 648 MiB under heavy load). A real model API request uses 2 to 4 KiB of headers; if the real agent needs more, task 23 will show it.
+  - A guest that answers HTTP/2 PINGs and sends no data can hold a stream open. It costs at most 64 KiB and one of the guest's own connections.
+  - The new injector alerts (compressed answer, an allow-rule that names a credential) use the alert kind `placeholder-misuse` with their own detail text.
+- Carried into wave C:
+  - Task 13: the new helper flags and descriptors; removing Keychain items with no row (A-5); `TMPDIR` inside the image builder's work folder and an output folder that exists before it starts; `av-proxy` and `av-injector` exit 1 on SIGTERM before their first control frame, where their text says 0.
+  - Wire: `InjectorConfig` has no rules and `Credential` has no host, so the injector reads `allow-rule` frames after `start`; give the wire both, and a third alert kind.
+  - The `credentials` table has no kind and no prefix column (a migration).
+  - Task 21: the relay lines left in `Makefile`, `project.yml` and `tests/security/release-network.sh`.
+  - Task 24: the new fuzz targets are not in the Makefile yet.
+- The API field list of the two rule files was read from the public reference on 2 December 2026 (`checkedOn`). `temperature`, `top_p`, `top_k` and `mcp_servers` were not on that page and are refused; check them with the real agent in task 23.
+
+### State on 2 December 2026, after M2b wave C
 
 - M2b wave C is built: plan `docs/plans/m2b-plan.md`, rulings T14 to T18, tasks 12 to 22, amendment C7. The image commands go through the daemon (`imageStatus`, `buildImage`, `buildBase`, `cancelBuild`, `listBuilds`, `readBuildLog`; one build queue shared by clients and runs). The agent's state is saved after each run and restored before the next: `projects/<project-id>/agent-state/<agent-id>/state.bin`, mode 0600, with limits (20,000 files, 64 MiB per file, 256 MiB in all). `aviary run --no-saved-state` neither restores nor saves.
 - Three independent reviews: `docs/plans/m2b-review-c.md` (0 high, 4 medium, 7 low; rulings T16) and a second pass over the fixes, `docs/plans/m2b-review-c2.md` (0 high, 1 medium, 4 low; rulings T17), and a third pass over those fixes, `docs/plans/m2b-review-c3.md` (0 high, 1 medium, 6 low; rulings T18). All findings are fixed with tests or accepted in a ruling.

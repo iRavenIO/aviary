@@ -1,0 +1,114 @@
+;; Sandbox profile of av-injector, the credential injector and the only
+;; outbound dialer of one run (spec 6.1, 10.7 and 15.5, amendment B6, plan
+;; rulings G10 and G11).
+;;
+;; av-injector holds the run's secrets, which arrive in a control frame. It
+;; receives streams from av-proxy on an inherited socket, resolves the
+;; upstream name, connects out over TCP and checks the upstream certificate
+;; against the system roots. It may write no file, listen on no socket and
+;; start no process. Which hosts and addresses it may reach is decided by its
+;; policy and its address guard (package netcheck), not here: a sandbox
+;; network rule can name only "*" or "localhost" as a host.
+;;
+;; aviaryd starts it as:
+;;   sandbox-exec -D HELPER=<path of av-injector>
+;;     -D HELPER_DIR=<folder that holds av-injector> -f injector.sb <HELPER> ...
+;; Both must be real paths: the profile compares paths after symlinks are
+;; resolved.
+;;
+;; Tested on macOS 27.2.1 by tests/security/sandbox-injector.sh.
+
+(version 1)
+
+;; Everything not allowed below is refused with EPERM.
+(deny default)
+
+;; ---- Shared base: the same in netstack.sb, proxy.sb, injector.sb and
+;; ---- imagebuilder.sb. It is what a Go binary needs to start on macOS.
+
+;; sandbox-exec applies the profile first and then executes the helper, so
+;; the helper's own file is the one program this profile lets it start.
+(allow process-exec (literal (param "HELPER")))
+;; dyld maps the helper's file.
+(allow file-read* (literal (param "HELPER")))
+;; dyld on macOS 27 opens the root folder at start and aborts the process
+;; when it cannot. This allows listing the names in "/" and nothing below it.
+(allow file-read-data (literal "/"))
+;; The system libraries and the dyld shared cache. The kernel maps the
+;; cache, so a Go binary starts without these on macOS 27.2.1; they are kept
+;; read-only so a later dyld that checks the files still starts. They hold
+;; no user data.
+(allow file-read*
+  (subpath "/usr/lib")
+  (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Library/dyld"))
+;; The kernel settings the Go runtime and libSystem read at start: page size
+;; and processor count (the runtime stops without them), the CPU feature
+;; flags (atomics, SHA and the constant-time mode used by crypto), the open
+;; file limit, and the OS version and boot settings libSystem checks.
+(allow sysctl-read
+  (sysctl-name
+    "hw.pagesize" "hw.pagesize_compat" "hw.ncpu" "hw.activecpu"
+    "hw.logicalcpu" "hw.logicalcpu_max" "hw.ephemeral_storage"
+    "kern.osrelease" "kern.osproductversion" "kern.osvariant_status"
+    "kern.iossupportversion" "kern.bootargs" "kern.maxfilesperproc"
+    "security.mac.lockdown_mode_state")
+  (sysctl-name-prefix "hw.optional."))
+;; /dev/null and /dev/urandom, read only. Go's crypto/rand uses getentropy,
+;; which needs no file; /dev/urandom stays readable for libraries that open
+;; it. A descriptor aviaryd passes in (standard error included) was opened
+;; before the profile applied and is not checked again.
+(allow file-read* (literal "/dev/null") (literal "/dev/urandom"))
+
+;; ---- End of the shared base.
+
+;; ---- Outbound TCP.
+
+;; Upstream connections, to any host and port: the policy names the ports
+;; and the address guard refuses private, loopback and link-local addresses
+;; before the connect. UDP is not allowed: name resolution goes through
+;; mDNSResponder below, so the injector sends no DNS packet itself.
+(allow network-outbound (remote tcp "*:*"))
+
+;; ---- Name resolution.
+
+;; Go resolves through libSystem, which asks mDNSResponder over its Unix
+;; socket. Opening it by its usual name resolves the /var symlink, which
+;; needs the metadata of /var.
+(allow network-outbound
+  (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
+(allow file-read-metadata (literal "/var"))
+;; The address guard reads the Mac's own interface addresses, so a name that
+;; resolves to the Mac itself is refused. Go reads them with the routing
+;; table sysctl NET_RT_IFLIST.
+(allow sysctl-read (sysctl-name "net.routetable.0.0.3.0"))
+
+;; ---- Certificate trust.
+
+;; On macOS, Go verifies an upstream certificate with the platform verifier
+;; (Security framework), which asks the trust daemon over Mach. On 27.2.1 the
+;; per-user agent answered; the system daemon is the one asked when the
+;; caller has no user session.
+(allow mach-lookup (global-name "com.apple.trustd.agent" "com.apple.trustd"))
+;; The Security framework looks for the main program's bundle and lists the
+;; folder that holds the helper; without it the verifier cannot even build
+;; its SSL policy ("SecPolicyCreateSSL error: 0"). The folder itself only,
+;; not what is below it.
+(allow file-read* (literal (param "HELPER_DIR")))
+;; The system certificate stores, read only. On 27.2.1 the trust daemon reads
+;; them and the helper does not need this for a refused chain. It is kept
+;; because a chain that verifies could not be tried without the real
+;; network. These folders hold public certificates only; the keychains in
+;; /Library/Keychains, which can hold secrets, are not included.
+(allow file-read*
+  (subpath "/System/Library/Keychains")
+  (subpath "/System/Library/Security"))
+
+;; Stated for the reader; the default rule already refuses them. No
+;; listening or inbound socket, no file write, no fork and no exec beyond
+;; the helper itself.
+(deny network-bind)
+(deny network-inbound)
+(deny file-write*)
+(deny process-fork)

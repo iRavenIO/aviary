@@ -115,14 +115,14 @@ func TestBadFramesAreDroppedAndCounted(t *testing.T) {
 	}
 	// The netstack still serves the VM after the bad frames.
 	discover(t, conn, mac)
-	d := n.Drops()
-	if got := d.ShortFrames.Load(); got != 2 {
+	d := n.Counters()
+	if got := d.Get(netstack.KindShortFrame); got != 2 {
 		t.Errorf("short frames %d, want 2 (an empty one and a 3-byte one)", got)
 	}
-	if got := d.LongFrames.Load(); got != 1 {
+	if got := d.Get(netstack.KindLongFrame); got != 1 {
 		t.Errorf("long frames %d, want 1", got)
 	}
-	if got := d.ForeignFrames.Load(); got != 1 {
+	if got := d.Get(netstack.KindForeignFrame); got != 1 {
 		t.Errorf("foreign frames %d, want 1", got)
 	}
 }
@@ -146,6 +146,10 @@ func TestNoServiceBeyondDHCP(t *testing.T) {
 	if ctx.Err() == nil {
 		t.Errorf("TCP dial ended with %v before the timeout; want the SYN dropped", err)
 	}
+	deadline := time.Now().Add(5 * time.Second)
+	for n.OtherDestinations() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if n.OtherDestinations() == 0 {
 		t.Error("the dropped SYN to 203.0.113.10 was not counted")
 	}
@@ -158,10 +162,10 @@ func TestNoServiceBeyondDHCP(t *testing.T) {
 	} else if ctx2.Err() == nil {
 		t.Errorf("TCP to the gateway ended with %v before the timeout; want the SYN dropped", err)
 	}
-	if n.Drops().TCP.Load() == 0 {
+	if n.Counters().Get(netstack.KindTCP) == 0 {
 		t.Error("the dropped SYN to the gateway was not counted")
 	}
-	if n.Drops().UDP.Load() == 0 {
+	if n.Counters().Get(netstack.KindUDP) == 0 {
 		t.Error("the dropped DNS query was not counted")
 	}
 }

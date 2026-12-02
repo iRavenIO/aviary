@@ -1,0 +1,50 @@
+{
+  "id": "anthropic-count-tokens",
+  "checkedOn": "2026-12-02",
+  "method": "POST",
+  "path": "/v1/messages/count_tokens",
+  "fields": {
+    "messages": { "type": ["array"], "required": true, "check": "messages" },
+    "model": { "type": ["string"], "required": true },
+    "cache_control": {},
+    "output_config": {},
+    "speed": {},
+    "system": { "type": ["string", "array"], "check": "system" },
+    "thinking": {},
+    "tool_choice": {},
+    "tools": { "type": ["array"], "check": "tools" }
+  },
+  "deniedFields": ["container"],
+  "contentBlocks": {
+    "allowed": [
+      "text",
+      "image",
+      "document",
+      "search_result",
+      "thinking",
+      "redacted_thinking",
+      "tool_use",
+      "tool_result"
+    ],
+    "denied": [
+      "server_tool_use",
+      "web_search_tool_result",
+      "web_fetch_tool_result",
+      "code_execution_tool_result",
+      "bash_code_execution_tool_result",
+      "text_editor_code_execution_tool_result",
+      "tool_search_tool_result",
+      "container_upload"
+    ]
+  },
+  "systemBlocks": ["text"],
+  "fileReferences": {
+    "sourceTypes": ["file", "url"],
+    "keys": ["file_id"]
+  },
+  "tools": {
+    "clientTypes": ["custom"],
+    "allowedPrefixes": ["bash_", "text_editor_", "memory_"],
+    "deniedPrefixes": ["code_execution_", "web_search_", "web_fetch_", "tool_search_tool_"]
+  }
+}

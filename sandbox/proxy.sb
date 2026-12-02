@@ -1,0 +1,76 @@
+;; Sandbox profile of av-proxy, the HTTP and TLS proxy of one run (spec 6.1,
+;; 10.3 and 15.5, amendment B6, plan rulings G2, G10 and G12).
+;;
+;; av-proxy holds the run CA key, which arrives in the first control frame.
+;; It works only on the descriptors aviaryd gives it (the socket from
+;; av-netstack, the socket to av-injector, the control and record channels)
+;; and reads the model API request schemas from the rules folder. It may
+;; write no file, use no network and start no process.
+;;
+;; aviaryd starts it as:
+;;   sandbox-exec -D HELPER=<path of av-proxy> -D RULES_DIR=<rules folder>
+;;     -f proxy.sb <HELPER> --rules <RULES_DIR> ...
+;; Both must be real paths: the profile compares paths after symlinks are
+;; resolved.
+;;
+;; Tested on macOS 27.2.1 by tests/security/sandbox-proxy.sh.
+
+(version 1)
+
+;; Everything not allowed below is refused with EPERM.
+(deny default)
+
+;; ---- Shared base: the same in netstack.sb, proxy.sb, injector.sb and
+;; ---- imagebuilder.sb. It is what a Go binary needs to start on macOS.
+
+;; sandbox-exec applies the profile first and then executes the helper, so
+;; the helper's own file is the one program this profile lets it start.
+(allow process-exec (literal (param "HELPER")))
+;; dyld maps the helper's file.
+(allow file-read* (literal (param "HELPER")))
+;; dyld on macOS 27 opens the root folder at start and aborts the process
+;; when it cannot. This allows listing the names in "/" and nothing below it.
+(allow file-read-data (literal "/"))
+;; The system libraries and the dyld shared cache. The kernel maps the
+;; cache, so a Go binary starts without these on macOS 27.2.1; they are kept
+;; read-only so a later dyld that checks the files still starts. They hold
+;; no user data.
+(allow file-read*
+  (subpath "/usr/lib")
+  (subpath "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Cryptexes/OS/System/Library/dyld")
+  (subpath "/System/Library/dyld"))
+;; The kernel settings the Go runtime and libSystem read at start: page size
+;; and processor count (the runtime stops without them), the CPU feature
+;; flags (atomics, SHA and the constant-time mode used by crypto), the open
+;; file limit, and the OS version and boot settings libSystem checks.
+(allow sysctl-read
+  (sysctl-name
+    "hw.pagesize" "hw.pagesize_compat" "hw.ncpu" "hw.activecpu"
+    "hw.logicalcpu" "hw.logicalcpu_max" "hw.ephemeral_storage"
+    "kern.osrelease" "kern.osproductversion" "kern.osvariant_status"
+    "kern.iossupportversion" "kern.bootargs" "kern.maxfilesperproc"
+    "security.mac.lockdown_mode_state")
+  (sysctl-name-prefix "hw.optional."))
+;; /dev/null and /dev/urandom, read only. Go's crypto/rand uses getentropy,
+;; which needs no file; /dev/urandom stays readable for libraries that open
+;; it. A descriptor aviaryd passes in (standard error included) was opened
+;; before the profile applied and is not checked again.
+(allow file-read* (literal "/dev/null") (literal "/dev/urandom"))
+
+;; ---- End of the shared base.
+
+;; The rules folder, read only: the folder itself (to list it) and the
+;; schema files in it.
+(allow file-read* (subpath (param "RULES_DIR")))
+
+;; Streams arrive as descriptors over the socket from av-netstack and leave
+;; as new socket pairs over the socket to av-injector. On macOS 27.2.1 the
+;; sandbox does not check socket(), socketpair(), or send and receive on a
+;; socket with no address, so this needs no rule (see netstack.sb).
+
+;; Stated for the reader; the default rule already refuses them. No network
+;; of any kind, no file write, no fork and no exec beyond the helper itself.
+(deny network*)
+(deny file-write*)
+(deny process-fork)

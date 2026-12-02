@@ -1,0 +1,248 @@
+package proxy
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/httpcanon"
+	"gitlab.com/koushamad/aviary/gateway/internal/netstack/handoff"
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
+	"gitlab.com/koushamad/aviary/gateway/internal/sniff"
+	"gitlab.com/koushamad/aviary/gateway/internal/tlsmint"
+	"gitlab.com/koushamad/aviary/gateway/internal/wire"
+)
+
+// stream is one guest stream and the connection record it ends with.
+type stream struct {
+	s     *Server
+	h     handoff.Header
+	raw   *countConn
+	start int64
+
+	mu   sync.Mutex
+	rec  wire.Connection
+	hide bool // G19: the record host check refused a request host
+}
+
+func (s *Server) serve(h handoff.Header, c net.Conn) {
+	st := &stream{s: s, h: h, raw: &countConn{Conn: c}, start: s.micros()}
+	st.rec = wire.Connection{
+		ID: h.ID, StartTs: st.start, Protocol: "tcp", Visibility: wire.VisibilityBlocked,
+		Name: h.Name, Address: h.Addr.String(), Port: int(h.Port), Status: wire.StatusCompleted,
+	}
+	defer st.finish()
+
+	res, err := sniff.Sniff(st.raw, HandshakeTimeout)
+	pc := &prefixConn{Conn: st.raw, r: io.MultiReader(bytes.NewReader(res.Prefix), st.raw)}
+	ic := &idleConn{Conn: pc, idle: IdleTimeout}
+	switch {
+	case res.Kind == sniff.KindHTTP && err == nil:
+		st.serveHTTP(ic)
+	case res.Kind == sniff.KindTLS && err == nil:
+		st.serveTLS(ic, res.ServerName)
+	case res.Kind == sniff.KindTLS:
+		st.set(func(r *wire.Connection) { r.Protocol = "https" })
+		st.end(wire.StatusReset, err.Error())
+	case errors.Is(err, sniff.ErrTimeout):
+		st.end(wire.StatusTimedOut, ReasonNotSupported)
+	default:
+		// Other protocols are blocked in v1 (ruling G3).
+		st.end(wire.StatusReset, ReasonNotSupported)
+	}
+}
+
+func (st *stream) set(f func(*wire.Connection)) {
+	st.mu.Lock()
+	f(&st.rec)
+	st.mu.Unlock()
+}
+
+// end sets the status and keeps the first reason.
+func (st *stream) end(status, reason string) {
+	st.set(func(r *wire.Connection) {
+		if r.Status == wire.StatusCompleted {
+			r.Status = status
+		}
+		if r.Reason == "" {
+			r.Reason = cleanReason(reason)
+		}
+	})
+}
+
+func (st *stream) inspected() {
+	st.set(func(r *wire.Connection) { r.Visibility = wire.VisibilityInspected })
+}
+
+func (st *stream) finish() {
+	_ = st.raw.Close()
+	st.mu.Lock()
+	r := st.rec
+	if st.hide {
+		r.Name = ""
+	}
+	st.mu.Unlock()
+	r.EndTs = st.s.micros()
+	if r.EndTs < r.StartTs {
+		r.EndTs = r.StartTs
+	}
+	r.BytesUp = st.raw.up.Load()
+	r.BytesDown = st.raw.down.Load()
+	if r.Validate() != nil && (r.Name != "" || r.SNI != "") {
+		// G19: a name the record check refuses (localhost) is left out, so
+		// the stream is still recorded.
+		r.Name, r.SNI = "", ""
+		if r.Reason == "" {
+			r.Reason = "name refused by the record check"
+		}
+	}
+	st.s.record(r)
+}
+
+// serverName is the name every request on the stream must be for (survey
+// G6): the name av-netstack handed out, or the address for a stream to a
+// direct address.
+func (st *stream) serverName() string {
+	if st.h.Name != "" {
+		return st.h.Name
+	}
+	return st.h.Addr.String()
+}
+
+func (st *stream) serveHTTP(ic *idleConn) {
+	st.set(func(r *wire.Connection) { r.Protocol = "http" })
+	st.inspected()
+	st.serveH1(ic, ic, httpcanon.Conn{Scheme: "http", ServerName: st.serverName(), Port: int(st.h.Port)})
+}
+
+// serveTLS terminates TLS when the proxy may mint for the name, and resets
+// the stream otherwise (ruling G4).
+func (st *stream) serveTLS(ic *idleConn, sni string) {
+	st.set(func(r *wire.Connection) { r.Protocol = "https"; r.SNI = sni })
+	if st.h.Name == "" {
+		// The run CA excludes every address, so there is no leaf to mint.
+		st.end(wire.StatusReset, ReasonTLSNoName)
+		return
+	}
+	if sni != st.h.Name {
+		st.end(wire.StatusReset, ReasonTLSNameDiffers)
+		return
+	}
+	if _, addr, err := policy.CanonicalHost(sni); err != nil || addr.IsValid() {
+		st.end(wire.StatusReset, ReasonTLSCannotMint)
+		return
+	}
+	if _, err := tlsmint.CanonicalHostName(sni); err != nil {
+		st.end(wire.StatusReset, ReasonTLSCannotMint)
+		return
+	}
+	cfg, err := st.s.minter.ServerConfig(st.h.Name)
+	if err != nil {
+		st.end(wire.StatusReset, ReasonTLSCannotMint)
+		return
+	}
+	tc := tls.Server(ic, cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), HandshakeTimeout)
+	err = tc.HandshakeContext(ctx)
+	cancel()
+	if err != nil {
+		st.end(wire.StatusReset, ReasonTLSRefused)
+		return
+	}
+	alpn := tc.ConnectionState().NegotiatedProtocol
+	st.set(func(r *wire.Connection) { r.ALPN = alpn })
+	st.inspected()
+	conn := httpcanon.Conn{Scheme: "https", ServerName: st.h.Name, Port: int(st.h.Port)}
+	if alpn == "h2" {
+		ic.on.Store(true)
+		st.serveH2(tc, conn)
+		return
+	}
+	st.serveH1(tc, ic, conn)
+}
+
+// serveH1 serves HTTP/1.1 requests one after another on c. ic is the idle
+// layer under c; it is off while a request head is read, which has its own
+// deadline.
+func (st *stream) serveH1(c net.Conn, ic *idleConn, conn httpcanon.Conn) {
+	br := bufio.NewReader(c)
+	for {
+		ic.on.Store(false)
+		_ = c.SetReadDeadline(time.Now().Add(IdleTimeout))
+		if _, err := br.Peek(1); err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				st.end(wire.StatusTimedOut, "idle")
+			}
+			return
+		}
+		_ = c.SetReadDeadline(time.Now().Add(HeaderReadTimeout))
+		req, err := httpcanon.ReadRequest(br, conn)
+		if errors.Is(err, io.EOF) {
+			return
+		}
+		if err != nil {
+			st.refuseHead(c, err)
+			return
+		}
+		_ = c.SetReadDeadline(time.Time{})
+		ic.on.Store(true)
+		if !st.handle(req, &h1Answer{c: c, br: br}) {
+			return
+		}
+	}
+}
+
+// refuseHead answers a request head that httpcanon refused.
+func (st *stream) refuseHead(c net.Conn, err error) {
+	reason, ok := httpcanon.ReasonOf(err)
+	if !ok {
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			st.end(wire.StatusTimedOut, ReasonHeaderTimeout)
+		} else {
+			st.end(wire.StatusReset, "stream ended inside a request head")
+		}
+		return
+	}
+	a := &h1Answer{c: c}
+	_, _ = a.refuse(http.StatusBadRequest, refusedBody(string(reason)))
+	st.end(wire.StatusRefused, string(reason))
+}
+
+func (st *stream) serveH2(tc *tls.Conn, conn httpcanon.Conn) {
+	httpcanon.ServeHTTP2(tc, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a := &h2Answer{w: w}
+		// The run-wide cap comes first and never waits (B1-1). A refusal
+		// adds no exchange record: the counter counts it, and the
+		// connection record keeps the reason once, so a flood of refused
+		// streams writes no more records than one connection does.
+		select {
+		case st.s.h2Slots <- struct{}{}:
+			defer func() { <-st.s.h2Slots }()
+		default:
+			st.s.h2Busy.Add(1)
+			_, _ = a.refuse(http.StatusServiceUnavailable,
+				"Aviary cannot take this request now: "+ReasonH2Busy+". Try again shortly.\n")
+			st.end(wire.StatusRefused, ReasonH2Busy)
+			return
+		}
+		req, err := httpcanon.FromHTTP2(r, conn)
+		if err != nil {
+			reason := "request refused"
+			if rs, ok := httpcanon.ReasonOf(err); ok {
+				reason = string(rs)
+			}
+			_, _ = a.refuse(http.StatusBadRequest, refusedBody(reason))
+			st.end(wire.StatusRefused, reason)
+			return
+		}
+		st.handle(req, a)
+	}))
+}

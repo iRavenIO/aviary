@@ -1,18 +1,26 @@
-// Command av-netstack is the network stack of one VM (spec 10.2, plan task 27).
+// Command av-netstack is the network stack of one VM (spec 10.2, amendment
+// B17, plan rulings G2 to G4 and G17).
 //
-// aviaryd starts it for a build VM through the helper supervisor and hands it
-// the host end of the VM's datagram socket pair at a fixed descriptor
-// (spec 14.4). It serves DHCP with the static lease of spec 10.2 to the VM's
-// MAC address. Built with the Go build tag aviary_devrelay, as Debug builds
-// of Aviary are, it also relays DNS and TCP to ports 80 and 443 (plan ruling
-// Q1). Built without it, as every Release build is, it has no relay and
-// answers DHCP and nothing else.
+// aviaryd starts it through the helper supervisor and passes four inherited
+// descriptors, each by number:
 //
-// Usage: av-netstack --fd 3 --mac 02:xx:xx:xx:xx:xx
+//   - --vm-fd: the host end of the VM's datagram socket pair, one Ethernet
+//     frame per datagram;
+//   - --proxy-fd: a Unix stream socket to av-proxy, over which each TCP stream
+//     the gateway takes is handed off with its own socket (package handoff);
+//   - --control-fd: control messages from aviaryd (start, then stop);
+//   - --record-fd: records to aviaryd (connection, drop-counters).
 //
-// It writes JSON lines to standard error (spec 15.7) and exits on SIGTERM
-// with status 0, or with status 1 when the VM's link fails or the aviaryd that
-// started it has gone.
+// It opens no file and no listening socket of its own, so its sandbox
+// profile can deny file and network access.
+//
+// Usage: av-netstack --vm-fd 3 --proxy-fd 4 --control-fd 5 --record-fd 6
+// --mac 02:xx:xx:xx:xx:xx
+//
+// It writes JSON lines to standard error (spec 15.7). It exits with status 0
+// after a stop message or SIGTERM, and with status 1 when the VM's link, the
+// control channel or the record channel fails, when the first control message
+// is not start, or when the aviaryd that started it has gone.
 package main
 
 import (
@@ -29,7 +37,11 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"gitlab.com/koushamad/aviary/gateway/internal/dnsgate"
+	"gitlab.com/koushamad/aviary/gateway/internal/netcheck"
 	"gitlab.com/koushamad/aviary/gateway/internal/netstack"
+	"gitlab.com/koushamad/aviary/gateway/internal/netstack/handoff"
+	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
 const (
@@ -47,11 +59,23 @@ func main() {
 	os.Exit(code)
 }
 
-// errParentGone ends the netstack when aviaryd has gone.
-var errParentGone = errors.New("aviaryd, which started av-netstack, has gone")
+var (
+	// errParentGone ends the netstack when aviaryd has gone.
+	errParentGone = errors.New("aviaryd, which started av-netstack, has gone")
+	// errStopped ends the netstack after a stop message.
+	errStopped = errors.New("stopped by aviaryd")
+)
 
 // parentPoll is how often the parent is checked. Spec is silent: one second.
 const parentPoll = time.Second
+
+// countersEvery is how often changed drop counters are sent.
+// Spec is silent: one second.
+const countersEvery = time.Second
+
+// flushWait bounds the wait for the last records at exit.
+// Spec is silent: five seconds.
+const flushWait = 5 * time.Second
 
 // watchParent calls gone once when the parent process changes, until ctx is
 // done. A read on a datagram socket does not end when its peer closes, so a
@@ -74,6 +98,28 @@ func watchParent(ctx context.Context, getppid func() int, every time.Duration, g
 	}
 }
 
+// descriptors are the four inherited descriptors, by number.
+type descriptors struct {
+	vm, proxy, control, record int
+}
+
+func (d descriptors) check() error {
+	seen := map[int]string{}
+	for _, f := range []struct {
+		flag string
+		fd   int
+	}{{"--vm-fd", d.vm}, {"--proxy-fd", d.proxy}, {"--control-fd", d.control}, {"--record-fd", d.record}} {
+		if f.fd < 3 {
+			return fmt.Errorf("%s must be a descriptor of 3 or above", f.flag)
+		}
+		if other, ok := seen[f.fd]; ok {
+			return fmt.Errorf("%s and %s are the same descriptor", other, f.flag)
+		}
+		seen[f.fd] = f.flag
+	}
+	return nil
+}
+
 // run is the whole command. It returns the exit status.
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil)).With("helper", name)
@@ -83,7 +129,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	fd := flags.Int("fd", 3, "inherited datagram socket to the VM")
+	var d descriptors
+	flags.IntVar(&d.vm, "vm-fd", -1, "inherited datagram socket to the VM")
+	flags.IntVar(&d.proxy, "proxy-fd", -1, "inherited Unix stream socket to av-proxy")
+	flags.IntVar(&d.control, "control-fd", -1, "inherited descriptor carrying control messages")
+	flags.IntVar(&d.record, "record-fd", -1, "inherited descriptor taking records")
 	mac := flags.String("mac", "", "the VM's MAC address, for the static lease")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(args); err != nil {
@@ -97,63 +147,255 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		logger.Error("unexpected arguments", "arguments", flags.Args())
 		return 2
 	}
-	if *fd < 3 {
-		logger.Error("the VM's socket must be a descriptor of 3 or above", "fd", *fd)
+	if err := d.check(); err != nil {
+		logger.Error("bad descriptors", "reason", err.Error())
 		return 2
 	}
 
-	conn, err := vmConn(*fd)
+	var closers []io.Closer
+	closeAll := func() {
+		for _, c := range closers {
+			_ = c.Close()
+		}
+	}
+	defer closeAll()
+	vm, err := vmConn(d.vm)
 	if err != nil {
-		logger.Error("cannot use the VM's socket", "fd", *fd, "reason", err.Error())
+		logger.Error("cannot use the VM's socket", "fd", d.vm, "reason", err.Error())
 		return 1
 	}
+	closers = append(closers, vm)
+	proxy, err := proxyConn(d.proxy)
+	if err != nil {
+		logger.Error("cannot use the socket to av-proxy", "fd", d.proxy, "reason", err.Error())
+		return 1
+	}
+	closers = append(closers, proxy)
+	control, err := channel(d.control, "control")
+	if err != nil {
+		logger.Error("cannot use the control descriptor", "fd", d.control, "reason", err.Error())
+		return 1
+	}
+	closers = append(closers, control)
+	records, err := channel(d.record, "records")
+	if err != nil {
+		logger.Error("cannot use the record descriptor", "fd", d.record, "reason", err.Error())
+		return 1
+	}
+	closers = append(closers, records)
+
+	// Until start arrives there is nothing to serve. A signal or a dead
+	// parent closes the control descriptor, which ends the read.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go func() {
+		<-ctx.Done()
+		_ = control.Close()
+	}()
+	cr := wire.NewReader(control)
+	start, err := readStart(cr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return stopped(ctx, logger)
+		}
+		logger.Error("no start message", "reason", err.Error())
+		return 1
+	}
+	allow, err := netcheck.ParseAllowPrivate(start.Policy.AllowPrivate)
+	if err != nil {
+		logger.Error("the start message's allowPrivate is invalid", "reason", err.Error())
+		return 1
+	}
+
 	n, err := netstack.New(netstack.Config{GuestMAC: *mac, Logger: logger})
 	if err != nil {
-		_ = conn.Close()
 		logger.Error("cannot build the netstack", "reason", err.Error())
 		return 1
 	}
-	if err := installRelay(n, logger); err != nil {
-		_ = conn.Close()
-		logger.Error("cannot install the relay", "reason", err.Error())
+	rec := netstack.NewRecorder(n.Counters(), 0)
+	gw, err := netstack.Install(n, netstack.GatewayConfig{
+		DNS:          dnsgate.New(nil),
+		Proxy:        handoff.NewSender(proxy),
+		Records:      rec.Send,
+		AllowPrivate: allow,
+		// With av-proxy's end gone no stream can leave the VM any more:
+		// the run ends with an error, so aviaryd sees it (review B1-7). A
+		// passing send failure refuses only its own stream.
+		ProxyDown: func(err error) { cancel(fmt.Errorf("the channel to av-proxy is gone: %w", err)) },
+	})
+	if err != nil {
+		logger.Error("cannot install the gateway", "reason", err.Error())
 		return 1
 	}
-	logger.Info("ready", "version", version, "pid", os.Getpid(), "relay", relayBuilt)
-	err = n.Serve(ctx, conn)
-	d := n.Drops()
-	logger.Info("drops",
-		"shortFrames", d.ShortFrames.Load(), "longFrames", d.LongFrames.Load(),
-		"foreignFrames", d.ForeignFrames.Load(), "tcp", d.TCP.Load(), "udp", d.UDP.Load())
-	if ctx.Err() != nil {
-		if cause := context.Cause(ctx); errors.Is(cause, errParentGone) {
-			logger.Error("stopped", "reason", cause.Error())
-			return 1
+
+	recDone := make(chan error, 1)
+	go func() { recDone <- rec.Run(context.Background(), records) }()
+	go func() { cancel(controlLoop(cr)) }()
+	go func() {
+		t := time.NewTicker(countersEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if dc, changed := gw.DropCounters(); changed {
+					rec.Send(dc)
+				}
+			}
 		}
-		logger.Info("stopped")
-		return 0
+	}()
+	var recErr error
+	serveDone := make(chan error, 1)
+	go func() { serveDone <- n.Serve(ctx, vm) }()
+	logger.Info("ready", "version", version, "pid", os.Getpid(), "mode", start.Mode, "limits", gw.Limits().String())
+
+	var serveErr error
+	select {
+	case serveErr = <-serveDone:
+	case recErr = <-recDone:
+		cancel(fmt.Errorf("the record channel failed: %w", recErr))
+		serveErr = <-serveDone
+	}
+	gw.Close()
+	gw.Wait()
+	// The last counters always go out, so aviaryd has the run's totals.
+	dc, _ := gw.DropCounters()
+	rec.Send(dc)
+	rec.Close()
+	if recErr == nil {
+		select {
+		case recErr = <-recDone:
+		case <-time.After(flushWait):
+			recErr = errors.New("the record channel did not take the last records in time")
+		}
+	}
+	if recErr != nil {
+		logger.Error("records lost", "reason", recErr.Error())
+		return 1
+	}
+	if ctx.Err() != nil {
+		return stopped(ctx, logger)
 	}
 	reason := "the VM's link ended"
-	if err != nil {
-		reason = err.Error()
+	if serveErr != nil {
+		reason = serveErr.Error()
 	}
 	logger.Error("link ended", "reason", reason)
 	return 1
 }
 
-// vmConn takes the inherited descriptor fd, which must be a datagram socket.
-func vmConn(fd int) (net.Conn, error) {
+// stopped reports why ctx ended and returns the exit status.
+func stopped(ctx context.Context, logger *slog.Logger) int {
+	cause := context.Cause(ctx)
+	if cause == nil || errors.Is(cause, context.Canceled) || errors.Is(cause, errStopped) {
+		logger.Info("stopped")
+		return 0
+	}
+	logger.Error("stopped", "reason", cause.Error())
+	return 1
+}
+
+// readStart reads the first control message, which must be start.
+func readStart(r *wire.Reader) (wire.Start, error) {
+	m, err := wire.ReadMessage(r, wire.ControlChannel)
+	if err != nil {
+		return wire.Start{}, err
+	}
+	s, ok := m.(wire.Start)
+	if !ok {
+		return wire.Start{}, fmt.Errorf("the first control message is %s, not start", m.Type())
+	}
+	return s, nil
+}
+
+// controlLoop reads control messages after start. Stop ends the run
+// cleanly; anything else ends it with an error, since aviaryd and the
+// netstack no longer agree on the run.
+func controlLoop(r *wire.Reader) error {
+	m, err := wire.ReadMessage(r, wire.ControlChannel)
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return errors.New("the control channel closed without a stop message")
+		}
+		return fmt.Errorf("control channel: %w", err)
+	}
+	if _, ok := m.(wire.Stop); ok {
+		return errStopped
+	}
+	return fmt.Errorf("unexpected control message %s", m.Type())
+}
+
+// socketType returns the SO_TYPE of fd.
+func socketType(fd int) (int, error) {
 	kind, err := syscall.GetsockoptInt(fd, syscall.SOL_SOCKET, syscall.SO_TYPE)
 	if err != nil {
-		return nil, fmt.Errorf("descriptor %d is not a socket: %w", fd, err)
+		return 0, fmt.Errorf("descriptor %d is not a socket: %w", fd, err)
+	}
+	return kind, nil
+}
+
+// vmConn takes the inherited descriptor fd, which must be a datagram socket.
+func vmConn(fd int) (net.Conn, error) {
+	kind, err := socketType(fd)
+	if err != nil {
+		return nil, err
 	}
 	if kind != syscall.SOCK_DGRAM {
 		return nil, errors.New("the VM's socket is not a datagram socket")
 	}
-	file := os.NewFile(uintptr(fd), "vm-network")
-	conn, err := net.FileConn(file)
-	_ = file.Close()
+	return fileConn(fd, "vm-network")
+}
+
+// proxyConn takes the inherited descriptor fd, which must be a Unix stream
+// socket: it carries the descriptors of the handed-off streams.
+func proxyConn(fd int) (*net.UnixConn, error) {
+	kind, err := socketType(fd)
 	if err != nil {
 		return nil, err
 	}
-	return conn, nil
+	if kind != syscall.SOCK_STREAM {
+		return nil, errors.New("the socket to av-proxy is not a stream socket")
+	}
+	c, err := fileConn(fd, "proxy")
+	if err != nil {
+		return nil, err
+	}
+	u, ok := c.(*net.UnixConn)
+	if !ok {
+		_ = c.Close()
+		return nil, errors.New("the socket to av-proxy is not a Unix socket")
+	}
+	return u, nil
+}
+
+func fileConn(fd int, label string) (net.Conn, error) {
+	file := os.NewFile(uintptr(fd), label)
+	conn, err := net.FileConn(file)
+	_ = file.Close()
+	return conn, err
+}
+
+// channel takes an inherited stream socket or pipe for wire frames. It is
+// made non-blocking first, so closing it ends a read in progress.
+func channel(fd int, label string) (*os.File, error) {
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return nil, fmt.Errorf("descriptor %d is not open: %w", fd, err)
+	}
+	switch st.Mode & syscall.S_IFMT {
+	case syscall.S_IFIFO:
+	case syscall.S_IFSOCK:
+		if kind, err := socketType(fd); err != nil || kind != syscall.SOCK_STREAM {
+			return nil, errors.New("not a stream socket")
+		}
+	default:
+		// Spec is silent: a regular file or a terminal is refused, so the
+		// channel is always one aviaryd holds the other end of.
+		return nil, errors.New("not a pipe or a stream socket")
+	}
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), label), nil
 }

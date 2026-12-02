@@ -1,14 +1,19 @@
-// Package netstack is the core of av-netstack (spec 10.2, amendment B17).
+// Package netstack is the core of av-netstack (spec 10.2, amendment B17,
+// plan rulings G2 to G4).
 //
 // It serves one VM over a datagram socket, one Ethernet frame per datagram,
 // with gVisor's network stack. From gvisor-tap-vsock it takes the switch, the
 // frame handling and the DHCP server, and nothing else: no DNS server, no TCP
 // or UDP forwarder, no NAT table and no port forwarding.
 //
-// On its own the core answers ARP and DHCP for the gateway address and drops
-// every other TCP and UDP packet, counting each drop. A caller that wants more
-// installs its own handlers with SetTCPHandler and SetUDPHandler before Serve.
-// In M1 only the development relay of Debug builds does that (plan ruling Q1).
+// Every frame from the guest passes a filter first (classifyFrame): only ARP
+// and IPv4 from the VM's own link and IP address, no fragments, no IPv6, no
+// ICMP except to the gateway, no other IP protocol. Each drop is counted.
+//
+// On its own the core answers ARP, DHCP and ICMP echo for the gateway and
+// drops every other TCP and UDP packet, counting each drop. Install adds the
+// gateway of M3: synthetic DNS on every address and the hand-off of TCP
+// streams to av-proxy.
 package netstack
 
 import (
@@ -18,7 +23,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
-	"sync/atomic"
+	"time"
 
 	"github.com/containers/gvisor-tap-vsock/pkg/services/dhcp"
 	"github.com/containers/gvisor-tap-vsock/pkg/tap"
@@ -61,31 +66,21 @@ type Config struct {
 	GuestMAC string
 	// Logger receives the netstack's own lines. Nil discards them.
 	Logger *slog.Logger
+	// Now is the clock of the drop counters and records. Nil means
+	// time.Now.
+	Now func() time.Time
 }
 
 // Netstack is one VM's network stack.
 type Netstack struct {
 	log      *slog.Logger
+	now      func() time.Time
 	guestMAC net.HardwareAddr
 	stack    *stack.Stack
 	sw       *tap.Switch
 	dhcp     *dhcp.Server
-	drops    Drops
+	counters *Counters
 	served   sync.Once
-}
-
-// Drops counts what the netstack dropped (spec 10.2: every drop is counted).
-type Drops struct {
-	// ShortFrames were shorter than an Ethernet header.
-	ShortFrames atomic.Uint64
-	// LongFrames were longer than the MTU and the header.
-	LongFrames atomic.Uint64
-	// ForeignFrames came from a source address that is not the VM's.
-	ForeignFrames atomic.Uint64
-	// TCP segments that no handler took.
-	TCP atomic.Uint64
-	// UDP datagrams that no endpoint and no handler took.
-	UDP atomic.Uint64
 }
 
 // New builds the stack, the switch and the DHCP server. Nothing runs until
@@ -94,6 +89,10 @@ func New(cfg Config) (*Netstack, error) {
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
+	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
 	}
 	mac, err := net.ParseMAC(cfg.GuestMAC)
 	if err != nil || len(mac) != 6 {
@@ -122,7 +121,10 @@ func New(cfg Config) (*Netstack, error) {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, arp.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	n := &Netstack{log: logger, guestMAC: mac, stack: s, sw: sw}
+	n := &Netstack{log: logger, now: now, guestMAC: mac, stack: s, sw: sw, counters: NewCounters(now)}
+	if err := setBuffers(s); err != nil {
+		return nil, err
+	}
 	if terr := s.CreateNIC(nicID, link); terr != nil {
 		return nil, fmt.Errorf("NIC: %s", terr)
 	}
@@ -157,17 +159,31 @@ func New(cfg Config) (*Netstack, error) {
 	return n, nil
 }
 
+// setBuffers bounds the TCP buffers of each connection, so MaxConnections
+// connections stay inside MaxBufferBytes (spec 6.3: 64 MB per VM).
+func setBuffers(s *stack.Stack) error {
+	rcv := tcpip.TCPReceiveBufferSizeRangeOption{Min: 4096, Default: tcpBufferBytes, Max: tcpBufferBytes}
+	if terr := s.SetTransportProtocolOption(tcp.ProtocolNumber, &rcv); terr != nil {
+		return fmt.Errorf("TCP receive buffer: %s", terr)
+	}
+	snd := tcpip.TCPSendBufferSizeRangeOption{Min: 4096, Default: tcpBufferBytes, Max: tcpBufferBytes}
+	if terr := s.SetTransportProtocolOption(tcp.ProtocolNumber, &snd); terr != nil {
+		return fmt.Errorf("TCP send buffer: %s", terr)
+	}
+	return nil
+}
+
 // Stack is the gVisor stack, for a caller that installs handlers.
 func (n *Netstack) Stack() *stack.Stack { return n.stack }
 
 // NIC is the stack's one NIC.
 func (n *Netstack) NIC() tcpip.NICID { return nicID }
 
-// Drops is the netstack's drop counters.
-func (n *Netstack) Drops() *Drops { return &n.drops }
+// Counters is the netstack's drop counters.
+func (n *Netstack) Counters() *Counters { return n.counters }
 
 // OtherDestinations counts the IPv4 packets the stack dropped because they
-// were for an address it does not own. Without the relay that is every packet
+// were for an address it does not own. Without Install that is every packet
 // that is not for the gateway.
 func (n *Netstack) OtherDestinations() uint64 {
 	return n.stack.Stats().IP.InvalidDestinationAddressesReceived.Value()
@@ -183,7 +199,7 @@ type Handler func(stack.TransportEndpointID, *stack.PacketBuffer) bool
 func (n *Netstack) SetTCPHandler(h Handler) {
 	if h == nil {
 		h = func(stack.TransportEndpointID, *stack.PacketBuffer) bool {
-			n.drops.TCP.Add(1)
+			n.counters.Add(KindTCP)
 			return true
 		}
 	}
@@ -196,7 +212,7 @@ func (n *Netstack) SetTCPHandler(h Handler) {
 func (n *Netstack) SetUDPHandler(h Handler) {
 	if h == nil {
 		h = func(stack.TransportEndpointID, *stack.PacketBuffer) bool {
-			n.drops.UDP.Add(1)
+			n.counters.Add(KindUDP)
 			return true
 		}
 	}
@@ -221,7 +237,7 @@ func (n *Netstack) serve(ctx context.Context, conn net.Conn) error {
 		_ = conn.Close()
 	}()
 	n.log.Info("netstack serving", "gateway", GatewayIP, "guest", GuestIP, "guestMAC", n.guestMAC.String())
-	err := n.sw.Accept(ctx, &frameFilter{Conn: conn, guest: n.guestMAC, drops: &n.drops}, types.VfkitProtocol)
+	err := n.sw.Accept(ctx, &frameFilter{Conn: conn, guest: n.guestMAC, counters: n.counters}, types.VfkitProtocol)
 	cancel()
 	_ = n.dhcp.Underlying.Close()
 	<-dhcpDone
@@ -233,14 +249,13 @@ func (n *Netstack) serve(ctx context.Context, conn net.Conn) error {
 	return err
 }
 
-// frameFilter passes on only frames the switch can take safely: at least an
-// Ethernet header, at most the MTU and the header, from the VM's own MAC
-// address. The switch reads the header without checking its length, so a
-// short frame must never reach it.
+// frameFilter passes on only frames classifyFrame lets through. The switch
+// reads the header without checking its length, so a short frame must never
+// reach it.
 type frameFilter struct {
 	net.Conn
-	guest net.HardwareAddr
-	drops *Drops
+	guest    net.HardwareAddr
+	counters *Counters
 }
 
 func (f *frameFilter) Read(b []byte) (int, error) {
@@ -249,17 +264,13 @@ func (f *frameFilter) Read(b []byte) (int, error) {
 		if err != nil {
 			return count, err
 		}
-		switch {
-		case count < header.EthernetMinimumSize:
-			f.drops.ShortFrames.Add(1)
-		case count > maxFrame:
-			f.drops.LongFrames.Add(1)
-		case string(header.Ethernet(b[:count]).SourceAddress()) != string(f.guest):
-			// Spec is silent: the VM has one network device with one MAC
-			// address, so a frame from any other address is dropped.
-			f.drops.ForeignFrames.Add(1)
-		default:
+		if count > len(b) {
+			count = len(b)
+		}
+		kind := classifyFrame(b[:count], f.guest)
+		if kind == "" {
 			return count, nil
 		}
+		f.counters.Add(kind)
 	}
 }

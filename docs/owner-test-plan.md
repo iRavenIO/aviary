@@ -451,6 +451,25 @@ Not built yet. The plan is `docs/plans/m3-plan.md`.
    and recorded (amendment C8).
 2. `aviary credential set`, `list` and `remove` exist in v1 (amendment C9).
 3. An Allow adds a rule even when its id is in `run.network.disable` (ruling G1).
+4. A credential slot's host is an exact name: no wildcard and no IP address (ruling G19).
+5. A rule that names a credential answers `https` only (ruling G19).
+
+### 8.3 Not verified
+
+1. The list of fields the model API checker allows was read from the public API reference on
+   2 December 2026. The page did not list `temperature`, `top_p`, `top_k` or `mcp_servers`, so
+   the checker refuses them. If Claude Code sends a field the list lacks, task 23 shows a 403
+   that names the field; add it to the file in `apps/Aviary/Resources/rules/`, no code change.
+2. The Keychain code has run against a fake only. The first real `aviary credential set` is
+   the test.
+3. The helpers of wave B (`av-netstack`, `av-proxy`, `av-injector`) have run in Go tests only,
+   with in-memory pipes and a fake upstream. No VM has used them yet; that is wave C.
+4. The sandbox profiles in `sandbox/` were tried on macOS 27.2.1 only. On another macOS run
+   `bash tests/security/sandbox-netstack.sh` and the three scripts beside it; each ends with
+   "all N checks passed".
+5. HTTP/2 through the proxy allows 16 streams per connection and 16 KiB of headers per
+   request. If the real agent gets a 431 or a 503 that says "too many HTTP/2 requests in
+   flight", note it; the limits are named constants.
 
 ## 9. M4 and later
 
