@@ -313,14 +313,6 @@
       "reason": "a run-VM message, M2"
     },
     {
-      "name": "run-vm-collect-state",
-      "file": "run-vm-collect-state",
-      "channel": "control",
-      "direction": "hostToGuest",
-      "expect": "refuseMessage",
-      "reason": "a run-VM message, M2"
-    },
-    {
       "name": "wrong-direction-poweroff",
       "file": "poweroff",
       "channel": "control",
@@ -2799,6 +2791,222 @@
       "direction": "guestToHost",
       "expect": "refuseFrame",
       "reason": "the stream ends in the payload: length 4, 2 bytes follow"
+    },
+    {
+      "name": "configure-run-missing-persist",
+      "file": "configure-run-missing-persist",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "configureRun without persist"
+    },
+    {
+      "name": "configure-run-persist-one",
+      "file": "configure-run-persist-one",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "one persist entry"
+    },
+    {
+      "name": "configure-run-persist-two",
+      "file": "configure-run-persist-two",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "two entries side by side"
+    },
+    {
+      "name": "configure-run-persist-eight",
+      "file": "configure-run-persist-eight",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "eight entries, the limit"
+    },
+    {
+      "name": "configure-run-persist-nine",
+      "file": "configure-run-persist-nine",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "nine entries, one over the limit"
+    },
+    {
+      "name": "configure-run-persist-long-max",
+      "file": "configure-run-persist-long-max",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an entry of 514 bytes, the limit"
+    },
+    {
+      "name": "configure-run-persist-long",
+      "file": "configure-run-persist-long",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry of 515 bytes"
+    },
+    {
+      "name": "configure-run-persist-unicode",
+      "file": "configure-run-persist-unicode",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "an entry with a non-ASCII name"
+    },
+    {
+      "name": "configure-run-persist-no-prefix",
+      "file": "configure-run-persist-no-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry without ~/"
+    },
+    {
+      "name": "configure-run-persist-absolute",
+      "file": "configure-run-persist-absolute",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an absolute entry"
+    },
+    {
+      "name": "configure-run-persist-home",
+      "file": "configure-run-persist-home",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the home itself"
+    },
+    {
+      "name": "configure-run-persist-tilde",
+      "file": "configure-run-persist-tilde",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "the home without a slash"
+    },
+    {
+      "name": "configure-run-persist-tilde-user",
+      "file": "configure-run-persist-tilde-user",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "another user home"
+    },
+    {
+      "name": "configure-run-persist-dotdot",
+      "file": "configure-run-persist-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that leaves the home"
+    },
+    {
+      "name": "configure-run-persist-inner-dotdot",
+      "file": "configure-run-persist-inner-dotdot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a .. component"
+    },
+    {
+      "name": "configure-run-persist-dot",
+      "file": "configure-run-persist-dot",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a . component"
+    },
+    {
+      "name": "configure-run-persist-double-slash",
+      "file": "configure-run-persist-double-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with an empty component"
+    },
+    {
+      "name": "configure-run-persist-trailing-slash",
+      "file": "configure-run-persist-trailing-slash",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a trailing slash"
+    },
+    {
+      "name": "configure-run-persist-newline",
+      "file": "configure-run-persist-newline",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with a line feed"
+    },
+    {
+      "name": "configure-run-persist-nul",
+      "file": "configure-run-persist-nul",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry with U+0000"
+    },
+    {
+      "name": "configure-run-persist-empty",
+      "file": "configure-run-persist-empty",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an empty entry"
+    },
+    {
+      "name": "configure-run-persist-twice",
+      "file": "configure-run-persist-twice",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry twice"
+    },
+    {
+      "name": "configure-run-persist-nested",
+      "file": "configure-run-persist-nested",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry below another"
+    },
+    {
+      "name": "configure-run-persist-nested-reverse",
+      "file": "configure-run-persist-nested-reverse",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry above another"
+    },
+    {
+      "name": "configure-run-persist-sibling-prefix",
+      "file": "configure-run-persist-sibling-prefix",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "value",
+      "reason": "entries that share a prefix but no component"
+    },
+    {
+      "name": "configure-run-persist-number",
+      "file": "configure-run-persist-number",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "an entry that is a number"
+    },
+    {
+      "name": "configure-run-persist-not-array",
+      "file": "configure-run-persist-not-array",
+      "channel": "control",
+      "direction": "hostToGuest",
+      "expect": "refuseMessage",
+      "reason": "persist that is a string"
     }
   ]
 }

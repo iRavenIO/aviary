@@ -23,6 +23,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         static let terminalSide = 10_000
         static let cpus = 256
         static let page = 500
+        /// The largest offset `readBuildLog` takes (1 TiB), so the next offset cannot overflow.
+        static let logOffset = 1 << 40
     }
 
     private let services: ServeServices
@@ -225,6 +227,142 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    // MARK: Image builds (ruling T14)
+
+    func imageStatus(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> ImageStatusReply in
+            try await services.images.status(try Self.parse(imageRequest: request))
+        }
+    }
+
+    func buildImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> BuildStartReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.images.buildImage(try Self.parse(imageRequest: request))
+        }
+    }
+
+    func buildBase(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> BuildStartReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.images.buildBase(try Self.parse(baseRequest: request))
+        }
+    }
+
+    func cancelBuild(buildId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> BuildSummary in
+            try await services.images.cancel(try Self.buildID(buildId))
+        }
+    }
+
+    func listBuilds(filter: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> [BuildSummary] in
+            try await services.images.list(try Self.parse(buildFilter: filter))
+        }
+    }
+
+    func readBuildLog(
+        buildId: String, offset: Int, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> BuildLogChunk in
+            let id = try Self.buildID(buildId)
+            guard offset >= 0, offset <= Limit.logOffset else {
+                throw AviaryError(
+                    .invalidState, message: "The log offset must be 0 or more and in range.")
+            }
+            let chunk = try await services.images.readLog(
+                id, offset: offset, maxBytes: BuildLogChunk.maxBytes)
+            return Self.bounded(chunk, of: id, from: offset)
+        }
+    }
+
+    /// The chunk as it may leave the daemon: never more than `BuildLogChunk.maxBytes`, with the
+    /// id asked for and the next offset counted from the bytes it really holds. A chunk cut here
+    /// is not the end of the log, so it is not `ended`.
+    static func bounded(_ chunk: BuildLogChunk, of id: BuildID, from offset: Int) -> BuildLogChunk {
+        var bounded = chunk
+        bounded.buildId = id.rawValue
+        if chunk.bytes.count > BuildLogChunk.maxBytes {
+            bounded.bytes = Data(chunk.bytes.prefix(BuildLogChunk.maxBytes))
+            bounded.ended = false
+        }
+        bounded.nextOffset = offset + bounded.bytes.count
+        return bounded
+    }
+
+    /// A build id of the daemon's own form, `build_<ULID>`. Anything else is an unknown build,
+    /// and its text is not echoed back.
+    static func buildID(_ text: String) throws(AviaryError) -> BuildID {
+        guard text.utf8.count <= Limit.nameBytes, let id = BuildID(rawValue: text) else {
+            throw AviaryError(.notFound, message: "No build with this id exists.")
+        }
+        return id
+    }
+
+    /// Checks a request field the way `startRun` does, with the same refusal.
+    private static func refuse(_ what: String) -> AviaryError {
+        AviaryError(.invalidState, message: "The request is not valid: \(what).")
+    }
+
+    /// An agent id: not empty, bounded, and without control characters.
+    static func checkAgent(_ agentId: String) throws(AviaryError) {
+        guard !agentId.isEmpty, agentId.utf8.count <= Limit.nameBytes,
+            !agentId.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F })
+        else { throw refuse("the agent id") }
+    }
+
+    /// A project root: absolute, bounded, and without a NUL, as in `startRun`.
+    static func checkProjectRoot(_ path: String) throws(AviaryError) {
+        guard path.hasPrefix("/"), path.utf8.count <= Limit.pathBytes, !path.contains("\0")
+        else { throw refuse("the project root") }
+    }
+
+    static func parse(imageRequest data: Data) throws(AviaryError) -> ImageRequest {
+        guard data.count <= Limit.requestBytes else { throw tooLarge("The request") }
+        let request = try XPCEnvelope.decode(ImageRequest.self, from: data)
+        try checkProjectRoot(request.projectRoot)
+        try checkAgent(request.agentId)
+        return request
+    }
+
+    static func parse(baseRequest data: Data) throws(AviaryError) -> BuildBaseRequest {
+        guard data.count <= Limit.requestBytes else { throw tooLarge("The request") }
+        let request = try XPCEnvelope.decode(BuildBaseRequest.self, from: data)
+        try checkAgent(request.agentId)
+        if let base = request.baseDefinition {
+            guard !base.isEmpty, base.utf8.count <= Limit.nameBytes,
+                !base.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F })
+            else { throw refuse("the base definition") }
+        }
+        return request
+    }
+
+    static func parse(buildFilter data: Data) throws(AviaryError) -> BuildListRequest {
+        guard data.count <= Limit.requestBytes else { throw tooLarge("The filter") }
+        // An empty filter means the default one.
+        let filter =
+            data.isEmpty
+            ? BuildListRequest() : try XPCEnvelope.decode(BuildListRequest.self, from: data)
+        guard filter.limit >= 1, filter.limit <= Limit.page, filter.offset >= 0,
+            filter.offset <= 1_000_000
+        else {
+            throw AviaryError(
+                .invalidState,
+                message: "The page must hold 1 to \(Limit.page) builds and start at 0 or more.")
+        }
+        if let root = filter.projectRoot { try checkProjectRoot(root) }
+        if let agent = filter.agentId { try checkAgent(agent) }
+        return filter
+    }
+
     // MARK: Helpers
 
     /// Runs `work` in a task and sends its result, or its error, as the reply.
@@ -253,10 +391,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     static func summary(of id: RunID, _ services: ServeServices) async throws(AviaryError)
         -> RunSummary
     {
+        // Asked before the record is read: a run that is ending stays so until its record is
+        // final, so a record still Running or Paused read after it is one that is ending.
+        let ending = await services.ending(id)
         guard let run = try await services.reader.get(id) else {
             throw notFound(id.rawValue)
         }
-        return summary(run, services)
+        var summary = summary(run, services)
+        summary.notes = await services.notes(id)
+        if run.state == .running || run.state == .paused { summary.ending = ending }
+        return summary
     }
 
     static func summary(_ run: Run, _ services: ServeServices) -> RunSummary {

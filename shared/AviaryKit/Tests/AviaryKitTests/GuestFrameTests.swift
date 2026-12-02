@@ -529,7 +529,7 @@ import Testing
 
     @Test func fixturesAreFound() {
         // The Go side pins the same count (fixtures_test.go).
-        #expect(GuestFixtures.cases.count == 350)
+        #expect(GuestFixtures.cases.count == 376)
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
     }

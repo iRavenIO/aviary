@@ -369,6 +369,12 @@ func (a *Agent) run(m proto.HostControl) {
 	case proto.Signal:
 		a.signalAgent(m)
 		return
+	case proto.RestoreState:
+		a.restoreState(ctx, m)
+		return
+	case proto.CollectState:
+		a.collectState(ctx, m)
+		return
 	}
 	if !a.allowBuild(m) {
 		return

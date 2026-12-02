@@ -109,11 +109,18 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var argv: [String]
     /// Variables the definition sets for the agent.
     public var environment: [String: String]
+    /// The definition's `persist` entries (plan ruling T15): the `~/...` paths kept between
+    /// runs. Empty for an agent that keeps nothing.
+    public var persist: [String]
 
-    public init(displayName: String, argv: [String], environment: [String: String] = [:]) {
+    public init(
+        displayName: String, argv: [String], environment: [String: String] = [:],
+        persist: [String] = []
+    ) {
         self.displayName = displayName
         self.argv = argv
         self.environment = environment
+        self.persist = persist
     }
 }
 
@@ -227,6 +234,12 @@ public protocol RunWorkspaces: Sendable {
     func discardVMFolder(_ vm: VMID) async throws(AviaryError)
     /// Deletes `runs/<run-id>/`. A folder that is gone is fine.
     func discardRunFolder(_ run: RunID) async throws(AviaryError)
+    /// The store of saved agent state (plan ruling T15), or nil when runs keep no state.
+    var agentStates: AgentStateStore? { get }
+}
+
+extension RunWorkspaces {
+    public var agentStates: AgentStateStore? { nil }
 }
 
 // MARK: VM and channels
@@ -237,6 +250,34 @@ public protocol RunGuestChannels: TerminalGuestLink {
     func waitForHello() async throws(AviaryError) -> GuestHello
     func send(_ message: HostControlMessage) async throws(AviaryError)
     func attachTerminal(_ receiver: any TerminalReceiver) async
+    /// Opens the bulk channel for one restore or save (plan ruling T15).
+    func openBulk(_ direction: GuestBulkDirection, persist: [String]) async throws(AviaryError)
+    /// Sends `restoreState` or `collectState`; only while the matching transfer is open.
+    func sendStateRequest(_ request: AgentStateRequest) async throws(AviaryError)
+    /// Writes one restore frame to the guest.
+    func writeBulk(_ frame: BulkFrame) async throws(AviaryError)
+    /// The next checked save frame from the guest, or nil after the end frame and close.
+    func readBulk() async throws(AviaryError) -> BulkFrame?
+    /// Ends the open transfer, if any.
+    func closeBulk() async
+}
+
+extension RunGuestChannels {
+    public func openBulk(
+        _ direction: GuestBulkDirection, persist: [String]
+    ) async throws(AviaryError) {
+        throw AviaryError(.invalidState, message: "These channels carry no saved agent state.")
+    }
+    public func sendStateRequest(_ request: AgentStateRequest) async throws(AviaryError) {
+        throw AviaryError(.invalidState, message: "These channels carry no saved agent state.")
+    }
+    public func writeBulk(_ frame: BulkFrame) async throws(AviaryError) {
+        throw AviaryError(.invalidState, message: "These channels carry no saved agent state.")
+    }
+    public func readBulk() async throws(AviaryError) -> BulkFrame? {
+        throw AviaryError(.invalidState, message: "These channels carry no saved agent state.")
+    }
+    public func closeBulk() async {}
 }
 
 public struct RunVMStart: Sendable {
@@ -342,13 +383,17 @@ public struct RunTimings: Sendable, Equatable {
     public var readyWait: Duration
     /// Spec 3.4: the wait after `signal TERM` before the VM is stopped.
     public var stopGrace: Duration
+    /// Plan ruling T15: the longest a save may take. Spec is silent on a restore; it gets the
+    /// same limit.
+    public var stateTransfer: Duration
 
     public init(
         helloReport: Duration = .seconds(60), readyWait: Duration = .seconds(60),
-        stopGrace: Duration = .seconds(10)
+        stopGrace: Duration = .seconds(10), stateTransfer: Duration = .seconds(60)
     ) {
         self.helloReport = helloReport
         self.readyWait = readyWait
         self.stopGrace = stopGrace
+        self.stateTransfer = stateTransfer
     }
 }

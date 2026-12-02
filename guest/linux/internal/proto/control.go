@@ -17,8 +17,9 @@ import (
 // (RFC 8785) and read any valid JSON.
 //
 // The run-VM messages configureRun, startAgent, signal and agentExited are in
-// run.go. The others of spec 14.3 (flushed, sensorState, flush, collectState)
-// are later work and are refused as unknown.
+// run.go; restoreState and collectState, which start a transfer of saved
+// agent state on the bulk channel, are in bulk.go. The others of spec 14.3
+// (flushed, sensorState, flush) are later work and are refused as unknown.
 //
 // Integers are int64 everywhere, so a value from the wire is never cut down
 // before it is checked.
@@ -565,6 +566,10 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 	case "signal":
 		f := newFields(members, typ, "name")
 		m, err = Signal{Name: f.string("name")}, f.err
+	case "restoreState":
+		m, err = RestoreState{}, newFields(members, typ).err
+	case "collectState":
+		m, err = CollectState{}, newFields(members, typ).err
 	default:
 		return nil, unknownType(typ, contextHostControl)
 	}

@@ -157,6 +157,8 @@ type Agent struct {
 
 	jobs        chan proto.HostControl
 	power       chan struct{}
+	bulk        chan *bulkConn // a host connection to the bulk port, waiting for a transfer
+	restored    bool           // a restoreState was taken; guarded by mu
 	buildCtx    context.Context
 	buildCancel context.CancelFunc
 }
@@ -195,6 +197,7 @@ func New(cfg Config) (*Agent, error) {
 		slots:    map[uint32]bool{},
 		jobs:     make(chan proto.HostControl, QueueLimit),
 		power:    make(chan struct{}, 1),
+		bulk:     make(chan *bulkConn, 1),
 	}
 	if a.root == "" {
 		a.root = "/"
@@ -253,9 +256,10 @@ func ManifestFrom(m manifest.Manifest) proto.Manifest {
 // Serve serves the listeners until ctx ends, then closes them and every
 // connection, stops a running step and returns. The map holds one listener
 // per guest port; the control and events ports are required. The terminal
-// port carries the run's terminal. The bulk port carries nothing yet: it is
-// held so no other guest process can take it (A1), and a connection to it is
-// closed. Serve runs once per agent.
+// port carries the run's terminal. The bulk port carries the saved agent
+// state of a run VM, one transfer per connection (restoreState,
+// collectState); in a build VM a
+// connection to it is closed. Serve runs once per agent.
 func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) error {
 	for port := range listeners {
 		switch port {
@@ -422,6 +426,12 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 			return
 		}
 		a.cfg.Run.Terminal(ctx, c)
+	case proto.PortBulk:
+		if a.cfg.Run == nil || a.currentKind() != kindRun {
+			a.logf("bulk channel: this VM has no run; connection closed")
+			return
+		}
+		a.offerBulk(ctx, c)
 	default:
 		a.logf("%s channel: carries nothing yet; connection closed", channelName(port))
 	}
@@ -440,4 +450,153 @@ func (a *Agent) serveEvents(c net.Conn) {
 	if err := a.outbox.ReadAcks(c); err != nil {
 		a.logf("events channel: closed: %v", err)
 	}
+}
+
+// StateTransferWait bounds one transfer of saved agent state: the wait for
+// the host's bulk connection and the transfer on it. Plan ruling T15 gives the
+// save 60 seconds; the restore gets the same.
+const StateTransferWait = 60 * time.Second
+
+// bulkConn is a host connection to the bulk port, held for one transfer.
+type bulkConn struct {
+	conn net.Conn
+	done chan struct{} // closed when the transfer has ended
+}
+
+// offerBulk holds a bulk connection until a restoreState or a collectState
+// takes it and its transfer ends, or until ctx ends. The connection closes
+// after that (release), so each transfer has a connection of its own.
+func (a *Agent) offerBulk(ctx context.Context, c net.Conn) {
+	b := &bulkConn{conn: c, done: make(chan struct{})}
+	select {
+	case a.bulk <- b:
+	default:
+		// The port takes one connection at a time, so this does not happen.
+		a.logf("bulk channel: a connection waits already; connection closed")
+		return
+	}
+	select {
+	case <-b.done:
+	case <-ctx.Done():
+	}
+}
+
+// takeBulk waits for the host's bulk connection, up to StateTransferWait.
+func (a *Agent) takeBulk(ctx context.Context) (*bulkConn, error) {
+	timer := time.NewTimer(StateTransferWait)
+	defer timer.Stop()
+	select {
+	case b := <-a.bulk:
+		return b, nil
+	case <-timer.C:
+		return nil, fmt.Errorf("no bulk connection came in %s", StateTransferWait)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// dropBulk closes a bulk connection that waits for a transfer that will not
+// run, so a later transfer does not read what the host meant for this one.
+func (a *Agent) dropBulk() {
+	select {
+	case b := <-a.bulk:
+		_ = b.conn.Close()
+		close(b.done)
+	default:
+	}
+}
+
+// refuseState refuses a restoreState or a collectState.
+func (a *Agent) refuseState(m proto.HostControl, why string) {
+	a.dropBulk()
+	a.refuse(m, why)
+}
+
+// transfer runs one transfer on the host's bulk connection. The connection
+// has a deadline of StateTransferWait and closes when ctx ends (poweroff).
+func (a *Agent) transfer(ctx context.Context, work func(net.Conn) (proto.BulkResult, error)) (proto.BulkResult, error) {
+	b, err := a.takeBulk(ctx)
+	if err != nil {
+		return proto.BulkResult{}, err
+	}
+	defer close(b.done)
+	_ = b.conn.SetDeadline(time.Now().Add(StateTransferWait))
+	stop := context.AfterFunc(ctx, func() { _ = b.conn.Close() })
+	defer stop()
+	return work(b.conn)
+}
+
+// restoreState writes the saved agent state the host sends on the bulk
+// channel into the agent's home, once per run, after configureRun and before
+// startAgent. It answers status stateRestored; restoreFailed when its own
+// work on the files failed, and restoreIncomplete when the stream from the
+// host was not whole or did not come (plan ruling T18, E-1), with the reason
+// on the console; refused when the run's state does not allow it.
+func (a *Agent) restoreState(ctx context.Context, m proto.RestoreState) {
+	if a.cfg.Run == nil || a.currentKind() != kindRun {
+		a.refuseState(m, "this is not a run VM")
+		return
+	}
+	a.mu.Lock()
+	again := a.restored
+	a.restored = true
+	a.mu.Unlock()
+	if again {
+		a.refuseState(m, "the saved state was restored before")
+		return
+	}
+	if err := a.cfg.Run.StateAllowed(true); err != nil {
+		a.refuseState(m, err.Error())
+		return
+	}
+	res, err := a.transfer(ctx, func(c net.Conn) (proto.BulkResult, error) {
+		return a.cfg.Run.RestoreState(c)
+	})
+	if errors.Is(err, run.ErrRefused) {
+		a.refuseState(m, err.Error())
+		return
+	}
+	if err != nil {
+		a.logf("restoreState failed: %v", err)
+		// Only a failure of the guest's own work says the stored state is
+		// bad. Anything else, no bulk connection included, may be the host's
+		// channel, so the host keeps its state.
+		state := proto.StateRestoreIncomplete
+		if errors.Is(err, run.ErrRestoreWork) {
+			state = proto.StateRestoreFailed
+		}
+		a.reply(proto.Status{State: state})
+		return
+	}
+	a.logf("saved agent state restored: %d files, %d bytes", res.Files, res.Bytes)
+	a.reply(proto.Status{State: proto.StateRestored})
+}
+
+// collectState sends the files below the persist entries on the bulk
+// channel, after the agent has exited (spec 14.3). It answers status
+// stateCollected, or collectFailed with the reason on the console; refused
+// when the run's state does not allow it.
+func (a *Agent) collectState(ctx context.Context, m proto.CollectState) {
+	if a.cfg.Run == nil || a.currentKind() != kindRun {
+		a.refuseState(m, "this is not a run VM")
+		return
+	}
+	if err := a.cfg.Run.StateAllowed(false); err != nil {
+		a.refuseState(m, err.Error())
+		return
+	}
+	res, err := a.transfer(ctx, func(c net.Conn) (proto.BulkResult, error) {
+		return a.cfg.Run.CollectState(c)
+	})
+	if errors.Is(err, run.ErrRefused) {
+		a.refuseState(m, err.Error())
+		return
+	}
+	if err != nil {
+		a.logf("collectState failed: %v", err)
+		a.reply(proto.Status{State: proto.StateCollectFailed})
+		return
+	}
+	a.logf("saved agent state sent: %d files, %d bytes, %d skipped", res.Files, res.Bytes, res.Skipped)
+	a.reply(proto.Status{State: proto.StateCollected})
 }

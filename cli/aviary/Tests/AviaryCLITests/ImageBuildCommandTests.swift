@@ -1,268 +1,190 @@
-import AviaryConfig
-import AviaryImages
 import AviaryKit
-import AviaryTestSupport
 import Foundation
 import Synchronization
 import Testing
 
 @testable import aviary
 
-/// A stand-in for aviaryd: a shell script that records its arguments and answers as its
-/// environment says. Named by `AVIARY_DAEMON`, as a Debug build allows.
-struct StubDaemon {
-    let box: AppSandbox
-    let folder: String
-
-    var script: String { folder + "/aviaryd-stub" }
-    var argumentsFile: String { folder + "/arguments" }
-    var goFile: String { folder + "/go" }
-
-    init(_ box: AppSandbox, body: String) throws {
-        self.box = box
-        folder = box.sandbox.folder + "/stub"
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        let text = """
-            #!/bin/sh
-            for a in "$@"; do printf '%s\\n' "$a"; done > "\(argumentsFile)"
-            \(body)
-
-            """
-        try text.write(toFile: script, atomically: false, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
-    }
-
-    var environment: [String: String] { [ImageBuildCommand.daemonVariable: script] }
-
-    func arguments() throws -> [String] {
-        try String(contentsOfFile: argumentsFile, encoding: .utf8)
-            .split(separator: "\n", omittingEmptySubsequences: false).dropLast().map(String.init)
-    }
-
-    var ran: Bool { FileManager.default.fileExists(atPath: argumentsFile) }
-
-    /// Runs `aviary image build` in the web-app project.
-    func run(_ extra: [String] = [], environment: [String: String]? = nil) async -> CLIResult {
-        await box.sandbox.run(
-            ["image", "build"] + extra, in: box.sandbox.webAppFolder,
-            environment: environment ?? self.environment)
-    }
-}
-
-/// `aviary image build` (plan task 19), with a stub daemon script: arguments, log follow,
-/// exit statuses. Nothing here starts a VM.
-@Suite struct ImageBuildCommandTests {
-    // MARK: Arguments
-
-    @Test func startsTheDaemonWithTheProjectTheAgentAndAbsoluteDebugOptions() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "exit 0")
-        let result = await stub.run([
-            "--root", box.sandbox.root, "--data-root", "../../data", "--guest-binary",
-            box.sandbox.folder + "/guest",
-        ])
-        #expect(result.status == ExitStatus.valid, "\(result.error)")
-        #expect(
-            try stub.arguments() == [
-                "image", "build", "--project", box.sandbox.webAppFolder, "--agent", "claude-code",
-                "--root", box.sandbox.root, "--data-root", box.sandbox.home + "/data",
-                "--guest-binary", box.sandbox.folder + "/guest",
-            ])
-    }
-
-    @Test func withoutDebugOptionsOnlyTheProjectAndAgentArePassed() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "exit 0")
-        _ = await stub.run()
-        #expect(
-            try stub.arguments() == [
-                "image", "build", "--project", box.sandbox.webAppFolder, "--agent", "claude-code",
-            ])
-    }
-
-    @Test func anotherAgentIsRefusedWithoutStartingTheDaemon() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "exit 0")
-        let result = await stub.run(["--agent", "codex"])
-        #expect(result.status == ExitStatus.usage)
-        #expect(result.error.contains("--agent \"codex\""))
-        #expect(!stub.ran)
-    }
-
-    // MARK: Log follow
-
-    @Test func theLogIsPassedOnWhileTheDaemonRuns() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        // The stub writes its second line only after the command has passed on the first, so
-        // a command that waited for the end would make the stub give up and exit 3.
-        let stub = try StubDaemon(
-            box,
-            body: """
-                echo "line 1"
-                echo "a message" >&2
-                n=0
-                while [ ! -f "$STUB_GO" ]; do
-                  n=$((n + 1)); [ "$n" -gt 200 ] && exit 3
-                  sleep 0.05
-                done
-                printf 'line 2\\nno break at the end'
-                exit 0
-                """)
-        let output = Mutex("")
-        let errors = Mutex("")
-        let go = stub.goFile
-        var environment = stub.environment
-        environment["STUB_GO"] = go
-        environment["PATH"] = "/usr/bin:/bin"
-        let context = CLIContext(
-            homeDirectory: box.sandbox.home, currentDirectory: box.sandbox.webAppFolder,
-            environment: environment, physicalMemory: 16 << 30,
-            temporaryDirectory: box.sandbox.temporary,
-            writeOutput: { text in
-                output.withLock { $0 += text }
-                if text.contains("line 1") {
-                    FileManager.default.createFile(atPath: go, contents: nil)
-                }
-            },
-            writeError: { text in errors.withLock { $0 += text } },
-            readLine: { nil })
-        let status = await AviaryCLI.run(arguments: ["image", "build"], context: context)
-        #expect(status == ExitStatus.valid, "\(errors.withLock { $0 })")
-        #expect(output.withLock { $0 } == "line 1\nline 2\nno break at the end")
-        #expect(errors.withLock { $0 } == "a message\n")
-    }
-
-    // MARK: Exit statuses
-
-    @Test(arguments: [Int32(0), 64, 69, 70, 75, 78])
-    func theDaemonsStatusIsPassedOn(status: Int32) async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "echo 'error: why' >&2\nexit \(status)")
-        let result = await stub.run()
-        #expect(result.status == status)
-        #expect(result.error.contains("error: why"))
-    }
-
-    @Test(arguments: [Int32(1), 2, 65])
-    func anyOtherStatusIsAnInternalError(status: Int32) async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "exit \(status)")
-        let result = await stub.run()
-        #expect(result.status == ExitStatus.failure)
-        #expect(result.error.contains("unexpected status \(status)"))
-    }
-
-    @Test func aDaemonKilledByASignalMeansTheDaemonIsUnavailable() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "kill -9 $$")
-        let result = await stub.run()
-        #expect(result.status == ExitStatus.daemonUnavailable)
-        #expect(result.error.contains("Aviary stopped"))
-    }
-
-    @Test func aDaemonThatCannotStartMeansTheDaemonIsUnavailable() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(box, body: "exit 0")
-        let result = await stub.run(
-            environment: [ImageBuildCommand.daemonVariable: box.sandbox.folder + "/no-daemon"])
-        #expect(result.status == ExitStatus.daemonUnavailable)
-        #expect(result.error.contains("could not be started"))
-    }
-
-    @Test func outsideTheAppWithNoDaemonVariableTheDaemonIsNotFound() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let result = await box.sandbox.run(["image", "build"], in: box.sandbox.webAppFolder)
-        #expect(result.status == ExitStatus.daemonUnavailable)
-        #expect(result.error.contains("aviaryd) was not found"))
-    }
-
-    // MARK: Finding the daemon
-
-    @Test func theDaemonIsFoundInTheAppBesideTheCommand() throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let contents = box.contents
-        let helpers = contents.appendingPathComponent("Helpers")
-        let macOS = contents.appendingPathComponent("MacOS")
-        for url in [helpers, macOS] {
-            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+/// `aviary image build` (plan task 14, ruling T14) against the fake daemon.
+@Suite(.serialized) struct ImageBuildCommandTests {
+    private func start(
+        _ world: RunWorld, state: BuildState = .running, joined: Bool = false,
+        final: BuildState? = nil, failedStep: String? = nil, log: String = "", ended: Bool = true
+    ) {
+        let id = ImageFixtures.buildId
+        world.daemon.state.withLock {
+            $0.buildStart = BuildStartReply(
+                build: ImageFixtures.build(id, state: state), joined: joined)
+            $0.builds = [ImageFixtures.build(id, state: final ?? state, failedStep: failedStep)]
+            $0.buildLogs[id] = Data(log.utf8)
+            if ended { $0.endedBuilds = [id] }
         }
-        let command = helpers.appendingPathComponent("aviary")
-        let daemon = macOS.appendingPathComponent("aviaryd")
-        FileManager.default.createFile(atPath: command.path, contents: Data())
-        FileManager.default.createFile(atPath: daemon.path, contents: Data())
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: daemon.path)
-        // A link on the PATH is followed into the app.
-        let link = URL(fileURLWithPath: box.sandbox.folder + "/aviary")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: command)
-
-        let found = DaemonLocator.find(environment: [:], executable: link)
-        #expect(found?.resolvingSymlinksInPath() == daemon.resolvingSymlinksInPath())
-        #expect(
-            DaemonLocator.find(
-                environment: [ImageBuildCommand.daemonVariable: "/x/aviaryd"], executable: link)
-                == URL(fileURLWithPath: "/x/aviaryd"))
-        #expect(
-            DaemonLocator.find(
-                environment: [:], executable: URL(fileURLWithPath: "/usr/local/bin/aviary"))
-                == nil)
     }
 
-    // MARK: Signals
-
-    @Test func aForwardedSignalReachesTheDaemon() async throws {
-        let box = try AppSandbox()
-        defer { box.remove() }
-        let stub = try StubDaemon(
-            box,
-            body: """
-                trap 'echo cancelled; exit 69' TERM
-                echo started
-                n=0
-                while [ "$n" -lt 200 ]; do n=$((n + 1)); sleep 0.05; done
-                exit 0
-                """)
-        let forwarder = SignalForwarder(installsHandlers: false)
-        let output = Mutex("")
-        let context = CLIContext(
-            homeDirectory: box.sandbox.home, currentDirectory: box.sandbox.webAppFolder,
-            environment: ["PATH": "/usr/bin:/bin"], physicalMemory: 16 << 30,
-            temporaryDirectory: box.sandbox.temporary,
-            writeOutput: { text in
-                output.withLock { $0 += text }
-                if text.contains("started") { forwarder.deliver(SIGTERM) }
-            },
-            writeError: { _ in }, readLine: { nil })
-        let status = await DaemonProcess.run(
-            URL(fileURLWithPath: stub.script), arguments: [], context: context,
-            forwarder: forwarder)
-        #expect(status == ExitStatus.imageNotBuilt)
-        #expect(output.withLock { $0 } == "started\ncancelled\n")
+    @Test func parsesTheAgentOption() throws {
+        let command = try AviaryCommand.parseAsRoot(["image", "build", "--agent", "claude-code"])
+        #expect((command as? ImageBuildCommand)?.agent == "claude-code")
     }
 
-    // MARK: With the real aviaryd
+    @Test func aSuccessfulBuildPrintsItsLogAndExits0() async throws {
+        let world = try RunWorld()
+        start(world, final: .succeeded, log: "step 1\nstep 2\n")
+        #expect(try await world.image(["build"]) == 0)
+        #expect(world.stdout == "step 1\nstep 2\n")
+        let asked = world.daemon.state.withLock { $0.imageRequests }
+        #expect(asked == [ImageRequest(projectRoot: world.project, agentId: "claude-code")])
+        #expect(world.daemon.state.withLock { $0.cancelled }.isEmpty)
+    }
 
-    /// The command and the real aviaryd together, on a data folder with no base image: aviaryd
-    /// recovers, refuses the build and the command exits 69 (spec 14.2).
-    @Test func withTheRealDaemonAMissingBaseGives69() async throws {
-        let aviaryd = try BuiltProducts.aviaryd()
-        let box = try AppSandbox()
-        defer { box.remove() }
-        // aviaryd outside the app is told where the app's files are.
-        let stub = try StubDaemon(
-            box, body: "exec '\(aviaryd.path)' \"$@\" --app-contents '\(box.contents.path)'")
-        let result = await stub.run(["--root", box.sandbox.root, "--data-root", box.dataRoot])
-        #expect(result.status == ExitStatus.imageNotBuilt, "\(result.error)")
-        #expect(result.error.contains(ImageStore.noBaseMessage))
-        #expect(FileManager.default.fileExists(atPath: box.dataRoot + "/aviary.sqlite"))
+    @Test func aFailedBuildExits69AndNamesTheStep() async throws {
+        let world = try RunWorld()
+        start(world, final: .failed, failedStep: "npm install", log: "boom\n")
+        #expect(try await world.image(["build"]) == 69)
+        #expect(world.stderr.contains("failed at step \"npm install\""))
+    }
+
+    @Test func aBuildThatCouldNotStartKeepsTheErrorStatus() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.imageError = AviaryError(.configInvalid, message: "bad image.steps")
+        }
+        #expect(try await world.image(["build"]) == 78)
+        #expect(world.stderr.contains("bad image.steps"))
+    }
+
+    @Test func aRequestForARunningBuildJoinsItAndSaysSo() async throws {
+        let world = try RunWorld()
+        start(world, joined: true, final: .succeeded, log: "x\n")
+        #expect(try await world.image(["build"]) == 0)
+        #expect(world.stderr.contains("already running"))
+        #expect(world.stderr.contains(ImageFixtures.buildId))
+    }
+
+    @Test func aLogLineWithEscapeSequencesIsPrintedSafe() async throws {
+        let world = try RunWorld()
+        start(world, final: .succeeded, log: "ok\u{1B}[31m red\u{1B}[0m\n\u{1B}]0;x\u{07}end\n")
+        #expect(try await world.image(["build"]) == 0)
+        #expect(world.stdout == "ok red\nend\n")
+    }
+
+    @Test func aRefusedAgentIsAUsageErrorBeforeTheDaemon() async throws {
+        let world = try RunWorld()
+        #expect(try await world.image(["build", "--agent", "other"]) == 64)
+        #expect(world.daemon.state.withLock { $0.imageRequests }.isEmpty)
+    }
+
+    @Test(arguments: [SessionSignal.interrupt, .terminate, .hangUp])
+    func aSignalSendsOneCancelAndExits130(signal: SessionSignal) async throws {
+        let world = try RunWorld()
+        // The build never ends by itself.
+        start(world, log: "working\n", ended: false)
+        let source = FakeSignalSource()
+        let task = Task { try await world.image(["build"], signals: source) }
+        // Wait until the log has been read once, so the command is following.
+        let end = Date(timeIntervalSinceNow: 10)
+        while world.daemon.state.withLock({ $0.logReads }).isEmpty && Date() < end {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        source.send(signal)
+        #expect(try await task.value == 130)
+        #expect(world.daemon.state.withLock { $0.cancelled } == [ImageFixtures.buildId])
+    }
+
+    /// C-1: a run waits for the build, so the cancel leaves it running and the command says so.
+    @Test func aCancelOfABuildARunWaitsForSaysItGoesOn() async throws {
+        let world = try RunWorld()
+        start(world, log: "working\n", ended: false)
+        world.daemon.state.withLock { $0.cancelKeptForRun = true }
+        let source = FakeSignalSource()
+        let task = Task { try await world.image(["build"], signals: source) }
+        let end = Date(timeIntervalSinceNow: 10)
+        while world.daemon.state.withLock({ $0.logReads }).isEmpty && Date() < end {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        source.send(.interrupt)
+        #expect(try await task.value == 130)
+        #expect(world.stderr.contains("the build goes on for a run"))
+    }
+
+    /// C-1, negative: a cancel that stopped the build does not claim it goes on.
+    @Test func aCancelThatStopsTheBuildDoesNotSayItGoesOn() async throws {
+        let world = try RunWorld()
+        start(world, log: "working\n", ended: false)
+        let source = FakeSignalSource()
+        let task = Task { try await world.image(["build"], signals: source) }
+        let end = Date(timeIntervalSinceNow: 10)
+        while world.daemon.state.withLock({ $0.logReads }).isEmpty && Date() < end {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        source.send(.interrupt)
+        #expect(try await task.value == 130)
+        #expect(!world.stderr.contains("goes on"))
+    }
+
+    /// Ruling T16, point 1: nothing to build is a reply, printed clean, and exits 0.
+    @Test func nothingToBuildPrintsWhyAndExits0() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.buildStart = BuildStartReply(
+                nothingBuilt: "Version 3 is current.\u{1B}]0;title\u{07} Nothing was built.")
+        }
+        #expect(try await world.image(["build"]) == 0)
+        #expect(world.stdout == "Version 3 is current. Nothing was built.\n")
+        #expect(world.daemon.state.withLock { $0.logReads }.isEmpty)
+        #expect(world.daemon.state.withLock { $0.cancelled }.isEmpty)
+    }
+
+    /// C-9: pieces larger than half the limit are read at once, with no pause between them.
+    @Test func aLongLogIsReadWithoutAPauseBetweenLargePieces() async throws {
+        let world = try RunWorld()
+        start(world, final: .succeeded, log: ImageFixtures.longLog)
+        world.daemon.state.withLock { $0.logChunkBytes = ImageFixtures.cutPiece }
+        let start = Date()
+        #expect(try await world.image(["build"], pollInterval: 5) == 0)
+        #expect(Date().timeIntervalSince(start) < 4)
+        #expect(world.stdout == ImageFixtures.longLog)
+    }
+
+    /// C-9, negative: a small piece of a build still running is followed by a pause.
+    @Test func aSmallPieceIsFollowedByAPause() async throws {
+        let world = try RunWorld()
+        start(world, final: .succeeded, log: "one\n", ended: false)
+        let id = ImageFixtures.buildId
+        let task = Task { try await world.image(["build"], pollInterval: 0.3) }
+        let end = Date(timeIntervalSinceNow: 10)
+        while world.daemon.state.withLock({ $0.logReads }).isEmpty && Date() < end {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let reads = world.daemon.state.withLock { $0.logReads.count }
+        world.daemon.state.withLock { $0.endedBuilds = [id] }
+        #expect(try await task.value == 0)
+        #expect(reads == 1)
+    }
+
+    @Test func aWindowChangeDoesNotStopTheBuild() async throws {
+        let world = try RunWorld()
+        start(world, log: "working\n", ended: false)
+        let source = FakeSignalSource()
+        let task = Task { try await world.image(["build"], signals: source) }
+        let end = Date(timeIntervalSinceNow: 10)
+        while world.daemon.state.withLock({ $0.logReads }).isEmpty && Date() < end {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        source.send(.windowChange)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        #expect(world.daemon.state.withLock { $0.cancelled }.isEmpty)
+        let id = ImageFixtures.buildId
+        world.daemon.state.withLock {
+            $0.builds = [ImageFixtures.build(id, state: .succeeded)]
+            $0.endedBuilds = [id]
+        }
+        #expect(try await task.value == 0)
+    }
+
+    @Test func aDaemonThatCannotStartGives75() async throws {
+        let world = try RunWorld()
+        #expect(try await world.image(["build"], reachable: false) == 75)
+        #expect(world.daemon.state.withLock { $0.imageRequests }.isEmpty)
     }
 }

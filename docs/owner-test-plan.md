@@ -349,6 +349,91 @@ to test now.
 - A terminal that falls 4 MiB behind on a real VM, and the 64 MiB cut of a recording.
 - Attach from the app: no screen calls it before M6 part b.
 
-## 7. M3 and later
+## 7. M2b, wave C: image commands and saved agent state
+
+Plan and rulings: `docs/plans/m2b-plan.md` (T14 to T18). Reviews: `docs/plans/m2b-review-c.md`,
+`docs/plans/m2b-review-c2.md` and `docs/plans/m2b-review-c3.md`.
+Amendment C7 in `docs/v1-amendments.md`.
+
+### 7.1 Automated runs on real VMs
+
+| Step | Command | Expected |
+|---|---|---|
+| 7.1.1 | `df -g / \| tail -1` | At least 15 GB free |
+| 7.1.2 | `AVIARY_ALLOW_VM=1 AVIARY_LOAD_WARN_ONLY=1 scripts/test-wrap.sh make m2b-integration` | `run-attach`, `run-cast`, `image-xpc` and `run-state` end with exit 0 (about 25 minutes) |
+
+What the two new ones cover:
+
+- `image-xpc`: `aviary image build` in a project without an image section builds nothing, says
+  so and exits 0. With an image section it builds version 1 and prints the build log.
+  `image status`, `image list` and `image logs` show the build. A second build builds nothing.
+  A run then sees the file the build step wrote. An interrupt (Ctrl-C) of a slow build exits 130
+  and leaves no build in progress and no run.
+- `run-state`: a first run writes files below `~/.claude/projects`. The daemon keeps them in one
+  file `projects/<project-id>/agent-state/claude-code/state.bin` with mode 0600. Files beside the
+  saved folders and symbolic links are not kept. A second run finds the files with their modes
+  and prints "Saved agent state restored". A run with `--no-saved-state` starts empty and leaves
+  the stored state untouched. A fourth run finds the state of the second run again.
+
+### 7.2 Image commands by hand
+
+Use the set-up of 4.2: terminal A runs `run-hands-on` and waits; type the commands below in
+terminal B. The wrapper `.build/hands-on-aviary` runs the built `aviary` in the scratch project
+against the scratch daemon. The agent there is bash.
+
+| Step | Do | Expected |
+|---|---|---|
+| 7.2.1 | `.build/hands-on-aviary image status` | A status that is not "Ready", and no version |
+| 7.2.2 | `.build/hands-on-aviary image build` | "Nothing was built" and exit 0, because the project has no image section |
+| 7.2.3 | Find the project's file with `find ~/Library/Caches/aviary-m2-run-hands-on-* -name config.yaml` and add at its end an image section: `image:`, below it `  steps:`, then `    - name: mark`, `      timeout: 2m`, `      run: echo hello > /etc/mark` | The file is saved |
+| 7.2.4 | `.build/hands-on-aviary image build` | The build log scrolls by; exit 0 |
+| 7.2.5 | `.build/hands-on-aviary image status` | "Status: Ready" and a "Version:" line |
+| 7.2.6 | `.build/hands-on-aviary image list` | "Base images" and one line for the project |
+| 7.2.7 | `.build/hands-on-aviary image logs` | The whole log of the last build |
+| 7.2.8 | Change the step to something slow, run `.build/hands-on-aviary image build`, press Ctrl-C | Exit 130; `.build/hands-on-aviary image status` shows no build in progress soon after |
+
+Known limits:
+
+- `image list` shows the current version of each project only. Every version, and removing one,
+  wait for M6 part b.
+- A build that a run waits for is not stopped by Ctrl-C in `image build`. The command says "the
+  build goes on for a run" and exits 130.
+- After a cancelled build `image status` reads "Build failed" until the next build. The earlier
+  version stays usable.
+
+### 7.3 Saved agent state by hand
+
+| Step | Do | Expected |
+|---|---|---|
+| 7.3.1 | `.build/hands-on-aviary run`, then `mkdir -p ~/.claude/projects/t && echo one > ~/.claude/projects/t/a.txt && exit` | The run ends with exit 0 |
+| 7.3.2 | `.build/hands-on-aviary run`, then `cat ~/.claude/projects/t/a.txt` | "one". Before the prompt the banner says "Saved agent state restored: <size>, saved <time>." |
+| 7.3.3 | `.build/hands-on-aviary run --no-saved-state`, then `ls ~/.claude/projects` | Empty or missing. After the run the stored state is unchanged (7.3.2 works again) |
+
+The bash agent of the scratch set-up keeps the same folders as Claude Code:
+`~/.claude/projects` and `~/.claude/todos`. A saved state of the real Claude Code agent needs a
+key and waits for M3.
+
+Limits of the saved state: 20,000 files, 64 MiB per file, 256 MiB in all, 1,024 bytes per path.
+What goes past a limit is left out and the run says so in a note before its result line. Files
+with several hard links, files that the agent user does not own and files on another file system
+are left out. A run whose restore failed does not save. When the guest could not put the files
+back, the stored state is set aside as `state.bad` beside `state.bin` and the next run starts
+without a state; when the transfer itself failed or took too long, the stored state is kept.
+
+### 7.4 Not verified by anyone yet
+
+- Everything in 7.2 and 7.3 by hand.
+- The limits of the saved state on a real VM (too many files, a file that is too large). Tested
+  with fakes and in the guest's unit tests.
+- A cancel of a build that a run waits for, on a real VM. Tested with fakes.
+- A daemon that stops in the middle of a state save, and the sweep of leftover files at the next
+  start, on a real VM. Tested in unit tests.
+- A saved state from the real Claude Code agent: it needs a key (M3).
+- The last fixes (ruling T18) had the manager's checks and the real runs, but no review of
+  their own.
+- A restore that fails on a real VM, and the `state.bad` file it leaves. Tested with fakes.
+- A stop of a run with a large saved state (the terminal waits up to 75 seconds for the end).
+
+## 8. M3 and later
 
 Added as each milestone is built.

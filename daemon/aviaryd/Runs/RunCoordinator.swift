@@ -23,6 +23,8 @@ public struct RunCoordinatorParts: Sendable {
     public var timings: RunTimings
     /// The network a run VM really has in this build; the banner says it (M4 of the review).
     public var network: RunBanner.Network
+    /// Writes one line to the daemon's log, for example a note about the agent's state (C-16).
+    public var log: @Sendable (String) -> Void
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -37,7 +39,8 @@ public struct RunCoordinatorParts: Sendable {
             try await Task.sleep(for: $0)
         },
         timings: RunTimings = RunTimings(),
-        network: RunBanner.Network = RunBanner.Network.thisBuild
+        network: RunBanner.Network = RunBanner.Network.thisBuild,
+        log: @escaping @Sendable (String) -> Void = { _ in }
     ) {
         self.records = records
         self.projects = projects
@@ -53,6 +56,7 @@ public struct RunCoordinatorParts: Sendable {
         self.sleep = sleep
         self.timings = timings
         self.network = network
+        self.log = log
     }
 }
 
@@ -69,6 +73,8 @@ public actor RunCoordinator {
         var banner: String
         var seconds: Int
         var folder: String?
+        /// Lines about the end, for example a save of the agent's state that failed.
+        var notes: [String] = []
     }
 
     private let parts: RunCoordinatorParts
@@ -81,6 +87,19 @@ public actor RunCoordinator {
     private var pausedVMs: Set<VMID> = []
     /// The runs whose Stop has begun, the Stop grace included (plan ruling T13, B-7).
     private var stoppingRuns: Set<RunID> = []
+    /// Answers to a restore the coordinator gave up waiting for. The guest may still send them;
+    /// they are dropped when they come.
+    private var lateStateAnswers: [RunID: Int] = [:]
+    /// Lines about the restore and the save of the agent's state, kept for the run's report.
+    private var stateNotes: [RunID: [String]] = [:]
+    /// The runs whose restore was tried and did not end with `stateRestored` (ruling T16, C-4).
+    /// Their save is skipped, so the earlier state is kept.
+    private var failedRestores: Set<RunID> = []
+    /// The runs whose stored state was set aside as `state.bad` after the guest answered that
+    /// it could not restore it (ruling T17, D-1).
+    private var setAsideRestores: Set<RunID> = []
+    /// The runs whose end work (the save of the agent's state, then `finish`) has begun.
+    private var endWorkRuns: Set<RunID> = []
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
     /// `resultLine`.
     private static let reportLimit = 256
@@ -205,10 +224,25 @@ public actor RunCoordinator {
         sessions[id]?.banner ?? reports[id]?.banner
     }
 
-    /// The result line of a finished run, for the preview.
+    /// The result line of a finished run, for the preview, after the run's notes (ruling T16).
     public func resultLine(for id: RunID) -> String? {
         guard let report = reports[id] else { return nil }
-        return RunBanner.resultLine(seconds: report.seconds, folder: report.folder)
+        let line = RunBanner.resultLine(seconds: report.seconds, folder: report.folder)
+        return (report.notes.map { RunBanner.prefix + $0 } + [line]).joined(separator: "\n")
+    }
+
+    /// The notes about the restore and the save of the agent's state of a run, for
+    /// `RunSummary.notes` (plan ruling T16, C-16 and point 4). Bounded as `RunSummary` bounds
+    /// them. Empty for a run the coordinator does not know or does not remember.
+    public func notes(for id: RunID) -> [String] {
+        RunSummary.boundedNotes(reports[id]?.notes ?? stateNotes[id] ?? [])
+    }
+
+    /// True while a run the coordinator still holds is ending: its Stop has begun or its end
+    /// work is in progress, for `RunSummary.ending`. False for a run it does not hold.
+    public func isEnding(_ id: RunID) -> Bool {
+        guard let session = sessions[id] else { return false }
+        return stoppingRuns.contains(id) || endWorkRuns.contains(id) || session.phase >= .ending
     }
 
     // MARK: Pause (ADR 0007, plan ruling T5)
@@ -303,7 +337,12 @@ public actor RunCoordinator {
         }
         // The cleanup runs in a task of its own, so a cancel of the run's task cannot cut it.
         let outcome = finish
-        await Task { await self.finish(s, outcome) }.value
+        endWorkRuns.insert(s.id)
+        await Task {
+            // Plan ruling T15: the save comes after the agent exits and before the VM stops.
+            await self.saveState(s, outcome)
+            await self.finish(s, outcome)
+        }.value
     }
 
     private func startedRun(_ s: RunSession) -> RunLaunch {
@@ -366,6 +405,10 @@ public actor RunCoordinator {
         s.timer?.cancel()
         try check(s)
 
+        // Plan ruling T15: the restore comes after `ready` and before `startAgent`.
+        let restored = try await restoreState(s, channels: vm.channels)
+        try check(s)
+
         try await vm.channels.send(.startAgent(startAgent(s)))
         terminal.relay.start()
 
@@ -374,7 +417,8 @@ public actor RunCoordinator {
         s.runningSince = started
         s.banner = RunBanner.lines(
             agent: s.launch.displayName, project: s.project.name, imageVersion: image.version,
-            config: s.config, workspace: workspace, network: parts.network
+            config: s.config, workspace: workspace, network: parts.network,
+            restoredState: restored
         ).joined(separator: "\n")
     }
 
@@ -453,6 +497,8 @@ public actor RunCoordinator {
                 return .completed(code: exited.code, signal: exited.signal)
             case .exit(let code, let signal):
                 return .completed(code: code, signal: signal)
+            case .guest(.status(let status)) where takeLateAnswer(s.id, status):
+                continue
             case .guest(let message):
                 return .failed("The guest sent \(message.typeName) while the agent was running.")
             case .vmStopped:
@@ -595,10 +641,15 @@ public actor RunCoordinator {
         }
         resolveStart(s, .failure(AviaryError(.internal, message: "The run ended while starting.")))
         sessions[s.id] = nil
+        endWorkRuns.remove(s.id)
+        lateStateAnswers[s.id] = nil
+        failedRestores.remove(s.id)
+        setAsideRestores.remove(s.id)
         remember(
             s.id,
             Report(
-                end: end, banner: s.banner, seconds: seconds, folder: s.outputFolder?.path))
+                end: end, banner: s.banner, seconds: seconds, folder: s.outputFolder?.path,
+                notes: stateNotes.removeValue(forKey: s.id) ?? []))
         for waiter in s.endWaiters { waiter.resume(returning: end) }
         s.endWaiters = []
     }
@@ -853,7 +904,8 @@ public actor RunCoordinator {
             guestUser: RunGuestUser(name: "agent", uid: 1000, gid: 1000, home: "/home/agent"),
             workingFolder: s.workingFolder, environment: Self.environment(s),
             argv: s.launch.argv + s.config.agentArguments + s.request.arguments,
-            caCertificate: "", vmLocalFolders: workspace.vmLocalFolders, homeFiles: [])
+            caCertificate: "", vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
+            persist: keepsState(s) ? s.launch.persist : [])
     }
 
     private func startAgent(_ s: RunSession) -> StartAgent {
@@ -863,4 +915,558 @@ public actor RunCoordinator {
             stdout: AgentStream(rawValue: s.request.stdout.rawValue) ?? .tty,
             stderr: AgentStream(rawValue: s.request.stderr.rawValue) ?? .tty)
     }
+}
+
+// MARK: Saved agent state (plan ruling T15)
+
+extension RunCoordinator {
+    /// True when the run restores and saves the agent's state: the agent has `persist` entries,
+    /// the request did not ask for `--no-saved-state`, and a store exists.
+    fileprivate func keepsState(_ s: RunSession) -> Bool {
+        !s.launch.persist.isEmpty && s.request.noSavedState != true
+            && parts.workspaces.agentStates != nil
+    }
+
+    /// Drops a state answer the coordinator stopped waiting for. True when `status` was one.
+    fileprivate func takeLateAnswer(_ id: RunID, _ status: GuestStatus) -> Bool {
+        guard Self.stateAnswers.contains(status.state), let late = lateStateAnswers[id], late > 0
+        else { return false }
+        lateStateAnswers[id] = late - 1
+        return true
+    }
+
+    /// Every `status` the guest may give to `restoreState` or `collectState`.
+    fileprivate static let stateAnswers: Set<String> = [
+        AgentStateStatus.restored, AgentStateStatus.restoreFailed,
+        AgentStateStatus.restoreIncomplete, AgentStateStatus.collected,
+        AgentStateStatus.collectFailed, "refused",
+    ]
+
+    /// Sends the stored state to the guest. Returns its summary for the banner when the guest
+    /// restored it. A restore that fails adds a warning and the run goes on without it; only
+    /// an end of the run (Stop, a closed terminal, a VM that stopped) and a guest that breaks
+    /// the protocol throw.
+    fileprivate func restoreState(
+        _ s: RunSession, channels: any RunGuestChannels
+    ) async throws -> AgentStateSummary? {
+        guard keepsState(s), let store = parts.workspaces.agentStates else { return nil }
+        let load: AgentStateLoad
+        let projectID = s.project.id
+        let agentID = s.request.agentId
+        let persist = s.launch.persist
+        do {
+            // Ruling T16, C-6: the file is read and checked off this actor.
+            load = try await StateIO.run {
+                LoadBox(try store.load(projectID: projectID, agentID: agentID, persist: persist))
+            }.load
+        } catch {
+            // Spec is silent: a stored state that cannot be read now counts as a restore that
+            // did not end well, so the save does not replace a file that may still be good.
+            failedRestores.insert(s.id)
+            restoreNote(s, Self.restoreWarning(Self.text(of: error)))
+            return nil
+        }
+        let snapshot: AgentStateSnapshot
+        switch load {
+        case .none: return nil
+        case .damaged(let warning):
+            // The file was set aside as `state.bad`: this run still saves (ruling T16, C-4).
+            restoreNote(s, warning)
+            return nil
+        case .ready(let ready): snapshot = ready
+        }
+        // Until the guest answers `stateRestored`, this restore counts as one that failed.
+        failedRestores.insert(s.id)
+        let summary = snapshot.summary
+        let feed = StateFeed(snapshot)
+        let limit = TransferLimit()
+        let watchdog = startWatchdog(s, channels: channels, limit: limit)
+        var problem: String?
+        var answer: String?
+        do {
+            try await channels.openBulk(.toGuest, persist: s.launch.persist)
+            try await channels.sendStateRequest(.restoreState)
+        } catch {
+            problem = error.message
+        }
+        let writer: Task<String?, Never>? =
+            problem == nil ? Task { await feed.write(to: channels) } : nil
+        if problem == nil {
+            wait: while let event = await nextEvent(s) {
+                switch event {
+                case .guest(.status(let status)):
+                    answer = status.state
+                    break wait
+                case .readyTimeout:
+                    problem = "the guest did not finish it in time"
+                    lateStateAnswers[s.id, default: 0] += 1
+                    break wait
+                case .guest(let message):
+                    await Self.endTransfer(channels, watchdog, feed, writer)
+                    throw AviaryError(
+                        .invalidState,
+                        message: "The guest sent \(message.typeName) during the restore.")
+                case .vmStopped, .stopRequested, .clientClosed, .relayFailed, .flood:
+                    await Self.endTransfer(channels, watchdog, feed, writer)
+                    throw RunAborted()
+                case .exit, .graceOver:
+                    continue
+                }
+            }
+        }
+        let written = await Self.endTransfer(channels, watchdog, feed, writer)
+        // Ruling T18, E-1: the guest's restoreFailed counts only when the host's own side was
+        // whole. A writer that failed by itself (a read error of state.bin, an abort it sent,
+        // a write that failed before the daemon closed the channel) or a time limit that fired
+        // may have caused that answer, so the state is kept.
+        let hostFailed = feed.failedByItself || limit.fired
+        if problem == nil, answer == AgentStateStatus.restoreFailed, hostFailed {
+            problem =
+                limit.fired
+                ? "the guest did not finish it in time" : (written ?? "the transfer failed")
+        }
+        // Ruling T17, D-1: the guest itself said its work on the files failed. The same state
+        // would fail every later run too, so it is set aside. A failure of the channel, a time
+        // limit, a VM that stopped and restoreIncomplete keep it: the state may be good.
+        if problem == nil, answer == AgentStateStatus.restoreFailed {
+            let file = snapshot.file
+            let reason = "the guest answered \(AgentStateStatus.restoreFailed)"
+            let text =
+                (try? await StateIO.run {
+                    store.setAsideAfterFailedRestore(
+                        projectID: projectID, agentID: agentID, file: file, reason: reason)
+                }) ?? Self.restoreWarning(reason)
+            setAsideRestores.insert(s.id)
+            restoreNote(s, text)
+            return nil
+        }
+        if problem == nil, answer != AgentStateStatus.restored {
+            problem = "the guest answered \(Self.printable(answer ?? "nothing"))"
+        }
+        if problem == nil, let written { problem = written }
+        if let problem {
+            restoreNote(s, Self.restoreWarning(problem))
+            return nil
+        }
+        failedRestores.remove(s.id)
+        return summary
+    }
+
+    /// Takes the agent's state from the guest and stores it. Never changes how the run ended: a
+    /// save that fails leaves the stored state as it was and adds a note.
+    fileprivate func saveState(_ s: RunSession, _ result: RunFinish) async {
+        guard s.reachedRunning, keepsState(s), let store = parts.workspaces.agentStates,
+            let channels = s.vm?.channels
+        else { return }
+        // Spec is silent: a run that failed keeps the state it had; its home may be half done.
+        if case .failed = result { return }
+        if s.vmStopped {
+            note(s, "The agent's state was not saved: the VM had stopped.")
+            return
+        }
+        // Ruling T16, C-4: a home whose restore did not end well may be empty or half filled.
+        if setAsideRestores.contains(s.id) {
+            note(s, "The agent's state was not saved because its restore did not succeed.")
+            return
+        }
+        if failedRestores.contains(s.id) {
+            note(
+                s,
+                "The agent's state was not saved because its restore did not succeed. "
+                    + "The earlier state was kept.")
+            return
+        }
+        let seconds = Double(parts.now()) / 1_000_000
+        let projectID = s.project.id
+        let agentID = s.request.agentId
+        let persist = s.launch.persist
+        let sink: StateSink
+        do {
+            // Ruling T16, C-6: the folder is opened and the temporary file made off this actor.
+            sink = try await StateIO.run {
+                StateSink(
+                    try store.beginSave(
+                        projectID: projectID, agentID: agentID, persist: persist,
+                        now: Date(timeIntervalSince1970: seconds)))
+            }
+        } catch {
+            note(s, Self.saveWarning(Self.text(of: error)))
+            return
+        }
+        let watchdog = startWatchdog(s, channels: channels)
+        var problem: String?
+        var answer: String?
+        do {
+            try await channels.openBulk(.fromGuest, persist: s.launch.persist)
+            try await channels.sendStateRequest(.collectState)
+        } catch {
+            problem = error.message
+        }
+        let reader: Task<Result<StateSink.Totals, AviaryError>, Never>? =
+            problem == nil ? Task { await sink.read(from: channels) } : nil
+        if problem == nil {
+            wait: while let event = await nextEvent(s) {
+                switch event {
+                case .guest(.status(let status)):
+                    if takeLateAnswer(s.id, status) { continue }
+                    answer = status.state
+                    break wait
+                case .readyTimeout:
+                    problem = "the guest did not finish it in time"
+                    break wait
+                case .vmStopped:
+                    problem = "the VM stopped"
+                    break wait
+                case .guest(.agentExited):
+                    // The relay's `exit` may end the run before the guest's own word comes.
+                    continue
+                case .guest(let message):
+                    problem = "the guest sent \(message.typeName)"
+                    break wait
+                case .stopRequested, .clientClosed, .relayFailed, .flood, .exit, .graceOver:
+                    // The agent has exited already. A Stop now waits for the save.
+                    continue
+                }
+            }
+        }
+        if problem == nil, answer != AgentStateStatus.collected {
+            problem = "the guest answered \(Self.printable(answer ?? "nothing"))"
+        }
+        if problem != nil { await channels.closeBulk() }
+        // After `stateCollected` the reader ends when the guest closes the channel, or when the
+        // watchdog closes it at the limit.
+        let read = await reader?.value
+        watchdog.cancel()
+        await channels.closeBulk()
+        if problem == nil {
+            switch read {
+            case .success(let totals)?:
+                do {
+                    try await sink.finish(totals)
+                    // Ruling T17, D-4: the guest leaves out files it must not copy.
+                    if totals.skipped > 0 {
+                        note(
+                            s,
+                            "\(totals.skipped) "
+                                + (totals.skipped == 1 ? "file was" : "files were")
+                                + " not saved (links, or files of another owner or file system).")
+                    }
+                    return
+                } catch {
+                    problem = Self.text(of: error)
+                }
+            case .failure(let error)?: problem = error.message
+            case nil: problem = "nothing was read"
+            }
+        }
+        await sink.abandon()
+        note(s, Self.saveWarning(problem ?? "it failed"))
+    }
+
+    /// After the limit of ruling T15 the transfer is closed and the wait ends. Ruling T18, E-1:
+    /// the watchdog marks `limit` and posts the time limit before it closes the channel, so an
+    /// answer the close caused never counts as the guest's own.
+    private func startWatchdog(
+        _ s: RunSession, channels: any RunGuestChannels, limit: TransferLimit = TransferLimit()
+    ) -> Task<Void, Never> {
+        let inbox = s.inbox
+        let sleep = parts.sleep
+        let wait = parts.timings.stateTransfer
+        return Task {
+            guard (try? await sleep(wait)) != nil else { return }
+            // Ruling T16, C-13: a cancel that came while the sleep returned ends the watchdog.
+            guard !Task.isCancelled else { return }
+            limit.fire()
+            inbox.post(.readyTimeout)
+            await channels.closeBulk()
+        }
+    }
+
+    /// Closes the transfer, stops the writer and returns its error, if any. The feed is stopped
+    /// before the channel closes, so a write that the close breaks is not the writer's own
+    /// failure (ruling T18, E-1).
+    @discardableResult
+    private static func endTransfer(
+        _ channels: any RunGuestChannels, _ watchdog: Task<Void, Never>, _ feed: StateFeed,
+        _ writer: Task<String?, Never>?
+    ) async -> String? {
+        watchdog.cancel()
+        feed.stop()
+        await channels.closeBulk()
+        let written = await writer?.value
+        feed.closeIfIdle()
+        return written ?? nil
+    }
+
+    /// A note about the save: the daemon log and the run's summary (ruling T16, C-16). The
+    /// CLI prints the summary's notes before its result line, so the note is not sent as
+    /// progress as well.
+    /// Ruling T17, D-5: at most `RunSummary.maxNotes` are kept, the first ones and the last,
+    /// as `RunSummary.boundedNotes` keeps them; a newer note takes the last place.
+    private func note(_ s: RunSession, _ text: String) {
+        Self.append(text, to: &stateNotes[s.id, default: []])
+        parts.log("Run \(s.id.rawValue): \(text)")
+    }
+
+    /// A note about the restore: the run's warnings, as before, and the daemon log and the
+    /// run's summary, so a terminal that attaches later sees it too (ruling T16, point 4).
+    private func restoreNote(_ s: RunSession, _ text: String) {
+        s.warnings.append(text)
+        note(s, text)
+    }
+
+    /// Adds `text` to `notes`, keeping at most `RunSummary.maxNotes`: when full, the newest
+    /// note takes the last place and the first ones stay.
+    static func append(_ text: String, to notes: inout [String]) {
+        if notes.count >= RunSummary.maxNotes {
+            notes[notes.count - 1] = text
+        } else {
+            notes.append(text)
+        }
+    }
+
+    private static func restoreWarning(_ reason: String) -> String {
+        "The saved agent state was not restored (\(reason)), so the run starts without it."
+    }
+
+    private static func saveWarning(_ reason: String) -> String {
+        "The agent's state was not saved (\(reason)). The saved state is unchanged."
+    }
+
+    private static func text(of error: any Error) -> String {
+        (error as? AviaryError)?.message ?? "\(error)"
+    }
+
+    /// A guest's word in a message: printable ASCII only, at most 64 characters.
+    private static func printable(_ text: String) -> String {
+        let kept = text.unicodeScalars.prefix(64).filter { $0.value >= 0x20 && $0.value < 0x7F }
+        return String(String.UnicodeScalarView(kept))
+    }
+}
+
+/// Set by the watchdog when the time limit of a transfer fired (ruling T18, E-1).
+private final class TransferLimit: @unchecked Sendable {
+    private let lock = NSLock()
+    private var didFire = false
+
+    func fire() { lock.withLock { didFire = true } }
+
+    var fired: Bool { lock.withLock { didFire } }
+}
+
+/// Feeds a stored state to the guest. The snapshot reads its file synchronously, so it runs on
+/// a thread of its own and hands frames over a stream with at most `credit` frames waiting.
+private final class StateFeed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var snapshot: AgentStateSnapshot?
+    private var started = false
+    private var stopped = false
+    private var ownFailure = false
+    private let credit = DispatchSemaphore(value: 4)
+
+    init(_ snapshot: AgentStateSnapshot) {
+        self.snapshot = snapshot
+    }
+
+    func stop() {
+        lock.withLock { stopped = true }
+        credit.signal()
+    }
+
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    /// True when the writer failed by itself: state.bin could not be read (and an abort was
+    /// sent), or a write failed before the daemon stopped the transfer. Set where it failed,
+    /// as `endTransfer` stops a writer that is still sending after an early answer.
+    var failedByItself: Bool { lock.withLock { ownFailure } }
+
+    /// Marks the writer's own failure. A write that fails after `stop` is not one.
+    private func failed(write: Bool) {
+        lock.withLock {
+            if !write || !stopped { ownFailure = true }
+        }
+    }
+
+    /// Closes the snapshot when `write` never ran.
+    func closeIfIdle() {
+        let idle: AgentStateSnapshot? = lock.withLock {
+            guard !started else { return nil }
+            defer { snapshot = nil }
+            return snapshot
+        }
+        idle?.close()
+    }
+
+    /// Writes every frame and returns nil, or the reason it failed.
+    func write(to channels: any RunGuestChannels) async -> String? {
+        let taken: AgentStateSnapshot? = lock.withLock {
+            started = true
+            defer { snapshot = nil }
+            return snapshot
+        }
+        guard let taken else { return "the transfer ended" }
+        let (stream, continuation) = AsyncStream<Result<BulkFrame, AviaryError>>.makeStream()
+        let box = SnapshotBox(taken)
+        StateIO.queue.async {
+            do {
+                try box.snapshot.send { event in
+                    self.credit.wait()
+                    if self.isStopped { throw CancellationError() }
+                    continuation.yield(.success(Self.frame(event)))
+                }
+            } catch is CancellationError {
+            } catch {
+                self.failed(write: false)
+                let reason = (error as? AviaryError)?.message ?? "\(error)"
+                continuation.yield(.failure(AviaryError(.invalidState, message: reason)))
+            }
+            box.snapshot.close()
+            continuation.finish()
+        }
+        defer { stop() }
+        for await item in stream {
+            switch item {
+            case .success(let frame):
+                do {
+                    try await channels.writeBulk(frame)
+                } catch {
+                    failed(write: true)
+                    return error.message
+                }
+                // All of it went out; the guest's answer may end the transfer before the
+                // feeding thread finishes.
+                if case .end = frame { return nil }
+                credit.signal()
+            case .failure(let error):
+                try? await channels.writeBulk(.abort)
+                return error.message
+            }
+        }
+        return isStopped ? "the transfer ended" : nil
+    }
+
+    private static func frame(_ event: AgentStateEvent) -> BulkFrame {
+        switch event {
+        case .file(let header):
+            .file(path: header.path, mode: Int(header.mode), size: Int(header.byteCount))
+        case .bytes(let data):
+            .data([UInt8](data))
+        case .end(let count, let totalBytes):
+            .end(files: Int(count), bytes: Int(totalBytes), skipped: 0)
+        }
+    }
+}
+
+/// Hands the snapshot to the feeding thread. Only that thread uses it after the hand-over.
+private final class SnapshotBox: @unchecked Sendable {
+    let snapshot: AgentStateSnapshot
+    init(_ snapshot: AgentStateSnapshot) { self.snapshot = snapshot }
+}
+
+/// Stores the frames of a save. The frames come checked from `readBulk` (`BulkReceiver`), and
+/// the save checks every record again before a byte of it is written (task 15).
+private final class StateSink: @unchecked Sendable {
+    struct Totals: Sendable {
+        var files: UInt64
+        var bytes: UInt64
+        /// The files the guest left out (ruling T17, D-4).
+        var skipped: Int
+    }
+
+    /// Used by the reading task only, then by the coordinator after the task ended.
+    private let save: AgentStateSave
+
+    init(_ save: AgentStateSave) {
+        self.save = save
+    }
+
+    func read(from channels: any RunGuestChannels) async -> Result<Totals, AviaryError> {
+        var totals: Totals?
+        do {
+            while let frame = try await channels.readBulk() {
+                switch frame {
+                case .file(let path, let mode, let size):
+                    guard let mode = UInt32(exactly: mode), let size = UInt64(exactly: size) else {
+                        throw AviaryError(.invalidState, message: "A record is out of range.")
+                    }
+                    let header = AgentStateFileHeader(path: path, mode: mode, byteCount: size)
+                    try await store { save in try save.file(header) }
+                case .data(let bytes):
+                    try await store { save in try save.bytes(Data(bytes)) }
+                case .end(let files, let bytes, let skipped):
+                    guard let files = UInt64(exactly: files), let bytes = UInt64(exactly: bytes)
+                    else {
+                        throw AviaryError(.invalidState, message: "The end record is out of range.")
+                    }
+                    totals = Totals(files: files, bytes: bytes, skipped: max(0, skipped))
+                case .abort:
+                    throw AviaryError(.invalidState, message: "the guest gave up the save")
+                }
+            }
+        } catch {
+            return .failure(
+                (error as? AviaryError) ?? AviaryError(.invalidState, message: "\(error)"))
+        }
+        guard let totals else {
+            return .failure(AviaryError(.invalidState, message: "the save had no end record"))
+        }
+        return .success(totals)
+    }
+
+    /// Renames the new file over the stored state, off the coordinator's actor (C-6).
+    func finish(_ totals: Totals) async throws(AviaryError) {
+        try await store { save in
+            _ = try save.finish(count: totals.files, totalBytes: totals.bytes)
+        }
+    }
+
+    /// Deletes the new file; the stored state stays as it was.
+    func abandon() async {
+        nonisolated(unsafe) let save = self.save
+        _ = try? await StateIO.run { save.abandon() }
+    }
+
+    /// Runs one write of the save on the state queue (ruling T16, C-6), never on the actor
+    /// or a thread of the shared pool.
+    private func store(
+        _ body: @escaping @Sendable (AgentStateSave) throws -> Void
+    ) async throws(AviaryError) {
+        nonisolated(unsafe) let save = self.save
+        do {
+            try await StateIO.run { try body(save) }
+        } catch {
+            throw (error as? AviaryError)
+                ?? AviaryError(.invalidState, message: "\(error)")
+        }
+    }
+}
+
+/// The queue that reads and writes stored agent states (plan ruling T16, C-6). A file of up to
+/// 256 MiB is read, hashed, written and synced here, so neither the `RunCoordinator` actor nor
+/// a thread of the shared pool waits on the disk. Concurrent: two runs' states move at once.
+enum StateIO {
+    static let queue = DispatchQueue(
+        label: "aviary.runs.agent-state", qos: .utility, attributes: .concurrent)
+    private static let key = DispatchSpecificKey<Bool>()
+    static let marked: Void = queue.setSpecific(key: key, value: true)
+
+    /// True on a thread that runs work of `queue`.
+    static var onQueue: Bool { DispatchQueue.getSpecific(key: key) == true }
+
+    /// Runs `body` on `queue` and returns its result.
+    static func run<T: Sendable>(
+        _ body: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        _ = marked
+        return try await withCheckedThrowingContinuation { waiter in
+            queue.async { waiter.resume(with: Result { try body() }) }
+        }
+    }
+}
+
+/// Hands the result of `load` from the state queue to the coordinator. The snapshot inside is
+/// used by one side at a time.
+private struct LoadBox: @unchecked Sendable {
+    let load: AgentStateLoad
+    init(_ load: AgentStateLoad) { self.load = load }
 }

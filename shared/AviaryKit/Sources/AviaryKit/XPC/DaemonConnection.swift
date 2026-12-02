@@ -148,6 +148,62 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Image builds (ruling T14)
+
+    public func imageStatus(_ request: ImageRequest) async throws -> ImageStatusReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.imageStatus(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func buildImage(_ request: ImageRequest) async throws -> BuildStartReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.buildImage(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func buildBase(_ request: BuildBaseRequest) async throws -> BuildStartReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.buildBase(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func cancelBuild(_ buildId: String) async throws -> BuildSummary {
+        try await call { proxy, call in
+            proxy.cancelBuild(buildId: buildId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func listBuilds(_ filter: BuildListRequest = BuildListRequest()) async throws
+        -> [BuildSummary]
+    {
+        let data = try XPCEnvelope.encode(filter)
+        return try await call { proxy, call in
+            proxy.listBuilds(filter: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func readBuildLog(_ buildId: String, offset: Int) async throws -> BuildLogChunk {
+        try await call { proxy, call in
+            proxy.readBuildLog(buildId: buildId, offset: offset) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Plumbing
 
     private func call<T: Sendable>(

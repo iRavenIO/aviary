@@ -160,31 +160,82 @@ public final class VirtioSocketConnector: GuestConnector, @unchecked Sendable {
     }
 
     public func connect(to port: GuestPort) async throws(AviaryError) -> any GuestConnection {
-        let result = await withCheckedContinuation {
+        let queue = self.queue
+        let result = await ConnectRace.run(
+            limit: Self.connectLimit, queue: queue,
+            start: { answer in
+                queue.async {
+                    self.device.connect(toPort: port.rawValue) { outcome in
+                        switch outcome {
+                        case .success(let connection):
+                            let box = VirtioConnectionBox(connection)
+                            let channel = FileDescriptorConnection(
+                                descriptor: connection.fileDescriptor,
+                                closer: { queue.async { box.connection.close() } })
+                            answer(.success(channel))
+                        case .failure(let error):
+                            answer(
+                                .failure(
+                                    AviaryError(
+                                        .invalidState,
+                                        message: "The guest does not listen on vsock port "
+                                            + "\(port.rawValue) yet: "
+                                            + error.localizedDescription)))
+                        }
+                    }
+                }
+            },
+            late: { $0.close() },
+            timedOut: {
+                AviaryError(
+                    .invalidState,
+                    message: "The connection to vsock port \(port.rawValue) did not answer in "
+                        + "30 seconds.")
+            })
+        return try result.get()
+    }
+
+    /// Plan ruling T16, point 6: the longest wait for the framework's answer to a connect.
+    static let connectLimit: Duration = .seconds(30)
+}
+
+/// Races a connect that answers through a callback against a time limit (plan ruling T16,
+/// point 6). The first of the two resumes the caller; a connection that comes after the limit
+/// is handed to `late`, which closes it, and a late failure is dropped.
+enum ConnectRace {
+    typealias Answer = @Sendable (Result<any GuestConnection, AviaryError>) -> Void
+
+    static func run(
+        limit: Duration, queue: DispatchQueue,
+        start: @escaping @Sendable (_ answer: @escaping Answer) -> Void,
+        late: @escaping @Sendable (any GuestConnection) -> Void,
+        timedOut: @escaping @Sendable () -> AviaryError
+    ) async -> Result<any GuestConnection, AviaryError> {
+        await withCheckedContinuation {
             (continuation: CheckedContinuation<Result<any GuestConnection, AviaryError>, Never>)
             in
-            queue.async {
-                self.device.connect(toPort: port.rawValue) { outcome in
-                    switch outcome {
-                    case .success(let connection):
-                        let box = VirtioConnectionBox(connection)
-                        let queue = self.queue
-                        let channel = FileDescriptorConnection(
-                            descriptor: connection.fileDescriptor,
-                            closer: { queue.async { box.connection.close() } })
-                        continuation.resume(returning: .success(channel))
-                    case .failure(let error):
-                        continuation.resume(
-                            returning: .failure(
-                                AviaryError(
-                                    .invalidState,
-                                    message: "The guest does not listen on vsock port "
-                                        + "\(port.rawValue) yet: \(error.localizedDescription)")))
-                    }
+            let once = Mutex(false)
+            let take: @Sendable () -> Bool = {
+                once.withLock { done in
+                    defer { done = true }
+                    return !done
+                }
+            }
+            let parts = limit.components
+            let nanoseconds =
+                Int(clamping: parts.seconds) &* 1_000_000_000
+                &+ Int(parts.attoseconds / 1_000_000_000)
+            queue.asyncAfter(deadline: .now() + .nanoseconds(max(0, nanoseconds))) {
+                if take() { continuation.resume(returning: .failure(timedOut())) }
+            }
+            start { outcome in
+                if take() {
+                    continuation.resume(returning: outcome)
+                } else if case .success(let connection) = outcome {
+                    late(connection)
                 }
             }
         }
-        return try result.get()
     }
 }
 
@@ -424,8 +475,11 @@ extension TerminalReceiver {
 ///
 /// Spec is silent on which channels the host opens. A build VM gets the control and events
 /// channels. A run VM also gets the terminal channel (M2, plan ruling R5). The bulk channel
-/// carries files (`image.files` is not in v1, the build CA is M3), so it is not opened. The guest
-/// still holds its port, so no unprivileged guest process can take it (A1).
+/// carries the saved agent state of a run VM and nothing else (plan ruling T15): the host opens
+/// one connection to it for each restore or save it asks for, and closes it after. No bulk
+/// connection exists at any other time, so the guest has nowhere to send a frame the host did
+/// not ask for. The guest still holds its port, so no unprivileged guest process can take it
+/// (A1).
 ///
 /// The owner calls `close()` when the VM stops. Until then the running channels keep the object
 /// alive.
@@ -478,6 +532,10 @@ public actor GuestChannels {
     private var nextAnswerNumber = 1
     /// Events connections opened so far (`GuestChannelsStatus.eventsConnections`).
     private var eventsConnections = 0
+    /// The open transfer on the bulk channel, or nil. At most one at a time.
+    private var bulk: BulkTransfer?
+    /// Numbers the transfers, so a call that waited does not act on a later transfer.
+    private var bulkGeneration = 0
 
     public init(
         connector: any GuestConnector,
@@ -511,6 +569,7 @@ public actor GuestChannels {
     public func close() {
         guard !closed else { return }
         closed = true
+        endBulk()
         for connection in connections.values { connection.close() }
         for task in tasks { task.cancel() }
         ackTask?.cancel()
@@ -622,6 +681,195 @@ public actor GuestChannels {
         }
         try await connection.write(bytes)
     }
+
+    // MARK: Bulk transfers (plan ruling T15)
+
+    /// Opens the bulk channel for one transfer the host asks for: `.toGuest` for a restore,
+    /// `.fromGuest` for a save. `persist` is the run's list from `configureRun`; a save takes
+    /// records below its entries only. Throws for a build VM, while another transfer is open,
+    /// after the guest broke the bulk protocol once on this boot, and when `closeBulk()` or
+    /// `close()` ends the wait for the guest. A run VM only.
+    public func openBulk(
+        _ direction: GuestBulkDirection, persist: [String]
+    ) async throws(AviaryError) {
+        guard kind == .run else {
+            throw AviaryError(.invalidState, message: "A build VM has no saved agent state.")
+        }
+        if let error = unavailable() { throw error }
+        if let refusal = refusals[.bulk] { throw AviaryError(.invalidState, message: refusal) }
+        guard bulk == nil else {
+            throw AviaryError(
+                .invalidState, message: "A transfer on the bulk channel is open already.")
+        }
+        bulkGeneration += 1
+        let transfer = BulkTransfer(
+            generation: bulkGeneration, direction: direction, persist: persist)
+        bulk = transfer
+        var opened: (any GuestConnection)?
+        while opened == nil {
+            do {
+                opened = try await connector.connect(to: .bulk)
+            } catch {
+                let goOn = bulk === transfer && !Task.isCancelled
+                guard goOn, await pause() else {
+                    if bulk === transfer { bulk = nil }
+                    throw AviaryError(
+                        .invalidState,
+                        message: "The bulk channel could not be opened: \(error.message)")
+                }
+            }
+        }
+        guard let connection = opened, bulk === transfer, !closed else {
+            opened?.close()
+            if bulk === transfer { bulk = nil }
+            throw AviaryError(
+                .invalidState, message: "The transfer ended before the bulk channel opened.")
+        }
+        transfer.connection = connection
+        handlers.record(.connected(.bulk))
+        if direction == .toGuest {
+            // Nothing may come from the guest on a transfer to it. The watcher refuses the
+            // first byte.
+            let generation = transfer.generation
+            transfer.watcher = Task { await self.watchToGuest(generation, connection) }
+        }
+    }
+
+    /// Sends a `restoreState` or a `collectState` on the control channel. Throws unless the
+    /// bulk channel is open for it: a request goes out only for a transfer the host opened.
+    public func sendStateRequest(_ request: AgentStateRequest) async throws(AviaryError) {
+        let wanted: GuestBulkDirection = request == .restoreState ? .toGuest : .fromGuest
+        guard let transfer = bulk, transfer.direction == wanted, transfer.connection != nil,
+            transfer.failure == nil
+        else {
+            throw AviaryError(
+                .invalidState, message: "The bulk channel is not open for \(request.rawValue).")
+        }
+        let bytes = try request.frame().encoded()
+        guard helloOnControl, let connection = connections[.control] else {
+            throw unavailable()
+                ?? AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
+        }
+        try await connection.write(bytes)
+    }
+
+    /// Writes one frame of a restore to the guest. Throws unless a transfer to the guest is
+    /// open, after the guest sent anything on it, and when the write fails.
+    public func writeBulk(_ frame: BulkFrame) async throws(AviaryError) {
+        guard let transfer = bulk, transfer.direction == .toGuest,
+            let connection = transfer.connection
+        else {
+            throw Self.bulkNotOpen
+        }
+        if let failure = transfer.failure { throw failure }
+        let bytes = try frame.frame().encoded()
+        try await connection.write(bytes)
+        if let failure = transfer.failure { throw failure }
+    }
+
+    /// The next frame of a save from the guest, checked: its type, its length, its values, its
+    /// order, the `persist` entries and the limits of ruling T15 (`BulkReceiver`). After the
+    /// end frame it waits for the guest to close the connection and returns nil; any byte that
+    /// comes after the end frame is refused. A frame that breaks a rule is refused: the
+    /// transfer fails, its connection closes, and the bulk channel is not opened again on this
+    /// boot. One reader at a time.
+    public func readBulk() async throws(AviaryError) -> BulkFrame? {
+        guard let transfer = bulk, transfer.direction == .fromGuest,
+            let connection = transfer.connection
+        else {
+            throw Self.bulkNotOpen
+        }
+        while true {
+            if let failure = transfer.failure { throw failure }
+            if transfer.ended, !transfer.pending.isEmpty {
+                throw refuseBulk(transfer, "bytes came after the end frame")
+            }
+            if !transfer.ended {
+                let frame: Frame?
+                do {
+                    frame = try transfer.decoder.next(from: &transfer.pending)
+                } catch {
+                    throw refuseBulk(transfer, error.message)
+                }
+                if let frame {
+                    // Plan ruling T16, C-5: the bulk channel does not draw on the VM's rate
+                    // limiter, which the terminal shares. The transfer limits of `BulkLimits`
+                    // and the transfer's time limit bound it.
+                    let message: BulkFrame
+                    do {
+                        message = try BulkFrame.decode(frame)
+                        try transfer.receiver.take(message)
+                    } catch {
+                        throw refuseBulk(transfer, error.message)
+                    }
+                    if case .end = message { transfer.ended = true }
+                    return message
+                }
+            }
+            let chunk: [UInt8]
+            do {
+                chunk = try await connection.read(maxLength: Self.readChunk)
+            } catch {
+                guard bulk === transfer else { throw Self.bulkNotOpen }
+                throw AviaryError(
+                    .invalidState, message: "The bulk channel failed: \(error.message)")
+            }
+            guard bulk === transfer else { throw Self.bulkNotOpen }
+            if chunk.isEmpty {
+                if transfer.ended { return nil }
+                do {
+                    try transfer.decoder.finish()
+                    try transfer.receiver.finish()
+                } catch {
+                    throw AviaryError(
+                        .invalidState, message: "The save ended early: \(error.message)")
+                }
+                throw AviaryError(.invalidState, message: "The save ended before its end frame.")
+            }
+            if transfer.ended { throw refuseBulk(transfer, "bytes came after the end frame") }
+            transfer.pending.append(contentsOf: chunk)
+        }
+    }
+
+    /// Ends the open transfer, if any, and closes its connection. A call that waits in
+    /// `openBulk`, `writeBulk` or `readBulk` ends with an error.
+    public func closeBulk() {
+        endBulk()
+    }
+
+    private func endBulk() {
+        guard let transfer = bulk else { return }
+        bulk = nil
+        transfer.watcher?.cancel()
+        if let connection = transfer.connection {
+            connection.close()
+            handlers.record(.disconnected(.bulk))
+        }
+    }
+
+    /// Reads the connection of a transfer to the guest. A byte from the guest is refused.
+    private func watchToGuest(_ generation: Int, _ connection: any GuestConnection) async {
+        let chunk = try? await connection.read(maxLength: 1)
+        guard let transfer = bulk, transfer.generation == generation, let chunk, !chunk.isEmpty
+        else { return }
+        _ = refuseBulk(transfer, "the guest sent bytes on a transfer to the guest")
+    }
+
+    /// Fails the transfer for a broken rule and closes its connection. The bulk channel is not
+    /// opened again on this boot, as for the other channels.
+    private func refuseBulk(_ transfer: BulkTransfer, _ detail: String) -> AviaryError {
+        let error = Self.refusal(.bulk, detail)
+        if transfer.failure == nil {
+            transfer.failure = error
+            refusals[.bulk] = error.message
+            handlers.record(.refused(.bulk, error.message))
+            transfer.connection?.close()
+        }
+        return transfer.failure ?? error
+    }
+
+    private static let bulkNotOpen = AviaryError(
+        .invalidState, message: "No transfer the host asked for is open on the bulk channel.")
 
     // MARK: Connecting
 
@@ -761,7 +1009,9 @@ public actor GuestChannels {
         case .terminal:
             return try handleTerminal(frame)
         case .bulk:
-            throw Self.refusal(port, "this channel carries nothing in this version")
+            // The bulk channel is never read here: `readBulk` reads it during a save the host
+            // asked for, and nothing else does.
+            throw Self.refusal(port, "a bulk frame outside a transfer the host asked for")
         }
     }
 
@@ -1015,5 +1265,31 @@ public actor GuestChannels {
         AviaryError(
             .invalidState,
             message: "Refused a vsock message on port \(port.rawValue): \(detail).")
+    }
+}
+
+/// The direction of a transfer on the bulk channel: `.toGuest` for a restore, `.fromGuest` for
+/// a save (plan ruling T15).
+public enum GuestBulkDirection: Sendable, Equatable {
+    case toGuest
+    case fromGuest
+}
+
+/// One open transfer on the bulk channel. Only the `GuestChannels` actor touches it.
+private final class BulkTransfer {
+    let generation: Int
+    let direction: GuestBulkDirection
+    var connection: (any GuestConnection)?
+    var decoder = BulkFrame.makeDecoder()
+    var receiver: BulkReceiver
+    var pending = ArraySlice<UInt8>()
+    var ended = false
+    var failure: AviaryError?
+    var watcher: Task<Void, Never>?
+
+    init(generation: Int, direction: GuestBulkDirection, persist: [String]) {
+        self.generation = generation
+        self.direction = direction
+        receiver = BulkReceiver(persist: persist)
     }
 }

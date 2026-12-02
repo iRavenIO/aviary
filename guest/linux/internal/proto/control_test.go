@@ -41,7 +41,6 @@ func TestUnknownMessageTypeAndFieldAreRefused(t *testing.T) {
 func TestRunVMMessagesAreRefusedInM1(t *testing.T) {
 	for _, typ := range []string{
 		"agentExited", "flushed", "sensorState", "configureRun", "startAgent", "signal", "flush",
-		"collectState",
 	} {
 		payload := []byte(`{"type":"` + typ + `"}`)
 		if _, err := DecodeGuestControl(payload); !isMessageError(err) {
@@ -49,6 +48,13 @@ func TestRunVMMessagesAreRefusedInM1(t *testing.T) {
 		}
 		if _, err := DecodeHostControl(payload); !isMessageError(err) {
 			t.Errorf("host control accepted %s", typ)
+		}
+	}
+	// collectState and restoreState are host messages since M2b: the guest
+	// sends neither.
+	for _, typ := range []string{"collectState", "restoreState"} {
+		if _, err := DecodeGuestControl([]byte(`{"type":"` + typ + `"}`)); !isMessageError(err) {
+			t.Errorf("guest control accepted %s", typ)
 		}
 	}
 }

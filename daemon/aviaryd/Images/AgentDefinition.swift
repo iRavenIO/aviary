@@ -21,6 +21,15 @@ public struct AgentDefinition: Sendable, Equatable {
     public let install: Install
     /// The optional `launch` object of spec 12.1. Nil when the definition has none.
     public let launch: Launch?
+    /// The `persist` entries of spec 12.1 as written, `~/...`: files or folders below the guest
+    /// home that are saved at run end and restored at the next start (plan rulings T15, T16).
+    /// Empty when the definition has none.
+    public let persist: [String]
+
+    /// The most `persist` entries (ruling T15).
+    public static let maxPersistEntries = PersistEntry.maxEntries
+    /// The most bytes in one `persist` entry after `~/` (ruling T16).
+    public static let maxPersistBytes = PersistEntry.maxRelativeBytes
 
     /// The program and arguments the agent starts with: `launch.argv` when present, else
     /// `[command]`.
@@ -103,9 +112,11 @@ public struct AgentDefinition: Sendable, Equatable {
     }
 
     public init(
-        id: String, name: String, command: String, install: Install, launch: Launch? = nil
+        id: String, name: String, command: String, install: Install, launch: Launch? = nil,
+        persist: [String] = []
     ) {
         self.launch = launch
+        self.persist = persist
         self.id = id
         self.name = name
         self.command = command
@@ -155,8 +166,23 @@ public struct AgentDefinition: Sendable, Equatable {
             name: try string(top, "name", path: "name"),
             command: try string(top, "command", path: "command"),
             install: install,
-            launch: try launch(top["launch"])
+            launch: try launch(top["launch"]),
+            persist: try persist(top["persist"])
         )
+    }
+
+    /// Reads `persist` and checks it with `PersistEntry.check` (plan ruling T16): at most 8
+    /// entries, each `~/` and a clean relative path of at most 512 bytes naming a file or a
+    /// folder, none twice and none below another. A refusal names the entry.
+    private static func persist(_ value: Any?) throws -> [String] {
+        guard let value else { return [] }
+        let entries = try strings(value, path: "persist")
+        do {
+            try PersistEntry.check(entries)
+        } catch {
+            throw invalid(error.description)
+        }
+        return entries
     }
 
     private static func launch(_ value: Any?) throws -> Launch? {

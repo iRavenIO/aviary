@@ -201,4 +201,87 @@ import Testing
         let install = AgentDefinition.Install(script: "x latest", version: "1.2.3", verify: "x")
         #expect(throws: AviaryError.self) { try install.resolvedScript() }
     }
+
+    // MARK: persist (plan ruling T15)
+
+    private func withPersist(_ entries: String) -> String {
+        """
+        {"id": "a", "name": "A", "command": "a", "persist": \(entries),
+         "install": {"script": "install-a ${version}", "version": "1.2.3", "verify": "a --version"}}
+        """
+    }
+
+    @Test func bundledClaudeCodePersistsItsProjectsAndTodos() throws {
+        let definition = try AgentDefinition.load(contentsOf: Self.bundledURL)
+        #expect(definition.persist == ["~/.claude/projects", "~/.claude/todos"])
+    }
+
+    @Test func persistIsEmptyWhenAbsent() throws {
+        #expect(try decode(Self.minimal).persist == [])
+    }
+
+    @Test func persistKeepsEntriesAsWritten() throws {
+        let definition = try decode(withPersist(#"["~/.claude/projects", "~/a b/c"]"#))
+        #expect(definition.persist == ["~/.claude/projects", "~/a b/c"])
+    }
+
+    @Test func persistAllowsEightEntriesAndRefusesNine() throws {
+        let eight = (1...8).map { "\"~/d\($0)\"" }.joined(separator: ", ")
+        #expect(try decode(withPersist("[\(eight)]")).persist.count == 8)
+        expectInvalid(withPersist("[\(eight), \"~/d9\"]"), mentioning: "at most 8")
+    }
+
+    @Test(arguments: [
+        #"["~/a/../b"]"#, #"["~/.."]"#, #"["~/a/.."]"#, #"["~/./a"]"#,
+    ])
+    func persistRefusesDotParts(_ entries: String) {
+        expectInvalid(withPersist(entries), mentioning: ". or .. part")
+    }
+
+    @Test(arguments: [#"["~/a//b"]"#, #"["~/a/"]"#, #"["~//a"]"#])
+    func persistRefusesEmptyParts(_ entries: String) {
+        expectInvalid(withPersist(entries), mentioning: "empty")
+    }
+
+    @Test(arguments: [#"["/etc"]"#, #"["~"]"#, #"["~user/a"]"#, #"[".claude"]"#, #"["~/"]"#])
+    func persistRefusesEntriesNotBelowTheHome(_ entries: String) {
+        expectInvalid(withPersist(entries), mentioning: "persist")
+    }
+
+    /// Ruling T16: at most 512 bytes after `~/`, as on the guest.
+    @Test func persistRefusesNulAndOverlongEntries() {
+        expectInvalid(withPersist(#"["~/a\u0000b"]"#), mentioning: "control character")
+        let long = String(repeating: "x", count: 513)
+        expectInvalid(withPersist("[\"~/\(long)\"]"), mentioning: "513 bytes")
+        let edge = String(repeating: "x", count: 512)
+        #expect(throws: Never.self) { try decode(withPersist("[\"~/\(edge)\"]")) }
+    }
+
+    /// Review C-3: the shapes the wire check and the guest refuse are refused at load, with
+    /// the entry named.
+    @Test func persistRefusesAnEntryBelowAnother() {
+        expectInvalid(
+            withPersist(#"["~/.config", "~/.config/claude"]"#),
+            mentioning: #"entry "~/.config/claude" and the entry "~/.config" lie one below"#)
+        expectInvalid(
+            withPersist(#"["~/.config/claude", "~/.config"]"#),
+            mentioning: #"entry "~/.config" and the entry "~/.config/claude""#)
+    }
+
+    @Test(arguments: [#"["~/a\u001Bb"]"#, #"["~/a\nb"]"#, #"["~/a\u007Fb"]"#, #"["~/a\u0085b"]"#])
+    func persistRefusesControlCharacters(_ entries: String) {
+        expectInvalid(withPersist(entries), mentioning: "control character")
+    }
+
+    /// Review C-2: an entry may name a file; `~/a` and `~/ab` are siblings, not nested.
+    @Test func persistAllowsAFileEntryAndSiblingPrefixes() throws {
+        let definition = try decode(withPersist(#"["~/.claude.json", "~/a", "~/ab"]"#))
+        #expect(definition.persist == ["~/.claude.json", "~/a", "~/ab"])
+    }
+
+    @Test func persistRefusesTwinsAndWrongTypes() {
+        expectInvalid(withPersist(#"["~/a", "~/a"]"#), mentioning: "twice")
+        expectInvalid(withPersist(#""~/a""#), mentioning: "not an array")
+        expectInvalid(withPersist(#"[1]"#), mentioning: "not a string")
+    }
 }

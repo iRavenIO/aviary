@@ -136,9 +136,11 @@ final class FakeConfig: RunConfigResolving, Sendable {
 }
 
 struct FakeAgents: RunAgentCatalog {
+    var persist: [String] = []
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         RunAgentLaunch(
-            displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"])
+            displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"],
+            persist: persist)
     }
 }
 
@@ -194,6 +196,25 @@ struct GuestScript: Sendable {
     var helloAtOnce = true
     var answer = Answer.ready
     var exitOnTerm = true
+    /// The answer to a restore, sent after its end frame or an abort frame. Nil: no answer.
+    var restoreAnswer: String? = AgentStateStatus.restored
+    /// The restore's write of this frame (0 is the first) fails, as a broken connection does.
+    /// The guest's `restoreAnswer` comes a moment later.
+    var restoreBreakAt: Int?
+    /// The guest answers `restoreAnswer` when this frame comes; that write then waits until the
+    /// daemon closes the channel and fails, as a writer still sending does.
+    var restoreEarlyAt: Int?
+    /// Sent when the daemon closes the bulk channel of a restore (a guest that answers what
+    /// the close did).
+    var restoreAnswerOnClose: String?
+    /// Runs when the bulk channel opens toward the guest.
+    var onOpenRestore: (@Sendable () -> Void)?
+    /// The frames of a save, sent at `collectState`, then the channel closes.
+    var collectFrames: [BulkFrame] = []
+    /// The answer to a save. Nil: no answer, and the channel stays open.
+    var collectAnswer: String? = AgentStateStatus.collected
+    /// Makes `openBulk` throw.
+    var failOpenBulk = false
 }
 
 final class FakeChannels: RunGuestChannels, Sendable {
@@ -203,6 +224,13 @@ final class FakeChannels: RunGuestChannels, Sendable {
         var helloSaid = false
         var closed = false
         var sent: [HostControlMessage] = []
+        var bulk: GuestBulkDirection?
+        var bulkOpens: [GuestBulkDirection] = []
+        var written: [BulkFrame] = []
+        var restoreFrames = 0
+        var toRead: [BulkFrame] = []
+        var readEnded = false
+        var reader: CheckedContinuation<Void, Never>?
     }
     let inbound: AsyncStream<GuestControlMessage>
     private let continuation: AsyncStream<GuestControlMessage>.Continuation
@@ -308,6 +336,133 @@ final class FakeChannels: RunGuestChannels, Sendable {
     }
 
     func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {}
+
+    // MARK: Bulk
+
+    var bulkOpens: [GuestBulkDirection] { state.withLock { $0.bulkOpens } }
+    var written: [BulkFrame] { state.withLock { $0.written } }
+
+    func openBulk(
+        _ direction: GuestBulkDirection, persist: [String]
+    ) async throws(AviaryError) {
+        log.add("bulk.open")
+        if script.failOpenBulk {
+            throw AviaryError(.invalidState, message: "The bulk channel could not be opened.")
+        }
+        state.withLock {
+            $0.bulk = direction
+            $0.bulkOpens.append(direction)
+            $0.toRead = []
+            $0.readEnded = false
+            $0.restoreFrames = 0
+        }
+        if direction == .toGuest { script.onOpenRestore?() }
+    }
+
+    func sendStateRequest(_ request: AgentStateRequest) async throws(AviaryError) {
+        log.add("send.\(request.rawValue)")
+        let wanted: GuestBulkDirection = request == .restoreState ? .toGuest : .fromGuest
+        guard state.withLock({ $0.bulk }) == wanted else {
+            throw AviaryError(.invalidState, message: "The bulk channel is not open.")
+        }
+        guard request == .collectState else { return }
+        let waiting = state.withLock { state in
+            state.toRead = script.collectFrames
+            state.readEnded = script.collectAnswer != nil
+            defer { state.reader = nil }
+            return state.reader
+        }
+        waiting?.resume()
+        if let answer = script.collectAnswer { post(.status(GuestStatus(state: answer))) }
+    }
+
+    func writeBulk(_ frame: BulkFrame) async throws(AviaryError) {
+        let index = state.withLock { state -> Int? in
+            guard state.bulk == .toGuest else { return nil }
+            state.written.append(frame)
+            defer { state.restoreFrames += 1 }
+            return state.restoreFrames
+        }
+        let closed = AviaryError(.invalidState, message: "The bulk channel closed.")
+        guard let index else { throw closed }
+        if index == script.restoreBreakAt {
+            if let answer = script.restoreAnswer {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    self.post(.status(GuestStatus(state: answer)))
+                }
+            }
+            throw AviaryError(.invalidState, message: "The connection broke.")
+        }
+        if index == script.restoreEarlyAt {
+            if let answer = script.restoreAnswer { post(.status(GuestStatus(state: answer))) }
+            while state.withLock({ $0.bulk == .toGuest }) {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            throw closed
+        }
+        switch frame {
+        case .end, .abort:
+            if script.restoreEarlyAt == nil, script.restoreBreakAt == nil,
+                let answer = script.restoreAnswer
+            {
+                post(.status(GuestStatus(state: answer)))
+            }
+        default: break
+        }
+    }
+
+    func readBulk() async throws(AviaryError) -> BulkFrame? {
+        while true {
+            enum Next {
+                case frame(BulkFrame)
+                case end
+                case closed
+                case wait
+            }
+            let next = state.withLock { state -> Next in
+                guard state.bulk == .fromGuest else { return .closed }
+                if !state.toRead.isEmpty { return .frame(state.toRead.removeFirst()) }
+                return state.readEnded ? .end : .wait
+            }
+            switch next {
+            case .frame(let frame): return frame
+            case .end: return nil
+            case .closed: throw AviaryError(.invalidState, message: "The bulk channel closed.")
+            case .wait:
+                await withCheckedContinuation { waiter in
+                    let now = state.withLock { state -> Bool in
+                        guard state.bulk == .fromGuest, state.toRead.isEmpty, !state.readEnded
+                        else { return true }
+                        state.reader = waiter
+                        return false
+                    }
+                    if now { waiter.resume() }
+                }
+            }
+        }
+    }
+
+    func closeBulk() async {
+        let (waiting, restoring) = state.withLock { state in
+            if state.bulk != nil { log.add("bulk.close") }
+            let restoring = state.bulk == .toGuest
+            state.bulk = nil
+            defer { state.reader = nil }
+            return (state.reader, restoring)
+        }
+        waiting?.resume()
+        if restoring, script.restoreEarlyAt != nil {
+            // A real close fails a write that waits at once: let the waiting write see it
+            // before the close returns.
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        if restoring, let answer = script.restoreAnswerOnClose {
+            post(.status(GuestStatus(state: answer)))
+            // A quick guest: its answer reaches the run's inbox before the close returns.
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
 }
 
 // MARK: VM host
@@ -341,6 +496,7 @@ final class FakeVMHost: RunVMHost, Sendable {
     func channels(_ vm: VMID) -> FakeChannels? { state.withLock { $0.channels[vm] } }
     var firstChannels: FakeChannels? { state.withLock { $0.channels.values.first } }
     var firstVM: VMID? { state.withLock { $0.channels.keys.first } }
+    var allVMs: [VMID] { state.withLock { $0.channels.keys.sorted { $0.rawValue < $1.rawValue } } }
 
     func start(_ request: RunVMStart) async throws(AviaryError) -> RunVMHandle {
         log.add("vms.start")
@@ -418,6 +574,9 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
     let failBuild = Mutex<AviaryError?>(nil)
     let failFinish = Mutex<AviaryError?>(nil)
     let outcome = Mutex(RunWorkspaceOutcome())
+    /// The store of saved agent state; nil keeps none.
+    let states = Mutex<AgentStateStore?>(nil)
+    var agentStates: AgentStateStore? { states.withLock { $0 } }
 
     init(log: CallLog, root: URL) {
         self.log = log

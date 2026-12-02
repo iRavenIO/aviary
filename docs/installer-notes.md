@@ -161,6 +161,15 @@ Unknown, not designed:
   plain `rm -rf` of the data folder fails with "Operation not permitted". The uninstaller
   must clear the flag first (`chflags -R nouchg`), and the text for a user who deletes the
   folder by hand must say so.
+- Saved agent state (from the code, run on one Mac): the daemon keeps the agent's own files
+  between runs in the data folder, `projects/<project-id>/agent-state/<agent-id>/state.bin`
+  (mode 0600, up to 256 MiB per project and agent). A state that could not be restored is set
+  aside beside it as `state.bad`. This is the user's work: an update must keep both files, and
+  the uninstall text must name them. The format carries a version number; a new version of
+  Aviary that cannot read an old state sets it aside and starts without it.
+- A build that is running when the service stops is cancelled; the service waits up to 30
+  seconds for it (from the code). An updater that replaces the app must wait for the service to
+  end and not kill it sooner.
 - A crash of the preview leaves its job loaded until the next launch or logout (tested, see
   test plan 5.3). The release must not have this gap.
 

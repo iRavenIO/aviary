@@ -14,7 +14,8 @@ import Foundation
 /// - Changes (`changeSets`, `changeSet`, `apply`, `discard`, `undo`, `directChanges`): M3
 /// - Projects, the rest (`listProjects`, `getProject`, `addProject`, `subscribeConfig`): M2
 /// - Images and builds (`listImages`, `imageStatus`, `buildImage`, `buildBase`, `cancelBuild`,
-///   `listBuilds`, `subscribeBuild`, `deleteImageVersion`): M1
+///   `listBuilds`, `subscribeBuild`, `deleteImageVersion`): `listImages` in M6 part a, the
+///   build methods in M2b (`readBuildLog` in place of `subscribeBuild`, amendment C7)
 /// - VMs (`listVMs`, `stopVM`, `prepareWarmVM`): M1
 /// - Credentials and agents (`credentials`, `testCredential`, `listAgents`, `getAgent`): M2
 /// - Export (`exportRun`): M5
@@ -106,6 +107,52 @@ public protocol AviaryDaemonProtocol {
     /// `listImages() -> [ImageSummary]`. Read only. Additive: the protocol version stays 1.
     func listImages(
         reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void
+    )
+
+    // M2b ruling T14: image builds through the daemon. Additive: the protocol version stays 1.
+    // `subscribeBuild` is replaced by `readBuildLog` (amendment C7). `deleteImageVersion` is
+    // not built yet: nothing calls it before M6 part b.
+
+    /// `imageStatus(projectId, agentId) -> ImageStatusReply`. `request` is a JSON
+    /// `ImageRequest`.
+    func imageStatus(
+        request: Data,
+        reply: @escaping @Sendable (_ status: Data?, _ error: Data?) -> Void
+    )
+
+    /// `buildImage(projectId, agentId, trigger) -> BuildStartReply`. `request` is a JSON
+    /// `ImageRequest`. The trigger is always `manual`: a client asks for this build.
+    func buildImage(
+        request: Data,
+        reply: @escaping @Sendable (_ started: Data?, _ error: Data?) -> Void
+    )
+
+    /// `buildBase(baseDefinition, agentId) -> BuildStartReply`. `request` is a JSON
+    /// `BuildBaseRequest`.
+    func buildBase(
+        request: Data,
+        reply: @escaping @Sendable (_ started: Data?, _ error: Data?) -> Void
+    )
+
+    /// `cancelBuild(buildId) -> BuildSummary`.
+    func cancelBuild(
+        buildId: String,
+        reply: @escaping @Sendable (_ build: Data?, _ error: Data?) -> Void
+    )
+
+    /// `listBuilds(filter) -> [BuildSummary]`. `filter` is a JSON `BuildListRequest`; empty
+    /// data means the default one.
+    func listBuilds(
+        filter: Data,
+        reply: @escaping @Sendable (_ builds: Data?, _ error: Data?) -> Void
+    )
+
+    /// `readBuildLog(buildId, offset) -> BuildLogChunk` (amendment C7): at most 64 KiB of the
+    /// log from `offset`, the next offset and whether the build has ended.
+    func readBuildLog(
+        buildId: String,
+        offset: Int,
+        reply: @escaping @Sendable (_ chunk: Data?, _ error: Data?) -> Void
     )
 }
 

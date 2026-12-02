@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryWorkspace
 import Foundation
 import Testing
 
@@ -76,6 +77,24 @@ import Testing
             line == "Aviary \u{25B8} finished in 12m 34s \u{00B7} "
                 + "changes kept in /d/runs/r/workspace")
         #expect(RunBanner.resultLine(seconds: 3, folder: nil) == "Aviary \u{25B8} finished in 3s")
+    }
+
+    @Test func aRestoredStateAddsItsLineAfterTheNotes() throws {
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let summary = AgentStateSummary(
+            fileCount: 2, totalBytes: 2_500_000, savedAt: Date(timeIntervalSince1970: 0))
+        let lines = RunBanner.lines(
+            agent: "Claude Code", project: "my-project", imageVersion: 1,
+            config: FrozenRunConfig(configHash: "h"), workspace: RunWorkspaceOutcome(),
+            network: .developmentRelay, restoredState: summary, timeZone: utc)
+        #expect(lines.last == RunBanner.prefix + summary.bannerLine(timeZone: utc))
+        #expect(lines.last?.hasPrefix("Aviary \u{25B8} Saved agent state restored: ") == true)
+        #expect(lines.last?.hasSuffix(", saved 1970-01-01 00:00.") == true)
+        let without = RunBanner.lines(
+            agent: "Claude Code", project: "my-project", imageVersion: 1,
+            config: FrozenRunConfig(configHash: "h"), workspace: RunWorkspaceOutcome(),
+            network: .developmentRelay)
+        #expect(!without.contains { $0.contains("Saved agent state") })
     }
 
     @Test func exitCodeOfASignalIs128PlusTheNumber() {

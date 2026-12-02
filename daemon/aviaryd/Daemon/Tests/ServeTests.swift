@@ -184,7 +184,7 @@ final class ServeFixture: Sendable {
     init(
         runs: FakeRuns? = nil, stored: [Run] = [], order: Shared<[String]> = Shared([]),
         builds: [String] = [], buildRecoveryError: AviaryError? = nil,
-        outputFolder: String? = nil
+        outputFolder: String? = nil, notes: [String] = [], ending: Bool = false
     ) throws {
         self.builds = Shared(builds)
         self.buildRecoveryError = buildRecoveryError
@@ -204,6 +204,8 @@ final class ServeFixture: Sendable {
             runs: fake, reader: FakeReader(runs: stored), config: store,
             effectiveConfig: { _, _ in Data("{}".utf8) },
             outputFolder: { _ in outputFolder },
+            notes: { _ in notes },
+            ending: { _ in ending },
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 order.withLock { $0.append("builds") }
                 if let buildError { throw buildError }
@@ -392,12 +394,34 @@ final class RawClient: @unchecked Sendable {
     @Test func theSummaryCarriesTheOutputFolderOfListAndGet() async throws {
         let id = FakeRuns.newID()
         let fixture = try ServeFixture(
-            stored: [FakeReader.run(id)], outputFolder: "/data/runs/r1/workspace")
+            stored: [FakeReader.run(id)], outputFolder: "/data/runs/r1/workspace",
+            notes: ["The earlier state was kept."])
         defer { fixture.remove() }
         let serving = try await startServe(fixture)
         let client = serving.connection()
+        // Plan ruling T16, point 4: `getRun` carries the notes.
+        #expect(try await client.getRun(id.rawValue).notes == ["The earlier state was kept."])
         #expect(try await client.listRuns().first?.outputFolder == "/data/runs/r1/workspace")
         #expect(try await client.getRun(id.rawValue).outputFolder == "/data/runs/r1/workspace")
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    /// `getRun` says `ending` only for a run recorded Running or Paused (task 21b).
+    @Test(arguments: [
+        (RunState.running, true, true as Bool?), (.paused, true, true), (.running, false, false),
+        (.interrupted, true, nil), (.completed, false, nil),
+    ])
+    func theSummarySaysEndingForALiveRunOnly(
+        state: RunState, ending: Bool, expected: Bool?
+    ) async throws {
+        let id = FakeRuns.newID()
+        let fixture = try ServeFixture(
+            stored: [FakeReader.run(id, state: state)], ending: ending)
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        #expect(try await client.getRun(id.rawValue).ending == expected)
         client.close()
         #expect(await serving.stop() == DaemonExit.success)
     }
@@ -409,6 +433,7 @@ final class RawClient: @unchecked Sendable {
         let serving = try await startServe(fixture)
         let client = serving.connection()
         #expect(try await client.getRun(id.rawValue).outputFolder == nil)
+        #expect(try await client.getRun(id.rawValue).notes.isEmpty)
         client.close()
         #expect(await serving.stop() == DaemonExit.success)
     }

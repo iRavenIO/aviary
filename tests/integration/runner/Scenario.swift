@@ -55,6 +55,8 @@ enum Catalog {
         RunFilterScenario(),
         RunAttachScenario(),
         RunCastScenario(),
+        ImageXPCScenario(),
+        RunStateScenario(),
         RunHandsOnScenario(),
     ]
 
@@ -71,8 +73,10 @@ enum Catalog {
         "run-stop", "run-filter",
     ]
 
-    /// The scenarios of M2b plan task 9, in the order of `M2B_SCENARIOS`.
-    static let m2bNames = ["run-attach", "run-cast"]
+    /// The scenarios of M2b plan tasks 9 and 18, in the order of `M2B_SCENARIOS`.
+    static let m2bNames = ["run-attach", "run-cast", "image-xpc", "run-state"]
+    /// Those of task 18.
+    static let m2bWaveCNames = ["image-xpc", "run-state"]
 
     static func find(_ name: String) -> (any Scenario)? {
         all.first { $0.info.name == name }

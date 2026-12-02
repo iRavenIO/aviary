@@ -32,6 +32,55 @@ protocol RunReading: Sendable {
     func get(_ id: RunID) async throws(AviaryError) -> Run?
 }
 
+/// What the API needs for the image methods of ruling T14. `DaemonAPI` has checked every
+/// argument before it calls one of these: the paths are absolute, the ids bounded, the build id
+/// of the form `build_<ULID>`, the offset 0 or more.
+protocol ImageBuilding: Sendable {
+    func status(_ request: ImageRequest) async throws(AviaryError) -> ImageStatusReply
+    /// Queues a manual build of a project's image, or joins the one queued or running.
+    func buildImage(_ request: ImageRequest) async throws(AviaryError) -> BuildStartReply
+    /// Queues a build of a base image, or joins the one queued or running.
+    func buildBase(_ request: BuildBaseRequest) async throws(AviaryError) -> BuildStartReply
+    /// Asks a queued or running build to stop. `notFound` for an unknown build.
+    func cancel(_ id: BuildID) async throws(AviaryError) -> BuildSummary
+    func list(_ filter: BuildListRequest) async throws(AviaryError) -> [BuildSummary]
+    /// At most `maxBytes` of the log from `offset`. `notFound` for an unknown build.
+    func readLog(_ id: BuildID, offset: Int, maxBytes: Int) async throws(AviaryError)
+        -> BuildLogChunk
+}
+
+/// The image methods before they are wired to the build queue (M2b task 13): each one answers
+/// that it is not available.
+struct UnavailableImageBuilds: ImageBuilding {
+    static var error: AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "Image builds through the Aviary daemon are not available in this build.")
+    }
+
+    func status(_ request: ImageRequest) async throws(AviaryError) -> ImageStatusReply {
+        throw Self.error
+    }
+
+    func buildImage(_ request: ImageRequest) async throws(AviaryError) -> BuildStartReply {
+        throw Self.error
+    }
+
+    func buildBase(_ request: BuildBaseRequest) async throws(AviaryError) -> BuildStartReply {
+        throw Self.error
+    }
+
+    func cancel(_ id: BuildID) async throws(AviaryError) -> BuildSummary { throw Self.error }
+
+    func list(_ filter: BuildListRequest) async throws(AviaryError) -> [BuildSummary] {
+        throw Self.error
+    }
+
+    func readLog(_ id: BuildID, offset: Int, maxBytes: Int) async throws(AviaryError)
+        -> BuildLogChunk
+    { throw Self.error }
+}
+
 /// What `serve` runs on, once the data folder is locked.
 struct ServeServices: Sendable {
     var runs: any RunControlling
@@ -43,8 +92,14 @@ struct ServeServices: Sendable {
             -> Data
     /// The folder `runs/<run-id>/workspace/` when it exists, for the summary of a run.
     var outputFolder: @Sendable (_ run: RunID) -> String? = { _ in nil }
+    /// The notes about a run's saved agent state, for `getRun` (plan ruling T16, point 4).
+    var notes: @Sendable (_ run: RunID) async -> [String] = { _ in [] }
+    /// Whether a run's Stop has begun or its end work is in progress, for `getRun`.
+    var ending: @Sendable (_ run: RunID) async -> Bool = { _ in false }
     /// The rows of `listImages`. The default lists nothing.
     var listImages: @Sendable () async throws(AviaryError) -> [ImageSummary] = { [] }
+    /// The image builds of ruling T14. The default answers "not available".
+    var images: any ImageBuilding = UnavailableImageBuilds()
     /// Marks the builds a dead daemon left running as failed (H1). Returns their ids.
     var recoverBuilds: @Sendable () async throws(AviaryError) -> [String]
     /// Deletes the staging folders a dead daemon left. Returns their names.

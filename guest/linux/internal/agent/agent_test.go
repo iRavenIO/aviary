@@ -627,7 +627,7 @@ func TestRunVMMessagesAreRefused(t *testing.T) {
 	f := newFixture(t, nil)
 	for _, payload := range []string{
 		`{"columns":80,"rows":24,"term":"xterm-256color","type":"startAgent"}`,
-		`{"type":"collectState"}`,
+		`{"errors":0,"loadedRules":0,"type":"sensorState"}`,
 		`{"token":"t1","type":"flush"}`,
 	} {
 		h := &host{t: t}

@@ -123,6 +123,9 @@ public struct LiveRunWorkspaces: RunWorkspaces {
     private let forbidden: ForbiddenFolders
     private let folderProbe: @Sendable (String) throws(AviaryError) -> Void
 
+    /// The saved agent state below the data folder (plan ruling T15).
+    public var agentStates: AgentStateStore? { AgentStateStore(storageRoot: data.root.path) }
+
     /// - Parameters:
     ///   - folderProbe: the check that the daemon can read a project root (plan ruling T6).
     ///     The default reads the folder's first entries; a test passes a fake.
@@ -382,7 +385,9 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
 
     public func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         let definition = try load(agentId)
-        return RunAgentLaunch(displayName: definition.name, argv: definition.launchArgv)
+        return RunAgentLaunch(
+            displayName: definition.name, argv: definition.launchArgv,
+            persist: definition.persist)
     }
 }
 

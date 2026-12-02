@@ -122,31 +122,19 @@ enum LiveServeServices {
                 maxAgeDays: ImageSettings(resolved.config.settings.images).maxAgeDays)
         }
 
-        // The build a Queued run waits for (R13): the daemon builds the project's image itself.
+        // The image builds of ruling T14. A build a Queued run waits for (R13) goes through the
+        // same registry, so client builds and run builds share one queue and join each other.
+        let images = LiveImageBuilds(
+            engine: LiveImageEngine(
+                loader: loader, resolver: resolver, records: records, resources: resources,
+                golden: golden, base: live.base, guest: guest, database: database),
+            database: database, folder: setup.folder)
         let build:
             @Sendable (String, String, Bool, @escaping @Sendable (String) -> Void)
                 async throws(AviaryError) -> Void = { projectId, agentId, start, progress in
                     guard start else { return }
-                    guard let project = try await records.find(id: projectId) else {
-                        throw AviaryError(.notFound, message: "The project \(projectId) is gone.")
-                    }
-                    let resolved = try resolver.resolve(
-                        loader.load(), projectFolder: project.path)
-                    let agent = try resources.definition(agentId)
-                    let request = try ForegroundPlan.goldenRequest(
-                        resolved, folder: project.path, agent: agent)
-                    progress("The image build started.")
-                    let outcome = try await golden.build(request)
-                    if case .built(let report) = outcome,
-                        report.outcome == .failed
-                            || report.outcome == .cancelled
-                    {
-                        throw AviaryError(
-                            .imageBuildFailed,
-                            message: "The image build did not finish: "
-                                + (report.message ?? report.outcome.rawValue) + ".")
-                    }
-                    progress("The image build ended.")
+                    try await images.buildForRun(
+                        projectId: projectId, agentId: agentId, progress: progress)
                 }
 
         let workspaces = LiveRunWorkspaces(
@@ -176,7 +164,9 @@ enum LiveServeServices {
             freeBytes: { () throws(AviaryError) -> UInt64 in
                 try FreeSpace.freeBytes(at: setup.folder.root)
             },
-            network: ServeBuild.network)
+            network: ServeBuild.network,
+            // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
+            log: { [log = setup.log] line in log.write(line) })
 
         let coordinator = RunCoordinator(parts: parts)
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the
@@ -210,6 +200,8 @@ enum LiveServeServices {
                     .canonicalJSON
             },
             outputFolder: { workspaces.movedWorkspace(run: $0)?.path },
+            notes: { await coordinator.notes(for: $0) },
+            ending: { await coordinator.isEnding($0) },
             listImages: { () async throws(AviaryError) -> [ImageSummary] in
                 // The age limit is the global one; a list has no project.
                 let maxAge =
@@ -219,14 +211,32 @@ enum LiveServeServices {
                 return try await ImageListing.read(
                     database, maxAgeDays: maxAge, now: Date().epochMicroseconds)
             },
+            images: images,
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },
-            sweepStaging: { await live.sweepStaging() },
+            sweepStaging: {
+                // Plan ruling T16, C-12: `serve` sweeps the leftover temporary files of every
+                // `agent-state` folder once at start. `ServeCommand` calls this closure once.
+                await sweepAgentStates(dataRoot: setup.folder.root)
+                return await live.sweepStaging()
+            },
             close: {
                 await watches.stop()
+                await images.close()
                 await live.close()
             })
+    }
+}
+
+/// Sweeps the agent states' leftover temporary files on a dispatch thread, so the shared pool
+/// does not wait on the disk.
+private func sweepAgentStates(dataRoot: URL) async {
+    await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+        DispatchQueue.global(qos: .utility).async {
+            AgentStateStore.sweepLeftovers(dataRoot: dataRoot)
+            done.resume()
+        }
     }
 }
 

@@ -230,7 +230,7 @@ m2b-gate:
 
 # The VM scenarios of M2b plan task 9. They boot VMs, so this target refuses without
 # AVIARY_ALLOW_VM=1.
-M2B_SCENARIOS := run-attach run-cast
+M2B_SCENARIOS := run-attach run-cast image-xpc run-state
 
 m2b-integration:
 	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m2b-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }

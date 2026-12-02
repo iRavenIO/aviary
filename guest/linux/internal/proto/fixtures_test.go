@@ -180,8 +180,8 @@ func expectedValues() map[string]Message {
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 350 {
-		t.Errorf("cases.json has %d cases, want 350", len(cases))
+	if len(cases) != 376 {
+		t.Errorf("cases.json has %d cases, want 376", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}

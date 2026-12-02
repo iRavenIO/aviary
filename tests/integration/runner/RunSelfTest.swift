@@ -20,8 +20,10 @@ enum RunSelfTest {
                     throw ScenarioFailure("\(name) is not in the catalog")
                 }
                 try require(list.contains(name), "\(name) is not in --list")
-                // M2 plan task 17, or M2b plan task 9.
-                let task = Catalog.m2bNames.contains(name) ? 9 : 17
+                // M2 plan task 17, or M2b plan task 9 or 18.
+                let task =
+                    Catalog.m2bWaveCNames.contains(name)
+                    ? 18 : Catalog.m2bNames.contains(name) ? 9 : 17
                 try require(scenario.info.boots && scenario.info.task == task, "\(name) info wrong")
                 try require(scenario is any HostScenario, "\(name) is not hosted")
                 try require(
@@ -29,7 +31,7 @@ enum RunSelfTest {
                     "\(name) has no gate")
             }
             try require(Catalog.m2Names.count == 8, "\(Catalog.m2Names.count) names")
-            try require(Catalog.m2bNames.count == 2, "\(Catalog.m2bNames.count) M2b names")
+            try require(Catalog.m2bNames.count == 4, "\(Catalog.m2bNames.count) M2b names")
         },
         SelfTest.Case(name: "a run scenario refuses without AVIARY_ALLOW_VM with exit 64") {
             let home = try SelfTest.temporaryFolder()

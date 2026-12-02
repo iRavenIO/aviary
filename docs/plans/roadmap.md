@@ -15,7 +15,7 @@ commits are measured.
 | Preparation | Design review, amendments, ADRs, spike 1 | (outside the weights) | 100% | Done |
 | M0 | Foundations | 10% | 100% | Built, reviewed, pushed |
 | M1 | Linux VM and images | 15% | 97% | Built and run on real VMs; the optional load timing is left |
-| M2 | Run path | 15% | 88% | M2a built and run on real VMs, 8 of 8 scenarios. M2b waves A and B (attach, the terminal recording, sleep and disk pauses, the folder access check, the tracked-file warning, the login service wrapper) built, reviewed and run on real VMs; wave C (image commands behind XPC, saved agent state) is left |
+| M2 | Run path | 15% | 97% | M2a built and run on real VMs, 8 of 8 scenarios. M2b waves A and B (attach, the terminal recording, sleep and disk pauses, the folder access check, the tracked-file warning, the login service wrapper) built, reviewed and run on real VMs; wave C (image commands behind XPC, saved agent state) built, reviewed twice and run on real VMs. Left: the owner's hand tests |
 | M3 | Gateway | 17% | 0% | Not planned; the base netstack exists from M1 |
 | M4 | Changes | 12% | 0% | Not planned |
 | M5 | Record | 10% | 0% | Not planned |

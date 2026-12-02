@@ -26,7 +26,20 @@ func baseConfigureRun() ConfigureRun {
 			{Path: ".claude.json", Mode: "0600", Data: []byte("{\"theme\":\"dark\"}\n")},
 			{Path: ".config/aviary/empty", Mode: "0644", Data: []byte{}},
 		},
+		Persist: []string{},
 	}
+}
+
+// persistRun is configure-run-minimal with these persist entries.
+func persistRun(persist ...string) ConfigureRun {
+	return runWith(func(r *ConfigureRun) {
+		r.WorkingFolder = r.MountPath
+		r.Environment = map[string]string{}
+		r.Argv = []string{"/bin/bash"}
+		r.VMLocalFolders = []string{}
+		r.HomeFiles = []HomeFile{}
+		r.Persist = persist
+	})
 }
 
 func runWith(change func(*ConfigureRun)) ConfigureRun {
@@ -100,9 +113,15 @@ func runExpectedValues() map[string]Message {
 		"configure-run-home-files-65536-bytes": runWith(func(r *ConfigureRun) {
 			r.HomeFiles = []HomeFile{{Path: "a", Mode: "0600", Data: bytes.Repeat([]byte{0x7A}, 65536)}}
 		}),
-		"start-agent":       startWith(func(*StartAgent) {}),
-		"start-agent-pipes": startWith(func(s *StartAgent) { s.Stdin, s.Stdout, s.Stderr = "pipe", "pipe", "pipe" }),
-		"start-agent-mixed": startWith(func(s *StartAgent) { s.Stdout = "pipe" }),
+		"configure-run-persist-one":            persistRun("~/.claude"),
+		"configure-run-persist-two":            persistRun("~/.claude", "~/.config/aviary"),
+		"configure-run-persist-eight":          persistRun("~/d0", "~/d1", "~/d2", "~/d3", "~/d4", "~/d5", "~/d6", "~/d7"),
+		"configure-run-persist-long-max":       persistRun("~/" + strings.Repeat("a", 512)),
+		"configure-run-persist-unicode":        persistRun("~/caf\u00e9"),
+		"configure-run-persist-sibling-prefix": persistRun("~/a", "~/ab"),
+		"start-agent":                          startWith(func(*StartAgent) {}),
+		"start-agent-pipes":                    startWith(func(s *StartAgent) { s.Stdin, s.Stdout, s.Stderr = "pipe", "pipe", "pipe" }),
+		"start-agent-mixed":                    startWith(func(s *StartAgent) { s.Stdout = "pipe" }),
 		"start-agent-max": startWith(func(s *StartAgent) {
 			s.Columns, s.Rows, s.Term = 65535, 65535, strings.Repeat("x", 64)
 		}),

@@ -13,6 +13,13 @@ final class FreeSpaceBox: Sendable {
     func withLock<R: Sendable>(_ body: (inout UInt64) -> R) -> R { value.withLock { body(&$0) } }
 }
 
+/// Lines written from any thread.
+final class LineBox: Sendable {
+    private let lines = Mutex<[String]>([])
+    func add(_ line: String) { lines.withLock { $0.append(line) } }
+    var all: [String] { lines.withLock { $0 } }
+}
+
 /// One coordinator with fakes for every part, on a temporary folder. Nothing here reads or
 /// writes the real `~/.aviary` or the real data folder.
 final class World: Sendable {
@@ -28,11 +35,15 @@ final class World: Sendable {
     let relays: FakeRelays
     let free = FreeSpaceBox()
     let progress = Mutex<[String]>([])
+    /// The lines the coordinator wrote to the daemon log.
+    let daemonLog = LineBox()
     let coordinator: RunCoordinator
 
     init(
         helloReport: Duration = .milliseconds(150), readyWait: Duration = .milliseconds(300),
-        stopGrace: Duration = .milliseconds(300), network: RunBanner.Network = .developmentRelay
+        stopGrace: Duration = .milliseconds(300), network: RunBanner.Network = .developmentRelay,
+        persist: [String] = [], stateTransfer: Duration = .seconds(10), stateRoot: URL? = nil,
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -42,19 +53,28 @@ final class World: Sendable {
         records = FakeRecords(log: log)
         images = FakeImages(log: log)
         workspaces = FakeWorkspaces(log: log, root: root)
+        if !persist.isEmpty {
+            let folder = stateRoot ?? root.appendingPathComponent("data", isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            workspaces.states.withLock { $0 = AgentStateStore(storageRoot: folder.path) }
+        }
         vms = FakeVMHost(log: log, root: root)
         relays = FakeRelays(log: log)
         let free = self.free
         let ids = ULIDGenerator()
+        let daemonLog = self.daemonLog
         coordinator = RunCoordinator(
             parts: RunCoordinatorParts(
                 records: records, projects: FakeProjects(path: Self.projectPath, log: log),
-                config: config, agents: FakeAgents(), images: images, workspaces: workspaces,
+                config: config, agents: FakeAgents(persist: persist), images: images,
+                workspaces: workspaces,
                 vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },
                 now: { Date().epochMicroseconds }, newRunID: { RunID(generator: ids) },
+                sleep: sleep ?? { try await Task.sleep(for: $0) },
                 timings: RunTimings(
-                    helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace),
-                network: network))
+                    helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace,
+                    stateTransfer: stateTransfer),
+                network: network, log: { line in daemonLog.add(line) }))
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }
@@ -77,6 +97,8 @@ final class World: Sendable {
     }
 
     var progressLines: [String] { progress.withLock { $0 } }
+
+    var daemonLogLines: [String] { daemonLog.all }
 
     var onlyRun: Run? { records.runs.first }
 

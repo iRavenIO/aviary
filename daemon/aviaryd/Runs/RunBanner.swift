@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryWorkspace
 import Foundation
 
 /// The banner and the result line of a run (spec 3.3 steps 7 and 9, amendment B13, ruling R11).
@@ -31,10 +32,12 @@ public enum RunBanner {
 
     /// The lines of the banner. The first names every dimension (spec 3.3 step 7): agent,
     /// project and image, guest, filesystem, user, network, and what happens to the changes.
-    /// The lines after it are the notes about the workspace.
+    /// The lines after it are the notes about the workspace and, when a saved agent state was
+    /// restored, the line of plan ruling T15.
     public static func lines(
         agent: String, project: String, imageVersion: Int?, config: FrozenRunConfig,
-        workspace: RunWorkspaceOutcome, network: Network
+        workspace: RunWorkspaceOutcome, network: Network,
+        restoredState: AgentStateSummary? = nil, timeZone: TimeZone = .current
     ) -> [String] {
         var parts = [agent]
         parts.append("\(project) \(imageVersion.map { "image v\($0)" } ?? "base image")")
@@ -73,6 +76,9 @@ public enum RunBanner {
         // their printable form only (ruling T10), so it holds no terminal control.
         if let warning = workspace.trackedExcludedWarning {
             out.append(prefix + warning)
+        }
+        if let restoredState {
+            out.append(prefix + restoredState.bannerLine(timeZone: timeZone))
         }
         return out
     }

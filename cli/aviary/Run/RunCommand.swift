@@ -29,6 +29,10 @@ struct RunCommand: ContextCommand {
     @Option(name: .long, help: "The image version (not in this version).") var image: String?
     @Flag(name: .long, help: "Wait for the image build instead of failing.") var waitImage = false
     @Flag(name: .long, help: "Do not print the banner.") var noBanner = false
+    @Flag(
+        name: .long,
+        help: "Do not restore the agent's saved state, and do not save it when the run ends.")
+    var noSavedState = false
     @Argument(parsing: .postTerminator, help: "The agent's arguments, after `--`.")
     var arguments: [String] = []
 
@@ -110,6 +114,14 @@ struct RunCommand: ContextCommand {
             connection: connection, context: context, services: services)
     }
 
+    /// The lines for a run's notes, each made safe for the terminal (the daemon's text may carry
+    /// a guest's words) and bounded as `RunSummary` bounds them.
+    static func noteLines(_ run: RunSummary?) -> [String] {
+        RunSummary.boundedNotes(run?.notes ?? []).map {
+            RunText.prefix + SafeText.clean($0, keepNewlines: false)
+        }
+    }
+
     /// Whether the terminal filter is on. A reply that does not say (an older daemon) means on.
     static func filterOn(_ reply: StartRunReply) -> Bool { reply.terminalFilter ?? true }
 
@@ -138,16 +150,41 @@ struct RunCommand: ContextCommand {
                     RunText.prefix + "detached after " + elapsed + "; the run goes on")
                 return result.exitStatus
             }
-            let final = await Self.finalRun(
+            var exited = false
+            if case .exited = result { exited = true }
+            let (final, wasEnding) = await Self.finalRun(
                 of: runId, connection: connection, services: services,
-                settled: result == .daemonGone)
+                settled: result == .daemonGone, exited: exited)
+            // Plan ruling T16, point 4: the daemon's notes about the agent's state, before the
+            // line that ends the run.
+            for line in Self.noteLines(final) { context.printError(line) }
             let state = final?.state
+            // A cut terminal of a run that was ending waited for its final state above.
+            let waited = result == .daemonGone && wasEnding
+            let live = state == .running || state == .paused
             switch result {
             case .exited where state != .interrupted:
                 context.printError(
                     RunText.prefix
                         + RunText.resultLine(elapsed: elapsed, folder: final?.outputFolder))
-            case .daemonGone where state == .running || state == .paused:
+            // Ruling T18, E-5: a daemon that answers with a final state did not go away, whether
+            // or not an earlier answer showed the run ending.
+            case .daemonGone where state == .completed:
+                // The run ended on its own while its end work went on: as for an exit frame.
+                context.printError(
+                    RunText.prefix
+                        + RunText.resultLine(elapsed: elapsed, folder: final?.outputFolder))
+                return Self.status(of: final?.exitCode)
+            case .daemonGone where state == .failed:
+                context.printError(RunText.prefix + "the run failed after " + elapsed)
+                return ExitStatus.failure
+            case .daemonGone where waited && live:
+                // Ruling T18, E-4: the wait ran out while the run was still being stopped.
+                context.printError(
+                    RunText.prefix + "this terminal was disconnected after " + elapsed
+                        + "; the run is still ending")
+                return Self.disconnectedStatus
+            case .daemonGone where live:
                 // The daemon answers and the run goes on: only this terminal was cut (B-2).
                 context.printError(
                     RunText.prefix + "this terminal was disconnected after " + elapsed
@@ -173,29 +210,56 @@ struct RunCommand: ContextCommand {
 
     /// The run's state as the daemon has it, or nil when the daemon cannot say. A state that is
     /// not final yet is asked for again a few times: the end of the stream can come first.
+    /// After the agent exited, a run that is still live may be saving the agent's state (plan
+    /// ruling T15, at most 60 seconds), so the question is asked again until `saveWait` has
+    /// passed. A cut terminal of a run the daemon says is `ending` (a Stop began, or the end
+    /// work is in progress) waits as long; `ending` in the result says that it did.
+    /// Ruling T18, E-3: the whole wait, the questions included, ends `saveWait` after it began
+    /// by `services.clock()`, however many questions it took.
     private static func finalRun(
         of runId: String, connection: DaemonConnection, services: RunServices,
-        settled: Bool = false
-    ) async -> RunSummary? {
+        settled: Bool = false, exited: Bool = false
+    ) async -> (run: RunSummary?, ending: Bool) {
         let final: Set<RunState> = [.completed, .failed, .interrupted]
+        let deadline = services.clock().addingTimeInterval(Self.saveWait)
         var state: RunSummary?
-        for attempt in 0..<6 {
+        var attempt = 0
+        var ending = false
+        while true {
+            let left = max(0, deadline.timeIntervalSince(services.clock()))
             do {
                 state = try await DaemonCall.within(
-                    services.stateTimeout, closing: connection
+                    min(services.stateTimeout, left), closing: connection
                 ) { try await connection.getRun(runId) }
             } catch {
-                return nil
+                // The wait ran out during a later question: the last answer stands.
+                if attempt > 0, services.clock() >= deadline { return (state, ending) }
+                return (nil, ending)
             }
-            if let state, final.contains(state.state) { return state }
-            // A cut terminal of a live run needs no wait: the state will not change for it.
-            if settled, let state, state.state == .running || state.state == .paused {
-                return state
-            }
-            if attempt < 5 { try? await Task.sleep(nanoseconds: 200_000_000) }
+            if let state, final.contains(state.state) { return (state, ending) }
+            let live = state.map { $0.state == .running || $0.state == .paused } ?? false
+            if live, state?.ending == true { ending = true }
+            // A cut terminal of a live run that is not ending needs no wait: the state will not
+            // change for it.
+            if settled, live, !ending { return (state, ending) }
+            attempt += 1
+            let long = (exited || ending) && live
+            if !long, attempt >= 6 { return (state, ending) }
+            if services.clock() >= deadline { return (state, ending) }
+            try? await Task.sleep(nanoseconds: 200_000_000)
         }
-        return state
     }
+
+    /// The exit status for a run that completed with `code` (R15): the code when it fits,
+    /// else the internal failure status. Spec is silent: a run whose code is not known exits 0, as its agent ended well.
+    static func status(of code: Int?) -> Int32 {
+        guard let code else { return 0 }
+        return (0...255).contains(code) ? Int32(code) : ExitStatus.failure
+    }
+
+    /// Spec is silent: how long the client waits for a save at the end. 75 seconds, the save's
+    /// limit of 60 seconds and room for stopping the VM, asked every 200 ms.
+    static let saveWait: TimeInterval = 75
 
     func makeRequest(context: CLIContext, services: RunServices) -> StartRunRequest {
         let folder = URL(fileURLWithPath: context.currentDirectory).resolvingSymlinksInPath().path
@@ -217,6 +281,7 @@ struct RunCommand: ContextCommand {
         request.changeApply = apply == nil ? nil : .manual
         request.vmProfile = vm
         request.waitForImage = waitImage ? true : nil
+        request.noSavedState = noSavedState ? true : nil
         return request
     }
 }

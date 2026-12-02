@@ -27,8 +27,28 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         var silentGetRun = false
         /// What `getRun` says about the output folder, and what `startRun` says about the filter.
         var outputFolder: String?
+        var notes: [String] = []
+        /// What `getRun` says in `ending` (a Stop began or the end work is in progress).
+        var ending: Bool?
         var terminalFilter: Bool?
         var getRunCalls = 0
+        /// The image methods (ruling T14): what they answer, and what they were asked.
+        var imageStatus: ImageStatusReply?
+        var buildStart: BuildStartReply?
+        var builds: [BuildSummary] = []
+        /// The whole log of each build; `readBuildLog` hands it out in pieces.
+        var buildLogs: [String: Data] = [:]
+        /// Builds that have ended. A log of an ended build reports `ended` at its end.
+        var endedBuilds: Set<String> = []
+        /// The most bytes one `readBuildLog` hands out, as a daemon that cuts at line ends.
+        var logChunkBytes = BuildLogChunk.maxBytes
+        /// Whether `cancelBuild` answers that a run waits for the build (ruling T16, C-1).
+        var cancelKeptForRun = false
+        var imageError: AviaryError?
+        var imageRequests: [ImageRequest] = []
+        var baseRequests: [BuildBaseRequest] = []
+        var cancelled: [String] = []
+        var logReads: [(id: String, offset: Int)] = []
         /// What the daemon's end of the terminal does. It gets the descriptor and closes it.
         var script: @Sendable (Int32) -> Void = { fd in
             _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
@@ -155,9 +175,13 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func getRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let (known, silent, folder) = state.withLock { state -> (RunState?, Bool, String?) in
+        let (known, silent, folder, notes, ending) = state.withLock {
+            state -> (RunState?, Bool, String?, [String], Bool?) in
             state.getRunCalls += 1
-            return (state.finalState, state.silentGetRun, state.outputFolder)
+            return (
+                state.finalState, state.silentGetRun, state.outputFolder, state.notes,
+                state.ending
+            )
         }
         if silent { return }
         guard let known else {
@@ -166,12 +190,90 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
         let run = RunSummary(
             id: runId, projectId: "p", agentId: "claude-code", state: known, cwd: "/x",
-            profile: "default", outputFolder: folder)
+            profile: "default", outputFolder: folder, notes: notes, ending: ending)
         reply(try! XPCEnvelope.encode(run), nil)
     }
 
     func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(try! XPCEnvelope.encode([ImageSummary]()), nil)
+    }
+
+    func imageStatus(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(ImageRequest.self, from: request)
+        let (status, error) = state.withLock { state -> (ImageStatusReply?, AviaryError?) in
+            state.imageRequests.append(decoded)
+            return (state.imageStatus, state.imageError)
+        }
+        answer(status, error, reply)
+    }
+
+    func buildImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(ImageRequest.self, from: request)
+        let (started, error) = state.withLock { state -> (BuildStartReply?, AviaryError?) in
+            state.imageRequests.append(decoded)
+            return (state.buildStart, state.imageError)
+        }
+        answer(started, error, reply)
+    }
+
+    func buildBase(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(BuildBaseRequest.self, from: request)
+        let (started, error) = state.withLock { state -> (BuildStartReply?, AviaryError?) in
+            state.baseRequests.append(decoded)
+            return (state.buildStart, state.imageError)
+        }
+        answer(started, error, reply)
+    }
+
+    func cancelBuild(buildId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let (build, error) = state.withLock { state -> (BuildSummary?, AviaryError?) in
+            state.cancelled.append(buildId)
+            var build = state.builds.first { $0.id == buildId }
+            if state.cancelKeptForRun { build?.keptForRun = true }
+            return (build, state.imageError)
+        }
+        answer(build, error, reply)
+    }
+
+    func listBuilds(filter: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let (builds, error) = state.withLock { ($0.builds, $0.imageError) }
+        answer(builds, error, reply)
+    }
+
+    func readBuildLog(
+        buildId: String, offset: Int, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let (log, ended, limit, error) = state.withLock {
+            state -> (Data?, Bool, Int, AviaryError?) in
+            state.logReads.append((buildId, offset))
+            return (
+                state.buildLogs[buildId], state.endedBuilds.contains(buildId),
+                state.logChunkBytes, state.imageError
+            )
+        }
+        guard let log else {
+            reply(nil, try! XPCEnvelope.encode(AviaryError(.notFound, message: "no build")))
+            return
+        }
+        let start = min(max(offset, 0), log.count)
+        let end = min(start + limit, log.count)
+        let chunk = BuildLogChunk(
+            buildId: buildId, bytes: Data(log[start..<end]), nextOffset: end,
+            ended: ended && end == log.count)
+        answer(chunk, error, reply)
+    }
+
+    /// Replies with the error when there is one, else with the value, else "not used".
+    private func answer<T: Encodable>(
+        _ value: T?, _ error: AviaryError?, _ reply: @Sendable (Data?, Data?) -> Void
+    ) {
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+        } else if let value {
+            reply(try! XPCEnvelope.encode(value), nil)
+        } else {
+            reply(nil, unsupported())
+        }
     }
 
     private func unsupported() -> Data {

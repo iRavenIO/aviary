@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"os"
@@ -244,4 +245,70 @@ func TestGuestWithoutRunSupportRefusesRunMessages(t *testing.T) {
 	h.hello()
 	h.send(runMessage(t, "/bin/cat"))
 	h.status(StateRefused)
+}
+
+// restoreAnswer runs one restoreState with the bulk stream raw, closes the
+// host's bulk connection and returns the guest's status.
+func restoreAnswer(t *testing.T, raw []byte) string {
+	t.Helper()
+	f := newFixture(t, withRun(nil))
+	h := f.connect(true)
+	h.hello()
+	msg := runMessage(t, "/bin/true")
+	msg.Persist = []string{"~/.s"}
+	h.send(msg)
+	if _, ok := h.next().(proto.Ready); !ok {
+		t.Fatal("no ready")
+	}
+	bulk := f.dial(proto.PortBulk, agenttest.HostCID)
+	h.send(proto.RestoreState{})
+	if _, err := bulk.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	_ = bulk.Close()
+	s, ok := h.next().(proto.Status)
+	if !ok {
+		t.Fatal("no status")
+	}
+	return s.State
+}
+
+func bulkStream(t *testing.T, frames ...proto.BulkFrame) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	for _, m := range frames {
+		if err := proto.WriteBulkFrame(&b, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return b.Bytes()
+}
+
+// Plan ruling T18, E-1: only a failure of the guest's own work answers
+// restoreFailed; a stream from the host that is not whole answers
+// restoreIncomplete, so the host keeps its stored state.
+func TestRestoreStateAnswers(t *testing.T) {
+	file := proto.BulkFile{Path: ".s/a", Mode: 0o600, Size: 2}
+	cases := map[string]struct {
+		raw  []byte
+		want string
+	}{
+		"whole":          {bulkStream(t, file, proto.BulkData{Bytes: []byte("ok")}, proto.BulkEnd{Files: 1, Bytes: 2}), proto.StateRestored},
+		"cut":            {bulkStream(t, file, proto.BulkData{Bytes: []byte("o")}), proto.StateRestoreIncomplete},
+		"empty":          {nil, proto.StateRestoreIncomplete},
+		"abort":          {bulkStream(t, file, proto.BulkData{Bytes: []byte("ok")}, proto.BulkAbort{}), proto.StateRestoreIncomplete},
+		"garbage":        {[]byte{0, 0, 0, 1, 0x7f, 0}, proto.StateRestoreIncomplete},
+		"end mismatch":   {bulkStream(t, file, proto.BulkData{Bytes: []byte("ok")}, proto.BulkEnd{Files: 2, Bytes: 2}), proto.StateRestoreIncomplete},
+		"outside":        {bulkStream(t, proto.BulkFile{Path: ".ssh/k", Mode: 0o600}, proto.BulkEnd{Files: 1}), proto.StateRestoreFailed},
+		"sent twice":     {bulkStream(t, proto.BulkFile{Path: ".s/a", Mode: 0o600}, proto.BulkFile{Path: ".s/a", Mode: 0o600}), proto.StateRestoreFailed},
+		"file on folder": {bulkStream(t, proto.BulkFile{Path: ".s/a/b", Mode: 0o600}, proto.BulkFile{Path: ".s/a", Mode: 0o600}), proto.StateRestoreFailed},
+		"below a record": {bulkStream(t, proto.BulkFile{Path: ".s/a", Mode: 0o600}, proto.BulkFile{Path: ".s/a/b", Mode: 0o600}), proto.StateRestoreFailed},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := restoreAnswer(t, c.raw); got != c.want {
+				t.Fatalf("status %s, want %s", got, c.want)
+			}
+		})
+	}
 }

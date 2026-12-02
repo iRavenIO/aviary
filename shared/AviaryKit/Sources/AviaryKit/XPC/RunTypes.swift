@@ -29,6 +29,9 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     public var memory: String?
     public var imageVersion: Int?
     public var waitForImage: Bool?
+    /// `aviary run --no-saved-state` (plan ruling T15): true restores nothing, saves nothing and
+    /// leaves the stored state as it is. Nil and false keep the agent's state.
+    public var noSavedState: Bool?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -38,7 +41,8 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         profile: String? = nil, filesystemMode: FilesystemMode? = nil,
         guestUser: GuestUser? = nil, networkMode: NetworkMode? = nil, allow: [String]? = nil,
         changeApply: ChangeApplyMode? = nil, vmProfile: String? = nil, cpus: Int? = nil,
-        memory: String? = nil, imageVersion: Int? = nil, waitForImage: Bool? = nil
+        memory: String? = nil, imageVersion: Int? = nil, waitForImage: Bool? = nil,
+        noSavedState: Bool? = nil
     ) {
         self.agentId = agentId
         self.projectRoot = projectRoot
@@ -62,6 +66,7 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         self.memory = memory
         self.imageVersion = imageVersion
         self.waitForImage = waitForImage
+        self.noSavedState = noSavedState
     }
 }
 
@@ -125,11 +130,27 @@ public struct RunSummary: Codable, Sendable, Equatable {
     public var profile: String
     /// The absolute path of `runs/<run-id>/workspace/` when that folder exists, else nil.
     public var outputFolder: String?
+    /// Notes about the restore and the save of the agent's state (plan ruling T16, C-16 and
+    /// point 4), printed by `aviary run` and `aviary attach` before the result line. At most
+    /// `maxNotes` notes of at most `maxNoteBytes` bytes each; longer lists and notes are cut,
+    /// when made and when decoded. A reply without the key (an older daemon) has none.
+    public var notes: [String] {
+        didSet { notes = Self.boundedNotes(notes) }
+    }
+    /// True while a run recorded Running or Paused is ending: its Stop has begun, or its end
+    /// work (the save of the agent's state, the stop of the VM) is in progress. A terminal cut
+    /// then waits for the final state. Nil in a reply without the key (an older daemon).
+    public var ending: Bool?
+
+    /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
+    public static let maxNotes = 8
+    public static let maxNoteBytes = 512
 
     public init(
         id: String, projectId: String, agentId: String, state: RunState, exitCode: Int? = nil,
         startedAt: EpochMicroseconds? = nil, endedAt: EpochMicroseconds? = nil,
-        cwd: String, profile: String, outputFolder: String? = nil
+        cwd: String, profile: String, outputFolder: String? = nil, notes: [String] = [],
+        ending: Bool? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -141,6 +162,50 @@ public struct RunSummary: Codable, Sendable, Equatable {
         self.cwd = cwd
         self.profile = profile
         self.outputFolder = outputFolder
+        self.notes = Self.boundedNotes(notes)
+        self.ending = ending
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
+        case outputFolder, notes, ending
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        projectId = try c.decode(String.self, forKey: .projectId)
+        agentId = try c.decode(String.self, forKey: .agentId)
+        state = try c.decode(RunState.self, forKey: .state)
+        exitCode = try c.decodeIfPresent(Int.self, forKey: .exitCode)
+        startedAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .endedAt)
+        cwd = try c.decode(String.self, forKey: .cwd)
+        profile = try c.decode(String.self, forKey: .profile)
+        outputFolder = try c.decodeIfPresent(String.self, forKey: .outputFolder)
+        notes = Self.boundedNotes(try c.decodeIfPresent([String].self, forKey: .notes) ?? [])
+        ending = try c.decodeIfPresent(Bool.self, forKey: .ending)
+    }
+
+    /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the
+    /// note about the save (plan ruling T17, D-5). Each is cut to at most `maxNoteBytes` bytes
+    /// of UTF-8 on a character boundary.
+    public static func boundedNotes(_ notes: [String]) -> [String] {
+        let kept =
+            notes.count > maxNotes
+            ? notes.prefix(maxNotes - 1) + [notes[notes.count - 1]] : notes[...]
+        return kept.map { note in
+            guard note.utf8.count > maxNoteBytes else { return note }
+            var kept = ""
+            var bytes = 0
+            for character in note {
+                let size = character.utf8.count
+                if bytes + size > maxNoteBytes { break }
+                kept.append(character)
+                bytes += size
+            }
+            return kept
+        }
     }
 }
 

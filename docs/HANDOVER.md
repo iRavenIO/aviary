@@ -191,9 +191,22 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, after M2b waves A and B
+### State on 2 December 2026, after M2b wave C
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- M2b wave C is built: plan `docs/plans/m2b-plan.md`, rulings T14 to T18, tasks 12 to 22, amendment C7. The image commands go through the daemon (`imageStatus`, `buildImage`, `buildBase`, `cancelBuild`, `listBuilds`, `readBuildLog`; one build queue shared by clients and runs). The agent's state is saved after each run and restored before the next: `projects/<project-id>/agent-state/<agent-id>/state.bin`, mode 0600, with limits (20,000 files, 64 MiB per file, 256 MiB in all). `aviary run --no-saved-state` neither restores nor saves.
+- Three independent reviews: `docs/plans/m2b-review-c.md` (0 high, 4 medium, 7 low; rulings T16) and a second pass over the fixes, `docs/plans/m2b-review-c2.md` (0 high, 1 medium, 4 low; rulings T17), and a third pass over those fixes, `docs/plans/m2b-review-c3.md` (0 high, 1 medium, 6 low; rulings T18). All findings are fixed with tests or accepted in a ruling.
+- Real VMs: on 2 December, after the T18 fixes, twelve scenarios ran on real VMs: `run-state`, `run-stop`, `run-attach`, `run-cast`, `run-version`, `run-shell`, `run-resize`, `run-pipe`, `run-workspace`, `run-boundary` and `run-filter` passed at once. `image-xpc` failed one check: a request right after a build ended joined that build and did not answer "Nothing was built". The fix is in `LiveImageServices.swift` (a client request that joins a build whose row says it ended waits for the registry and asks again), with a unit test; `image-xpc` then passed alone. Earlier the same day `run-stop` showed a real fault (exit 74 for a stopped run), fixed with `RunSummary.ending`.
+- Not exercised: the hand steps of `docs/owner-test-plan.md` section 7; the limits of the saved state on a real VM; a saved state of the real Claude Code agent (needs a key, M3).
+- Gates: `make m2b-gate` (no VM) and `make m2b-integration` (four scenarios, needs `AVIARY_ALLOW_VM=1`).
+- Two old timing tests fail now and then when the whole Swift suite runs in parallel on a loaded Mac: `RunCoordinatorTests.vmThatStopsWhileTheRunStartsFailsTheRunAtOnce` and `GuestChannelsTests.aFloodIsLimited` (each once in four full runs on 2 December; alone they passed six of six). They are open: make them independent of timing before M3 adds load.
+- The fixes of T18 had the manager's checks and the real runs, but no fourth review.
+- Next: M3 (the gateway and the keys), in the order of `docs/plans/roadmap.md`. Real credentials come from Vault only.
+
+### State on 2 December 2026, after M2b waves A and B
+
+Older than the subsection above.
 
 - M2b waves A and B are built: plan `docs/plans/m2b-plan.md`, rulings T1 to T13, tasks 1 to 11. Wave A: the git index reader (tracked and excluded files, amendment A5), the cast recorder, the sleep watcher with pause reasons, the folder access probe (amendment B9), the login service wrapper and plist. Wave B: the terminal fan-out with `attachRun`, the command `aviary attach`, the coordinator wiring, the run state Paused, the disk and sleep watches started by `aviaryd serve`.
 - Two independent reviews: `docs/plans/m2b-review-a.md` (wave A, decisions in T10) and `docs/plans/m2b-review-b.md` (wave B: 0 high, 1 medium, 9 low; decisions in T13). All findings are fixed with tests or accepted in a ruling.

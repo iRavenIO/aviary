@@ -10,8 +10,10 @@ import Foundation
 // Swift and Go sides.
 //
 // Run-VM messages of spec 14.3: `agentExited`, `configureRun`, `startAgent` and `signal` are
-// read and written here (M2a, plan section 3). `flushed`, `sensorState`, `flush` and
-// `collectState` are later milestones and are refused as unknown.
+// read and written here (M2a, plan section 3). `configureRun` carries `persist`, the home
+// folders whose saved state the bulk channel moves (M2b). `restoreState` and `collectState`
+// are in `BulkFrame.swift` as `AgentStateRequest`; the guest answers them with `status`.
+// `flushed`, `sensorState` and `flush` are later milestones and are refused as unknown.
 
 // MARK: Protocol number
 
@@ -493,6 +495,9 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// Paths relative to `mountPath` that are bound to empty folders on the VM's own disk.
     public var vmLocalFolders: [String]
     public var homeFiles: [RunHomeFile]
+    /// Home folders whose state is restored before the agent starts and saved after it ends:
+    /// each `~/` and a clean relative path (spec 14.3 "folders to persist").
+    public var persist: [String]
 
     public init(
         runId: String, filesystemMode: RunFilesystemMode = .isolated,
@@ -500,7 +505,7 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         workspaceSubpath: String = ConfigureRun.workspaceSubpathValue,
         guestUser: RunGuestUser, workingFolder: String, environment: [String: String],
         argv: [String], caCertificate: String, vmLocalFolders: [String],
-        homeFiles: [RunHomeFile]
+        homeFiles: [RunHomeFile], persist: [String] = []
     ) {
         self.runId = runId
         self.filesystemMode = filesystemMode
@@ -514,6 +519,7 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         self.caCertificate = caCertificate
         self.vmLocalFolders = vmLocalFolders
         self.homeFiles = homeFiles
+        self.persist = persist
     }
 }
 
@@ -837,7 +843,7 @@ extension HostControlMessage: GuestWireMessage {
                 keys: [
                     "runId", "filesystemMode", "shareTag", "mountPath", "workspaceSubpath",
                     "guestUser", "workingFolder", "environment", "argv", "caCertificate",
-                    "vmLocalFolders", "homeFiles",
+                    "vmLocalFolders", "homeFiles", "persist",
                 ])
             let user = try f.object("guestUser", keys: ["name", "uid", "gid", "home"])
             message = .configureRun(
@@ -857,7 +863,8 @@ extension HostControlMessage: GuestWireMessage {
                     caCertificate: try f.string("caCertificate"),
                     vmLocalFolders: try f.strings(
                         "vmLocalFolders", limit: GuestLimits.vmLocalFolders),
-                    homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles)))
+                    homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
+                    persist: try f.strings("persist", limit: BulkLimits.persistEntries)))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -910,6 +917,7 @@ extension HostControlMessage: GuestWireMessage {
             members["argv"] = .array(run.argv.map { .string($0) })
             members["caCertificate"] = .string(run.caCertificate)
             members["vmLocalFolders"] = .array(run.vmLocalFolders.map { .string($0) })
+            members["persist"] = .array(run.persist.map { .string($0) })
             members["homeFiles"] = .array(
                 run.homeFiles.map {
                     .object([
@@ -1622,6 +1630,16 @@ struct WireCheck {
         guard Set(run.homeFiles.map(\.path)).count == run.homeFiles.count else {
             throw GuestWireError.message(context, "\"homeFiles\" names a path twice")
         }
+        try persist(run.persist)
+    }
+
+    /// The `persist` entries of `configureRun`, checked by `PersistEntry.check`.
+    func persist(_ persist: [String]) throws(AviaryError) {
+        do {
+            try PersistEntry.check(persist)
+        } catch {
+            throw GuestWireError.message(context, error.description)
+        }
     }
 
     func string(
@@ -1648,7 +1666,7 @@ struct WireCheck {
         }
     }
 
-    private static func allowed(_ value: String, _ characters: Characters) -> Bool {
+    static func allowed(_ value: String, _ characters: Characters) -> Bool {
         let scalars = value.unicodeScalars
         func isLetter(_ s: Unicode.Scalar) -> Bool {
             (0x61...0x7A).contains(s.value) || (0x41...0x5A).contains(s.value)

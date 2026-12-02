@@ -102,6 +102,9 @@ type ConfigureRun struct {
 	// on the VM's own disk.
 	VMLocalFolders []string
 	HomeFiles      []HomeFile
+	// Persist lists the folders and files of the agent's saved state (spec
+	// 12.1, plan ruling T15): paths below the guest home, written "~/...".
+	Persist []string
 }
 
 // StartAgent starts the agent with these terminal settings.
@@ -177,6 +180,7 @@ func (m ConfigureRun) members() map[string]value {
 		"caCertificate":  stringValue(m.CACertificate),
 		"vmLocalFolders": stringsValue(m.VMLocalFolders),
 		"homeFiles":      arrayValue(files),
+		"persist":        stringsValue(m.Persist),
 	}
 }
 
@@ -267,7 +271,10 @@ func (m ConfigureRun) Validate() error {
 		}
 		seen[folder] = true
 	}
-	return m.validateHomeFiles(c)
+	if err := m.validateHomeFiles(c); err != nil {
+		return err
+	}
+	return ValidatePersist(c.context, m.Persist)
 }
 
 func (m ConfigureRun) validateHomeFiles(c check) error {
@@ -357,7 +364,7 @@ func (c check) choice(v, field string, options ...string) error {
 func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, error) {
 	f := newFields(members, typ, "runId", "filesystemMode", "shareTag", "mountPath",
 		"workspaceSubpath", "guestUser", "workingFolder", "environment", "argv",
-		"caCertificate", "vmLocalFolders", "homeFiles")
+		"caCertificate", "vmLocalFolders", "homeFiles", "persist")
 	var m ConfigureRun
 	m.RunID = f.string("runId")
 	m.FilesystemMode = f.string("filesystemMode")
@@ -378,6 +385,7 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	m.CACertificate = f.string("caCertificate")
 	m.VMLocalFolders = f.strings("vmLocalFolders", VMLocalFolders)
 	m.HomeFiles = f.homeFiles("homeFiles", HomeFiles)
+	m.Persist = f.strings("persist", PersistEntries)
 	return m, f.err
 }
 

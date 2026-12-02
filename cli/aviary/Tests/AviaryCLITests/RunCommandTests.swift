@@ -144,6 +144,41 @@ final class RunWorld: @unchecked Sendable {
         #expect(run.refusal() == nil)
     }
 
+    @Test func noSavedStateReachesTheRequestOnlyWhenGiven() async throws {
+        let world = try RunWorld()
+        _ = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
+            close(fd)
+        }
+        let other = try RunWorld()
+        other.daemon.state.withLock {
+            $0.finalState = .completed
+            $0.script = { fd in
+                _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
+                close(fd)
+            }
+        }
+        _ = try await other.run(["run", "--no-saved-state", "--"])
+        #expect(world.daemon.state.withLock { $0.requests.first?.noSavedState } == nil)
+        #expect(other.daemon.state.withLock { $0.requests.first?.noSavedState } == true)
+    }
+
+    @Test func aStopDuringTheSaveStillExits130() async throws {
+        // The agent exited on SIGTERM; the daemon still says Running while it saves the state.
+        let world = try RunWorld()
+        let later = Task {
+            try? await Task.sleep(for: .milliseconds(1_500))
+            world.daemon.state.withLock { $0.finalState = .interrupted }
+        }
+        let status = try await ended(world, state: .running) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 15)))
+            close(fd)
+        }
+        await later.value
+        #expect(status == 130)
+        #expect(world.stderr.contains("stopped after"))
+    }
+
     @Test func aStrayWordBeforeTheSeparatorIsAUsageError() {
         #expect(throws: (any Error).self) {
             try AviaryCommand.parseAsRoot(["run", "stray"])
@@ -353,6 +388,21 @@ final class RunWorld: @unchecked Sendable {
         #expect(world.stderr.contains(" \u{00B7} changes kept in /data/runs/r1/workspace"))
     }
 
+    @Test func theNotesOfGetRunComeBeforeTheResultLine() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.notes = ["The agent's state was not saved: \u{1B}[31mtoo large"]
+        }
+        _ = try await ended(world, state: .completed) { fd in
+            _ = TerminalSession.writeAll(fd, encode(.exit(code: 0, signal: 0)))
+            close(fd)
+        }
+        let note = try #require(world.stderr.range(of: "state was not saved"))
+        let result = try #require(world.stderr.range(of: "finished in"))
+        #expect(note.lowerBound < result.lowerBound)
+        #expect(!world.stderr.contains("\u{1B}[31m"))
+    }
+
     @Test func theResultLineWithoutAFolderSaysOnlyFinishedIn() async throws {
         let world = try RunWorld()
         _ = try await ended(world, state: .completed) { fd in
@@ -431,6 +481,95 @@ final class RunWorld: @unchecked Sendable {
         #expect(world.stderr.contains("the run goes on"))
         #expect(!world.stderr.contains("went away"))
         // No wait for a final state: one question is enough.
+        #expect(world.daemon.state.withLock { $0.getRunCalls } == 1)
+    }
+
+    /// Fault on a real VM (task 21b): `aviary stop` cut the terminal while the daemon saved the
+    /// state and still said Running. A run that is `ending` is waited for and exits 130.
+    @Test func aCutTerminalOfAStoppedRunWaitsForItsEndAndExits130() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.ending = true }
+        let later = Task {
+            try? await Task.sleep(for: .milliseconds(1_500))
+            world.daemon.state.withLock {
+                $0.finalState = .interrupted
+                $0.ending = nil
+            }
+        }
+        let status = try await ended(world, state: .running) { close($0) }
+        await later.value
+        #expect(status == 130)
+        #expect(world.stderr.contains("stopped after"))
+        #expect(!world.stderr.contains("disconnected"))
+        #expect(world.daemon.state.withLock { $0.getRunCalls } > 6)
+    }
+
+    @Test func aCutTerminalOfARunThatEndsCompletedPrintsTheResult() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.ending = true }
+        let later = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            world.daemon.state.withLock {
+                $0.finalState = .completed
+                $0.ending = nil
+            }
+        }
+        let status = try await ended(world, state: .paused) { close($0) }
+        await later.value
+        #expect(status == 0)
+        #expect(world.stderr.contains("finished in"))
+        #expect(!world.stderr.contains("went away"))
+    }
+
+    @Test func aCutTerminalOfARunThatIsNotEndingStillExits74AtOnce() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock { $0.ending = false }
+        let status = try await ended(world, state: .running) { close($0) }
+        #expect(status == 74)
+        #expect(world.daemon.state.withLock { $0.getRunCalls } == 1)
+    }
+
+    /// Ruling T18, E-3 and E-4: the wait for a run that stays `ending` is bounded by the
+    /// clock, not by a count of questions, and its end says the run is still ending. Here
+    /// every reading of the clock moves it 5 seconds, as a daemon that answers slowly would.
+    @Test func aCutTerminalOfARunThatStaysEndingStopsWaitingByTheClockAndSaysSo() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.finalState = .running
+            $0.ending = true
+            $0.script = { close($0) }
+        }
+        var services = world.services()
+        let now = Mutex(Date(timeIntervalSince1970: 1_000_000))
+        services.clock = {
+            now.withLock {
+                $0 = $0.addingTimeInterval(5)
+                return $0
+            }
+        }
+        let command = try #require(try AviaryCommand.parseAsRoot(["run", "--"]) as? RunCommand)
+        let status = await command.perform(in: world.context, services: services)
+        #expect(status == 74)
+        #expect(world.stderr.contains("this terminal was disconnected after"))
+        #expect(world.stderr.contains("; the run is still ending"))
+        #expect(!world.stderr.contains("the run goes on"))
+        // 75 seconds at 10 seconds a question: about eight questions, never hundreds.
+        let calls = world.daemon.state.withLock { $0.getRunCalls }
+        #expect(calls >= 2 && calls <= 10)
+    }
+
+    /// Ruling T18, E-5: a cut terminal whose first question finds the run already ended prints
+    /// that result, not "the daemon went away".
+    @Test(arguments: [(RunState.completed, Int32(0)), (.failed, 70)])
+    func aCutTerminalThatFindsTheRunEndedPrintsItsResult(state: RunState, want: Int32)
+        async throws
+    {
+        let world = try RunWorld()
+        let status = try await ended(world, state: state) { close($0) }
+        #expect(status == want)
+        #expect(!world.stderr.contains("went away"))
+        #expect(
+            world.stderr.contains(state == .completed ? "finished in" : "the run failed after"))
         #expect(world.daemon.state.withLock { $0.getRunCalls } == 1)
     }
 
@@ -674,5 +813,40 @@ final class RunWorld: @unchecked Sendable {
         #expect(result != nil)
         if case .success = result { Issue.record("expected a failure") }
         #expect(Date().timeIntervalSince(begin) < 5)
+    }
+}
+
+/// Plan ruling T16, point 4: the notes of a run's summary, as `aviary run` and `aviary attach`
+/// print them before the result line.
+@Suite struct RunNoteLinesTests {
+    @Test func notesAreMadeSafeForTheTerminal() {
+        var run = RunSummary(
+            id: "run_01", projectId: "p", agentId: "claude-code", state: .completed, cwd: "/x",
+            profile: "default")
+        run.notes = ["saved \u{1B}]52;c;AAAA\u{07}evil\nsecond \u{1B}[2J line"]
+        let lines = RunCommand.noteLines(run)
+        #expect(lines.count == 1)
+        #expect(!lines[0].contains("\u{1B}"))
+        #expect(!lines[0].contains("\u{07}"))
+        #expect(!lines[0].contains("\n"))
+        #expect(lines[0].hasPrefix(RunText.prefix))
+    }
+
+    @Test func notesAreBounded() {
+        let run = RunSummary(
+            id: "run_01", projectId: "p", agentId: "claude-code", state: .completed, cwd: "/x",
+            profile: "default",
+            notes: Array(repeating: String(repeating: "n", count: 4096), count: 50))
+        let lines = RunCommand.noteLines(run)
+        #expect(lines.count == RunSummary.maxNotes)
+        #expect(lines.allSatisfy { $0.utf8.count <= RunText.prefix.utf8.count + 512 })
+    }
+
+    @Test func noSummaryOrNoNotesPrintsNothing() {
+        #expect(RunCommand.noteLines(nil).isEmpty)
+        let run = RunSummary(
+            id: "run_01", projectId: "p", agentId: "claude-code", state: .completed, cwd: "/x",
+            profile: "default")
+        #expect(RunCommand.noteLines(run).isEmpty)
     }
 }

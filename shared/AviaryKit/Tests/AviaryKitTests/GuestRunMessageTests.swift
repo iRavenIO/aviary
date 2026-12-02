@@ -28,6 +28,18 @@ extension GuestFixtures {
         return .host(.configureRun(run))
     }
 
+    /// configure-run-minimal with these persist entries.
+    static func persist(_ entries: [String]) -> Message {
+        run {
+            $0.workingFolder = $0.mountPath
+            $0.environment = [:]
+            $0.argv = ["/bin/bash"]
+            $0.vmLocalFolders = []
+            $0.homeFiles = []
+            $0.persist = entries
+        }
+    }
+
     static func start(_ change: (inout StartAgent) -> Void = { _ in }) -> Message {
         var start = StartAgent(
             columns: 80, rows: 24, term: "xterm-256color", stdin: .tty, stdout: .tty,
@@ -92,6 +104,12 @@ extension GuestFixtures {
                 RunHomeFile(path: "a", mode: "0600", data: Array(repeating: 0x7A, count: 65536))
             ]
         },
+        "configure-run-persist-one": persist(["~/.claude"]),
+        "configure-run-persist-two": persist(["~/.claude", "~/.config/aviary"]),
+        "configure-run-persist-eight": persist((0..<8).map { "~/d\($0)" }),
+        "configure-run-persist-long-max": persist(["~/" + String(repeating: "a", count: 512)]),
+        "configure-run-persist-unicode": persist(["~/caf\u{E9}"]),
+        "configure-run-persist-sibling-prefix": persist(["~/a", "~/ab"]),
         "start-agent": start(),
         "start-agent-pipes": start {
             $0.stdin = .pipe
