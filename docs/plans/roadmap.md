@@ -19,7 +19,7 @@ commits are measured.
 | M3 | Gateway | 17% | 95% | Waves A to C built, reviewed and run on a real VM (the `gateway` scenario, 19 of 19 checks). Task 23, Claude Code with a real credential, waits on the owner |
 | M4 | Changes | 12% | 92% | Waves A to C built, reviewed and run on real VMs (`run-checkpoint`, `run-apply-undo`, `run-hostile-workspace`); `make m4-gate` passes. Left: the Review window has not been seen on screen, apply progress, the retention sweep, the 10,000-file timing |
 | M5 | Record | 10% | 0% | Not planned |
-| M6 | Screens | 10% | 40% | Part a (the preview: Dashboard, Runs, Images, Settings, menu bar, the app's own background service) built and tried on real VMs; part b is the rest of ADR 0006 |
+| M6 | Screens | 10% | 55% | Part a (the preview) built and tried on real VMs. Part b, first wave built: Credentials with the subscription token, the Review page, the Info tab, the Setup window, `make install-preview`. Left: Timeline and Network (need M5), Projects, History, New Run sheet, settings that write `config.yaml` |
 | M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |
 | M11 | Release | 4% | 0% | Not planned |
 | **All of v1** | | 100% | **about 59%** | |

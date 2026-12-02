@@ -39,7 +39,8 @@ struct RootView: View {
                     case .runs: RunsPage(model: model)
                     case .images: ImagesPage(model: model)
                     case .settings: SettingsPage(model: model)
-                    case .review, .timeline, .gateway: ComingSoonPage(page: navigation.page)
+                    case .review: ReviewPage(model: model)
+                    case .timeline, .gateway: ComingSoonPage(page: navigation.page)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

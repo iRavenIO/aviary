@@ -170,3 +170,31 @@ extension LiveDaemonClient: ChangesClient {
         }
     }
 }
+
+// MARK: Credentials
+
+/// The three credential calls of Settings (M6b plan task 1). Tests use a fake. The secret goes
+/// to the daemon as bytes, apart from the request, and is never sent back.
+public protocol CredentialsClient: Sendable {
+    func listCredentials() async throws -> [CredentialSummary]
+    func setCredential(_ request: SetCredentialRequest, secret: Data) async throws
+        -> CredentialSummary
+    func removeCredential(_ slot: String) async throws -> CredentialRemoved
+}
+
+extension LiveDaemonClient: CredentialsClient {
+    public func listCredentials() async throws -> [CredentialSummary] {
+        try await perform { try await $0.listCredentials() }
+    }
+
+    /// Not sent again after a failure: the first send may have stored the secret already.
+    public func setCredential(_ request: SetCredentialRequest, secret: Data) async throws
+        -> CredentialSummary
+    {
+        try await perform(retry: false) { try await $0.setCredential(request, secret: secret) }
+    }
+
+    public func removeCredential(_ slot: String) async throws -> CredentialRemoved {
+        try await perform(retry: false) { try await $0.removeCredential(slot) }
+    }
+}

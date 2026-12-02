@@ -191,9 +191,19 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, M4 wave C built, M4 closed
+### State on 2 December 2026, M6 part b first wave built and installed
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- Plan `docs/plans/m6b-plan.md` (rulings P1 to P8), review `docs/plans/m6b-review.md`. Built: Credentials in Settings with the subscription token of `claude setup-token` (`apps/Aviary/Core/Sources/CredentialsModel.swift`, `Features/Settings/CredentialsSection.swift`), the Review page of the sidebar (`ReviewListModel.swift`, `Features/Review/ReviewPage.swift`), the Info tab of the run detail (`RunInfoRows.swift`, `Features/Runs/RunInfoTab.swift`), the Setup window (`SetupModel.swift`, `Features/Setup/SetupWindow.swift`), and `make install-preview` (`scripts/install-preview.sh`).
+- Checks: `make m4-gate` passed in full on the wave before the review fixes; after the fixes the app tests, lint and the Xcode tests were run again. No screen was seen by a person.
+- The preview is installed on the owner's Mac: `~/Applications/Aviary.app` and the link `~/.local/bin/aviary`. Nothing was started. Its folders are `~/.aviary-preview` and `~/Library/Application Support/Aviary Preview`.
+- The owner's steps are section 10 of `docs/owner-test-plan.md`, the subscription steps included. No real token was used by anyone.
+- Open: the gateway rule `anthropic-account` (amendment B13); review finding R-6; the next wave of M6 part b (Projects, History, New Run sheet, settings that write `config.yaml`); Timeline and Network wait for M5.
+- Usage: the weekly limit stood at 69% (all models) when this wave ended. The owner's rule stops new work at 70% until the reset on 4 December 2026, 06:00 UTC. The exception in `.claude/rules/project.md` covered only this wave and the install.
+
+### State on 2 December 2026, M4 wave C built, M4 closed
+
 
 - Wave C of M4 is built, reviewed once and committed. The daemon's change API (`changeSets`, `changeSet`, `fileDiff`, `apply`, `undo`, `discard`, `resumeApply`; XPC protocol version 2; `daemon/aviaryd/Changes/Service`), `aviary review <run-id>` and the count line at run end (`cli/aviary/Run/ReviewCommand.swift`), the Review window with the chip on the Runs page and the URL scheme `aviary://review/<run-id>` (`apps/Aviary/Features/Review`, `apps/Aviary/Core/Sources/ReviewModel.swift`), the real VM scenarios `run-apply-undo` and `run-hostile-workspace`, and `make m4-gate`.
 - Review: `docs/plans/m4-review-c.md` (C-1 to C-8). Fixed in one round: C-1 and C-5 by ruling H36 (each run records the identity of its project folder in `runs/<id>/project-root.json`; Apply, Undo and resume check against it), C-2 (after Undo only restored rows are ticked) and C-8 (a real backslash is doubled in the display form). Accepted for M7 in H36: C-3, C-4, C-6, C-7. No second review pass was made.

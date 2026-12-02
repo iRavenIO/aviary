@@ -6,10 +6,18 @@ import SwiftUI
     import AppKit
 #endif
 
-/// The Settings page (plan M6, S13): read only. It shows where the files are and what the
-/// model knows. It has no control for credentials or the network.
+/// The Settings page (plan M6, S13): where the files are and what the model knows, and since
+/// M6b the credentials. It has no control for the network.
 struct SettingsPage: View {
     let model: AppModel
+    @State private var credentials: CredentialsModel
+
+    init(model: AppModel) {
+        self.model = model
+        // The live client answers the credential calls too; a fake of the tests may not.
+        _credentials = State(
+            initialValue: CredentialsModel(client: model.changesClient as? any CredentialsClient))
+    }
 
     var body: some View {
         // No scroll view while the page fits: the render tests cannot draw one.
@@ -35,13 +43,14 @@ struct SettingsPage: View {
                     button: "Show in Finder", enabled: true
                 ) { reveal(model.dataFolderPath) }
             }
+            CredentialsSection(model: credentials)
             group("Storage") {
                 KeyValueTable(rows: storageRows)
             }
             group("About") {
                 KeyValueTable(rows: aboutRows)
             }
-            Text("Credentials and network settings arrive with the gateway.")
+            Text("Network settings arrive with a later step.")
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
         }

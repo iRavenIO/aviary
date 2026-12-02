@@ -3,12 +3,13 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The detail of the selected run (S11): the Info fields that `RunSummary` carries, and the
-/// actions that work in the preview. No tabs.
+/// The detail of the selected run (S11): the tabs Timeline, Network and Info (Info selected),
+/// and the actions that work in the preview.
 struct RunDetailPane: View {
     let run: RunSummary
     let duration: String?
     var chip: RunChangeChip = .none
+    @State private var tab: RunDetailTab = .info
     var onReview: () -> Void = {}
     let onStop: () -> Void
     let onClose: () -> Void
@@ -29,7 +30,16 @@ struct RunDetailPane: View {
                 .accessibilityLabel("Close details")
             }
 
-            KeyValueTable(rows: rows)
+            PillTabBar(
+                tabs: RunDetailTab.allCases.map {
+                    PillTab(id: $0, title: $0.rawValue, symbol: symbol(for: $0))
+                },
+                selection: $tab)
+
+            switch tab {
+            case .info: RunInfoTab(run: run, duration: duration, chip: chip)
+            case .timeline, .network: RunTabPlaceholder()
+            }
 
             Spacer(minLength: 0)
 
@@ -40,39 +50,12 @@ struct RunDetailPane: View {
         .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
     }
 
-    private var state: AviaryDesignSystem.RunState {
-        AviaryDesignSystem.RunState(rawValue: run.state.rawValue) ?? .failed
+    private func symbol(for tab: RunDetailTab) -> String {
+        Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 
-    /// Only what `RunSummary` carries. Fields it does not have (a start time of a queued run,
-    /// an exit code of a live run) are left out.
-    private var rows: [KeyValueRow] {
-        var rows = [
-            KeyValueRow(key: "Run ID", value: run.id, monospaced: true),
-            KeyValueRow(key: "Agent", value: RunsRowMapper.agentName(run.agentId)),
-            KeyValueRow(key: "Project", value: run.projectId),
-            KeyValueRow(key: "Working directory", value: run.cwd, monospaced: true),
-        ]
-        if let started = run.startedAt {
-            rows.append(KeyValueRow(key: "Started", value: Formatting.timestamp(started)))
-        }
-        if let ended = run.endedAt {
-            rows.append(KeyValueRow(key: "Ended", value: Formatting.timestamp(ended)))
-        }
-        if let duration {
-            let live = Formatting.isActive(run.state) ? " (running)" : ""
-            rows.append(KeyValueRow(key: "Duration", value: duration + live))
-        }
-        rows.append(KeyValueRow(key: "Status", value: state.word))
-        rows.append(KeyValueRow(key: "Changes", value: RunsRowMapper.changeText(chip)))
-        if let code = run.exitCode {
-            rows.append(KeyValueRow(key: "Exit code", value: String(code)))
-        }
-        rows.append(KeyValueRow(key: "Profile", value: run.profile))
-        if let folder = run.outputFolder {
-            rows.append(KeyValueRow(key: "Output folder", value: folder, monospaced: true))
-        }
-        return rows
+    private var state: AviaryDesignSystem.RunState {
+        AviaryDesignSystem.RunState(rawValue: run.state.rawValue) ?? .failed
     }
 
     private var actions: some View {

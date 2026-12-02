@@ -597,3 +597,56 @@ Not verified:
 - Apply progress is not sent to the app; a large apply shows no progress bar.
 - Cancelling a running diff, and the retention sweep of old change sets (ruling H30).
 - Checkpoint timing for a large project (10,000 files, ruling H31).
+
+## 10. M6 part b, first wave (2 December 2026): the installed preview
+
+The preview is installed on this Mac: the app in `~/Applications/Aviary.app`, the command as
+the link `~/.local/bin/aviary`. It keeps its files in `~/.aviary-preview` and
+`~/Library/Application Support/Aviary Preview`, never in the real folders. To install again
+after a change: quit Aviary, then `make install-preview`.
+
+### 10.1 First start
+
+| Step | Do | Expected |
+|---|---|---|
+| 10.1.1 | `open ~/Applications/Aviary.app` | The main window and the menu bar icon. A window "Setup" opens by itself, because a step is not done |
+| 10.1.2 | Read the Setup window | Four rows: the daemon answers (done), a base image exists (not done), a credential is stored (not done), the command is on the PATH (done, the install made the link) |
+| 10.1.3 | Press the action of the image row, then build the base image on the Images page | The build runs for several minutes and needs about 3 GB. The row turns to done |
+| 10.1.4 | `which aviary && aviary --version` in a new Terminal window | `~/.local/bin/aviary` and a version. If `which` finds nothing, `~/.local/bin` is not on your PATH: add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` |
+
+### 10.2 Claude Code with your subscription
+
+| Step | Do | Expected |
+|---|---|---|
+| 10.2.1 | In Terminal: `claude setup-token` | A browser page asks you to approve. The terminal then prints a long token that starts with `sk-ant-oat`. Copy it |
+| 10.2.2 | In Aviary: Settings, Credentials, "Claude subscription". Paste the token in the field and press Save | The field empties. The list shows the slot `anthropic` for `api.anthropic.com` as stored. The token itself is never shown again |
+| 10.2.3 | The same by the command, in place of 10.2.2: `aviary credential set anthropic --header authorization --format "Bearer {secret}" --host api.anthropic.com` | It asks for the secret and shows nothing while you paste. `aviary credential list` names the slot |
+| 10.2.4 | In a scratch git project: `aviary run` | Claude Code starts in the VM, signed in, and answers a prompt |
+| 10.2.5 | In the VM's shell or in the agent: print the environment variable `CLAUDE_CODE_OAUTH_TOKEN` | A placeholder that starts with `avx_ph_`, not your token |
+| 10.2.6 | Settings, Credentials, Remove on the slot | It asks once, then the slot is gone |
+
+If 10.2.4 fails with a sign-in or network error, note the host in the message: the gateway
+rule for the other endpoints Claude Code calls with a subscription (`anthropic-account`,
+amendment B13) is not written yet.
+
+### 10.3 The new screens
+
+| Step | Do | Expected |
+|---|---|---|
+| 10.3.1 | Sidebar, Review | With no finished run: one sentence that no run has changes to review. After a run that changed files: one row per run with the project, the end time, the number of changes and the state |
+| 10.3.2 | Press a row | The Review window of that run opens |
+| 10.3.3 | Apply in the Review window, then look at the Review page | Within a few seconds the row reads Applied |
+| 10.3.4 | Runs page, select a run | Tabs Timeline, Network, Info, with Info selected. Info lists the fields of the run. Timeline and Network show one sentence |
+| 10.3.5 | App menu, "Setup…" | The Setup window opens. With "Do not show at launch" ticked it stays closed at the next start |
+| 10.3.6 | Type a token in the Credentials field, do not save, go to another page and come back | The field is empty |
+
+### 10.4 Not verified by anyone yet
+
+- No person has seen these screens. They were built and compiled, their models tested with
+  fakes, and two of them rendered to images by the Xcode tests.
+- No real token was used: steps 10.2.1 to 10.2.5 are untested (M3 task 23). The subscription
+  path may need the `anthropic-account` rule.
+- The first start of the installed app, its background service and the base image build in the
+  preview folders were not run by the managing session; the owner starts the app.
+- Review finding R-6 is open: the Review page asks the daemon once per ended run, one after
+  the other, so it fills slowly with a long history.

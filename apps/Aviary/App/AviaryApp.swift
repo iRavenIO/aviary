@@ -9,11 +9,23 @@ struct AviaryApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: AppModel
     @State private var navigation = AppNavigation()
+    @State private var setup: SetupModel
 
     @MainActor init() {
         let made = AppModel.live(
             bundle: .main, environment: ProcessInfo.processInfo.environment)
         _model = State(initialValue: made)
+        // The wrapper sits in the configuration root; the link is the one the Setup window asks for.
+        let wrapper: URL? =
+            made.configRootPath.isEmpty
+            ? nil
+            : CommandWrapper.location(root: URL(fileURLWithPath: made.configRootPath))
+        let link = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/bin/aviary")
+        _setup = State(
+            initialValue: SetupModel(
+                app: made, client: made.changesClient as? any CredentialsClient,
+                wrapper: wrapper, link: link))
         AppDelegate.model = made
     }
 
@@ -23,10 +35,21 @@ struct AviaryApp: App {
             RootView(model: model, navigation: navigation)
                 // `aviary://review/<run-id>` opens the Review window of that run (ruling H28).
                 .modifier(ReviewURLOpener())
+                // Opens the Setup window at the real start when a step is not done.
+                .modifier(SetupLauncher(app: model, setup: setup))
         }
         .defaultSize(width: 1280, height: 800)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
+
+        // The Setup window (plan M6b), opened from the app menu or at launch.
+        Window("Setup", id: SetupWindowID.scene) {
+            SetupWindow(model: setup, navigation: navigation)
+        }
+        .defaultSize(width: 560, height: 480)
+        .commands {
+            CommandGroup(after: .appInfo) { SetupMenuItem() }
+        }
 
         // The Review window (spec 5.12), one per run.
         WindowGroup("Review changes", id: ReviewWindowID.scene, for: String.self) { $runId in
@@ -41,6 +64,14 @@ struct AviaryApp: App {
             Image("MenuBarIcon")
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// The "Setup" item of the app menu.
+private struct SetupMenuItem: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Setup\u{2026}") { openWindow(id: SetupWindowID.scene) }
     }
 }
 

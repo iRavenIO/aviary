@@ -107,6 +107,11 @@ app: build-go
 	xcodegen generate
 	$(XCODEBUILD) build
 
+# Installs the preview build in ~/Applications (plan M6 part b, ruling P1). No sudo.
+.PHONY: install-preview
+install-preview: app
+	scripts/install-preview.sh
+
 test-xcode: build-go
 	xcodegen generate
 	$(XCODEBUILD) -destination platform=macOS test
@@ -115,7 +120,7 @@ test-xcode: build-go
 # tests), schemas, then a check that the render tests wrote their PNGs. A person looks at the
 # PNGs; this target only proves they are fresh and non-empty.
 RENDER_DIR := .build/render
-RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable comingsoon-review comingsoon-timeline comingsoon-gateway \
+RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable review-empty review-list comingsoon-timeline comingsoon-gateway \
 	runs-empty runs-list runs-selected images-nobase images-ready images-building settings
 RENDER_FILES := $(foreach n,$(RENDER_NAMES),$(n)-dark $(n)-light)
 

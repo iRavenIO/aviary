@@ -1,3 +1,4 @@
+import AviaryAppCore
 import SwiftUI
 import Testing
 
@@ -25,7 +26,7 @@ import Testing
         }
     }
 
-    @Test(arguments: [SidebarPage.review, .timeline, .gateway])
+    @Test(arguments: [SidebarPage.timeline, .gateway])
     func hasNoControl(page: SidebarPage) {
         #expect(Self.controls(in: ComingSoonPage(page: page)).isEmpty)
         #expect(Self.controls(in: PageHeader(title: page.title)).isEmpty)
@@ -59,11 +60,32 @@ import Testing
         #expect(!content.instead.isEmpty)
     }
 
+    // The Review page is no longer a Coming soon page; its two renders live here, beside the
+    // renders it replaced.
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func review(scheme: ColorScheme) throws {
+    func reviewEmpty(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model()
+        let list = ReviewListModel(client: nil, loaded: true)
         try ShellRenderTests.render(
-            ComingSoonPage(page: .review), name: "comingsoon-review", scheme: scheme,
-            width: 1040, height: 500)
+            ReviewPage(model: model, list: list, now: { ModelFixture.now }),
+            name: "review-empty", scheme: scheme, width: 1040, height: 500)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func reviewList(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
+        let items = [
+            ReviewListItem(
+                run: ModelFixture.sampleRuns[1], changeSetId: "cs1", changeCount: 12,
+                state: .pending),
+            ReviewListItem(
+                run: ModelFixture.sampleRuns[2], changeSetId: "cs2", changeCount: 1,
+                state: .applied),
+        ]
+        let list = ReviewListModel(client: nil, items: items, loaded: true)
+        try ShellRenderTests.render(
+            ReviewPage(model: model, list: list, now: { ModelFixture.now }),
+            name: "review-list", scheme: scheme, width: 1040, height: 500)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

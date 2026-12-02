@@ -124,6 +124,12 @@ it only on a yes. Do not edit shell files silently. A symlink in `/usr/local/bin
 `sudo` on a clean Mac (the folder may not exist), so prefer a line the user adds to their
 own shell file, or `~/.local/bin`.
 
+Tried on 2 December 2026 (`scripts/install-preview.sh`): a link `~/.local/bin/aviary` to the
+wrapper needs no `sudo`. The folder is not on the PATH of a clean Mac, so the installer must
+say so and show the line to add. The script replaces a link or an app only when it is its
+own: a link that points elsewhere, or an app with another bundle identifier, is left alone.
+The installer needs the same rule.
+
 ## 7. Disk, memory and network
 
 | Point | State |
