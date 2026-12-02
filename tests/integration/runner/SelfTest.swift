@@ -111,9 +111,9 @@ enum SelfTest {
             try require(Set(names).count == names.count, "a name appears twice")
             try require(
                 // One that boots nothing, the M2, M2b and M3 scenarios, and the owner's
-                // hands-on set-up.
+                // hands-on set-up, and the M4 run-checkpoint scenario.
                 names.count == Catalog.plannedNames.count + 1 + Catalog.m2Names.count
-                    + Catalog.m2bNames.count + Catalog.m3Names.count + 1,
+                    + Catalog.m2bNames.count + Catalog.m3Names.count + 1 + 1,
                 "\(names.count) scenarios")
         },
         Case(name: "the task numbers follow plan tasks 29 to 32") {

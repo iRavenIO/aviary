@@ -309,6 +309,7 @@ final class HostSession: @unchecked Sendable {
                 helpers.appendingPathComponent("av-netstack"),
                 go.appendingPathComponent("av-netstack")
             ),
+            (helpers.appendingPathComponent("av-diff"), go.appendingPathComponent("av-diff")),
             (helpers.appendingPathComponent("av-proxy"), go.appendingPathComponent("av-proxy")),
             (
                 helpers.appendingPathComponent("av-injector"),

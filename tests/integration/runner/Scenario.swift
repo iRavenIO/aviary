@@ -59,6 +59,7 @@ enum Catalog {
         RunStateScenario(),
         GatewayScenario(),
         RunHandsOnScenario(),
+        RunCheckpointScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.

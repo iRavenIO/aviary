@@ -191,9 +191,20 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, M4 wave A built
+### State on 2 December 2026, M4 wave B built
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- Wave B of M4 is built, reviewed and committed: the apply planner (`daemon/aviaryd/Changes/Plan`), the apply executor with recovery and Undo (`Changes/Apply`), the sandboxed `av-diff` runner and the change set builder (`Changes/Diff`, `sandbox/diff.sb`), the final checkpoint (`Changes/Checkpoint`) and its wiring into the daemon (`LiveRunCheckpoints` in `daemon/aviaryd/Runs/LiveRunParts.swift`, `VMManager.pauseForCheckpoint`).
+- Review: `docs/plans/m4-review-b.md` (0 High, 3 Medium, 10 Low, by reading). Fixed in one round: B-1, B-2, B-3, B-5, B-6, B-10 (sync only), B-13 and the first half of B-12. Accepted as ruling H34 of the plan: B-4, B-7, B-8, B-9, B-11 and the second half of B-12. No second review pass was made; the managing session read the rollback and Finish paths after the fix.
+- Checked by the managing session after the fixes: full build, `AviaryChangesTests` (244), `AviaryRunsTests` (146), `AviaryVMTests` (155), `AviarydTests` (136), `AviaryStorageTests` (104), `make lint`, `tests/security/sandbox-diff.sh` (26 checks), and the real VM scenario `run-checkpoint` twice (`make m4-integration`, needs `AVIARY_ALLOW_VM=1`). Not run: the full Swift suite, `make m3-gate`, Go tests (no Go file changed in wave B).
+- Measured on the real VM for a project of 10 entries: flush 2 ms, pause 0 ms, clone 1 ms, diff 15 ms. The 10,000-file timing of H31 is not measured.
+- Open for wave C: task 11 must call the engine function that rebuilds an apply whose journal is complete but has no stored row, beside `interruptedApplies`, at daemon start (H34). `tests/security/sandbox-diff.sh` is in no make target yet; task 15 adds it to `make m4-gate`. Cancelling a running diff is not wired. Apply and Undo have not run against a real VM run.
+- Usage rule of the owner (2 December): stop at 70% of the weekly usage of all models and go on after the reset (`.claude/rules/project.md`).
+- Next: wave C, tasks 11 to 15.
+
+### State on 2 December 2026, M4 wave A built
+
 
 - Wave A of M4 is built, reviewed and committed: the helper `av-diff` (`helpers/av-diff`, its own Go module), safe file operations (`daemon/aviaryd/Changes/SafeFS`), the apply journal (`daemon/aviaryd/Changes/Journal`), the storage functions for change sets, and the guest messages `flush` and `flushed`. The guest protocol number is now 2, so the base image must be rebuilt before a real checkpoint (wave B, task 10).
 - Reviews: `docs/plans/m4-review-a.md` (0 High, 5 Medium, 10 Low) and a second pass on the SafeFS fix, `docs/plans/m4-review-a2.md` (0 High, 3 Medium, 6 Low). All Medium findings are fixed. What stays open is ruling H33 of the plan: accepted limits and the points handed to tasks 8 and 10.

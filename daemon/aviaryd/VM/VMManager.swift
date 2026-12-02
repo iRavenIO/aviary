@@ -233,6 +233,9 @@ public enum VMPauseReason: String, Sendable, Hashable, CaseIterable {
     case disk
     /// The Mac is going to sleep.
     case sleep
+    /// The run is ending and its final checkpoint is being taken (M4 plan ruling H3). Only
+    /// `pauseForCheckpoint` adds it and nothing takes it away: the VM is stopped next.
+    case checkpoint
 }
 
 /// What one `pauseAll` or `resumeAll` did.
@@ -1357,6 +1360,64 @@ public actor VMManager {
         }
         change.changed.sort()
         return change
+    }
+
+    /// Spec is silent on the wording: the `paused` event of a VM paused for its checkpoint.
+    static let checkpointMessage = "Paused for the run's final checkpoint."
+
+    /// Pauses VM `id` for its run's final checkpoint (M4 plan ruling H3), under the rules of
+    /// `pauseAll`: the pause takes its turn with the others, and the VM gains the reason
+    /// `checkpoint`. A VM paused for another reason already only gains it. No call takes the
+    /// reason away, so a wake or freed disk space never resumes the VM; the caller stops it
+    /// next. Throws, with the VM running on and without the reason, for an unknown VM, a VM
+    /// not started yet or being stopped, a VM whose earlier pause or resume has not returned,
+    /// and a pause that fails or passes `driverCallLimit`. A pause that lands after its limit
+    /// is undone, as for `pauseAll`.
+    public func pauseForCheckpoint(_ id: VMID) async throws(AviaryError) {
+        let reason = VMPauseReason.checkpoint
+        await takePauseTurn()
+        defer { endPauseTurn() }
+        guard let entry = entries[id] else {
+            throw AviaryError(.notFound, message: "No VM \(id.rawValue) runs here.")
+        }
+        guard entry.started, entry.finishTask == nil else {
+            throw AviaryError(
+                .invalidState,
+                message: "VM \(id.rawValue) is starting or stopping, so it was not paused.")
+        }
+        entry.pauseCounts[reason, default: 0] += 1
+        if entry.pauseReasons.contains(reason) { return }
+        // Stricter than `pauseAll`: a driver call still out may be a resume that lands during
+        // the clone, so the VM is refused even when its reasons say paused, and gets stopped.
+        if entry.callOut {
+            var ignored = VMPauseChange()
+            fail(entry, Self.busyMessage, into: &ignored)
+            throw AviaryError(.invalidState, message: Self.busyMessage)
+        }
+        if entry.isPaused {
+            entry.pauseReasons.insert(reason)
+            return
+        }
+        var failure: String?
+        await callDrivers([entry], .pause, reason: reason) { entry, outcome in
+            var ignored = VMPauseChange()
+            switch outcome {
+            case .done:
+                entry.pauseReasons.insert(reason)
+                entry.pausedSince = clock.now()
+                events(.paused(entry.id, Self.checkpointMessage))
+            case .failed(let message):
+                failure = message
+                fail(entry, message, into: &ignored)
+            case .timedOut:
+                entry.callOut = true
+                failure = Self.lateMessage(.pause)
+                fail(entry, Self.lateMessage(.pause), into: &ignored)
+            }
+        }
+        if let failure {
+            throw AviaryError(.internal, message: failure)
+        }
     }
 
     /// What one driver pause or resume did.

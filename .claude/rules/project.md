@@ -20,6 +20,11 @@ acceptable finished state, and not to wait for him. He is away and will test at 
 - Keep one test plan for the owner up to date: `docs/owner-test-plan.md`. It lists what he
   should test by hand, step by step, with the expected result, and what was not verified.
 
+- Usage limit (owner, 2 December 2026): check the plan's "Weekly, all models" usage before each
+  wave and before starting any agent. At 70% stop: start no new work, close what is open (run
+  the checks, commit and push only finished and checked work), report, and go on after the
+  weekly reset.
+
 Still stop and ask, even under this go-ahead:
 
 - Anything destructive, irreversible or outward-facing: making the project public, a licence,

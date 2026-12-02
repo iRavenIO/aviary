@@ -160,6 +160,17 @@ enum LiveServeServices {
         // Task 15: the gateways of runs, also the target of the Allow push (ruling G1).
         let runGateways = live.runGateways(credentials: credentials)
 
+        // M4 plan task 10b: the final checkpoint and change set of every run. av-diff and
+        // diff.sb come from the bundle's Contents/Helpers and Contents/Resources/sandbox, like
+        // the gateway helpers.
+        let checkpoints = try LiveRunCheckpoints.make(
+            data: setup.folder, database: database, manager: live.manager,
+            helpers: resources.helpers, sandboxProfiles: resources.sandboxProfiles,
+            freeBytes: { () throws(AviaryError) -> UInt64 in
+                try FreeSpace.freeBytes(at: setup.folder.root)
+            },
+            log: { [log = setup.log] line in log.write(line) })
+
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
@@ -184,7 +195,8 @@ enum LiveServeServices {
             network: ServeBuild.network,
             gateways: runGateways,
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
-            log: { [log = setup.log] line in log.write(line) })
+            log: { [log = setup.log] line in log.write(line) },
+            checkpoints: checkpoints)
 
         let coordinator = RunCoordinator(parts: parts)
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the

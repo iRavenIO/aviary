@@ -522,3 +522,26 @@ Not verified:
 - Whether an ACL on a checkpoint file survives a cloned write into the project.
 - A program that keeps a project file open and writes to it during an apply can lose those
   bytes; a save by name is safe (ruling H33).
+
+### 9.2 M4 wave B (2 December 2026)
+
+Nothing to try by hand yet: the planner, the apply executor, the diff runner and the final
+checkpoint have no screen and no command. The hand tests for Review and Apply come with wave C.
+
+Verified on a real VM, once (`make m4-integration`, scenario `run-checkpoint`): the base image
+rebuilt with the protocol 2 guest, the guest answered `flush`, the checkpoint was complete, the
+change set held exactly the four changes, a file the agent made in `.git` gave no row, and the
+project folder was byte-identical after the run.
+
+Not verified:
+
+- Apply, Undo and recovery on a real VM run. They are tested on temporary folders only.
+- Checkpoint timing for a large project (10,000 files, ruling H31). Measured for 10 entries:
+  flush 2 ms, pause 0 ms, clone 1 ms, diff 15 ms.
+- A checkpoint during a real sleep and wake of the Mac.
+- A file put back by Undo or a rollback loses its extended attributes, ACL and resource fork
+  (ruling H34).
+- After a crash in the middle of an apply, a file named `.aviary-tmp-...` with partial content
+  can stay in the project. It is listed as kept and is safe to delete by hand (ruling H34).
+- One row that changed on disk since the review stops the whole apply; deselect it and apply
+  again (ruling H34).

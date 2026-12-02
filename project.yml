@@ -80,14 +80,14 @@ targets:
           set -eu
           go_out="${SRCROOT}/.build/go"
           app="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}"
-          for f in avx-imagebuilder aviary-guest av-netstack av-proxy av-injector; do
+          for f in avx-imagebuilder aviary-guest av-netstack av-proxy av-injector av-diff; do
             [ -f "${go_out}/${f}" ] || { echo "error: ${go_out}/${f} is missing; run make build-go" >&2; exit 1; }
           done
           mkdir -p "${app}/Helpers" "${app}/Resources/guest" "${app}/Resources/cloud-init"
           cp "${go_out}/avx-imagebuilder" "${app}/Helpers/avx-imagebuilder"
           codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/avx-imagebuilder"
-          # The three gateway helpers, in every configuration.
-          for h in av-netstack av-proxy av-injector; do
+          # The three gateway helpers and av-diff (ruling H5), in every configuration.
+          for h in av-netstack av-proxy av-injector av-diff; do
             cp "${go_out}/${h}" "${app}/Helpers/${h}"
             codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/${h}"
           done

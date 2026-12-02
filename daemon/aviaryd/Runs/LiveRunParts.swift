@@ -1,3 +1,4 @@
+import AviaryChanges
 import AviaryConfig
 import AviaryCredentials
 import AviaryGateway
@@ -55,11 +56,15 @@ public struct StoredRunRecords: RunRecords {
         try await write { try $0.setRunExit(id: id, exitCode: code, endedAt: endedAt) }
     }
 
+    /// Keeps the other members of `runs.stats`, such as the checkpoint's summary (M4 task 10).
     public func setFailure(_ id: RunID, reason: String) async throws(AviaryError) {
-        let data = try? JSONEncoder().encode(RecordJSON.object(["failureReason": .string(reason)]))
-        let text = data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        try await write {
-            try $0.execute(
+        try await write { db in
+            var members: [String: RecordJSON] = [:]
+            if case .object(let old)? = try db.run(id: id)?.stats { members = old }
+            members["failureReason"] = .string(reason)
+            let data = try? JSONEncoder().encode(RecordJSON.object(members))
+            let text = data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+            try db.execute(
                 sql: "UPDATE runs SET stats = ? WHERE id = ?", arguments: [text, id.rawValue])
         }
     }
@@ -316,6 +321,42 @@ public struct LiveRunVMHost: RunVMHost {
 
     public func recoverAfterRestart() async throws(AviaryError) -> [VMID] {
         try await manager.recoverAfterRestart()
+    }
+}
+
+// MARK: Checkpoints
+
+/// The final checkpoint and its change set (M4 plan task 10b, rulings H3, H4).
+extension FinalCheckpoints: RunCheckpointing {}
+
+/// Makes the daemon's `FinalCheckpoints`, so the daemon target needs no AviaryChanges import.
+public enum LiveRunCheckpoints {
+    /// The live checkpoints: av-diff from `helpers` under `diff.sb` from `sandboxProfiles`
+    /// (ruling H5), the VM paused for the reason `checkpoint` and stopped by `manager`, and the
+    /// free space of the data folder's volume.
+    public static func make(
+        data: DataFolder, database: AviaryDatabase, manager: VMManager, helpers: URL,
+        sandboxProfiles: URL, freeBytes: @escaping @Sendable () throws(AviaryError) -> UInt64,
+        log: @escaping @Sendable (String) -> Void
+    ) throws(AviaryError) -> any RunCheckpointing {
+        let helper: DiffHelper
+        do {
+            helper = try DiffHelper(
+                executable: helpers.appendingPathComponent("av-diff").path,
+                profile: sandboxProfiles.appendingPathComponent("diff.sb").path)
+        } catch {
+            throw AviaryError(
+                .internal, message: "av-diff could not be set up: \(error.message)")
+        }
+        return FinalCheckpoints(
+            data: data, database: database, helper: helper,
+            pauseVM: { (id: VMID) async throws(AviaryError) in
+                try await manager.pauseForCheckpoint(id)
+            },
+            stopVM: { (id: VMID) async throws(AviaryError) in
+                _ = try await manager.stop(id)
+            },
+            freeBytes: freeBytes, log: log)
     }
 }
 

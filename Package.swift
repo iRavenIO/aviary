@@ -153,6 +153,7 @@ let package = Package(
             dependencies: [
                 "AviaryKit", "AviaryConfig", "AviaryStorage", "AviaryTelemetry", "AviaryVM",
                 "AviaryImages", "AviaryWorkspace", "AviaryGateway", "AviaryCredentials",
+                "AviaryChanges",
             ],
             path: "daemon/aviaryd/Runs",
             exclude: ["Tests"]

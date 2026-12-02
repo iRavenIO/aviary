@@ -28,6 +28,8 @@ public struct RunCoordinatorParts: Sendable {
     public var gateways: any RunGateways
     /// Writes one line to the daemon's log, for example a note about the agent's state (C-16).
     public var log: @Sendable (String) -> Void
+    /// The final checkpoint and its change set (M4 plan task 10). Nil: runs take none.
+    public var checkpoints: (any RunCheckpointing)?
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -44,8 +46,10 @@ public struct RunCoordinatorParts: Sendable {
         timings: RunTimings = RunTimings(),
         network: RunBanner.Network = RunBanner.Network.thisBuild,
         gateways: any RunGateways = NoRunGateways(),
-        log: @escaping @Sendable (String) -> Void = { _ in }
+        log: @escaping @Sendable (String) -> Void = { _ in },
+        checkpoints: (any RunCheckpointing)? = nil
     ) {
+        self.checkpoints = checkpoints
         self.gateways = gateways
         self.records = records
         self.projects = projects
@@ -63,6 +67,24 @@ public struct RunCoordinatorParts: Sendable {
         self.network = network
         self.log = log
     }
+}
+
+/// The final checkpoint of a run, as the coordinator calls it (M4 plan rulings H2 to H4, H24,
+/// H31). `FinalCheckpoints` of AviaryChanges meets it. No call throws: each records what went
+/// wrong and returns notes for the run's report.
+public protocol RunCheckpointing: Sendable {
+    /// Before the VM stops: `flush`, the wait for `flushed`, pause, clone (H3). `messages`
+    /// carries the guest's control messages and ends when the VM stops.
+    func capture(
+        run: RunID, vm: VMID, stopped: Bool, vmStopped: Bool, cause: String?,
+        guestProtocol: Int?,
+        send: @escaping @Sendable (HostControlMessage) async throws(AviaryError) -> Void,
+        messages: AsyncStream<GuestControlMessage>
+    ) async -> [String]
+    /// After the VM stopped: the diff and the change set (H24).
+    func makeChangeSet(run: RunID) async -> [String]
+    /// After a restart, once the workspace was moved out of the VM (H4).
+    func recover(run: RunID) async -> [String]
 }
 
 /// The run coordinator (spec 3.3, 3.4, 8.8; M2 plan task 13). It takes a run from the request to
@@ -105,6 +127,8 @@ public actor RunCoordinator {
     private var setAsideRestores: Set<RunID> = []
     /// The runs whose end work (the save of the agent's state, then `finish`) has begun.
     private var endWorkRuns: Set<RunID> = []
+    /// The protocol number of each run's guest, from its `hello` (H33: protocol 1 has no flush).
+    private var guestProtocols: [RunID: Int] = [:]
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
     /// `resultLine`.
     private static let reportLimit = 256
@@ -323,6 +347,12 @@ public actor RunCoordinator {
             if !moveFailed { try? await parts.workspaces.discardVMFolder(vm) }
         }
         if !kept { try? await parts.workspaces.discardRunFolder(run.id) }
+        // H4: the workspace as it stands becomes an incomplete checkpoint and change set.
+        if kept, let checkpoints = parts.checkpoints {
+            for text in await checkpoints.recover(run: run.id) {
+                parts.log("Run \(run.id.rawValue): \(text)")
+            }
+        }
         try await parts.records.move(
             run.id, to: .interrupted, startedAt: nil, endedAt: parts.now())
     }
@@ -348,6 +378,8 @@ public actor RunCoordinator {
         await Task {
             // Plan ruling T15: the save comes after the agent exits and before the VM stops.
             await self.saveState(s, outcome)
+            // H3: the checkpoint comes before the VM stops.
+            await self.captureCheckpoint(s, outcome)
             await self.finish(s, outcome)
         }.value
     }
@@ -474,7 +506,7 @@ public actor RunCoordinator {
             progress(RunProgress(runId: id, text: GuestChannels.noResponseMessage))
         }
         do {
-            _ = try await channels.waitForHello()
+            guestProtocols[s.id] = try await channels.waitForHello().protocolNumber
         } catch {
             report.cancel()
             // The channels close when the VM stops, and the VM's own stop may be reported a
@@ -625,6 +657,11 @@ public actor RunCoordinator {
             }
         }
         if s.outputFolder == nil { s.outputFolder = parts.workspaces.movedWorkspace(run: s.id) }
+        // H24: the change set follows the checkpoint once the VM has stopped. Its notes come
+        // before the report is made below.
+        if s.reachedRunning, s.outputFolder != nil, let checkpoints = parts.checkpoints {
+            for text in await checkpoints.makeChangeSet(run: s.id) { note(s, text) }
+        }
         // A workspace that could not be moved stays in the VM's folder for the sweep.
         let workLeftInVM = s.reachedRunning && s.workspace != nil && s.outputFolder == nil
         if let vm = s.vm, !vmMayRun, !workLeftInVM {
@@ -682,6 +719,7 @@ public actor RunCoordinator {
         lateStateAnswers[s.id] = nil
         failedRestores.remove(s.id)
         setAsideRestores.remove(s.id)
+        guestProtocols[s.id] = nil
         remember(
             s.id,
             Report(
@@ -1244,6 +1282,55 @@ extension RunCoordinator {
         await sink.abandon()
         note(s, Self.saveWarning(problem ?? "it failed"))
     }
+
+    /// The final checkpoint (M4 plan rulings H2 to H4): only for a run that reached Running with
+    /// a workspace. The guest's messages go to the checkpoint until the VM stops; a Stop that
+    /// comes meanwhile waits for the run's end and starts no second checkpoint (H2).
+    fileprivate func captureCheckpoint(_ s: RunSession, _ result: RunFinish) async {
+        guard let checkpoints = parts.checkpoints, s.reachedRunning, s.workspace != nil,
+            let vm = s.vm
+        else { return }
+        var stopped = false
+        var cause: String?
+        if case .interrupted(let why, _) = result {
+            // Review B-12: the `stop` trigger only for a real Stop, not a closed client or an
+            // ended gateway.
+            stopped = why == .stopped
+            if why == .gatewayStopped { cause = Self.gatewayCheckpointCause }
+        }
+        let (messages, feed) = AsyncStream.makeStream(of: GuestControlMessage.self)
+        let id = s.id
+        // Ends with the VM's stop, or when `finish` closes the inbox.
+        Task {
+            while let event = await self.nextEvent(s) {
+                switch event {
+                case .guest(.status(let status)) where self.takeLateAnswer(id, status):
+                    continue
+                case .guest(let message):
+                    feed.yield(message)
+                case .vmStopped:
+                    feed.finish()
+                    return
+                default:
+                    continue
+                }
+            }
+            feed.finish()
+        }
+        let channels = vm.channels
+        let notes = await checkpoints.capture(
+            run: s.id, vm: vm.id, stopped: stopped, vmStopped: s.vmStopped, cause: cause,
+            guestProtocol: guestProtocols[s.id],
+            send: { (message: HostControlMessage) async throws(AviaryError) in
+                try await channels.send(message)
+            },
+            messages: messages)
+        feed.finish()
+        for text in notes { note(s, text) }
+    }
+
+    /// Plan ruling H4: a gateway that died makes the checkpoint incomplete.
+    static let gatewayCheckpointCause = "The network gateway stopped during the run."
 
     /// After the limit of ruling T15 the transfer is closed and the wait ends. Ruling T18, E-1:
     /// the watchdog marks `limit` and posts the time limit before it closes the channel, so an
