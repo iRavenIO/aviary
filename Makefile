@@ -183,16 +183,23 @@ m1-integration:
 	done
 	@echo "m1-integration: passed"
 
-# M2 gate: the M1 gate, then the M2 fuzz and self-test steps (none yet; later tasks add them).
+# M2 gate: the M1 gate (which already runs every Swift test, the runner self-test and the Go fuzz
+# targets FuzzFrame, FuzzControl and FuzzTerminal for the terminal frames), then the terminal
+# filter property test and the Swift frame fuzz tests by name, and a dry run of every scenario.
+# It never boots a VM and never sets AVIARY_ALLOW_VM, so it creates no scenario root.
 m2-gate:
 	@status=0; \
-	{ GOPROXY=off $(MAKE) m1-gate; } || status=$$?; \
+	{ GOPROXY=off $(MAKE) m1-gate \
+	&& swift test --filter 'TerminalFilterTests|GuestFrameFuzzTests|XPCRunTests' \
+	&& "$$(swift build --show-bin-path)/aviary-integration" --dry-run all >/dev/null; } || status=$$?; \
 	if [ $$status -eq 0 ]; then echo "m2-gate: passed"; else echo "m2-gate: failed" >&2; fi; \
 	exit $$status
 
-# The VM scenarios of the M2 plan, in order. Empty for now. They boot VMs, so this target
-# refuses without AVIARY_ALLOW_VM=1.
-M2_SCENARIOS :=
+# The VM scenarios of M2 plan task 17, in order. They boot VMs, so this target refuses without
+# AVIARY_ALLOW_VM=1. They need the built aviary and aviaryd: `swift build --product aviary
+# --product aviaryd` first.
+M2_SCENARIOS := run-version run-shell run-resize run-pipe run-workspace run-boundary run-stop \
+	run-filter
 
 m2-integration:
 	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m2-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }

@@ -63,7 +63,7 @@ enum SelfTest {
 
     static let cases: [Case] =
         gateCases + catalogCases + rootCases + guardCases + consoleCases
-        + fixtureCases + waitCases + a1Cases
+        + fixtureCases + waitCases + a1Cases + RunSelfTest.cases
 
     // MARK: Gate
 
@@ -109,7 +109,9 @@ enum SelfTest {
                 try require(names.contains(name), "\(name) is missing")
             }
             try require(Set(names).count == names.count, "a name appears twice")
-            try require(names.count == Catalog.plannedNames.count + 1, "\(names.count) scenarios")
+            try require(
+                names.count == Catalog.plannedNames.count + 1 + Catalog.m2Names.count,
+                "\(names.count) scenarios")
         },
         Case(name: "the task numbers follow plan tasks 29 to 32") {
             let tasks = Dictionary(
@@ -128,7 +130,8 @@ enum SelfTest {
             try require(text.contains("AVIARY_ALLOW_VM=1"), "the gate is not named")
         },
         Case(name: "every booting scenario lists the guard, health and cleanup steps") {
-            for scenario in Catalog.all where scenario.info.boots {
+            for scenario in Catalog.all
+            where scenario.info.boots && !Catalog.m2Names.contains(scenario.info.name) {
                 let steps = scenario.info.steps
                 for common in [CommonSteps.guards, CommonSteps.health, CommonSteps.end] {
                     try require(steps.contains(common), "\(scenario.info.name) lacks a common step")

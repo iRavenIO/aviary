@@ -1,7 +1,7 @@
 # Traceability
 
 This file maps test cases of the build specification to the tests that cover them. It holds the
-M0 rows and the M1 rows. Later milestones add their rows.
+M0 rows, the M1 rows and the M2 run-path rows. Later milestones add their rows.
 
 Test paths are relative to the repository root. `Config/` means `daemon/aviaryd/Config/Tests/`.
 `CLI/` means `cli/aviary/Tests/AviaryCLITests/`. `Kit/` means `shared/AviaryKit/Tests/AviaryKitTests/`.
@@ -105,3 +105,44 @@ Cases marked "v1 form" are recorded under ruling Q8 and section 10 of `docs/plan
 | The Golden Image suite (17.6) passes for building, invalidation and failure | GI-1 to GI-14 as listed above | See the Golden Image table above | Not yet: GI-1, GI-3 to GI-7, GI-9, GI-11 to GI-14 wait for task 31; GI-2, GI-8 and GI-10 are not in M1 |
 | `aviary image status`, `build`, `logs` and `list` work | The four commands exist and behave | `CLI/ImageCommandTests.swift`: `readyPrintsVersionDigestAndInUseCount`, `listShowsBaseImagesAndTheProjectsVersions`, `logsOfAnEndedBuildCameFromTheStoredBlob`, `followEndsWhenTheBuildEnds`. `CLI/ImageBuildCommandTests.swift`: `startsTheDaemonWithTheProjectTheAgentAndAbsoluteDebugOptions`, `theLogIsPassedOnWhileTheDaemonRuns` | Passes at unit level; the real build runs in task 31 |
 | `make m1-gate` | Lint, build, test, schemas, release network guard, runner self-test, the `config-validate` scenario and Go fuzzing, with the Go proxy off | `make m1-gate` | Passes, run by the managing session |
+
+## M2 run path: filesystem boundary suite (spec 17.3) and the other cases M2 completes
+
+Written for M2 plan task 17. `Work/` means `daemon/aviaryd/Workspace/Tests/AviaryWorkspaceTests/`.
+`Runs/` means `daemon/aviaryd/Runs/Tests/AviaryRunsTests/`. Every scenario below boots VMs through
+the built `aviary` and `aviaryd` and is run only by the managing session (task 19, with
+`AVIARY_ALLOW_VM=1`). "First runs" is the step where the case is first exercised. Until task 19
+has run them, no scenario row is a pass. The cases that need Direct mount are outside the first
+version (ADR 0006).
+
+| Case | What it checks | Unit tests | Integration scenario | First runs | Status |
+|---|---|---|---|---|---|
+| FS-1 | Isolated: the only share is the workspace at the project path; no copy of the project outside it | `Work/WorkspaceBuilderTests.swift` | `run-boundary` | M2a task 19 | Scenario written; not yet run |
+| FS-2 | Isolated: the agent writes every file it can; the project stays byte-identical | `Work/WorkspaceBuilderTests.swift`, `Work/CloneWalkTests.swift` | `run-workspace`, `run-boundary` | M2a task 19 | Scenario written; not yet run |
+| FS-3 | Direct mount: one share, host root is the project root | none | none | After v1 (ADR 0006) | Not in this version |
+| FS-4 | Direct mount: changes visible within 1 second with host trust | none | none | After v1 (ADR 0006) | Not in this version |
+| FS-5 | From the guest, nothing outside the share root is readable or writable | `Work/ShareRootTests.swift` | `run-boundary` (a host file beside the project, `~/.aviary`, the data folder, `/Users`, the parent folder) | M2a task 19 | Scenario written; not yet run |
+| FS-6 | A project link to `~/.ssh/id_ed25519` and to `/etc` resolves to the guest's own paths | `Work/CloneWalkTests.swift` (links are copied as links, never followed) | `run-boundary` | M2a task 19 | Scenario written; not yet run |
+| FS-7 | Links the agent makes are never followed on the Mac; hard links cannot leave the share | `Work/CloneWalkTests.swift` | `run-boundary` (the output folder is read with `lstat` only) | M2a task 19 | Scenario written; not yet run |
+| FS-8 | Forged file handles as root open nothing outside the share | none | none (the scenarios run as `agent`) | M2b, with a root run | Not built |
+| FS-9 | A mount point inside the project: the share is refused (R9) | `Work/ShareRootTests.swift` | none | M2a unit; real mount in M2b | Unit level only |
+| FS-10 | FIFO, device node, setuid and setgid bits in the share: nothing privileged on the Mac | none | `run-boundary` (as `agent`; the output folder is checked with `lstat`, nothing is opened) | M2a task 19; the root half in M2b | Scenario written; root half not built |
+| FS-11 | Direct mount roots are refused with the rule they broke | `Work/ShareRootTests.swift` (section FS-11) | none | M2a unit | Unit level; Direct mount is after v1 |
+| FS-12 | A project root swapped for a link between check and share creation is refused | `Work/ShareRootTests.swift` (section FS-12) | `run-boundary` (a swap loop while a run starts; the decoy's file must not reach the guest) | M2a task 19 | Scenario written; the race is not forced |
+| FS-13 | Two Direct mount runs on one project | none | none | After v1 (ADR 0006) | Not in this version |
+| FS-14 | Direct mount lists `.env`, `*.pem` and a token URL before start | none | none | After v1 (ADR 0006) | Not in this version |
+| FS-15 | Direct mount: changed `.git/hooks` and `package.json` flagged at run end | none | none | After v1 (ADR 0006) | Not in this version |
+| FS-16 | VM-local folders: writes to `node_modules` never reach the share or the project | `Work/ExclusionsTests.swift`, `Work/WorkspaceBuilderTests.swift` | `run-workspace` | M2a task 19 | Scenario written; not yet run |
+| FS-17 | A project file named `.aviary.yaml` or `config.yaml` with relaxed settings is ignored | `Config/LoaderTests.swift`: `filesInsideTheProjectFolderAreNeverRead` | none | Share half: M2b | Loader half passes; share half not built |
+| S-7 | OSC 52 and the other sequences of B1 never reach the user's terminal | `Kit/TerminalFilterTests.swift` (table, split and random-input tests) | `run-filter` (a pipe control run proves the agent printed it) | M2a task 19 | Unit passes; scenario written, not yet run |
+| CF-11 | A project file changed during a run leaves that run's configuration unchanged | `Runs/RunCoordinatorTests.swift` (the configuration is frozen at start) | none | M2a unit | Unit level only |
+| CF-12 | Every run stores its effective configuration and `configHash` | `Runs/RunCoordinatorTests.swift` | none | M2a unit; Info in M6 | Unit level only |
+| MC-2 | A run VM has one share, the workspace (and Rosetta); a build VM has none | `VM/LinuxConfigTests.swift` (section Shares and inspection) | `run-boundary` (the mounts) | M2a task 19 | Unit passes; scenario written, not yet run |
+| MC-13 | Every run records image id, version and digest | `Runs/RunCoordinatorTests.swift` | none | M2a unit | Unit level only |
+| GI-8 | A fresh VM from the image receives the workspace and the agent starts | `Runs/RunCoordinatorTests.swift` | `run-workspace`, `run-version` (Isolated half) | M2a task 19; Direct half after v1 | Scenario written; not yet run |
+
+Also written for task 17 and not tied to one case: `run-shell` (commands, exit 7, Ctrl-C, death by
+signal gives 143), `run-resize` (`stty size` before and after a resize), `run-pipe` (a JSON line
+byte for byte, stderr apart, no carriage return), `run-stop` (`aviary stop` ends the run
+Interrupted with exit 130 and the VM folder goes) and `run-version` (the cold start time against the
+15 s budget).

@@ -1,6 +1,6 @@
 import Foundation
 
-// The scenarios of plan task 20 and what each would do. `--list` and `--dry-run` print this
+// The scenarios of plan task 20 and M2 task 17 and what each would do. `--list` and `--dry-run` print this
 // without booting anything.
 
 /// What a scenario is, for the listing and the dry run.
@@ -45,6 +45,14 @@ enum Catalog {
         RosettaScenario(),
         MeasureBootScenario(),
         ConfigValidateScenario(),
+        RunVersionScenario(),
+        RunShellScenario(),
+        RunResizeScenario(),
+        RunPipeScenario(),
+        RunWorkspaceScenario(),
+        RunBoundaryScenario(),
+        RunStopScenario(),
+        RunFilterScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.
@@ -52,6 +60,12 @@ enum Catalog {
         "smoke", "build-base", "boot-hello", "stop-deletes", "vsock-a1", "two-boots",
         "seal-digest", "golden", "failures", "status-sequence", "retention", "rebuild-timing",
         "rosetta", "measure-boot",
+    ]
+
+    /// The scenarios of M2 plan task 17, in the order of `M2_SCENARIOS`.
+    static let m2Names = [
+        "run-version", "run-shell", "run-resize", "run-pipe", "run-workspace", "run-boundary",
+        "run-stop", "run-filter",
     ]
 
     static func find(_ name: String) -> (any Scenario)? {

@@ -76,6 +76,9 @@ enum RunnerCommand {
             printError(refusal)
             return 64
         }
+        if let hosted = scenario as? any HostScenario {
+            return await runHosted(hosted, environment: environment, home: home)
+        }
         if scenario.info.boots == false {
             return await runStandalone(scenario.info, home: home)
         }
