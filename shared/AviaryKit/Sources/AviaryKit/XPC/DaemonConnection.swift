@@ -94,6 +94,27 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// One more terminal on a Running run (ruling T3): the client's end of its socket pair.
+    public func attachRun(_ runId: String) async throws -> FileHandle {
+        try await call { proxy, call in
+            proxy.attachRun(runId: runId) { terminal, error in
+                if let error {
+                    do {
+                        throw try XPCEnvelope.decode(AviaryError.self, from: error)
+                    } catch {
+                        call.fail(error)
+                    }
+                    return
+                }
+                guard let terminal else {
+                    call.fail(AviaryError(.internal, message: "The daemon sent no terminal."))
+                    return
+                }
+                call.succeed(terminal)
+            }
+        }
+    }
+
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await call { proxy, call in
             proxy.stopRun(runId: runId) { payload, error in

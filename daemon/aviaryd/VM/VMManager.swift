@@ -214,13 +214,39 @@ public enum VMManagerEvent: Sendable, Equatable {
     case state(VMID, VMState)
     /// A record of the VM's guest channels.
     case guest(VMID, GuestChannelRecord)
-    /// The VM was paused because the disk is nearly full, with the message of ADR 0007.
+    /// The VM was paused, with the message of ADR 0007 (disk nearly full, or the Mac going to
+    /// sleep). Sent only when the VM itself stops; a second reason for a paused VM sends nothing.
     case paused(VMID, String)
+    /// The VM runs again: its last pause reason ended.
     case resumed(VMID)
     /// The VM stopped, and why.
     case stopped(VMID, VMStopReason)
     /// Something in a VM's cleanup failed. The message says what is left.
     case cleanupFailed(VMID, String)
+}
+
+/// Why a VM is paused (ADR 0007, plan ruling T5). A VM carries a set of them and runs only when
+/// the set is empty, so a wake does not end a pause for disk space, and free space does not end
+/// a pause for sleep.
+public enum VMPauseReason: String, Sendable, Hashable, CaseIterable {
+    /// Free space fell below 2 GB.
+    case disk
+    /// The Mac is going to sleep.
+    case sleep
+}
+
+/// What one `pauseAll` or `resumeAll` did.
+public struct VMPauseChange: Sendable, Equatable {
+    /// The VMs that were paused (or resumed) now.
+    public var changed: [VMID]
+    /// The VMs whose driver refused, with the message. A VM whose pause failed runs on; a VM
+    /// whose resume failed stays paused.
+    public var failed: [VMID: String]
+
+    public init(changed: [VMID] = [], failed: [VMID: String] = [:]) {
+        self.changed = changed
+        self.failed = failed
+    }
 }
 
 // MARK: Records
@@ -597,12 +623,29 @@ public actor VMManager {
         let signal: StopSignal
         let fault: VMFaultNote
         var started = false
-        var pausedForDisk = false
-        /// When the current pause for disk space began, on the manager's clock.
+        /// Why the VM is paused. Empty while it runs.
+        var pauseReasons: Set<VMPauseReason> = []
+        var isPaused: Bool { !pauseReasons.isEmpty }
+        /// When the current pause began, on the manager's clock.
         var pausedSince: Duration?
-        /// The length of the pauses for disk space that have ended.
+        /// The length of the pauses that have ended.
         var pausedTotal: Duration = .zero
+        /// True while a driver pause or resume that passed its limit has not returned. The
+        /// driver is not asked again until it does (plan ruling T10).
+        var callOut = false
+        /// Plan ruling T13 (review B-3): how many times `pauseAll` asked this VM to pause for
+        /// each reason, the asks it skipped because the VM held the reason already included.
+        var pauseCounts: [VMPauseReason: Int] = [:]
+        /// The value of `pauseCounts` for each reason when `resumeAll` last asked for it.
+        var resumeAskedAt: [VMPauseReason: Int] = [:]
         var helloTask: Task<Void, Never>?
+
+        /// True when the last ask for `reason` was a resume, or there was no ask: no pause of
+        /// that reason came after the last resume. Spec is silent: when a newer pause and then a
+        /// newer resume both came while a resume was out, the newest ask wins and the VM runs.
+        func wantsToRun(_ reason: VMPauseReason) -> Bool {
+            resumeAskedAt[reason, default: 0] == pauseCounts[reason, default: 0]
+        }
         var finishTask: Task<Result<VMStopReason, AviaryError>, Never>?
 
         init(
@@ -639,6 +682,13 @@ public actor VMManager {
     private let channelSettings: GuestChannelSettings
     private let events: @Sendable (VMManagerEvent) -> Void
     private var entries: [VMID: Entry] = [:]
+    /// True while a `pauseAll` or `resumeAll` runs. They take turns, first come first served,
+    /// so a wake never resumes a VM whose pause for sleep is still under way.
+    private var pausing = false
+    private var pauseWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Told after a driver pause or resume that passed its limit has landed (plan ruling T13,
+    /// review B-6). Set once by whoever keeps the run states.
+    private var lateLandingHandler: (@Sendable () -> Void)?
 
     /// - Parameters:
     ///   - folder: the data folder; VMs live in its `vms/`, build disks in `images/.building/`.
@@ -687,8 +737,36 @@ public actor VMManager {
     /// The VMs this manager runs now.
     public var runningVMs: [VMID] { entries.keys.sorted() }
 
-    /// The VMs paused because the disk is nearly full.
-    public var pausedVMs: [VMID] { entries.values.filter(\.pausedForDisk).map(\.id).sorted() }
+    /// The VMs paused now, for any reason.
+    public var pausedVMs: [VMID] { entries.values.filter(\.isPaused).map(\.id).sorted() }
+
+    /// Why VM `id` is paused. Empty while it runs, and for an unknown VM.
+    public func pauseReasons(of id: VMID) -> Set<VMPauseReason> {
+        entries[id]?.pauseReasons ?? []
+    }
+
+    /// Plan ruling T13 (review B-6): `handler` is told each time a driver pause or resume that
+    /// passed its limit lands, and after each new try of a resume it caused, so the run states
+    /// can follow `pausedVMs`. It runs on the manager, never on a driver call's task, and must
+    /// return at once. A second call replaces the first handler.
+    public func onLateLanding(_ handler: @escaping @Sendable () -> Void) {
+        lateLandingHandler = handler
+    }
+
+    /// True once `onLateLanding` was called; for tests.
+    var hasLateLandingHandler: Bool { lateLandingHandler != nil }
+
+    /// Tells the late landing handler, if there is one.
+    func noteLateLanding() {
+        lateLandingHandler?()
+    }
+
+    /// The time since VM `id`'s last heartbeat (or its last reset), on the manager's clock.
+    /// `nil` for an unknown VM and before either.
+    public func heartbeatAge(_ id: VMID) async -> Duration? {
+        guard let entry = entries[id] else { return nil }
+        return await entry.channels.heartbeatAge()
+    }
 
     // MARK: Start
 
@@ -1012,7 +1090,7 @@ public actor VMManager {
             reason = Self.reason(stop)
         } else {
             let asked: Bool
-            if entry.pausedForDisk {
+            if entry.isPaused {
                 asked = false
             } else {
                 do {
@@ -1129,54 +1207,399 @@ public actor VMManager {
         events(.stopped(id, reason))
     }
 
-    // MARK: Pause for disk space
+    // MARK: Pause (ADR 0007)
 
-    /// Pauses every running VM that is not paused yet (ADR 0007: below 2 GB free). Returns the
-    /// VMs paused now. Spec is silent: the `vms` table has no paused state, so the pause is
-    /// recorded as a `paused` event with the message of ADR 0007. A VM that cannot be paused is reported and left running.
+    /// Pauses every running VM for disk space (ADR 0007: below 2 GB free). Returns the VMs
+    /// paused now. Spec is silent: the `vms` table has no paused state, so the pause is
+    /// recorded as a `paused` event with the message of ADR 0007. A VM that cannot be paused is
+    /// reported and left running.
     public func pauseAll(reason message: String) async -> [VMID] {
-        var paused: [VMID] = []
-        for entry in entries.values.sorted(by: { $0.id < $1.id })
-        where entry.started && !entry.pausedForDisk && entry.finishTask == nil {
-            do {
-                try await entry.driver.pause()
-            } catch {
-                events(.cleanupFailed(entry.id, error.message))
-                continue
-            }
-            entry.pausedForDisk = true
-            entry.pausedSince = clock.now()
-            paused.append(entry.id)
-            events(.paused(entry.id, message))
-        }
-        return paused
+        await pauseAll(reason: .disk, message: message).changed
     }
 
-    /// Resumes the VMs `pauseAll` paused. The heartbeat age starts again, so the pause is not
-    /// read as a silent guest. Returns the VMs resumed now.
+    /// Resumes the VMs paused for disk space, unless they are also paused for another reason.
+    /// The heartbeat age starts again, so the pause is not read as a silent guest. Returns the
+    /// VMs resumed now.
     public func resumeAfterDiskPause() async -> [VMID] {
-        var resumed: [VMID] = []
-        for entry in entries.values.sorted(by: { $0.id < $1.id })
-        where entry.pausedForDisk && entry.finishTask == nil {
-            do {
-                try await entry.driver.resume()
-            } catch {
-                events(.cleanupFailed(entry.id, error.message))
-                continue
-            }
-            entry.pausedForDisk = false
-            if let since = entry.pausedSince {
-                entry.pausedTotal += clock.now() - since
-                entry.pausedSince = nil
-            }
-            await entry.channels.resetHeartbeat()
-            resumed.append(entry.id)
-            events(.resumed(entry.id))
-        }
-        return resumed
+        await resumeAll(reason: .disk).changed
     }
 
-    /// How long VM `id` has been paused for disk space so far, the pause that still lasts
+    /// Plan ruling T10 and T9: each driver pause and each driver resume has its own limit of
+    /// 15 seconds, under the 20 seconds of the sleep watch. A call past it counts as failed. A
+    /// starting value, not a configuration key.
+    public static let driverCallLimit: Duration = .seconds(15)
+
+    /// Plan ruling T10 and T9: a resume that failed is tried again 3 more times, for sleep
+    /// and for disk space. A starting value, not a configuration key.
+    public static let resumeRetries = 3
+
+    /// Plan ruling T10 and T9: the wait before each new try of a failed resume, on the
+    /// manager's clock. A starting value, not a configuration key.
+    public static let resumeRetryDelay: Duration = .seconds(2)
+
+    /// `resumeAll(reason:)`, tried again up to `resumeRetries` more times, `resumeRetryDelay`
+    /// apart, while a resume failed (plan ruling T10). `goOn` is asked before each new try;
+    /// when it says no, the tries end. Returns every VM resumed over all the tries, and the
+    /// failures of the last try: those VMs keep the reason and stay paused.
+    public func resumeAllRetrying(
+        reason: VMPauseReason, goOn: @Sendable () -> Bool = { true }
+    ) async -> VMPauseChange {
+        var change = await resumeAll(reason: reason)
+        var tries = 0
+        while !change.failed.isEmpty, tries < Self.resumeRetries, goOn() {
+            tries += 1
+            do {
+                try await clock.sleep(for: Self.resumeRetryDelay)
+            } catch {
+                break
+            }
+            let next = await resumeAll(reason: reason)
+            change = VMPauseChange(
+                changed: (change.changed + next.changed).sorted(), failed: next.failed)
+        }
+        return change
+    }
+
+    /// Adds `reason` to every running VM that does not have it yet. A VM that was running is
+    /// paused now, and a `paused` event with `message` records it; a VM paused for another
+    /// reason only gains this one. The drivers are asked together, and each VM gains the reason
+    /// as soon as its own pause returns, so one pause that hangs does not hold up the others. A
+    /// pause that fails, or does not return within `driverCallLimit`, is reported as
+    /// `cleanupFailed`, the VM runs on and does not gain the reason. A pause that returns after
+    /// its limit is undone: the VM is resumed (plan ruling T10).
+    public func pauseAll(reason: VMPauseReason, message: String) async -> VMPauseChange {
+        await takePauseTurn()
+        defer { endPauseTurn() }
+        var change = VMPauseChange()
+        var targets: [Entry] = []
+        // Accepted and left (plan ruling T10, review finding 3.6): a VM still starting, or
+        // stopping, at this moment is not paused.
+        for entry in entries.values.sorted(by: { $0.id < $1.id })
+        where entry.started && entry.finishTask == nil {
+            // Plan ruling T13 (review B-3): every ask counts, also one skipped below, so a
+            // resume that lands late can see that a newer pause of its reason came in.
+            entry.pauseCounts[reason, default: 0] += 1
+            if entry.pauseReasons.contains(reason) { continue }
+            if entry.isPaused {
+                // Accepted and left (plan ruling T10, review finding 3.7): the VM only gains
+                // the reason, and no new `paused` event names it.
+                entry.pauseReasons.insert(reason)
+            } else if entry.callOut {
+                fail(entry, Self.busyMessage, into: &change)
+            } else {
+                targets.append(entry)
+            }
+        }
+        await callDrivers(targets, .pause, reason: reason) { entry, outcome in
+            switch outcome {
+            case .done:
+                entry.pauseReasons.insert(reason)
+                entry.pausedSince = clock.now()
+                change.changed.append(entry.id)
+                events(.paused(entry.id, message))
+            case .failed(let failure):
+                fail(entry, failure, into: &change)
+            case .timedOut:
+                entry.callOut = true
+                fail(entry, Self.lateMessage(.pause), into: &change)
+            }
+        }
+        change.changed.sort()
+        return change
+    }
+
+    /// Takes `reason` away from every VM that has it. A VM left with no reason resumes, its
+    /// heartbeat age starts again and a `resumed` event records it; a VM with another reason
+    /// stays paused. A resume that fails, or does not return within `driverCallLimit`, is
+    /// reported as `cleanupFailed` and the VM keeps the reason, so it stays paused; the caller
+    /// may try again.
+    public func resumeAll(reason: VMPauseReason) async -> VMPauseChange {
+        await resumeAll(reason: reason, only: nil)
+    }
+
+    /// `resumeAll(reason:)`, or with `only` a new try for that VM alone after a late resume
+    /// failed. A new try is not an ask: it acts only while the VM is still meant to run, that
+    /// is while no pause of `reason` came after the last ask to resume.
+    private func resumeAll(reason: VMPauseReason, only: VMID?) async -> VMPauseChange {
+        await takePauseTurn()
+        defer { endPauseTurn() }
+        var change = VMPauseChange()
+        var targets: [Entry] = []
+        for entry in entries.values.sorted(by: { $0.id < $1.id }) where entry.finishTask == nil {
+            if let only {
+                guard entry.id == only, entry.wantsToRun(reason) else { continue }
+            } else {
+                entry.resumeAskedAt[reason] = entry.pauseCounts[reason, default: 0]
+            }
+            guard entry.pauseReasons.contains(reason) else { continue }
+            entry.pauseReasons.remove(reason)
+            guard !entry.isPaused else { continue }
+            if entry.callOut {
+                entry.pauseReasons.insert(reason)
+                fail(entry, Self.busyMessage, into: &change)
+            } else {
+                targets.append(entry)
+            }
+        }
+        await callDrivers(targets, .resume, reason: reason) { entry, outcome in
+            switch outcome {
+            case .done:
+                await resumed(entry)
+                change.changed.append(entry.id)
+            case .failed(let failure):
+                entry.pauseReasons.insert(reason)
+                fail(entry, failure, into: &change)
+            case .timedOut:
+                entry.pauseReasons.insert(reason)
+                entry.callOut = true
+                fail(entry, Self.lateMessage(.resume), into: &change)
+            }
+        }
+        change.changed.sort()
+        return change
+    }
+
+    /// What one driver pause or resume did.
+    private enum CallOutcome: Sendable {
+        case done
+        case failed(String)
+        /// The call did not return within `driverCallLimit`. It may still return later.
+        case timedOut
+    }
+
+    private enum PauseCall: Sendable {
+        case pause
+        case resume
+    }
+
+    /// Spec is silent on the wording of these two messages.
+    private static let busyMessage =
+        "The VM has not answered an earlier pause or resume yet, so it was not asked again."
+
+    private static func lateMessage(_ call: PauseCall) -> String {
+        let seconds = driverCallLimit.components.seconds
+        switch call {
+        case .pause: return "The VM did not answer the pause within \(seconds) seconds."
+        case .resume: return "The VM did not answer the resume within \(seconds) seconds."
+        }
+    }
+
+    private func fail(_ entry: Entry, _ failure: String, into change: inout VMPauseChange) {
+        change.failed[entry.id] = failure
+        events(.cleanupFailed(entry.id, failure))
+    }
+
+    /// Records that `entry` runs again after a pause.
+    private func resumed(_ entry: Entry) async {
+        if let since = entry.pausedSince {
+            entry.pausedTotal += clock.now() - since
+            entry.pausedSince = nil
+        }
+        await entry.channels.resetHeartbeat()
+        events(.resumed(entry.id))
+    }
+
+    /// Asks every driver at once and hands each outcome to `apply` on the actor as soon as it
+    /// arrives. Returns after `driverCallLimit` at the latest: a call still under way then is
+    /// left running in its own task, and `callLanded` handles it when it returns.
+    private func callDrivers(
+        _ targets: [Entry], _ call: PauseCall, reason: VMPauseReason,
+        apply: nonisolated(nonsending) (Entry, CallOutcome) async -> Void
+    ) async {
+        guard !targets.isEmpty else { return }
+        let byID = Dictionary(uniqueKeysWithValues: targets.map { ($0.id, $0) })
+        let clock = self.clock
+        await withTaskGroup(of: (VMID, CallOutcome).self) { group in
+            for entry in targets {
+                let id = entry.id
+                let driver = entry.driver
+                let count = entry.pauseCounts[reason, default: 0]
+                let landed: @Sendable (String?) -> Void = { failure in
+                    Task {
+                        await self.lateCallReturned(
+                            id, call, reason: reason, count: count, failure: failure)
+                    }
+                }
+                group.addTask {
+                    let outcome = await Self.race(
+                        driver, call, clock: clock, limit: Self.driverCallLimit, late: landed)
+                    return (id, outcome)
+                }
+            }
+            for await (id, outcome) in group {
+                if let entry = byID[id] { await apply(entry, outcome) }
+            }
+        }
+    }
+
+    /// Runs one driver call against its limit on `clock`. The call runs in a task of its own,
+    /// so the limit can end the wait without it. When the limit came first, `late` is told
+    /// how the call ended once it does (nil when it worked).
+    private static func race(
+        _ driver: any VMDriver, _ call: PauseCall, clock: any TelemetryClock, limit: Duration,
+        late: @escaping @Sendable (String?) -> Void
+    ) async -> CallOutcome {
+        let race = CallRace<CallOutcome>()
+        let timer = Task {
+            do {
+                try await clock.sleep(for: limit)
+            } catch {
+                return
+            }
+            _ = race.finish(.timedOut)
+        }
+        Task {
+            var failure: String?
+            do throws(AviaryError) {
+                switch call {
+                case .pause: try await driver.pause()
+                case .resume: try await driver.resume()
+                }
+            } catch {
+                failure = error.message
+            }
+            let outcome: CallOutcome = failure.map { .failed($0) } ?? .done
+            if !race.finish(outcome) { late(failure) }
+        }
+        let outcome = await race.wait()
+        timer.cancel()
+        return outcome
+    }
+
+    /// Spec is silent on the wording: the `paused` event of a VM left paused because the undo
+    /// of a pause that came back late did not work.
+    static let lateUndoMessage =
+        "The VM stays paused: a pause that came back late could not be undone."
+
+    /// A driver call that passed its limit has returned: `callLanded` brings the VM back to
+    /// what its reasons say, the late landing handler is told, and a late resume that failed is
+    /// tried again like any failed resume (plan ruling T13, review B-4 and B-6).
+    ///
+    /// Accepted and left (plan ruling T13, review B-4, as review A finding 3.5): a driver call
+    /// that never returns never gets here. The VM keeps `callOut`, every later pause or resume
+    /// of it is refused as busy, and it stays as it is until its run is stopped.
+    private func lateCallReturned(
+        _ id: VMID, _ call: PauseCall, reason: VMPauseReason, count: Int, failure: String?
+    ) async {
+        let retry = await callLanded(id, call, reason: reason, count: count, failure: failure)
+        noteLateLanding()
+        guard retry else { return }
+        for _ in 0..<Self.resumeRetries {
+            do {
+                try await clock.sleep(for: Self.resumeRetryDelay)
+            } catch {
+                return
+            }
+            let change = await resumeAll(reason: reason, only: id)
+            noteLateLanding()
+            guard change.failed[id] != nil else { return }
+        }
+    }
+
+    /// A driver call returned after its limit. Spec is silent on what then; plan ruling T10
+    /// says a pause that lands late is resumed. The VM is brought back to what its reasons say:
+    /// - a late pause that worked is undone with a resume, since the VM did not gain the
+    ///   reason and is meant to run; when that resume fails, or passes its limit, the VM is
+    ///   recorded as paused for `reason`, so a resume sees it (plan ruling T13, review B-5);
+    /// - a late resume that worked ends the pause for `reason`: the VM is recorded as running
+    ///   when it has no other reason, and paused again when it has one. A pause of `reason`
+    ///   asked after the resume started (`count` moved), with no ask to resume after it, is
+    ///   such a reason: the VM keeps it and is paused again (plan ruling T13, review B-3).
+    /// - a late resume that failed changed nothing at the driver; it is tried again while the
+    ///   VM is still meant to run (review B-4).
+    /// A late pause that failed changed nothing at the driver.
+    /// Returns true when the resume of `reason` is to be tried again.
+    private func callLanded(
+        _ id: VMID, _ call: PauseCall, reason: VMPauseReason, count: Int, failure: String?
+    ) async -> Bool {
+        await takePauseTurn()
+        defer { endPauseTurn() }
+        guard let entry = entries[id] else { return false }
+        entry.callOut = false
+        guard entry.finishTask == nil else { return false }
+        if failure != nil {
+            return call == .resume && entry.pauseReasons.contains(reason)
+                && entry.wantsToRun(reason)
+        }
+        var change = VMPauseChange()
+        switch call {
+        case .pause:
+            guard !entry.isPaused else { return false }
+            var undoFailed = false
+            await callDrivers([entry], .resume, reason: reason) { entry, outcome in
+                switch outcome {
+                case .done:
+                    await entry.channels.resetHeartbeat()
+                case .failed(let failure):
+                    undoFailed = true
+                    stayPaused(entry, reason: reason)
+                    fail(entry, failure, into: &change)
+                case .timedOut:
+                    stayPaused(entry, reason: reason)
+                    entry.callOut = true
+                    fail(entry, Self.lateMessage(.resume), into: &change)
+                }
+            }
+            return undoFailed && entry.wantsToRun(reason)
+        case .resume:
+            let newerPause =
+                entry.pauseCounts[reason, default: 0] != count && !entry.wantsToRun(reason)
+            if newerPause {
+                entry.pauseReasons.insert(reason)
+            } else {
+                entry.pauseReasons.remove(reason)
+            }
+            guard entry.isPaused else {
+                // A VM never recorded as paused (the resume undid a late pause) gets no event.
+                if entry.pausedSince == nil {
+                    await entry.channels.resetHeartbeat()
+                } else {
+                    await resumed(entry)
+                }
+                return false
+            }
+            let other = entry.pauseReasons.sorted { $0.rawValue < $1.rawValue }.first ?? reason
+            await callDrivers([entry], .pause, reason: other) { entry, outcome in
+                switch outcome {
+                case .done:
+                    break
+                case .failed(let failure):
+                    fail(entry, failure, into: &change)
+                case .timedOut:
+                    entry.callOut = true
+                    fail(entry, Self.lateMessage(.pause), into: &change)
+                }
+            }
+            return false
+        }
+    }
+
+    /// Records `entry` as paused for `reason` after the undo of a late pause did not work.
+    private func stayPaused(_ entry: Entry, reason: VMPauseReason) {
+        let wasPaused = entry.isPaused
+        entry.pauseReasons.insert(reason)
+        guard !wasPaused else { return }
+        entry.pausedSince = clock.now()
+        events(.paused(entry.id, Self.lateUndoMessage))
+    }
+
+    private func takePauseTurn() async {
+        if !pausing {
+            pausing = true
+            return
+        }
+        await withCheckedContinuation { pauseWaiters.append($0) }
+    }
+
+    private func endPauseTurn() {
+        if pauseWaiters.isEmpty {
+            pausing = false
+        } else {
+            pauseWaiters.removeFirst().resume()
+        }
+    }
+
+    /// How long VM `id` has been paused so far, for any reason, the pause that still lasts
     /// included, on the manager's clock. Zero for an unknown VM. A build's step clock stops
     /// while its VM is paused (ADR 0007 pauses VMs, it does not end them; B18).
     public func pausedTime(_ id: VMID) -> Duration {
@@ -1285,5 +1708,40 @@ public actor VMManager {
             code == EEXIST ? .conflict : .internal,
             message: "Aviary could not create the folder \(url.path): "
                 + "\(String(cString: strerror(code))).")
+    }
+}
+
+/// The first of a driver call and its limit to finish wins; the other is told it lost.
+private final class CallRace<Outcome: Sendable>: Sendable {
+    private struct State {
+        var outcome: Outcome?
+        var waiter: CheckedContinuation<Outcome, Never>?
+    }
+
+    private let state = Mutex(State())
+
+    /// Sets the outcome. Returns false when another outcome came first.
+    func finish(_ outcome: Outcome) -> Bool {
+        let (won, waiter) = state.withLock {
+            state -> (Bool, CheckedContinuation<Outcome, Never>?) in
+            guard state.outcome == nil else { return (false, nil) }
+            state.outcome = outcome
+            defer { state.waiter = nil }
+            return (true, state.waiter)
+        }
+        waiter?.resume(returning: outcome)
+        return won
+    }
+
+    /// Waits for the first outcome.
+    func wait() async -> Outcome {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
+            let ready = state.withLock { state -> Outcome? in
+                if let outcome = state.outcome { return outcome }
+                state.waiter = continuation
+                return nil
+            }
+            if let ready { continuation.resume(returning: ready) }
+        }
     }
 }

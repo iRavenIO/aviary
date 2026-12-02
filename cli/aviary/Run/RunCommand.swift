@@ -10,6 +10,10 @@ struct RunCommand: ContextCommand {
         commandName: "run",
         abstract: "Start a run and attach the terminal.")
 
+    // Spec is silent: a terminal the daemon cut while the run goes on exits 74 (EX_IOERR), apart
+    // from 75, a daemon that is gone.
+    static let disconnectedStatus: Int32 = 74
+
     /// The sentence of ruling R2.
     static let notInThisVersion = "not in this version of Aviary"
 
@@ -101,7 +105,7 @@ struct RunCommand: ContextCommand {
             context.printError(RunText.prefix + "the daemon sent no terminal.")
             return ExitStatus.failure
         }
-        return await attach(
+        return await Self.attach(
             terminal, runId: started.reply.runId, filterOn: Self.filterOn(started.reply),
             connection: connection, context: context, services: services)
     }
@@ -111,14 +115,15 @@ struct RunCommand: ContextCommand {
 
     /// Runs the terminal session and prints the result line. When the session ends, the daemon
     /// is asked for the run's final state, so a run the user stopped exits 130 (R15, M2).
-    private func attach(
+    static func attach(
         _ terminal: FileHandle, runId: String, filterOn: Bool, connection: DaemonConnection,
-        context: CLIContext, services: RunServices
+        context: CLIContext, services: RunServices, guest: Bool = false
     ) async -> Int32 {
         let begin = services.clock()
         let session = TerminalSession(
             daemon: terminal.fileDescriptor, standard: services.standard, filterOn: filterOn,
-            signals: services.signals(), exitWait: services.exitWait)
+            signals: services.signals(), exitWait: services.exitWait,
+            guest: guest)
         let outcome = await Task.detached { Result { try session.run() } }.value
         try? terminal.close()
         let elapsed = RunText.duration(services.clock().timeIntervalSince(begin))
@@ -128,18 +133,31 @@ struct RunCommand: ContextCommand {
                 context.printError(RunText.prefix + "stopped after " + elapsed)
                 return result.exitStatus
             }
-            let final = await finalRun(of: runId, connection: connection, services: services)
+            if case .detached = result {
+                context.printError(
+                    RunText.prefix + "detached after " + elapsed + "; the run goes on")
+                return result.exitStatus
+            }
+            let final = await Self.finalRun(
+                of: runId, connection: connection, services: services,
+                settled: result == .daemonGone)
             let state = final?.state
             switch result {
             case .exited where state != .interrupted:
                 context.printError(
                     RunText.prefix
                         + RunText.resultLine(elapsed: elapsed, folder: final?.outputFolder))
+            case .daemonGone where state == .running || state == .paused:
+                // The daemon answers and the run goes on: only this terminal was cut (B-2).
+                context.printError(
+                    RunText.prefix + "this terminal was disconnected after " + elapsed
+                        + "; the run goes on")
+                return Self.disconnectedStatus
             case .daemonGone where state != .interrupted:
                 context.printError(
                     RunText.prefix + "the Aviary daemon went away after " + elapsed
                         + "; the run was interrupted")
-            case .abandoned:
+            case .abandoned, .detached:
                 break
             default:
                 // Interrupted while the daemon still answers: the user stopped it.
@@ -155,8 +173,9 @@ struct RunCommand: ContextCommand {
 
     /// The run's state as the daemon has it, or nil when the daemon cannot say. A state that is
     /// not final yet is asked for again a few times: the end of the stream can come first.
-    private func finalRun(
-        of runId: String, connection: DaemonConnection, services: RunServices
+    private static func finalRun(
+        of runId: String, connection: DaemonConnection, services: RunServices,
+        settled: Bool = false
     ) async -> RunSummary? {
         let final: Set<RunState> = [.completed, .failed, .interrupted]
         var state: RunSummary?
@@ -169,6 +188,10 @@ struct RunCommand: ContextCommand {
                 return nil
             }
             if let state, final.contains(state.state) { return state }
+            // A cut terminal of a live run needs no wait: the state will not change for it.
+            if settled, let state, state.state == .running || state.state == .paused {
+                return state
+            }
             if attempt < 5 { try? await Task.sleep(nanoseconds: 200_000_000) }
         }
         return state

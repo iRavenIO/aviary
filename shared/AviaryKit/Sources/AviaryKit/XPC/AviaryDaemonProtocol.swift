@@ -75,6 +75,14 @@ public protocol AviaryDaemonProtocol {
             ) -> Void
     )
 
+    /// `attachRun(runId) -> FileHandle` (spec 14.1, plan ruling T3): one more terminal on a
+    /// Running run. The reply is `(terminal, error)`; exactly one is non-nil. A run that is not
+    /// Running is refused with `invalidState`. Additive: the protocol version stays 1.
+    func attachRun(
+        runId: String,
+        reply: @escaping @Sendable (_ terminal: FileHandle?, _ error: Data?) -> Void
+    )
+
     /// `stopRun(runId) -> RunSummary`.
     func stopRun(
         runId: String,

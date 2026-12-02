@@ -292,6 +292,22 @@ list of known failures.
 Reason: the preview is the first build a person reads on screen, and text below the
 contrast rule is a fault of the spec's table, not a choice.
 
+### C6. `previewRun` is not built in v1 (spec 14.1)
+
+The specification lists `previewRun(StartRunRequest) -> RunPreview` among the daemon's methods. Its only consumer is the New Run sheet, which ADR 0006 defers past v1.
+
+Change, decided by the managing session on 2 December 2026 (M2b ruling T2): v1 does not build `previewRun`. The effective configuration with origins stays available through `effectiveConfig`. The method comes back with the New Run sheet.
+
+Reason: a method without a caller cannot be tested against a use, and splitting the start of a run into "decide" and "do" for it would change the path every run takes.
+
+### C7. Build progress is pulled, not pushed (spec 14.1)
+
+The specification lists `subscribeBuild(buildId, sink)`, a sink in the client that the daemon calls with progress and log lines.
+
+Change, decided by the managing session on 2 December 2026 (M2b ruling T14): v1 builds `readBuildLog(buildId, offset)` in its place. One call returns at most 64 KiB of the log, the next offset and whether the build has ended. `listBuilds` and `imageStatus` give the state. `aviary image build` and `aviary image logs -f` ask once a second.
+
+Reason: a pull cannot flood a client, and the daemon keeps no list of sinks and no rule for a slow one. A build log grows by a few lines a second, so a pull once a second loses nothing a person can see. The sink can come back if a screen needs it.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

@@ -257,6 +257,98 @@ With the folders under `~/Library/Caches/aviary-m6-trial`, on real VMs, on 2 Dec
 - Known and left: two copies of the app at once disturb each other; a preview folder with a
   space in its path gives a Dashboard command that must be quoted by hand.
 
-## 6. M3 and later
+## 6. M2b, waves A and B: attach, recording, pauses, folder access
+
+Plan and rulings: `docs/plans/m2b-plan.md` (T1 to T13). Reviews: `docs/plans/m2b-review-a.md`
+and `docs/plans/m2b-review-b.md`.
+
+### 6.1 Automated runs on real VMs
+
+| Step | Command | Expected |
+|---|---|---|
+| 6.1.1 | `df -g / \| tail -1` | At least 15 GB free |
+| 6.1.2 | `swift build --product aviary --product aviaryd` | Ends without an error |
+| 6.1.3 | `AVIARY_ALLOW_VM=1 AVIARY_LOAD_WARN_ONLY=1 scripts/test-wrap.sh make m2b-integration` | `run-attach` and `run-cast` end with exit 0 (about 10 minutes) |
+
+What they cover: `run-attach` (a second terminal joins a run and sees no earlier output; input
+and output reach both; the last resize wins; a fifth terminal is refused with exit 69; an
+attached terminal that is hung up leaves alone with exit 129 and the run goes on; every terminal
+exits with the run's code; an attach after the end is refused) and `run-cast` (the recording
+`runs/<id>/terminal.cast`: mode 0600, asciicast version 2, output and resize events only, a
+line typed without echo is nowhere in the file).
+
+### 6.2 Attach by hand
+
+Use the set-up of 4.2 (steps 4.2.1 and 4.2.2), so that a run is open in terminal B.
+
+| Step | Do | Expected |
+|---|---|---|
+| 6.2.1 | Terminal C: `.build/hands-on-aviary ps`, then `.build/hands-on-aviary attach <run id>` | No banner and no earlier output. Press Return: a prompt appears |
+| 6.2.2 | Type `echo hello` in terminal C | The line and its output show in terminals B and C |
+| 6.2.3 | Resize the window of terminal C, then `stty size` | The size of terminal C's window. Terminal B may now wrap wrongly; that is expected (the last resize wins) |
+| 6.2.4 | Close the window of terminal C | The run in terminal B goes on: `echo still` answers |
+| 6.2.4b | Note: Ctrl-D typed in an attached terminal is input for the shell, as in any terminal, and ends the run for everyone | |
+| 6.2.5 | Attach again in a new terminal C, then press Ctrl-C there during `sleep 30` | The sleep ends in both; both terminals stay |
+| 6.2.6 | Open three more terminals with `attach`, then a fifth | The fifth prints that the run has its 4 terminals and exits 69 |
+| 6.2.7 | Terminal B: `exit 3` | Every terminal ends; `echo $?` prints 3 in each |
+| 6.2.8 | `.build/hands-on-aviary attach <the same run id>` | Refused with a sentence; exit 70 |
+
+### 6.3 The recording
+
+| Step | Do | Expected |
+|---|---|---|
+| 6.3.1 | After a run of 6.2, find the file: `find "$TMPDIR" ~/Library/Caches -name terminal.cast 2>/dev/null \| tail -1` | One file per run, in `runs/<run id>/` of the scratch data folder |
+| 6.3.2 | `stat -f '%Lp' <file>`; `head -1 <file>` | `600`; a JSON line with `"version": 2` |
+| 6.3.3 | Optional, if `asciinema` is installed: `asciinema play <file>` | The session plays back. Nothing in Aviary plays it before M5 |
+| 6.3.4 | In a run, type `read -s X`, then a word, then Return; end the run; `grep -c <the word> <file>` | `0`. Input is never recorded. A password that a program prints is recorded, since the file holds the unfiltered output |
+
+### 6.4 Sleep and wake (owner only)
+
+The managing session never puts the Mac to sleep. Nothing below has been tried.
+
+| Step | Do | Expected |
+|---|---|---|
+| 6.4.1 | Start a run as in 4.2. Type `date` | A time |
+| 6.4.2 | Apple menu, Sleep. Wait one minute. Wake the Mac | The terminal is as it was |
+| 6.4.3 | Type `date` again; in another terminal `.build/hands-on-aviary ps` | The shell answers. The run is Running, not Paused and not Failed |
+| 6.4.4 | Look at the daemon log in the results folder that terminal A printed | A line for the sleep (the VM paused) and one for the wake (resumed), no heartbeat failure |
+| 6.4.5 | Close the lid for ten minutes during a run, then open it | As 6.4.3 |
+
+### 6.5 Folder access (owner only)
+
+macOS asks once per app before a program reads Desktop, Documents or Downloads. The managing
+session cannot answer that prompt and has never seen it for Aviary.
+
+| Step | Do | Expected |
+|---|---|---|
+| 6.5.1 | Make a project in `~/Documents/aviary-probe` with one file, then run `aviary run` there through the preview's command (section 5) | macOS may ask for access to Documents. Note the name of the program in the prompt: that name is needed for the installer notes |
+| 6.5.2 | Answer "Don't Allow", run again | No VM boots. The run is refused with a sentence that names the folder and System Settings, Privacy & Security, Files and Folders; exit 69 |
+| 6.5.3 | Grant access in System Settings, run again | The run starts |
+| 6.5.4 | Delete `~/Documents/aviary-probe` | |
+
+### 6.6 The tracked-file warning
+
+| Step | Do | Expected |
+|---|---|---|
+| 6.6.1 | In a scratch git project: `echo X=1 > .env; git add -f .env; git commit -m probe`, then `aviary run` | The banner warns that `.env` is tracked now and excluded from the VM, with the count |
+| 6.6.2 | In the VM: `ls -a` | No `.env` |
+
+### 6.7 The login service (owner only, later)
+
+The wrapper around `SMAppService` and the plist are built and tested with a fake. A real
+registration adds a login item and needs a signed Release build, so it waits for M11. Nothing
+to test now.
+
+### 6.8 Not verified by anyone yet
+
+- Everything in 6.2 to 6.6 by hand. `attach` ran only on the test runner's ptys.
+- A real sleep and wake, and the live power-event source at all: the tests drive a fake source.
+- A disk that fills during a run on a real VM (the pause for low disk); tested with fakes.
+- The macOS folder prompt, and which program it names.
+- A real `SMAppService` registration.
+- A terminal that falls 4 MiB behind on a real VM, and the 64 MiB cut of a recording.
+- Attach from the app: no screen calls it before M6 part b.
+
+## 7. M3 and later
 
 Added as each milestone is built.

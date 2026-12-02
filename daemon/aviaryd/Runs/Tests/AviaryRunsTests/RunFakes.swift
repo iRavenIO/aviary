@@ -31,6 +31,8 @@ final class FakeRecords: RunRecords, Sendable {
     private let log: CallLog
     /// Runs whose `move` fails.
     let failMove = Mutex<Set<RunID>>([])
+    /// Every state a `move` asked for, whether or not it was allowed.
+    let asked = Mutex<[RunState]>([])
 
     init(log: CallLog) { self.log = log }
 
@@ -54,8 +56,11 @@ final class FakeRecords: RunRecords, Sendable {
         if failMove.withLock({ $0.contains(id) }) {
             throw AviaryError(.internal, message: "The run records could not be written.")
         }
+        asked.withLock { $0.append(next) }
         let allowed = state.withLock { state -> Bool in
-            guard var run = state.runs[id], run.state.canMove(to: next) else { return false }
+            guard var run = state.runs[id],
+                run.state.canMove(to: next)
+            else { return false }
             run.state = next
             run.startedAt = startedAt ?? run.startedAt
             run.endedAt = endedAt ?? run.endedAt
@@ -321,6 +326,8 @@ final class FakeVMHost: RunVMHost, Sendable {
     let script = Mutex(GuestScript())
     let failStart = Mutex<AviaryError?>(nil)
     let failStop = Mutex<AviaryError?>(nil)
+    /// While true, `stop` waits, so a run stays Ending.
+    let holdStop = Mutex(false)
     /// Called while the VM starts, after its folder exists (a guest that acts early).
     let onStart = Mutex<(@Sendable (FakeChannels) -> Void)?>(nil)
 
@@ -352,6 +359,7 @@ final class FakeVMHost: RunVMHost, Sendable {
 
     func stop(_ id: VMID) async throws(AviaryError) -> VMStopReason {
         log.add("vms.stop")
+        while holdStop.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
         if let error = failStop.withLock({ $0 }) { throw error }
         halt(id)
         return .poweredOff
@@ -472,10 +480,14 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
         try? FileManager.default.removeItem(at: root.appendingPathComponent("vms/\(vm.rawValue)"))
     }
 
+    /// Called with the run folder just before `discardRunFolder` deletes it.
+    let beforeDiscardRun = Mutex<(@Sendable (URL) -> Void)?>(nil)
+
     func discardRunFolder(_ run: RunID) async throws(AviaryError) {
         log.add("workspaces.discardRun")
-        try? FileManager.default.removeItem(
-            at: root.appendingPathComponent("runs/\(run.rawValue)"))
+        let folder = root.appendingPathComponent("runs/\(run.rawValue)")
+        beforeDiscardRun.withLock { $0 }?(folder)
+        try? FileManager.default.removeItem(at: folder)
     }
 }
 
@@ -488,23 +500,36 @@ final class FakeRelay: RunRelay, Sendable {
     func start() { log.add("relay.start") }
     func close() { log.add("relay.close") }
     func fail(_ reason: String) { log.add("relay.fail") }
+    func attach() throws(AviaryError) -> FileHandle {
+        log.add("relay.attach")
+        return FileHandle.nullDevice
+    }
 }
 
 final class FakeRelays: RunRelayFactory, Sendable {
     private let log: CallLog
     let handlers = Mutex<TerminalRelayHandlers?>(nil)
+    /// What the last relay was made for.
+    let context = Mutex<RunRelayContext?>(nil)
+    /// The last relay made.
+    let made = Mutex<(any RunRelay)?>(nil)
     /// When set, the relays are made by this factory (the real socket pair).
     let real = Mutex<(any RunRelayFactory)?>(nil)
     init(log: CallLog) { self.log = log }
 
     func makeRelay(
-        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers
+        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers, run: RunRelayContext
     ) throws(AviaryError) -> RunTerminal {
         log.add("relay.make")
         self.handlers.withLock { $0 = handlers }
+        context.withLock { $0 = run }
         if let real = real.withLock({ $0 }) {
-            return try real.makeRelay(guest: guest, handlers: handlers)
+            let terminal = try real.makeRelay(guest: guest, handlers: handlers, run: run)
+            made.withLock { $0 = terminal.relay }
+            return terminal
         }
-        return RunTerminal(relay: FakeRelay(log: log), client: FileHandle.nullDevice)
+        let relay = FakeRelay(log: log)
+        made.withLock { $0 = relay }
+        return RunTerminal(relay: relay, client: FileHandle.nullDevice)
     }
 }

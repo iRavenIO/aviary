@@ -15,23 +15,26 @@ enum RunSelfTest {
     static let gateCases: [SelfTest.Case] = [
         SelfTest.Case(name: "the eight run scenarios are listed, gated and hosted") {
             let list = Catalog.listing()
-            for name in Catalog.m2Names {
+            for name in Catalog.m2Names + Catalog.m2bNames {
                 guard let scenario = Catalog.find(name) else {
                     throw ScenarioFailure("\(name) is not in the catalog")
                 }
                 try require(list.contains(name), "\(name) is not in --list")
-                try require(scenario.info.boots && scenario.info.task == 17, "\(name) info wrong")
+                // M2 plan task 17, or M2b plan task 9.
+                let task = Catalog.m2bNames.contains(name) ? 9 : 17
+                try require(scenario.info.boots && scenario.info.task == task, "\(name) info wrong")
                 try require(scenario is any HostScenario, "\(name) is not hosted")
                 try require(
                     VMGate.refusal(for: scenario.info, environment: [:]) != nil,
                     "\(name) has no gate")
             }
             try require(Catalog.m2Names.count == 8, "\(Catalog.m2Names.count) names")
+            try require(Catalog.m2bNames.count == 2, "\(Catalog.m2bNames.count) M2b names")
         },
         SelfTest.Case(name: "a run scenario refuses without AVIARY_ALLOW_VM with exit 64") {
             let home = try SelfTest.temporaryFolder()
             defer { try? FileManager.default.removeItem(at: home) }
-            for name in Catalog.m2Names {
+            for name in Catalog.m2Names + Catalog.m2bNames {
                 let code = await RunnerCommand.main([name], environment: [:], home: home)
                 try require(code == 64, "\(name) exited \(code)")
             }

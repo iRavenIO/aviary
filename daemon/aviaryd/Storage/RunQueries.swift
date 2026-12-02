@@ -60,17 +60,18 @@ extension GRDB.Database {
             [imageId.rawValue, version, digest])
     }
 
-    /// Runs that are Queued, Starting or Running, oldest first.
+    /// Runs that are Queued, Starting, Running or Paused, oldest first.
     public func activeRuns() throws -> [Run] {
         try Run.fetchAll(
             self,
             sql: """
-                SELECT * FROM runs WHERE state IN ('queued', 'starting', 'running')
+                SELECT * FROM runs WHERE state IN ('queued', 'starting', 'running', 'paused')
                 ORDER BY id
                 """)
     }
 
-    /// The runs a dead daemon left behind (ruling R12): the same set as `activeRuns`.
+    /// The runs a dead daemon left behind (ruling R12): the same set as `activeRuns`
+    /// (a Paused run is recovered like the others, M2b ruling T12).
     public func runsLeftActive() throws -> [Run] { try activeRuns() }
 
     /// One page of runs, newest first. The id is a ULID, so the id order is the time order.

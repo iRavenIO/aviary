@@ -43,6 +43,22 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(r.payload, pair?.client, r.error)
     }
 
+    func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        if hang { return }
+        guard runId == "run-1" else {
+            let r = XPCEnvelope.reply(
+                Result<RunSummary, AviaryError>.failure(
+                    AviaryError(.invalidState, message: "not running")))
+            reply(nil, r.error)
+            return
+        }
+        guard let pair = terminalPair else {
+            reply(nil, nil)
+            return
+        }
+        reply(pair.client, nil)
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         if hang { return }
         let result: Result<RunSummary, AviaryError> =
@@ -174,6 +190,46 @@ final class XPCRunTests: XCTestCase {
         XCTAssertEqual(got, Data("to-daemon".utf8))
         try daemonEnd.write(contentsOf: Data("to-client".utf8))
         XCTAssertEqual(try terminal.read(upToCount: 9), Data("to-client".utf8))
+    }
+
+    func testAttachRunCarriesTheTerminalAndItsRefusal() async throws {
+        let daemon = FakeDaemon()
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &fds), 0)
+        let clientEnd = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+        let daemonEnd = FileHandle(fileDescriptor: fds[1], closeOnDealloc: true)
+        daemon.terminalPair = (clientEnd, daemonEnd)
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+
+        let terminal = try await connection.attachRun("run-1")
+        try terminal.write(contentsOf: Data("second".utf8))
+        XCTAssertEqual(try daemonEnd.read(upToCount: 6), Data("second".utf8))
+
+        do {
+            _ = try await connection.attachRun("run-2")
+            XCTFail("expected invalidState")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .invalidState)
+        }
+    }
+
+    func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
+        let daemon = FakeDaemon()
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        do {
+            _ = try await connection.attachRun("run-1")
+            XCTFail("expected internal")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .internal)
+        }
     }
 
     func testProtocolMismatchGivesRestartError() async throws {

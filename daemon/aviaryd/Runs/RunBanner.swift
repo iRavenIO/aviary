@@ -69,6 +69,11 @@ public enum RunBanner {
         if workspace.gitDataRemoved {
             out.append(prefix + "no git data in the workspace (.git is a file)")
         }
+        // Amendment A5, plan ruling T7: shown before the run starts. The text names paths in
+        // their printable form only (ruling T10), so it holds no terminal control.
+        if let warning = workspace.trackedExcludedWarning {
+            out.append(prefix + warning)
+        }
         return out
     }
 

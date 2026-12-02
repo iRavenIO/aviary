@@ -17,6 +17,9 @@ public struct WorkspaceBuilder: Sendable {
         public let workspace: CloneWalk.Report
         public let excluded: [ExcludedFile]
         public let git: GitCleanup.Result
+        /// The tracked files that match an excluded pattern (amendment A5, plan ruling T7),
+        /// read from the baseline copy's git index.
+        public let trackedExcluded: TrackedExcludedResult
         /// The lines the banner shows about the workspace.
         public let banner: [String]
     }
@@ -24,6 +27,9 @@ public struct WorkspaceBuilder: Sendable {
     public let data: DataFolder
     public let walk: CloneWalk
     public let exclusions: Exclusions
+    /// Called once the baseline copy is made and before its git index is read. Tests use it
+    /// to change the live project at that moment; it is nil outside tests.
+    var afterBaselineCopy: (@Sendable () -> Void)?
 
     /// - Parameters:
     ///   - vmLocalNames: The folder names that stay inside the VM (`run.filesystem.vmLocal`).
@@ -96,6 +102,11 @@ public struct WorkspaceBuilder: Sendable {
         defer { Darwin.close(stagingFD) }
 
         let baseline = try walk.run(from: project.descriptor, to: baselineFD)
+        afterBaselineCopy?()
+        // Plan rulings T7 and T10: the index is read from the baseline copy, by descriptor,
+        // never from the live project, so a change to the project after the copy cannot alter
+        // what is listed. The listing never throws: a fault gives "not listed" with its reason.
+        let tracked = TrackedExcluded.list(root: baselineFD, exclusions: exclusions)
         let workspace = try walk.run(from: baselineFD, to: stagingFD)
         let excluded = try exclusions.apply(to: stagingFD)
         let git = try GitCleanup().run(on: stagingFD)
@@ -114,11 +125,14 @@ public struct WorkspaceBuilder: Sendable {
         }
         return Outcome(
             baseline: baseline, workspace: workspace, excluded: excluded, git: git,
-            banner: Self.banner(excluded: excluded, git: git, workspace: workspace))
+            trackedExcluded: tracked,
+            banner: Self.banner(
+                excluded: excluded, git: git, workspace: workspace, tracked: tracked))
     }
 
     static func banner(
-        excluded: [ExcludedFile], git: GitCleanup.Result, workspace: CloneWalk.Report
+        excluded: [ExcludedFile], git: GitCleanup.Result, workspace: CloneWalk.Report,
+        tracked: TrackedExcludedResult? = nil
     ) -> [String] {
         var lines = ["dependency folders start empty each run"]
         if !excluded.isEmpty {
@@ -130,7 +144,31 @@ public struct WorkspaceBuilder: Sendable {
         if workspace.skippedSpecial > 0 {
             lines.append("\(workspace.skippedSpecial) special file(s) were not copied")
         }
+        // The warning holds only the printable form of each path (plan ruling T10).
+        if let warning = tracked?.warning { lines.append(warning) }
         return lines
+    }
+
+    /// Plan ruling T6, amendment B9: checks that the daemon can read the project root at
+    /// `path` before a workspace is made or a VM boots. Throws `shareRefused` (exit 69) with a
+    /// sentence that names the folder and where to grant access. Reads only the first entries of
+    /// the folder. `homeFolder` only chooses the sentence.
+    public static func probeProjectFolder(
+        _ path: String, homeFolder: String? = nil
+    ) throws(AviaryError) {
+        try probeProjectFolder(path, homeFolder: homeFolder, system: RealFolderSystem())
+    }
+
+    static func probeProjectFolder(
+        _ path: String, homeFolder: String?, system: any FolderSystem
+    ) throws(AviaryError) {
+        do {
+            try FolderAccess.probe(path, homeFolder: homeFolder, system: system)
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(.internal, message: "Can't read \(path): \(error).")
+        }
     }
 
     /// Moves the workspace from the share folder to `runs/<run-id>/workspace/` after the VM

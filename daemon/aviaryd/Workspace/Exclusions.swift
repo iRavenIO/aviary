@@ -180,6 +180,43 @@ public struct Exclusions: Sendable {
         return hasAuthToken(fileName: name, text: text)
     }
 
+    // MARK: Paths without a file
+
+    /// The reason given for an `.npmrc`, `.pypirc` or `.yarnrc.yml` matched by name alone.
+    public static let authFileByNameReason =
+        "may hold an auth token (matched by name only; the content was not read)"
+
+    /// The reason a path would be kept out of a workspace, judged from the path alone, with no
+    /// file on disk (amendment A5). `path` is relative to the project root and `/` separated.
+    /// It follows `apply(to:)`: a folder on the path that an extra pattern matches excludes
+    /// everything in it, a folder named `.git` is never entered, and the built-in names apply
+    /// to the last part only, unless `isFolder` (a submodule) is set. An `.npmrc`, `.pypirc`
+    /// or `.yarnrc.yml` that no other rule matches gets `authFileByNameReason`.
+    ///
+    /// The path so far is built only when an extra pattern holds a `/`, since only such a
+    /// pattern matches against it: otherwise a deep path would cost time in the square of its
+    /// depth (review A finding 1.2).
+    public func reason(forPath path: String, isFolder: Bool = false) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        let needsPrefix = extraPatterns.contains { $0.contains("/") }
+        var prefix = ""
+        for (index, part) in parts.enumerated() {
+            if needsPrefix { prefix = prefix.isEmpty ? part : prefix + "/" + part }
+            let folder = index < parts.count - 1 || isFolder
+            if !folder, let builtIn = Self.builtInReason(forName: part) { return builtIn }
+            for pattern in extraPatterns
+            where Self.matches(pattern: pattern, name: part, path: prefix) {
+                return "matches the exclude pattern \(pattern)"
+            }
+            if folder {
+                if part.lowercased() == ".git" { return nil }
+            } else if Self.authFileNames.contains(part.lowercased()) {
+                return Self.authFileByNameReason
+            }
+        }
+        return nil
+    }
+
     static func matches(pattern: String, name: String, path: String) -> Bool {
         var text = pattern.trimmingCharacters(in: .whitespaces)
         while text.hasPrefix("./") { text.removeFirst(2) }

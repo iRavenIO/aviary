@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration
 
 build: build-go build-swift app
 
@@ -219,3 +219,23 @@ m2-integration:
 		echo "m2-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
 	done
 	@echo "m2-integration: passed"
+
+# The M2b gate (plan m2b task 9): the M6 part a gate, which runs every Swift test, the runner
+# self-test and a dry run of every scenario. It never boots a VM.
+m2b-gate:
+	@status=0; \
+	$(MAKE) m6-gate || status=$$?; \
+	if [ $$status -eq 0 ]; then echo "m2b-gate: passed"; else echo "m2b-gate: failed" >&2; fi; \
+	exit $$status
+
+# The VM scenarios of M2b plan task 9. They boot VMs, so this target refuses without
+# AVIARY_ALLOW_VM=1.
+M2B_SCENARIOS := run-attach run-cast
+
+m2b-integration:
+	@test "$$AVIARY_ALLOW_VM" = 1 || { echo "m2b-integration: refusing to boot VMs; set AVIARY_ALLOW_VM=1" >&2; exit 1; }
+	$(MAKE) integration-build
+	@set -e; for s in $(M2B_SCENARIOS); do \
+		echo "m2b-integration: $$s"; "$$(swift build --show-bin-path)/aviary-integration" $$s; \
+	done
+	@echo "m2b-integration: passed"

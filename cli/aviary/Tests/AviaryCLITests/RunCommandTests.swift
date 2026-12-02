@@ -422,6 +422,18 @@ final class RunWorld: @unchecked Sendable {
         #expect(!world.stderr.contains("went away"))
     }
 
+    @Test(arguments: [RunState.running, .paused])
+    func aTerminalTheDaemonCutWhileTheRunGoesOnIsNotADaemonFailure(state: RunState) async throws {
+        let world = try RunWorld()
+        let status = try await ended(world, state: state) { close($0) }
+        #expect(status == 74)
+        #expect(world.stderr.contains("this terminal was disconnected"))
+        #expect(world.stderr.contains("the run goes on"))
+        #expect(!world.stderr.contains("went away"))
+        // No wait for a final state: one question is enough.
+        #expect(world.daemon.state.withLock { $0.getRunCalls } == 1)
+    }
+
     @Test func aDaemonThatIsReallyGoneGives75() async throws {
         let world = try RunWorld()
         let status = try await ended(world, state: nil) { close($0) }

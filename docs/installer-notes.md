@@ -61,7 +61,7 @@ What the installer must do:
 |---|---|
 | The preview registers `aviaryd serve` with `launchctl bootstrap gui/<uid>` from a plist in its own root, and boots it out at quit | Tested |
 | The label is `com.iraven.aviary.preview.<8 hex of the root>` | Tested |
-| The release registers the service with `SMAppService` (milestone M2b) | Unknown, not built |
+| The release registers the service with `SMAppService` (milestone M2b) | From the code: the wrapper (`apps/Aviary/Core/Sources/LoginService.swift`) and the plist with `ProgramArguments` are built and tested with a fake. A real registration has never run; it needs a signed build |
 
 What the installer must do:
 

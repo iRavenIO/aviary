@@ -191,9 +191,20 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, after the preview app (M6 part a)
+### State on 2 December 2026, after M2b waves A and B
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- M2b waves A and B are built: plan `docs/plans/m2b-plan.md`, rulings T1 to T13, tasks 1 to 11. Wave A: the git index reader (tracked and excluded files, amendment A5), the cast recorder, the sleep watcher with pause reasons, the folder access probe (amendment B9), the login service wrapper and plist. Wave B: the terminal fan-out with `attachRun`, the command `aviary attach`, the coordinator wiring, the run state Paused, the disk and sleep watches started by `aviaryd serve`.
+- Two independent reviews: `docs/plans/m2b-review-a.md` (wave A, decisions in T10) and `docs/plans/m2b-review-b.md` (wave B: 0 high, 1 medium, 9 low; decisions in T13). All findings are fixed with tests or accepted in a ruling.
+- Real VMs: before the fixes of review B, `run-attach`, `run-cast` and seven of the eight M2a scenarios passed (`run-filter` failed in the base build on an apt download). After the fixes, `run-attach` (9 checks, with the hangup of an attached terminal), `run-cast` and `run-filter` passed. The other seven M2a scenarios were not run again after the fixes.
+- Not exercised: a real sleep, the live power-event source, the macOS folder prompt, a real `SMAppService` registration, a full disk on a real VM. The owner's steps are in `docs/owner-test-plan.md`, section 6.
+- Gates: `make m2b-gate` (no VM) and `make m2b-integration` (needs `AVIARY_ALLOW_VM=1`).
+- Next: wave C of M2b (the image commands behind XPC and saved agent state; `docs/plans/m2b-survey.md`, sections 5 and 7; its rulings are T14 and T15 and its task blocks are tasks 12 to 20 of the plan; nothing of it is built), then M3.
+
+### State on 2 December 2026, after the preview app (M6 part a)
+
+Older than the subsection above.
 
 Notes for the later installer (M11), with each point marked tested, from the code or unknown:
 `docs/installer-notes.md`. Aviary has run on one Mac only (macOS 27.2.1, Apple silicon).

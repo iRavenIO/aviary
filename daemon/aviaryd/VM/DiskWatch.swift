@@ -46,7 +46,8 @@ public actor DiskWatch {
         self.interval = interval
     }
 
-    /// True while VMs stay paused because of the disk.
+    /// True while VMs stay paused because of the disk, or a resume after the disk recovered
+    /// failed.
     public var isPaused: Bool { pausedForDisk }
 
     /// Reads the free space once and pauses or resumes the VMs.
@@ -63,9 +64,11 @@ public actor DiskWatch {
             return paused.isEmpty ? .fine : .paused(paused)
         }
         if pausedForDisk, free >= FreeSpace.runMinimumBytes {
-            pausedForDisk = false
-            let resumed = await manager.resumeAfterDiskPause()
-            return resumed.isEmpty ? .fine : .resumed(resumed)
+            // Plan ruling T10: a failed resume is tried again; while one still failed, the
+            // watch stays in its paused state, so the next check tries once more.
+            let change = await manager.resumeAllRetrying(reason: .disk)
+            pausedForDisk = !change.failed.isEmpty
+            return change.changed.isEmpty ? .fine : .resumed(change.changed)
         }
         return .fine
     }

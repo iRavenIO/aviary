@@ -75,6 +75,9 @@ enum TerminalSessionResult: Sendable, Equatable {
     case daemonGone
     /// The CLI got SIGTERM or SIGHUP, forwarded it, and no exit frame came in time.
     case abandoned(SessionSignal)
+    /// A guest terminal left alone: SIGTERM or SIGHUP (`signal`), or the end of its input (nil).
+    /// Nothing was sent to the agent, and the run goes on for the other terminals (review B-1).
+    case detached(SessionSignal?)
 
     /// The process exit status, as R15 says.
     var exitStatus: Int32 {
@@ -82,6 +85,9 @@ enum TerminalSessionResult: Sendable, Equatable {
         case .exited(let status): status
         case .daemonGone: 75
         case .abandoned(let signal): 128 + signal.number
+        // Spec is silent: a detach by signal exits 128 plus the signal, like a stopped run; a
+        // detach by the end of input is a clean leave and exits 0.
+        case .detached(let signal): signal.map { 128 + $0.number } ?? 0
         }
     }
 }
@@ -92,6 +98,9 @@ final class TerminalSession: @unchecked Sendable {
     private let filterOn: Bool
     private let signals: SessionSignalSource
     private let exitWait: TimeInterval
+    /// An attached terminal is a guest: its hangup, termination and end of input close this
+    /// terminal alone and are never sent to the agent (T13, B-1).
+    private let guest: Bool
 
     private var wake: (read: Int32, write: Int32) = (-1, -1)
     private var saved: termios?
@@ -104,8 +113,10 @@ final class TerminalSession: @unchecked Sendable {
     /// `exitWait` is how long to wait for the exit frame after SIGTERM or SIGHUP.
     init(
         daemon: Int32, standard: StandardDescriptors = .process, filterOn: Bool,
-        signals: SessionSignalSource = SystemSignalSource(), exitWait: TimeInterval = 2
+        signals: SessionSignalSource = SystemSignalSource(), exitWait: TimeInterval = 2,
+        guest: Bool = false
     ) {
+        self.guest = guest
         self.daemon = daemon
         self.standard = standard
         self.filterOn = filterOn
@@ -213,6 +224,10 @@ final class TerminalSession: @unchecked Sendable {
                     case .interrupt: send(.signal(.int))
                     case .windowChange: sendResize()
                     case .terminate, .hangUp:
+                        if guest {
+                            restoreTerminal()
+                            return .detached(signal)
+                        }
                         if pending == nil {
                             pending = signal
                             send(signal == .terminate ? .signal(.term) : .signal(.hup))
@@ -230,6 +245,7 @@ final class TerminalSession: @unchecked Sendable {
                     send(.data(Array(buffer[0..<count])))
                 } else {
                     inputOpen = false
+                    if guest { return .detached(nil) }
                     send(.endOfInput)
                 }
             }

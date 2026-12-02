@@ -53,6 +53,8 @@ enum Catalog {
         RunBoundaryScenario(),
         RunStopScenario(),
         RunFilterScenario(),
+        RunAttachScenario(),
+        RunCastScenario(),
         RunHandsOnScenario(),
     ]
 
@@ -68,6 +70,9 @@ enum Catalog {
         "run-version", "run-shell", "run-resize", "run-pipe", "run-workspace", "run-boundary",
         "run-stop", "run-filter",
     ]
+
+    /// The scenarios of M2b plan task 9, in the order of `M2B_SCENARIOS`.
+    static let m2bNames = ["run-attach", "run-cast"]
 
     static func find(_ name: String) -> (any Scenario)? {
         all.first { $0.info.name == name }

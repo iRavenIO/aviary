@@ -11,8 +11,9 @@ import Testing
 
 private let gib: UInt64 = 1 << 30
 
-/// One VM manager over a temporary data folder, a real database and the fake driver.
-private final class Harness: Sendable {
+/// One VM manager over a temporary data folder, a real database and the fake driver. The
+/// sleep watch tests use it too, with `wrap` to put their own drivers around the fake ones.
+final class Harness: Sendable {
     let home: URL
     let folder: DataFolder
     let database: AviaryDatabase
@@ -26,7 +27,10 @@ private final class Harness: Sendable {
     let manager: VMManager
     let sourceDisk: URL
 
-    init(budgetBytes: UInt64 = 64 * gib) throws {
+    init(
+        budgetBytes: UInt64 = 64 * gib,
+        wrap: ((FakeDriverFactory) -> any VMDriverFactory)? = nil
+    ) throws {
         home = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-vmmanager-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -40,7 +44,7 @@ private final class Harness: Sendable {
         sourceDisk = imageFolder.appendingPathComponent("disk.raw")
         try Data(repeating: 0xA5, count: 64 * 1024).write(to: sourceDisk)
         manager = VMManager(
-            folder: folder, records: records, driverFactory: factory,
+            folder: folder, records: records, driverFactory: wrap?(factory) ?? factory,
             config: LinuxConfig(rosettaAvailability: { .installed }, validator: { _ in }),
             budget: budget, freeBytes: free.function, clock: clock, wallClock: wall.function,
             events: log.handler)
@@ -362,6 +366,49 @@ private final class FakeShare: VerifiedShareFolder {
         #expect(await h.manager.pausedTime(vm.id) == .seconds(107))
         try await h.manager.stop(vm.id)
         #expect(await h.manager.pausedTime(vm.id) == .zero, "an unknown VM has none")
+        await h.remove()
+    }
+
+    /// A VM carries a set of pause reasons and runs only when it is empty (plan ruling T5).
+    @Test func eachPauseReasonEndsOnlyItself() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request())
+        #expect(await h.manager.pauseReasons(of: vm.id).isEmpty)
+        #expect(
+            await h.manager.pauseAll(reason: .sleep, message: "sleep")
+                == VMPauseChange(changed: [vm.id]))
+        #expect(await h.manager.pauseAll(reason: "disk").isEmpty, "already paused")
+        #expect(await h.manager.pauseReasons(of: vm.id) == [.disk, .sleep])
+        #expect(h.driver(0).pauseCalls == 1)
+
+        #expect(await h.manager.resumeAll(reason: .sleep) == VMPauseChange())
+        #expect(await h.manager.pausedVMs == [vm.id], "still paused for disk")
+        #expect(h.driver(0).resumeCalls == 0)
+        #expect(await h.manager.resumeAll(reason: .sleep) == VMPauseChange(), "nothing left")
+
+        #expect(await h.manager.resumeAfterDiskPause() == [vm.id])
+        #expect(h.driver(0).resumeCalls == 1)
+        #expect(await h.manager.pauseReasons(of: vm.id).isEmpty)
+        let changes = h.log.events.filter {
+            switch $0 {
+            case .paused, .resumed: true
+            default: false
+            }
+        }
+        #expect(changes == [.paused(vm.id, "sleep"), .resumed(vm.id)], "one event per change")
+        try await h.manager.stop(vm.id)
+        await h.remove()
+    }
+
+    @Test func aVMPausedForSleepIsStoppedWithoutAskingTheGuest() async throws {
+        let h = try Harness()
+        let vm = try await h.manager.start(h.request())
+        #expect(await eventually { h.records.states(of: vm.id).contains(.running) })
+        _ = await h.manager.pauseAll(reason: .sleep, message: "sleep")
+        try await h.manager.stop(vm.id)
+        #expect(h.driver(0).stopCalls == 1)
+        #expect(h.driver(0).fake.received.isEmpty, "a paused guest is not asked")
+        #expect(await h.manager.pauseReasons(of: vm.id).isEmpty, "a stopped VM has none")
         await h.remove()
     }
 

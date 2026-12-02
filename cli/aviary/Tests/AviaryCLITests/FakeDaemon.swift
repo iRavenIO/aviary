@@ -16,6 +16,9 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         var runs: [RunSummary] = []
         var requests: [StartRunRequest] = []
         var stopped: [String] = []
+        /// The runs `attachRun` was asked for, and the error it answers with.
+        var attached: [String] = []
+        var attachError: AviaryError?
         var noTerminal = false
         /// The state `getRun` reports. Nil: `getRun` fails, as for a daemon that cannot say.
         var finalState: RunState?
@@ -113,6 +116,23 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(
             try! XPCEnvelope.encode(started),
             FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
+    }
+
+    func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        let snapshot = state.withLock { state -> State in
+            state.attached.append(runId)
+            return state
+        }
+        if let error = snapshot.attachError {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        var fds: [Int32] = [0, 0]
+        socketpair(AF_UNIX, SOCK_STREAM, 0, &fds)
+        let daemonEnd = fds[1]
+        let script = snapshot.script
+        DispatchQueue.global().async { script(daemonEnd) }
+        reply(FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
     }
 
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {

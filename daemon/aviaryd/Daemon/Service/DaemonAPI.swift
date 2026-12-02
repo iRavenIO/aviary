@@ -149,6 +149,37 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
+        let services = services
+        let state = state
+        Task {
+            let terminal: FileHandle
+            do throws(AviaryError) {
+                guard !state.isStopping else { throw AviaryError.daemonStopping }
+                let id = try Self.runID(runId)
+                do throws(AviaryError) {
+                    terminal = try await services.runs.attach(id)
+                } catch  where error.code == .notFound {
+                    // A run the coordinator no longer holds but the database knows has ended.
+                    if try await services.reader.get(id) != nil {
+                        throw AviaryError(
+                            .invalidState,
+                            message: "The run \(id.rawValue) is not Running. "
+                                + "Only a Running run can be attached.")
+                    }
+                    throw error
+                }
+            } catch {
+                reply(nil, XPCEnvelope.reply(Result<RunSummary, AviaryError>.failure(error)).error)
+                return
+            }
+            reply(terminal, nil)
+            // As for `startRun`: the system holds its own copy now, and the daemon's must go so
+            // the relay sees the client close (R5).
+            Self.closeDaemonCopy(of: terminal)
+        }
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in

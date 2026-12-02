@@ -225,3 +225,116 @@ final class RelayEvents: Sendable {
         #expect(rig.client.waitForEndOfStream())
     }
 }
+
+/// A guest link whose first send waits until the test lets it go.
+final class GatedLink: TerminalGuestLink {
+    private let frames = Mutex<[TerminalFrame]>([])
+    private let entered = Mutex(false)
+    private let gate: AsyncStream<Void>
+    private let opener: AsyncStream<Void>.Continuation
+
+    init() {
+        (gate, opener) = AsyncStream.makeStream(of: Void.self)
+    }
+
+    func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {
+        let first = entered.withLock { entered -> Bool in
+            defer { entered = true }
+            return !entered
+        }
+        if first {
+            for await _ in gate { break }
+        }
+        frames.withLock { $0.append(frame) }
+    }
+
+    var waiting: Bool { entered.withLock { $0 } }
+    var sent: [TerminalFrame] { frames.withLock { $0 } }
+    func open() { opener.yield() }
+}
+
+/// Review B fixes in the relay (plan ruling T13, B-8 and B-9).
+@Suite struct TerminalRelayReviewTests {
+    // MARK: B-8: a finished leg forwards nothing more
+
+    @Test func aFinishedLegForwardsNothingMoreFromItsRead() async throws {
+        var descriptors: [Int32] = [-1, -1]
+        precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0)
+        let link = GatedLink()
+        let relay = TerminalRelay(clientDescriptor: descriptors[0], guest: link)
+        let client = GuestEnd(descriptor: descriptors[1], terminal: true)
+        relay.start()
+        // One write: the relay reads all four frames in one chunk.
+        var bytes: [UInt8] = []
+        let frames: [TerminalFrame] = [
+            .data(Array("first".utf8)), .resize(rows: 9, columns: 9), .signal(.int),
+            .data(Array("late".utf8)),
+        ]
+        for frame in frames { bytes += try frame.frame(direction: .toGuest).encoded() }
+        #expect(client.send(bytes: bytes))
+        #expect(await eventually { link.waiting })
+        // The leg ends (as `legGone` or the run's end closes it) while its first frame is in
+        // the guest's send.
+        relay.close()
+        link.open()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(link.sent == [.data(Array("first".utf8))])
+    }
+
+    // MARK: B-9: the exit frame never cuts a slow leg
+
+    private final class Lag: Sendable {
+        let lagged = Mutex<[String]>([])
+        let exits = Mutex<[[Int]]>([])
+        let failures = Mutex<[String]>([])
+    }
+
+    /// A relay in fan-out mode whose client has not read anything yet, with output waiting for
+    /// it and `room` bytes left under the limit.
+    private func slowLeg(room: Int) throws -> (TerminalRelay, GuestEnd, Lag) {
+        var descriptors: [Int32] = [-1, -1]
+        precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0)
+        let lag = Lag()
+        // Four frames of 64 KiB: far more than the socket pair holds, so the writer's batch is
+        // still counted while the client does not read.
+        let payload = [UInt8](repeating: 0x43, count: GuestLimits.terminalPayloadBytes)
+        let frameSize = try TerminalFrame.data(payload).frame(direction: .fromGuest).encoded().count
+        let queued = 4 * frameSize
+        let relay = TerminalRelay(
+            clientDescriptor: descriptors[0], guest: LinkRecorder(),
+            handlers: TerminalRelayHandlers(
+                failed: { reason in lag.failures.withLock { $0.append(reason) } },
+                exitDelivered: { code, signal in lag.exits.withLock { $0.append([code, signal]) } },
+                lagged: { reason in lag.lagged.withLock { $0.append(reason) } }),
+            bufferLimit: queued + room)
+        relay.start()
+        for _ in 0..<4 { relay.receive(.data(payload)) }
+        return (relay, GuestEnd(descriptor: descriptors[1], terminal: true), lag)
+    }
+
+    @Test func theExitFrameReachesALegJustUnderTheLimit() async throws {
+        let (relay, client, lag) = try slowLeg(room: 1)
+        defer { relay.close() }
+        relay.receive(.exit(code: 7, signal: 0))
+        #expect(lag.lagged.withLock { $0 }.isEmpty, "the exit frame cut the leg")
+        // The client catches up and gets every frame, the exit last.
+        for _ in 0..<4 { #expect(client.readTerminal(.fromGuest) != nil) }
+        #expect(client.readTerminal(.fromGuest) == .exit(code: 7, signal: 0))
+        #expect(client.waitForEndOfStream())
+        #expect(await eventually { lag.exits.withLock { $0 } == [[7, 0]] })
+        #expect(lag.failures.withLock { $0 }.isEmpty)
+    }
+
+    @Test func aDataFrameStillCutsALegJustUnderTheLimit() async throws {
+        let (relay, client, lag) = try slowLeg(room: 1)
+        defer { relay.close() }
+        relay.receive(.data([1, 2]))
+        #expect(lag.lagged.withLock { $0 }.count == 1)
+        // A later exit frame is not passed to a leg that was cut.
+        relay.receive(.exit(code: 7, signal: 0))
+        var frames: [TerminalFrame] = []
+        while let frame = client.readTerminal(.fromGuest, timeout: 3) { frames.append(frame) }
+        #expect(!frames.contains(.exit(code: 7, signal: 0)))
+        #expect(lag.exits.withLock { $0 }.isEmpty)
+    }
+}

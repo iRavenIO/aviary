@@ -4,11 +4,11 @@ import Foundation
 public enum RunState: String, Sendable, Codable, CaseIterable {
     case queued, starting, running, paused, completed, failed, interrupted
 
-    /// The moves M2a allows (ruling R12): Queued to Starting; Starting to Running; Running to
-    /// Completed; any live state to Failed or Interrupted. A run that reached Running cannot
-    /// become Failed after Starting, but the VM can fail while Running, so Running may fail.
-    /// Spec is silent: Paused is not part of M2a, so no move into or out of it is allowed, and
-    /// an end state never moves again.
+    /// The moves allowed (rulings R12 and M2b T12): Queued to Starting; Starting to Running;
+    /// Running to Completed; any live state to Failed or Interrupted. A run that reached Running
+    /// cannot become Failed after Starting, but the VM can fail while Running, so Running may
+    /// fail. Running may move to Paused and back (M2b ruling T12), and a Paused run may end as
+    /// Completed, Failed or Interrupted. An end state never moves again.
     public func canMove(to next: RunState) -> Bool {
         switch (self, next) {
         case (.queued, .starting), (.starting, .running), (.running, .completed):
@@ -16,6 +16,9 @@ public enum RunState: String, Sendable, Codable, CaseIterable {
         case (.queued, .failed), (.starting, .failed), (.running, .failed):
             return true
         case (.queued, .interrupted), (.starting, .interrupted), (.running, .interrupted):
+            return true
+        case (.running, .paused), (.paused, .running), (.paused, .completed),
+            (.paused, .failed), (.paused, .interrupted):
             return true
         default:
             return false

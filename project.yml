@@ -93,6 +93,9 @@ targets:
           codesign --force --sign "${CODE_SIGN_IDENTITY:--}" --options runtime "${app}/Helpers/av-netstack"
           cp "${go_out}/aviary-guest" "${app}/Resources/guest/aviary-guest-linux-arm64"
           rsync -a --exclude .gitkeep "${SRCROOT}/imagebuilder/templates/" "${app}/Resources/cloud-init/"
+          # The login service plist for SMAppService.agent(plistName:) (spec 15.4, ruling T8).
+          mkdir -p "${app}/Library/LaunchAgents"
+          cp "${SRCROOT}/packaging/com.iraven.aviary.daemon.plist" "${app}/Library/LaunchAgents/com.iraven.aviary.daemon.plist"
           cp "${SRCROOT}/guest/linux/packaging/aviary-guest.service" "${app}/Resources/guest/aviary-guest.service"
           # Agent definitions live in Contents/Resources/agents (spec 12.1); Xcode copies
           # resources flat, so the flat copy is removed.

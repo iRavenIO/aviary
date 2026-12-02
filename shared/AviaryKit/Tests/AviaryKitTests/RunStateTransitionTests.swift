@@ -7,9 +7,11 @@ import Testing
         "queued>starting", "starting>running", "running>completed",
         "queued>failed", "starting>failed", "running>failed",
         "queued>interrupted", "starting>interrupted", "running>interrupted",
+        "running>paused", "paused>running", "paused>completed", "paused>failed",
+        "paused>interrupted",
     ]
 
-    @Test func exactlyTheMovesOfRulingR12AreAllowed() {
+    @Test func exactlyTheMovesOfRulingsR12AndT12AreAllowed() {
         for from in RunState.allCases {
             for to in RunState.allCases {
                 let expected = Self.allowed.contains("\(from.rawValue)>\(to.rawValue)")

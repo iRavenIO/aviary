@@ -121,13 +121,33 @@ struct LiveProjectShare: RunProjectShare {
 public struct LiveRunWorkspaces: RunWorkspaces {
     private let data: DataFolder
     private let forbidden: ForbiddenFolders
+    private let folderProbe: @Sendable (String) throws(AviaryError) -> Void
 
-    public init(data: DataFolder, forbidden: ForbiddenFolders) {
+    /// - Parameters:
+    ///   - folderProbe: the check that the daemon can read a project root (plan ruling T6).
+    ///     The default reads the folder's first entries; a test passes a fake.
+    public init(
+        data: DataFolder, forbidden: ForbiddenFolders,
+        folderProbe: (@Sendable (String) throws(AviaryError) -> Void)? = nil
+    ) {
         self.data = data
         self.forbidden = forbidden
+        if let folderProbe {
+            self.folderProbe = folderProbe
+        } else {
+            let home = forbidden.homeFolder
+            @Sendable func probe(_ path: String) throws(AviaryError) {
+                try WorkspaceBuilder.probeProjectFolder(path, homeFolder: home)
+            }
+            self.folderProbe = probe
+        }
     }
 
+    /// Plan ruling T6, amendment B9: the folder probe comes first, so a folder macOS or the
+    /// file mode denies is refused with `shareRefused` and its own sentence, before a run
+    /// record exists, before the workspace is made and before any VM boots.
     public func openProject(path: String) throws(AviaryError) -> any RunProjectShare {
+        try folderProbe(path)
         let root = try Self.mapped { try ShareRoot.open(path: path, forbidden: forbidden) }
         let share = LiveProjectShare(root: root)
         do {
@@ -161,7 +181,8 @@ public struct LiveRunWorkspaces: RunWorkspaces {
                     vmLocalFolders: Self.vmLocalFolders(
                         names: config.vmLocalNames, skipped: outcome.baseline.skippedVMLocal),
                     excludedCount: outcome.excluded.count,
-                    gitDataRemoved: outcome.git.gitData == .removed)
+                    gitDataRemoved: outcome.git.gitData == .removed,
+                    trackedExcludedWarning: outcome.trackedExcluded.warning)
             }.value
         }
     }
@@ -292,30 +313,60 @@ public struct LiveRunVMHost: RunVMHost {
     }
 }
 
-/// Makes the socket pair of a run and the relay on one end (spec 14.3).
+/// Makes the fan-out of a run and attaches its first terminal (spec 14.3, plan ruling T3). With
+/// `runFolder` set, the run's terminal is recorded in that folder (ruling T4).
+/// A relay that records the run's terminal (ruling T4). Before the coordinator deletes a run
+/// folder it waits here until the recorder has closed its file, so the recorder never creates
+/// `terminal.cast` in a folder that is being deleted (review B, B-10).
+public protocol RunRelayRecording: Sendable {
+    /// Returns once the recording's file is closed, after the relay was closed.
+    func recordingClosed() async
+}
+
+extension TerminalFanOut: RunRelayRecording {}
+
 public struct LiveRunRelays: RunRelayFactory {
     private let bufferLimit: Int
+    private let runFolder: (@Sendable (RunID) -> String)?
+    private let clock: any TelemetryClock
+    private let recordingStopped: (@Sendable (RunID, String) -> Void)?
 
-    public init(bufferLimit: Int = TerminalRelay.defaultBufferLimit) {
+    /// `recordingStopped` hears why a recording could not open or stopped, once per run (ruling
+    /// T11); the daemon logs it.
+    public init(
+        bufferLimit: Int = TerminalFanOut.lagLimit,
+        runFolder: (@Sendable (RunID) -> String)? = nil,
+        clock: any TelemetryClock = SuspendingTelemetryClock(),
+        recordingStopped: (@Sendable (RunID, String) -> Void)? = nil
+    ) {
+        self.recordingStopped = recordingStopped
         self.bufferLimit = bufferLimit
+        self.runFolder = runFolder
+        self.clock = clock
     }
 
     public func makeRelay(
-        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers
+        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers, run: RunRelayContext
     ) throws(AviaryError) -> RunTerminal {
-        var pair: [Int32] = [-1, -1]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
-            throw AviaryError(
-                .internal,
-                message: "No terminal socket could be made: \(String(cString: strerror(errno)))")
+        let recording = runFolder.map {
+            TerminalRecording(
+                runFolderPath: $0(run.runId), columns: run.columns, rows: run.rows, clock: clock)
         }
-        for descriptor in pair { _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC) }
-        // The relay owns pair[0]. The client's handle is the only reference to pair[1], so the
-        // relay sees the end of the stream when the client closes it.
-        let relay = TerminalRelay(
-            clientDescriptor: pair[0], guest: guest, handlers: handlers, bufferLimit: bufferLimit)
-        return RunTerminal(
-            relay: relay, client: FileHandle(fileDescriptor: pair[1], closeOnDealloc: true))
+        let runId = run.runId
+        let stopped = recordingStopped
+        let handler: (@Sendable (String) -> Void)? =
+            stopped == nil ? nil : { @Sendable reason in stopped?(runId, reason) }
+        let fanOut = TerminalFanOut(
+            guest: guest, handlers: handlers, recording: recording, lagLimit: bufferLimit,
+            recordingStopped: handler)
+        do {
+            // The client's handle is the only reference to its end, so the relay sees the
+            // client's close.
+            return RunTerminal(relay: fanOut, client: try fanOut.attach())
+        } catch {
+            fanOut.close()
+            throw error
+        }
     }
 }
 

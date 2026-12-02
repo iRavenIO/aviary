@@ -22,15 +22,22 @@ public struct TerminalRelayHandlers: Sendable {
     public var failed: @Sendable (String) -> Void
     /// The `exit` frame reached the client and the relay closed the socket.
     public var exitDelivered: @Sendable (_ code: Int, _ signal: Int) -> Void
+    /// Set by the fan-out (plan ruling T3): a client that falls `bufferLimit` bytes behind is
+    /// cut alone instead of failing the run. The relay drops what waits for it, writes one
+    /// sentence on its terminal, closes it and reports the reason here; nothing else is reported
+    /// for it afterwards. When nil, a slow client goes to `failed` (one terminal, M2a).
+    public var lagged: (@Sendable (String) -> Void)?
 
     public init(
         clientClosed: @escaping @Sendable () -> Void = {},
         failed: @escaping @Sendable (String) -> Void = { _ in },
-        exitDelivered: @escaping @Sendable (Int, Int) -> Void = { _, _ in }
+        exitDelivered: @escaping @Sendable (Int, Int) -> Void = { _, _ in },
+        lagged: (@Sendable (String) -> Void)? = nil
     ) {
         self.clientClosed = clientClosed
         self.failed = failed
         self.exitDelivered = exitDelivered
+        self.lagged = lagged
     }
 }
 
@@ -46,12 +53,25 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
     /// Spec is silent: how much of the guest's output may wait for a slow client. 4 MiB.
     public static let defaultBufferLimit = 4 * 1_048_576
 
+    /// Spec is silent: how long a client that was cut for lag has to take the sentence that
+    /// says so before its socket is closed anyway. One second.
+    public static let cutGrace = Duration.seconds(1)
+
+    /// The sentence a client that was cut for lag finds on its terminal (plan ruling T3).
+    public static func cutSentence(bufferLimit: Int) -> String {
+        "\r\n[Aviary: this terminal was closed because more than \(bufferLimit) bytes of the "
+            + "agent's output waited for it. The run goes on.]\r\n"
+    }
+
     private struct State {
         var queue: [[UInt8]] = []
         var buffered = 0
         var finished = false
         var exit: (code: Int, signal: Int)?
         var started = false
+        /// Cut for lag: only the sentence is written, input is no longer forwarded, and nothing
+        /// is reported after `lagged`.
+        var cut = false
     }
 
     private let client: FileDescriptorConnection
@@ -117,10 +137,25 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
             fail("The guest sent a terminal frame the relay refuses: \(error.message)")
             return
         }
-        enum Outcome { case queued, tooSlow, ignored }
+        enum Outcome { case queued, tooSlow, cut, ignored }
+        let cutsAlone = handlers.lagged != nil
+        let sentence = cutsAlone ? cutFrame() : []
+        let isExit: Bool
+        if case .exit = frame { isExit = true } else { isExit = false }
         let outcome = state.withLock { state -> Outcome in
-            guard !state.finished, state.exit == nil else { return .ignored }
-            guard state.buffered + bytes.count <= bufferLimit else { return .tooSlow }
+            guard !state.finished, state.exit == nil, !state.cut else { return .ignored }
+            // The exit frame is the last one and small, so it is queued past the limit: it never
+            // cuts or fails a slow client, which would then never learn the exit code (review B,
+            // B-9). The limit holds for every other frame.
+            guard isExit || state.buffered + bytes.count <= bufferLimit else {
+                guard cutsAlone else { return .tooSlow }
+                // What waits is dropped; only the batch in the writer is still counted.
+                let dropped = state.queue.reduce(0) { $0 + $1.count }
+                state.queue = [sentence]
+                state.buffered += sentence.count - dropped
+                state.cut = true
+                return .cut
+            }
             state.queue.append(bytes)
             state.buffered += bytes.count
             if case .exit(let code, let signal) = frame { state.exit = (code, signal) }
@@ -132,20 +167,39 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
             fail(
                 "The client's terminal is too slow: more than \(bufferLimit) bytes of the "
                     + "agent's output wait for it.")
+        case .cut:
+            wakeContinuation.yield()
+            // The writer closes the socket once the sentence is written; a client that does not
+            // read at all is closed after the grace.
+            let grace = Task { [weak self] in
+                guard (try? await Task.sleep(for: Self.cutGrace)) != nil else { return }
+                self?.close()
+            }
+            tasks.withLock { $0.append(grace) }
+            handlers.lagged?(
+                "A terminal was too slow and was closed: more than \(bufferLimit) bytes of the "
+                    + "agent's output waited for it.")
         case .ignored: break
         }
+    }
+
+    private func cutFrame() -> [UInt8] {
+        let text = Array(Self.cutSentence(bufferLimit: bufferLimit).utf8)
+        return (try? TerminalFrame.data(text).frame(direction: .fromGuest).encoded()) ?? []
     }
 
     /// Writes queued frames to the client. After the `exit` frame is written, closes the socket.
     private func writeClient() async {
         for await _ in wake {
             while true {
-                let (batch, exit) = state.withLock { state -> ([UInt8], (Int, Int)?) in
-                    guard !state.finished else { return ([], nil) }
+                let (batch, exit, cut) = state.withLock {
+                    state -> ([UInt8], (Int, Int)?, Bool) in
+                    guard !state.finished else { return ([], nil, false) }
                     let bytes = state.queue.flatMap { $0 }
                     state.queue = []
                     // Frames after `exit` are never queued, so an exit in this state is last.
-                    return (bytes, state.exit.map { ($0.code, $0.signal) })
+                    // After a cut nothing is queued after the sentence.
+                    return (bytes, state.exit.map { ($0.code, $0.signal) }, state.cut)
                 }
                 if batch.isEmpty { break }
                 do {
@@ -155,6 +209,10 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
                     return
                 }
                 state.withLock { $0.buffered -= batch.count }
+                if cut {
+                    close()
+                    return
+                }
                 if let exit {
                     if finish() { handlers.exitDelivered(exit.0, exit.1) }
                     return
@@ -192,6 +250,12 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
                     return
                 }
                 guard let frame else { break }
+                // A client that was cut for lag, or a leg that has finished, sends nothing more
+                // to the guest from the rest of its read (review B, B-8).
+                if state.withLock({ $0.cut || $0.finished }) {
+                    close()
+                    return
+                }
                 do {
                     try await guest.sendTerminal(frame)
                 } catch {
@@ -202,16 +266,17 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
         }
     }
 
-    /// Ends the relay once. True for the caller that ended it.
+    /// Ends the relay once. True for the caller that ended it, unless the client was cut for
+    /// lag: that was reported already, so nothing more is.
     private func finish() -> Bool {
-        let first = state.withLock { state -> Bool in
+        let (first, cut) = state.withLock { state -> (Bool, Bool) in
             defer { state.finished = true }
-            return !state.finished
+            return (!state.finished, state.cut)
         }
         guard first else { return false }
         wakeContinuation.finish()
         client.close()
         for task in tasks.withLock({ $0 }) { task.cancel() }
-        return true
+        return !cut
     }
 }

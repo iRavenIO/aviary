@@ -195,12 +195,18 @@ public struct RunWorkspaceOutcome: Sendable, Equatable {
     public var excludedCount: Int
     /// True when `.git` was a file, so the workspace has no git data (R11).
     public var gitDataRemoved: Bool
+    /// The warning about tracked files that match an excluded pattern (amendment A5, plan
+    /// ruling T7), or nil. It holds only the printable form of each path.
+    public var trackedExcludedWarning: String?
 
-    public init(vmLocalFolders: [String] = [], excludedCount: Int = 0, gitDataRemoved: Bool = false)
-    {
+    public init(
+        vmLocalFolders: [String] = [], excludedCount: Int = 0, gitDataRemoved: Bool = false,
+        trackedExcludedWarning: String? = nil
+    ) {
         self.vmLocalFolders = vmLocalFolders
         self.excludedCount = excludedCount
         self.gitDataRemoved = gitDataRemoved
+        self.trackedExcludedWarning = trackedExcludedWarning
     }
 }
 
@@ -278,15 +284,18 @@ public protocol RunVMHost: Sendable {
 
 // MARK: Terminal relay
 
-/// The relay between the client's socket and the guest's terminal channel. `TerminalRelay`
-/// conforms.
+/// The relay between the clients' terminals and the guest's terminal channel (plan ruling T3).
+/// `TerminalFanOut` conforms.
 public protocol RunRelay: TerminalReceiver {
     func start()
     func close()
     func fail(_ reason: String)
+    /// One more terminal: the client's end of a new socket pair. Throws `capacity` at the
+    /// terminal limit and `invalidState` once the terminal has ended.
+    func attach() throws(AviaryError) -> FileHandle
 }
 
-extension TerminalRelay: RunRelay {}
+extension TerminalFanOut: RunRelay {}
 
 /// A relay and the client's end of its socket pair.
 public struct RunTerminal: Sendable {
@@ -301,9 +310,24 @@ public struct RunTerminal: Sendable {
     }
 }
 
+/// What a relay needs to know of its run: the run folder holds the recording (ruling T4), and
+/// the first terminal size is the recording's first size.
+public struct RunRelayContext: Sendable, Equatable {
+    public var runId: RunID
+    public var columns: Int
+    public var rows: Int
+
+    public init(runId: RunID, columns: Int, rows: Int) {
+        self.runId = runId
+        self.columns = columns
+        self.rows = rows
+    }
+}
+
 public protocol RunRelayFactory: Sendable {
+    /// The relay of a run with its first terminal attached.
     func makeRelay(
-        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers
+        guest: any TerminalGuestLink, handlers: TerminalRelayHandlers, run: RunRelayContext
     ) throws(AviaryError) -> RunTerminal
 }
 

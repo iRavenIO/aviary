@@ -102,10 +102,13 @@ final class Harness: @unchecked Sendable {
         sessionEnd = fds[1]
     }
 
-    func start(_ standard: StandardDescriptors, filter: Bool = true, exitWait: TimeInterval = 2) {
+    func start(
+        _ standard: StandardDescriptors, filter: Bool = true, exitWait: TimeInterval = 2,
+        guest: Bool = false
+    ) {
         let session = TerminalSession(
             daemon: sessionEnd, standard: standard, filterOn: filter, signals: signals,
-            exitWait: exitWait)
+            exitWait: exitWait, guest: guest)
         Thread.detachNewThread {
             do {
                 let outcome = try session.run()
@@ -184,6 +187,72 @@ final class Harness: @unchecked Sendable {
         #expect(h.finish() == .exited(status: 129))
         #expect(!isRaw(tty.b))
         closeAll([tty.a, tty.b, out.a, out.b])
+        h.close()
+    }
+
+    /// A guest that is told to leave sends nothing to the agent, restores the terminal and exits.
+    @Test(arguments: [SessionSignal.terminate, .hangUp])
+    func aGuestDetachesOnATerminationSignalAndSendsNothing(signal: SessionSignal) {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b), guest: true)
+        #expect(waitFor { isRaw(tty.b) })
+        h.signals.send(signal)
+        #expect(h.finish() == .detached(signal))
+        #expect(h.result.withLock { $0 }?.exitStatus == 128 + signal.number)
+        #expect(!isRaw(tty.b))
+        // The session never wrote a frame; close its end and read what the daemon side got.
+        Darwin.close(h.sessionEnd)
+        let got = readUntil(h.daemonEnd) { _ in false }
+        #expect(frames(got, .toGuest).isEmpty)
+        closeAll([tty.a, tty.b, out.a, out.b, h.daemonEnd])
+    }
+
+    @Test func aGuestDetachesAtTheEndOfInputAndSendsNoEndOfInputFrame() {
+        let h = Harness()
+        let input = Pair.pipePair()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: input.a, output: out.b, error: out.b), guest: true)
+        Darwin.close(input.b)
+        let outcome = h.finish()
+        #expect(outcome == .detached(nil))
+        #expect(outcome?.exitStatus == 0)
+        Darwin.close(h.sessionEnd)
+        let got = readUntil(h.daemonEnd) { _ in false }
+        #expect(frames(got, .toGuest).isEmpty)
+        closeAll([input.a, out.a, out.b, h.daemonEnd])
+    }
+
+    @Test func aGuestStillSendsKeystrokesAndTheInterruptSignal() {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b), guest: true)
+        #expect(waitFor { isRaw(tty.b) })
+        writeAll(tty.a, [0x03])
+        h.signals.send(.interrupt)
+        let got = readUntil(h.daemonEnd) { frames($0, .toGuest).count >= 2 }
+        let sent = frames(got, .toGuest)
+        #expect(sent.contains(.data([0x03])))
+        #expect(sent.contains(.signal(.int)))
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))
+        #expect(h.finish() == .exited(status: 0))
+        closeAll([tty.a, tty.b, out.a, out.b])
+        h.close()
+    }
+
+    @Test func aRunTerminalStillSendsTheEndOfInput() {
+        let h = Harness()
+        let input = Pair.pipePair()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: input.a, output: out.b, error: out.b))
+        Darwin.close(input.b)
+        let got = readUntil(h.daemonEnd) { frames($0, .toGuest).contains(.endOfInput) }
+        #expect(frames(got, .toGuest).contains(.endOfInput))
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))
+        #expect(h.finish() == .exited(status: 0))
+        closeAll([input.a, out.a, out.b])
         h.close()
     }
 

@@ -268,4 +268,109 @@ private struct World {
         }
         #expect(world.tree.read("data/runs/\(world.run.rawValue)/workspace/old") == "old")
     }
+
+    // MARK: Tracked excluded files (amendment A5, plan rulings T7 and T10)
+
+    private func writeIndex(_ world: World, _ paths: [String]) throws {
+        try world.tree.folder("home/Projects/web/.git")
+        try Data(IndexBytes.index(version: 2, paths.map { IndexBytes.Entry($0) })).write(
+            to: URL(fileURLWithPath: world.tree.full("home/Projects/web/.git/index")))
+    }
+
+    @Test func trackedExcludedFilesAreListedForTheBanner() throws {
+        let world = try World()
+        try world.fillProject()
+        try writeIndex(world, [".env", "README.md", "certs/site.pem", "src/main.swift"])
+        let outcome = try world.builder().build(
+            project: try world.openProject(), share: try world.openShare(), run: world.run,
+            vm: world.vm)
+        #expect(outcome.trackedExcluded.files.map(\.path) == [".env", "certs/site.pem"])
+        let warning = try #require(outcome.trackedExcluded.warning)
+        #expect(warning.hasPrefix("2 files tracked now match excluded patterns."))
+        #expect(outcome.banner.contains(warning))
+    }
+
+    /// Security negative test: the index is read from the baseline copy. A project whose
+    /// index is swapped after the copy must not change what is listed.
+    @Test func theIndexIsReadFromTheBaselineNotTheLiveProject() throws {
+        let world = try World()
+        try world.fillProject()
+        try writeIndex(world, [".env", "README.md"])
+        var builder = world.builder()
+        let indexPath = world.tree.full("home/Projects/web/.git/index")
+        builder.afterBaselineCopy = {
+            // The live project changes after the copy: another index, then no index at all
+            // would both give a different answer if the live project were read.
+            let swapped = IndexBytes.index(
+                version: 2, ["id_rsa", "README.md"].map { IndexBytes.Entry($0) })
+            try? Data(swapped).write(
+                to: URL(fileURLWithPath: indexPath))
+        }
+        let outcome = try builder.build(
+            project: try world.openProject(), share: try world.openShare(), run: world.run,
+            vm: world.vm)
+        #expect(outcome.trackedExcluded.files.map(\.path) == [".env"])
+        #expect(outcome.trackedExcluded.warning?.contains("id_rsa") == false)
+    }
+
+    /// Security negative test: a tracked path can hold terminal controls. The banner gets only
+    /// the printable form.
+    @Test func theBannerHoldsOnlyThePrintableFormOfAPath() throws {
+        let world = try World()
+        try world.fillProject()
+        try writeIndex(world, ["\u{1B}]0;title\u{07}x/.env", "a\nb.pem", "\u{202E}x.key"])
+        let outcome = try world.builder().build(
+            project: try world.openProject(), share: try world.openShare(), run: world.run,
+            vm: world.vm)
+        let warning = try #require(outcome.trackedExcluded.warning)
+        for line in outcome.banner {
+            #expect(!line.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F })
+            #expect(!line.unicodeScalars.contains { $0.value == 0x202E })
+        }
+        #expect(warning.contains("\\u{1b}") && warning.contains("\\u{a}"))
+        #expect(outcome.banner.contains(warning))
+    }
+
+    @Test func aDamagedIndexDoesNotFailTheBuild() throws {
+        let world = try World()
+        try world.fillProject()
+        try world.tree.write("home/Projects/web/.git/index", "not an index")
+        let outcome = try world.builder().build(
+            project: try world.openProject(), share: try world.openShare(), run: world.run,
+            vm: world.vm)
+        #expect(outcome.trackedExcluded.files.isEmpty)
+        #expect(outcome.trackedExcluded.notListedReason != nil)
+        #expect(outcome.trackedExcluded.warning?.hasPrefix("Aviary did not list") == true)
+        #expect(world.tree.exists("data/vms/vm-001/share/workspace/README.md"))
+    }
+
+    @Test func aProjectWithoutGitHasNoTrackedWarning() throws {
+        let world = try World()
+        try world.tree.write("home/Projects/web/README.md", "hello\n")
+        let outcome = try world.builder().build(
+            project: try world.openProject(), share: try world.openShare(), run: world.run,
+            vm: world.vm)
+        #expect(outcome.trackedExcluded.warning == nil)
+        #expect(outcome.banner == ["dependency folders start empty each run"])
+    }
+
+    // MARK: Folder probe (amendment B9, plan ruling T6)
+
+    @Test func theProbeRefusesAFolderItCannotRead() throws {
+        let world = try World()
+        try world.tree.folder("home/Projects/locked")
+        let locked = world.tree.full("home/Projects/locked")
+        chmod(locked, 0)
+        defer { chmod(locked, 0o700) }
+        do {
+            try WorkspaceBuilder.probeProjectFolder(locked, homeFolder: world.tree.full("home"))
+            Issue.record("The probe let an unreadable folder pass.")
+        } catch {
+            #expect(error.code == .shareRefused)
+            #expect(error.message.contains(locked))
+            #expect(error.message.contains("Privacy & Security, Files and Folders"))
+        }
+        try WorkspaceBuilder.probeProjectFolder(
+            world.projectPath, homeFolder: world.tree.full("home"))
+    }
 }

@@ -75,6 +75,12 @@ public actor RunCoordinator {
     private var sessions: [RunID: RunSession] = [:]
     private var reports: [RunID: Report] = [:]
     private var reportOrder: [RunID] = []
+    /// The runs recorded Paused now (ADR 0007, plan ruling T5).
+    private var pausedRuns: Set<RunID> = []
+    /// The VMs paused now, for any reason, as the VM manager last said.
+    private var pausedVMs: Set<VMID> = []
+    /// The runs whose Stop has begun, the Stop grace included (plan ruling T13, B-7).
+    private var stoppingRuns: Set<RunID> = []
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
     /// `resultLine`.
     private static let reportLimit = 256
@@ -158,8 +164,34 @@ public actor RunCoordinator {
             if reports[id] != nil { return }
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
         }
+        // Marked before the event is handled, so an attach in between is refused too.
+        if session.phase < .ending { stoppingRuns.insert(id) }
         deliver(id, .stopRequested)
         _ = await waitForEnd(session)
+    }
+
+    /// Attaches one more terminal to a Running run (spec 3.4, 14.1; plan ruling T3) and returns
+    /// the client's end. The terminal sees the agent's output from now on. A run that is not
+    /// Running, or whose Stop has begun, is refused with `invalidState`, one that is not known
+    /// with `notFound`, and a run with all its terminals with `capacity`. A run recorded Paused
+    /// is live and may be attached (plan ruling T13).
+    public func attach(_ id: RunID) throws(AviaryError) -> FileHandle {
+        guard let session = sessions[id] else {
+            if reports[id] != nil { throw Self.notRunning(id) }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard session.phase == .running, !stoppingRuns.contains(id),
+            let terminal = session.terminal
+        else {
+            throw Self.notRunning(id)
+        }
+        return try terminal.relay.attach()
+    }
+
+    static func notRunning(_ id: RunID) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The run \(id.rawValue) is not Running. Only a Running run can be attached.")
     }
 
     /// Waits until the run has ended and says how. Nil for an id the coordinator never saw.
@@ -177,6 +209,37 @@ public actor RunCoordinator {
     public func resultLine(for id: RunID) -> String? {
         guard let report = reports[id] else { return nil }
         return RunBanner.resultLine(seconds: report.seconds, folder: report.folder)
+    }
+
+    // MARK: Pause (ADR 0007, plan ruling T5)
+
+    /// The VM manager paused or resumed VMs, for disk space or for sleep. `paused` is every VM
+    /// paused now, for any reason. A Running run whose VM is in it is recorded Paused; a Paused
+    /// run whose VM is not is recorded Running again. A run that is not Running yet changes
+    /// when it gets there. A record that cannot be written leaves the run as it was.
+    public func vmPauseChanged(paused: Set<VMID>) async {
+        pausedVMs = paused
+        for id in sessions.keys.sorted() {
+            if let s = sessions[id] { await applyPause(s) }
+        }
+    }
+
+    /// Whether run `id` is recorded Paused now.
+    public func isPaused(_ id: RunID) -> Bool { pausedRuns.contains(id) }
+
+    private func applyPause(_ s: RunSession) async {
+        guard s.phase == .running, let vm = s.vm?.id else { return }
+        let pause = pausedVMs.contains(vm)
+        guard pause != pausedRuns.contains(s.id) else { return }
+        // Marked before the write, so a call that comes while it waits sees the new state.
+        if pause { pausedRuns.insert(s.id) } else { pausedRuns.remove(s.id) }
+        do {
+            try await parts.records.move(
+                s.id, to: pause ? .paused : .running, startedAt: nil, endedAt: nil)
+        } catch {
+            guard s.phase == .running else { return }
+            if pause { pausedRuns.remove(s.id) } else { pausedRuns.insert(s.id) }
+        }
     }
 
     // MARK: Recovery (R12)
@@ -208,7 +271,7 @@ public actor RunCoordinator {
         var kept = parts.workspaces.movedWorkspace(run: run.id) != nil
         var moveFailed = false
         if let vm = run.vmId {
-            if !kept, run.state == .running {
+            if !kept, run.state == .running || run.state == .paused {
                 if (try? await parts.workspaces.finishWorkspace(run: run.id, vm: vm)) != nil {
                     kept = true
                 } else {
@@ -232,6 +295,8 @@ public actor RunCoordinator {
             s.phase = .running
             s.reachedRunning = true
             resolveStart(s, .success(startedRun(s)))
+            // A VM paused while the run was starting makes the run Paused at once.
+            await applyPause(s)
             finish = await supervise(s)
         } catch {
             finish = classify(error, s)
@@ -288,7 +353,9 @@ public actor RunCoordinator {
         try check(s)
 
         let terminal = try parts.relays.makeRelay(
-            guest: vm.channels, handlers: relayHandlers(s.id))
+            guest: vm.channels, handlers: relayHandlers(s.id),
+            run: RunRelayContext(
+                runId: s.id, columns: s.request.columns, rows: s.request.rows))
         s.terminal = terminal
         // The terminal must be attached before the agent starts (task 10).
         await vm.channels.attachTerminal(terminal.relay)
@@ -407,6 +474,7 @@ public actor RunCoordinator {
 
     /// `signal TERM`, then up to the grace for the agent to exit (spec 3.4).
     private func stopAgent(_ s: RunSession, _ cause: RunInterruption) async -> RunFinish {
+        stoppingRuns.insert(s.id)
         try? await s.vm?.channels.send(.signal(.term))
         setTimer(s, .graceOver, after: parts.timings.stopGrace)
         while let event = await nextEvent(s) {
@@ -448,6 +516,8 @@ public actor RunCoordinator {
         case .failed: break
         }
         s.phase = .ending
+        pausedRuns.remove(s.id)
+        stoppingRuns.remove(s.id)
         s.timer?.cancel()
         s.pump?.cancel()
         s.terminal?.relay.close()
@@ -483,6 +553,12 @@ public actor RunCoordinator {
             try? await parts.workspaces.discardVMFolder(vm.id)
         }
         if s.outputFolder == nil {
+            // B-10: the recorder's task may still be about to create `terminal.cast`. The
+            // relay was closed above; wait for the recorder to close its file, so the folder
+            // is deleted with it and nothing is created in it afterwards.
+            if let recorded = s.terminal?.relay as? any RunRelayRecording {
+                await recorded.recordingClosed()
+            }
             try? await parts.workspaces.discardRunFolder(s.id)
         }
         // The client's end of the terminal, when the run never handed it out.

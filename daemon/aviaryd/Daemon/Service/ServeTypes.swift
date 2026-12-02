@@ -14,6 +14,8 @@ protocol RunControlling: Sendable {
     func start(
         _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
     ) async throws(AviaryError) -> RunLaunch
+    /// Attaches one more terminal to a Running run and returns the client's end (ruling T3).
+    func attach(_ id: RunID) async throws(AviaryError) -> FileHandle
     /// Stops a run as Interrupted and returns when it has ended.
     func stop(_ id: RunID) async throws(AviaryError)
     /// The runs that have not ended.

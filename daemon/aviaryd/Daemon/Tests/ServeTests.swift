@@ -122,6 +122,26 @@ final class FakeRuns: RunControlling {
 
     var activeRuns: [RunID] { active.withLock { $0 } }
 
+    /// The runs `attach` refuses as not Running, and the ids it was asked for.
+    let notRunning = Shared<[RunID]>([])
+    let attached = Shared<[RunID]>([])
+
+    func attach(_ id: RunID) async throws(AviaryError) -> FileHandle {
+        attached.withLock { $0.append(id) }
+        if notRunning.withLock({ $0.contains(id) }) {
+            throw AviaryError(.invalidState, message: "The run \(id.rawValue) is not Running.")
+        }
+        guard active.withLock({ $0.contains(id) }) else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        var pair: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+            throw AviaryError(.internal, message: "socketpair failed")
+        }
+        relays.withLock { $0.append(FakeRelayEnd(descriptor: pair[1])) }
+        return FileHandle(fileDescriptor: pair[0], closeOnDealloc: false)
+    }
+
     func recover() async throws(AviaryError) -> [RunID] {
         recoverCalls.withLock { $0 += 1 }
         order.withLock { $0.append("recover") }
@@ -635,6 +655,61 @@ final class RawClient: @unchecked Sendable {
         #expect(await serving.stop() == DaemonExit.success)
     }
 
+    // MARK: attachRun (M2b task 6, ruling T3)
+
+    @Test func attachRunGivesOneMoreTerminalAndDropsTheDaemonsCopy() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let started = try await client.startRun(validRequest())
+        let runId = try #require(RunID(rawValue: started.reply.runId))
+        let second = try await client.attachRun(runId.rawValue)
+        #expect(fixture.runs.attached.withLock { $0 } == [runId])
+        let relay = try #require(fixture.runs.relays.withLock { $0.count == 2 ? $0[1] : nil })
+        try second.write(contentsOf: Data("ping".utf8))
+        #expect(await waitUntil { !relay.received.withLock { $0 }.isEmpty })
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!relay.sawEOF.withLock { $0 })
+        try second.close()
+        #expect(await waitUntil { relay.sawEOF.withLock { $0 } })
+        try started.terminal?.close()
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func attachRunRefusesARunThatIsNotRunning() async throws {
+        let ended = FakeRuns.newID()
+        let fixture = try ServeFixture(stored: [FakeReader.run(ended)])
+        defer { fixture.remove() }
+        let starting = FakeRuns.newID()
+        fixture.runs.active.withLock { $0.append(starting) }
+        fixture.runs.notRunning.withLock { $0 = [starting] }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        // Not Running in the coordinator, and ended (only the database knows it).
+        for id in [starting, ended] {
+            do {
+                _ = try await client.attachRun(id.rawValue)
+                Issue.record("a run that is not Running was attached")
+            } catch let error as AviaryError {
+                #expect(error.code == .invalidState)
+            }
+        }
+        for text in [FakeRuns.newID().rawValue, "not-an-id", String(repeating: "x", count: 5000)] {
+            do {
+                _ = try await client.attachRun(text)
+                Issue.record("an unknown run was attached")
+            } catch let error as AviaryError {
+                #expect(error.code == .notFound)
+                #expect(error.message.count < 200)
+            }
+        }
+        #expect(fixture.runs.relays.withLock { $0.isEmpty })
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
     // MARK: Stop
 
     @Test func aStopEndsActiveRunsThenClosesThenExits0() async throws {
@@ -675,6 +750,9 @@ final class RawClient: @unchecked Sendable {
             let good = FakeRuns()
             let bad = FakeRuns.newID()
             var activeRuns: [RunID] { good.activeRuns + remaining.withLock { $0 } }
+            func attach(_ id: RunID) async throws(AviaryError) -> FileHandle {
+                throw AviaryError(.internal, message: "unused")
+            }
             let remaining = Shared<[RunID]>([])
             let logged = Shared<[String]>([])
             init() { remaining.withLock { $0 = [bad] } }
@@ -772,6 +850,9 @@ final class RawClient: @unchecked Sendable {
         let id = FakeRuns.newID()
         let entered = Shared(false)
         var activeRuns: [RunID] { [id] }
+        func attach(_ id: RunID) async throws(AviaryError) -> FileHandle {
+            throw AviaryError(.internal, message: "unused")
+        }
         func start(
             _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
         ) async throws(AviaryError) -> RunLaunch {
@@ -892,6 +973,9 @@ final class RawClient: @unchecked Sendable {
             let open = Shared(false)
             let inside = Shared(false)
             var activeRuns: [RunID] { [] }
+            func attach(_ id: RunID) async throws(AviaryError) -> FileHandle {
+                throw AviaryError(.internal, message: "unused")
+            }
             func start(
                 _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
             ) async throws(AviaryError) -> RunLaunch {
@@ -951,6 +1035,9 @@ final class RawClient: @unchecked Sendable {
     @Test func aFailedRecoveryStopsBeforeListening() async throws {
         final class Failing: RunControlling {
             var activeRuns: [RunID] { [] }
+            func attach(_ id: RunID) async throws(AviaryError) -> FileHandle {
+                throw AviaryError(.internal, message: "unused")
+            }
             func start(
                 _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
             ) async throws(AviaryError) -> RunLaunch {

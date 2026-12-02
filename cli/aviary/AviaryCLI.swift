@@ -103,7 +103,7 @@ struct AviaryCommand: ParsableCommand {
         version: "0.0.0",
         subcommands: [
             ConfigCommand.self, ImageCommands.self, ShimsCommand.self, RunCommand.self,
-            PsCommand.self, StopCommand.self,
+            PsCommand.self, StopCommand.self, AttachCommand.self,
         ])
 }
 

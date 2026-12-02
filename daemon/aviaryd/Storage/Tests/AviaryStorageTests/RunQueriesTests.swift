@@ -142,16 +142,16 @@ import Testing
         await fixture.remove()
     }
 
-    @Test func recoveryQueryFindsOnlyUnfinishedRuns() async throws {
+    @Test func recoveryQueryFindsOnlyUnfinishedRunsIncludingPaused() async throws {
         let fixture = try Fixture()
         let runs = [
-            run(.queued), run(.starting), run(.running), run(.completed), run(.failed),
-            run(.interrupted),
+            run(.queued), run(.starting), run(.running), run(.paused), run(.completed),
+            run(.failed), run(.interrupted),
         ]
         try await fixture.database.write { db in for item in runs { try db.insertRun(item) } }
         let left = try await fixture.database.read { try $0.runsLeftActive() }
-        #expect(Set(left.map(\.state)) == [.queued, .starting, .running])
-        #expect(left.count == 3)
+        #expect(Set(left.map(\.state)) == [.queued, .starting, .running, .paused])
+        #expect(left.count == 4)
         let active = try await fixture.database.read { try $0.activeRuns() }
         #expect(active.map(\.id) == left.map(\.id))
         await fixture.remove()
