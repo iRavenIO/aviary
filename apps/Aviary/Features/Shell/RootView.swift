@@ -1,22 +1,45 @@
+import AviaryAppCore
 import AviaryDesignSystem
+import Observation
 import SwiftUI
 
+/// Identifier of the main window.
+enum AppWindow {
+    static let main = "main"
+}
+
+/// Which page the main window shows. The menu bar popover writes to it (Settings opens the
+/// window on the Settings page, spec 5.1 and ruling S14).
+@MainActor @Observable final class AppNavigation {
+    var page: SidebarPage = .dashboard
+    init(page: SidebarPage = .dashboard) { self.page = page }
+}
+
 /// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column.
-/// The content column is a NavigationStack; M0 has list pages only, no detail pages.
+/// The content column is a NavigationStack. One model is made by the app and passed down.
 struct RootView: View {
-    @State private var selection: SidebarPage = .runs
+    let model: AppModel
+    @Bindable var navigation: AppNavigation
+
+    init(model: AppModel, navigation: AppNavigation = AppNavigation()) {
+        self.model = model
+        self.navigation = navigation
+    }
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(selection: $selection)
+            SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
         } detail: {
             NavigationStack {
                 Group {
-                    switch selection {
-                    case .runs: RunsPage()
-                    case .projects: ProjectsPage()
-                    case .settings: SettingsPage()
+                    switch navigation.page {
+                    case .dashboard:
+                        DashboardPage(model: model) { navigation.page = $0 }
+                    case .runs: RunsPage(model: model)
+                    case .images: ImagesPage(model: model)
+                    case .settings: SettingsPage(model: model)
+                    case .review, .timeline, .gateway: ComingSoonPage(page: navigation.page)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

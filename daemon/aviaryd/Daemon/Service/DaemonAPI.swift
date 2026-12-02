@@ -187,6 +187,13 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> [ImageSummary] in
+            try await services.listImages()
+        }
+    }
+
     // MARK: Helpers
 
     /// Runs `work` in a task and sends its result, or its error, as the reply.

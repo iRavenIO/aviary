@@ -57,6 +57,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(r.payload, r.error)
     }
 
+    func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let r = XPCEnvelope.reply(
+            Result<[ImageSummary], AviaryError>.success([
+                ImageSummary(kind: .base, agentId: "claude-code", version: 2, status: .ready)
+            ]))
+        reply(r.payload, r.error)
+    }
+
     func getRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         stopRun(runId: runId, reply: reply)
     }
@@ -132,6 +140,10 @@ final class XPCRunTests: XCTestCase {
         XCTAssertEqual(list, [FakeDaemon.summary])
         let one = try await connection.getRun("run-1")
         XCTAssertEqual(one, FakeDaemon.summary)
+        let images = try await connection.listImages()
+        XCTAssertEqual(
+            images,
+            [ImageSummary(kind: .base, agentId: "claude-code", version: 2, status: .ready)])
 
         do {
             _ = try await connection.getRun("missing")

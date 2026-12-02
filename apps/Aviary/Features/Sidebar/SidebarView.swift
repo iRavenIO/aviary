@@ -1,26 +1,45 @@
 import AviaryDesignSystem
 import SwiftUI
 
-/// The pages of the first version (ruling Q12: History, Agents and Virtual Machines are
-/// hidden, not disabled).
+/// The pages of the preview (ruling S1): four real pages and three "Coming soon" pages. The
+/// Projects page stays in the tree and returns in part b.
 enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
+    case dashboard = "Dashboard"
     case runs = "Runs"
-    case projects = "Projects"
+    case images = "Images"
     case settings = "Settings"
+    case review = "Review"
+    case timeline = "Timeline"
+    case gateway = "Gateway"
 
     var id: String { rawValue }
     var title: String { rawValue }
 
-    /// Symbol from the table of spec 4.7.
+    static let real: [SidebarPage] = [.dashboard, .runs, .images, .settings]
+    static let comingSoon: [SidebarPage] = [.review, .timeline, .gateway]
+
+    var isComingSoon: Bool { Self.comingSoon.contains(self) }
+
+    /// Symbol from the table of spec 4.7 where it has the item. Spec is silent for the others.
     var symbol: String {
-        Tokens.Icons.sidebar.first { $0.item == rawValue }?.symbol ?? "questionmark"
+        switch self {
+        case .runs, .settings:
+            return Tokens.Icons.sidebar.first { $0.item == rawValue }?.symbol ?? "questionmark"
+        case .dashboard: return "square.grid.2x2"
+        case .images: return "shippingbox"
+        case .review: return "checkmark.circle"
+        case .timeline: return "list.bullet"
+        case .gateway: return "network"
+        }
     }
 }
 
-/// Spec 5.1, top to bottom: the app icon (32 pt) and "Aviary" in brand style, the items, the
-/// ACTIVE (n) section and the RECENT section. Both sections are empty in M0.
+/// Spec 5.1, top to bottom: the app icon (32 pt) and "Aviary" in brand style, then the real
+/// pages, then the COMING SOON group (ruling S1). The Runs item shows the count of active runs
+/// and hides it at zero. ACTIVE and RECENT lists of spec 5.1 are not in the preview.
 struct SidebarView: View {
     @Binding var selection: SidebarPage
+    var activeRunCount: Int = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
@@ -34,17 +53,25 @@ struct SidebarView: View {
             .padding(.horizontal, Tokens.Spacing.s)
 
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(SidebarPage.allCases) { page in
+                ForEach(SidebarPage.real) { page in
                     PrivateSidebarRow(
-                        page: page, isSelected: selection == page
+                        page: page, isSelected: selection == page,
+                        badge: page == .runs ? activeRunCount : 0
                     ) {
                         selection = page
                     }
                 }
             }
 
-            SidebarSectionHeader(title: "ACTIVE (0)")
-            SidebarSectionHeader(title: "RECENT")
+            SidebarSectionHeader(title: "COMING SOON")
+                .padding(.bottom, -Tokens.Spacing.s)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(SidebarPage.comingSoon) { page in
+                    PrivateSidebarRow(page: page, isSelected: selection == page, badge: 0) {
+                        selection = page
+                    }
+                }
+            }
 
             Spacer(minLength: 0)
         }
@@ -70,6 +97,7 @@ private struct SidebarSectionHeader: View {
 private struct PrivateSidebarRow: View {
     let page: SidebarPage
     let isSelected: Bool
+    let badge: Int
     let action: () -> Void
 
     var body: some View {
@@ -84,6 +112,11 @@ private struct PrivateSidebarRow: View {
                     .foregroundStyle(
                         isSelected ? Color.av.textPrimary : Color.av.textSecondary)
                 Spacer(minLength: 0)
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(Font.av(Tokens.textStyle("caption")))
+                        .foregroundStyle(Color.av.textSecondary)
+                }
             }
             .padding(.horizontal, Tokens.Spacing.s)
             .frame(height: Tokens.RowHeight.sidebarItem)
@@ -94,7 +127,7 @@ private struct PrivateSidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(page.title)
+        .accessibilityLabel(badge > 0 ? "\(page.title), \(badge) active" : page.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }

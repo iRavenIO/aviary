@@ -119,6 +119,14 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func listImages() async throws -> [ImageSummary] {
+        try await call { proxy, call in
+            proxy.listImages { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Plumbing
 
     private func call<T: Sendable>(

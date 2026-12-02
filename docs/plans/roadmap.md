@@ -19,10 +19,10 @@ commits are measured.
 | M3 | Gateway | 17% | 0% | Not planned; the base netstack exists from M1 |
 | M4 | Changes | 12% | 0% | Not planned |
 | M5 | Record | 10% | 0% | Not planned |
-| M6 | Screens | 10% | 0% | Not planned; the app shell exists from M0 |
+| M6 | Screens | 10% | 40% | Part a (the preview: Dashboard, Runs, Images, Settings, menu bar, the app's own background service) built and tried on real VMs; part b is the rest of ADR 0006 |
 | M7 | Verification | 7% | 0% | Not planned; fuzzing and traceability started in M1 |
 | M11 | Release | 4% | 0% | Not planned |
-| **All of v1** | | 100% | **about 34%** | |
+| **All of v1** | | 100% | **about 38%** | |
 
 ## 2. What is done
 
@@ -132,9 +132,11 @@ for the owner before it starts: the Allow answer for `run.network.disable`.
 
 ### 3.6 M6, screens (ADR 0006)
 
-- Every screen of ADR 0006 on top of the M0 shell.
-- Open before it starts: 13 colour pairs miss the contrast ratio; the name clash of
-  `ImageStatus`.
+- Part a is done (plan `docs/plans/m6-plan.md`): the preview app. The colour pairs are fixed
+  (amendment C5).
+- Part b: the rest of ADR 0006 on top of it, listed in section 3 of the M6 plan: the New Run
+  sheet, Projects, History, run detail tabs, the Setup window, settings that write
+  `config.yaml`, `SMAppService`, image actions behind XPC.
 
 ### 3.7 M7, verification (specification 17.10, 7)
 
@@ -144,6 +146,8 @@ for the owner before it starts: the Allow answer for `run.network.disable`.
 
 - Signing, notarization, the disk image, setup, uninstall.
 - Needs the owner: a Developer ID, and the decision to publish.
+- What the installer must do and check so that Aviary works on every supported Mac, and what
+  is still unknown: `docs/installer-notes.md`.
 
 ## 4. Two releases
 

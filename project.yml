@@ -54,6 +54,8 @@ targets:
         product: AviaryStorage
       - package: Aviary
         product: AviaryDesignSystem
+      - package: Aviary
+        product: AviaryAppCore
       - target: aviaryd
         embed: true
         codeSign: false
@@ -114,6 +116,10 @@ targets:
     dependencies:
       - package: Aviary
         product: AviaryDesignSystem
+      - package: Aviary
+        product: AviaryAppCore
+      - package: Aviary
+        product: AviaryKit
 
   aviaryd:
     type: tool

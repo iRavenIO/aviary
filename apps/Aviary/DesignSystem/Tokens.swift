@@ -383,7 +383,7 @@ public enum Tokens {
             name: "textSecondary", dark: "#A8AEB4", light: "#5E6270",
             usedFor: "Timestamps, subtitles, values in tables"),
         ColorToken(
-            name: "textTertiary", dark: "#8A8E99", light: "#8A8E99",
+            name: "textTertiary", dark: "#8A8E99", light: "#686A73",
             usedFor: "Section headers such as ACTIVE (2) and RECENT"),
         ColorToken(
             name: "accent", dark: "#6335C4", light: "#5B2FC2",
@@ -398,10 +398,10 @@ public enum Tokens {
             name: "accentChart", dark: "#8E5BEB", light: "#6B3FD4",
             usedFor: "CPU and memory lines, memory bar; area fill at 25% opacity"),
         ColorToken(
-            name: "relaxed", dark: "#E5C04A", light: "#9A7400",
+            name: "relaxed", dark: "#E5C04A", light: "#866500",
             usedFor: "Posture segments the user relaxed; image Outdated"),
         ColorToken(
-            name: "degraded", dark: "#F4675A", light: "#C8372B",
+            name: "degraded", dark: "#F4675A", light: "#C2352A",
             usedFor: "Monitoring gaps, Build failed, configuration errors"),
     ]
 
@@ -431,7 +431,7 @@ public enum Tokens {
             name: "runningPillBackground", dark: "#152C24", light: "#152C24",
             usedFor: "Running pill background (Dashboard and Info)"),
         ColorToken(
-            name: "errorWord", dark: "#F96C5A", light: "#F96C5A",
+            name: "errorWord", dark: "#F96C5A", light: "#B64F42",
             usedFor: "Error words inside a row, such as error and INVALID_ARGS"),
     ]
 
@@ -506,7 +506,7 @@ public enum Tokens {
         // ALERT: a red line over all lanes. Spec is silent on the light appearance; the
         // solid red badge with white text is kept in both.
         TimelineType(
-            word: "ALERT", stem: "Alert", badgeBackgroundDark: "#F14E4F",
+            word: "ALERT", stem: "Alert", badgeBackgroundDark: "#CF4344",
             badgeTextDark: "#FFFFFF", laneColor: "#F14E4F", lane: nil,
             symbol: "exclamationmark.triangle.fill", fixedInBothAppearances: true),
     ]

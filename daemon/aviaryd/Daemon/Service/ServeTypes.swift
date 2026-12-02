@@ -41,6 +41,8 @@ struct ServeServices: Sendable {
             -> Data
     /// The folder `runs/<run-id>/workspace/` when it exists, for the summary of a run.
     var outputFolder: @Sendable (_ run: RunID) -> String? = { _ in nil }
+    /// The rows of `listImages`. The default lists nothing.
+    var listImages: @Sendable () async throws(AviaryError) -> [ImageSummary] = { [] }
     /// Marks the builds a dead daemon left running as failed (H1). Returns their ids.
     var recoverBuilds: @Sendable () async throws(AviaryError) -> [String]
     /// Deletes the staging folders a dead daemon left. Returns their names.

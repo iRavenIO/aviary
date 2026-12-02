@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration
+.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate
 
 build: build-go build-swift app
 
@@ -120,7 +120,9 @@ test-xcode: build-go
 # tests), schemas, then a check that the render tests wrote their PNGs. A person looks at the
 # PNGs; this target only proves they are fresh and non-empty.
 RENDER_DIR := .build/render
-RENDER_FILES := sidebar-dark sidebar-light runs-empty-dark runs-empty-light menubar-dark menubar-light
+RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable comingsoon-review comingsoon-timeline comingsoon-gateway \
+	runs-empty runs-list runs-selected images-nobase images-ready images-building settings
+RENDER_FILES := $(foreach n,$(RENDER_NAMES),$(n)-dark $(n)-light)
 
 m0-gate:
 	rm -f $(RENDER_DIR)/*.png
@@ -193,6 +195,15 @@ m2-gate:
 	&& swift test --filter 'TerminalFilterTests|GuestFrameFuzzTests|XPCRunTests' \
 	&& "$$(swift build --show-bin-path)/aviary-integration" --dry-run all >/dev/null; } || status=$$?; \
 	if [ $$status -eq 0 ]; then echo "m2-gate: passed"; else echo "m2-gate: failed" >&2; fi; \
+	exit $$status
+
+# The M6 part a gate (plan m6 task 8): the M2 gate, which runs the M0 gate and so the render
+# tests and the check of every render file, then the app core tests. It never boots a VM and
+# never starts the app.
+m6-gate:
+	@status=0; \
+	{ $(MAKE) m2-gate && swift test --filter AviaryAppCoreTests; } || status=$$?; \
+	if [ $$status -eq 0 ]; then echo "m6-gate: passed"; else echo "m6-gate: failed" >&2; fi; \
 	exit $$status
 
 # The VM scenarios of M2 plan task 17, in order. They boot VMs, so this target refuses without

@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "AviaryConfig", targets: ["AviaryConfig"]),
         .library(name: "AviaryStorage", targets: ["AviaryStorage"]),
         .library(name: "AviaryDesignSystem", targets: ["AviaryDesignSystem"]),
+        .library(name: "AviaryAppCore", targets: ["AviaryAppCore"]),
         .library(name: "AviaryTelemetry", targets: ["AviaryTelemetry"]),
         .library(name: "AviaryGateway", targets: ["AviaryGateway"]),
         .library(name: "AviaryVM", targets: ["AviaryVM"]),
@@ -163,6 +164,16 @@ let package = Package(
         .target(
             name: "AviaryTestSupport",
             path: "tests/support"
+        ),
+        .target(
+            name: "AviaryAppCore",
+            dependencies: ["AviaryKit"],
+            path: "apps/Aviary/Core/Sources"
+        ),
+        .testTarget(
+            name: "AviaryAppCoreTests",
+            dependencies: ["AviaryAppCore"],
+            path: "apps/Aviary/Core/Tests"
         ),
         .target(
             name: "AviaryDesignSystem",

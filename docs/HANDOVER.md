@@ -191,9 +191,24 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
+### State on 2 December 2026, after the preview app (M6 part a)
+
+This subsection is the newest of section 14. Where they differ, this one is right.
+
+Notes for the later installer (M11), with each point marked tested, from the code or unknown:
+`docs/installer-notes.md`. Aviary has run on one Mac only (macOS 27.2.1, Apple silicon).
+
+- M6 part a is built and tried: plan `docs/plans/m6-plan.md`, rulings S1 to S18, tasks 0 to 8. The app (`make app`, a Debug build) registers its own `aviaryd serve` with launchd at launch and removes it at quit. Pages: Dashboard, Runs, Images, Settings; Review, Timeline and Gateway are "Coming soon" pages with no control. The command is the wrapper `~/.aviary-preview/bin/aviary`. Everything that is not a view is in the module `AviaryAppCore` (`apps/Aviary/Core/`).
+- Tried on real VMs, with roots under `~/Library/Caches/aviary-m6-trial` (deleted afterwards): the launchd job and the daemon inside `Aviary.app`; a base image build through the live model (187 s with the download); `aviary run -- --version` through the wrapper; a run listed, stopped with `aviary stop`; quit by SIGTERM with no run and during a run (the app is gone in 1 s, no job, no process, the run ends); a build cancelled by SIGTERM (the child is gone in 1 s, the earlier image stays current).
+- The trial found one fault, fixed: the SIGTERM handler called `terminate` from the main dispatch queue, where the wait for the shutdown can never end. It now goes through a run loop block.
+- The independent review (2 high, 5 medium, 7 low) is fixed with tests except four low points, which are open: the command shown on the Dashboard is not quoted for a root with a space (the default has none); `LiveDaemonClient` retries any error once, so a `stopRun` can be sent twice; the wrapper does not pass a custom data folder to the CLI; a second copy of the app with the same root boots out the first one's daemon.
+- Nobody has clicked the app. The managing session cannot. The steps are in `docs/owner-test-plan.md`, section 5. No screenshot of the real window exists; the render tests' PNGs are in `.build/render` after `make test-xcode`.
+- The gate is `make m6-gate`.
+- Next: M2b and M3 (the gateway and the keys), in the order of `docs/plans/roadmap.md`.
+
 ### State on 2 December 2026, after the real runs of M2a
 
-This subsection is newer than the rest of section 14. Where they differ, this one is right.
+Older than the subsection above.
 
 - M2a is built and run: plan `docs/plans/m2-plan.md`, tasks 1 to 19. All eight run scenarios pass on real VMs (`run-version`, `run-shell`, `run-resize`, `run-pipe`, `run-workspace`, `run-boundary`, `run-stop`, `run-filter`). Cold start of `claude --version`: 4.6 s under load, budget 15 s.
 - The real runs showed four faults, each fixed with a test: a terminal frame sent before the guest's channel was open ended the run (R21); an argument with a line feed was refused (R20); the guest got an empty list of VM-local folders, so `node_modules` written in the VM reached the output folder (R22); a link at the project's file folder was followed. Two more were faults of the test runner: its pty gave the program no controlling terminal, and a script longer than one argument.

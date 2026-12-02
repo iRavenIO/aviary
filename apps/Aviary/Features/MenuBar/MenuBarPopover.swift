@@ -1,25 +1,26 @@
 import AppKit
+import AviaryAppCore
 import AviaryDesignSystem
 import SwiftUI
 
-/// The menu bar popover of spec 5.17, static in M0: no daemon, no file access. It is 400 pt
-/// wide on `bgPopover`. Header "Aviary", the shared separator, "0 active"; an empty rows area;
-/// four actions with shortcuts. Quit closes the app only.
+/// The menu bar popover (spec 5.17, ruling S14): 400 pt wide on `bgPopover`. Header
+/// "Aviary, n active", up to five active runs, then Open, Refresh, Settings and Quit.
 ///
-/// Left out of spec 5.17 because they need runs, builds or screens the first version does not
-/// have: the "macOS 1/2" tag (no macOS image), run rows with status square, activity line,
-/// posture icons and duration, "Review 12 changes", the running image build footer line, and
-/// opening the main window on a run.
+/// Left out of spec 5.17 because the preview has no data for them: the "macOS 1/2" tag, recent
+/// runs, the activity line, posture icons, "Review n changes", the image build footer.
 struct MenuBarPopover: View {
+    let model: AppModel
+    var navigation: AppNavigation = AppNavigation()
+    @Environment(\.openWindow) private var openWindow
+
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider().overlay(Color.av.separator)
-            // Rows area: active runs first, then up to three recent ones. Empty in M0.
-            Color.clear.frame(height: Self.rowsAreaHeight)
+            rows
             Divider().overlay(Color.av.separator)
             VStack(spacing: 0) {
-                ForEach(Self.actions) { action in
+                ForEach(actions) { action in
                     MenuBarActionRow(action: action)
                 }
             }
@@ -29,12 +30,13 @@ struct MenuBarPopover: View {
         .background(Color.av.bgPopover)
     }
 
-    // Spec is silent: height of the empty rows area.
-    private static let rowsAreaHeight = 56.0
+    // Spec is silent: height of the rows area when no run is active.
+    private static let emptyRowsHeight = 56.0
+    private static let maxRows = 5
 
     private var header: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            Text(RunTitle.title(agent: "Aviary", project: "0 active"))
+            Text("Aviary, \(model.activeRunCount) active")
                 .font(Font.av(Tokens.textStyle("bodyStrong")))
                 .foregroundStyle(Color.av.textPrimary)
             Spacer(minLength: 0)
@@ -42,6 +44,44 @@ struct MenuBarPopover: View {
         .padding(.horizontal, Tokens.Spacing.m)
         .padding(.vertical, Tokens.Spacing.m)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var rows: some View {
+        let active = Array(model.activeRuns.prefix(Self.maxRows))
+        if active.isEmpty {
+            Text(emptyText)
+                .font(Font.av(Tokens.textStyle("body")))
+                .foregroundStyle(Color.av.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: Self.emptyRowsHeight)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(active, id: \.id) { run in
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Circle().fill(Color.av.stateRunning).frame(width: 8, height: 8)
+                        Text(
+                            RunTitle.title(
+                                agent: DashboardPage.agentName(run.agentId),
+                                project: run.projectId)
+                        )
+                        .font(Font.av(Tokens.textStyle("body")))
+                        .foregroundStyle(Color.av.textPrimary)
+                        Spacer(minLength: 0)
+                        Text(model.duration(of: run) ?? DashboardPage.stateWord(run.state))
+                            .font(Font.av(Tokens.textStyle("caption")))
+                            .foregroundStyle(Color.av.textSecondary)
+                    }
+                    .padding(.horizontal, Tokens.Spacing.m)
+                    .frame(height: Tokens.RowHeight.sidebarActiveRun)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.vertical, Tokens.Spacing.xs)
+        }
+    }
+
+    private var emptyText: String {
+        if case .unreachable = model.service { return "The background service is not reachable." }
+        return "No active runs"
     }
 
     fileprivate struct Action: Identifiable {
@@ -53,20 +93,33 @@ struct MenuBarPopover: View {
     }
 
     // Titles and symbols from spec 5.17 and the table of spec 4.7 (Open, Refresh, Settings, Quit).
-    fileprivate static let actions: [Action] = [
-        Action(id: "open", title: "Open Aviary", symbol: symbol("Open"), shortcut: "o") {
-            NSApp.activate(ignoringOtherApps: true)
-        },
-        // Nothing to refresh in M0: there is no daemon to ask.
-        Action(id: "refresh", title: "Refresh", symbol: symbol("Refresh"), shortcut: "r") {},
-        Action(id: "settings", title: "Settings\u{2026}", symbol: symbol("Settings"), shortcut: ",")
-        {
-            NSApp.activate(ignoringOtherApps: true)
-        },
-        Action(id: "quit", title: "Quit Aviary", symbol: symbol("Quit"), shortcut: "q") {
-            NSApp.terminate(nil)
-        },
-    ]
+    private var actions: [Action] {
+        [
+            Action(id: "open", title: "Open Aviary", symbol: Self.symbol("Open"), shortcut: "o") {
+                showWindow()
+            },
+            Action(
+                id: "refresh", title: "Refresh", symbol: Self.symbol("Refresh"), shortcut: "r"
+            ) {
+                Task { await model.refresh() }
+            },
+            Action(
+                id: "settings", title: "Settings\u{2026}", symbol: Self.symbol("Settings"),
+                shortcut: ","
+            ) {
+                navigation.page = .settings
+                showWindow()
+            },
+            Action(id: "quit", title: "Quit Aviary", symbol: Self.symbol("Quit"), shortcut: "q") {
+                NSApp.terminate(nil)
+            },
+        ]
+    }
+
+    private func showWindow() {
+        openWindow(id: AppWindow.main)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 
     private static func symbol(_ item: String) -> String {
         Tokens.Icons.menuBarActions.first { $0.item == item }?.symbol ?? "questionmark"

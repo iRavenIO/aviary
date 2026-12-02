@@ -14,7 +14,44 @@ Aviary is part of the iRaven product family:
 
 ## Status
 
-Spike phase. There is no product code yet, only throwaway experiments under `spikes/`. The first of three technical spikes is done (the network door, `docs/spikes/s1-network-door.md`); after the spikes come the milestones of the build specification, cut to a first version (ADR 0006).
+In development. The run path works on the owner's Mac: `aviary run` starts Claude Code in a
+fresh VM, the terminal is the user's own, and the changes come back as an output folder. The
+network gateway, the keys kept on the Mac, the review of changes and the timeline are not built
+yet. The state of the work is in [docs/HANDOVER.md](docs/HANDOVER.md), the order of the rest in
+[docs/plans/roadmap.md](docs/plans/roadmap.md).
+
+## Preview build
+
+**Preview build.** This build does not keep Aviary's main security promise. The network of a
+run is not controlled, and your keys are not kept out of the VM. Use it only with projects and
+keys you would give the agent directly.
+
+The preview is an unsigned Debug build of the app for the owner's own Mac. It is not a release
+and is not handed to anyone else.
+
+What works in it:
+
+- The app starts its own background service at launch and removes it at quit.
+- Dashboard, Runs (list, details, Stop, the output folder), Images (the base image and its
+  build, with the build output) and Settings (read-only).
+- `~/.aviary-preview/bin/aviary run`, typed in a project folder, starts a run. The app changes
+  no shell file and no `PATH`.
+
+What does not work yet, and is shown as "Coming soon" with no control: Review, Timeline,
+Gateway.
+
+The preview keeps its files apart from a later release: `~/.aviary-preview` and
+`~/Library/Application Support/Aviary Preview`.
+
+To build and open it (needs Xcode, Go and `xcodegen`):
+
+```sh
+make app
+open .build/xcode/Build/Products/Debug/Aviary.app
+```
+
+The steps to test it by hand are in [docs/owner-test-plan.md](docs/owner-test-plan.md),
+section 5.
 
 ## Documents
 

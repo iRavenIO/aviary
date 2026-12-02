@@ -14,13 +14,14 @@ private let fixture42: [(name: String, dark: String, light: String)] = [
     ("separator", "#262837", "#E2E1EA"),
     ("textPrimary", "#F0F2F3", "#1B1C24"),
     ("textSecondary", "#A8AEB4", "#5E6270"),
-    ("textTertiary", "#8A8E99", "#8A8E99"),
+    ("errorWord", "#F96C5A", "#B64F42"),
+    ("textTertiary", "#8A8E99", "#686A73"),
     ("accent", "#6335C4", "#5B2FC2"),
     ("accentSelected", "#5A41AD", "#6A4FD0"),
     ("accentMuted", "#3E2E74", "#E7E1FA"),
     ("accentChart", "#8E5BEB", "#6B3FD4"),
-    ("relaxed", "#E5C04A", "#9A7400"),
-    ("degraded", "#F4675A", "#C8372B"),
+    ("relaxed", "#E5C04A", "#866500"),
+    ("degraded", "#F4675A", "#C2352A"),
 ]
 
 /// Section 4.3: state squares, agent colours, running pill, error words (one value for both
@@ -40,7 +41,6 @@ private let fixture43Single: [(name: String, hex: String)] = [
     ("agentCustom5", "#C3E88D"),
     ("runningPillText", "#5EC15C"),
     ("runningPillBackground", "#152C24"),
-    ("errorWord", "#F96C5A"),
 ]
 
 /// Section 4.3 timeline table: stem, badge background (dark), badge text (dark), lane colour.
@@ -56,7 +56,7 @@ private let fixtureTimeline: [(stem: String, bg: String, text: String, lane: Str
     ("Blocked", "#3A1E1E", "#FF7A6B", "#F14E4F"),
     ("Apply", "#3A1F31", "#F59AC9", "#D86FA8"),
     ("Gap", "#2E2A1A", "#E5C04A", "#E5C04A"),
-    ("Alert", "#F14E4F", "#FFFFFF", "#F14E4F"),
+    ("Alert", "#CF4344", "#FFFFFF", "#F14E4F"),
 ]
 
 @Suite struct TokenTableTests {

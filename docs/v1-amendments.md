@@ -271,6 +271,27 @@ Rules for the preview:
 Reason: a working app early shows faults in the run path and the screens while the costly
 parts (gateway, apply engine, record) are still to be built.
 
+### C5. Five colour values that failed the contrast rule (spec 4.2, 4.8)
+
+Spec 4.8 asks for a contrast of at least 4.5:1 for text. Five colour values of spec 4.2 did
+not reach it on every surface they are used on. Each was darkened along its own hue until
+the lowest ratio passed, and no further.
+
+| Token | Theme | Spec value | New value | Lowest ratio now |
+|---|---|---|---|---|
+| textTertiary | light | #8A8E99 | #686A73 | 4.55 on bgRaised |
+| relaxed | light | #9A7400 | #866500 | 4.58 on bgRaised |
+| degraded | light | #C8372B | #C2352A | 4.63 on bgRaised |
+| errorWord | light | #F96C5A | #B64F42 | 4.59 on bgCard |
+| badgeAlertBackground | dark and light | #F14E4F | #CF4344 | 4.63 under white text |
+
+The dark values of the first four are unchanged. The ALERT lane colour stays #F14E4F: it is
+a mark, not text, and the 3:1 rule for marks was already met. `ContrastTests` now has no
+list of known failures.
+
+Reason: the preview is the first build a person reads on screen, and text below the
+contrast rule is a fault of the spec's table, not a choice.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

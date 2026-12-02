@@ -150,6 +150,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(try! XPCEnvelope.encode(run), nil)
     }
 
+    func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(try! XPCEnvelope.encode([ImageSummary]()), nil)
+    }
+
     private func unsupported() -> Data {
         try! XPCEnvelope.encode(AviaryError(.internal, message: "not used"))
     }

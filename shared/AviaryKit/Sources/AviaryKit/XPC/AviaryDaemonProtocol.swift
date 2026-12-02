@@ -92,6 +92,13 @@ public protocol AviaryDaemonProtocol {
         runId: String,
         reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Images
+
+    /// `listImages() -> [ImageSummary]`. Read only. Additive: the protocol version stays 1.
+    func listImages(
+        reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// The sink the client exports for `startRun`. The daemon calls it with a JSON `RunProgress`

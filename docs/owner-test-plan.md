@@ -169,6 +169,94 @@ If a runner is killed and leaves a daemon behind, the next run scenario removes 
 - 11 old `aviaryd-*.ips` crash reports from earlier development lie in
   `~/Library/Logs/DiagnosticReports`. They are outside the repository, so they were left.
 
-## 5. M3 and later
+## 5. The preview app (M6 part a)
+
+**Preview build.** This build does not keep Aviary's main security promise. The network of a
+run is not controlled, and your keys are not kept out of the VM. Use it only with projects and
+keys you would give the agent directly.
+
+The preview is an unsigned Debug build. It uses `~/.aviary-preview` and
+`~/Library/Application Support/Aviary Preview`, never the folders of a later release.
+
+### 5.1 Before you start
+
+- At least 13 GB free on the disk. The first base image build downloads the Ubuntu image
+  (592 MB) and the agent's packages, and takes about two to four minutes.
+- Build and open the app:
+
+```sh
+make app
+open .build/xcode/Build/Products/Debug/Aviary.app
+```
+
+### 5.2 Steps
+
+| # | Do | Expect |
+|---|---|---|
+| 1 | Open the app. | A window on Dashboard and a menu bar item. The "Preview build" notice is at the top and has no close button. The background service row says it is running within about 10 seconds. |
+| 2 | Look at the sidebar. | Dashboard, Runs, Images, Settings, then "COMING SOON": Review, Timeline, Gateway. |
+| 3 | Open Review, Timeline and Gateway. | Each shows "Coming soon", a few sentences, and no button, field or list. |
+| 4 | On Dashboard or Images press "Build base image". | The build output appears line by line. The service row says a build is going. At the end the base image is "Ready" with a size and a date, and the service is running again. |
+| 5 | Press "Build base image" again and then "Cancel". | The build stops, the page says it was cancelled, the service comes back, the old image is still "Ready". |
+| 6 | On Dashboard press Copy beside the command. In Terminal go to a project folder, paste, and press Return (`~/.aviary-preview/bin/aviary run`). | Claude Code starts in the terminal, as in section 4.2. The first run of a project builds its project image first. |
+| 7 | Look at Runs while the run is going. | The run is in the list as running within about 2 seconds. Selecting it shows its details at the right. |
+| 8 | Right-click the run, choose Stop. | The run ends in the terminal and the list shows it as stopped within a few seconds. |
+| 9 | Right-click an ended run, choose "Show Output Folder". | Finder opens the run's output folder with the changed files. |
+| 10 | While a run is active, press "Build base image". | The app refuses and says a run is active. Nothing is stopped. |
+| 11 | Open Settings. | The path of `config.yaml`, the data folder, the free disk space with the thresholds, and the versions. Nothing can be edited. |
+| 12 | Click the menu bar item. | "Aviary, n active", the active runs, Open, Refresh, Settings, Quit. Settings opens the window on the Settings page. |
+| 13 | Quit the app (menu bar item, or Command-Q). | The app closes within about 25 seconds. Then `launchctl list \| grep aviary` prints nothing and `pgrep -lf aviaryd` prints nothing. |
+| 14 | Open the app again, start a run, and quit while it is going. | The run ends, the app closes, and nothing is left as in step 13. |
+
+### 5.3 If something is left behind
+
+A crash of the app, or `kill -9`, leaves the background service registered. The next launch
+of the app removes it by itself. To remove it by hand:
+
+```sh
+launchctl list | grep com.iraven.aviary.preview
+launchctl bootout gui/$(id -u)/<the label printed above>
+```
+
+To remove everything the preview stored (images, runs, settings), quit the app and run the
+lines below. Finished images are sealed against change, so a plain delete in Finder or with
+`rm` fails with "Operation not permitted" until the seal is cleared:
+
+```sh
+chflags -R nouchg "$HOME/Library/Application Support/Aviary Preview"
+rm -rf "$HOME/Library/Application Support/Aviary Preview" "$HOME/.aviary-preview"
+```
+
+### 5.4 What the managing session tried
+
+With the folders under `~/Library/Caches/aviary-m6-trial`, on real VMs, on 2 December 2026:
+
+- The app's binary started the background service through launchd; the wrapper answered
+  `aviary ps`.
+- A base image build through the same code the button calls: 187 seconds with the download,
+  the image ready, the service back.
+- `aviary run -- --version` through the wrapper printed Claude Code's version from the VM.
+- A run was listed as running and ended by `aviary stop`.
+- Quit by `kill` (SIGTERM), with no run and during a run: the app was gone in 1 second, with
+  no launchd job and no process left; the run ended.
+- A base image build cancelled by SIGTERM: the build ended in 1 second, nothing was left, the
+  earlier image stayed current.
+- The pages as pictures: 30 PNGs from the render tests (`.build/render` after
+  `make test-xcode`), dark and light.
+
+### 5.5 Not verified by anyone yet
+
+- Every click: the buttons, the menus, the sidebar, the menu bar item, Command-Q. The managing
+  session cannot click. The Stop of the Runs page and the Cancel of a build were tried only
+  through the code below the buttons.
+- The real window on a real screen, in dark and light. There is no screenshot of it.
+- The default folders `~/.aviary-preview` and `~/Library/Application Support/Aviary Preview`.
+  The trial used other folders, so that it left nothing behind.
+- The app opened from Finder or with `open` (the trial started the binary from a shell).
+- Logout and restart of the Mac while the app is open.
+- Known and left: two copies of the app at once disturb each other; a preview folder with a
+  space in its path gives a Dashboard command that must be quoted by hand.
+
+## 6. M3 and later
 
 Added as each milestone is built.

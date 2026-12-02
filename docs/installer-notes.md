@@ -1,0 +1,182 @@
+# Installer notes: what Aviary needs to work on every Mac
+
+Written on 2 December 2026, after the preview app (M6 part a). The installer itself is
+milestone M11 (roadmap section 3.8) and is not built. This file collects what the person who
+writes it must know, so that nothing learned so far is lost.
+
+Each point carries one of three marks:
+
+- **Tested**: tried on the development Mac (macOS 27.2.1, Apple silicon).
+- **From the code**: the repository states it, but nobody tried it on another Mac.
+- **Unknown**: must be found out before the installer ships.
+
+Aviary has run on one Mac only. Every claim about "every Mac" below is a requirement to
+meet and test, not a result.
+
+## 1. Which Macs can run Aviary
+
+| Point | State | Source |
+|---|---|---|
+| macOS 15.0 or later | From the code | `Package.swift` (`.macOS(.v15)`), `project.yml` (`MACOSX_DEPLOYMENT_TARGET: "15.0"`) |
+| macOS 27.2.1 works | Tested | The real runs of M2a and the preview trial |
+| macOS 15 and 26 work | Unknown | Never run there |
+| Apple silicon only | From the code | The `Makefile` builds every helper for `darwin/arm64` and the guest for `linux/arm64`; the base image is Ubuntu arm64 |
+| Intel Macs | Not supported | No x86 build of the helpers, no x86 guest image |
+
+What the installer must do:
+
+1. Refuse an Intel Mac and a macOS older than 15.0 with a plain sentence that names the
+   requirement. Set `LSMinimumSystemVersion` and `LSArchitecturePriority` (arm64 only) in
+   `Info.plist` so Finder refuses too.
+2. Before M11 ends, run the owner test plan on the oldest supported macOS (15.0) and on the
+   newest. The Virtualization framework changed between releases; code that works on 27 may
+   use an API that 15 lacks. Build with the deployment target, and also run there.
+3. If Intel support is ever wanted, it is a separate project: x86 helpers, an x86 base
+   image, and a second pass of every boot test. Do not promise it in the installer.
+
+## 2. Signing: the reason the preview cannot be handed out as it is
+
+| Point | State |
+|---|---|
+| `aviaryd` needs the entitlement `com.apple.security.virtualization` (`packaging/aviaryd.entitlements`) | Tested |
+| The preview is a Debug build with an ad hoc signature (`codesign --sign -`) | Tested |
+| An unsigned Release build refuses XPC connections, by design | From the code |
+| A build signed with a Developer ID and notarized | Unknown, never made |
+
+What the installer must do:
+
+1. Sign with a Developer ID Application certificate: the app, `aviaryd`, and each helper in
+   `Contents/Helpers`, each with its own entitlements file from `packaging/`, with the
+   hardened runtime (`--options runtime`), inside out (helpers first, the app last).
+2. Notarize the disk image and staple the ticket. An ad hoc build copied to another Mac is
+   stopped by Gatekeeper, and its virtualization entitlement is not honoured the same way.
+3. Check that the XPC peer check (which compares the caller's signature to ours) passes with
+   the real team identifier. It has only ever run in its Debug form.
+4. This needs the owner: a Developer ID, and the decision to publish (project rules: handing
+   the app to anyone but the owner is a release).
+
+## 3. The background service
+
+| Point | State |
+|---|---|
+| The preview registers `aviaryd serve` with `launchctl bootstrap gui/<uid>` from a plist in its own root, and boots it out at quit | Tested |
+| The label is `com.iraven.aviary.preview.<8 hex of the root>` | Tested |
+| The release registers the service with `SMAppService` (milestone M2b) | Unknown, not built |
+
+What the installer must do:
+
+1. Use `SMAppService` with a plist inside the bundle (`Contents/Library/LaunchAgents`). The
+   user then sees Aviary under Login Items and can switch it off there. Handle the "requires
+   approval" state with a sentence that sends the user to System Settings.
+2. Never write to `~/Library/LaunchAgents` and never need `sudo`. Aviary needs no root
+   helper and no system extension today; keep it so.
+3. The paths in the service's arguments must follow the app if the user moves it. The
+   preview writes absolute paths at each launch; `SMAppService` uses bundle-relative paths.
+4. App Translocation: an app started from the disk image or from Downloads runs from a
+   random read-only path. Detect it and ask the user to move the app to Applications before
+   registering anything. Unknown how the current code behaves there.
+
+## 4. Bundle layout
+
+Tested on the Debug build:
+
+```
+Aviary.app/Contents/
+  MacOS/Aviary            the app
+  MacOS/aviaryd           the background service
+  Helpers/aviary          the command line tool
+  Helpers/av-netstack     the network helper
+  Helpers/avx-imagebuilder the image builder
+  Resources/              assets
+```
+
+`aviaryd` finds the helpers through `--app-contents`. The installer must keep this layout,
+and the guest binary and other resources the base build reads must be inside the bundle, not
+in the build folder. From the code; a clean Mac without the repository was never tried.
+
+## 5. Folders
+
+| Folder | Used by | State |
+|---|---|---|
+| `~/.aviary` | Release: configuration | From the code |
+| `~/Library/Application Support/Aviary` | Release: images, runs, state | From the code |
+| `~/.aviary-preview`, `~/Library/Application Support/Aviary Preview` | Preview only | From the code (the trial used a folder under `~/Library/Caches`) |
+
+What the installer must do:
+
+1. Create nothing at install time. The app creates its folders at first launch, mode 0700.
+2. Paths with spaces and non-ASCII characters in the home folder: the wrapper and the plist
+   are quoted (reviewed), but the Dashboard's displayed command is not (open point L3 in the
+   handover). Test with a user whose home folder has a space.
+3. A home folder on a case-sensitive volume, on an external disk or on a network share:
+   unknown. The disk image store needs APFS (clones); check the volume type and refuse
+   others with a sentence.
+4. FileVault and iCloud "Desktop and Documents": project folders there are shared into the
+   VM; unknown whether files that are not downloaded yet behave.
+
+## 6. The `aviary` command
+
+Tested: the preview writes a wrapper at `<root>/bin/aviary` and shows the full path; it does
+not touch `PATH`.
+
+What the installer must do: offer to add the command, show exactly what will change, and do
+it only on a yes. Do not edit shell files silently. A symlink in `/usr/local/bin` needs
+`sudo` on a clean Mac (the folder may not exist), so prefer a line the user adds to their
+own shell file, or `~/.local/bin`.
+
+## 7. Disk, memory and network
+
+| Point | State |
+|---|---|
+| First base build downloads 592 MB | Tested |
+| First base build needs at least 13 GB free | From the code |
+| A build is refused below the image's target size plus 5 GB; a run below 5 GB (ADR 0007) | From the code |
+| Base build took 187 s on the development Mac | Tested |
+| Memory needed per run, and behaviour on an 8 GB Mac | Unknown |
+| Behaviour behind a company proxy, a VPN, or a TLS-inspecting firewall | Unknown |
+| Behaviour when another VM tool (Docker Desktop, UTM, Parallels) runs at the same time | Unknown |
+
+What the installer must do:
+
+1. Show the disk need before the first build, not after it fails.
+2. Decide and state a minimum memory size after measuring one run and two runs at once.
+3. The first build needs the network (Ubuntu's image server and the agent's download). Say
+   so, and make a failed download resumable or cleanly repeatable. Nothing is downloaded at
+   install time.
+4. macOS shows no permission prompt for our network path today (our own netstack, no packet
+   filter, no VPN profile). If that changes, the installer text must change with it.
+
+## 8. Update and uninstall
+
+Unknown, not designed:
+
+- Update: how a new version replaces the app while the service runs (quit, boot out,
+  replace, register again), and what happens to images built by the old version (the image
+  format and the guest protocol both carry a version number).
+- Uninstall: unregister the service, remove the two folders (only on the user's word, since
+  they hold their work), remove the `PATH` line if we added it. A user who drags the app to
+  the Trash leaves the service registration behind; `SMAppService` cleans that up, the
+  preview's `launchctl` job does not (it ends at the next logout).
+- Sealed images: the image store sets the `uchg` flag on every finished image (tested). A
+  plain `rm -rf` of the data folder fails with "Operation not permitted". The uninstaller
+  must clear the flag first (`chflags -R nouchg`), and the text for a user who deletes the
+  folder by hand must say so.
+- A crash of the preview leaves its job loaded until the next launch or logout (tested, see
+  test plan 5.3). The release must not have this gap.
+
+## 9. Test list before the installer ships
+
+Run each on a Mac that never had the repository or Xcode:
+
+1. Oldest supported macOS on Apple silicon: install, first build, a run, quit, uninstall.
+2. Newest macOS: the same.
+3. A standard (non-admin) user account.
+4. A home folder with a space and a non-ASCII letter.
+5. The app started from the disk image without copying it first.
+6. The app moved to another folder after first launch.
+7. Two user accounts on the same Mac, one after the other.
+8. Low disk (under 13 GB) and no network at first build.
+9. Logout, restart, and sleep during a run.
+10. An Intel Mac and macOS 14: the refusal sentence appears.
+
+Record each result in `docs/owner-test-plan.md`.

@@ -1,23 +1,96 @@
+import AppKit
+import AviaryAppCore
 import SwiftUI
 
-/// App entry point (spec 4.5, 5.1, 5.17): the main window and the menu bar extra. M0 draws
-/// static pages only; nothing here talks to the daemon or touches `~/.aviary`.
+/// App entry point (spec 4.5, 5.1, 5.17): the main window and the menu bar extra. The app makes
+/// the one model, starts it at launch and shuts it down at quit (ruling S6).
 @main
 struct AviaryApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model: AppModel
+    @State private var navigation = AppNavigation()
+
+    @MainActor init() {
+        let made = AppModel.live(
+            bundle: .main, environment: ProcessInfo.processInfo.environment)
+        _model = State(initialValue: made)
+        AppDelegate.model = made
+    }
+
     var body: some Scene {
-        WindowGroup {
-            RootView()
+        // One window: opening it again brings the existing one to the front.
+        Window("Aviary", id: AppWindow.main) {
+            RootView(model: model, navigation: navigation)
         }
         .defaultSize(width: 1280, height: 800)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
 
         MenuBarExtra {
-            MenuBarPopover()
+            MenuBarPopover(model: model, navigation: navigation)
         } label: {
             // Template image of the 2 x 2 grid (spec 4.7), a vector asset.
             Image("MenuBarIcon")
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// Starts the model at launch and holds quit until the model has shut down.
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var model: AppModel?
+
+    /// Longest wait for `shutdown()` before the app quits anyway.
+    /// Above the worst case of `shutdown()`: 10 s for a build child, 20 s for the daemon's own
+    /// exit, 25 s for the label to go.
+    private static let shutdownLimit: UInt64 = 60_000_000_000
+    private var terminating = false
+    private var quitSignals: [DispatchSourceSignal] = []
+
+    /// Asks the main run loop to quit the app. Called on a background queue.
+    nonisolated private static func quitFromSignal() {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+            MainActor.assumeIsolated { NSApp.terminate(nil) }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // These signals take the same way out as Quit, so `kill`, Control-C and a closed
+        // terminal also remove the background service.
+        for number in [SIGTERM, SIGINT, SIGHUP] {
+            signal(number, SIG_IGN)
+            // Not on the main queue: `terminate` waits in a nested run loop for the shutdown,
+            // and a nested run loop does not serve the main queue from inside one of its own
+            // blocks. A run loop block has no such limit.
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler { @Sendable in AppDelegate.quitFromSignal() }
+            source.resume()
+            quitSignals.append(source)
+        }
+        guard let model = Self.model else { return }
+        Task { await model.start() }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let model = Self.model else { return .terminateNow }
+        if terminating { return .terminateLater }
+        terminating = true
+        var replied = false
+        let reply = {
+            guard !replied else { return }
+            replied = true
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        Task { @MainActor in
+            await model.shutdown()
+            reply()
+        }
+        // Safety net: reply even if shutdown never returns.
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: Self.shutdownLimit)
+            reply()
+        }
+        return .terminateLater
     }
 }

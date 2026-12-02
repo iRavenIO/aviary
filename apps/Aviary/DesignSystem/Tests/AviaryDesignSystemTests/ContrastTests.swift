@@ -3,9 +3,8 @@ import Testing
 @testable import AviaryDesignSystem
 
 /// Spec 4.8: text contrast is at least 4.5:1 in both appearances. Every text and background
-/// pair the specification names is checked. The pairs that fall short with the
-/// specification's own colour values are recorded below as known exceptions of question Q5
-/// (docs/plans/m0-plan.md); the owner decides before M6. No colour value was changed.
+/// pair the specification names is checked. The pairs that fell short with the
+/// specification's own colour values were fixed in M6 (ruling S15, amendment C5).
 @Suite struct ContrastTests {
     struct Pair: Hashable {
         let foreground: String
@@ -82,29 +81,12 @@ import Testing
         return out
     }
 
-    /// Known exceptions, all question Q5, each with its reason. The test fails if a pair outside this list falls
-    /// short, and also if a listed pair no longer falls short (the list would be stale).
-    static let knownExceptions: [String: String] = [
-        // textTertiary is the same grey in both appearances; it misses on light surfaces.
-        "light: textTertiary on bgWindow": "Q5: textTertiary grey #8A8E99 on light surface",
-        "light: textTertiary on bgSidebar": "Q5: textTertiary grey #8A8E99 on light surface",
-        "light: textTertiary on bgCard": "Q5: textTertiary grey #8A8E99 on light surface",
-        "light: textTertiary on bgRaised": "Q5: textTertiary grey #8A8E99 on light surface",
-        "light: textTertiary on bgPopover": "Q5: textTertiary grey #8A8E99 on light surface",
-        // relaxed (amber) and degraded (red) in the light appearance.
-        "light: relaxed on bgWindow": "Q5: relaxed amber #9A7400 in light",
-        "light: relaxed on bgCard": "Q5: relaxed amber #9A7400 in light",
-        "light: relaxed on bgRaised": "Q5: relaxed amber #9A7400 in light",
-        "light: degraded on bgRaised": "Q5: degraded red #C8372B on bgRaised in light",
-        // Error words use one colour in both appearances.
-        "light: errorWord on bgWindow": "Q5: errorWord #F96C5A is the same in light",
-        "light: errorWord on bgCard": "Q5: errorWord #F96C5A is the same in light",
-        // ALERT badge: white on the solid red #F14E4F, both appearances.
-        "dark: badgeAlertText on badgeAlertBackground": "Q5: ALERT white on #F14E4F",
-        "light: badgeAlertText on badgeAlertBackground": "Q5: ALERT white on #F14E4F",
-    ]
+    /// Known exceptions. Empty since M6 (ruling S15, amendment C5): every pair reaches 4.5:1.
+    /// The test fails if a pair outside this list falls short, and also if a listed pair no
+    /// longer falls short (the list would be stale).
+    static let knownExceptions: [String: String] = [:]
 
-    @Test func everyNamedPairReachesFourAndAHalfExceptTheQ5List() {
+    @Test func everyNamedPairReachesFourAndAHalf() {
         var failing: Set<String> = []
         for pair in pairs {
             guard let fg = color(pair.foreground, pair.appearance),
@@ -118,7 +100,7 @@ import Testing
         let unexpected = failing.subtracting(Self.knownExceptions.keys)
         let stale = Set(Self.knownExceptions.keys).subtracting(failing)
         #expect(unexpected.isEmpty, "new contrast failures: \(unexpected.sorted())")
-        #expect(stale.isEmpty, "Q5 exceptions that now pass, remove them: \(stale.sorted())")
+        #expect(stale.isEmpty, "exceptions that now pass, remove them: \(stale.sorted())")
     }
 
     @Test func whiteLabelsOnAccentReachFourAndAHalf() {
@@ -132,10 +114,7 @@ import Testing
         #expect(abs(HexColor.contrast(HexColor("#777777"), HexColor("#FFFFFF")) - 4.48) < 0.01)
     }
 
-    @Test func everyExceptionNamesItsQuestion() {
-        #expect(!Self.knownExceptions.isEmpty)
-        for (pair, reason) in Self.knownExceptions {
-            #expect(reason.contains("Q5"), "\(pair) must name Q5")
-        }
+    @Test func theKnownExceptionListIsEmpty() {
+        #expect(Self.knownExceptions.isEmpty)
     }
 }

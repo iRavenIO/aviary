@@ -91,15 +91,20 @@ public struct RunRowModel: Identifiable, Sendable {
 public struct RunRow: View {
     let model: RunRowModel
     let selected: Bool
+    let showsMenu: Bool
+    let showsChange: Bool
     let onAction: (RunRowAction) -> Void
     @State private var confirmingDelete = false
 
     public init(
-        _ model: RunRowModel, selected: Bool = false,
+        _ model: RunRowModel, selected: Bool = false, showsMenu: Bool = true,
+        showsChange: Bool = true,
         onAction: @escaping (RunRowAction) -> Void = { _ in }
     ) {
         self.model = model
         self.selected = selected
+        self.showsMenu = showsMenu
+        self.showsChange = showsChange
         self.onAction = onAction
     }
 
@@ -115,9 +120,12 @@ public struct RunRow: View {
                 subtitleView
             }
             Spacer(minLength: Tokens.Spacing.s)
-            ChangeStatusChip(
-                model.change, toReview: model.toReview, applied: model.applied,
-                automatically: model.automatically)
+            // A build that does not follow changes hides the chip, so it claims nothing.
+            if showsChange {
+                ChangeStatusChip(
+                    model.change, toReview: model.toReview, applied: model.applied,
+                    automatically: model.automatically)
+            }
             ForEach(model.icons, id: \.self) { icon in
                 Image(systemName: icon.symbol)
                     .font(.system(size: ComponentMetrics.postureIconSize))
@@ -126,7 +134,9 @@ public struct RunRow: View {
                     .accessibilityHidden(true)
             }
             agentPill
-            menu
+            // A page whose build has no action for the menu items hides the menu, so the row
+            // shows no control that does nothing.
+            if showsMenu { menu }
         }
         .padding(.horizontal, Tokens.Spacing.m)
         .frame(height: Tokens.RowHeight.runsList)
@@ -135,7 +145,12 @@ public struct RunRow: View {
             in: RoundedRectangle(cornerRadius: Tokens.Radius.card)
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.spoken)
+        .accessibilityLabel(
+            showsChange
+                ? model.spoken
+                : ([model.title, model.subtitle] + model.icons.map(\.spoken)).joined(
+                    separator: ". ")
+        )
         .accessibilityAction(named: "Open") { onAction(.open) }
         .confirmationDialog(
             "Delete this run?", isPresented: $confirmingDelete, titleVisibility: .visible

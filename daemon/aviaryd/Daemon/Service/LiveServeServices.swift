@@ -189,6 +189,15 @@ enum LiveServeServices {
                     .canonicalJSON
             },
             outputFolder: { workspaces.movedWorkspace(run: $0)?.path },
+            listImages: { () async throws(AviaryError) -> [ImageSummary] in
+                // The age limit is the global one; a list has no project.
+                let maxAge =
+                    (try? resolver.resolve(loader.load(), projectFolder: nil))
+                    .map { ImageSettings($0.config.settings.images).maxAgeDays }
+                    ?? ImageSettings.defaultMaxAgeDays
+                return try await ImageListing.read(
+                    database, maxAgeDays: maxAge, now: Date().epochMicroseconds)
+            },
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },
