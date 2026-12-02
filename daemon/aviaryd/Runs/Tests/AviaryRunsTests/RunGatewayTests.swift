@@ -179,6 +179,23 @@ struct RunGatewayTests {
         #expect(plan.rules.map(\.id) == ["anthropic-messages", "anthropic-count-tokens", "npm"])
         #expect(plan.slots == ["anthropic"])
 
+        // Open mode (amendment C12): one rule for the model host, every method and path, no
+        // schema, and the credential kept.
+        let open = try RunNetworkPlan.make(ConfigRun.Network(mode: .open), agentRules: own)
+        #expect(open.mode == .open)
+        #expect(open.rules.map(\.id) == ["anthropic-messages"])
+        #expect(open.rules[0].host == "api.anthropic.com" && open.rules[0].port == 443)
+        #expect(open.rules[0].paths.isEmpty && open.rules[0].schema == nil)
+        #expect(open.rules[0].methods == AgentRules.everyMethod)
+        #expect(open.rules[0].credential == "anthropic")
+        #expect(open.slots == ["anthropic"])
+        // Allowlist mode keeps the schema rules.
+        let closed = try RunNetworkPlan.make(ConfigRun.Network(mode: .allowlist), agentRules: own)
+        #expect(closed.rules.map(\.schema) == ["anthropic-messages", "anthropic-count-tokens"])
+        // A rule with no schema and no credential is left as it is.
+        let plain = GatewayRule(id: "plain", host: "example.com", paths: ["/a"])
+        #expect(AgentRules.opened([plain]) == [plain])
+
         // A configuration rule may not take the id of one of the agent's rules.
         #expect {
             try RunNetworkPlan.make(GatewayRig.network(), agentRules: own)

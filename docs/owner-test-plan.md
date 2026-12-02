@@ -640,7 +640,30 @@ amendment B13) is not written yet.
 | 10.3.5 | App menu, "Setup…" | The Setup window opens. With "Do not show at launch" ticked it stays closed at the next start |
 | 10.3.6 | Type a token in the Credentials field, do not save, go to another page and come back | The field is empty |
 
-### 10.4 Not verified by anyone yet
+### 10.4 Open mode, for now (amendment C12, 2 December 2026)
+
+The owner's first run failed: the gateway refused the request of Claude Code
+(`field context_management (unknown field)`), and Claude Code showed that as "Please run
+/login". The owner decided that for now everything passes and is recorded. The preview's
+`~/.aviary-preview/config.yaml` now sets `run.profile: open-network`.
+
+| Step | Do | Expected |
+|---|---|---|
+| 10.4.1 | Quit Aviary (menu bar icon, Quit), then in the repository: `make install-preview` | Ends with `install-preview: installed ...` |
+| 10.4.2 | `open ~/Applications/Aviary.app`, then in a scratch project `aviary run --net open` | The first line of the run names `open network, monitored`. Claude Code answers a prompt without asking for a login |
+| 10.4.3 | Without `--net open`: `aviary run` | The same first line, from the config file. If it reads `allowlist`, the daemon did not take the file: use `--net open` and report it |
+| 10.4.4 | Do not use `/login` inside the VM | The token comes from the gateway. A login inside the VM would put a real token in the VM |
+| 10.4.5 | `aviary credential list` | The slot `anthropic` is stored |
+
+Known limits in open mode: a request body to `api.anthropic.com` over 32 MiB is refused, and
+so is a method other than GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS on that host.
+Known fault: `aviary config show` and `aviary config validate` without `--root` look in
+`~/.aviary`, not in the preview's folder.
+
+### 10.5 Not verified by anyone yet
+
+- Open mode with a real token: built and tested on the daemon's rule plan only, reviewed once,
+  not run on a VM.
 
 - No person has seen these screens. They were built and compiled, their models tested with
   fakes, and two of them rendered to images by the Xcode tests.

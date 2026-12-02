@@ -350,6 +350,27 @@ Reason: `apply` takes selections and starts a new apply, and `undo` is defined f
 one. Using either for a half-done apply would give one call two meanings. The M4 plan, ruling
 H25, has the detail.
 
+### C12. Open mode opens the agent's own rules too (spec 10.4, 7.9). Temporary
+
+Decided by the owner on 2 December 2026, after the first use of the preview with a
+subscription token. The request schema of `POST /v1/messages` refused the agent's request
+(`context_management`, a field the current Claude Code sends), and other calls of Claude Code
+to `api.anthropic.com` had no rule. The owner wants to use the preview now and to see what the
+agent does, and to restrict it again later.
+
+Change: with `run.network.mode: open` the agent's own rules are opened as well. Each rule that
+names a schema or a credential becomes one rule for its host with every method and every path
+and no request schema (`AgentRules.opened`, `daemon/aviaryd/Runs/RunParts.swift`). The rule
+keeps its credential: the gateway still puts the secret in, the VM still holds only the
+placeholder, and every exchange is still recorded. `allowlist`, the default, is unchanged: the
+schema check and the path limits stay.
+
+This sets aside, for open mode only, the sentence of spec 10.4 that rules decide schemas in
+both modes (review finding A-1 of M3). It is to be taken back when the model API schema
+follows the agent's real requests and the rule `anthropic-account` exists (amendment B13).
+Until then open mode gives no protection against an agent that sends data to the model host
+or anywhere else; it only keeps the secret out of the VM and records the traffic.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

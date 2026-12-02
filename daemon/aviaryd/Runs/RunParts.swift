@@ -210,6 +210,34 @@ public enum AgentRules {
         return rules
     }
 
+    /// The methods an opened rule names. A rule with no method takes only the default ones.
+    static let everyMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
+    /// The agent's own rules for `run.network.mode: open` (amendment C12, temporary). Each rule
+    /// that names a schema or a credential becomes one rule for its host: every method, every
+    /// path, no request schema. It keeps the credential, so the secret is still put in by the
+    /// gateway and never enters the VM. Rules for the same host, port and credential fold
+    /// into the first one.
+    public static func opened(_ rules: [GatewayRule]) -> [GatewayRule] {
+        var out: [GatewayRule] = []
+        for rule in rules {
+            guard rule.schema != nil || rule.credential != nil else {
+                out.append(rule)
+                continue
+            }
+            let folded = out.contains {
+                $0.host == rule.host && $0.port == rule.port && $0.credential == rule.credential
+            }
+            if folded { continue }
+            var open = rule
+            open.methods = everyMethod
+            open.paths = []
+            open.schema = nil
+            out.append(open)
+        }
+        return out
+    }
+
     private static func model(id: String, path: String) -> GatewayRule {
         GatewayRule(
             id: id, host: "api.anthropic.com", port: 443, methods: ["POST"], paths: [path],
@@ -247,6 +275,8 @@ public struct RunNetworkPlan: Sendable, Equatable {
     public static func make(
         _ network: ConfigRun.Network, agentRules: [GatewayRule] = []
     ) throws(AviaryError) -> RunNetworkPlan {
+        // Amendment C12 (temporary): in open mode the agent's own rules are opened too.
+        let agentRules = network.mode == .open ? AgentRules.opened(agentRules) : agentRules
         var rules: [GatewayRule] = agentRules
         var slots: [String] = []
         for slot in agentRules.compactMap(\.credential) where !slots.contains(slot) {
