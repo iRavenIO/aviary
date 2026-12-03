@@ -43,6 +43,16 @@ import Testing
         refusal(type, Array(body.utf8))
     }
 
+    /// The reader of a run refuses a type its helper may not send, and that ends the run.
+    @Test func onlyTheProxyMaySendEventsAndCaptures() {
+        #expect(GatewayHelper.proxy.recordTypes.contains("event"))
+        #expect(GatewayHelper.proxy.recordTypes.contains("capture"))
+        for helper in [GatewayHelper.netstack, .injector] {
+            #expect(!helper.recordTypes.contains("event"))
+            #expect(!helper.recordTypes.contains("capture"))
+        }
+    }
+
     @Test func goodEventsAndCapturesDecode() throws {
         let cases: [(String, String)] = [
             ("event", Self.ev()),

@@ -147,7 +147,8 @@ public enum GatewayHelper: String, Sendable, CaseIterable, Hashable {
     public var recordTypes: Set<String> {
         switch self {
         case .netstack: return ["connection", "drop-counters"]
-        case .proxy: return ["ca-certificate", "connection", "exchange", "alert"]
+        case .proxy:
+            return ["ca-certificate", "connection", "exchange", "alert", "event", "capture"]
         case .injector: return ["connection", "alert"]
         }
     }
