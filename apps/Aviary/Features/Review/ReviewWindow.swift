@@ -75,6 +75,8 @@ struct ReviewView: View {
     @Bindable var model: ReviewModel
     let title: String
     let onLater: () -> Void
+    /// In a narrow place (the run's page) the file list sits above the diff, not beside it.
+    var compact = false
     @State private var confirmingDiscard = false
 
     var body: some View {
@@ -82,12 +84,22 @@ struct ReviewView: View {
             header
             Divider()
             banners
-            HStack(spacing: 0) {
-                fileList
-                    .frame(width: 380)
-                Divider()
-                ReviewDiffPane(model: model)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if compact {
+                VStack(spacing: 0) {
+                    fileList
+                        .frame(height: 240)
+                    Divider()
+                    ReviewDiffPane(model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    fileList
+                        .frame(width: 380)
+                    Divider()
+                    ReviewDiffPane(model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
             Divider()
             bottomBar

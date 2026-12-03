@@ -4,7 +4,8 @@ import AviaryKit
 import SwiftUI
 
 /// The Session settings part of the right panel: the texts come from `SessionSettingsText`, the
-/// changes go through `SessionSettingsModel`.
+/// changes go through `SessionSettingsModel`. A picker shows the run's own value until the
+/// daemon has answered and the policy was read again.
 struct SessionSettingsView: View {
     @Bindable var model: SessionSettingsModel
 
@@ -14,7 +15,7 @@ struct SessionSettingsView: View {
                 rows: SessionSettingsText.lines(policy).map {
                     KeyValueRow(key: $0.key, value: $0.value)
                 },
-                networkNote: SessionSettingsText.networkFixed,
+                notes: notes(policy), pickers: pickers(policy),
                 rules: policy.rules.map {
                     SettingsRule(
                         id: $0.id, title: SessionSettingsText.ruleTitle($0),
@@ -24,11 +25,73 @@ struct SessionSettingsView: View {
                 canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
                 hostInput: $model.hostInput,
                 onAllow: { Task { await model.addHost() } },
-                onRemove: { id in Task { await model.remove(ruleId: id) } })
+                onRemove: { id in Task { await model.remove(ruleId: id) } }
+            )
+            .confirmationDialog(
+                "Switch the network mode?", isPresented: confirming, titleVisibility: .visible
+            ) {
+                if let mode = model.pendingNetworkMode {
+                    Button("Switch to \(SessionSettingsText.networkMode(mode))") {
+                        Task { await model.confirmNetworkMode() }
+                    }
+                }
+                Button("Cancel", role: .cancel) { model.cancelNetworkMode() }
+            } message: {
+                if let mode = model.pendingNetworkMode {
+                    Text(SessionSettingsText.networkConfirmation(for: mode))
+                }
+            }
         } else if let error = model.errorText {
             Text(verbatim: error)
                 .avStyle("caption")
                 .foregroundStyle(Color.av.errorWord)
         }
+    }
+
+    private var confirming: Binding<Bool> {
+        Binding(
+            get: { model.pendingNetworkMode != nil },
+            set: { if !$0 { model.cancelNetworkMode() } })
+    }
+
+    private func notes(_ policy: RunPolicyReply) -> [String: String] {
+        var out: [String: String] = [:]
+        if !model.canSwitchNetwork {
+            out[SessionSettingsText.networkKey] = SessionSettingsText.networkFixed
+        }
+        if policy.agentPermissionsFixedByOpenMode {
+            out[SessionSettingsText.permissionsKey] = SessionSettingsText.permissionsFixed
+        } else if model.canSetPermissions {
+            out[SessionSettingsText.permissionsKey] = SessionSettingsText.permissionsNextStart
+        }
+        return out
+    }
+
+    private func pickers(_ policy: RunPolicyReply) -> [String: SettingsPicker] {
+        var out: [String: SettingsPicker] = [:]
+        if model.canSwitchNetwork {
+            out[SessionSettingsText.networkKey] = SettingsPicker(
+                options: SessionSettingsText.networkModes.map {
+                    ($0.rawValue, SessionSettingsText.networkMode($0))
+                },
+                selection: policy.networkMode.rawValue,
+                onPick: { id in
+                    if let mode = NetworkMode(rawValue: id) { model.requestNetworkMode(mode) }
+                })
+        }
+        if model.canSetPermissions {
+            out[SessionSettingsText.permissionsKey] = SettingsPicker(
+                options: SessionSettingsText.permissionOptions(current: policy.agentPermissionMode)
+                    .map {
+                        ($0.rawValue, SessionSettingsText.agentPermissionMode($0))
+                    },
+                selection: policy.agentPermissionMode.rawValue,
+                onPick: { id in
+                    if let mode = AgentPermissionMode(rawValue: id) {
+                        Task { await model.setAgentPermissions(mode) }
+                    }
+                })
+        }
+        return out
     }
 }

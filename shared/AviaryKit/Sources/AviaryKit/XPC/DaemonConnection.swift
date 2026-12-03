@@ -321,6 +321,28 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func setNetworkMode(_ request: SetNetworkModeRequest) async throws
+        -> SetNetworkModeReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setNetworkMode(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func setAgentPermissions(_ request: SetAgentPermissionsRequest) async throws
+        -> SetAgentPermissionsReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setAgentPermissions(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func removeRule(_ request: RemoveRuleRequest) async throws -> RemoveRuleReply {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

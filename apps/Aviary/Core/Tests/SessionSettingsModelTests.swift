@@ -10,6 +10,8 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
     private var refusal: AviaryError?
     private(set) var added: [String] = []
     private(set) var removed: [String] = []
+    private(set) var modes: [NetworkMode] = []
+    private(set) var permissions: [AgentPermissionMode] = []
     private(set) var reads = 0
 
     init(_ policy: RunPolicyReply) { self.policy = policy }
@@ -33,6 +35,26 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         }
     }
 
+    func setNetworkMode(runId: String, mode: NetworkMode) async throws -> SetNetworkModeReply {
+        try lock.withLock {
+            if let refusal { throw refusal }
+            modes.append(mode)
+            policy.networkMode = mode
+            return SetNetworkModeReply(runId: runId, mode: mode)
+        }
+    }
+
+    func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
+        -> SetAgentPermissionsReply
+    {
+        try lock.withLock {
+            if let refusal { throw refusal }
+            permissions.append(mode)
+            policy.agentPermissionMode = mode
+            return SetAgentPermissionsReply(runId: runId, mode: mode)
+        }
+    }
+
     func removeRule(runId: String, ruleId: String) async throws -> RemoveRuleReply {
         try lock.withLock {
             if let refusal { throw refusal }
@@ -44,7 +66,9 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
 }
 
 @MainActor @Suite struct SessionSettingsModelTests {
-    private static func policy(live: Bool = true) -> RunPolicyReply {
+    private static func policy(
+        live: Bool = true, changeable: Bool = true, fixedByOpen: Bool = false
+    ) -> RunPolicyReply {
         RunPolicyReply(
             live: live, profile: "standard", networkMode: .allowlist,
             rules: [
@@ -54,11 +78,15 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
                 RunPolicyRule(
                     id: "added", host: "extra.test", addedDuringRun: true, removable: live),
             ], credentialSlots: ["anthropic"], filesystemMode: .isolated,
-            changeApplyMode: .manual, agentSkipsPermissions: false)
+            changeApplyMode: .manual, agentPermissionMode: .ask,
+            agentPermissionsFixedByOpenMode: fixedByOpen, networkModeChangeable: changeable)
     }
 
-    private func make(live: Bool = true) -> (SessionSettingsModel, FakePolicyClient) {
-        let client = FakePolicyClient(Self.policy(live: live))
+    private func make(
+        live: Bool = true, changeable: Bool = true, fixedByOpen: Bool = false
+    ) -> (SessionSettingsModel, FakePolicyClient) {
+        let client = FakePolicyClient(
+            Self.policy(live: live, changeable: changeable, fixedByOpen: fixedByOpen))
         return (SessionSettingsModel(client: client, runId: "r"), client)
     }
 
@@ -70,9 +98,9 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         let lines = SessionSettingsText.lines(model.policy!)
         #expect(
             lines.map(\.key) == [
-                "Profile", "Network", "Files", "Changes", "Credentials", "Agent permission prompts",
+                "Profile", "Network", "Files", "Changes", "Credentials", "Agent permissions",
             ])
-        #expect(lines.last?.value == "Asked")
+        #expect(lines.last?.value == "Ask")
         #expect(lines[4].value == "anthropic")
         #expect(SessionSettingsText.ruleTitle(model.policy!.rules[0]) == "registry.npmjs.org:443")
     }
@@ -181,6 +209,12 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
 
     @Test func aFailedLoadKeepsTheOldPolicyAndSaysSo() async {
         struct Down: RunPolicyClient {
+            func setNetworkMode(runId: String, mode: NetworkMode) async throws
+                -> SetNetworkModeReply
+            { throw CancellationError() }
+            func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
+                -> SetAgentPermissionsReply
+            { throw CancellationError() }
             func runPolicy(runId: String) async throws -> RunPolicyReply {
                 throw CancellationError()
             }
@@ -195,5 +229,114 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.load()
         #expect(model.policy == nil)
         #expect(model.errorText == SessionSettingsModel.loadFailed)
+    }
+
+    // MARK: The two pickers (ruling E42)
+
+    @Test func theNetworkModeChangesOnlyAfterConfirmationAndReload() async {
+        let (model, client) = make()
+        await model.load()
+        model.requestNetworkMode(.open)
+        // Asked, not sent; the run still shows its own mode.
+        #expect(model.pendingNetworkMode == .open)
+        #expect(client.modes.isEmpty && model.policy?.networkMode == .allowlist)
+        #expect(
+            SessionSettingsText.networkConfirmation(for: .open)
+                == "Every host becomes reachable for this run.")
+        #expect(
+            SessionSettingsText.networkConfirmation(for: .allowlist)
+                == "Open connections outside the rules are closed.")
+        await model.confirmNetworkMode()
+        #expect(client.modes == [.open] && client.reads == 2)
+        #expect(model.policy?.networkMode == .open && model.pendingNetworkMode == nil)
+    }
+
+    @Test func cancellingTheConfirmationSendsNothing() async {
+        let (model, client) = make()
+        await model.load()
+        model.requestNetworkMode(.open)
+        model.cancelNetworkMode()
+        await model.confirmNetworkMode()
+        #expect(client.modes.isEmpty && model.pendingNetworkMode == nil)
+    }
+
+    @Test func aRefusedNetworkSwitchKeepsTheModeAndShowsTheSentence() async {
+        let (model, client) = make()
+        await model.load()
+        client.refuse(AviaryError(.invalidState, message: "A helper did not take the mode."))
+        model.requestNetworkMode(.open)
+        await model.confirmNetworkMode()
+        #expect(model.errorText == "A helper did not take the mode.")
+        #expect(model.policy?.networkMode == .allowlist)
+    }
+
+    @Test func aNetworkModeThatIsNotChangeableHasNoPicker() async {
+        let (model, client) = make(changeable: false)
+        await model.load()
+        #expect(!model.canSwitchNetwork)
+        model.requestNetworkMode(.open)
+        #expect(model.pendingNetworkMode == nil)
+        await model.confirmNetworkMode()
+        #expect(client.modes.isEmpty)
+        let (ended, _) = make(live: false)
+        await ended.load()
+        #expect(!ended.canSwitchNetwork)
+        // The permission setting is saved for the project, so an ended run can change it.
+        #expect(ended.canSetPermissions)
+    }
+
+    @Test func pickingTheModeInForceAsksNothing() async {
+        let (model, _) = make()
+        await model.load()
+        model.requestNetworkMode(.allowlist)
+        #expect(model.pendingNetworkMode == nil)
+    }
+
+    @Test func theAgentPermissionsChangeAfterTheReload() async {
+        let (model, client) = make()
+        await model.load()
+        #expect(model.canSetPermissions)
+        await model.setAgentPermissions(.acceptEdits)
+        #expect(client.permissions == [.acceptEdits] && client.reads == 2)
+        #expect(model.policy?.agentPermissionMode == .acceptEdits)
+        await model.setAgentPermissions(.acceptEdits)
+        #expect(client.permissions.count == 1)
+        #expect(
+            SessionSettingsText.permissionsNextStart == "Applies at the next start of the agent")
+    }
+
+    @Test func aRefusedPermissionChangeKeepsTheValue() async {
+        let (model, client) = make()
+        await model.load()
+        client.refuse(AviaryError(.invalidState, message: "The project file cannot be saved."))
+        await model.setAgentPermissions(.skip)
+        #expect(model.errorText == "The project file cannot be saved.")
+        #expect(model.policy?.agentPermissionMode == .ask)
+    }
+
+    @Test func anEndedRunCanSetThePermissions() async {
+        let (model, client) = make(live: false)
+        await model.load()
+        await model.setAgentPermissions(.skip)
+        #expect(client.permissions == [.skip] && model.policy?.agentPermissionMode == .skip)
+    }
+
+    @Test func thePickerOffersAskAndSkipAndShowsAnAcceptEditsReply() {
+        #expect(SessionSettingsText.permissionModes == [.ask, .skip])
+        #expect(SessionSettingsText.permissionOptions(current: .ask) == [.ask, .skip])
+        #expect(
+            SessionSettingsText.permissionOptions(current: .acceptEdits) == [
+                .ask, .skip, .acceptEdits,
+            ])
+        #expect(SessionSettingsText.agentPermissionMode(.acceptEdits) == "Accept edits")
+    }
+
+    @Test func openModeFixesThePermissions() async {
+        let (model, client) = make(fixedByOpen: true)
+        await model.load()
+        #expect(!model.canSetPermissions)
+        await model.setAgentPermissions(.skip)
+        #expect(client.permissions.isEmpty)
+        #expect(SessionSettingsText.permissionsFixed == "Fixed by open network mode")
     }
 }

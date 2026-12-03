@@ -21,6 +21,49 @@ private final class FixedEventsClient: EventsClient, @unchecked Sendable {
     }
 }
 
+/// A daemon that holds one change set of three files.
+private struct StaticChangesClient: ChangesClient {
+    let runId: RunID
+
+    private var rows: [ChangeRow] {
+        [
+            ("src/Parser.swift", ChangeKind.modified), ("src/Lexer.swift", .modified),
+            ("Tests/ParserTests.swift", .added),
+        ].map {
+            ChangeRow(
+                change: Change(
+                    changesetId: "cs1", path: $0.0, kind: $0.1, flags: [], reason: nil,
+                    baseHash: "sha256:aaaaaaaaaaaaaaaa", agentHash: "sha256:bbbbbbbbbbbbbbbb",
+                    decision: .pending))
+        }
+    }
+
+    private var summary: ChangeSetSummary {
+        ChangeSetSummary(
+            changeSet: ChangeSet(
+                id: "cs1", runId: runId, checkpointN: 1, state: .pending,
+                stats: ChangeSetStats(addedLines: 42, removedLines: 7),
+                createdAt: 1_796_205_600_000_000),
+            total: 3, warning: nil, interrupted: [], undoableApplyId: nil)
+    }
+
+    func changeSets(runId: String) async throws -> [ChangeSetSummary] { [summary] }
+    func changeSet(_ request: ChangeSetRequest) async throws -> ChangeSetPage {
+        ChangeSetPage(summary: summary, rows: rows, nextAfter: nil)
+    }
+    func apply(_ request: ApplyChangesRequest) async throws -> ApplyResult {
+        throw CancellationError()
+    }
+    func discard(_ request: ChangeSetRef) async throws -> ChangeSetSummary { summary }
+    func undo(_ request: ApplyRef) async throws -> ApplyResult { throw CancellationError() }
+    func fileDiff(_ request: FileDiffRequest) async throws -> FileDiffReply {
+        throw CancellationError()
+    }
+    func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult {
+        throw CancellationError()
+    }
+}
+
 /// A daemon that gives one fixed policy.
 private struct StaticPolicyClient: RunPolicyClient {
     let policy: RunPolicyReply
@@ -32,6 +75,12 @@ private struct StaticPolicyClient: RunPolicyClient {
     func removeRule(runId: String, ruleId: String) async throws -> RemoveRuleReply {
         RemoveRuleReply(runId: runId, ruleId: ruleId)
     }
+    func setNetworkMode(runId: String, mode: NetworkMode) async throws -> SetNetworkModeReply {
+        SetNetworkModeReply(runId: runId, mode: mode)
+    }
+    func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
+        -> SetAgentPermissionsReply
+    { SetAgentPermissionsReply(runId: runId, mode: mode) }
 }
 
 /// A loader that answers from a table.
@@ -129,7 +178,8 @@ private struct FakeBlobLoader: EventBlobLoading {
 
     private func page(
         events: [Event], trace: Bool, scheme: ColorScheme, name: String,
-        policy: RunPolicyReply? = nil, height: CGFloat = 680
+        policy: RunPolicyReply? = nil, height: CGFloat = 680, tab: TraceTab = .timeline,
+        changes: (any ChangesClient)? = nil, changesToReview: Int = 0
     ) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
         model.selectedRunID = Self.runId
@@ -147,14 +197,28 @@ private struct FakeBlobLoader: EventBlobLoading {
             settings = SessionSettingsModel(client: StaticPolicyClient(policy), runId: run.id)
             await settings?.load()
         }
+        var changesTab: RunChangesTabModel?
+        if let changes {
+            changesTab = RunChangesTabModel(runId: run.id, client: changes)
+            await changesTab?.show()
+        }
         let view = RunsPage(
             model: model, now: { ModelFixture.now }, startsInTrace: trace,
             traceBuilder: { run, showsPanel in
                 RunTracePage(
                     run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
-                    network: network, feed: feed, settings: settings)
+                    network: network, feed: feed, settings: settings,
+                    tab: .constant(tab), changesToReview: changesToReview, changesTab: changesTab)
             })
         try render(view, name: name, scheme: scheme, height: height)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func changesTab(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.hostOnly, trace: true, scheme: scheme, name: "runs-changes-tab",
+            height: 900, tab: .changes, changes: StaticChangesClient(runId: Self.rawRunId),
+            changesToReview: 3)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
@@ -171,7 +235,8 @@ private struct FakeBlobLoader: EventBlobLoading {
                     id: "allow-docs", host: "docs.example.com", addedDuringRun: true,
                     removable: true),
             ], credentialSlots: ["anthropic"], filesystemMode: .isolated,
-            changeApplyMode: .manual, agentSkipsPermissions: false)
+            changeApplyMode: .manual, agentPermissionMode: .ask,
+            agentPermissionsFixedByOpenMode: false, networkModeChangeable: true)
         try await page(
             events: Self.withContext, trace: true, scheme: scheme, name: "runs-session-settings",
             policy: policy, height: 1000)

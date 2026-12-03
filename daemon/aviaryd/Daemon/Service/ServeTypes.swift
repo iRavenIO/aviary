@@ -129,6 +129,13 @@ protocol AllowRuleAdding: Sendable {
     func remove(ruleId: String, run: Run) async throws(AviaryError) -> RemoveRuleReply
     /// What the run may do (ruling E34), for a live or an ended run.
     func policy(run: Run) async throws(AviaryError) -> RunPolicyReply
+    /// Switches the network mode of a live run, for the run only (amendment C17). `DaemonAPI`
+    /// has checked that the run is Running.
+    func setNetworkMode(_ mode: NetworkMode, run: Run) async throws(AviaryError)
+        -> SetNetworkModeReply
+    /// Saves the agent's permission setting in the run's project file (amendment C18).
+    func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
+        -> SetAgentPermissionsReply
 }
 
 /// Allow before it is wired: it answers that it is not available.
@@ -144,6 +151,18 @@ struct UnavailableAllow: AllowRuleAdding {
     }
 
     func policy(run: Run) async throws(AviaryError) -> RunPolicyReply { throw Self.error }
+
+    func setNetworkMode(_ mode: NetworkMode, run: Run) async throws(AviaryError)
+        -> SetNetworkModeReply
+    {
+        throw Self.error
+    }
+
+    func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
+        -> SetAgentPermissionsReply
+    {
+        throw Self.error
+    }
 
     static var error: AviaryError {
         AviaryError(.invalidState, message: "Allow is not available in this build of Aviary.")

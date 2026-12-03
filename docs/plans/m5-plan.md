@@ -135,6 +135,25 @@ Gate on 3 December 2026, run by the managing session after the fixes: `go test -
 `make app` all passed. Not run: `make m4-gate` and any run on a real VM.
 
 
+## 3e. Wave 3: live network mode, agent permissions and Changes in the run's page (3 December 2026)
+
+The owner asked for these on 3 December 2026 after his first try of wave 2.
+
+| Id | Ruling |
+|---|---|
+| E38 | The runs list has no button at all. Stop, Review changes and every other action live in the run's own page. The page gets a third tab, Changes, beside Timeline and Network. It holds what the Review page holds for that run: change sets, the diff, Apply, Discard and Undo. The Review page in the sidebar stays. |
+| E39 | The network mode of a live run can be switched (amendment C17, which decides TODO-9). New control message `set-mode` with one field `mode` (`allowlist` or `open`), sent to every helper that enforces the mode. It holds for new connections and new requests. On a switch to `allowlist` a helper closes each open connection that the rules do not allow; on any doubt it closes. The switch holds for the run only and is not written to the project file. Each switch is a `system` host event with note `mode-changed`. A helper that cannot apply it ends the run, as for any bad control message. |
+| E40 | New calls `setNetworkMode(run, mode)` and `setAgentPermissions(run, mode)`; the protocol number goes to 5. `RunPolicyReply` gains `agentPermissionMode` and drops `agentSkipsPermissions`. |
+| E41 | Agent permissions (amendment C18): one setting. Two values work in this wave: `ask` and `skip`, stored as `run.agent.skipPermissions` in the project file; `skip` makes the run pass the adapter's `skipPermissionsArgs` to the agent. `acceptEdits` is named in the protocol and refused, because the adapter file has no arguments for it yet. A running agent process cannot be told from outside, so a change is saved for the project and holds from the next start of the agent; the panel says so. For that reason the change also works on an ended run. A change is a `system` host event with note `agent-permissions-changed`. Open mode does not fix the value in this wave; the reply field `agentPermissionsFixedByOpenMode` exists and is always false. |
+| E42 | The session settings panel shows a picker for the network mode on a live run and a picker for the agent permissions. Nothing is shown as changed before the daemon's answer. |
+| E43 | Fault found on the owner's first real run: the reader refused `event` and `capture` from `av-proxy`, which ended every run. Fixed in commit a9cb678. Lesson: a new record type needs a test through the run's reader, not only through the decoder. |
+
+| E44 | Review of wave 3 (one pass): 1 High, 1 Medium, 7 Low. High: a run started in open mode kept its opened agent rules (amendment C12) after a switch to allowlist, and the reverse. Fix: `set-mode` carries a second required field `agentRules`, the agent's own rules as at a start in the new mode; the helpers replace them by id together with the mode. Medium: a WebSocket or a request in flight that the new policy refuses is now closed by a switch to allowlist. Low points closed: one send lock per gateway; the stricter helper gets the message first; no event for a switch that changes nothing; an ended run shows the mode it ended in; the edit of the project file refuses unusual line breaks and aliases and checks that nothing else changed. Left open: the reply shows the saved agent permission, not the one the live run started with. |
+
+Tasks: G4 `set-mode` in the helpers (builder-boundary); D3 the two calls, the events, the
+agent's arguments (builder-boundary); A4 the Changes tab, the list without buttons, the two
+pickers (builder). One independent review of G4 and D3, one round of fixes.
+
 ## 4. Done when
 
 - Every acceptance command of T1 to T5 passes, and `make m4-gate` passes.

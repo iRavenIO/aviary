@@ -330,7 +330,8 @@ enum LiveServeServices {
             images: images,
             credentials: StoredCredentials(store: credentials),
             allow: LiveAllowRules(
-                store: store, root: setup.configRoot, gateways: runGateways, database: database),
+                store: store, root: setup.configRoot, gateways: runGateways, database: database,
+                log: { [log = setup.log] line in log.write(line) }),
             changes: changes,
             events: StoredEvents(database: database),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
@@ -447,6 +448,8 @@ struct LiveAllowRules: AllowRuleAdding {
     /// Where each add and removal is written as an event (ruling E32), and where an ended run's
     /// added rules are read from. Nil in a test that needs neither.
     var database: AviaryDatabase?
+    /// One line for the daemon log; a failed event write is reported here.
+    var log: @Sendable (String) -> Void = { _ in }
     /// One at a time: an add and a remove each read the project file, change the gateway and
     /// write the file, so two of them at once would lose one edit (review L6). Copies of this
     /// value share the gate.
@@ -488,7 +491,7 @@ struct LiveAllowRules: AllowRuleAdding {
                 problems, message: "The rule was not added: the project file would not be valid.")
         }
         try await gateways.push(allowRule: rule, run: run.id)
-        await writeEvent(run: run.id, note: "rule-added", ruleId: rule.id, host: rule.host)
+        await writeRuleEvent(run: run.id, note: "rule-added", ruleId: rule.id, host: rule.host)
         do {
             _ = try await store.save(path: path, text: text, baseHash: file.hash)
         } catch {
@@ -540,7 +543,8 @@ struct LiveAllowRules: AllowRuleAdding {
             }
         }
         try await gateways.push(removeRule: ruleId, run: run.id)
-        await writeEvent(run: run.id, note: "rule-removed", ruleId: ruleId, host: held.rule.host)
+        await writeRuleEvent(
+            run: run.id, note: "rule-removed", ruleId: ruleId, host: held.rule.host)
         if let edit {
             do {
                 _ = try await store.save(path: edit.path, text: edit.text, baseHash: edit.hash)
@@ -561,6 +565,7 @@ struct LiveAllowRules: AllowRuleAdding {
     /// stored with it, and the rules its events say were added.
     func policy(run: Run) async throws(AviaryError) -> RunPolicyReply {
         let live = gateways.livePolicy(run: run.id)
+        let permission = await currentPermission(run: run)
         if let live {
             let rules = live.rules.map { entry in
                 RunPolicyRule(
@@ -573,13 +578,22 @@ struct LiveAllowRules: AllowRuleAdding {
                 live: true, profile: run.profile,
                 networkMode: live.mode == .open ? .open : .allowlist, rules: rules,
                 credentialSlots: live.credentialSlots, filesystemMode: run.filesystemMode,
-                changeApplyMode: run.changeApply, agentSkipsPermissions: Self.skipsPermissions)
+                changeApplyMode: run.changeApply, agentPermissionMode: permission,
+                agentPermissionsFixedByOpenMode: Self.openModeFixesPermissions,
+                networkModeChangeable: true)
         }
         var rules = StoredPolicy.rules(of: run.effectiveConfig)
         var changes: [RuleChange] = []
+        var endedMode = run.networkMode
         if let database {
             do {
                 changes = try await database.read { try $0.ruleChanges(run: run.id) }
+                // The mode the run ended in: the last switch, else the mode it started in.
+                if let last = try await database.read({ try $0.lastModeChange(run: run.id) }),
+                    let mode = NetworkMode(rawValue: last)
+                {
+                    endedMode = mode
+                }
             } catch {
                 throw AviaryError(.internal, message: "The run's rules could not be read.")
             }
@@ -605,27 +619,313 @@ struct LiveAllowRules: AllowRuleAdding {
             slots.append(name)
         }
         return RunPolicyReply(
-            live: false, profile: run.profile, networkMode: run.networkMode, rules: rules,
+            live: false, profile: run.profile, networkMode: endedMode, rules: rules,
             credentialSlots: slots, filesystemMode: run.filesystemMode,
-            changeApplyMode: run.changeApply, agentSkipsPermissions: Self.skipsPermissions)
+            changeApplyMode: run.changeApply, agentPermissionMode: permission,
+            agentPermissionsFixedByOpenMode: Self.openModeFixesPermissions,
+            networkModeChangeable: false)
     }
 
-    /// Spec is silent, and nothing in the run code passes an agent's `skipPermissionsArgs`
-    /// to a run today, so no run is started with its permission prompts off.
-    static let skipsPermissions = false
+    /// Amendment C12 opens the agent's network rules in open mode and nothing else, so open
+    /// mode fixes no permission setting and this stays false. It is a constant, not a guess:
+    /// if a later ruling fixes the value, set it here and the change is refused with a sentence
+    /// that names open mode.
+    static let openModeFixesPermissions = false
+
+    /// The setting as the project file holds it now, else as the run froze it, else `ask`.
+    private func currentPermission(run: Run) async -> AgentPermissionMode {
+        if let path = root.projectFilePath(id: run.projectId),
+            let file = try? await store.read(path: path), file.diagnostics.isEmpty,
+            let url = Optional(URL(fileURLWithPath: path)),
+            let value = AgentPermissionFile.skipPermissions(in: file.text, url: url)
+        {
+            return value ? .skip : .ask
+        }
+        if case .object(let root)? = run.effectiveConfig, case .object(let inner)? = root["run"],
+            case .object(let agent)? = inner["agent"], case .bool(true)? = agent["skipPermissions"]
+        {
+            return .skip
+        }
+        return .ask
+    }
+
+    func setNetworkMode(_ mode: NetworkMode, run: Run) async throws(AviaryError)
+        -> SetNetworkModeReply
+    {
+        await gate.acquire()
+        defer { gate.release() }
+        let wanted: GatewayMode = mode == .open ? .open : .allowlist
+        // The mode the run already has: nothing is sent and nothing is written (review L3).
+        if let live = gateways.livePolicy(run: run.id), live.mode == wanted {
+            return SetNetworkModeReply(runId: run.id.rawValue, mode: mode)
+        }
+        let old = try await gateways.push(setMode: wanted, run: run.id)
+        let from = old == .open ? "open" : "allowlist"
+        await writeEvent(
+            run: run.id, summary: "Network mode: \(from) to \(mode.rawValue)",
+            attrs: [
+                "note": .string("mode-changed"), "from": .string(from),
+                "to": .string(mode.rawValue),
+            ])
+        return SetNetworkModeReply(runId: run.id.rawValue, mode: mode)
+    }
+
+    func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
+        -> SetAgentPermissionsReply
+    {
+        if Self.openModeFixesPermissions {
+            throw AviaryError(
+                .invalidState,
+                message: "Open network mode fixes the agent's permissions, so they cannot change.")
+        }
+        guard mode != .acceptEdits else {
+            throw AviaryError(
+                .invalidState,
+                message: "The permission setting acceptEdits is not available: no agent file and "
+                    + "no configuration value of this version of Aviary back it. Use ask or skip.")
+        }
+        await gate.acquire()
+        defer { gate.release() }
+        guard let path = root.projectFilePath(id: run.projectId) else {
+            throw AviaryError(
+                .invalidState, message: "The run \(run.id.rawValue) has no project file.")
+        }
+        let file = try await store.read(path: path)
+        guard file.diagnostics.isEmpty else {
+            throw AviaryError.configInvalid(
+                file.diagnostics,
+                message: "The project file has problems, so the setting was not saved. Fix the "
+                    + "file first.")
+        }
+        let before = AgentPermissionFile.skipPermissions(
+            in: file.text, url: URL(fileURLWithPath: path))
+        // The value the file already has: no write and no event (review L3).
+        if (before ?? false) == (mode == .skip) {
+            return SetAgentPermissionsReply(
+                runId: run.id.rawValue, mode: mode, fixedByOpenMode: false)
+        }
+        let text = try AgentPermissionFile.setting(
+            skipPermissions: mode == .skip, in: file.text, path: path)
+        if text != file.text {
+            let problems = try await store.validate(path: path, text: text)
+            guard problems.isEmpty else {
+                throw AviaryError.configInvalid(
+                    problems,
+                    message: "The setting was not saved: the project file would not be valid.")
+            }
+            _ = try await store.save(path: path, text: text, baseHash: file.hash)
+        }
+        let from = (before ?? false) ? "skip" : "ask"
+        await writeEvent(
+            run: run.id, summary: "Agent permissions: \(mode.rawValue), from the next start",
+            attrs: [
+                "note": .string("agent-permissions-changed"), "from": .string(from),
+                "to": .string(mode.rawValue),
+            ])
+        return SetAgentPermissionsReply(runId: run.id.rawValue, mode: mode, fixedByOpenMode: false)
+    }
 
     /// One `system` event of the host: who changed what and when (ruling E32). A failed write is
     /// logged nowhere and never fails the change, which is already in force.
-    private func writeEvent(run: RunID, note: String, ruleId: String, host: String) async {
-        guard let database else { return }
+    private func writeRuleEvent(run: RunID, note: String, ruleId: String, host: String) async {
         let text = note == "rule-added" ? "Rule added: \(host)" : "Rule removed: \(host)"
+        await writeEvent(
+            run: run, summary: text,
+            attrs: ["note": .string(note), "ruleId": .string(ruleId), "host": .string(host)])
+    }
+
+    private func writeEvent(run: RunID, summary: String, attrs: [String: RecordJSON]) async {
+        guard let database else { return }
         let event = Event(
             runId: run, id: 0, ts: Date().epochMicroseconds, kind: .system, source: .hostVM,
-            trust: .host, summary: Event.truncatedSummary(text), status: .ok,
-            attrs: .object([
-                "note": .string(note), "ruleId": .string(ruleId), "host": .string(host),
-            ]))
-        _ = try? await database.write { try $0.appendEvent(event) }
+            trust: .host, summary: Event.truncatedSummary(summary), status: .ok,
+            attrs: .object(attrs))
+        do {
+            _ = try await database.write { try $0.appendEvent(event) }
+        } catch {
+            log("The event \"\(event.summary)\" of run \(run.rawValue) was not written.")
+        }
+    }
+}
+
+/// Reads and sets `run.agent.skipPermissions` in a project file's text (amendment C18), keeping
+/// every other line. A present line `skipPermissions: true|false` is rewritten in place; a
+/// missing key is added under the deepest of `run` and `agent` that exists, or at the end of the
+/// file. Anything unusual (a flow mapping, a value that is not a boolean) is refused.
+enum AgentPermissionFile {
+    private static let path = KeyPath(keys: "run", "agent", "skipPermissions")
+
+    static func skipPermissions(in text: String, url: URL) -> Bool? {
+        guard let root = try? YamsParser().parse(Data(text.utf8), fileURL: url).root else {
+            return nil
+        }
+        return root.node(at: path)?.bool
+    }
+
+    static func setting(skipPermissions value: Bool, in text: String, path file: String)
+        throws(AviaryError) -> String
+    {
+        let url = URL(fileURLWithPath: file)
+        // Characters that some YAML readers take for a line break and others do not, so the
+        // lines Aviary counts may not be the lines the parser counts (review L6).
+        let odd: [Unicode.Scalar] = ["\u{85}", "\u{2028}", "\u{2029}", "\u{FEFF}"]
+        if text.unicodeScalars.contains(where: odd.contains) {
+            throw refuse("it holds a byte order mark or an unusual line separator")
+        }
+        let crlf = text.contains("\r\n")
+        let separator = crlf ? "\r\n" : "\n"
+        var lines = text.isEmpty ? [] : text.components(separatedBy: separator)
+        if lines.contains(where: { $0.contains("\r") || (crlf && $0.contains("\n")) }) {
+            throw refuse("it mixes line endings or holds a lone carriage return")
+        }
+        let root: ConfigNode
+        do {
+            root = try YamsParser().parse(Data(text.utf8), fileURL: url).root
+        } catch {
+            throw layout()
+        }
+        let word = value ? "true" : "false"
+        if text.hasSuffix(separator) { lines.removeLast() }
+
+        var found: [ConfigNode.Entry] = []
+        var node: ConfigNode? = root
+        for key in ["run", "agent", "skipPermissions"] {
+            guard let entry = node?.entry(key) else { break }
+            found.append(entry)
+            node = entry.value
+        }
+        try refuseAnchors(lines, found: found)
+        if found.count == 3 {
+            guard found[2].value.bool != nil else { throw layout() }
+            let at = found[2].keyMark.line - 1
+            guard at >= 0, at < lines.count else { throw layout() }
+            let line = lines[at]
+            let indent = line.prefix(while: { $0 == " " })
+            let rest = line.dropFirst(indent.count)
+            guard rest.hasPrefix("skipPermissions:") else { throw layout() }
+            let after = rest.dropFirst("skipPermissions:".count).drop(while: { $0 == " " })
+            guard after.hasPrefix("true") || after.hasPrefix("false") else { throw layout() }
+            let tail = after.drop(while: { $0.isLetter })
+            guard tail.allSatisfy({ $0 == " " }) || tail.drop(while: { $0 == " " }).hasPrefix("#")
+            else { throw layout() }
+            lines[at] = indent + "skipPermissions: " + word + tail
+        } else if found.isEmpty {
+            lines += ["run:", "  agent:", "    skipPermissions: \(word)"]
+        } else {
+            let entry = found[found.count - 1]
+            let indent: Int
+            if let first = entry.value.entries?.first {
+                indent = first.keyMark.column - 1
+            } else if entry.value.isNull {
+                indent = entry.keyMark.column - 1 + 2
+            } else {
+                throw layout()
+            }
+            let missing = ["run", "agent", "skipPermissions"].dropFirst(found.count)
+            var added: [String] = []
+            for (depth, key) in missing.enumerated() {
+                let pad = String(repeating: " ", count: indent + 2 * depth)
+                added.append(depth == missing.count - 1 ? pad + key + ": " + word : pad + key + ":")
+            }
+            let keyLine = entry.keyMark.line - 1
+            guard keyLine >= 0, keyLine < lines.count else { throw layout() }
+            lines.insert(contentsOf: added, at: keyLine + 1)
+        }
+        let edited = lines.joined(separator: separator) + separator
+        guard let back = skipPermissions(in: edited, url: url), back == value,
+            let new = try? YamsParser().parse(Data(edited.utf8), fileURL: url).root,
+            without(root).isEqualIgnoringMarks(to: without(new))
+        else { throw layout() }
+        return edited
+    }
+
+    /// Refuses a YAML anchor or alias on the `run` line or anywhere in the `agent` block: an
+    /// alias there would stand for text Aviary does not see.
+    private static func refuseAnchors(_ lines: [String], found: [ConfigNode.Entry])
+        throws(AviaryError)
+    {
+        var scan: [Int] = []
+        if let run = found.first { scan.append(run.keyMark.line - 1) }
+        if found.count >= 2 {
+            let agent = found[1]
+            let start = agent.keyMark.line - 1
+            let indent = agent.keyMark.column - 1
+            var end = start
+            var index = start + 1
+            while index < lines.count {
+                let content = lines[index].drop(while: { $0 == " " })
+                if !content.isEmpty, !content.hasPrefix("#"),
+                    lines[index].count - content.count <= indent
+                {
+                    break
+                }
+                end = index
+                index += 1
+            }
+            if start >= 0 { scan += Array(start...max(start, end)) }
+        }
+        for index in scan where index >= 0 && index < lines.count {
+            if hasAnchorOrAlias(lines[index]) {
+                throw refuse("run.agent uses a YAML anchor or alias")
+            }
+        }
+    }
+
+    /// True when `line` has `&name` or `*name` where a YAML node can start, outside a comment.
+    private static func hasAnchorOrAlias(_ line: String) -> Bool {
+        let body = line.components(separatedBy: " #")[0]
+        let scalars = Array(body.unicodeScalars)
+        for (index, scalar) in scalars.enumerated() where scalar == "&" || scalar == "*" {
+            let before = index == 0 ? " " : scalars[index - 1]
+            guard " [{,:-".unicodeScalars.contains(before), index + 1 < scalars.count else {
+                continue
+            }
+            let next = scalars[index + 1]
+            if next.properties.isAlphabetic || next == "_" || next.properties.numericType != nil {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// `root` without `run.agent.skipPermissions`, and without `run.agent` and `run` when that
+    /// leaves them empty or null.
+    private static func without(_ root: ConfigNode) -> ConfigNode {
+        func pruned(_ node: ConfigNode, _ keys: ArraySlice<String>) -> ConfigNode? {
+            guard let key = keys.first else { return nil }
+            guard let entries = node.entries else { return node }
+            var kept: [ConfigNode.Entry] = []
+            for entry in entries {
+                if entry.key != key {
+                    kept.append(entry)
+                    continue
+                }
+                let child = keys.count == 1 ? nil : pruned(entry.value, keys.dropFirst())
+                if let child, !(child.isNull || child.entries?.isEmpty == true) {
+                    kept.append(
+                        ConfigNode.Entry(key: entry.key, keyMark: entry.keyMark, value: child))
+                }
+            }
+            return ConfigNode(.mapping(kept), mark: node.mark)
+        }
+        let result = pruned(root, ["run", "agent", "skipPermissions"][...]) ?? root
+        // An empty file is a null root; it equals a mapping with no entries.
+        return result.isNull ? ConfigNode(.mapping([]), mark: result.mark) : result
+    }
+
+    private static func refuse(_ reason: String) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The project file was not changed, because \(reason). Set "
+                + "run.agent.skipPermissions in the file by hand.")
+    }
+
+    private static func layout() -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message:
+                "The project file has a layout Aviary cannot edit. Set run.agent.skipPermissions "
+                + "in the file by hand.")
     }
 }
 

@@ -452,7 +452,8 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
             displayName: definition.name, argv: definition.launchArgv,
             persist: definition.persist,
             credentials: RunAgentCredential.builtIn(agentId: definition.id),
-            rules: AgentRules.builtIn(definition.rules))
+            rules: AgentRules.builtIn(definition.rules),
+            skipPermissionsArgs: definition.launch?.skipPermissionsArgs ?? [])
     }
 }
 
@@ -623,6 +624,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             cpus: run.vm?.cpus ?? profile?["cpus"]?.int ?? 4,
             memoryBytes: memoryBytes,
             environment: run.env ?? [:], agentArguments: run.agent?.args ?? [],
+            skipPermissions: run.agent?.skipPermissions ?? false,
             vmLocalNames: run.filesystem?.vmLocal ?? CloneWalk.defaultVMLocalNames,
             exclude: run.security?.exclude ?? [], image: image,
             effectiveConfig: try Self.record(config.canonicalJSON),
@@ -731,6 +733,8 @@ public struct RunGatewayAccess: Sendable {
     public var remove: @Sendable (VMID, String) throws(AviaryError) -> Void
     /// The rules and the mode in force in the VM's gateway.
     public var policy: @Sendable (VMID) -> RunGateway.LivePolicy?
+    /// Switches the VM's gateway to a mode and returns the mode it had.
+    public var setMode: @Sendable (VMID, GatewayMode) throws(AviaryError) -> GatewayMode
 
     public init(
         certificate: @escaping @Sendable (VMID) -> String?,
@@ -740,8 +744,13 @@ public struct RunGatewayAccess: Sendable {
             _, _ throws(AviaryError) in
             throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
         },
-        policy: @escaping @Sendable (VMID) -> RunGateway.LivePolicy? = { _ in nil }
+        policy: @escaping @Sendable (VMID) -> RunGateway.LivePolicy? = { _ in nil },
+        setMode: @escaping @Sendable (VMID, GatewayMode) throws(AviaryError) -> GatewayMode = {
+            _, _ throws(AviaryError) in
+            throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
+        }
     ) {
+        self.setMode = setMode
         self.certificate = certificate
         self.push = push
         self.stop = stop
@@ -768,7 +777,14 @@ public struct RunGatewayAccess: Sendable {
                 }
                 try gateway.push(removeRule: id)
             },
-            policy: { network.gateway(for: $0)?.livePolicy() })
+            policy: { network.gateway(for: $0)?.livePolicy() },
+            setMode: { vm, mode throws(AviaryError) in
+                guard let gateway = network.gateway(for: vm) else {
+                    throw AviaryError(
+                        .invalidState, message: "The run's network gateway is not running.")
+                }
+                return try gateway.push(setMode: mode)
+            })
     }
 }
 
@@ -861,11 +877,12 @@ public final class LiveRunGateways: RunGateways {
                             slot: name, kind: .basic, placeholder: placeholder, secret: secret))
                 }
             }
-            let entry = GatewayPlanEntry(
+            var entry = GatewayPlanEntry(
                 mode: plan.mode, rules: plan.rules, deny: plan.deny,
                 allowPrivate: plan.allowPrivate, credentials: made, caName: run.rawValue,
                 onAttached: { [records] vm in records.bind(vm: vm, run: run) },
                 onStopped: handlers.stopped)
+            entry.modeRules = plan.modeRules
             try plans.register(entry, for: owner)
         } catch {
             minter.release(run: run.rawValue)
@@ -922,6 +939,18 @@ public final class LiveRunGateways: RunGateways {
                     + "can be removed.")
         }
         try access.remove(vm, id)
+    }
+
+    public func push(setMode mode: GatewayMode, run: RunID) async throws(AviaryError)
+        -> GatewayMode
+    {
+        guard let vm = plans.vm(of: .run(run)) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(run.rawValue) has no running network gateway, so its mode "
+                    + "cannot change.")
+        }
+        return try access.setMode(vm, mode)
     }
 
     public func livePolicy(run: RunID) -> RunGateway.LivePolicy? {

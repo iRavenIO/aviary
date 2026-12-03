@@ -295,6 +295,10 @@ public enum GatewayControl: Sendable {
     case allowRule(GatewayRule)
     /// Takes the rule with this id out of the live gateway (amendment C16).
     case removeRule(id: String)
+    /// Switches the live network mode (amendment C17).
+    /// `agentRules` are the agent's own rules for the new mode; the helpers replace the rules
+    /// of the same ids at the same moment as the mode (ruling E44).
+    case setMode(mode: GatewayMode, agentRules: [GatewayRule])
     case stop(reason: String?)
 
     var typeName: String {
@@ -303,6 +307,7 @@ public enum GatewayControl: Sendable {
         case .injectorConfig: return "injector-config"
         case .allowRule: return "allow-rule"
         case .removeRule: return "remove-rule"
+        case .setMode: return "set-mode"
         case .stop: return "stop"
         }
     }
@@ -449,6 +454,15 @@ extension GatewayWire {
             sink.raw("{\"id\":")
             sink.string(id)
             sink.raw("}")
+        case .setMode(let mode, let agentRules):
+            sink.raw("{\"mode\":")
+            sink.string(mode.rawValue)
+            sink.raw(",\"agentRules\":[")
+            for (index, rule) in agentRules.enumerated() {
+                if index > 0 { sink.raw(",") }
+                emit(rule, into: &sink)
+            }
+            sink.raw("]}")
         case .stop(let reason):
             if let reason, !reason.isEmpty {
                 sink.raw("{\"reason\":")
@@ -586,6 +600,15 @@ enum ControlCheck {
             try self.rule("rule", rule)
         case .removeRule(let id):
             try Check.identifier("id", id, required: true)
+        case .setMode(_, let agentRules):
+            try list("agentRules", agentRules.count, GatewayWire.maxRules)
+            var seen = Set<String>()
+            for (index, rule) in agentRules.enumerated() {
+                try self.rule("agentRules[\(index)]", rule)
+                guard seen.insert(rule.id).inserted else {
+                    throw invalid("agentRules[\(index)].id", "duplicate rule id")
+                }
+            }
         case .stop(let reason):
             try Check.text("reason", reason ?? "", GatewayWire.maxReasonBytes, required: false)
         }
@@ -831,7 +854,7 @@ public struct GatewayRecord: Sendable, Equatable {
 
 extension GatewayWire {
     private static let controlTypes: Set<String> = [
-        "start", "injector-config", "allow-rule", "remove-rule", "stop",
+        "start", "injector-config", "allow-rule", "remove-rule", "set-mode", "stop",
     ]
     private static let recordTypes: Set<String> = [
         "connection", "exchange", "drop-counters", "alert", "ca-certificate", "event", "capture",

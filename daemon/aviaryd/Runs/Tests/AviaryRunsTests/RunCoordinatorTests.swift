@@ -41,6 +41,26 @@ import Testing
         #expect(line.contains("workspace"))
     }
 
+    /// Amendment C18: the agent's `skipPermissionsArgs` go into the command line only when
+    /// `run.agent.skipPermissions` is true, before the configuration's and the user's arguments.
+    @Test func skipPermissionsArgsAreAddedOnlyWhenTheSettingIsOn() async throws {
+        for (skip, expected) in [
+            (false, ["claude", "--version"]),
+            (true, ["claude", "--dangerously-skip-permissions", "--version"]),
+        ] {
+            let w = World()
+            w.config.set(FrozenRunConfig(skipPermissions: skip, configHash: "h"))
+            _ = try await w.startRunning()
+            let channels = try #require(w.vms.firstChannels)
+            guard case .configureRun(let configure)? = channels.sent.first else {
+                Issue.record("expected configureRun")
+                return
+            }
+            #expect(configure.argv == expected, "skip \(skip)")
+            w.agentExits()
+        }
+    }
+
     @Test func terminalIsAttachedBeforeTheAgentStarts() async throws {
         let w = World()
         _ = try await w.startRunning()

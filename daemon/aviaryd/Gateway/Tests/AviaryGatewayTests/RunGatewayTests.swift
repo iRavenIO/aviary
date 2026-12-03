@@ -173,12 +173,15 @@ final class FakeGateway: Sendable {
         try Data(bytes).write(to: file(helper, late ? "late" : "records"))
     }
 
-    func plan(credentials: [GatewayCredential] = [], rules: [GatewayRule] = []) -> GatewayPlan {
+    func plan(
+        credentials: [GatewayCredential] = [], rules: [GatewayRule] = [],
+        mode: GatewayMode = .allowlist, modeRules: GatewayModeRules = GatewayModeRules()
+    ) -> GatewayPlan {
         GatewayPlan(
-            runID: TestCertificates.runID, mode: .allowlist, rules: rules,
+            runID: TestCertificates.runID, mode: mode, rules: rules,
             deny: ["evil.example", "evil.example"], credentials: credentials,
             macAddress: "02:00:00:00:00:01", helpersFolder: helpers, sandboxFolder: sandbox,
-            rulesFolder: self.rules)
+            rulesFolder: self.rules, modeRules: modeRules)
     }
 
     /// Starts a gateway with a fresh datagram pair; returns the VM's end too.

@@ -232,6 +232,6 @@ final class XPCChangeTests: XCTestCase {
     }
 
     func testTheProtocolVersionRoseForTheEventsMethods() {
-        XCTAssertEqual(ProtocolVersion.current, 4)
+        XCTAssertEqual(ProtocolVersion.current, 5)
     }
 }

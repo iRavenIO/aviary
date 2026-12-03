@@ -183,7 +183,7 @@ struct RunGatewayTests {
         // schema, and the credential kept.
         let open = try RunNetworkPlan.make(ConfigRun.Network(mode: .open), agentRules: own)
         #expect(open.mode == .open)
-        #expect(open.rules.map(\.id) == ["anthropic-messages"])
+        #expect(open.rules.map(\.id) == ["anthropic-messages", "anthropic-count-tokens"])
         #expect(open.rules[0].host == "api.anthropic.com" && open.rules[0].port == 443)
         #expect(open.rules[0].paths.isEmpty && open.rules[0].schema == nil)
         #expect(open.rules[0].methods == AgentRules.everyMethod)
@@ -192,6 +192,13 @@ struct RunGatewayTests {
         // Allowlist mode keeps the schema rules.
         let closed = try RunNetworkPlan.make(ConfigRun.Network(mode: .allowlist), agentRules: own)
         #expect(closed.rules.map(\.schema) == ["anthropic-messages", "anthropic-count-tokens"])
+        // Ruling E44: both plans keep the agent's rules of both modes for a live switch, the
+        // plain ones (schema and path limits) and the opened ones.
+        for plan in [open, closed] {
+            #expect(plan.modeRules.allowlist == own)
+            #expect(plan.modeRules.open == AgentRules.opened(own))
+            #expect(plan.modeRules.open.map(\.id) == plan.modeRules.allowlist.map(\.id))
+        }
         // A rule with no schema and no credential is left as it is.
         let plain = GatewayRule(id: "plain", host: "example.com", paths: ["/a"])
         #expect(AgentRules.opened([plain]) == [plain])

@@ -80,7 +80,9 @@ func (ex *exchange) releaseBody() {
 func (st *stream) handle(req *httpcanon.Request, a answer) bool {
 	s := st.s
 	ex := &exchange{st: st, a: a, req: req, started: s.cfg.Now()}
-	ex.d = policy.Decide(s.policy(), req.Policy())
+	pr := req.Policy()
+	defer st.track(&pr)()
+	ex.d = policy.Decide(s.policy(), pr)
 	host := ex.d.Host
 	if host == "" {
 		host = req.Host

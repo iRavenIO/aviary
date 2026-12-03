@@ -386,6 +386,16 @@ events and captures headers and bodies; the daemon stores them and serves `event
 each kind of row and the session settings. Nothing of it has run on a real VM. The steps for
 the owner are in `docs/owner-test-plan.md`, section 12.
 
+### State on 3 December 2026, after M5 wave 3
+
+The owner's first real run found that every run ended at once: the run's reader refused
+`event` and `capture` records from `av-proxy` (fixed in commit a9cb678, ruling E43). Wave 3
+(plan section 3e, rulings E38 to E43, amendments C17 and C18) adds the `set-mode` control
+message and the calls `setNetworkMode` and `setAgentPermissions` (protocol 5), passes the
+agent's skip-permissions arguments for real, moves Review into a Changes tab of the run's
+page and takes every button off the runs list. Nothing of it has run on a real VM. The
+owner's steps are in `docs/owner-test-plan.md`, section 13.
+
 ### What is true right now
 
 - `main` equals `origin/main` and the working tree is clean. The last commit is the one that holds this text. No helper agent, build, test or VM process is running. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists; no test has touched the real home folder.

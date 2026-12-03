@@ -313,17 +313,26 @@ func readStart(r *wire.Reader) (wire.Start, error) {
 // cleanly; anything else ends it with an error, since aviaryd and the
 // netstack no longer agree on the run.
 func controlLoop(r *wire.Reader) error {
-	m, err := wire.ReadMessage(r, wire.ControlChannel)
-	if err != nil {
-		if errors.Is(err, io.EOF) {
-			return errors.New("the control channel closed without a stop message")
+	for {
+		m, err := wire.ReadMessage(r, wire.ControlChannel)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return errors.New("the control channel closed without a stop message")
+			}
+			return fmt.Errorf("control channel: %w", err)
 		}
-		return fmt.Errorf("control channel: %w", err)
+		switch m.(type) {
+		case wire.Stop:
+			return errStopped
+		case wire.SetMode:
+			// av-netstack does not enforce the mode: it gives every stream to
+			// av-proxy and the allowlist is applied there and in
+			// av-injector. The wire has already validated the message; it is
+			// taken and ignored.
+			continue
+		}
+		return fmt.Errorf("unexpected control message %s", m.Type())
 	}
-	if _, ok := m.(wire.Stop); ok {
-		return errStopped
-	}
-	return fmt.Errorf("unexpected control message %s", m.Type())
 }
 
 // socketType returns the SO_TYPE of fd.

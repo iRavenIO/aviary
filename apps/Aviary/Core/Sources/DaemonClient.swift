@@ -246,4 +246,18 @@ extension LiveDaemonClient: RunPolicyClient {
         let request = RemoveRuleRequest(runId: runId, ruleId: ruleId)
         return try await perform(retry: false) { try await $0.removeRule(request) }
     }
+
+    public func setNetworkMode(runId: String, mode: NetworkMode) async throws
+        -> SetNetworkModeReply
+    {
+        let request = SetNetworkModeRequest(runId: runId, mode: mode)
+        return try await perform(retry: false) { try await $0.setNetworkMode(request) }
+    }
+
+    public func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
+        -> SetAgentPermissionsReply
+    {
+        let request = SetAgentPermissionsRequest(runId: runId, mode: mode)
+        return try await perform(retry: false) { try await $0.setAgentPermissions(request) }
+    }
 }

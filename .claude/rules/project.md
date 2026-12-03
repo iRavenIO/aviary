@@ -33,6 +33,9 @@ acceptable finished state, and not to wait for him. He is away and will test at 
   Exception (owner, 3 December 2026): wave 1 of the live trace (`docs/plans/m5-plan.md`) goes
   on past 70%, built by smaller models. The owner asked for the trace after he was told the
   mark was reached; the managing session read that as his go-ahead.
+  Exception (owner, 3 December 2026): wave 3 of M5 (`docs/plans/m5-plan.md`, section 3e) goes
+  on up to the 98% mark, built by smaller models. The owner asked for it after he was told the
+  usage was 76%; the managing session read that as his go-ahead.
   Exception (owner, 2 December 2026): the first wave of M6 part b (`docs/plans/m6b-plan.md`) and
   the install of the preview on his Mac go on past 70%, built by smaller models.
 

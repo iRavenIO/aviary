@@ -757,6 +757,56 @@ Install again first, since the daemon's protocol number is now 4: quit Aviary, t
   race itself was not reproduced.
 - WebSocket traffic through capture, the real 256 MiB cap of a run, and a 32 MiB request.
 - An exchange already in flight when its rule is removed.
-- "Agent permission prompts" always reads "Asked" (ruling E37).
-- Switching the network mode of a live run is not built (ruling E33). It is your decision.
+- Agent permissions and the live network mode came in wave 3: see section 13.
+- `make m4-gate` was not run in this wave.
+
+## 13. M5 wave 3 (3 December 2026): live network mode, agent permissions, Changes in the run's page
+
+Install again first, since the daemon's protocol number is now 5: quit Aviary, then run
+`make install-preview`. Start a new run.
+
+### 13.1 The run starts at all
+
+1. Run `aviary run --net open` in a project. Expected: the run stays up. Before the fix of
+   3 December 2026 every run ended after 0s with "its network gateway stopped".
+
+### 13.2 The list and the Changes tab
+
+1. Open Runs. Expected: a row has no button and no menu; a click opens the run.
+2. Let the agent change a file, then open the run. Expected: a third tab "Changes (n)"
+   beside Timeline and Network. The Review button in the left column selects it.
+3. In the tab choose a file. Expected: its diff. Apply, Later, Discard and Undo work as in
+   the Review page of the sidebar, which is still there.
+
+### 13.3 The network mode of a live run
+
+1. In Session settings change Network from Allowlist to Open and confirm. Expected: the
+   picker changes only after the daemon answers; a request to a host outside the rules now
+   passes; the Timeline gets a system row for the change.
+2. Start a long download from a host outside the rules, then change back to Allowlist.
+   Expected: that download is cut, new requests to that host are blocked, and requests to
+   allowed hosts still pass.
+3. Stop the run and start it again. Expected: the mode is the one in the project file; the
+   switch was for that run only.
+4. Open an ended run. Expected: the network mode has no picker.
+
+### 13.4 Agent permissions
+
+1. In Session settings change Agent permissions from Ask to Skip. Expected: the note
+   "Applies at the next start of the agent", and a system row in the Timeline.
+2. Start a new run in the same project. Expected: the agent no longer asks before a tool.
+   The project file now has `run.agent.skipPermissions: true`; its other lines are as before.
+3. Change it back to Ask, on a live or an ended run. Expected: the next run asks again.
+
+### 13.5 Not verified by anyone yet
+
+- Everything in this section on a real run. It was checked by unit tests and rendered
+  pictures only. The `set-mode` message was tested in the Go helpers and, from the daemon,
+  against fake helpers; the two were not run together.
+- A mode switch while a request is in flight.
+- The panel shows the saved agent permission, not the one the live run started with.
+- A project file that already had `run.agent.skipPermissions: true` now takes effect;
+  before this wave it was ignored.
+- The clicks themselves and the confirmation dialog; the rendered pictures cannot show the
+  pickers open.
 - `make m4-gate` was not run in this wave.

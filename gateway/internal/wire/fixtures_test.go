@@ -89,6 +89,8 @@ func samples(t testing.TB) []Message {
 		}}, AllowPrivate: []string{"192.168.5.0/24", "fd00::/8"}},
 		AllowRule{Rule: Rule{ID: "extra", Protocol: "http", Host: "example.com", MaxRequestBytes: 1 << 20}},
 		RemoveRule{ID: "extra"},
+		SetMode{Mode: ModeAllowlist, AgentRules: []Rule{sampleRule()}},
+		SetMode{Mode: ModeOpen},
 		Stop{},
 		Stop{Reason: "run ended"},
 		Connection{ID: 1, StartTs: 1764633600000000, EndTs: 1764633601000000, Protocol: "https",

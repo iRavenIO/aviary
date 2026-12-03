@@ -202,6 +202,48 @@ func (m RemoveRule) Validate() error { return checkIdentifier("id", m.ID, true) 
 
 func (m RemoveRule) wireBody() any { return m }
 
+// SetMode switches the network mode of the run (amendment C17). It holds for
+// new connections and new requests, and for this run only.
+//
+// AgentRules (ruling E44) are the agent's own rules as they would be at a start
+// in the new mode, with the ids they have now. The field is required; the
+// array may be empty.
+type SetMode struct {
+	Mode       string `json:"mode"`
+	AgentRules []Rule `json:"agentRules"`
+}
+
+// Type returns TypeSetMode.
+func (SetMode) Type() Type { return TypeSetMode }
+
+// Validate checks the message.
+func (m SetMode) Validate() error {
+	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen); err != nil {
+		return err
+	}
+	if err := checkList("agentRules", len(m.AgentRules), MaxRules); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for i, r := range m.AgentRules {
+		f := "agentRules[" + strconv.Itoa(i) + "]"
+		if err := r.validate(f); err != nil {
+			return err
+		}
+		if seen[r.ID] {
+			return invalid(f+".id", "duplicate rule id")
+		}
+		seen[r.ID] = true
+	}
+	return nil
+}
+
+// wireBody sends an empty list as [] because the decoder refuses null.
+func (m SetMode) wireBody() any {
+	m.AgentRules = nonNil(m.AgentRules)
+	return m
+}
+
 // Stop asks a helper to finish. Reason is for its log.
 type Stop struct {
 	Reason string `json:"reason,omitempty"`

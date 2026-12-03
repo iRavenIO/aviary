@@ -387,6 +387,33 @@ func TestControlChannelMisuse(t *testing.T) {
 	}
 }
 
+// set-mode is taken and ignored: av-netstack does not enforce the mode. The
+// run goes on, a stop still ends it cleanly, and a bad one still ends it.
+func TestSetModeIsTakenAndIgnored(t *testing.T) {
+	s := startNetstack(t)
+	s.send(t, startMessage())
+	s.waitReady(t)
+	s.send(t, wire.SetMode{Mode: wire.ModeOpen})
+	s.send(t, wire.SetMode{Mode: wire.ModeAllowlist})
+	s.send(t, wire.Stop{})
+	if code := s.wait(t); code != 0 {
+		t.Fatalf("exit code %d, want 0", code)
+	}
+}
+
+func TestBadSetModeEndsTheRun(t *testing.T) {
+	s := startNetstack(t)
+	s.send(t, startMessage())
+	s.waitReady(t)
+	payload := []byte(`{"version":1,"type":"set-mode","body":{"mode":"closed"}}`)
+	if _, err := s.ctlConn.Write(append(binary.BigEndian.AppendUint32(nil, uint32(len(payload))), payload...)); err != nil {
+		t.Fatal(err)
+	}
+	if code := s.wait(t); code != 1 {
+		t.Fatalf("exit code %d, want 1", code)
+	}
+}
+
 func TestStartWithBadAllowPrivateIsRefused(t *testing.T) {
 	s := startNetstack(t)
 	// The wire refuses to encode it, so write the frame by hand.

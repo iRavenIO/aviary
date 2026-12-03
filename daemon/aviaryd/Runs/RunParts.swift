@@ -31,6 +31,8 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var environment: [String: String]
     /// `run.agent.args`: arguments the configuration adds before the user's own.
     public var agentArguments: [String]
+    /// `run.agent.skipPermissions`: the run adds the agent's `skipPermissionsArgs` (C18).
+    public var skipPermissions: Bool
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -49,7 +51,7 @@ public struct FrozenRunConfig: Sendable, Equatable {
         guestUser: GuestUser = .agent, networkMode: NetworkMode = .allowlist,
         allowRuleCount: Int = 0, changeApply: ChangeApplyMode = .manual, cpus: Int = 4,
         memoryBytes: UInt64 = 8 << 30, environment: [String: String] = [:],
-        agentArguments: [String] = [],
+        agentArguments: [String] = [], skipPermissions: Bool = false,
         vmLocalNames: [String] = CloneWalk.defaultVMLocalNames, exclude: [String] = [],
         image: RunImageSettings = RunImageSettings(),
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
@@ -66,6 +68,7 @@ public struct FrozenRunConfig: Sendable, Equatable {
         self.memoryBytes = memoryBytes
         self.environment = environment
         self.agentArguments = agentArguments
+        self.skipPermissions = skipPermissions
         self.vmLocalNames = vmLocalNames
         self.exclude = exclude
         self.image = image
@@ -112,6 +115,9 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var displayName: String
     /// The program and the arguments its definition gives.
     public var argv: [String]
+    /// The arguments that switch off the agent's own permission prompts; the run adds them when
+    /// `run.agent.skipPermissions` is true (amendment C18).
+    public var skipPermissionsArgs: [String]
     /// Variables the definition sets for the agent.
     public var environment: [String: String]
     /// The definition's `persist` entries (plan ruling T15): the `~/...` paths kept between
@@ -125,8 +131,9 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
         persist: [String] = [], credentials: [RunAgentCredential] = [],
-        rules: [GatewayRule] = []
+        rules: [GatewayRule] = [], skipPermissionsArgs: [String] = []
     ) {
+        self.skipPermissionsArgs = skipPermissionsArgs
         self.credentials = credentials
         self.rules = rules
         self.displayName = displayName
@@ -214,28 +221,20 @@ public enum AgentRules {
     static let everyMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
     /// The agent's own rules for `run.network.mode: open` (amendment C12, temporary). Each rule
-    /// that names a schema or a credential becomes one rule for its host: every method, every
-    /// path, no request schema. It keeps the credential, so the secret is still put in by the
-    /// gateway and never enters the VM. Rules for the same host, port and credential fold
-    /// into the first one.
+    /// that names a schema or a credential is opened by itself and keeps its id: every method,
+    /// every path, no request schema. It keeps the credential, so the secret is still put in by
+    /// the gateway and never enters the VM. Nothing is folded, so the open set and the plain
+    /// set always hold the same ids in the same order, which a live switch depends on (ruling
+    /// E44).
     public static func opened(_ rules: [GatewayRule]) -> [GatewayRule] {
-        var out: [GatewayRule] = []
-        for rule in rules {
-            guard rule.schema != nil || rule.credential != nil else {
-                out.append(rule)
-                continue
-            }
-            let folded = out.contains {
-                $0.host == rule.host && $0.port == rule.port && $0.credential == rule.credential
-            }
-            if folded { continue }
+        rules.map { rule in
+            guard rule.schema != nil || rule.credential != nil else { return rule }
             var open = rule
             open.methods = everyMethod
             open.paths = []
             open.schema = nil
-            out.append(open)
+            return open
         }
-        return out
     }
 
     private static func model(id: String, path: String) -> GatewayRule {
@@ -254,11 +253,15 @@ public struct RunNetworkPlan: Sendable, Equatable {
     public var allowPrivate: [String]
     /// The slots the rules name, each once, in the order of the rules.
     public var slots: [String]
+    /// The agent's own rules for each mode, for a live switch (ruling E44).
+    public var modeRules: GatewayModeRules
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
-        allowPrivate: [String] = [], slots: [String] = []
+        allowPrivate: [String] = [], slots: [String] = [],
+        modeRules: GatewayModeRules = GatewayModeRules()
     ) {
+        self.modeRules = modeRules
         self.mode = mode
         self.rules = rules
         self.deny = deny
@@ -276,7 +279,9 @@ public struct RunNetworkPlan: Sendable, Equatable {
         _ network: ConfigRun.Network, agentRules: [GatewayRule] = []
     ) throws(AviaryError) -> RunNetworkPlan {
         // Amendment C12 (temporary): in open mode the agent's own rules are opened too.
-        let agentRules = network.mode == .open ? AgentRules.opened(agentRules) : agentRules
+        let modeRules = GatewayModeRules(
+            allowlist: agentRules, open: AgentRules.opened(agentRules))
+        let agentRules = network.mode == .open ? modeRules.open : modeRules.allowlist
         var rules: [GatewayRule] = agentRules
         var slots: [String] = []
         for slot in agentRules.compactMap(\.credential) where !slots.contains(slot) {
@@ -320,7 +325,8 @@ public struct RunNetworkPlan: Sendable, Equatable {
         }
         return RunNetworkPlan(
             mode: network.mode == .open ? .open : .allowlist, rules: rules,
-            deny: network.deny ?? [], allowPrivate: network.allowPrivate ?? [], slots: slots)
+            deny: network.deny ?? [], allowPrivate: network.allowPrivate ?? [], slots: slots,
+            modeRules: modeRules)
     }
 }
 

@@ -32,6 +32,11 @@ type stream struct {
 	// waiting for their capture records; the connection record follows
 	// them. Once closed is set no exchange is added, so a late HTTP/2
 	// handler never touches a counter that is being waited on (review M1).
+	// inflight holds the policy request of each exchange running on the
+	// stream (one per HTTP/2 stream), under mu. A switch to allowlist asks the
+	// policy about each of them.
+	inflight map[*policy.Request]struct{}
+
 	pmu    sync.Mutex
 	pend   int
 	closed bool
@@ -47,6 +52,14 @@ func (s *Server) serve(h handoff.Header, c net.Conn) {
 		ID: h.ID, StartTs: st.start, Protocol: "tcp", Visibility: wire.VisibilityBlocked,
 		Name: h.Name, Address: h.Addr.String(), Port: int(h.Port), Status: wire.StatusCompleted,
 	}
+	s.mu.Lock()
+	s.streams[st] = struct{}{}
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.streams, st)
+		s.mu.Unlock()
+	}()
 	defer st.finish()
 
 	res, err := sniff.Sniff(st.raw, HandshakeTimeout)
@@ -84,6 +97,45 @@ func (st *stream) end(status, reason string) {
 			r.Reason = cleanReason(reason)
 		}
 	})
+}
+
+// allowedBy reports whether the policy could let this stream's requests
+// through. A stream not yet known as HTTP or TLS, and one with no name, is
+// not: when in doubt the switch closes it.
+func (st *stream) allowedBy(p policy.Policy) bool {
+	st.mu.Lock()
+	proto := st.rec.Protocol
+	st.mu.Unlock()
+	if st.h.Name == "" || (proto != "http" && proto != "https") {
+		return false
+	}
+	if !policy.HostMayBeAllowed(p, proto, st.h.Name, int(st.h.Port)) {
+		return false
+	}
+	p.Mode = policy.ModeAllowlist
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for req := range st.inflight {
+		if !policy.Decide(p, *req).Allowed {
+			return false
+		}
+	}
+	return true
+}
+
+// track notes an exchange in flight; the returned function ends it.
+func (st *stream) track(req *policy.Request) func() {
+	st.mu.Lock()
+	if st.inflight == nil {
+		st.inflight = map[*policy.Request]struct{}{}
+	}
+	st.inflight[req] = struct{}{}
+	st.mu.Unlock()
+	return func() {
+		st.mu.Lock()
+		delete(st.inflight, req)
+		st.mu.Unlock()
+	}
 }
 
 func (st *stream) inspected() {

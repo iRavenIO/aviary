@@ -443,3 +443,21 @@ Deferred by ADR 0006, with the review findings that go with them and must be han
 - **Configuration extras, deferred screens, S-13 and S-14.**
 
 Still open from the specification and untouched here: TODO-4, 9, 10, 13, 14, 16, 17, 18, 19 and OD-1 to OD-5.
+
+## C17. The network mode of a live run can be switched (3 December 2026)
+
+Decides TODO-9 of specification 13.8. The owner wants to see and change the permissions of a
+session while it runs, the network mode among them. The daemon sends `set-mode` to the
+helpers. A switch to `allowlist` closes the open connections that the rules do not allow. The
+switch holds for that run only, is written as a host event, and never changes the project
+file. Reason: the owner works in open mode for now (C12) and wants to narrow a run without
+ending it.
+
+## C18. Agent permissions are one visible setting (3 December 2026)
+
+The agent's own permission prompts are a setting of the project. The session settings show
+it and can change it. Two values work now: `ask` and `skip`. A third value, `acceptEdits`,
+is named and refused until the agent's adapter file has arguments for it. A change holds
+from the next start of the agent, because a running agent cannot be told from outside; it
+can be made on an ended run too. Open mode does not fix the value. Reason: the owner wants
+all permissions of a session in one place.

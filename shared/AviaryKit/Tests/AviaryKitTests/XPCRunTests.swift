@@ -132,10 +132,30 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
                     live: true, profile: "default", networkMode: .allowlist,
                     rules: [RunPolicyRule(id: "r1", host: "a.example", removable: true)],
                     credentialSlots: ["anthropic"], filesystemMode: .isolated,
-                    changeApplyMode: .manual, agentSkipsPermissions: false))
+                    changeApplyMode: .manual, agentPermissionMode: .ask))
         } else {
             result = .failure(AviaryError(.notFound, message: "No such run."))
         }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(SetNetworkModeRequest.self, from: request)
+        let result: Result<SetNetworkModeReply, AviaryError> =
+            decoded.map { .success(SetNetworkModeReply(runId: $0.runId, mode: $0.mode)) }
+            ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func setAgentPermissions(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(SetAgentPermissionsRequest.self, from: request)
+        let result: Result<SetAgentPermissionsReply, AviaryError> =
+            decoded.map {
+                .success(
+                    SetAgentPermissionsReply(runId: $0.runId, mode: $0.mode, fixedByOpenMode: true))
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
         let made = XPCEnvelope.reply(result)
         reply(made.payload, made.error)
     }

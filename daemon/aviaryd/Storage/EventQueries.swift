@@ -206,6 +206,20 @@ extension GRDB.Database {
         }
     }
 
+    /// The network mode the run was last switched to (`to` of the newest `mode-changed` event),
+    /// or nil when it was never switched (M5 ruling E39). The filter comes before the cut.
+    public func lastModeChange(run: RunID) throws -> String? {
+        try String.fetchOne(
+            self,
+            sql: """
+                SELECT json_extract(attrs, '$.to') FROM events
+                WHERE runId = ? AND kind = 'system' AND source = 'host.vm'
+                    AND json_extract(attrs, '$.note') = 'mode-changed'
+                ORDER BY id DESC LIMIT 1
+                """,
+            arguments: [run.rawValue])
+    }
+
     /// `nil` stays nil; a list loses its duplicates (there are 15 kinds, so it stays short).
     private static func distinctKinds(_ kinds: [EventKind]?) -> [EventKind]? {
         guard let kinds else { return nil }

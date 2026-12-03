@@ -3,10 +3,11 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The two tabs of the trace.
+/// The tabs of the trace. Changes holds what the Review page holds for this run (ruling E38).
 enum TraceTab: String, CaseIterable, Hashable {
     case timeline = "Timeline"
     case network = "Network"
+    case changes = "Changes"
 }
 
 /// The middle and right columns of trace mode (ruling E14): the trace with its switch, and the
@@ -17,7 +18,10 @@ struct RunTracePage: View {
     let now: Date
     let showsPanel: Bool
     let loader: (any EventBlobLoading)?
-    @State private var tab: TraceTab = .timeline
+    @Binding var tab: TraceTab
+    /// Files of this run that wait for a decision, for the label of the Changes tab.
+    let changesToReview: Int
+    @State private var changesTab: RunChangesTabModel?
     @State private var timeline: RunTimelineModel?
     @State private var network: RunNetworkModel?
     /// The one feed of the open run: every kind, shared by the three readers.
@@ -29,6 +33,8 @@ struct RunTracePage: View {
 
     init(
         run: RunSummary, client: (any EventsClient)?, now: Date, showsPanel: Bool,
+        tab: Binding<TraceTab>, changesToReview: Int = 0, changesClient: (any ChangesClient)? = nil,
+        onChangesDecision: (@MainActor () -> Void)? = nil,
         loader: (any EventBlobLoading)? = nil, policyClient: (any RunPolicyClient)? = nil
     ) {
         let active = Formatting.isActive(run.state)
@@ -40,7 +46,10 @@ struct RunTracePage: View {
                 feed.map { RunNetworkModel(client: client, sharing: $0, runActive: active) }
             },
             feed: feed, loader: loader,
-            settings: policyClient.map { SessionSettingsModel(client: $0, runId: run.id) })
+            settings: policyClient.map { SessionSettingsModel(client: $0, runId: run.id) },
+            tab: tab, changesToReview: changesToReview,
+            changesTab: RunChangesTabModel(
+                runId: run.id, client: changesClient, didChange: onChangesDecision))
     }
 
     /// For tests: models that are already loaded.
@@ -48,8 +57,12 @@ struct RunTracePage: View {
         run: RunSummary, now: Date, showsPanel: Bool, timeline: RunTimelineModel?,
         network: RunNetworkModel?, feed: EventFeed?, loader: (any EventBlobLoading)? = nil,
         openDetail: Int? = nil, detailStates: [BlobSlot: BlobState] = [:],
-        settings: SessionSettingsModel? = nil
+        settings: SessionSettingsModel? = nil, tab: Binding<TraceTab> = .constant(.timeline),
+        changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil
     ) {
+        self._tab = tab
+        self.changesToReview = changesToReview
+        self._changesTab = State(initialValue: changesTab)
         self._settings = State(initialValue: settings)
         self.run = run
         self.now = now
@@ -96,6 +109,7 @@ struct RunTracePage: View {
         switch tab {
         case .timeline: timeline?.rows.map(\.id) ?? []
         case .network: network?.rows.map(\.id) ?? []
+        case .changes: []
         }
     }
 
@@ -118,7 +132,7 @@ struct RunTracePage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             PillTabBar(
                 tabs: TraceTab.allCases.map {
-                    PillTab(id: $0, title: $0.rawValue, symbol: symbol(for: $0))
+                    PillTab(id: $0, title: title(for: $0), symbol: symbol(for: $0))
                 },
                 selection: $tab)
             switch tab {
@@ -136,13 +150,20 @@ struct RunTracePage: View {
                 } else {
                     RunTabPlaceholder()
                 }
+            case .changes:
+                RunChangesContent(model: changesTab, onLater: { tab = .timeline })
             }
         }
         .padding(.horizontal, Tokens.Spacing.l)
     }
 
+    private func title(for tab: TraceTab) -> String {
+        tab == .changes ? RunChangesTabText.title(toReview: changesToReview) : tab.rawValue
+    }
+
     private func symbol(for tab: TraceTab) -> String {
-        Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
+        if tab == .changes { return "plusminus.circle" }
+        return Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 
     // MARK: The session panel

@@ -22,12 +22,32 @@ public struct SettingsRule: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A picker row of the Session settings part: the options by id and title, and the id that is in
+/// force. Choosing another option only asks; the selection changes when the caller says so.
+public struct SettingsPicker {
+    public let options: [(id: String, title: String)]
+    public let selection: String
+    public let onPick: (String) -> Void
+
+    public init(
+        options: [(id: String, title: String)], selection: String,
+        onPick: @escaping (String) -> Void
+    ) {
+        self.options = options
+        self.selection = selection
+        self.onPick = onPick
+    }
+}
+
 /// The "Session settings" part of the run's right panel: what the run may do, and while it is
 /// live, a field to allow one more host and a Remove button on the rules that can be removed.
 /// For an ended run `canChange` is false and no control is drawn.
 public struct SessionSettingsPanel: View {
     let rows: [KeyValueRow]
-    let networkNote: String?
+    /// A short note under the row with this key.
+    let notes: [String: String]
+    /// A picker in place of the plain row with this key.
+    let pickers: [String: SettingsPicker]
     let rules: [SettingsRule]
     let canChange: Bool
     let isBusy: Bool
@@ -37,12 +57,14 @@ public struct SessionSettingsPanel: View {
     let onRemove: (String) -> Void
 
     public init(
-        rows: [KeyValueRow], networkNote: String?, rules: [SettingsRule], canChange: Bool,
+        rows: [KeyValueRow], notes: [String: String] = [:], pickers: [String: SettingsPicker] = [:],
+        rules: [SettingsRule], canChange: Bool,
         isBusy: Bool = false, errorText: String? = nil, hostInput: Binding<String>,
         onAllow: @escaping () -> Void = {}, onRemove: @escaping (String) -> Void = { _ in }
     ) {
         self.rows = rows
-        self.networkNote = networkNote
+        self.notes = notes
+        self.pickers = pickers
         self.rules = rules
         self.canChange = canChange
         self.isBusy = isBusy
@@ -66,16 +88,20 @@ public struct SessionSettingsPanel: View {
                             .font(Font.av(Tokens.textStyle("body")))
                             .foregroundStyle(Color.av.textSecondary)
                         Spacer(minLength: Tokens.Spacing.s)
-                        Text(verbatim: row.value)
-                            .font(Font.av(Tokens.textStyle("body")))
-                            .foregroundStyle(Color.av.textPrimary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.trailing)
+                        if let picker = pickers[row.key] {
+                            pickerView(row.key, picker)
+                        } else {
+                            Text(verbatim: row.value)
+                                .font(Font.av(Tokens.textStyle("body")))
+                                .foregroundStyle(Color.av.textPrimary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.trailing)
+                        }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: pickers[row.key] == nil ? .combine : .contain)
                     // The note belongs to the Network row, so it sits right under it.
-                    if row.key == "Network", let networkNote {
-                        Text(verbatim: networkNote)
+                    if let note = notes[row.key] {
+                        Text(verbatim: note)
                             .font(Font.av(Tokens.textStyle("caption")))
                             .foregroundStyle(Color.av.textTertiary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,6 +118,23 @@ public struct SessionSettingsPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func pickerView(_ key: String, _ picker: SettingsPicker) -> some View {
+        Picker(
+            key,
+            selection: Binding(
+                get: { picker.selection },
+                set: { if $0 != picker.selection { picker.onPick($0) } })
+        ) {
+            ForEach(picker.options, id: \.id) { Text($0.title).tag($0.id) }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .fixedSize()
+        .controlSize(.small)
+        .disabled(isBusy)
+        .accessibilityLabel(key)
     }
 
     @ViewBuilder private var rulesList: some View {
@@ -174,7 +217,7 @@ private struct SessionSettingsGallery: View {
     var body: some View {
         SessionSettingsPanel(
             rows: [KeyValueRow(key: "Profile", value: "standard")],
-            networkNote: "Fixed for this run",
+            notes: ["Profile": "Fixed for this run"],
             rules: [SettingsRule(id: "a", title: "api.example.com:443", removable: true)],
             canChange: true, hostInput: $host
         )

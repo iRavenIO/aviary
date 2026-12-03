@@ -15,6 +15,22 @@ import Synchronization
 // and stop; its first record is the run CA certificate. The injector gets injector-config, then
 // start, then allow-rule and stop.
 
+/// The agent's own rules for each network mode (ruling E44): the plain rules for `allowlist`,
+/// the opened ones of amendment C12 for `open`. A live switch sends the set of the new mode.
+public struct GatewayModeRules: Sendable, Equatable {
+    public var allowlist: [GatewayRule]
+    public var open: [GatewayRule]
+
+    public init(allowlist: [GatewayRule] = [], open: [GatewayRule] = []) {
+        self.allowlist = allowlist
+        self.open = open
+    }
+
+    func rules(for mode: GatewayMode) -> [GatewayRule] {
+        mode == .open ? open : allowlist
+    }
+}
+
 /// What a VM's gateway enforces, made from the run's `network` block (spec 10.3).
 public struct GatewayPlan: Sendable {
     /// The run's id. It names the CA ("Aviary Run <id>"): 1 to 53 bytes of `[A-Za-z0-9._-]`.
@@ -36,12 +52,16 @@ public struct GatewayPlan: Sendable {
     public var sandboxFolder: URL
     /// The model API rules folder `av-proxy --rules` reads.
     public var rulesFolder: URL
+    /// The agent's own rules for both modes, kept for a live switch (ruling E44).
+    public var modeRules: GatewayModeRules
 
     public init(
         runID: String, mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
         allowPrivate: [String] = [], credentials: [GatewayCredential] = [], macAddress: String,
-        helpersFolder: URL, sandboxFolder: URL, rulesFolder: URL
+        helpersFolder: URL, sandboxFolder: URL, rulesFolder: URL,
+        modeRules: GatewayModeRules = GatewayModeRules()
     ) {
+        self.modeRules = modeRules
         self.runID = runID
         self.mode = mode
         self.rules = rules
@@ -77,6 +97,8 @@ struct RunGatewayOptions: Sendable {
     var caCertificateTimeout: Duration = RunGateway.caCertificateTimeout
     var stopGrace: Duration = RunGateway.stopGrace
     var startCheck: Duration = RunGateway.startCheck
+    /// Called with the helper of each control message, before it is written. For tests of order.
+    var onControlSend: (@Sendable (GatewayHelper) -> Void)?
 }
 
 /// One VM's three gateway helpers.
@@ -120,6 +142,7 @@ public final class RunGateway: Sendable {
         var mode: GatewayMode = .allowlist
         /// The names of the plan's credential slots. Never a secret or a placeholder.
         var credentialSlots: [String] = []
+        var modeRules = GatewayModeRules()
     }
 
     /// One rule of the live gateway (ruling E34).
@@ -156,6 +179,8 @@ public final class RunGateway: Sendable {
     private let supervisor: HelperSupervisor
     private let descriptors = DescriptorSet()
     private let channels: Mutex<[GatewayHelper: ControlChannel]> = Mutex([:])
+    /// Held across a mode switch: the change of state and the three sends are one step.
+    private let modeLock = Mutex(())
     private let readers: Mutex<[RecordReader]> = Mutex([])
     private let readersDone = DispatchGroup()
     private let pacer = RecordPacer()
@@ -235,6 +260,7 @@ public final class RunGateway: Sendable {
             state.rules = plan.start.policy.rules.map { LiveRule(rule: $0, addedDuringRun: false) }
             state.mode = plan.mode
             state.credentialSlots = Self.slotNames(plan)
+            state.modeRules = plan.modeRules
         }
         do throws(AviaryError) {
             try await gateway.launch(plan: plan, paths: paths, frames: frames, vmEnd: vmEnd)
@@ -604,6 +630,54 @@ public final class RunGateway: Sendable {
         }
     }
 
+    /// Switches the live network mode (amendment C17) and returns the mode it replaces. The
+    /// message carries the agent's own rules for the new mode (ruling E44), and the gateway's
+    /// own copy of those rules is replaced by id at the same time.
+    ///
+    /// One lock covers the change and the three sends, so two calls cannot interleave. The order
+    /// keeps every partial state the stricter one: to `allowlist` the injector first, then the
+    /// proxy, then the netstack; to `open` the proxy first, then the injector, then the netstack.
+    /// Refused when the gateway is not running. When a helper does not take the message the
+    /// gateway fails closed.
+    @discardableResult
+    public func push(setMode mode: GatewayMode) throws(AviaryError) -> GatewayMode {
+        try modeLock.withLock { _ throws(AviaryError) -> GatewayMode in
+            let rules: [GatewayRule]? = state.withLock { state in
+                state.phase == .running ? state.modeRules.rules(for: mode) : nil
+            }
+            guard let rules else {
+                throw AviaryError(
+                    .invalidState, message: "The network gateway of \(runID) is not running.")
+            }
+            let frame: GatewayFrame
+            do {
+                frame = try GatewayWire.frame(.setMode(mode: mode, agentRules: rules))
+            } catch {
+                throw AviaryError(.invalidState, message: "The mode was refused: \(error)")
+            }
+            let order: [GatewayHelper] =
+                mode == .open ? [.proxy, .injector, .netstack] : [.injector, .proxy, .netstack]
+            do throws(AviaryError) {
+                for helper in order { try send(frame, to: helper) }
+            } catch {
+                fail("could not take a new mode (\(error.message))")
+                throw error
+            }
+            return state.withLock { state in
+                let old = state.mode
+                state.mode = mode
+                for rule in rules {
+                    if let index = state.rules.firstIndex(where: { $0.rule.id == rule.id }) {
+                        state.rules[index].rule = rule
+                    } else {
+                        state.rules.append(LiveRule(rule: rule, addedDuringRun: false))
+                    }
+                }
+                return old
+            }
+        }
+    }
+
     /// Stops the gateway: the stop message, then SIGTERM after `stopGrace`, then SIGKILL after
     /// another `stopGrace`. Records the helpers write while they stop are still delivered. Does
     /// not call `onStopped`.
@@ -646,6 +720,7 @@ public final class RunGateway: Sendable {
     }
 
     private func send(_ frame: GatewayFrame, to helper: GatewayHelper) throws(AviaryError) {
+        options.onControlSend?(helper)
         guard let channel = channels.withLock({ $0[helper] }) else {
             throw AviaryError(
                 .invalidState, message: "The control channel of \(helper.name) is closed.")

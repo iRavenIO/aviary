@@ -267,6 +267,11 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 			s.addRule(v.Rule)
 		case wire.RemoveRule:
 			s.removeRule(v.ID)
+		case wire.SetMode:
+			if err := s.setMode(v); err != nil {
+				s.log.Error("set-mode refused", "reason", err.Error())
+				return fmt.Errorf("%w: set-mode: %w", ErrControlFrame, err)
+			}
 		case wire.Stop:
 			return nil
 		case wire.InjectorConfig:
@@ -421,6 +426,36 @@ func (s *Server) addRule(r wire.Rule) {
 	added[r.ID] = true
 	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: added})
 	s.log.Info("rule added", "rule", r.ID)
+}
+
+// setMode switches the mode for the next request (amendment C17, ruling
+// E44). In one swap it sets the mode and puts the agent's rules for that mode
+// in the place of those the policy has, as at a start in that mode. The slot
+// hosts are those of the start frame and never change: a replacement that
+// names another credential or host is refused, so the secret still goes only
+// where the start frame put it. Rules added during the run and the other
+// start rules stay. A request already decided goes on. An error means the
+// message is bad and the state is unchanged.
+func (s *Server) setMode(m wire.SetMode) error {
+	old := s.st.Load()
+	repl := make([]policy.Rule, 0, len(m.AgentRules))
+	for _, r := range m.AgentRules {
+		repl = append(repl, ruleFromWire(r))
+	}
+	rules, err := policy.ReplaceRules(old.pol.Rules, repl, old.added)
+	if err != nil {
+		return err
+	}
+	if string(old.pol.Mode) == m.Mode {
+		s.log.Info("set-mode: no change", "mode", m.Mode)
+		return nil
+	}
+	next := old.pol
+	next.Mode = policy.Mode(m.Mode)
+	next.Rules = rules
+	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: old.added})
+	s.log.Info("mode changed", "mode", m.Mode)
+	return nil
 }
 
 // removeRule takes a rule that allow-rule added out of the live policy, as

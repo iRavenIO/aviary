@@ -8,11 +8,46 @@ public protocol RunPolicyClient: Sendable {
     /// Adds an allowed host to a live run (`allowRule`).
     func addHost(runId: String, ruleId: String, host: String) async throws -> AllowRuleReply
     func removeRule(runId: String, ruleId: String) async throws -> RemoveRuleReply
+    /// Switches the network mode of a live run (ruling E39).
+    func setNetworkMode(runId: String, mode: NetworkMode) async throws -> SetNetworkModeReply
+    /// Saves the agent's permission mode; it holds from the agent's next start (ruling E41).
+    func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
+        -> SetAgentPermissionsReply
 }
 
 /// The wording of the part, as plain text.
 public enum SessionSettingsText {
     public static let networkFixed = "Fixed for this run"
+    public static let permissionsNextStart = "Applies at the next start of the agent"
+    public static let permissionsFixed = "Fixed by open network mode"
+    public static let networkKey = "Network"
+    public static let permissionsKey = "Agent permissions"
+
+    public static func agentPermissionMode(_ mode: AgentPermissionMode) -> String {
+        switch mode {
+        case .ask: "Ask"
+        case .acceptEdits: "Accept edits"
+        case .skip: "Skip"
+        }
+    }
+
+    /// The one sentence a switch of the network mode asks about.
+    public static func networkConfirmation(for mode: NetworkMode) -> String {
+        switch mode {
+        case .open: "Every host becomes reachable for this run."
+        case .allowlist: "Open connections outside the rules are closed."
+        }
+    }
+
+    public static let networkModes: [NetworkMode] = [.allowlist, .open]
+    /// The modes the picker offers. The daemon takes no `acceptEdits` (nothing backs it), so it
+    /// is only shown when a reply carries it.
+    public static let permissionModes: [AgentPermissionMode] = [.ask, .skip]
+
+    /// The picker's options for a run whose mode is `current`.
+    public static func permissionOptions(current: AgentPermissionMode) -> [AgentPermissionMode] {
+        permissionModes.contains(current) ? permissionModes : permissionModes + [current]
+    }
 
     public static func networkMode(_ mode: NetworkMode) -> String {
         switch mode {
@@ -39,7 +74,7 @@ public enum SessionSettingsText {
     public static func lines(_ policy: RunPolicyReply) -> [SessionLine] {
         var out = [
             SessionLine(key: "Profile", value: EventRows.safe(policy.profile, limit: 80)),
-            SessionLine(key: "Network", value: networkMode(policy.networkMode)),
+            SessionLine(key: networkKey, value: networkMode(policy.networkMode)),
             SessionLine(key: "Files", value: filesystemMode(policy.filesystemMode)),
         ]
         if let apply = policy.changeApplyMode {
@@ -51,8 +86,7 @@ public enum SessionSettingsText {
                 key: "Credentials", value: slots.isEmpty ? "None" : slots.joined(separator: ", ")))
         out.append(
             SessionLine(
-                key: "Agent permission prompts",
-                value: policy.agentSkipsPermissions ? "Skipped" : "Asked"))
+                key: permissionsKey, value: agentPermissionMode(policy.agentPermissionMode)))
         return out
     }
 
@@ -102,6 +136,17 @@ public final class SessionSettingsModel {
 
     /// Controls show only while the daemon says the numbers come from a live run.
     public var canChange: Bool { policy?.live == true }
+
+    /// Whether the network mode can be switched on this run.
+    public var canSwitchNetwork: Bool { canChange && policy?.networkModeChangeable == true }
+
+    /// Whether the agent's permission mode can be set. It only saves the project's setting, so
+    /// it works for an ended run too; open network mode fixes it.
+    public var canSetPermissions: Bool { policy?.agentPermissionsFixedByOpenMode == false }
+
+    /// A network mode the person picked and has not yet confirmed. The picker still shows the
+    /// run's own mode until the daemon has answered and the policy was read again.
+    public private(set) var pendingNetworkMode: NetworkMode?
 
     /// The host the person typed, or the reason it cannot be sent.
     public enum HostCheck: Equatable, Sendable {
@@ -214,6 +259,44 @@ public final class SessionSettingsModel {
             hostInput = ""
             await reload()
         }
+    }
+
+    /// The person picked a network mode: it waits for one confirmation.
+    public func requestNetworkMode(_ mode: NetworkMode) {
+        guard canSwitchNetwork, !isBusy, mode != policy?.networkMode else { return }
+        pendingNetworkMode = mode
+    }
+
+    public func cancelNetworkMode() { pendingNetworkMode = nil }
+
+    /// Sends the confirmed switch; the mode shows only after the reload.
+    public func confirmNetworkMode() async {
+        guard let mode = pendingNetworkMode else { return }
+        pendingNetworkMode = nil
+        guard canSwitchNetwork, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await client.setNetworkMode(runId: runId, mode: mode)
+        } catch {
+            errorText = Self.describe(error, fallback: Self.changeFailed)
+            return
+        }
+        await reload()
+    }
+
+    /// Saves the agent's permission mode; it shows only after the reload.
+    public func setAgentPermissions(_ mode: AgentPermissionMode) async {
+        guard canSetPermissions, !isBusy, mode != policy?.agentPermissionMode else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await client.setAgentPermissions(runId: runId, mode: mode)
+        } catch {
+            errorText = Self.describe(error, fallback: Self.changeFailed)
+            return
+        }
+        await reload()
     }
 
     /// Takes a rule out of the run. Only a rule the daemon marked removable is sent.

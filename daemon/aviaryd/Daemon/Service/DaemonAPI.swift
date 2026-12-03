@@ -526,6 +526,46 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> SetNetworkModeReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(SetNetworkModeRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            guard run.state == .running, await services.runs.activeRuns.contains(id) else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The run \(id.rawValue) is not Running. The network mode of a "
+                        + "run can only change while it runs.")
+            }
+            return try await services.allow.setNetworkMode(parsed.mode, run: run)
+        }
+    }
+
+    func setAgentPermissions(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> SetAgentPermissionsReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(SetAgentPermissionsRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            return try await services.allow.setAgentPermissions(parsed.mode, run: run)
+        }
+    }
+
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

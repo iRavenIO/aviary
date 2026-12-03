@@ -170,6 +170,7 @@ type Server struct {
 
 	mu      sync.Mutex
 	open    map[net.Conn]struct{}
+	streams map[*stream]struct{}
 	closing bool
 	wg      sync.WaitGroup
 
@@ -210,6 +211,7 @@ func New(cfg Config) (*Server, error) {
 		bodies:  newBudget(cfg.BodyBudget),
 		h2Slots: make(chan struct{}, cfg.H2Requests),
 		open:    make(map[net.Conn]struct{}),
+		streams: make(map[*stream]struct{}),
 		fatalCh: make(chan error, 1),
 	}
 	s.tap = newTapper(s)
@@ -329,6 +331,11 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 			s.addRule(v.Rule)
 		case wire.RemoveRule:
 			s.removeRule(v.ID)
+		case wire.SetMode:
+			if err := s.setMode(v); err != nil {
+				s.log.Error("set-mode refused", "reason", err.Error())
+				return fmt.Errorf("%w: set-mode: %w", ErrControlFrame, err)
+			}
 		case wire.Stop:
 			return nil
 		case wire.Start:
@@ -441,6 +448,52 @@ func (s *Server) removeRule(id string) {
 	s.pol.Store(&next)
 	delete(s.added, id)
 	s.log.Info("rule removed", "rule", id)
+}
+
+// setMode switches the network mode of the run (amendment C17, ruling E44).
+// In one swap of a copy of the policy it sets the mode and puts the agent's
+// rules for that mode in the place of those it has, so the next request is
+// decided as at a start in that mode; rules added during the run and the
+// other start rules stay. The same mode is a no-op. A switch to allowlist
+// closes each open stream that the new policy could not let through, and any
+// stream it cannot place, including one whose exchange in flight the policy
+// refuses; a switch to open closes nothing. An error means the message is
+// bad and the policy is unchanged.
+func (s *Server) setMode(m wire.SetMode) error {
+	old := s.pol.Load()
+	repl := make([]policy.Rule, 0, len(m.AgentRules))
+	for _, r := range m.AgentRules {
+		repl = append(repl, ruleFromWire(r))
+	}
+	rules, err := policy.ReplaceRules(old.Rules, repl, s.added)
+	if err != nil {
+		return err
+	}
+	if string(old.Mode) == m.Mode {
+		s.log.Info("set-mode: no change", "mode", m.Mode)
+		return nil
+	}
+	next := *old
+	next.Mode = policy.Mode(m.Mode)
+	next.Rules = rules
+	s.pol.Store(&next)
+	s.log.Info("mode changed", "mode", m.Mode)
+	if m.Mode != wire.ModeAllowlist {
+		return nil
+	}
+	s.mu.Lock()
+	var doomed []*stream
+	for st := range s.streams {
+		if !st.allowedBy(next) {
+			doomed = append(doomed, st)
+		}
+	}
+	s.mu.Unlock()
+	for _, st := range doomed {
+		st.end(wire.StatusReset, "closed by a switch to the allowlist")
+		_ = st.raw.Close()
+	}
+	return nil
 }
 
 func (s *Server) policy() policy.Policy { return *s.pol.Load() }

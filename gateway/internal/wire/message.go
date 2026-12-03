@@ -25,6 +25,8 @@ const (
 	// TypeRemoveRule takes back a rule that allow-rule added during the run
 	// (amendment C16).
 	TypeRemoveRule Type = "remove-rule"
+	// TypeSetMode switches the network mode of the run (amendment C17).
+	TypeSetMode Type = "set-mode"
 	// TypeStop asks the helper to finish and exit.
 	TypeStop Type = "stop"
 )
@@ -96,6 +98,7 @@ var registry = map[Type]entry{
 	TypeInjectorConfig: {ControlChannel, decodeInjectorConfig},
 	TypeAllowRule:      {ControlChannel, decodePlain[AllowRule]},
 	TypeRemoveRule:     {ControlChannel, decodePlain[RemoveRule]},
+	TypeSetMode:        {ControlChannel, decodePlain[SetMode]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
 	TypeConnection:     {RecordChannel, decodePlain[Connection]},
 	TypeExchange:       {RecordChannel, decodePlain[Exchange]},

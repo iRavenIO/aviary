@@ -414,6 +414,86 @@ func matchRule(r *Rule, mode Mode, host string, req Request, defaultPort int, se
 	return matchYes, limit, ""
 }
 
+// ReplaceRules returns old with each rule of repl put in the place of the rule
+// with the same id, keeping its position (ruling E44). It refuses, and
+// returns nothing, when an id is not in old, when an id is in keep (a rule
+// that is not the agent's own), when an id repeats, or when a replacement
+// names another credential or another host or port than the rule it replaces:
+// only methods, paths, schema, size and websocket may differ.
+func ReplaceRules(old, repl []Rule, keep map[string]bool) ([]Rule, error) {
+	out := append([]Rule(nil), old...)
+	done := map[string]bool{}
+	for _, r := range repl {
+		if done[r.ID] {
+			return nil, fmt.Errorf("rule %s is given twice", r.ID)
+		}
+		done[r.ID] = true
+		if keep[r.ID] {
+			return nil, fmt.Errorf("rule %s is not an agent rule", r.ID)
+		}
+		at := -1
+		for i := range out {
+			if out[i].ID == r.ID {
+				at = i
+			}
+		}
+		if at < 0 {
+			return nil, fmt.Errorf("rule %s is not in the policy", r.ID)
+		}
+		o := out[at]
+		if o.Credential != r.Credential || o.Host != r.Host || o.Port != r.Port || o.Protocol != r.Protocol {
+			return nil, fmt.Errorf("rule %s changes its credential, host, port or protocol", r.ID)
+		}
+		out[at] = r
+	}
+	return out, nil
+}
+
+// HostMayBeAllowed reports whether the allowlist could let a connection to
+// host and port through: the host is not denied or blocked, is a name, and a
+// rule names it on that port. It ignores methods and paths, which belong to
+// single requests, and it is read as if the mode were allowlist. Anything it
+// cannot read is false, so a caller that closes on false closes on doubt.
+func HostMayBeAllowed(p Policy, scheme, rawHost string, port int) bool {
+	host, addr, err := CanonicalHost(rawHost)
+	if err != nil || addr.IsValid() || isBlockedName(host) {
+		return false
+	}
+	for _, d := range p.Deny {
+		hp, err := parseHostPattern(d)
+		if err != nil || hp.matchDeny(host) {
+			return false
+		}
+	}
+	def := 0
+	switch scheme {
+	case "http":
+		def = 80
+	case "https":
+		def = 443
+	default:
+		return false
+	}
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if r.Protocol != "" && r.Protocol != ProtocolHTTP {
+			continue
+		}
+		hp, err := parseHostPattern(r.Host)
+		if err != nil || !hp.matchRule(host) {
+			continue
+		}
+		rp := r.Port
+		if rp == 0 {
+			rp = def
+		}
+		if rp == port {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate reports every part of the policy that Decide cannot read. Decide
 // fails closed on these; a caller can show them when the policy is loaded.
 func Validate(p Policy) []error {

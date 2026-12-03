@@ -30,8 +30,8 @@ type thread struct {
 	id     string
 	hashes []digest
 	turn   int64
-	side bool
-	last uint64
+	side   bool
+	last   uint64
 }
 
 type openCall struct {

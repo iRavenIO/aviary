@@ -1031,7 +1031,8 @@ public actor RunCoordinator {
             workingFolder: s.workingFolder,
             // The placeholders come last, so no other variable can replace one.
             environment: Self.environment(s).merging(s.gatewayEnvironment) { _, new in new },
-            argv: s.launch.argv + s.config.agentArguments + s.request.arguments,
+            argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
+                + s.config.agentArguments + s.request.arguments,
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
             persist: keepsState(s) ? s.launch.persist : [])
     }

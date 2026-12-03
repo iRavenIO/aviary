@@ -18,10 +18,11 @@ struct RunsPage: View {
     @State private var stopping: RunSummary?
     @State private var tracing: Bool
     @State private var panelHidden = false
-    @Environment(\.openWindow) private var openWindow
+    @State private var traceTab: TraceTab = .timeline
 
     init(
         model: AppModel, now: @escaping () -> Date = { Date() }, startsInTrace: Bool = false,
+        startsInTab: TraceTab = .timeline,
         eventsClient: (any EventsClient)? = nil,
         traceBuilder: ((RunSummary, Bool) -> RunTracePage)? = nil
     ) {
@@ -30,6 +31,7 @@ struct RunsPage: View {
         self.eventsClientOverride = eventsClient
         self.traceBuilder = traceBuilder
         self._tracing = State(initialValue: startsInTrace)
+        self._traceTab = State(initialValue: startsInTab)
     }
 
     private var eventsClient: (any EventsClient)? {
@@ -120,7 +122,7 @@ struct RunsPage: View {
             RunListColumn(
                 runs: model.visibleRuns, openID: run.id, now: now(),
                 chip: { model.changes.chip(for: $0) }, duration: { model.duration(of: $0) },
-                onSelect: { model.selectedRunID = $0.id }, onReview: { openReview($0) },
+                onSelect: { model.selectedRunID = $0.id }, onReview: { showChanges($0) },
                 onStop: { stopping = $0 }
             )
             .frame(width: RunsLayout.sideColumnWidth)
@@ -132,6 +134,10 @@ struct RunsPage: View {
                 } else {
                     RunTracePage(
                         run: run, client: eventsClient, now: now(), showsPanel: showsPanel,
+                        tab: $traceTab, changesToReview: model.changes.chip(for: run).toReview,
+                        changesClient: model.changesClient,
+                        onChangesDecision: { [changes = model.changes] in changes.invalidate(run.id)
+                        },
                         loader: model.changesClient as? any EventBlobLoading,
                         policyClient: model.changesClient as? any RunPolicyClient)
                 }
@@ -142,11 +148,14 @@ struct RunsPage: View {
 
     private func open(_ run: RunSummary) {
         model.selectedRunID = run.id
+        traceTab = .timeline
         tracing = true
     }
 
-    private func openReview(_ run: RunSummary) {
-        openWindow(id: ReviewWindowID.scene, value: run.id)
+    /// The run's changes are a tab of its own page (ruling E38).
+    private func showChanges(_ run: RunSummary) {
+        model.selectedRunID = run.id
+        traceTab = .changes
     }
 
     private var stopAlertShown: Binding<Bool> {
@@ -215,37 +224,31 @@ struct RunsPage: View {
     }
 
     private func row(_ run: RunSummary) -> some View {
-        // The row's own menu lists actions the preview does not have, so it is hidden; the
-        // context menu below holds the actions that work.
-        HStack(spacing: Tokens.Spacing.m) {
-            RunRow(
-                RunsRowMapper.model(run, now: now(), chip: model.changes.chip(for: run)),
-                selected: run.id == model.selectedRunID,
-                showsMenu: false, showsChange: true
-            )
-            // The chip's own click target: it opens the Review window, not the trace.
-            if RunsRowMapper.hasChanges(model.changes.chip(for: run)) {
-                Button("Review changes") { openReview(run) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Review the changes of this run")
-            }
-        }
+        RunListRow(
+            run: run, now: now(), chip: model.changes.chip(for: run),
+            selected: run.id == model.selectedRunID, onOpen: { open(run) })
+    }
+}
+
+/// One row of the runs list (ruling E38): no button of any kind. A click opens the run; the
+/// actions (Stop, the changes) are in the run's own page.
+struct RunListRow: View {
+    let run: RunSummary
+    let now: Date
+    let chip: RunChangeChip
+    let selected: Bool
+    let onOpen: () -> Void
+
+    var body: some View {
+        // The row's own menu lists actions the preview does not have, so it is hidden.
+        RunRow(
+            RunsRowMapper.model(run, now: now, chip: chip), selected: selected, showsMenu: false,
+            showsChange: true
+        )
         .contentShape(Rectangle())
         // One click opens the run in trace mode (ruling E18).
-        .onTapGesture { open(run) }
-        .accessibilityAction(named: "Open") { open(run) }
-        .contextMenu {
-            if Formatting.isActive(run.state) {
-                Button("Stop") { stopping = run }
-            }
-            if RunsRowMapper.hasChanges(model.changes.chip(for: run)) {
-                Button("Review changes") { openReview(run) }
-            }
-            if RunsFolder.exists(run.outputFolder) {
-                Button("Show Output Folder") { RunsFolder.reveal(run.outputFolder) }
-            }
-            Button("Copy Run ID") { RunsFolder.copy(run.id) }
-        }
+        .onTapGesture(perform: onOpen)
+        .accessibilityAction(named: "Open", onOpen)
     }
 }
 

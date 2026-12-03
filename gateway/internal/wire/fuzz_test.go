@@ -107,6 +107,7 @@ func FuzzDecodeStart(f *testing.F)          { fuzzBody(f, TypeStart) }
 func FuzzDecodeInjectorConfig(f *testing.F) { fuzzBody(f, TypeInjectorConfig) }
 func FuzzDecodeAllowRule(f *testing.F)      { fuzzBody(f, TypeAllowRule) }
 func FuzzDecodeRemoveRule(f *testing.F)     { fuzzBody(f, TypeRemoveRule) }
+func FuzzDecodeSetMode(f *testing.F)        { fuzzBody(f, TypeSetMode) }
 func FuzzDecodeStop(f *testing.F)           { fuzzBody(f, TypeStop) }
 func FuzzDecodeConnection(f *testing.F)     { fuzzBody(f, TypeConnection) }
 func FuzzDecodeExchange(f *testing.F)       { fuzzBody(f, TypeExchange) }

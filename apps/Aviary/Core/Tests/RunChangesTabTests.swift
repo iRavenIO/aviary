@@ -1,0 +1,63 @@
+import AviaryKit
+import Foundation
+import Testing
+
+@testable import AviaryAppCore
+
+@MainActor @Suite struct RunChangesTabTests {
+    private static let runId = "run_01HZX3K5M7N9P2Q4R6S8T0V2W4"
+
+    private static func rows() -> [ChangeRow] {
+        ["a.txt", "b.txt"].map {
+            ChangeRow(
+                change: Change(
+                    changesetId: "cs1", path: $0, kind: .modified, flags: [], reason: nil,
+                    baseHash: "sha256:aaaaaaaaaaaaaaaa", agentHash: "sha256:bbbbbbbbbbbbbbbb",
+                    decision: .pending))
+        }
+    }
+
+    private static func summary(total: Int) -> ChangeSetSummary {
+        ChangeSetSummary(
+            changeSet: ChangeSet(
+                id: "cs1", runId: RunID(rawValue: runId)!, checkpointN: 1, state: .pending,
+                stats: ChangeSetStats(addedLines: 3, removedLines: 1),
+                createdAt: 1_796_205_600_000_000),
+            total: total, warning: nil, interrupted: [], undoableApplyId: nil)
+    }
+
+    @Test func theLabelCountsTheFilesThatWait() {
+        #expect(RunChangesTabText.title(toReview: 0) == "Changes")
+        #expect(RunChangesTabText.title(toReview: 2) == "Changes (2)")
+    }
+
+    @Test func noDaemonMeansOneSentence() async {
+        let model = RunChangesTabModel(runId: Self.runId, client: nil)
+        await model.show()
+        #expect(model.review == nil)
+        #expect(model.unavailableText == RunChangesTabText.notAvailable)
+    }
+
+    @Test func showingTheTabLoadsTheReviewModelOnce() async {
+        let client = FakeChangesClient()
+        client.set(summary: Self.summary(total: 2), rows: Self.rows())
+        let model = RunChangesTabModel(runId: Self.runId, client: client)
+        #expect(model.review == nil && model.unavailableText == nil)
+        await model.show()
+        let first = model.review
+        #expect(first?.rows.map(\.change.path) == ["a.txt", "b.txt"])
+        await model.show()
+        #expect(model.review === first)
+    }
+
+    @Test func aDecisionTellsTheRunsList() async {
+        let client = FakeChangesClient()
+        client.set(summary: Self.summary(total: 2), rows: Self.rows())
+        client.discardReply = Self.summary(total: 2)
+        var told = 0
+        let model = RunChangesTabModel(runId: Self.runId, client: client, didChange: { told += 1 })
+        await model.show()
+        await model.review?.discard()
+        #expect(told >= 1)
+    }
+}

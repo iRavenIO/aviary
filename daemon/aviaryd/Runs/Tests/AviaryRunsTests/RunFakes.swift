@@ -141,7 +141,8 @@ struct FakeAgents: RunAgentCatalog {
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         RunAgentLaunch(
             displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"],
-            persist: persist, credentials: credentials)
+            persist: persist, credentials: credentials,
+            skipPermissionsArgs: ["--dangerously-skip-permissions"])
     }
 }
 

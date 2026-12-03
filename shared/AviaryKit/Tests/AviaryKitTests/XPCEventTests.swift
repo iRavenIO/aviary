@@ -75,8 +75,8 @@ final class XPCEventTests: XCTestCase {
         }
     }
 
-    func testTheProtocolVersionIsFour() {
-        XCTAssertEqual(ProtocolVersion.current, 4)
+    func testTheProtocolVersionIsFive() {
+        XCTAssertEqual(ProtocolVersion.current, 5)
     }
 
     func testEventBlobRequestRefusesABadNameOrId() {
@@ -119,6 +119,28 @@ final class XPCEventTests: XCTestCase {
         } catch {
             XCTAssertEqual((error as? AviaryError)?.code, .notFound)
         }
+    }
+
+    func testModeAndPermissionCallsRoundTripAndTheVersionIsFive() async throws {
+        XCTAssertEqual(ProtocolVersion.current, 5)
+        XCTAssertEqual(
+            AgentPermissionMode.allCases.map(\.rawValue), ["ask", "acceptEdits", "skip"])
+        let (listener, connection) = try make()
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let mode = try await connection.setNetworkMode(
+            SetNetworkModeRequest(runId: run, mode: .open))
+        XCTAssertEqual(mode.mode, .open)
+        let permissions = try await connection.setAgentPermissions(
+            SetAgentPermissionsRequest(runId: run, mode: .skip))
+        XCTAssertEqual(permissions.mode, .skip)
+        XCTAssertTrue(permissions.fixedByOpenMode)
+        // An unknown mode does not decode.
+        let bad = Data(#"{"runId":"r","mode":"wide"}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(SetNetworkModeRequest.self, from: bad))
+        XCTAssertThrowsError(try JSONDecoder().decode(SetAgentPermissionsRequest.self, from: bad))
     }
 
     func testEventBlobRoundTripsThroughTheConnection() async throws {

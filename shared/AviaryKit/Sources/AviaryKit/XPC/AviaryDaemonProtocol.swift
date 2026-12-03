@@ -196,6 +196,21 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ policy: Data?, _ error: Data?) -> Void
     )
 
+    /// `setNetworkMode(SetNetworkModeRequest) -> SetNetworkModeReply`: switches the network mode
+    /// of a live run for the run only (amendment C17). Protocol 5.
+    func setNetworkMode(
+        request: Data,
+        reply: @escaping @Sendable (_ mode: Data?, _ error: Data?) -> Void
+    )
+
+    /// `setAgentPermissions(SetAgentPermissionsRequest) -> SetAgentPermissionsReply`: saves the
+    /// agent's permission setting for the project; it holds from the next start of the agent
+    /// (amendment C18). Protocol 5.
+    func setAgentPermissions(
+        request: Data,
+        reply: @escaping @Sendable (_ mode: Data?, _ error: Data?) -> Void
+    )
+
     /// `removeRule(RemoveRuleRequest) -> RemoveRuleReply`: takes a rule that was added during a
     /// live run out of its gateway and out of the project's file (amendment C16).
     func removeRule(
@@ -423,13 +438,19 @@ public struct RunPolicyReply: Codable, Sendable, Equatable {
     public var filesystemMode: FilesystemMode
     /// Nil when the filesystem mode is `direct`.
     public var changeApplyMode: ChangeApplyMode?
-    /// True only when the run was started with the agent's skip-permissions arguments.
-    public var agentSkipsPermissions: Bool
+    /// The agent's permission setting as the project holds it; a change holds from the next
+    /// start of the agent.
+    public var agentPermissionMode: AgentPermissionMode
+    /// True when open network mode fixes the agent's permissions, so a change is refused.
+    public var agentPermissionsFixedByOpenMode: Bool
+    /// True only for a live run with a running gateway.
+    public var networkModeChangeable: Bool
 
     public init(
         live: Bool, profile: String, networkMode: NetworkMode, rules: [RunPolicyRule],
         credentialSlots: [String], filesystemMode: FilesystemMode,
-        changeApplyMode: ChangeApplyMode?, agentSkipsPermissions: Bool
+        changeApplyMode: ChangeApplyMode?, agentPermissionMode: AgentPermissionMode,
+        agentPermissionsFixedByOpenMode: Bool = false, networkModeChangeable: Bool = false
     ) {
         self.live = live
         self.profile = profile
@@ -438,7 +459,61 @@ public struct RunPolicyReply: Codable, Sendable, Equatable {
         self.credentialSlots = credentialSlots
         self.filesystemMode = filesystemMode
         self.changeApplyMode = changeApplyMode
-        self.agentSkipsPermissions = agentSkipsPermissions
+        self.agentPermissionMode = agentPermissionMode
+        self.agentPermissionsFixedByOpenMode = agentPermissionsFixedByOpenMode
+        self.networkModeChangeable = networkModeChangeable
+    }
+}
+
+/// The agent's own permission prompts (amendment C18). `acceptEdits` is in the model, but no
+/// agent adapter or configuration value backs it yet, so the daemon refuses it.
+public enum AgentPermissionMode: String, Codable, Sendable, Equatable, CaseIterable {
+    case ask
+    case acceptEdits
+    case skip
+}
+
+/// `setNetworkMode`: switch a live run's network mode for the run only.
+public struct SetNetworkModeRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var mode: NetworkMode
+
+    public init(runId: String, mode: NetworkMode) {
+        self.runId = runId
+        self.mode = mode
+    }
+}
+
+public struct SetNetworkModeReply: Codable, Sendable, Equatable {
+    public var runId: String
+    public var mode: NetworkMode
+
+    public init(runId: String, mode: NetworkMode) {
+        self.runId = runId
+        self.mode = mode
+    }
+}
+
+/// `setAgentPermissions`: save the setting for the run's project.
+public struct SetAgentPermissionsRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var mode: AgentPermissionMode
+
+    public init(runId: String, mode: AgentPermissionMode) {
+        self.runId = runId
+        self.mode = mode
+    }
+}
+
+public struct SetAgentPermissionsReply: Codable, Sendable, Equatable {
+    public var runId: String
+    public var mode: AgentPermissionMode
+    public var fixedByOpenMode: Bool
+
+    public init(runId: String, mode: AgentPermissionMode, fixedByOpenMode: Bool = false) {
+        self.runId = runId
+        self.mode = mode
+        self.fixedByOpenMode = fixedByOpenMode
     }
 }
 

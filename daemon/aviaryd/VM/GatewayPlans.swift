@@ -42,6 +42,8 @@ public struct GatewayPlanEntry: Sendable {
     /// Called once, on a background queue, when the VM's gateway ends on its own (ADR 0007),
     /// with a message that starts with "network gateway stopped".
     public var onStopped: (@Sendable (String) -> Void)?
+    /// The agent's own rules for each mode (ruling E44).
+    public var modeRules = GatewayModeRules()
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -66,7 +68,8 @@ public struct GatewayPlanEntry: Sendable {
         GatewayPlan(
             runID: caName ?? vm.rawValue, mode: mode, rules: rules, deny: deny,
             allowPrivate: allowPrivate, credentials: credentials, macAddress: macAddress,
-            helpersFolder: helpersFolder, sandboxFolder: sandboxFolder, rulesFolder: rulesFolder)
+            helpersFolder: helpersFolder, sandboxFolder: sandboxFolder, rulesFolder: rulesFolder,
+            modeRules: modeRules)
     }
 }
 
