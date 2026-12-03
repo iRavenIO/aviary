@@ -182,6 +182,21 @@ struct RunTracePage: View {
                     PillTab(id: $0, title: title(for: $0), symbol: symbol(for: $0))
                 },
                 selection: $tab)
+            tabContent
+                // Finding F6: a tab gets exactly the space below the tab bar, never more. A tab
+                // whose least size is larger is cut here, so the window, the run list and the
+                // panels never move; each tab scrolls its own long content.
+                .frame(
+                    minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity,
+                    alignment: .topLeading
+                )
+                .clipped()
+        }
+        .padding(.horizontal, Tokens.Spacing.l)
+    }
+
+    @ViewBuilder private var tabContent: some View {
+        Group {
             switch tab {
             case .terminal:
                 RunTerminalTab(
@@ -222,7 +237,6 @@ struct RunTracePage: View {
                 }
             }
         }
-        .padding(.horizontal, Tokens.Spacing.l)
     }
 
     private func title(for tab: TraceTab) -> String {

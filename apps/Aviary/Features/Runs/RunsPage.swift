@@ -79,7 +79,8 @@ struct RunsPage: View {
             onStop: { stopping = $0 },
             onRename: { run, name in Task { await model.rename(run.id, to: name) } },
             onPin: { run, pinned in Task { await model.setPinned(run.id, pinned) } },
-            onDelete: { run in Task { await model.delete(run: run.id) } }
+            onDelete: { run in Task { await model.delete(run: run.id) } },
+            diskUse: { await model.diskUse(of: $0.id) }
         )
     }
 

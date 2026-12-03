@@ -23,6 +23,8 @@ public protocol DaemonClient: Sendable {
     /// id. The daemon refuses a live run, a run with undecided changes and a run with no saved
     /// agent state.
     func resumeRun(_ run: RunSummary) async throws -> String
+    /// Measures an ended run's real size, stores it and returns it (ruling E93).
+    func runDiskUse(_ runId: String) async throws -> RunDiskUseReply
 }
 
 extension DaemonClient {
@@ -42,6 +44,11 @@ extension DaemonClient {
     /// A client that does not support resume refuses the call.
     public func resumeRun(_ run: RunSummary) async throws -> String {
         throw AviaryError(.internal, message: "This client cannot resume runs.")
+    }
+
+    /// A client that does not support sizes refuses the call.
+    public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
+        throw AviaryError(.internal, message: "This client cannot measure runs.")
     }
 }
 
@@ -120,6 +127,14 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
             return started.reply.runId
         }
     }
+
+    /// Spec is silent: the time limit of a measure. A walk of a large run takes longer than the
+    /// 2 seconds of a read; the Delete confirmation never waits for it.
+    public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
+        try await perform(limit: Self.measureLimit, retry: false) { try await $0.runDiskUse(runId) }
+    }
+
+    static let measureLimit: TimeInterval = 20
 
     // MARK: Plumbing
 

@@ -38,6 +38,36 @@ public actor ChangeService {
     /// For tests: see `deleteHold`.
     func setDeleteHold(_ hold: @escaping @Sendable () -> Void) { deleteHold = hold }
 
+    /// The runs whose clean-up waits for a busy project root (ruling E91). Each release of a
+    /// root tries them again.
+    var cleanupPending: Set<RunID> = []
+    /// The newest retry of the queued clean-ups.
+    var cleanupTask: Task<Void, Never>?
+    /// The root keys a clean-up holds now, and the writes that wait for it to end.
+    var cleaningKeys: Set<String> = []
+    var cleanupWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// True once `stop` began (review M2): no clean-up or measure starts after it.
+    var isStopping = false
+    /// The runs whose failed clean-up this process has logged (review L10).
+    var cleanupFailuresLogged: Set<RunID> = []
+    /// For tests: runs off the actor after a measure's walk, before its size is stored.
+    var measureHold: (@Sendable () -> Void)?
+
+    /// For tests: see `measureHold`.
+    func setMeasureHold(_ hold: @escaping @Sendable () -> Void) { measureHold = hold }
+
+    /// Stops the background clean-ups before the database closes (review M2). No clean-up,
+    /// measure or queued retry starts after this call, and it returns once the queued retry in
+    /// progress has ended. The callers that run their own clean-up tasks cancel and await them.
+    public func stop() async {
+        isStopping = true
+        while let task = cleanupTask {
+            task.cancel()
+            await task.value
+            if cleanupTask == task { cleanupTask = nil }
+        }
+    }
+
     /// The runs whose live change set is being made (`refreshLive`).
     var liveBusy: Set<RunID> = []
     /// The least time between the starts of two live refreshes of one run (review M1). Turn ends
@@ -98,6 +128,7 @@ public actor ChangeService {
 
     /// Daemon start (H22, H25, review B-2): lists every interrupted apply, so its change set
     /// offers Finish and Undo, and records each complete apply that has no `applies` row yet.
+    /// Then it removes the working copies clean-ups cut short left (ruling E91).
     /// Returns one line per finding for the daemon's log.
     public func start() async -> [String] {
         var notes: [String] = []
@@ -137,6 +168,9 @@ public actor ChangeService {
                 }
             }
         }
+        // E91: the working copies clean-ups cut short left. The trims are finished by
+        // `cleanUpReadyRuns`, which may run after the start.
+        notes += sweepCleanupLeftovers()
         return notes
     }
 

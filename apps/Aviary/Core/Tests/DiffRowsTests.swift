@@ -36,6 +36,23 @@ import Testing
         #expect(DiffRows.rows(for: hunk).map(\.newNumber) == [1, 2])
     }
 
+    /// Finding F7: the diff helper sends each line with its ending; a row shows the line without
+    /// it, so the view never draws an escaped newline.
+    @Test func rowsDropTheLineEnding() {
+        let hunk = DiffHunk(
+            baseStart: 1, baseLines: 4, headStart: 0, headLines: 0,
+            lines: [
+                Self.line(.removed, "# a comment\n"), Self.line(.removed, "\n"),
+                Self.line(.removed, "crlf\r\n"), Self.line(.removed, "last, no newline"),
+            ])
+        let rows = DiffRows.rows(for: hunk)
+        #expect(rows.map(\.text) == ["# a comment", "", "crlf", "last, no newline"])
+        #expect(rows.map { ReviewText.safe($0.text) }.allSatisfy { !$0.contains("\\u{") })
+        // A carriage return inside the line is still made visible.
+        #expect(DiffRows.text("a\rb\n") == "a\rb")
+        #expect(ReviewText.safe(DiffRows.text("a\rb\n")) == "a\\u{D}b")
+    }
+
     @Test func countsAddedAndRemoved() {
         let counts = DiffRows.counts([Self.first, Self.second])
         #expect(counts.added == 3 && counts.removed == 3)

@@ -23,15 +23,25 @@ public enum DiffRows {
                     old += 1
                     new += 1
                 }
-                return DiffRow(op: .context, text: line.text, oldNumber: old, newNumber: new)
+                return DiffRow(op: .context, text: text(line.text), oldNumber: old, newNumber: new)
             case .removed:
                 defer { old += 1 }
-                return DiffRow(op: .removed, text: line.text, oldNumber: old, newNumber: nil)
+                return DiffRow(op: .removed, text: text(line.text), oldNumber: old, newNumber: nil)
             case .added:
                 defer { new += 1 }
-                return DiffRow(op: .added, text: line.text, oldNumber: nil, newNumber: new)
+                return DiffRow(op: .added, text: text(line.text), oldNumber: nil, newNumber: new)
             }
         }
+    }
+
+    /// A diff line as shown: without its line ending (finding F7). The diff helper keeps the
+    /// "\n" of each line, and "\r\n" for a file with Windows line endings; a last line with no
+    /// newline comes as it is. Any other hidden character stays for `ReviewText.safe` to show.
+    public static func text(_ line: String) -> String {
+        var scalars = Substring(line).unicodeScalars
+        if scalars.last == "\n" { scalars.removeLast() }
+        if scalars.last == "\r" { scalars.removeLast() }
+        return String(scalars)
     }
 
     /// The number of added and removed lines over all hunks.

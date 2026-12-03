@@ -25,6 +25,9 @@ struct RunListColumn: View {
     var onPin: (RunSummary, Bool) -> Void = { _, _ in }
     /// Deletes an ended run after the person confirmed it (ruling E80).
     var onDelete: (RunSummary) -> Void = { _ in }
+    /// Asks the daemon for a run's real size for the Delete confirmation (ruling E86); nil
+    /// when the call fails. The confirmation shows at once and never waits for it.
+    var diskUse: (RunSummary) async -> Int64? = { _ in nil }
     /// Where the sort choice is kept.
     var defaults: UserDefaults = .standard
     @State private var disclosed = true
@@ -33,6 +36,8 @@ struct RunListColumn: View {
     @State private var draft = ""
     /// The run whose Delete waits for the person's answer.
     @State private var deleting: RunSummary?
+    /// The size the Delete confirmation names: the run's stored size, then the new one.
+    @State private var deletingBytes: Int64?
 
     init(
         runs: [RunSummary], openID: String?, now: Date, searchText: Binding<String>,
@@ -44,6 +49,7 @@ struct RunListColumn: View {
         onRename: @escaping (RunSummary, String) -> Void = { _, _ in },
         onPin: @escaping (RunSummary, Bool) -> Void = { _, _ in },
         onDelete: @escaping (RunSummary) -> Void = { _ in },
+        diskUse: @escaping (RunSummary) async -> Int64? = { _ in nil },
         defaults: UserDefaults = .standard
     ) {
         self.runs = runs
@@ -60,6 +66,7 @@ struct RunListColumn: View {
         self.onRename = onRename
         self.onPin = onPin
         self.onDelete = onDelete
+        self.diskUse = diskUse
         self.defaults = defaults
         _sort = State(initialValue: RunSort.stored(in: defaults))
     }
@@ -84,8 +91,20 @@ struct RunListColumn: View {
             Button("Delete", role: .destructive) { onDelete(run) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text(AppModel.deleteConfirmation)
+            Text(DiskUseText.deleteMessage(bytes: deletingBytes))
         }
+        .task(id: deleting?.id) { await measureDeleting() }
+    }
+
+    /// Shows the stored size at once, then the one the daemon measures, if it answers while
+    /// the confirmation is still open for the same run.
+    private func measureDeleting() async {
+        guard let run = deleting else { return }
+        deletingBytes = run.diskBytes
+        guard let bytes = await diskUse(run), !Task.isCancelled, deleting?.id == run.id else {
+            return
+        }
+        deletingBytes = bytes
     }
 
     private var deleteAlertShown: Binding<Bool> {
@@ -236,13 +255,10 @@ struct RunCompactRow: View {
                             .lineLimit(1)
                     }
                 }
-                Text(
-                    RunRowText.subtitle(
-                        state: row.state, elapsed: row.elapsed, endedAgo: row.endedAgo)
-                )
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-                .lineLimit(1)
+                Text(caption(row))
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .lineLimit(1)
                 Text(row.projectName)
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textTertiary)
@@ -271,6 +287,14 @@ struct RunCompactRow: View {
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title(row)), \(row.projectName)")
+    }
+
+    /// The state and its time, then the run's real size when it was measured (ruling E86).
+    private func caption(_ row: RunRowModel) -> String {
+        let text = RunRowText.subtitle(
+            state: row.state, elapsed: row.elapsed, endedAgo: row.endedAgo)
+        guard let size = DiskUseText.caption(run) else { return text }
+        return "\(text) · \(size)"
     }
 
     /// The run's own title, else the agent's name.
@@ -304,8 +328,11 @@ struct RunDisclosure: View {
                     Text(verbatim: row.value)
                         .font(Font.av(Tokens.textStyle(row.monospaced ? "mono" : "body")))
                         .foregroundStyle(Color.av.textSecondary)
-                        .lineLimit(2)
+                        // A path keeps two lines, cut in the middle; words wrap in full,
+                        // so the Disk use text (ruling E86) is never cut.
+                        .lineLimit(row.monospaced ? 2 : nil)
                         .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: !row.monospaced)
                         .textSelection(.enabled)
                 }
                 .accessibilityElement(children: .combine)

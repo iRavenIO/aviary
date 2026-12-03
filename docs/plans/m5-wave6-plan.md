@@ -496,7 +496,8 @@ step 6.
   low free disk (2.3 GB at worst, 16 GB a little later) came from the rest of the volume (415 GB used of
   460 GB) and from temporary files of other work, not from runs. Real risk that remains: when the person
   changes or deletes a big file in the project, every ended run that cloned it keeps the old blocks, once
-  per distinct version. Not fixed in this wave; the owner chooses a way from the options in the step 5b report.
+  per distinct version. The owner chose two fixes (real size, clean-up after the end): step 5c,
+  `docs/plans/m5-wave6-step5c.md`.
 
 ## 5. Not in this wave
 

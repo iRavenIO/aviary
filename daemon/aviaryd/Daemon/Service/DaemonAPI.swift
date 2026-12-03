@@ -759,6 +759,22 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func runDiskUse(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> RunDiskUseReply in
+            // It writes the size to the run's row, so a shutdown refuses it like a delete.
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            // Only the form the daemon makes: another spelling could name the same folder on a
+            // case-insensitive volume. Any other text is an unknown run and is never echoed.
+            let id = try Self.runID(runId)
+            guard id.rawValue == RunIDPrefix.prefix + id.ulid.string else {
+                throw AviaryError(.notFound, message: "The run does not exist.")
+            }
+            return try await services.changes.runDiskUse(id)
+        }
+    }
+
     func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> FileDiffReply in
@@ -828,7 +844,9 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             id: run.id.rawValue, projectId: run.projectId, agentId: run.agentId, state: run.state,
             exitCode: run.exitCode, startedAt: run.startedAt, endedAt: run.endedAt, cwd: run.cwd,
             profile: run.profile, outputFolder: services.outputFolder(run.id),
-            title: run.title, pinned: run.pinned)
+            title: run.title, pinned: run.pinned, diskBytes: run.diskBytes,
+            diskApparentBytes: run.diskApparentBytes, diskMeasuredAt: run.diskMeasuredAt,
+            cleanedAt: run.cleanedAt)
     }
 
     /// `security.terminalFilter` of the run's frozen configuration, which the run's row holds.

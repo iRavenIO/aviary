@@ -86,8 +86,10 @@ struct ReviewView: View {
             banners
             if compact {
                 VStack(spacing: 0) {
+                    // Finding F6: the list gives up height before the diff does, so a short
+                    // page still fits; it is never taller than 240.
                     fileList
-                        .frame(height: 240)
+                        .frame(minHeight: 60, idealHeight: 240, maxHeight: 240)
                     Divider()
                     ReviewDiffPane(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -505,7 +507,7 @@ enum ReviewDiffText {
         case .removed: mark = "-"
         case .context: mark = " "
         }
-        return mark + ReviewText.safe(line.text)
+        return mark + ReviewText.safe(DiffRows.text(line.text))
     }
 
     static func hunkHeader(_ hunk: DiffHunk) -> String {

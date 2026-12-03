@@ -19,6 +19,15 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private var _deleted: [String] = []
     private var _resumed: [String] = []
     private var _refusal: AviaryError?
+    private var _diskUse: [String: RunDiskUseReply] = [:]
+    private var _diskUseCalls: [String] = []
+
+    /// The replies of `runDiskUse` by run id; a run not in it is refused.
+    var diskUse: [String: RunDiskUseReply] {
+        get { lock.withLock { _diskUse } }
+        set { lock.withLock { _diskUse = newValue } }
+    }
+    var diskUseCalls: [String] { lock.withLock { _diskUseCalls } }
 
     var runs: [RunSummary] {
         get { lock.withLock { _runs } }
@@ -94,6 +103,14 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
             _runs.removeAll { $0.id == runId }
         }
         return DeleteRunReply(runId: runId)
+    }
+    func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
+        lock.withLock { _diskUseCalls.append(runId) }
+        try check()
+        guard let reply = diskUse[runId] else {
+            throw AviaryError(.notFound, message: "No size for the run \(runId).")
+        }
+        return reply
     }
     func resumeRun(_ run: RunSummary) async throws -> String {
         try check()

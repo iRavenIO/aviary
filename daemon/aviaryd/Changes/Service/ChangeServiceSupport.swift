@@ -76,13 +76,39 @@ extension ChangeService {
         guard busyRoots.insert(key).inserted else {
             throw AviaryError(
                 .invalidState,
-                message: "Another apply, Undo or discard on this project is in progress. Wait "
-                    + "for it to finish, then try again.")
+                message: "Another apply, Undo, discard, delete or clean-up on this project is "
+                    + "in progress. Wait for it to finish, then try again.")
         }
     }
 
+    /// Claims `key` for an apply, Undo, resume or discard. A clean-up that holds the key is
+    /// waited for, so a person's write right after an apply is not refused because the apply's
+    /// clean-up began; any other holder still refuses it.
+    func claimAfterCleanup(_ key: String) async throws(AviaryError) {
+        while cleaningKeys.contains(key) {
+            await withCheckedContinuation { cleanupWaiters[key, default: []].append($0) }
+        }
+        try claim(key)
+    }
+
+    /// Ends a clean-up's hold on `key`: wakes the writes that wait for it, then frees the key.
+    func releaseCleanup(_ key: String) {
+        cleaningKeys.remove(key)
+        for waiter in cleanupWaiters.removeValue(forKey: key) ?? [] { waiter.resume() }
+        release(key)
+    }
+
+    /// Frees `key`, then tries the queued clean-ups again (ruling E91), one retry after the
+    /// other.
     func release(_ key: String) {
         busyRoots.remove(key)
+        // Review M2: a stopping service starts no retry.
+        guard !cleanupPending.isEmpty, !isStopping else { return }
+        let previous = cleanupTask
+        cleanupTask = Task {
+            await previous?.value
+            await self.retryCleanups()
+        }
     }
 
     static func projectIdentity(_ project: Project) -> FolderIdentity? {

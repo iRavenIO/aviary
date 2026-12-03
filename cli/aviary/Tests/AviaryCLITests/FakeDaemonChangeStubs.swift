@@ -56,6 +56,10 @@ extension FakeDaemon {
         reply(nil, Self.changesNotServed)
     }
 
+    func runDiskUse(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.changesNotServed)
+    }
+
     func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, Self.changesNotServed)
     }

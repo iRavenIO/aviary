@@ -421,7 +421,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 9)
+        XCTAssertEqual(ProtocolVersion.current, 10)
     }
 }
 

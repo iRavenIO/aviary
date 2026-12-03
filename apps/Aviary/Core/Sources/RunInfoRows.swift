@@ -46,6 +46,16 @@ public enum RunInfoRows {
             rows.append(RunInfoRow(key: "Exit code", value: String(code)))
         }
         rows.append(RunInfoRow(key: "Profile", value: run.profile))
+        // A live run is not measured (ruling E92), so it has no row.
+        if !Formatting.isActive(run.state) {
+            rows.append(
+                RunInfoRow(
+                    key: "Disk use",
+                    value: DiskUseText.info(bytes: run.diskBytes, apparent: run.diskApparentBytes)))
+        }
+        if run.cleanedAt != nil {
+            rows.append(RunInfoRow(key: DiskUseText.cleanedKey, value: DiskUseText.cleanedValue))
+        }
         if let folder = run.outputFolder {
             rows.append(RunInfoRow(key: "Output folder", value: folder, monospaced: true))
         }

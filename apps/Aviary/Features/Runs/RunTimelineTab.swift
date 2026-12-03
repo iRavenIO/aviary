@@ -157,25 +157,31 @@ struct RunTimelineTab: View {
     private var filterRow: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             EventSearchField(prompt: "Search events…", text: $model.searchText)
-            HStack(spacing: Tokens.Spacing.m) {
-                Picker("Show", selection: $model.scope) {
-                    ForEach(TimelineScope.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .controlSize(.small)
-                .accessibilityLabel("Show agent steps, network, or all")
-                kindMenu
-                Toggle("Errors only", isOn: $model.errorsOnly)
-                    .toggleStyle(.checkbox)
-                    .controlSize(.small)
-                Toggle("Side calls", isOn: $model.showSideCalls)
-                    .toggleStyle(.checkbox)
-                    .controlSize(.small)
-                    .help("Titles, summaries and checks the agent runs on the side")
-                Spacer(minLength: 0)
+            // Finding F6: in a narrow window the filters scroll sideways instead of widening
+            // the page.
+            AvScroll(.horizontal, showsIndicators: false) { filters }
+        }
+    }
+
+    private var filters: some View {
+        HStack(spacing: Tokens.Spacing.m) {
+            Picker("Show", selection: $model.scope) {
+                ForEach(TimelineScope.allCases) { Text($0.rawValue).tag($0) }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .controlSize(.small)
+            .accessibilityLabel("Show agent steps, network, or all")
+            kindMenu
+            Toggle("Errors only", isOn: $model.errorsOnly)
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+            Toggle("Side calls", isOn: $model.showSideCalls)
+                .toggleStyle(.checkbox)
+                .controlSize(.small)
+                .help("Titles, summaries and checks the agent runs on the side")
+            Spacer(minLength: 0)
         }
     }
 

@@ -281,6 +281,14 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
 
+    /// `runDiskUse(runId) -> RunDiskUseReply`: measures an ended run's real size, stores it and
+    /// returns it (rulings E85, E93). Refused for a run that is not over or is being deleted.
+    /// Protocol 10.
+    func runDiskUse(
+        runId: String,
+        reply: @escaping @Sendable (_ use: Data?, _ error: Data?) -> Void
+    )
+
     /// `resumeApply(ResumeApplyRequest) -> ApplyResult`: Finish or Undo of an interrupted
     /// apply (H25).
     func resumeApply(

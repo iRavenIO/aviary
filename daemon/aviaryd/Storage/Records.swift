@@ -294,7 +294,11 @@ extension Run: FetchableRecord, PersistableRecord {
             title: try row.decode(String?.self, forColumn: "title"),
             pinned: try StoredColumn.bool(row, "pinned"),
             resumeOf: try row.decode(String?.self, forColumn: "resumeOf"),
-            agentSessionId: try row.decode(String?.self, forColumn: "agentSessionId")
+            agentSessionId: try row.decode(String?.self, forColumn: "agentSessionId"),
+            diskBytes: try row.decode(Int64?.self, forColumn: "diskBytes"),
+            diskApparentBytes: try row.decode(Int64?.self, forColumn: "diskApparentBytes"),
+            diskMeasuredAt: try row.decode(Int64?.self, forColumn: "diskMeasuredAt"),
+            cleanedAt: try row.decode(Int64?.self, forColumn: "cleanedAt")
         )
     }
 
@@ -333,6 +337,10 @@ extension Run: FetchableRecord, PersistableRecord {
         container["pinned"] = pinned ? 1 : 0
         container["resumeOf"] = resumeOf
         container["agentSessionId"] = agentSessionId
+        container["diskBytes"] = diskBytes
+        container["diskApparentBytes"] = diskApparentBytes
+        container["diskMeasuredAt"] = diskMeasuredAt
+        container["cleanedAt"] = cleanedAt
     }
 }
 

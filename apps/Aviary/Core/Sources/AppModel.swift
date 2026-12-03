@@ -402,6 +402,23 @@ public final class AppModel {
         return true
     }
 
+    /// Asks the daemon for an ended run's real size (ruling E93) and keeps it on the run.
+    /// Returns the private bytes, or nil when the call fails; a failure is not shown, because
+    /// the Delete confirmation falls back to the size it already has.
+    public func diskUse(of runID: String) async -> Int64? {
+        guard canPoll else { return nil }
+        if let run = runs.first(where: { $0.id == runID }), Formatting.isActive(run.state) {
+            return nil
+        }
+        guard let reply = try? await client.runDiskUse(runID) else { return nil }
+        if let index = runs.firstIndex(where: { $0.id == runID }) {
+            runs[index].diskBytes = reply.diskBytes
+            runs[index].diskApparentBytes = reply.diskApparentBytes
+            runs[index].diskMeasuredAt = reply.measuredAt
+        }
+        return reply.diskBytes
+    }
+
     /// The run to select after `runID` leaves `order`: the next one still listed, else the
     /// one before, else nil.
     static func neighbour(of runID: String, in order: [String], _ runs: [RunSummary]) -> String? {

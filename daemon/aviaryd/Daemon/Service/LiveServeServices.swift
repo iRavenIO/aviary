@@ -221,7 +221,8 @@ enum LiveServeServices {
             data: setup.folder,
             forbidden: ForbiddenFolders(
                 homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
-                dataFolder: setup.folder.root.path))
+                dataFolder: setup.folder.root.path),
+            database: database)
 
         let credentials = CredentialStore(
             database: database,
@@ -278,6 +279,15 @@ enum LiveServeServices {
         // M5 wave 5: when a turn ends, the run's live change set is made (one at a time per run).
         let turnLog = setup.log
         await changes.setLiveLog { line in turnLog.write(line) }
+        // E91, E92: the clean-ups a stop cut short are finished, and ended runs with no size
+        // are measured. Both walk run folders, so they run after the start; each clean-up
+        // holds its project root's claim like any write. Review M2: `close` cancels and awaits
+        // this task before the database closes; both loops check for the cancel before each run.
+        let startCleanups = Task {
+            for line in await changes.cleanUpReadyRuns() { turnLog.write(line) }
+            guard !Task.isCancelled else { return }
+            for line in await changes.measureUnmeasuredRuns() { turnLog.write(line) }
+        }
         live.sink.setTurnEnd { run, turn in
             Task {
                 if let line = await changes.refreshLive(run: run, turn: turn) {
@@ -318,7 +328,7 @@ enum LiveServeServices {
             gateways: runGateways,
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) },
-            checkpoints: checkpoints, history: history)
+            checkpoints: checkpoints, history: history, cleanup: changes)
 
         let coordinator = RunCoordinator(parts: parts)
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the
@@ -393,6 +403,12 @@ enum LiveServeServices {
             },
             close: {
                 await watches.stop()
+                // Review M2: the clean-ups and measures stop, and the one in progress ends,
+                // before the database closes.
+                await changes.stop()
+                startCleanups.cancel()
+                await startCleanups.value
+                await coordinator.stopCleanups()
                 await images.close()
                 await live.close()
             })

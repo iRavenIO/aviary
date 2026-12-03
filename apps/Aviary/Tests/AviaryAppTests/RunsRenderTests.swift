@@ -93,4 +93,40 @@ import Testing
         .background(Color.av.bgWindow)
         try render(rows, name: "runs-pinned", scheme: scheme)
     }
+
+    /// A run's real size (rulings E85, E86): the size in the row caption, the Disk use and
+    /// Cleaned up rows of the open run, an unmeasured run, and the Delete confirmation text.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func diskUse(scheme: ColorScheme) async throws {
+        var runs = ModelFixture.sampleRuns
+        runs[1].diskBytes = 12 * 1024 * 1024
+        runs[1].diskApparentBytes = 4_724_464_025
+        runs[1].diskMeasuredAt = 1
+        runs[1].cleanedAt = 1
+        // Two columns, so the whole disclosure fits: the rows and the Delete text, then the
+        // open run's Info rows.
+        let rows = HStack(alignment: .top, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                RunCompactRow(run: runs[1], now: ModelFixture.now, selected: true)
+                RunCompactRow(run: runs[2], now: ModelFixture.now, selected: false)
+                Text(DiskUseText.deleteMessage(bytes: runs[1].diskBytes))
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            }
+            .frame(width: 320, alignment: .leading)
+            RunDisclosure(
+                run: runs[1], duration: "30m 00s",
+                chip: RunChangeChip(status: .none, toReview: 0, applied: 0), onReview: {},
+                onStop: {}
+            )
+            .frame(width: 320, alignment: .leading)
+        }
+        .padding()
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color.av.bgWindow)
+        #expect(DiskUseText.caption(runs[1]) == "12 MiB")
+        #expect(DiskUseText.caption(runs[2]) == nil)
+        try render(rows, name: "runs-disk-use", scheme: scheme)
+    }
 }

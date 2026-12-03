@@ -45,7 +45,7 @@ extension ChangeService {
         try await requireFinalSet(setId, run: run)
         let identity = try Self.identity(project)
         let key = Self.rootKey(project, run: run)
-        try claim(key)
+        try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
         try refuseInterrupted(run)
@@ -96,6 +96,8 @@ extension ChangeService {
         }
         progress?(ApplyProgress(phase: .recording))
         try await record(report)
+        // E92: once the claim is released, a set this apply decided is cleaned up.
+        queueCleanup(run)
         let summary = try await currentSummary(setId, run: run)
         progress?(ApplyProgress(phase: .done))
         return Self.result(report, changeSet: summary)
@@ -113,7 +115,7 @@ extension ChangeService {
         }
         let identity = try Self.identity(project)
         let key = Self.rootKey(project, run: run)
-        try claim(key)
+        try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
         try refuseInterrupted(run)
@@ -148,7 +150,7 @@ extension ChangeService {
         let applyId = request.applyId
         let (_, project) = try await loadRun(run)
         let key = Self.rootKey(project, run: run)
-        try claim(key)
+        try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
         guard let found = interruptedApplies(run).first(where: { $0.applyId == applyId }) else {
@@ -174,6 +176,8 @@ extension ChangeService {
             try ApplyEngine.resumeApply(at: location, choice: choice, faults: faults, now: now)
         }
         try await record(report)
+        // E92: a Finish that decided the set leads to its clean-up after the release.
+        queueCleanup(run)
         let setId = found.changeSetId
         let ours = try await db { try $0.changeSet(id: setId)?.runId == run }
         return Self.result(
@@ -189,7 +193,7 @@ extension ChangeService {
         let (_, project) = try await loadRun(run)
         try await requireFinalSet(setId, run: run)
         let key = Self.rootKey(project, run: run)
-        try claim(key)
+        try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
         try refuseInterrupted(run)
@@ -204,6 +208,8 @@ extension ChangeService {
             }
             try db.setDecisions(changesetId: setId, paths: pending, to: .discarded, at: now)
         }
+        // E92: the discard decided the set, so the run is cleaned up after the release.
+        queueCleanup(run)
         return try await currentSummary(setId, run: run)
     }
 

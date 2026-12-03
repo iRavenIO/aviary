@@ -328,6 +328,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Measures an ended run's real size (ruling E93). Protocol 10.
+    public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
+        try await call { proxy, call in
+            proxy.runDiskUse(runId: runId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func fileVersionDiff(_ request: FileVersionDiffRequest) async throws -> FileDiffReply {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

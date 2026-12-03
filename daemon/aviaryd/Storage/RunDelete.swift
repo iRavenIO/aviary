@@ -37,7 +37,7 @@ public struct RunDelete: Sendable {
     }
 
     /// True for the states of a run that is not over: queued, starting, running, paused.
-    static func isLive(_ state: String) -> Bool {
+    public static func isLive(_ state: String) -> Bool {
         guard let known = RunState(rawValue: state) else { return true }
         switch known {
         case .completed, .failed, .interrupted: return false
@@ -243,7 +243,7 @@ public struct RunDelete: Sendable {
 
     /// The data folder and its `runs` folder, opened without following a link at `runs`, or
     /// nil when either does not exist. The caller closes both.
-    static func openRuns(data: DataFolder) throws -> (Int32, Int32)? {
+    public static func openRuns(data: DataFolder) throws -> (Int32, Int32)? {
         let rootFD = open(data.root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard rootFD >= 0 else {
             if errno == ENOENT { return nil }
@@ -295,12 +295,13 @@ public struct RunDelete: Sendable {
 
     /// The deepest folder nesting the walk enters. A workspace can be deep; this only stops a
     /// loop made by a hostile layout.
-    static let maxDepth = 256
+    public static let maxDepth = 256
 
     /// Removes `name` below `parent`. A file or a link is unlinked; a folder is emptied and then
     /// removed. A folder on another device, or one that is not a folder when opened with
-    /// `O_NOFOLLOW`, is not entered.
-    static func removeTree(parent: Int32, name: String, device: dev_t, depth: Int) throws {
+    /// `O_NOFOLLOW`, is not entered, and neither is a folder swapped for another between the
+    /// look and the open. The clean-up of a run uses it too (ruling E90).
+    public static func removeTree(parent: Int32, name: String, device: dev_t, depth: Int) throws {
         guard depth <= maxDepth else { throw failure(name, ELOOP) }
         var info = stat()
         guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
@@ -316,6 +317,11 @@ public struct RunDelete: Sendable {
         let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw failure(name, errno) }
         defer { close(fd) }
+        var opened = stat()
+        guard fstat(fd, &opened) == 0 else { throw failure(name, errno) }
+        guard opened.st_dev == info.st_dev, opened.st_ino == info.st_ino else {
+            throw failure(name, EAGAIN)
+        }
         // A folder the agent made read-only still has to go.
         _ = fchmod(fd, 0o700)
         var names: [String] = []

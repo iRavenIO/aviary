@@ -157,6 +157,8 @@ public struct LiveRunWorkspaces: RunWorkspaces {
     private let data: DataFolder
     private let forbidden: ForbiddenFolders
     private let folderProbe: @Sendable (String) throws(AviaryError) -> Void
+    /// The run records, read before a run folder is discarded (ruling E90). Nil: not read.
+    private let database: AviaryDatabase?
 
     /// The saved agent state below the data folder (plan ruling T15).
     public var agentStates: AgentStateStore? { AgentStateStore(storageRoot: data.root.path) }
@@ -166,10 +168,12 @@ public struct LiveRunWorkspaces: RunWorkspaces {
     ///     The default reads the folder's first entries; a test passes a fake.
     public init(
         data: DataFolder, forbidden: ForbiddenFolders,
-        folderProbe: (@Sendable (String) throws(AviaryError) -> Void)? = nil
+        folderProbe: (@Sendable (String) throws(AviaryError) -> Void)? = nil,
+        database: AviaryDatabase? = nil
     ) {
         self.data = data
         self.forbidden = forbidden
+        self.database = database
         if let folderProbe {
             self.folderProbe = folderProbe
         } else {
@@ -283,6 +287,20 @@ public struct LiveRunWorkspaces: RunWorkspaces {
     public func discardRunFolder(_ run: RunID) async throws(AviaryError) {
         // Never delete a workspace that was moved out already.
         guard movedWorkspace(run: run) == nil else { return }
+        // E90: a cleaned run has no workspace; its checkpoint and its `cleanedAt` show its
+        // folder still holds the run's work.
+        let checkpoint = data.runFolder(run).appendingPathComponent("checkpoints/1")
+        guard !Self.isRealFolder(checkpoint) else { return }
+        if let database {
+            let cleaned: Bool
+            do {
+                cleaned = try await database.read { try $0.run(id: run)?.cleanedAt != nil }
+            } catch {
+                // Spec is silent: a folder whose run can't be read is kept, not deleted.
+                return
+            }
+            guard !cleaned else { return }
+        }
         try DiskOps.deleteFolder(at: data.runFolder(run))
     }
 
@@ -359,6 +377,9 @@ public struct LiveRunVMHost: RunVMHost {
 
 /// The final checkpoint and its change set (M4 plan task 10b, rulings H3, H4).
 extension FinalCheckpoints: RunCheckpointing {}
+
+/// The clean-up and the measure at the end of a run (ruling E92).
+extension ChangeService: RunCleaning {}
 
 /// Makes the daemon's `FinalCheckpoints`, so the daemon target needs no AviaryChanges import.
 public enum LiveRunCheckpoints {

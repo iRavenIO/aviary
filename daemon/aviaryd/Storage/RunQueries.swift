@@ -92,6 +92,42 @@ extension GRDB.Database {
         try updateRunColumns(id, "agentSessionId = ?", [sessionId])
     }
 
+    /// Records a run's measured size (ruling E93). Throws `.notFound` for a missing run.
+    public func setRunDiskUse(id: RunID, use: RunDiskUse, measuredAt: EpochMicroseconds) throws {
+        try updateRunColumns(
+            id, "diskBytes = ?, diskApparentBytes = ?, diskMeasuredAt = ?",
+            [use.bytes, use.apparentBytes, measuredAt])
+    }
+
+    /// Records a run's measured size only while its `cleanedAt` and `diskMeasuredAt` are still
+    /// those in `seen`, compared in the same statement (review L2). Returns false, and stores
+    /// nothing, when a clean-up or another measure changed either since the walk began. Throws
+    /// `.notFound` for a missing run.
+    public func setRunDiskUse(
+        id: RunID, use: RunDiskUse, measuredAt: EpochMicroseconds,
+        ifUnchangedSince seen: RunDiskStamp
+    ) throws -> Bool {
+        try execute(
+            sql: """
+                UPDATE runs SET diskBytes = ?, diskApparentBytes = ?, diskMeasuredAt = ?
+                WHERE id = ? AND cleanedAt IS ? AND diskMeasuredAt IS ?
+                """,
+            arguments: [
+                use.bytes, use.apparentBytes, measuredAt, id.rawValue, seen.cleanedAt,
+                seen.diskMeasuredAt,
+            ])
+        if changesCount > 0 { return true }
+        guard try run(id: id) != nil else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        return false
+    }
+
+    /// Records that a run's clean-up is done (ruling E90). Throws `.notFound` for a missing run.
+    public func setRunCleanedAt(id: RunID, at time: EpochMicroseconds) throws {
+        try updateRunColumns(id, "cleanedAt = ?", [time])
+    }
+
     /// True when a run of the same project and agent as `run` was created after it (review
     /// M3). A run id is a ULID in one canonical spelling, so its text sorts by creation time.
     public func hasNewerRun(than run: Run) throws -> Bool {

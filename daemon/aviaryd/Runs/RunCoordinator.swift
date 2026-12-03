@@ -32,6 +32,9 @@ public struct RunCoordinatorParts: Sendable {
     public var checkpoints: (any RunCheckpointing)?
     /// The file history of the run's workspace (ruling E70). Nil: runs keep none.
     public var history: (any RunHistoryWatching)?
+    /// The clean-up and the measure at the end of a run (ruling E92). Nil: runs are not
+    /// cleaned up.
+    public var cleanup: (any RunCleaning)?
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -50,8 +53,10 @@ public struct RunCoordinatorParts: Sendable {
         gateways: any RunGateways = NoRunGateways(),
         log: @escaping @Sendable (String) -> Void = { _ in },
         checkpoints: (any RunCheckpointing)? = nil,
-        history: (any RunHistoryWatching)? = nil
+        history: (any RunHistoryWatching)? = nil,
+        cleanup: (any RunCleaning)? = nil
     ) {
+        self.cleanup = cleanup
         self.checkpoints = checkpoints
         self.history = history
         self.gateways = gateways
@@ -87,6 +92,14 @@ public protocol RunHistoryWatching: Sendable {
 
 extension RunHistoryWatching {
     public func removeHistory(run: RunID) async {}
+}
+
+/// The clean-up of a run once it has ended (rulings E88 to E92), as the coordinator calls it.
+/// `ChangeService` of AviaryChanges meets it. No call throws.
+public protocol RunCleaning: Sendable {
+    /// After the run's state moved to its end: the clean-up when its Changes are final, else
+    /// the measure of its size. Returns lines for the daemon's log.
+    func runEnded(run: RunID) async -> [String]
 }
 
 /// The final checkpoint of a run, as the coordinator calls it (M4 plan rulings H2 to H4, H24,
@@ -149,6 +162,11 @@ public actor RunCoordinator {
     private var setAsideRestores: Set<RunID> = []
     /// The runs whose end work (the save of the agent's state, then `finish`) has begun.
     private var endWorkRuns: Set<RunID> = []
+    /// The end-of-run clean-ups in progress (ruling E92; review M2, M3), each in a task of its
+    /// own so a run's end never waits for one. `stopCleanups` cancels and awaits them.
+    private var cleanupTasks: [UInt64: Task<Void, Never>] = [:]
+    private var nextCleanupTask: UInt64 = 0
+    private var cleanupsStopped = false
     /// The protocol number of each run's guest, from its `hello` (H33: protocol 1 has no flush).
     private var guestProtocols: [RunID: Int] = [:]
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
@@ -376,6 +394,8 @@ public actor RunCoordinator {
                 firstError = firstError ?? error
             }
         }
+        // E92: a recovered run is measured, and cleaned up when it is ready, off the start.
+        startCleanups(changed)
         if let firstError { throw firstError }
         return changed
     }
@@ -797,7 +817,43 @@ public actor RunCoordinator {
                 notes: stateNotes.removeValue(forKey: s.id) ?? []))
         for waiter in s.endWaiters { waiter.resume(returning: end) }
         s.endWaiters = []
+        // E92: once the state has moved, a run that kept its work is cleaned up when its
+        // Changes are final, and measured. A run being deleted is neither. Review M3: the
+        // finish does not wait for it.
+        if s.outputFolder != nil { startCleanups([s.id]) }
     }
+
+    /// Starts the end-of-run clean-up of `ids`, one after the other, in a tracked task (review
+    /// M2, M3). The task checks for a cancel before each run. Nothing starts after
+    /// `stopCleanups`.
+    private func startCleanups(_ ids: [RunID]) {
+        guard let cleanup = parts.cleanup, !ids.isEmpty, !cleanupsStopped else { return }
+        let log = parts.log
+        let key = nextCleanupTask
+        nextCleanupTask += 1
+        cleanupTasks[key] = Task {
+            for id in ids {
+                if Task.isCancelled { break }
+                for line in await cleanup.runEnded(run: id) { log(line) }
+            }
+            self.cleanupEnded(key)
+        }
+    }
+
+    private func cleanupEnded(_ key: UInt64) { cleanupTasks[key] = nil }
+
+    /// Cancels the end-of-run clean-ups and returns once they have ended, so the database can
+    /// close (review M2). No clean-up starts after this call.
+    public func stopCleanups() async {
+        cleanupsStopped = true
+        let tasks = Array(cleanupTasks.values)
+        for task in tasks { task.cancel() }
+        for task in tasks { await task.value }
+        cleanupTasks = [:]
+    }
+
+    /// For tests: the end-of-run clean-ups in progress.
+    var cleanupsInFlight: Int { cleanupTasks.count }
 
     private func classify(_ error: any Error, _ s: RunSession) -> RunFinish {
         if let abort = s.abort {

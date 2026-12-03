@@ -113,6 +113,16 @@ public struct Run: Sendable, Equatable, Codable {
     public var resumeOf: String?
     /// The id of the agent's own session, found when its state was saved (ruling E81).
     public var agentSessionId: String?
+    /// The run's real size on disk in bytes, its private bytes (ruling E85), or nil before the
+    /// first measure.
+    public var diskBytes: Int64?
+    /// The allocated size of the run's files, shared blocks counted in full (ruling E85). It
+    /// explains what Finder shows. Nil before the first measure.
+    public var diskApparentBytes: Int64?
+    /// When the size was measured, or nil.
+    public var diskMeasuredAt: EpochMicroseconds?
+    /// When the run's folder was cleaned up after its Changes became final (ruling E90), or nil.
+    public var cleanedAt: EpochMicroseconds?
 
     public init(
         id: RunID, projectId: String, agentId: String, agentVersion: String? = nil,
@@ -128,7 +138,9 @@ public struct Run: Sendable, Equatable, Codable {
         effectiveConfig: RecordJSON? = nil, configOrigins: RecordJSON? = nil,
         configHash: String? = nil, coverage: RecordJSON? = nil, gapCount: Int = 0,
         chainHead: String? = nil, stats: RecordJSON? = nil, title: String? = nil,
-        pinned: Bool = false, resumeOf: String? = nil, agentSessionId: String? = nil
+        pinned: Bool = false, resumeOf: String? = nil, agentSessionId: String? = nil,
+        diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
+        diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -164,5 +176,9 @@ public struct Run: Sendable, Equatable, Codable {
         self.pinned = pinned
         self.resumeOf = resumeOf
         self.agentSessionId = agentSessionId
+        self.diskBytes = diskBytes
+        self.diskApparentBytes = diskApparentBytes
+        self.diskMeasuredAt = diskMeasuredAt
+        self.cleanedAt = cleanedAt
     }
 }

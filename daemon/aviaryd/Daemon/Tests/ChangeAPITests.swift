@@ -56,6 +56,11 @@ final class FakeChanges: ChangeManaging {
         record("deleteRun")
         return DeleteRunReply(runId: request.runId)
     }
+    func runDiskUse(_ run: RunID) async throws(AviaryError) -> RunDiskUseReply {
+        record("runDiskUse")
+        return RunDiskUseReply(
+            runId: run.rawValue, diskBytes: 12, diskApparentBytes: 4400, measuredAt: 1)
+    }
     func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
         -> FileDiffReply
     {
@@ -380,6 +385,28 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         let tooBig = await ask(DeleteRunReply.self) { api.deleteRun(request: big, reply: $0) }
         #expect(code(tooBig) == .invalidState)
         #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    /// Security negative test (ruling E93): `runDiskUse` refuses an id the daemon never made
+    /// as an unknown run before the service; a well-formed id reaches it.
+    @Test func runDiskUseRefusesHostileIdsBeforeTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let hostile = [
+            "", "../../etc", "run_../../x", "/etc/passwd", run + "/../..", run.lowercased(),
+            run + "\u{0}", "run_" + String(repeating: "A", count: 300), "unknown", ".",
+            "runs/" + run,
+        ]
+        for id in hostile {
+            let reply = await ask(RunDiskUseReply.self) { api.runDiskUse(runId: id, reply: $0) }
+            #expect(code(reply) == .notFound, "\(id.prefix(20))")
+        }
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+        let good = await ask(RunDiskUseReply.self) { api.runDiskUse(runId: run, reply: $0) }
+        #expect((try? good.get())?.diskBytes == 12)
+        #expect(changes.calls.withLock { $0 } == ["runDiskUse"])
     }
 
     /// Security negative test: requests over the limits are refused before they are decoded

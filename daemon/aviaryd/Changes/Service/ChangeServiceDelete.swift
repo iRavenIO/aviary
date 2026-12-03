@@ -25,7 +25,10 @@ extension ChangeService {
             project = nil
         }
         let key = Self.rootKey(project, run: run)
-        try claim(key)
+        // Review L3: a clean-up that holds the root is waited for, not a reason to refuse. The
+        // clean-up checks `refuseDeleting` again after its own claim, so it never runs on a
+        // run this delete has taken.
+        try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
         let folder = data.runFolder(run).path

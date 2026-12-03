@@ -875,3 +875,45 @@ Install: `make install-preview`, then start a run with two or more turns and a p
 Not verified by anyone: a real VM turn with a live refresh, a refresh racing the end of a
 run, real drag, pinch and scroll, VoiceOver, the light appearance. The render of the live
 Changes tab does not draw its file list (the renders do not draw scroll views).
+
+## 16. Wave 6: the session page, file history, Terminal, delete and resume, run size, standby (3 December 2026)
+
+Install: `make install-preview`. The command-line shims changed (`run`, `run -i`, Ctrl-]), so
+run `aviary shims install` again. SwiftTerm is pinned at 1.11.2.
+
+1. Run a session that edits one file and deletes another with Bash. Expected: Changes shows
+   both within about 2 s of the turn's end, while the run goes on. The timeline shows Files
+   (and Memory when a memory file is touched) with read and edit marks. Diffs show old and
+   new line numbers and a header with the path and a kind badge, with no `\n` at line ends.
+2. Click the menu bar icon. Expected: the newest session opens with the sidebar collapsed.
+   A right click opens the menu. Runs opens the session page; there is no Back button.
+3. Pin a session and rename it. Expected: it stays on top in every sort (date, name, path).
+4. Settings: turn on "Open at login", log out and in. Expected: Aviary starts. Close all
+   windows. Expected: the Dock icon goes.
+5. Let the agent change a file three times. Expected: History lists three changes in order,
+   each with its diff. `git status` in the project shows nothing new.
+6. `aviary run --agent claude-code --prompt say hello`. Expected: it returns at once with a
+   run id. The Terminal tab shows the full output on the app's own background (not black)
+   and takes typing. Closing the tab does not stop the run. Stop does.
+7. `aviary attach <id>`, then Ctrl-]. Expected: the shell comes back clean (cursor shown,
+   no stray characters) and the run goes on. Ctrl-C goes to the agent. `aviary run -i`
+   behaves the same.
+8. Toolbar. Expected: the left sidebar button is at the left and the right panel button at
+   the right edge; both panels open and close the same way and have the same width.
+9. Switch between the tabs of a session in a small window. Expected: nothing leaves the
+   window; the Timeline filters scroll sideways; the Changes file list shrinks.
+10. Delete an ended session. Expected: it is gone from the list and its run folder is gone.
+    Play on an ended session starts a new one that remembers the conversation.
+11. Runs list and Info. Expected: each ended session shows its disk use (MB where `du -sh`
+    of its folder shows GB); Info explains that Finder counts shared files in full. The
+    delete confirm says "Deleting frees at least X".
+12. Apply a session's changes. Expected: its `workspace` folder is gone soon after; diffs
+    and History still open; Info says "Cleaned up". Undo, then apply again: it works.
+    Discard another session: it is cleaned up too.
+13. Leave a session with undecided changes and restart Aviary. Expected: it stays whole.
+14. Leave a session idle for over a minute. Expected: it shows "Standby"; typing wakes it
+    and the input arrives. Pause does the same at once.
+
+Not verified by anyone: real login items, real VM pause and resume, the real agent's resume
+flags, private sizes on another Mac, clean-up of a large real project, Ctrl-] in terminals
+other than Terminal and iTerm2's defaults, VoiceOver.

@@ -492,3 +492,62 @@ ends. Reason: a long run with many turns was a blank Changes tab until its end.
 The run's page gets a "Memory" tab and lane: what the agent wrote to its own memory files,
 as diffs, taken from its tool calls. Reason: the owner wants to follow what an agent
 learns in a run. Writes made another way (a shell command) are not shown; the tab says so.
+
+## C23. Run lifetime (3 December 2026)
+
+A run ends when the agent exits or on Stop. Closing the last terminal no longer stops it. A
+run can start with no terminal. Reason: the app and the CLI attach and detach freely (E77).
+
+## C24. CLI run (3 December 2026)
+
+`aviary run` starts in the background and returns. `-i` attaches; Ctrl-] leaves and the run
+goes on. `--prompt` comes last and takes all words after it as the first prompt. Reason: the
+person should not need a terminal per session (E78).
+
+## C25. Terminal tab (3 December 2026)
+
+The run's page gets a Terminal tab, first and default, with Play, Stop and Pause. The daemon
+keeps the last 1 MiB of output per run for new viewers. Reason: the owner wants to watch and
+type into a run from the app (E75, E76, E79).
+
+## C26. Session page and menu bar (3 December 2026)
+
+Runs opens the session page; the separate list and Back go. A left click on the menu bar icon
+opens the newest session with the sidebar collapsed; a right click opens the menu. Opening the
+app goes to the same page. The panel toggle sits in the window toolbar. Reason: fewer clicks
+to reach a session.
+
+## C27. Login and Dock (3 December 2026)
+
+Settings gain "Open at login" (default off) and "Hide from the Dock when no window is open"
+(default on). Reason: Aviary lives in the menu bar (E74).
+
+## C28. Pin, rename and sort (3 December 2026)
+
+Runs gain a title and a pin. Pinned runs sit on top; the list sorts by date, name or project
+path. Reason: many sessions are hard to find by id (E69).
+
+## C29. Diffs and file history (3 December 2026)
+
+Diffs show a file header with a kind badge and old and new line numbers. The host watches the
+shared workspace and keeps each version of each file, with limits, outside the project and its
+`.git`. The trace shows read, create, write, edit and delete. This replaces the part of C22
+that says writes made another way are not shown, for files in the workspace. Reason: the owner
+wants to see each change of a file during a run (E65, E66, E70 to E72).
+
+## C30. Delete and resume (3 December 2026)
+
+An ended run can be deleted with all its data. A run can be resumed as a new run with the
+agent's saved state and session; the agent definition gains `launch.resumeArgs` and
+`launch.continueArgs`. Reason: old runs filled the list, and the owner wants to go on with a
+conversation (E80, E81).
+
+## C32. Real run size and clean-up after the end (3 December 2026)
+
+A run shows the space it really holds (its private bytes, a lower bound), with a note that
+Finder counts shared clones in full. When a run has ended and its Changes are all decided,
+Aviary removes its working copy and trims its saved copies to the files it changed; diffs,
+Undo, apply after Undo, history and resume keep working. A run whose Changes are not decided,
+or that has no change set, is kept whole until the person decides or deletes it. Protocol 10,
+schema 6; the standby step moves to protocol 11. Reason: the owner saw runs that looked like
+4.4 GB each and a full disk (step 5b item F5, rulings E85 to E93).

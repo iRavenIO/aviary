@@ -46,7 +46,7 @@ final class World: Sendable {
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         gateways: any RunGateways = NoRunGateways(), agentCredentials: [RunAgentCredential] = [],
         checkpoints: (any RunCheckpointing)? = nil, resumeArgs: [String]? = nil,
-        continueArgs: [String]? = nil
+        continueArgs: [String]? = nil, cleanup: (any RunCleaning)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -82,7 +82,7 @@ final class World: Sendable {
                     helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace,
                     stateTransfer: stateTransfer),
                 network: network, gateways: gateways, log: { line in daemonLog.add(line) },
-                checkpoints: checkpoints))
+                checkpoints: checkpoints, cleanup: cleanup))
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }

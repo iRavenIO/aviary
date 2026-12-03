@@ -155,6 +155,16 @@ public struct RunSummary: Codable, Sendable, Equatable {
     public var title: String?
     /// Whether the run is pinned (ruling E69). Nil in a reply without the key.
     public var pinned: Bool?
+    /// The run's real size on disk in bytes, its private bytes (ruling E85). Nil before the
+    /// first measure, and in a reply without the key (an older daemon).
+    public var diskBytes: Int64?
+    /// The allocated size, shared blocks counted in full (ruling E85). Nil as `diskBytes`.
+    public var diskApparentBytes: Int64?
+    /// When the size was measured. Nil as `diskBytes`.
+    public var diskMeasuredAt: EpochMicroseconds?
+    /// When the run's folder was cleaned up (ruling E90). Nil when it was not, and in a reply
+    /// without the key.
+    public var cleanedAt: EpochMicroseconds?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -164,7 +174,9 @@ public struct RunSummary: Codable, Sendable, Equatable {
         id: String, projectId: String, agentId: String, state: RunState, exitCode: Int? = nil,
         startedAt: EpochMicroseconds? = nil, endedAt: EpochMicroseconds? = nil,
         cwd: String, profile: String, outputFolder: String? = nil, notes: [String] = [],
-        ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil
+        ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil,
+        diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
+        diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -180,11 +192,16 @@ public struct RunSummary: Codable, Sendable, Equatable {
         self.ending = ending
         self.title = title
         self.pinned = pinned
+        self.diskBytes = diskBytes
+        self.diskApparentBytes = diskApparentBytes
+        self.diskMeasuredAt = diskMeasuredAt
+        self.cleanedAt = cleanedAt
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
         case outputFolder, notes, ending, title, pinned
+        case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -203,6 +220,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
         ending = try c.decodeIfPresent(Bool.self, forKey: .ending)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
+        diskBytes = try c.decodeIfPresent(Int64.self, forKey: .diskBytes)
+        diskApparentBytes = try c.decodeIfPresent(Int64.self, forKey: .diskApparentBytes)
+        diskMeasuredAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .diskMeasuredAt)
+        cleanedAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .cleanedAt)
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the
@@ -224,6 +245,25 @@ public struct RunSummary: Codable, Sendable, Equatable {
             }
             return kept
         }
+    }
+}
+
+/// The reply of `runDiskUse` (ruling E93): the size just measured and stored. Protocol 10.
+public struct RunDiskUseReply: Codable, Sendable, Equatable {
+    public var runId: String
+    /// The private bytes (ruling E85): what deleting the run gives back.
+    public var diskBytes: Int64
+    /// The allocated bytes, shared blocks counted in full.
+    public var diskApparentBytes: Int64
+    public var measuredAt: EpochMicroseconds
+
+    public init(
+        runId: String, diskBytes: Int64, diskApparentBytes: Int64, measuredAt: EpochMicroseconds
+    ) {
+        self.runId = runId
+        self.diskBytes = diskBytes
+        self.diskApparentBytes = diskApparentBytes
+        self.measuredAt = measuredAt
     }
 }
 
