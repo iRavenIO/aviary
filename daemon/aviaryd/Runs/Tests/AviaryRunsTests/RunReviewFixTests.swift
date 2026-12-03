@@ -87,17 +87,30 @@ import Testing
         // Nothing else in the daemon may hold the end, or the client's close is never seen.
         var launch: RunLaunch? = try await w.startRunning()
         let runId = try #require(launch?.runId)
-        let client = dup(try #require(launch?.terminal.fileDescriptor))
+        let client = dup(try #require(launch?.terminal?.fileDescriptor))
         launch = nil
         close(client)
+        // E77: the close ends nothing; the run goes on. The close is seen when the leg's place is
+        // free again: the limit is 4, so 4 more terminals attach only once the first one is gone.
         // Poll, so a daemon that never sees the close fails the test instead of hanging it.
-        for _ in 0..<100 where !(await w.coordinator.activeRuns.isEmpty) {
-            try await Task.sleep(for: .milliseconds(50))
+        var extra: [FileHandle] = []
+        for _ in 0..<100 {
+            extra.removeAll()
+            do {
+                for _ in 0..<TerminalFanOut.terminalLimit {
+                    extra.append(try await w.coordinator.attach(runId))
+                }
+                break
+            } catch {
+                try await Task.sleep(for: .milliseconds(50))
+            }
         }
-        #expect(await w.coordinator.activeRuns.isEmpty, "the daemon never saw the close")
-        guard await w.coordinator.activeRuns.isEmpty else { return }
-        let end = await w.coordinator.end(of: runId)
-        #expect(end == .interrupted(.clientClosed))
+        #expect(
+            extra.count == TerminalFanOut.terminalLimit, "the daemon never saw the close")
+        #expect(await w.coordinator.activeRuns == [runId])
+        extra.removeAll()
+        w.agentExits()
+        #expect(await w.coordinator.end(of: runId) == .completed(code: 0, signal: 0))
     }
 
     // MARK: M1: the image is chosen once, with the pin, and stored before the VM starts

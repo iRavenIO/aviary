@@ -31,7 +31,7 @@ import Testing
         try ShimInstaller(home: home, command: command).install(shell: .zsh)
         #expect(
             text(home + "/.aviary/bin/claude")
-                == "#!/bin/sh\nexec \"\(command)\" run --agent claude-code -- \"$@\"\n")
+                == "#!/bin/sh\nexec \"\(command)\" run -i --agent claude-code -- \"$@\"\n")
         #expect(text(home + "/.aviary/bin/aviary") == "#!/bin/sh\nexec \"\(command)\" \"$@\"\n")
         #expect(FileManager.default.isExecutableFile(atPath: home + "/.aviary/bin/claude"))
         #expect(FileManager.default.isExecutableFile(atPath: home + "/.aviary/bin/aviary"))
@@ -115,8 +115,8 @@ import Testing
             plan.map(\.path) == [
                 home + "/.aviary/bin/claude", home + "/.aviary/bin/aviary", home + "/.zshrc",
             ])
-        #expect(
-            plan[0].lines == ["#!/bin/sh", "exec \"\(command)\" run --agent claude-code -- \"$@\""])
+        let exec = "exec \"\(command)\" run -i --agent claude-code -- \"$@\""
+        #expect(plan[0].lines == ["#!/bin/sh", exec])
         #expect(plan[2].lines.first == ShimInstaller.openMarker)
         #expect(plan[2].lines.last == ShimInstaller.closeMarker)
         #expect(try FileManager.default.contentsOfDirectory(atPath: home).isEmpty)

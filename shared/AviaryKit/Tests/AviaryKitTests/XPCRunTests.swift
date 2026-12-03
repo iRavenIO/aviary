@@ -421,7 +421,27 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 7)
+        XCTAssertEqual(ProtocolVersion.current, 8)
+    }
+}
+
+final class XPCDetachedRequestTests: XCTestCase {
+    func testDetachedSurvivesTheEnvelopeAndDefaultsToNil() throws {
+        var request = StartRunRequest(agentId: "a", projectRoot: "/p", workingFolder: "/p")
+        XCTAssertNil(request.detached)
+        request.detached = true
+        let data = try XPCEnvelope.encode(request)
+        XCTAssertEqual(try XPCEnvelope.decode(StartRunRequest.self, from: data).detached, true)
+    }
+
+    func testARequestFromAnOlderClientDecodesWithNoDetachedKey() throws {
+        let request = StartRunRequest(agentId: "a", projectRoot: "/p", workingFolder: "/p")
+        var object =
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
+            as! [String: Any]
+        object.removeValue(forKey: "detached")
+        let data = try JSONSerialization.data(withJSONObject: object)
+        XCTAssertNil(try JSONDecoder().decode(StartRunRequest.self, from: data).detached)
     }
 }
 

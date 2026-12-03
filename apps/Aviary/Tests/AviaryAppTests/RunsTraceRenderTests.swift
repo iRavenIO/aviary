@@ -232,7 +232,7 @@ private struct FakeBlobLoader: EventBlobLoading {
         policy: RunPolicyReply? = nil, height: CGFloat = 680, tab: TraceTab = .timeline,
         changes: (any ChangesClient)? = nil, changesToReview: Int = 0,
         turnSelected: Int? = nil, geo: GeoData? = nil, country: String? = nil,
-        memory: Bool = false
+        memory: Bool = false, terminalPreview: String? = nil
     ) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
         model.selectedRunID = Self.runId
@@ -273,9 +273,18 @@ private struct FakeBlobLoader: EventBlobLoading {
                     run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
                     network: network, feed: feed, settings: settings,
                     tab: .constant(tab), changesToReview: changesToReview, changesTab: changesTab,
-                    memoryTab: memoryTab, trace: traceModel)
+                    memoryTab: memoryTab, trace: traceModel, terminalPreview: terminalPreview)
             })
         try render(view, name: name, scheme: scheme, height: height)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func terminalTab(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.hostOnly, trace: true, scheme: scheme, name: "runs-terminal-tab",
+            tab: .terminal,
+            terminalPreview:
+                "$ claude\n\nWhat should we work on?\n\n> Fix the failing test in the parser\n")
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

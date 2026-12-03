@@ -12,15 +12,17 @@ public struct RunLaunch: Sendable {
     public var banner: String
     public var warnings: [String]
     /// The client's end of the terminal socket pair. This is the only reference the daemon
-    /// keeps; whoever receives the launch closes it once the reply is sent (or fails).
-    public var terminal: FileHandle
+    /// keeps; whoever receives the launch closes it once the reply is sent (or fails). Nil for a
+    /// detached start (H2): no terminal exists, and none goes over XPC.
+    public var terminal: FileHandle?
 }
 
 /// Why a run ended Interrupted.
 public enum RunInterruption: Sendable, Equatable {
     /// `stop(_:)` was called.
     case stopped
-    /// The client closed its terminal.
+    /// The client closed its terminal. The fan-out no longer reports this (E77): a run goes on
+    /// without its terminals; the case stays for relays that still report it.
     case clientClosed
     /// The daemon restarted (`recover()`).
     case daemonRestarted

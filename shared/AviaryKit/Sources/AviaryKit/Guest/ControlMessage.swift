@@ -151,6 +151,19 @@ public enum GuestLimits {
     public static let argvEntries = 64
     /// One argument of `argv`.
     public static let argumentBytes = 1_024
+    /// The most arguments a client may send. The agent's own program and arguments take the rest
+    /// of `argvEntries`, so a request that is over this is refused before a VM boots.
+    public static let clientArguments = argvEntries - 16
+
+    /// Whether `text` fits one `argv` entry as `configureRun` checks it: at most `argumentBytes`
+    /// in UTF-8, and no control character except tab, line feed and carriage return.
+    public static func acceptsArgument(_ text: String) -> Bool {
+        text.utf8.count <= argumentBytes
+            && text.unicodeScalars.allSatisfy {
+                $0.value == 0x09 || $0.value == 0x0A || $0.value == 0x0D
+                    || !((0x00...0x1F).contains($0.value) || (0x7F...0x9F).contains($0.value))
+            }
+    }
     /// Entries of `vmLocalFolders` in `configureRun`.
     public static let vmLocalFolders = 64
     /// A relative path: a VM-local folder or a home file's path.

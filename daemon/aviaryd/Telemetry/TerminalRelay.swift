@@ -27,17 +27,23 @@ public struct TerminalRelayHandlers: Sendable {
     /// sentence on its terminal, closes it and reports the reason here; nothing else is reported
     /// for it afterwards. When nil, a slow client goes to `failed` (one terminal, M2a).
     public var lagged: (@Sendable (String) -> Void)?
+    /// Set by the fan-out (M4): a frame from this client that the relay refuses closes this
+    /// terminal alone, with the reason here, instead of failing the run. When nil, it goes to
+    /// `failed`. A frame that cannot reach the guest still goes to `failed`.
+    public var refused: (@Sendable (String) -> Void)?
 
     public init(
         clientClosed: @escaping @Sendable () -> Void = {},
         failed: @escaping @Sendable (String) -> Void = { _ in },
         exitDelivered: @escaping @Sendable (Int, Int) -> Void = { _, _ in },
-        lagged: (@Sendable (String) -> Void)? = nil
+        lagged: (@Sendable (String) -> Void)? = nil,
+        refused: (@Sendable (String) -> Void)? = nil
     ) {
         self.clientClosed = clientClosed
         self.failed = failed
         self.exitDelivered = exitDelivered
         self.lagged = lagged
+        self.refused = refused
     }
 }
 
@@ -183,6 +189,40 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
         }
     }
 
+    /// Queues earlier output (the fan-out's scrollback, E76) ahead of everything else, as `data`
+    /// frames. Call it before the relay gets any frame. At most half of the buffer limit is
+    /// taken, the newest bytes, so the replay alone never cuts the client. Never reports.
+    func preload(_ output: [UInt8]) {
+        let room = max(bufferLimit / 2, 0)
+        let bytes = output.suffix(room)
+        guard !bytes.isEmpty else { return }
+        var encoded: [[UInt8]] = []
+        var size = 0
+        var index = bytes.startIndex
+        while index < bytes.endIndex {
+            let end = min(index + Self.replayChunk, bytes.endIndex)
+            guard
+                let frame = try? TerminalFrame.data(Array(bytes[index..<end]))
+                    .frame(direction: .fromGuest).encoded()
+            else { return }
+            encoded.append(frame)
+            size += frame.count
+            index = end
+        }
+        let queued = state.withLock { state -> Bool in
+            guard !state.finished, state.exit == nil, !state.cut else { return false }
+            // The replay stays within the limit with its frame headers.
+            guard state.buffered + size <= bufferLimit else { return false }
+            state.queue.insert(contentsOf: encoded, at: 0)
+            state.buffered += size
+            return true
+        }
+        if queued { wakeContinuation.yield() }
+    }
+
+    /// The size of one replay frame, well under the frame payload limit.
+    static let replayChunk = 16 * 1024
+
     private func cutFrame() -> [UInt8] {
         let text = Array(Self.cutSentence(bufferLimit: bufferLimit).utf8)
         return (try? TerminalFrame.data(text).frame(direction: .fromGuest).encoded()) ?? []
@@ -246,7 +286,14 @@ public final class TerminalRelay: TerminalReceiver, Sendable {
                     guard let raw = try decoder.next(from: &input) else { break }
                     frame = try TerminalFrame.decode(frame: raw, direction: .toGuest)
                 } catch {
-                    fail("The client sent a terminal frame the relay refuses: \(error.message)")
+                    let reason =
+                        "The client sent a frame the relay refuses: " + error.message
+                    guard let refused = handlers.refused else {
+                        fail(reason)
+                        return
+                    }
+                    // M4: this terminal alone is closed; the run and its other terminals go on.
+                    if finish() { refused(reason) }
                     return
                 }
                 guard let frame else { break }

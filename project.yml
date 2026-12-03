@@ -24,6 +24,10 @@ settings:
 packages:
   Aviary:
     path: .
+  # The terminal view of the Terminal tab (ruling E75). MIT licence. App target only.
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    exactVersion: 1.11.2
 
 targets:
   Aviary:
@@ -56,6 +60,8 @@ targets:
         product: AviaryDesignSystem
       - package: Aviary
         product: AviaryAppCore
+      - package: SwiftTerm
+        product: SwiftTerm
       - target: aviaryd
         embed: true
         codeSign: false
@@ -129,6 +135,9 @@ targets:
         product: AviaryAppCore
       - package: Aviary
         product: AviaryKit
+      # The test bundle compiles the Features sources, which import SwiftTerm.
+      - package: SwiftTerm
+        product: SwiftTerm
 
   aviaryd:
     type: tool

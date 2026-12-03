@@ -5,6 +5,8 @@ import SwiftUI
 
 /// The tabs of the trace. Changes holds what the Review page holds for this run (ruling E38).
 enum TraceTab: String, CaseIterable, Hashable {
+    /// The run's terminal: first, and the tab a run opens in (ruling E75).
+    case terminal = "Terminal"
     case timeline = "Timeline"
     case network = "Network"
     case changes = "Changes"
@@ -37,6 +39,10 @@ struct RunTracePage: View {
     private let initialDetailStates: [BlobSlot: BlobState]
     /// The daemon's file history, for the History controls of Changes and Memory.
     private let history: (any FileHistoryClient)?
+    /// The daemon's terminal calls, for the Terminal tab; nil with no daemon.
+    private let terminalClient: (any TerminalClient)?
+    /// For tests: a fixed text in place of the live terminal.
+    private let terminalPreview: String?
 
     init(
         run: RunSummary, client: (any EventsClient)?, now: Date, showsPanel: Bool,
@@ -61,7 +67,8 @@ struct RunTracePage: View {
             changesTab: RunChangesTabModel(
                 runId: run.id, client: changesClient, didChange: onChangesDecision),
             memoryTab: MemoryTabModel(runId: run.id, loader: loader),
-            history: changesClient as? any FileHistoryClient)
+            history: changesClient as? any FileHistoryClient,
+            terminalClient: changesClient as? any TerminalClient)
     }
 
     /// For tests: models that are already loaded.
@@ -72,9 +79,12 @@ struct RunTracePage: View {
         settings: SessionSettingsModel? = nil, tab: Binding<TraceTab> = .constant(.timeline),
         changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil,
         memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
-        history: (any FileHistoryClient)? = nil
+        history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
+        terminalPreview: String? = nil
     ) {
         self.history = history
+        self.terminalClient = terminalClient
+        self.terminalPreview = terminalPreview
         // One range for the whole page: a change of it reaches every tab's rows.
         trace.observeRange { range in
             timeline?.timeRange = range
@@ -131,7 +141,7 @@ struct RunTracePage: View {
         switch tab {
         case .timeline: timeline?.rows.map(\.id) ?? []
         case .network: network?.rows.map(\.id) ?? []
-        case .changes, .memory: []
+        case .terminal, .changes, .memory: []
         }
     }
 
@@ -158,6 +168,8 @@ struct RunTracePage: View {
                 },
                 selection: $tab)
             switch tab {
+            case .terminal:
+                RunTerminalTab(run: run, client: terminalClient, preview: terminalPreview)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(
@@ -205,6 +217,7 @@ struct RunTracePage: View {
     private func symbol(for tab: TraceTab) -> String {
         if tab == .changes { return "plusminus.circle" }
         if tab == .memory { return "brain" }
+        if tab == .terminal { return "terminal" }
         return Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 

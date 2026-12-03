@@ -1,5 +1,11 @@
 import Foundation
 
+/// An exported object that is told when its connection ends (the client quit, crashed or was
+/// cut). It may be called on any thread, more than once.
+public protocol ConnectionLifecycleObserver: AnyObject, Sendable {
+    func connectionEnded()
+}
+
 /// The daemon's end of the XPC connection: wraps `NSXPCListener`, applies a `PeerPolicy`, and
 /// gives each accepted connection its own exported object from a factory.
 ///
@@ -57,7 +63,13 @@ public final class DaemonListener: NSObject, NSXPCListenerDelegate, @unchecked S
             return false
         }
         newConnection.exportedInterface = XPCInterface.daemon()
-        newConnection.exportedObject = exporter()
+        let exported = exporter()
+        newConnection.exportedObject = exported
+        // M1: an object that wants to know when its client goes away is told.
+        if let observer = exported as? any ConnectionLifecycleObserver {
+            newConnection.invalidationHandler = { [weak observer] in observer?.connectionEnded() }
+            newConnection.interruptionHandler = { [weak observer] in observer?.connectionEnded() }
+        }
         newConnection.resume()
         return true
     }

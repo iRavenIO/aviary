@@ -1,0 +1,158 @@
+import AppKit
+import AviaryAppCore
+import AviaryDesignSystem
+import AviaryKit
+import SwiftTerm
+import SwiftUI
+
+/// The Terminal tab (rulings E75, E79): the run's terminal in a SwiftTerm view, with Play, Stop
+/// and Pause. The guest's output is untrusted: `TerminalLink` removes its control strings, and the
+/// delegate below refuses the clipboard, links, titles and the working directory again.
+struct RunTerminalTab: View {
+    let run: RunSummary
+    /// For tests: a fixed text in place of the live terminal, which an image renderer cannot draw.
+    let preview: String?
+    @State private var model: RunTerminalModel
+    /// A new value builds a new terminal view, so a second attach starts on an empty screen.
+    @State private var generation = 0
+    @State private var confirmingStop = false
+
+    init(run: RunSummary, client: (any TerminalClient)?, preview: String? = nil) {
+        self.run = run
+        self.preview = preview
+        self._model = State(initialValue: RunTerminalModel(runId: run.id, client: client))
+    }
+
+    private var attached: Bool { model.phase == .attached || model.phase == .connecting }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+            toolbar
+            screen
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.av.bgRaised)
+                .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.iconButton))
+            if let note = statusText {
+                Text(note)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+            }
+        }
+        .padding(.bottom, Tokens.Spacing.l)
+        .alert("Stop this run?", isPresented: $confirmingStop) {
+            Button("Stop", role: .destructive) { Task { await model.stop() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(AppModel.stopConfirmation)
+        }
+        .onDisappear { model.detach() }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            IconButton(symbol: "play.fill", label: "Attach to the run") { generation += 1 }
+                .disabled(
+                    !TerminalToolbar.playEnabled(run.state, attached: attached) || !model.hasDaemon
+                )
+                .help("Attach to the run")
+            IconButton(symbol: "stop.fill", label: "Stop the run") { confirmingStop = true }
+                .disabled(!TerminalToolbar.stopEnabled(run.state) || !model.hasDaemon)
+                .help("Stop the run")
+            IconButton(symbol: "pause.fill", label: "Pause the run") {}
+                .disabled(!TerminalToolbar.pauseEnabled)
+                .help(TerminalToolbar.pauseHelp)
+            Spacer(minLength: 0)
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
+        if let preview {
+            Text(preview)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Color.av.textPrimary)
+                .padding(Tokens.Spacing.m)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if model.hasDaemon {
+            TerminalScreen(model: model, run: run)
+                .id(generation)
+        } else {
+            RunTabPlaceholder().padding(Tokens.Spacing.m)
+        }
+    }
+
+    private var statusText: String? {
+        if let error = model.stopError { return error }
+        switch model.phase {
+        case .idle, .attached: return nil
+        case .connecting: return "Connecting."
+        case .ended(let text): return text ?? "The terminal closed."
+        case .failed(let text): return text
+        }
+    }
+}
+
+/// The SwiftTerm view. It attaches when it appears, feeds the guarded output and sends the
+/// screen size and the keys.
+private struct TerminalScreen: NSViewRepresentable {
+    let model: RunTerminalModel
+    let run: RunSummary
+
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+
+    func makeNSView(context: Context) -> TerminalView {
+        let view = TerminalView(frame: .zero)
+        view.terminalDelegate = context.coordinator
+        view.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        if Formatting.isActive(run.state) {
+            Task { @MainActor in
+                model.attach { [weak view] data in
+                    view?.feed(byteArray: [UInt8](data)[...])
+                }
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ view: TerminalView, context: Context) {}
+
+    static func dismantleNSView(_ view: TerminalView, coordinator: Coordinator) {
+        view.terminalDelegate = nil
+    }
+
+    /// The view's delegate. Everything the guest could ask of the Mac is refused here.
+    @MainActor final class Coordinator: NSObject, @preconcurrency TerminalViewDelegate {
+        private let model: RunTerminalModel
+
+        init(model: RunTerminalModel) { self.model = model }
+
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+            model.resize(cols: newCols, rows: newRows)
+        }
+
+        // The guest may not change the window title.
+        func setTerminalTitle(source: TerminalView, title: String) {}
+
+        // Nor the working directory the app knows.
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+
+        func send(source: TerminalView, data: ArraySlice<UInt8>) {
+            model.send(Array(data))
+        }
+
+        func scrolled(source: TerminalView, position: Double) {}
+
+        // The guest may not open links: the default would open them in the Mac's browser.
+        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {}
+
+        // No sound from the guest either.
+        func bell(source: TerminalView) {}
+
+        // OSC 52: the guest may not write the Mac's clipboard. This version has no read hook;
+        // the output filter removes OSC 52 queries.
+        func clipboardCopy(source: TerminalView, content: Data) {}
+
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}

@@ -12,6 +12,11 @@ struct RunServices: Sendable {
     var exitWait: TimeInterval
     /// How long the final-state question to the daemon may take after a run ends (M2).
     var stateTimeout: TimeInterval = 5
+    /// Whether the standard descriptors are a person at a terminal: stdin and stdout both are.
+    /// Only then may a run without `-i` go to the background (H1); a script keeps pipe mode.
+    var atTerminal: @Sendable (StandardDescriptors) -> Bool = {
+        isatty($0.input) == 1 && isatty($0.output) == 1
+    }
 
     static func live(context: CLIContext) -> RunServices {
         RunServices(
@@ -23,6 +28,11 @@ struct RunServices: Sendable {
             clock: { Date() },
             exitWait: 2)
     }
+}
+
+/// The one place that asks the daemon for a run with no terminal (ruling E77, E78).
+enum RunDetach {
+    static func apply(to request: inout StartRunRequest) { request.detached = true }
 }
 
 /// Exit statuses of the run commands (spec 14.2, ruling R15).

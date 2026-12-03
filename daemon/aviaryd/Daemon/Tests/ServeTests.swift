@@ -79,12 +79,16 @@ final class FakeRuns: RunControlling {
     let order: Shared<[String]>
     /// The id the next start returns. Nil: a new one.
     let launchID: RunID?
+    /// How long a start takes after it has named its run in a progress line (M1).
+    let startDelay: Duration?
 
     init(
         recovered: [RunID] = [], startError: AviaryError? = nil,
-        order: Shared<[String]> = Shared([]), launchID: RunID? = nil
+        order: Shared<[String]> = Shared([]), launchID: RunID? = nil,
+        startDelay: Duration? = nil
     ) {
         self.launchID = launchID
+        self.startDelay = startDelay
         self.recovered = recovered
         self.startError = startError
         self.order = order
@@ -97,15 +101,23 @@ final class FakeRuns: RunControlling {
     ) async throws(AviaryError) -> RunLaunch {
         started.withLock { $0.append(request) }
         if let startError { throw startError }
-        progress(RunProgress(text: "waiting for the image build to finish"))
+        let id = launchID ?? Self.newID()
+        active.withLock { $0.append(id) }
+        progress(
+            RunProgress(runId: id.rawValue, text: "waiting for the image build to finish"))
+        if let startDelay { try? await Task.sleep(for: startDelay) }
         var pair: [Int32] = [0, 0]
         guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
             throw AviaryError(.internal, message: "socketpair failed")
         }
         relays.withLock { $0.append(FakeRelayEnd(descriptor: pair[1])) }
-        let id = launchID ?? Self.newID()
-        active.withLock { $0.append(id) }
         // `closeOnDealloc: false`: only the daemon's explicit close may close this end.
+        // A detached start has no terminal (H2): the daemon's end of the pair is closed here.
+        if request.detached == true {
+            close(pair[0])
+            return RunLaunch(
+                runId: id, banner: "Aviary banner", warnings: ["a warning"], terminal: nil)
+        }
         return RunLaunch(
             runId: id, banner: "Aviary banner", warnings: ["a warning"],
             terminal: FileHandle(fileDescriptor: pair[0], closeOnDealloc: false))
@@ -513,6 +525,52 @@ final class RawClient: @unchecked Sendable {
         #expect(await serving.stop() == DaemonExit.success)
     }
 
+    // H2: a detached start crosses the real XPC connection with no terminal handle.
+    @Test func aDetachedStartRepliesWithNoTerminal() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        var request = validRequest()
+        request.detached = true
+        let started = try await client.startRun(request, progress: { _ in })
+        #expect(started.terminal == nil)
+        #expect(started.reply.banner == "Aviary banner")
+        #expect(fixture.runs.started.withLock { $0.first?.detached } == true)
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    // M1: a client that goes away before the reply must not leave a run behind.
+    @Test func aRunWhoseStarterWentAwayIsStopped() async throws {
+        let runs = FakeRuns(startDelay: .milliseconds(600))
+        let fixture = try ServeFixture(runs: runs)
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let pending = Task { try? await client.startRun(validRequest(), progress: { _ in }) }
+        #expect(await waitUntil { !runs.active.withLock { $0 }.isEmpty })
+        client.close()
+        #expect(await waitUntil { !runs.stopped.withLock { $0 }.isEmpty })
+        #expect(runs.active.withLock { $0.isEmpty })
+        _ = await pending.value
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func aRunWhoseStarterStaysIsNotStopped() async throws {
+        let runs = FakeRuns(startDelay: .milliseconds(100))
+        let fixture = try ServeFixture(runs: runs)
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let started = try await client.startRun(validRequest(), progress: { _ in })
+        try? started.terminal?.close()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(runs.stopped.withLock { $0.isEmpty })
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
     @Test func stopRunReturnsTheSummary() async throws {
         let runs = FakeRuns()
         let id = FakeRuns.newID()
@@ -616,6 +674,13 @@ final class RawClient: @unchecked Sendable {
             }
         }
         #expect(try !refuses { _ in })
+        // M5: what the guest would refuse after the VM has booted is refused here.
+        #expect(try !refuses { $0.arguments = [String(repeating: "a", count: 1024)] })
+        #expect(try refuses { $0.arguments = [String(repeating: "a", count: 1025)] })
+        #expect(try refuses { $0.arguments = ["fix\u{1B}[2J"] })
+        #expect(try !refuses { $0.arguments = ["two\nlines\tand tab"] })
+        #expect(try refuses { $0.arguments = Array(repeating: "x", count: 49) })
+        #expect(try !refuses { $0.arguments = Array(repeating: "x", count: 48) })
         #expect(try refuses { $0.agentId = "" })
         #expect(try refuses { $0.projectRoot = "relative/path" })
         #expect(try refuses { $0.workingFolder = "/a\0b" })

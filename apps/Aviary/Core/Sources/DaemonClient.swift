@@ -142,6 +142,16 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     }
 }
 
+// MARK: Terminal
+
+extension LiveDaemonClient {
+    /// The client's end of one more terminal on a running run (`TerminalClient.attachTerminal`).
+    /// It is not sent again after a failure: a second attach would add a second terminal.
+    func attachHandle(runId: String) async throws -> FileHandle {
+        try await perform(retry: false) { try await $0.attachRun(runId) }
+    }
+}
+
 // MARK: Changes
 
 /// The seven change calls of the Review window (M4 plan task 13). Tests use a fake.

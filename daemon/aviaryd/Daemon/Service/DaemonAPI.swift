@@ -4,6 +4,8 @@ import AviaryGateway
 import AviaryKit
 import AviaryRuns
 import Foundation
+import Synchronization
+import os
 
 /// The daemon's XPC API (spec 14.1): `AviaryDaemonProtocol` over the run coordinator and the
 /// configuration services. One object serves one connection; all share the same services.
@@ -11,7 +13,9 @@ import Foundation
 /// Every argument comes from a client the daemon does not trust. Each one is bounded and
 /// checked before use, and every failure goes back as an `AviaryError` in the reply. Nothing
 /// here traps on client input.
-final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
+final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserver,
+    @unchecked Sendable
+{
     /// Spec is silent: the limits. They are far above any real request.
     enum Limit {
         static let requestBytes = 1 << 20
@@ -20,7 +24,6 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         static let nameBytes = 128
         static let environmentEntries = 1024
         static let environmentBytes = 64 << 10
-        static let arguments = 4096
         static let allowRules = 4096
         static let terminalSide = 10_000
         static let cpus = 256
@@ -34,12 +37,42 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         static let allowRequestBytes = 64 << 10
     }
 
+    private static let logger = Logger(subsystem: "com.iraven.aviary", category: "api")
     private let services: ServeServices
     private let state: ServeState
+
+    /// Whether this connection has ended, and who wants to know (M1).
+    private let lifecycle = Mutex<(ended: Bool, watchers: [UUID: @Sendable () -> Void])>(
+        (false, [:]))
 
     init(services: ServeServices, state: ServeState) {
         self.services = services
         self.state = state
+    }
+
+    func connectionEnded() {
+        let watchers = lifecycle.withLock { value -> [@Sendable () -> Void] in
+            value.ended = true
+            defer { value.watchers = [:] }
+            return Array(value.watchers.values)
+        }
+        for watcher in watchers { watcher() }
+    }
+
+    /// Calls `watcher` once when the connection ends, at once when it has ended already. Returns
+    /// the token for `unwatch`.
+    private func watch(_ watcher: @escaping @Sendable () -> Void) -> UUID {
+        let token = UUID()
+        let ended = lifecycle.withLock { value -> Bool in
+            if !value.ended { value.watchers[token] = watcher }
+            return value.ended
+        }
+        if ended { watcher() }
+        return token
+    }
+
+    private func unwatch(_ token: UUID) {
+        lifecycle.withLock { $0.watchers[token] = nil }
     }
 
     // MARK: Session
@@ -125,7 +158,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         let services = services
         let state = state
         let sink = ProgressRelay(progress)
+        let starter = StartWatch()
+        // M1: a client that goes away before it has the reply must not leave a run behind. The
+        // run is stopped at once when its id is known, or as soon as the start returns.
+        let token = watch {
+            if let id = starter.markGone(), let run = RunID(rawValue: id) {
+                Task { try? await services.runs.stop(run) }
+            }
+        }
         Task {
+            defer { unwatch(token) }
             let launch: RunLaunch
             let payload: Data
             do throws(AviaryError) {
@@ -135,7 +177,12 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
                 }
                 defer { state.endStart() }
                 let parsed = try Self.parse(startRequest: request)
-                launch = try await services.runs.start(parsed, progress: { sink.send($0) })
+                launch = try await services.runs.start(
+                    parsed,
+                    progress: {
+                        starter.note($0.runId)
+                        sink.send($0)
+                    })
                 let filter = await Self.terminalFilter(of: launch.runId, services)
                 do throws(AviaryError) {
                     payload = try XPCEnvelope.encode(
@@ -149,6 +196,12 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             } catch {
                 let failed = XPCEnvelope.reply(Result<StartRunReply, AviaryError>.failure(error))
                 reply(nil, nil, failed.error)
+                return
+            }
+            if starter.finish(launch.runId.rawValue) {
+                Self.closeDaemonCopy(of: launch.terminal)
+                Self.logger.notice("the client of a start went away; stopping the run")
+                try? await services.runs.stop(launch.runId)
                 return
             }
             reply(payload, launch.terminal, nil)
@@ -740,8 +793,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     /// Closes the daemon's end of the terminal socket. A closed or null handle is left alone.
-    static func closeDaemonCopy(of terminal: FileHandle) {
-        guard terminal !== FileHandle.nullDevice else { return }
+    static func closeDaemonCopy(of terminal: FileHandle?) {
+        guard let terminal, terminal !== FileHandle.nullDevice else { return }
         try? terminal.close()
     }
 
@@ -834,9 +887,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         guard environmentBytes <= Limit.environmentBytes else {
             throw refuse("the environment is too large")
         }
-        guard request.arguments.count <= Limit.arguments,
-            !request.arguments.contains(where: { $0.contains("\0") })
-        else { throw refuse("the arguments") }
+        guard request.arguments.count <= GuestLimits.clientArguments else {
+            throw refuse("too many agent arguments (the most is \(GuestLimits.clientArguments))")
+        }
+        // M5: the guest refuses a longer argument or one with a control character, but only
+        // after the VM has booted. Refused here instead.
+        for argument in request.arguments where !GuestLimits.acceptsArgument(argument) {
+            throw refuse(
+                "an agent argument is over \(GuestLimits.argumentBytes) bytes or holds a "
+                    + "control character")
+        }
         if let allow = request.allow, allow.count > Limit.allowRules {
             throw refuse("too many allow rules")
         }
@@ -853,6 +913,34 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
                 .invalidState, message: "A chosen image version: not in this version of Aviary.")
         }
         return request
+    }
+}
+
+/// What a start knows about its client: the run id as soon as progress names it, and whether the
+/// client has gone (M1).
+final class StartWatch: Sendable {
+    private let state = Mutex<(runId: String?, gone: Bool)>((nil, false))
+
+    func note(_ runId: String?) {
+        guard let runId else { return }
+        state.withLock { $0.runId = $0.runId ?? runId }
+    }
+
+    /// The client went. Returns the run to stop now, if its id is known.
+    func markGone() -> String? {
+        state.withLock {
+            $0.gone = true
+            return $0.runId
+        }
+    }
+
+    /// The start returned `runId`. True when the client went before and the run must be stopped
+    /// by the caller (an early stop may not have found the run yet).
+    func finish(_ runId: String) -> Bool {
+        state.withLock {
+            $0.runId = runId
+            return $0.gone
+        }
     }
 }
 

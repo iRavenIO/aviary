@@ -2,16 +2,19 @@ import AviaryKit
 import Darwin
 import Foundation
 import Synchronization
+import os
 
 // The fan-out between the guest's terminal stream and the host terminals of one run (spec 3.4,
 // 14.3; plan ruling T3), with the recording tap (spec 13.9; plan ruling T4).
 //
 // Each attached terminal is a leg: a `TerminalRelay` over its own socket pair, with its own
 // buffer. Every guest frame goes to every leg. A leg's frames go to the guest one at a time, so
-// the last resize that arrives wins. A leg that joins late gets only what the guest sends from
-// then on: the guest keeps no scrollback. A leg that falls `lagLimit` bytes behind is cut alone
-// with a sentence on its terminal, and the run goes on. Once the fan-out has started, the close
-// of the last leg ends it, which the coordinator treats as a Stop.
+// the last resize that arrives wins. The guest keeps no scrollback, so the fan-out keeps the last
+// `scrollbackLimit` bytes of output in a ring (E76); a leg that joins gets the ring first and
+// then live output, with no gap and no repeat. A leg that falls `lagLimit` bytes behind is cut
+// alone with a sentence on its terminal, and the run goes on. The close of the last leg does not
+// end the run either (E77): the fan-out stays open, keeps the ring and the recording, and takes
+// new legs. It ends on the agent's exit, on `close()` and on `fail(_:)`.
 //
 // The tap copies guest output (`data` and `stderr`) and the legs' resizes to a `CastRecorder`
 // that one task of its own owns. Input from a terminal is never recorded. The tap never blocks
@@ -52,6 +55,8 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
     /// Spec is silent: how much output may wait for the recorder. Past it the recording stops
     /// and the run goes on (ruling T4: a recording failure never fails the run). 4 MiB.
     public static let recordingQueueLimit = 4 * 1_048_576
+    /// E76: how much output a run keeps for a terminal that joins later. 1 MiB.
+    public static let scrollbackLimit = 1_048_576
 
     private struct State {
         var legs: [Int: TerminalRelay] = [:]
@@ -60,6 +65,9 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         var finished = false
         var exit: (code: Int, signal: Int)?
         var exitDelivered = false
+        var ring: OutputRing
+        /// Takes the queries out of what goes into the ring (M3).
+        var sanitizer = ScrollbackSanitizer()
     }
 
     private enum Gone {
@@ -68,18 +76,21 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         case cut
     }
 
+    private static let logger = Logger(subsystem: "com.iraven.aviary", category: "terminal")
+
     private let guest: any TerminalGuestLink
     private let handlers: TerminalRelayHandlers
     private let maximumTerminals: Int
     private let legBufferLimit: Int
     private let tap: RecordingTap?
-    private let state = Mutex(State())
+    private let state: Mutex<State>
 
     /// - Parameters:
     ///   - guest: the guest's terminal channel.
-    ///   - handlers: what the coordinator hears. `clientClosed` comes when the last terminal
-    ///     closed before the exit was delivered, `exitDelivered` when the last terminal closed
-    ///     after one of them got the `exit` frame, and `failed` when the run must fail.
+    ///   - handlers: what the coordinator hears. `exitDelivered` comes when the agent's exit
+    ///     is known and no terminal is left to take it (the last one got it, or closed, or none
+    ///     was attached), and `failed` when the run must fail. `clientClosed` is not called:
+    ///     the run does not depend on its terminals (E77).
     ///   - recording: where to record; nil records nothing.
     ///   - recordingStopped: called at most once, with a sentence of ours, when the recording
     ///     cannot open or stops. It runs on the recorder's task, never on the guest's path (ruling
@@ -90,10 +101,12 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         terminalLimit: Int = TerminalFanOut.terminalLimit,
         lagLimit: Int = TerminalFanOut.lagLimit,
         recordingQueueLimit: Int = TerminalFanOut.recordingQueueLimit,
+        scrollbackLimit: Int = TerminalFanOut.scrollbackLimit,
         recordingStopped: (@Sendable (String) -> Void)? = nil
     ) {
         self.guest = guest
         self.handlers = handlers
+        state = Mutex(State(ring: OutputRing(capacity: scrollbackLimit)))
         maximumTerminals = max(terminalLimit, 1)
         legBufferLimit = max(lagLimit, 1)
         tap = recording.map {
@@ -138,6 +151,8 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         let admission = state.withLock { state -> Admission in
             guard !state.finished, state.exit == nil else { return .ended }
             guard state.legs.count < maximumTerminals else { return .full }
+            // Under the lock, so no frame falls between the ring and the leg (E76).
+            relay.preload(state.ring.contents)
             state.legs[id] = relay
             return state.started ? .start : .wait
         }
@@ -191,17 +206,27 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
 
     /// Takes one frame from the guest and gives it to every terminal. Never blocks.
     public func receive(_ frame: TerminalFrame) {
-        let legs = state.withLock { state -> [TerminalRelay] in
-            guard !state.finished, state.exit == nil else { return [] }
-            if case .exit(let code, let signal) = frame { state.exit = (code, signal) }
+        let legs = state.withLock { state -> [TerminalRelay]? in
+            guard !state.finished, state.exit == nil else { return nil }
+            switch frame {
+            case .data(let bytes), .stderr(let bytes):
+                // M3: the replay never holds a query the attaching terminal would answer.
+                state.ring.append(state.sanitizer.process(bytes))
+            case .exit(let code, let signal): state.exit = (code, signal)
+            default: break
+            }
             return Array(state.legs.values)
         }
-        guard !legs.isEmpty else { return }
+        guard let legs else { return }
         switch frame {
         case .data(let bytes), .stderr(let bytes): tap?.output(bytes)
         default: break
         }
         for leg in legs { leg.receive(frame) }
+        // No terminal is attached: nobody will deliver the exit, so it counts as delivered.
+        if legs.isEmpty, case .exit(let code, let signal) = frame, finish() {
+            handlers.exitDelivered(code, signal)
+        }
     }
 
     // MARK: Legs
@@ -209,35 +234,30 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
     private func legHandlers(_ id: Int) -> TerminalRelayHandlers {
         TerminalRelayHandlers(
             clientClosed: { [weak self] in self?.legGone(id, .closed) },
-            // Spec is silent: a terminal that sends a frame the relay refuses, or whose frame
-            // cannot reach the guest, fails the run, as the one terminal of M2a does.
+            // Spec is silent: a terminal whose frame cannot reach the guest fails the run, as the
+            // one terminal of M2a does. A frame the relay refuses is `refused`, below.
             failed: { [weak self] reason in self?.fail(reason) },
             exitDelivered: { [weak self] code, signal in
                 self?.legGone(id, .delivered(code: code, signal: signal))
             },
-            lagged: { [weak self] _ in self?.legGone(id, .cut) })
+            lagged: { [weak self] _ in self?.legGone(id, .cut) },
+            // M4: a frame this terminal sent and the relay refuses cuts this terminal alone.
+            refused: { [weak self] reason in
+                Self.logger.notice("a terminal was closed: \(reason, privacy: .public)")
+                self?.legGone(id, .cut)
+            })
     }
 
     private func legGone(_ id: Int, _ how: Gone) {
-        enum Report {
-            case none, closed
-            case exit(Int, Int)
-        }
-        let report = state.withLock { state -> Report in
-            guard !state.finished, state.legs.removeValue(forKey: id) != nil else { return .none }
+        // E77: the last leg going away does not end the run. Only an exit that no leg is left
+        // to take is reported, as delivered.
+        let exit = state.withLock { state -> (code: Int, signal: Int)? in
+            guard !state.finished, state.legs.removeValue(forKey: id) != nil else { return nil }
             if case .delivered = how { state.exitDelivered = true }
-            guard state.legs.isEmpty, state.started else { return .none }
-            if state.exitDelivered, let exit = state.exit { return .exit(exit.code, exit.signal) }
-            return .closed
+            guard state.legs.isEmpty else { return nil }
+            return state.exit
         }
-        switch report {
-        case .none:
-            return
-        case .closed:
-            if finish() { handlers.clientClosed() }
-        case .exit(let code, let signal):
-            if finish() { handlers.exitDelivered(code, signal) }
-        }
+        if let exit, finish() { handlers.exitDelivered(exit.code, exit.signal) }
     }
 
     /// Ends the fan-out once. True for the caller that ended it.
@@ -376,5 +396,55 @@ final class RecordingTap: Sendable {
     /// Returns when the recorder has closed the file. For tests.
     func waitUntilClosed() async {
         await task.value
+    }
+}
+
+/// The last bytes of a run's output, bounded by `capacity` (E76). A ring: appending past the
+/// capacity overwrites the oldest bytes.
+struct OutputRing: Sendable {
+    let capacity: Int
+    private var storage: [UInt8] = []
+    private var head = 0
+
+    init(capacity: Int) {
+        self.capacity = max(capacity, 0)
+    }
+
+    var count: Int { storage.count }
+
+    mutating func append(_ bytes: [UInt8]) {
+        guard capacity > 0, !bytes.isEmpty else { return }
+        if bytes.count >= capacity {
+            storage = Array(bytes.suffix(capacity))
+            head = 0
+            return
+        }
+        let room = capacity - storage.count
+        if room > 0 {
+            let fill = min(room, bytes.count)
+            storage.append(contentsOf: bytes[0..<fill])
+            if fill < bytes.count { overwrite(bytes[fill...]) }
+        } else {
+            overwrite(bytes[...])
+        }
+    }
+
+    private mutating func overwrite(_ bytes: ArraySlice<UInt8>) {
+        // `storage` is full here, `head` is the oldest byte.
+        // Two block copies: to the end of the storage, then from its start.
+        var rest = bytes
+        while !rest.isEmpty {
+            let take = min(rest.count, capacity - head)
+            storage.replaceSubrange(head..<(head + take), with: rest.prefix(take))
+            rest = rest.dropFirst(take)
+            head += take
+            if head == capacity { head = 0 }
+        }
+    }
+
+    /// The bytes held, oldest first.
+    var contents: [UInt8] {
+        guard storage.count == capacity, head != 0 else { return storage }
+        return Array(storage[head...] + storage[..<head])
     }
 }

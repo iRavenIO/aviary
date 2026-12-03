@@ -89,7 +89,7 @@ final class RunWorld: @unchecked Sendable {
             sleep: { seconds in clock.now.withLock { $0 = $0.addingTimeInterval(seconds) } })
     }
 
-    func services(_ launcher: DaemonLauncher? = nil) -> RunServices {
+    func services(_ launcher: DaemonLauncher? = nil, atTerminal: Bool = true) -> RunServices {
         RunServices(
             launcher: launcher ?? self.launcher(),
             standard: StandardDescriptors(
@@ -98,11 +98,16 @@ final class RunWorld: @unchecked Sendable {
             clock: { Date() },
             exitWait: 0.3,
             // A live fake daemon gets a long limit, so a loaded machine cannot fail the call.
-            stateTimeout: 60)
+            stateTimeout: 60,
+            // The descriptors here are pipes; a test chooses what the person is at.
+            atTerminal: { _ in atTerminal })
     }
 
     /// Parses `aviary <arguments>` and runs the command with the fake services.
-    func run(_ arguments: [String], launcher: DaemonLauncher? = nil) async throws -> Int32 {
+    func run(
+        _ arguments: [String], launcher: DaemonLauncher? = nil, interactive: Bool = true,
+        atTerminal: Bool = true
+    ) async throws -> Int32 {
         // The agent form is rewritten as `AviaryCLI.run` does before it parses.
         var arguments = arguments
         switch AgentForm.rewrite(arguments, catalog: AgentCatalog.load(context)) {
@@ -112,8 +117,12 @@ final class RunWorld: @unchecked Sendable {
             context.printError("aviary: " + text)
             return 64
         }
+        // Most tests exercise the attached run; a test of the background passes `-i` out.
+        if interactive, arguments.first == "run", !arguments.contains("-i") {
+            arguments.insert("-i", at: 1)
+        }
         let command = try AviaryCommand.parseAsRoot(arguments)
-        let services = services(launcher)
+        let services = services(launcher, atTerminal: atTerminal)
         switch command {
         case let run as RunCommand: return await run.perform(in: context, services: services)
         case let ps as PsCommand: return await ps.perform(in: context, services: services)
@@ -194,6 +203,171 @@ final class RunWorld: @unchecked Sendable {
         #expect(throws: (any Error).self) {
             try AviaryCommand.parseAsRoot(["run", "stray"])
         }
+    }
+
+    // MARK: Background, -i and --prompt (ruling E78)
+
+    private func parsed(_ words: [String]) throws -> RunCommand {
+        try #require(try AviaryCommand.parseAsRoot(["run"] + words) as? RunCommand)
+    }
+
+    @Test func aRunIsInTheBackgroundUnlessIGiven() throws {
+        #expect(try !parsed([]).interactive)
+        #expect(try parsed(["-i"]).interactive)
+        #expect(try parsed(["--interactive"]).interactive)
+    }
+
+    @Test func promptTakesAllTheWordsAfterItEvenWhenTheyLookLikeFlags() throws {
+        let run = try parsed(["-i", "--prompt", "fix", "--no-banner", "-i", "--", "now"])
+        #expect(run.prompt == ["fix", "--no-banner", "-i", "--", "now"])
+        #expect(!run.noBanner)
+        #expect(run.agentArguments == ["fix --no-banner -i -- now"])
+        #expect(run.refusal() == nil)
+    }
+
+    @Test func flagsBeforePromptStillCount() throws {
+        let run = try parsed(["--no-banner", "-i", "--prompt", "hello", "world"])
+        #expect(run.noBanner && run.interactive)
+        #expect(run.agentArguments == ["hello world"])
+    }
+
+    // Spec is silent: the parser cannot tell `--prompt` with no words from no `--prompt`, so
+    // it starts a run with no prompt. The agent gets no extra argument.
+    @Test func promptWithNoWordsAddsNoArgument() throws {
+        #expect(try parsed(["--prompt"]).agentArguments.isEmpty)
+        #expect(try parsed(["-i", "--prompt"]).agentArguments.isEmpty)
+    }
+
+    @Test func aBlankPromptIsRefused() throws {
+        let run = try parsed(["--prompt", "", "  "])
+        #expect(run.refusal() == "--prompt needs at least one word")
+    }
+
+    @Test func anUnknownFlagBeforePromptIsAUsageError() {
+        #expect(throws: (any Error).self) { try self.parsed(["--bogus", "--prompt", "hi"]) }
+    }
+
+    @Test func promptWithAgentArgumentsIsRefused() throws {
+        var run = try parsed(["--prompt", "hi"])
+        run.arguments = ["-p"]
+        #expect(run.refusal() == "--prompt cannot be used with agent arguments after --")
+    }
+
+    @Test func promptWithAgentArgumentsSendsNothing() async throws {
+        let world = try RunWorld()
+        var run = try parsed(["--prompt", "hi"])
+        run.arguments = ["-p"]
+        let status = await run.perform(in: world.context, services: world.services())
+        #expect(status == 64)
+        #expect(world.stderr.contains("--prompt cannot be used"))
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+    }
+
+    @Test func theAgentFormTakesPromptToo() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["claude-code", "run", "--prompt", "fix", "it"])
+        let sent = world.daemon.state.withLock { $0.requests.first?.arguments }
+        #expect(sent == ["fix it"])
+    }
+
+    @Test func theBackgroundRunPrintsItsIdAndTheAttachCommandAndExits0() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(["run", "--prompt", "hello"], interactive: false)
+        #expect(status == 0)
+        let lines = world.stdout.split(separator: "\n").map(String.init)
+        #expect(lines.count == 3)
+        #expect(lines[1] == "aviary attach " + (lines.first ?? ""))
+        #expect(lines[2] == "aviary stop " + (lines.first ?? ""))
+        #expect(world.daemon.state.withLock { $0.requests.first?.arguments } == ["hello"])
+        #expect(world.daemon.state.withLock { $0.requests.first?.detached } == true)
+    }
+
+    @Test func theHelpNamesTheNewFlags() {
+        let help = RunCommand.helpMessage()
+        #expect(help.contains("--interactive"))
+        #expect(help.contains("--prompt"))
+        #expect(help.contains("background"))
+    }
+
+    // H1: a script or a pipe keeps the attached run, with the agent's output and exit status.
+    @Test func aRunWithoutATerminalIsAttachedEvenWithoutI() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(
+            ["run", "--prompt", "hello"], interactive: false, atTerminal: false)
+        #expect(world.daemon.state.withLock { $0.requests.first?.detached } != true)
+        #expect(!world.stdout.contains("aviary attach"))
+    }
+
+    @Test func aRunAtATerminalWithoutIGoesToTheBackground() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(
+            ["run", "--prompt", "hello"], interactive: false, atTerminal: true)
+        #expect(world.daemon.state.withLock { $0.requests.first?.detached } == true)
+    }
+
+    // H2: the detached reply carries no terminal and the command still prints the id.
+    @Test func aDetachedReplyWithNoTerminalIsAccepted() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(["run"], interactive: false)
+        #expect(status == 0)
+        #expect(world.stdout.hasPrefix("run_01\n"))
+    }
+
+    // M1: the id is printed with the first progress line.
+    @Test func theRunIdAndTheStopCommandComeWithTheFirstProgressLine() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.progress = ["waiting for the image build"]
+            $0.progressRunId = "run_01"
+        }
+        _ = try await world.run(["run"], interactive: false)
+        #expect(world.stderr.contains("aviary stop run_01"))
+    }
+
+    // M5: refused before any request is sent.
+    @Test func aPromptOver1024BytesIsRefusedAndNothingIsSent() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(
+            ["run", "--prompt", String(repeating: "a", count: 1025)])
+        #expect(status == 64)
+        #expect(world.stderr.contains("1025 bytes"))
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+    }
+
+    @Test func aPromptOf1024BytesIsSent() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["run", "--prompt", String(repeating: "a", count: 1024)])
+        #expect(world.daemon.state.withLock { $0.requests.count } == 1)
+    }
+
+    @Test func aPromptWithAControlCharacterIsRefusedAndNothingIsSent() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(["run", "--prompt", "fix\u{1B}[2J it"])
+        #expect(status == 64)
+        #expect(world.stderr.contains("control character"))
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+    }
+
+    // L1
+    @Test func aPromptThatStartsWithADashIsRefused() async throws {
+        let world = try RunWorld()
+        let status = try await world.run(["run", "--prompt", "-p", "hi"])
+        #expect(status == 64)
+        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+    }
+
+    // L3
+    @Test func helpInsideThePromptWordsIsPartOfThePrompt() throws {
+        let run = try parsed(["-i", "--prompt", "explain", "--help", "output"])
+        #expect(run.agentArguments == ["explain --help output"])
+    }
+
+    // L2
+    @Test func theAgentFormTakesAPromptThatNamesTheAgentFlag() async throws {
+        let world = try RunWorld()
+        _ = try await world.run(["claude-code", "run", "--prompt", "explain", "--agent", "x"])
+        let sent = world.daemon.state.withLock { $0.requests.first?.arguments }
+        #expect(sent == ["explain --agent x"])
     }
 
     // MARK: Refusals
@@ -558,7 +732,8 @@ final class RunWorld: @unchecked Sendable {
                 return $0
             }
         }
-        let command = try #require(try AviaryCommand.parseAsRoot(["run", "--"]) as? RunCommand)
+        let command = try #require(
+            try AviaryCommand.parseAsRoot(["run", "-i", "--"]) as? RunCommand)
         let status = await command.perform(in: world.context, services: services)
         #expect(status == 74)
         #expect(world.stderr.contains("this terminal was disconnected after"))
@@ -597,7 +772,8 @@ final class RunWorld: @unchecked Sendable {
         var services = world.services()
         services.stateTimeout = 0.3
         world.daemon.state.withLock { $0.script = { close($0) } }
-        let command = try #require(try AviaryCommand.parseAsRoot(["run", "--"]) as? RunCommand)
+        let command = try #require(
+            try AviaryCommand.parseAsRoot(["run", "-i", "--"]) as? RunCommand)
         let status = await command.perform(in: world.context, services: services)
         #expect(status == 75)
     }

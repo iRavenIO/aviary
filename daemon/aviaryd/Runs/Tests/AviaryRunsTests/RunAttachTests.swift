@@ -198,24 +198,106 @@ import Testing
 
     // MARK: The real fan-out behind the coordinator
 
-    @Test func theRunEndsOnlyWhenTheLastTerminalCloses() async throws {
+    @Test func theRunGoesOnWhenEveryTerminalCloses() async throws {
         let w = World()
         w.relays.real.withLock { $0 = LiveRunRelays() }
         var launch: RunLaunch? = try await w.startRunning()
         let runId = try #require(launch?.runId)
-        let first = dup(try #require(launch?.terminal.fileDescriptor))
+        let first = dup(try #require(launch?.terminal?.fileDescriptor))
         launch = nil
         var second: FileHandle? = try await w.coordinator.attach(runId)
         let secondCopy = dup(try #require(second?.fileDescriptor))
         second = nil
 
         close(first)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(await w.coordinator.activeRuns == [runId], "one terminal is still open")
-
         close(secondCopy)
-        #expect(try await waitUntil { await w.coordinator.activeRuns.isEmpty })
-        #expect(await w.coordinator.end(of: runId) == .interrupted(.clientClosed))
+        // E77: with no terminal left the run is still Running and may be attached again.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await w.coordinator.activeRuns == [runId])
+        let third = try await w.coordinator.attach(runId)
+        #expect(third.fileDescriptor >= 0)
+        #expect(!w.vms.firstChannels!.sent.contains(.signal(.term)))
+
+        // The agent's exit still ends it.
+        w.agentExits()
+        #expect(await w.coordinator.end(of: runId) == .completed(code: 0, signal: 0))
+    }
+
+    @Test func aStopStillEndsARunWithNoTerminal() async throws {
+        let w = World()
+        w.relays.real.withLock { $0 = LiveRunRelays() }
+        let launch = try await w.startRunning()
+        let runId = launch.runId
+        let terminal = try #require(launch.terminal)
+        close(dup(terminal.fileDescriptor))
+        try? terminal.close()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await w.coordinator.activeRuns == [runId])
+        let stopping = Task { try await w.coordinator.stop(runId) }
+        while w.vms.firstChannels?.sent.contains(.signal(.term)) != true {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        w.agentExits(code: 143)
+        try await stopping.value
+        #expect(await w.coordinator.end(of: runId) == .interrupted(.stopped))
+        #expect(await w.coordinator.activeRuns.isEmpty)
+    }
+
+    // MARK: A detached start (E77)
+
+    @Test func aDetachedRunStartsWithNoTerminalAt120By40() async throws {
+        let w = World()
+        w.relays.real.withLock { $0 = LiveRunRelays() }
+        var request = w.request()
+        request.detached = true
+        request.columns = 200
+        request.rows = 7
+        let launch = try await w.coordinator.start(request)
+        // H2: a detached start has no terminal to send, not a null device handle.
+        #expect(launch.terminal == nil)
+        #expect(
+            w.relays.context.withLock { $0 }
+                == RunRelayContext(runId: launch.runId, columns: 120, rows: 40))
+        guard
+            case .startAgent(let agent)? = w.vms.firstChannels?.sent.first(where: {
+                if case .startAgent = $0 { return true } else { return false }
+            })
+        else {
+            Issue.record("no startAgent")
+            return
+        }
+        #expect(agent.columns == 120 && agent.rows == 40)
+        // No terminal is held: the run stays up, and a client attaches later.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(await w.coordinator.activeRuns == [launch.runId])
+        let handle = try await w.coordinator.attach(launch.runId)
+        #expect(handle.fileDescriptor >= 0)
+        w.agentExits()
+        #expect(await w.coordinator.end(of: launch.runId) == .completed(code: 0, signal: 0))
+    }
+
+    @Test func aRunThatIsNotDetachedKeepsItsSizeAndItsTerminal() async throws {
+        let w = World()
+        var request = w.request()
+        request.columns = 100
+        request.rows = 30
+        let launch = try await w.coordinator.start(request)
+        #expect(launch.terminal != nil)
+        #expect(
+            w.relays.context.withLock { $0 }
+                == RunRelayContext(runId: launch.runId, columns: 100, rows: 30))
+        w.agentExits()
+        _ = await w.coordinator.end(of: launch.runId)
+    }
+
+    @Test func attachingAnUnknownRunIsRefused() async throws {
+        let w = World()
+        do {
+            _ = try await w.coordinator.attach(RunID(generator: ULIDGenerator()))
+            Issue.record("an unknown run was attached")
+        } catch {
+            #expect(error.code == .notFound)
+        }
     }
 
     @Test func theFifthTerminalIsRefused() async throws {

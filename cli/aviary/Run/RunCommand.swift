@@ -1,14 +1,23 @@
 import ArgumentParser
 import AviaryKit
 import Foundation
+import Synchronization
 
-/// `aviary run` (spec 3.3 and 14.2): start a run and attach the terminal. What the shims call.
+/// `aviary run` (spec 3.3 and 14.2, ruling E78): start a run. By default it goes on in the
+/// background and the command prints its id; `-i` attaches the terminal. What the shims call.
 ///
 /// Flags the first version does not support are parsed and refused with exit 64 (ruling R2).
 struct RunCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "run",
-        abstract: "Start a run and attach the terminal.")
+        abstract: "Start a run in the background; with -i, attach the terminal.",
+        discussion: """
+            By default the run goes on in the background: the command prints the run id and \
+            `aviary attach <id>`, then exits 0. Use -i to attach the terminal as the run starts.
+            --prompt must be the last flag. It takes all the words after it, joins them with \
+            spaces and gives them to the agent as its last argument. It cannot be used with \
+            agent arguments after `--`.
+            """)
 
     // Spec is silent: a terminal the daemon cut while the run goes on exits 74 (EX_IOERR), apart
     // from 75, a daemon that is gone.
@@ -34,14 +43,53 @@ struct RunCommand: ContextCommand {
         name: .long,
         help: "Do not restore the agent's saved state, and do not save it when the run ends.")
     var noSavedState = false
+    @Flag(name: [.short, .long], help: "Attach the terminal, as the run starts.")
+    var interactive = false
     @Argument(parsing: .postTerminator, help: "The agent's arguments, after `--`.")
     var arguments: [String] = []
+    @Option(
+        name: .long, parsing: .remaining,
+        help: ArgumentHelp(
+            "The first prompt. Must be the last flag; takes all the words after it.",
+            valueName: "words"))
+    var prompt: [String] = []
+
+    /// The arguments the agent gets: those after `--`, or the prompt as one last argument.
+    var agentArguments: [String] {
+        prompt.isEmpty ? arguments : arguments + [prompt.joined(separator: " ")]
+    }
 
     /// Why the flags are refused, or `nil` when they are accepted. The text is final.
     func refusal(known: [String] = AgentCatalog.fallbackIDs) -> String? {
         if !known.contains(agent) {
             return "--agent \(shown(agent)) is \(Self.notInThisVersion); use --agent "
                 + known.joined(separator: " or --agent ")
+        }
+        if !prompt.isEmpty {
+            if !arguments.isEmpty {
+                return "--prompt cannot be used with agent arguments after --"
+            }
+            if prompt.joined(separator: " ").allSatisfy(\.isWhitespace) {
+                return "--prompt needs at least one word"
+            }
+            let text = prompt.joined(separator: " ")
+            // L1: the agent would read a leading dash as one of its own options.
+            if text.hasPrefix("-") {
+                return "--prompt cannot start with a dash; the agent would read it as an option"
+            }
+        }
+        // M5: the guest takes at most 1,024 bytes an argument and no control characters except
+        // tab and line breaks. Refused here, before a VM boots.
+        if agentArguments.count > GuestLimits.clientArguments {
+            return "too many agent arguments (the most is \(GuestLimits.clientArguments))"
+        }
+        for argument in agentArguments where !GuestLimits.acceptsArgument(argument) {
+            let what = prompt.isEmpty ? "an agent argument" : "the prompt"
+            if argument.utf8.count > GuestLimits.argumentBytes {
+                return "\(what) is \(argument.utf8.count) bytes long; the most is "
+                    + "\(GuestLimits.argumentBytes)"
+            }
+            return "\(what) holds a control character; only tab and line breaks are allowed"
         }
         if let fs {
             if fs == "direct" { return "--fs direct is \(Self.notInThisVersion)" }
@@ -74,7 +122,12 @@ struct RunCommand: ContextCommand {
             context.printError("aviary: " + message)
             return ExitStatus.usage
         }
-        let request = makeRequest(context: context, services: services)
+        var request = makeRequest(context: context, services: services)
+        // H1: without a terminal on stdin and stdout (a pipe, a script) the run is attached, so
+        // its output and exit status reach the caller. Only a person at a terminal gets the
+        // background default.
+        let attached = interactive || !services.atTerminal(services.standard)
+        if !attached { RunDetach.apply(to: &request) }
 
         let connection: DaemonConnection
         switch await services.launcher.connect() {
@@ -88,8 +141,17 @@ struct RunCommand: ContextCommand {
         defer { connection.close() }
 
         let started: StartedRun
+        let announced = Mutex(false)
         do {
             started = try await connection.startRun(request) { progress in
+                // M1: the id comes with the first line, so a run whose starter went away can be
+                // found and stopped.
+                if let id = progress.runId, Self.firstTime(announced) {
+                    let shown = SafeText.clean(id, keepNewlines: false)
+                    context.printError(
+                        RunText.prefix + "run " + shown + " (stop it with: aviary stop " + shown
+                            + ")")
+                }
                 context.printError(
                     RunText.prefix + SafeText.clean(progress.text, keepNewlines: false))
             }
@@ -107,6 +169,15 @@ struct RunCommand: ContextCommand {
         if !noBanner, !started.reply.banner.isEmpty {
             context.printError(SafeText.block(started.reply.banner))
         }
+        if !attached {
+            // A detached start has no terminal (H2); one that arrives is closed unread.
+            try? started.terminal?.close()
+            let id = SafeText.clean(started.reply.runId, keepNewlines: false)
+            context.print(id)
+            context.print("aviary attach \(id)")
+            context.print("aviary stop \(id)")
+            return 0
+        }
         guard let terminal = started.terminal else {
             context.printError(RunText.prefix + "the daemon sent no terminal.")
             return ExitStatus.failure
@@ -114,6 +185,14 @@ struct RunCommand: ContextCommand {
         return await Self.attach(
             terminal, runId: started.reply.runId, filterOn: Self.filterOn(started.reply),
             connection: connection, context: context, services: services)
+    }
+
+    /// True the first time it is called with `flag`.
+    private static func firstTime(_ flag: borrowing Mutex<Bool>) -> Bool {
+        flag.withLock { value in
+            defer { value = true }
+            return !value
+        }
     }
 
     /// The lines for a run's notes, each made safe for the terminal (the daemon's text may carry
@@ -292,7 +371,7 @@ struct RunCommand: ContextCommand {
             agentId: agent, projectRoot: root, workingFolder: folder,
             columns: size.columns, rows: size.rows,
             term: environment["TERM"] ?? "xterm-256color", environment: environment,
-            arguments: arguments,
+            arguments: agentArguments,
             stdin: RunEnvironment.kind(services.standard.input),
             stdout: RunEnvironment.kind(services.standard.output),
             stderr: RunEnvironment.kind(services.standard.error))

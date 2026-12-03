@@ -32,6 +32,9 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// `aviary run --no-saved-state` (plan ruling T15): true restores nothing, saves nothing and
     /// leaves the stored state as it is. Nil and false keep the agent's state.
     public var noSavedState: Bool?
+    /// E77: true starts the run with no terminal (120 x 40); clients attach later with
+    /// `attachRun`. Nil and false give the caller the first terminal as before.
+    public var detached: Bool?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -42,7 +45,7 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         guestUser: GuestUser? = nil, networkMode: NetworkMode? = nil, allow: [String]? = nil,
         changeApply: ChangeApplyMode? = nil, vmProfile: String? = nil, cpus: Int? = nil,
         memory: String? = nil, imageVersion: Int? = nil, waitForImage: Bool? = nil,
-        noSavedState: Bool? = nil
+        noSavedState: Bool? = nil, detached: Bool? = nil
     ) {
         self.agentId = agentId
         self.projectRoot = projectRoot
@@ -67,6 +70,7 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         self.imageVersion = imageVersion
         self.waitForImage = waitForImage
         self.noSavedState = noSavedState
+        self.detached = detached
     }
 }
 

@@ -113,6 +113,10 @@ The preview data was read read-only (structure, counts, kinds and paths only).
 - **E75** The Terminal tab is first and default. It uses SwiftTerm 1.21.0 (MIT, exact version, app target
   only) through `NSViewRepresentable`, attached with `attachRun` and the `TerminalFrame` codec.
   Approval point: the download.
+  Changed on 3 December 2026: the build uses SwiftTerm 1.11.2 (tag v1.11.2, commit b1262db5, MIT). Version
+  1.21.0 compiles a Metal shader, which needs Apple's Metal Toolchain installed into Xcode, a change to the
+  Mac that no plan names. 1.11.2 has no shader. The app and its test target link it, and `XCODEBUILD` skips
+  package plugin validation for its build-info plugin.
 - **E76** The daemon keeps the last 1 MiB of output per run in memory and sends it to each new leg first; the
   leg's first resize makes the program redraw. Reason: the guest keeps no scrollback.
 - **E77** Closing the last terminal no longer stops a run. A run ends when the agent exits or on Stop.

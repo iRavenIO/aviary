@@ -31,6 +31,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         /// What `getRun` says in `ending` (a Stop began or the end work is in progress).
         var ending: Bool?
         var terminalFilter: Bool?
+        /// The run id the progress lines name; nil names none.
+        var progressRunId: String?
         var getRunCalls = 0
         /// The image methods (ruling T14): what they answer, and what they were asked.
         var imageStatus: ImageStatusReply?
@@ -147,7 +149,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             return state
         }
         for text in snapshot.progress {
-            progress.runProgress(try! XPCEnvelope.encode(RunProgress(text: text)))
+            let line = RunProgress(runId: snapshot.progressRunId, text: text)
+            progress.runProgress(try! XPCEnvelope.encode(line))
         }
         if let error = snapshot.startError {
             reply(nil, nil, try! XPCEnvelope.encode(error))
@@ -156,7 +159,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         let started = StartRunReply(
             runId: "run_01", banner: snapshot.banner, warnings: snapshot.warnings,
             terminalFilter: snapshot.terminalFilter)
-        if snapshot.noTerminal {
+        // As the daemon does for a detached start (H2): no terminal, not a null device.
+        if snapshot.noTerminal || decoded.detached == true {
             reply(try! XPCEnvelope.encode(started), nil, nil)
             return
         }

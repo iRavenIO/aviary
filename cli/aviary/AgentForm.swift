@@ -106,8 +106,9 @@ enum AgentForm {
                     + "\(commands.joined(separator: ", ")).")
         }
         let rest = Array(arguments.dropFirst(2))
-        // Only words before `--` are the command's own; after it they are the agent's.
-        let own = rest.prefix { $0 != "--" }
+        // Only words before `--` or `--prompt` are the command's own; after them they are the
+        // agent's.
+        let own = rest.prefix { $0 != "--" && $0 != "--prompt" }
         if own.contains(where: { $0 == "--agent" || $0.hasPrefix("--agent=") }) {
             return .refused(
                 "the agent is already named: \(first). Remove --agent, or use aviary \(command) "

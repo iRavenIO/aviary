@@ -162,14 +162,28 @@ public actor RunCoordinator {
 
     // MARK: Start
 
+    /// E77: the terminal size of a run started with `detached`.
+    static let detachedColumns = 120
+    static let detachedRows = 40
+
     /// Starts a run and returns when it is Running, with the terminal. A run that must wait for
     /// an image build is Queued meanwhile and `progress` gets lines. Throws before a run exists
     /// for a request that is refused (configuration, image, working folder); throws after, with
     /// the reason, for a run that failed (it is recorded Failed).
     public func start(
-        _ request: StartRunRequest,
+        _ requested: StartRunRequest,
         progress: @escaping @Sendable (RunProgress) -> Void = { _ in }
     ) async throws(AviaryError) -> RunLaunch {
+        var request = requested
+        if request.detached == true {
+            // E77: no client terminal, so the size is fixed whatever the request said. The agent
+            // still runs on a terminal of its own; a client attaches later.
+            request.columns = Self.detachedColumns
+            request.rows = Self.detachedRows
+            request.stdin = .tty
+            request.stdout = .tty
+            request.stderr = .tty
+        }
         try Self.refuseUnsupported(request)
         // A root the share check refuses (`/`, the home folder, a volume root) is refused here,
         // before a project file or a database row exists for it.
@@ -414,7 +428,7 @@ public actor RunCoordinator {
         s.terminal?.client = nil
         return RunLaunch(
             runId: s.id, banner: s.banner, warnings: s.warnings,
-            terminal: client ?? FileHandle.nullDevice)
+            terminal: client)
     }
 
     /// The sequence of spec 8.8 and 3.3 up to the running agent.
@@ -483,6 +497,12 @@ public actor RunCoordinator {
             run: RunRelayContext(
                 runId: s.id, columns: s.request.columns, rows: s.request.rows))
         s.terminal = terminal
+        if s.request.detached == true {
+            // E77: nobody holds the first terminal. Closing its client end leaves the relay
+            // with no terminal, and the run goes on; a client attaches later with `attach`.
+            try? s.terminal?.client?.close()
+            s.terminal?.client = nil
+        }
         // The terminal must be attached before the agent starts (task 10).
         await vm.channels.attachTerminal(terminal.relay)
 
@@ -525,7 +545,7 @@ public actor RunCoordinator {
     }
 
     /// Spec 8.8 step 7 with B18: after the report time the coordinator says "No response from
-    /// the VM." and goes on waiting. Only the VM's stop, a Stop or a closed terminal ends it.
+    /// the VM." and goes on waiting. Only the VM's stop or a Stop ends it.
     private func awaitHello(_ s: RunSession, channels: any RunGuestChannels) async throws {
         let progress = s.progress
         let id = s.id.rawValue

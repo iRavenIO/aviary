@@ -75,7 +75,7 @@ struct ShimInstaller: Sendable {
     // Spec is silent on `codex` and `droid` shims: ADR 0006 limits v1 to `claude-code`.
     private var shims: [(name: String, script: String)] {
         [
-            ("claude", "#!/bin/sh\nexec \"\(command)\" run --agent claude-code -- \"$@\"\n"),
+            ("claude", "#!/bin/sh\nexec \"\(command)\" run -i --agent claude-code -- \"$@\"\n"),
             ("aviary", "#!/bin/sh\nexec \"\(command)\" \"$@\"\n"),
         ]
     }

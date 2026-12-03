@@ -18,11 +18,11 @@ struct RunsPage: View {
     @State private var stopping: RunSummary?
     @State private var panelHidden = false
     @State private var pageWidth: CGFloat = 0
-    @State private var traceTab: TraceTab = .timeline
+    @State private var traceTab: TraceTab = .terminal
 
     init(
         model: AppModel, now: @escaping () -> Date = { Date() },
-        startsInTab: TraceTab = .timeline,
+        startsInTab: TraceTab = .terminal,
         eventsClient: (any EventsClient)? = nil,
         traceBuilder: ((RunSummary, Bool) -> RunTracePage)? = nil
     ) {
@@ -143,7 +143,7 @@ struct RunsPage: View {
 
     private func open(_ run: RunSummary) {
         model.selectedRunID = run.id
-        traceTab = .timeline
+        traceTab = .terminal
     }
 
     /// The run's changes are a tab of its own page (ruling E38).
