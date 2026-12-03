@@ -21,7 +21,7 @@ import Testing
         #expect(!use.hasAgentNumbers)
         #expect(use.contextFraction == nil)
         #expect(use.requests == 0 && use.blocked == 0)
-        #expect(use.agentLines.allSatisfy { $0.value == SessionText.notReported })
+        #expect(use.agentLines.isEmpty)
     }
 
     @Test func hostOnly() {
@@ -129,5 +129,36 @@ import Testing
         #expect(SessionText.duration(3900) == "1h 05m")
         #expect(SessionText.cost(0.354) == "$0.35")
         #expect(SessionText.percent(0.256) == "26%")
+    }
+
+    @Test func sideCallsAndToolResultsFollowTheContract() {
+        let use = SessionUse(events: [
+            Self.event(1, .user, ["turn": .int(1)]),
+            Self.event(2, .user, ["turn": .int(1), "side": .int(1)]),
+            Self.event(3, .tool, ["phase": .string("call")]),
+            Self.event(4, .tool, ["phase": .string("result")]),
+            Self.event(
+                5, .context,
+                ["model": .string("main"), "contextTokens": .int(500), "inputTokens": .int(10)]),
+            Self.event(
+                6, .context,
+                [
+                    "model": .string("title"), "contextTokens": .int(5), "inputTokens": .int(1),
+                    "side": .int(1),
+                ]),
+        ])
+        #expect(use.turns == 1)
+        #expect(use.toolCalls == 1)
+        #expect(use.model == "main")
+        #expect(use.contextTokens == 500)
+        #expect(use.inputTokens == 11)
+    }
+
+    @Test func costRowIsHiddenWithoutACost() {
+        let without = SessionUse(events: [Self.event(1, .user, ["turn": .int(1)])])
+        #expect(without.hasAgentNumbers)
+        #expect(!without.agentLines.contains { $0.key == "Cost" })
+        let with = SessionUse(events: [Self.event(1, .context, ["costUsd": .string("0.5")])])
+        #expect(with.agentLines.contains { $0.key == "Cost" })
     }
 }

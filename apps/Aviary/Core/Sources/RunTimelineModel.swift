@@ -2,12 +2,39 @@ import AviaryKit
 import Foundation
 import Observation
 
+/// Which rows the Timeline shows by who wrote them: all, the agent's steps, or the host's traffic.
+public enum TimelineScope: String, CaseIterable, Sendable, Identifiable {
+    case all = "All"
+    case agent = "Agent"
+    case network = "Network"
+
+    public var id: String { rawValue }
+}
+
+/// One line of the Timeline: a divider where the turn changes, or a row.
+public enum TimelineItem: Identifiable, Equatable, Sendable {
+    case divider(turn: Int)
+    case row(TimelineRowText)
+
+    public var id: String {
+        switch self {
+        case .divider(let turn): "turn-\(turn)"
+        case .row(let row): TimelineItem.rowKey(row.id)
+        }
+    }
+
+    /// The scroll id of the row of an event.
+    public static func rowKey(_ eventId: Int) -> String { "event-\(eventId)" }
+}
+
 /// What the Timeline tab of one run shows: the rows after the filters, and the count of events
 /// that arrived while the person had scrolled up (spec 5.5). It holds no view code.
 @MainActor @Observable
 public final class RunTimelineModel {
     /// The rows that pass the filters, oldest first.
     public private(set) var rows: [TimelineRowText] = []
+    /// The rows with a divider "Turn N" where the turn changes.
+    public private(set) var items: [TimelineItem] = []
     /// Events that arrived after the person scrolled up and have not been seen.
     public private(set) var newEventCount = 0
     /// Whether the view is at the bottom, where a live run follows the newest event.
@@ -17,32 +44,61 @@ public final class RunTimelineModel {
     public var selectedKinds: Set<EventKind> = [] { didSet { refilter() } }
     public var errorsOnly = false { didSet { refilter() } }
     public var searchText = "" { didSet { refilter() } }
+    public var scope: TimelineScope = .all { didSet { refilter() } }
+    /// Side calls of the agent (a title, a summary, a check) are hidden unless this is on.
+    public var showSideCalls = false { didSet { refilter() } }
 
-    /// Spec is silent: the kinds the type filter offers; the kinds wave 1 and wave 2 produce.
+    /// Spec is silent: the kinds the type filter offers. A `context` event has no row.
     public static let filterKinds: [EventKind] = [
-        .lifecycle, .net, .dns, .blocked, .alert, .assistant, .tool, .user, .system, .context,
+        .lifecycle, .net, .dns, .blocked, .alert, .assistant, .tool, .user, .system,
         .checkpoint, .apply, .gap,
     ]
 
+    private struct Cached {
+        let event: Event
+        let partner: Event?
+        let active: Bool
+        let row: TimelineRowText
+    }
+
     @ObservationIgnored private let feed: EventFeed
+    @ObservationIgnored private let ownsFeed: Bool
     @ObservationIgnored private let timeZone: TimeZone
-    @ObservationIgnored private var cache: [Int: TimelineRowText] = [:]
+    @ObservationIgnored private var cache: [Int: Cached] = [:]
+    @ObservationIgnored private var built: [TimelineRowText] = []
     @ObservationIgnored private var seenId = 0
     @ObservationIgnored private var runActive: Bool
     @ObservationIgnored private var shown = false
 
+    /// A model that owns its feed.
     /// - Parameters:
     ///   - runActive: whether the run is active, as the list knows it.
     ///   - sleep: the pause between polls; tests pass one that waits for the test.
-    public init(
+    public convenience init(
         client: any EventsClient, runId: String, runActive: Bool,
         timeZone: TimeZone = .current, maxKept: Int = EventFeed.maxKept,
         sleep: @escaping @Sendable (TimeInterval) async -> Void = EventFeed.realSleep
     ) {
-        self.feed = EventFeed(client: client, runId: runId, maxKept: maxKept, sleep: sleep)
+        self.init(
+            feed: EventFeed(client: client, runId: runId, maxKept: maxKept, sleep: sleep),
+            owns: true, runActive: runActive, timeZone: timeZone)
+    }
+
+    /// A model over a feed that the page shares with the other models. The page starts and
+    /// stops that feed; `show` and `hide` of this model leave it alone.
+    public convenience init(
+        sharing feed: EventFeed, runActive: Bool, timeZone: TimeZone = .current
+    ) {
+        self.init(feed: feed, owns: false, runActive: runActive, timeZone: timeZone)
+        absorb()
+    }
+
+    private init(feed: EventFeed, owns: Bool, runActive: Bool, timeZone: TimeZone) {
+        self.feed = feed
+        self.ownsFeed = owns
         self.runActive = runActive
         self.timeZone = timeZone
-        feed.onChange = { [weak self] in self?.absorb() }
+        feed.addObserver { [weak self] in self?.absorb() }
     }
 
     public var runId: String { feed.runId }
@@ -55,27 +111,28 @@ public final class RunTimelineModel {
     public var droppedCount: Int { feed.droppedCount }
     public var isPolling: Bool { feed.isPolling }
     public var hasFilter: Bool {
-        !selectedKinds.isEmpty || errorsOnly
+        !selectedKinds.isEmpty || errorsOnly || scope != .all
             || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// The tab is shown: load, and poll while the run is active.
     public func show() {
         shown = true
-        feed.show(runActive: runActive)
+        if ownsFeed { feed.show(runActive: runActive) }
     }
 
     /// The tab is hidden: stop polling.
     public func hide() {
         shown = false
-        feed.hide()
+        if ownsFeed { feed.hide() }
     }
 
     /// The list says the run is now active or not. A shown tab restarts its timer.
     public func setRunActive(_ active: Bool) {
         guard active != runActive else { return }
         runActive = active
-        if shown { feed.show(runActive: active) }
+        if shown && ownsFeed { feed.show(runActive: active) }
+        absorb()
     }
 
     /// The view tells whether it is scrolled to the bottom. Arriving there clears the count.
@@ -90,25 +147,60 @@ public final class RunTimelineModel {
     /// Spec is silent: waits for one load or poll; for tests and for a caller that must know.
     public func refresh() async { await feed.fetch() }
 
-    /// Builds the rows of new and refreshed events once, and forgets the dropped ones.
+    /// Builds the rows from the feed's events. A tool call and its result, which share a
+    /// `toolUseId`, make one row at the place of the call; a `context` event makes none. A row
+    /// is built again only when its event, or the result joined to it, changed.
     private func absorb() {
-        let changes = feed.takeChanges()
-        for id in changes.dropped { cache[id] = nil }
-        for id in changes.changed {
-            if let event = feed.event(id: id) {
-                cache[id] = EventRows.timelineRow(event, timeZone: timeZone)
+        let events = feed.events
+        var results: [String: Event] = [:]
+        var calls: Set<String> = []
+        for event in events where event.kind == .tool {
+            guard let key = event.toolUseId else { continue }
+            if EventRows.isToolResult(event) { results[key] = event } else { calls.insert(key) }
+        }
+        var next: [Int: Cached] = [:]
+        var out: [TimelineRowText] = []
+        out.reserveCapacity(events.count)
+        for event in events {
+            if event.kind == .context { continue }
+            var partner: Event?
+            if event.kind == .tool, let key = event.toolUseId {
+                if EventRows.isToolResult(event) {
+                    if calls.contains(key) { continue }
+                } else {
+                    partner = results[key]
+                }
+            }
+            if let hit = cache[event.id], hit.event == event, hit.partner == partner,
+                hit.active == runActive
+            {
+                next[event.id] = hit
+                out.append(hit.row)
+            } else {
+                let row = EventRows.timelineRow(
+                    event, partner: partner, runActive: runActive, timeZone: timeZone)
+                next[event.id] = Cached(event: event, partner: partner, active: runActive, row: row)
+                out.append(row)
             }
         }
+        cache = next
+        built = out
         refilter()
     }
 
-    /// Applies the filters and the search to the cached rows. No row text is built here.
+    /// Applies the filters and the search to the built rows. No row text is built here.
     private func refilter() {
         let needle = searchText.trimmingCharacters(in: .whitespaces)
-        var out: [TimelineRowText] = []
-        out.reserveCapacity(feed.events.count)
-        for event in feed.events {
-            guard let row = cache[event.id] else { continue }
+        var kept: [TimelineRowText] = []
+        var lines: [TimelineItem] = []
+        var lastTurn: Int?
+        for row in built {
+            if row.isSide && !showSideCalls { continue }
+            switch scope {
+            case .all: break
+            case .agent: if !row.isAgentStep { continue }
+            case .network: if !EventRows.networkKinds.contains(row.kind) { continue }
+            }
             if !selectedKinds.isEmpty && !selectedKinds.contains(row.kind) { continue }
             if errorsOnly && !row.isError { continue }
             if !needle.isEmpty
@@ -116,15 +208,21 @@ public final class RunTimelineModel {
             {
                 continue
             }
-            out.append(row)
+            if row.isAgentStep && !row.isSide, let turn = row.turn, turn != lastTurn {
+                lines.append(.divider(turn: turn))
+                lastTurn = turn
+            }
+            lines.append(.row(row))
+            kept.append(row)
         }
-        rows = out
+        rows = kept
+        items = lines
         if isFollowing {
-            seenId = out.last?.id ?? seenId
+            seenId = kept.last?.id ?? seenId
             newEventCount = 0
         } else {
             var count = 0
-            for row in out.reversed() {
+            for row in kept.reversed() {
                 if row.id <= seenId { break }
                 count += 1
             }

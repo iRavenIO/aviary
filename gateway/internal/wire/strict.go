@@ -108,6 +108,12 @@ func walk(dec *json.Decoder, v reflect.Value, path string, depth int) error {
 	if _, ok := tok.(json.Delim); ok && depth+1 > MaxDepth {
 		return schemaError("", "nesting deeper than %d", MaxDepth)
 	}
+	switch t {
+	case attrsType:
+		return walkAttrs(dec, tok, v, path)
+	case bytesType:
+		return walkBytes(tok, v, path)
+	}
 	switch t.Kind() {
 	case reflect.Struct:
 		if d, ok := tok.(json.Delim); !ok || d != '{' {

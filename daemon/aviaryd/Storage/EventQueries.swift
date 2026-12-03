@@ -158,6 +158,54 @@ extension GRDB.Database {
             droppedIPv6Packets: Int(clamping: packets))
     }
 
+    /// What `eventBlobHash` found.
+    public enum EventBlobLookup: Sendable, Equatable {
+        case noRun, noEvent, noName
+        case hash(String)
+    }
+
+    /// The hash that event `eventId` of `run` gives for the blob `name` in its `blobs`. The
+    /// event is looked up by run and id together, so an id of another run finds nothing. A value
+    /// that is not a blob hash is the same as no name. `name` is a bound parameter.
+    public func eventBlobHash(run: RunID, eventId: Int, name: String) throws -> EventBlobLookup {
+        guard
+            try Int.fetchOne(
+                self, sql: "SELECT 1 FROM runs WHERE id = ?", arguments: [run.rawValue]) != nil
+        else { return .noRun }
+        guard
+            let row = try Row.fetchOne(
+                self, sql: "SELECT blobs FROM events WHERE runId = ? AND id = ?",
+                arguments: [run.rawValue, eventId])
+        else { return .noEvent }
+        guard let blobs = try StoredColumn.json(RecordJSON.self, row, "blobs"),
+            case .object(let members) = blobs, case .string(let hash)? = members[name],
+            ContentHash.isSHA256Hex(hash)
+        else { return .noName }
+        return .hash(hash)
+    }
+
+    /// The rules added and removed during `run` (M5 ruling E32), oldest first: the `system` events
+    /// of the host VM source whose `note` is `rule-added` or `rule-removed`.
+    public func ruleChanges(run: RunID) throws -> [RuleChange] {
+        let events = try Event.fetchAll(
+            self,
+            sql: """
+                SELECT * FROM events WHERE runId = ? AND kind = 'system' AND source = 'host.vm'
+                    AND json_extract(attrs, '$.note') IN ('rule-added', 'rule-removed')
+                ORDER BY id ASC LIMIT 4000
+                """,
+            arguments: [run.rawValue])
+        return events.compactMap { event in
+            guard case .object(let attrs)? = event.attrs, case .string(let note)? = attrs["note"],
+                note == "rule-added" || note == "rule-removed",
+                case .string(let id)? = attrs["ruleId"]
+            else { return nil }
+            var host = ""
+            if case .string(let text)? = attrs["host"] { host = text }
+            return RuleChange(added: note == "rule-added", ruleId: id, host: host)
+        }
+    }
+
     /// `nil` stays nil; a list loses its duplicates (there are 15 kinds, so it stays short).
     private static func distinctKinds(_ kinds: [EventKind]?) -> [EventKind]? {
         guard let kinds else { return nil }
@@ -169,4 +217,24 @@ extension GRDB.Database {
     private static func marks(_ count: Int) -> String {
         Array(repeating: "?", count: count).joined(separator: ",")
     }
+}
+
+extension BlobStore {
+    /// The blob store of the data folder that holds `database`, or nil when that folder cannot be
+    /// opened. Nothing is created. A caller with a temporary database gets a temporary store, so
+    /// it can never reach another folder.
+    public static func beside(_ database: AviaryDatabase) -> BlobStore? {
+        guard
+            let folder = try? DataFolder.openReadOnly(
+                root: database.url.deletingLastPathComponent())
+        else { return nil }
+        return BlobStore(folder: folder)
+    }
+}
+
+/// One rule added or removed during a run, read back from its event (M5 ruling E32).
+public struct RuleChange: Sendable, Equatable {
+    public var added: Bool
+    public var ruleId: String
+    public var host: String
 }

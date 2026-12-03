@@ -20,8 +20,10 @@ acceptable finished state, and not to wait for him. He is away and will test at 
 - Keep one test plan for the owner up to date: `docs/owner-test-plan.md`. It lists what he
   should test by hand, step by step, with the expected result, and what was not verified.
 
-- Usage limit (owner, 2 December 2026): check the plan's "Weekly, all models" usage before each
-  wave and before starting any agent. At 70% stop: start no new work, close what is open (run
+- Usage limit (owner, 2 December 2026; raised 3 December 2026): check the plan's "Weekly, all
+  models" usage before each wave and before starting any agent. The mark is 98% for M5 wave 2
+  and the parts that were left for after the reset (`docs/plans/m5-plan.md`, section 3c);
+  for all other work it is 70%. At the mark stop: start no new work, close what is open (run
   the checks, commit and push only finished and checked work), report, and go on after the
   weekly reset.
   Exception (owner, 3 December 2026): the trace page (plan `docs/plans/m5-plan.md`, section

@@ -124,6 +124,11 @@ protocol AllowRuleAdding: Sendable {
     /// Writes `written` to the run's project file and pushes `rule` to the run's gateway.
     func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
         -> AllowRuleReply
+    /// Takes the rule `ruleId` out of the run's gateway and project file (amendment C16).
+    /// `DaemonAPI` has checked the form of the id and that the run is Running.
+    func remove(ruleId: String, run: Run) async throws(AviaryError) -> RemoveRuleReply
+    /// What the run may do (ruling E34), for a live or an ended run.
+    func policy(run: Run) async throws(AviaryError) -> RunPolicyReply
 }
 
 /// Allow before it is wired: it answers that it is not available.
@@ -131,7 +136,17 @@ struct UnavailableAllow: AllowRuleAdding {
     func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
         -> AllowRuleReply
     {
-        throw AviaryError(.invalidState, message: "Allow is not available in this build of Aviary.")
+        throw Self.error
+    }
+
+    func remove(ruleId: String, run: Run) async throws(AviaryError) -> RemoveRuleReply {
+        throw Self.error
+    }
+
+    func policy(run: Run) async throws(AviaryError) -> RunPolicyReply { throw Self.error }
+
+    static var error: AviaryError {
+        AviaryError(.invalidState, message: "Allow is not available in this build of Aviary.")
     }
 }
 
@@ -180,6 +195,8 @@ struct UnavailableChanges: ChangeManaging {
 protocol EventReading: Sendable {
     func events(_ request: EventsRequest, run: RunID) async throws(AviaryError) -> EventsPage
     func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage
+    func eventBlob(_ request: EventBlobRequest, run: RunID) async throws(AviaryError)
+        -> EventBlobReply
 }
 
 /// The Events methods before they are wired: each one answers that it is not available.
@@ -192,6 +209,11 @@ struct UnavailableEvents: EventReading {
         throw Self.error
     }
     func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage {
+        throw Self.error
+    }
+    func eventBlob(_ request: EventBlobRequest, run: RunID) async throws(AviaryError)
+        -> EventBlobReply
+    {
         throw Self.error
     }
 }

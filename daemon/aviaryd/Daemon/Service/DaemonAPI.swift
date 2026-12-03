@@ -509,6 +509,49 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             ?? AviaryError(.internal, message: "The credential request could not be handled.")
     }
 
+    // MARK: Session settings (rulings E31 to E34)
+
+    func runPolicy(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> RunPolicyReply in
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(RunPolicyRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            return try await services.allow.policy(run: run)
+        }
+    }
+
+    func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> RemoveRuleReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(RemoveRuleRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard SlotName.isValid(parsed.ruleId) else {
+                throw AviaryError(.invalidState, message: "The rule id is not valid.")
+            }
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            guard run.state == .running, await services.runs.activeRuns.contains(id) else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The run \(id.rawValue) is not Running. A rule can only be removed "
+                        + "from a Running run.")
+            }
+            return try await services.allow.remove(ruleId: parsed.ruleId, run: run)
+        }
+    }
+
     // MARK: Allow (ruling G1)
 
     func allowRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -602,6 +645,15 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         respond(reply) { () async throws(AviaryError) -> EventsPage in
             let checked = try EventRequests.events(request)
             return try await services.events.events(checked.request, run: checked.run)
+        }
+    }
+
+    // Checks: `EventRequests`. Protocol 4.
+    func eventBlob(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> EventBlobReply in
+            let checked = try EventRequests.eventBlob(request)
+            return try await services.events.eventBlob(checked.request, run: checked.run)
         }
     }
 

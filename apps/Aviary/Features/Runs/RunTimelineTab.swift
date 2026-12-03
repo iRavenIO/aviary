@@ -33,9 +33,7 @@ enum EventRowMapper {
         TimelineRowContent(
             id: row.id, time: row.time, badgeType: row.badgeType, badgeWord: row.badgeWord,
             summary: row.summary, isError: row.isError, isRunning: row.isRunning,
-            trust: trust(row.trust),
-            details: row.details.map { KeyValueRow(key: $0.key, value: $0.value, monospaced: true) }
-        )
+            trust: trust(row.trust), isIndented: row.isIndented, isQuiet: row.isQuiet)
     }
 
     static func content(_ row: NetworkRowText) -> NetworkRowContent {
@@ -69,29 +67,32 @@ struct EventSearchField: View {
     }
 }
 
-/// The Timeline tab of a run (spec 5.5): a live list of the run's events, with a filter row, a
-/// row that expands in place, and the pill "N new events" while the list is scrolled up. The
-/// swimlane card and nesting come in a later version.
+/// The Timeline tab of a run (spec 5.5, ruling E29): the lanes over a live list of the run's
+/// steps grouped by turn, a filter row, and the pill "N new events" while the list is scrolled
+/// up. A click on a row opens its window.
 struct RunTimelineTab: View {
     @State private var model: RunTimelineModel
-    @State private var expanded: Int?
+    @State private var scrollRequest: ScrollRequest?
+    @State private var mode: TraceViewMode = .duration
     let runActive: Bool
+    /// The events of the run, for the lanes.
+    let events: [Event]
+    let onOpen: (Int) -> Void
 
-    init(model: RunTimelineModel, runActive: Bool) {
+    init(
+        model: RunTimelineModel, runActive: Bool, events: [Event] = [],
+        onOpen: @escaping (Int) -> Void = { _ in }
+    ) {
         self._model = State(initialValue: model)
         self.runActive = runActive
-    }
-
-    init(run: RunSummary, client: any EventsClient) {
-        let active = Formatting.isActive(run.state)
-        self.init(
-            model: RunTimelineModel(client: client, runId: run.id, runActive: active),
-            runActive: active)
+        self.events = events
+        self.onOpen = onOpen
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             filterRow
+            lanes
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -100,14 +101,50 @@ struct RunTimelineTab: View {
         .onChange(of: runActive) { model.setRunActive(runActive) }
     }
 
+    // MARK: Lanes
+
+    @ViewBuilder private var lanes: some View {
+        let layout = TraceLanes.layout(events: events, mode: mode)
+        if !layout.marks.isEmpty {
+            TraceLanesHeader(
+                layout: layout, mode: $mode,
+                onSelect: { eventId in
+                    let target = layout.marks.first { $0.id == eventId }?.rowId ?? eventId
+                    scroll(toEvent: target)
+                })
+        }
+    }
+
+    /// Scrolls to the row of an event, or to the nearest row after it when filters hide it.
+    private func scroll(toEvent id: Int) {
+        let row = model.rows.first { $0.id >= id } ?? model.rows.last
+        guard let row else { return }
+        scrollRequest = ScrollRequest(
+            id: TimelineItem.rowKey(row.id), serial: (scrollRequest?.serial ?? 0) + 1)
+    }
+
+    // MARK: Filters
+
     private var filterRow: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             EventSearchField(prompt: "Search events…", text: $model.searchText)
             HStack(spacing: Tokens.Spacing.m) {
+                Picker("Show", selection: $model.scope) {
+                    ForEach(TimelineScope.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .controlSize(.small)
+                .accessibilityLabel("Show agent steps, network, or all")
                 kindMenu
                 Toggle("Errors only", isOn: $model.errorsOnly)
                     .toggleStyle(.checkbox)
                     .controlSize(.small)
+                Toggle("Side calls", isOn: $model.showSideCalls)
+                    .toggleStyle(.checkbox)
+                    .controlSize(.small)
+                    .help("Titles, summaries and checks the agent runs on the side")
                 Spacer(minLength: 0)
             }
         }
@@ -142,6 +179,8 @@ struct RunTimelineTab: View {
         .accessibilityLabel("Filter by type")
     }
 
+    // MARK: Rows
+
     @ViewBuilder private var content: some View {
         if let error = model.errorText, !model.hasLoaded {
             message(error)
@@ -157,13 +196,17 @@ struct RunTimelineTab: View {
             }
             FollowingList(
                 lastId: model.rows.last?.id, newCount: model.newEventCount,
+                scrollRequest: scrollRequest,
                 onFollowing: { model.setFollowing($0) },
                 content: {
-                    ForEach(model.rows) { row in
-                        TimelineRow(
-                            content: EventRowMapper.content(row), isExpanded: expanded == row.id,
-                            onToggle: { expanded = expanded == row.id ? nil : row.id },
-                            onCopy: { RunsFolder.copy($0) })
+                    ForEach(model.items) { item in
+                        switch item {
+                        case .divider(let turn):
+                            TurnDivider(turn: turn)
+                        case .row(let row):
+                            TimelineRow(
+                                content: EventRowMapper.content(row), onOpen: { onOpen(row.id) })
+                        }
                     }
                 })
         }
@@ -181,5 +224,46 @@ struct RunTimelineTab: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityLabel(text)
+    }
+}
+
+/// The header of the Timeline (ruling E29): the lanes Input, Model and Tools, and the switch
+/// between the views Duration, Turns and Calls.
+struct TraceLanesHeader: View {
+    let layout: TraceLayout
+    @Binding var mode: TraceViewMode
+    let onSelect: (Int) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack {
+                Spacer(minLength: 0)
+                Picker("View", selection: $mode) {
+                    ForEach(TraceViewMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .controlSize(.small)
+                .accessibilityLabel("Lane view: duration, turns or calls")
+            }
+            SwimlaneStrip(items: Self.items(layout), duration: layout.total, onSelect: onSelect)
+        }
+    }
+
+    /// The marks of the layout as items of the strip. The strip knows no unit: seconds, turns
+    /// and calls all work.
+    static func items(_ layout: TraceLayout) -> [SwimlaneItem] {
+        layout.marks.map { mark in
+            let word =
+                switch mark.lane {
+                case .input: "USER"
+                case .model: "ASSISTANT"
+                case .tools: "TOOL"
+                }
+            return SwimlaneItem(
+                id: mark.id, type: SwimlaneItem.type(named: word), start: mark.start,
+                end: mark.end, failed: mark.failed)
+        }
     }
 }

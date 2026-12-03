@@ -38,7 +38,19 @@ public struct TimelineRowText: Identifiable, Equatable, Sendable {
     public let isRunning: Bool
     public let trust: TrustMark
     public let kind: EventKind
+    /// The turn of an agent step, from the contract's `turn` key.
+    public let turn: Int?
+    /// A step of a side call (contract section 5).
+    public let isSide: Bool
+    /// A step of the agent (`user`, `assistant`, `tool`, `system`), as opposed to a host row.
+    public let isAgentStep: Bool
+    /// A tool row sits under the answer that made the call.
+    public let isIndented: Bool
+    /// A note of the agent itself: its badge is drawn quietly.
+    public let isQuiet: Bool
     let event: Event
+    /// For a tool call, the result that came back with the same `toolUseId`.
+    let partner: Event?
     let timeZone: TimeZone
 
     /// The key and value lines of the expanded row. Built when asked for, not for every row.
@@ -198,14 +210,62 @@ public enum EventRows {
 
     // MARK: Rows
 
-    public static func timelineRow(_ event: Event, timeZone: TimeZone = .current) -> TimelineRowText
-    {
+    /// The kinds an adapter writes as steps of the agent.
+    public static let agentKinds: Set<EventKind> = [.user, .assistant, .tool, .context, .system]
+    /// The kinds the host writes about the run's traffic.
+    public static let networkKinds: Set<EventKind> = [.net, .dns, .blocked]
+    /// A joined tool row shows the call, an arrow and the start of the result.
+    public static let toolArrow = " \u{2192} "
+    /// Spec is silent: the length of a joined tool row's summary (call and result together).
+    public static let toolSummaryLimit = 320
+
+    /// Whether a `tool` event is the result half of a call (contract section 5).
+    public static func isToolResult(_ event: Event) -> Bool {
+        event.kind == .tool
+            && SessionUse.attr(event, TraceKeys.phase) == .string(TraceKeys.phaseResult)
+    }
+
+    /// The whole number of an attribute, when it is one.
+    public static func intAttr(_ event: Event, _ key: String) -> Int? {
+        integer(attr(event, [key])).map { Int(clamping: $0) }
+    }
+
+    /// The text of an attribute, when it has one.
+    public static func textAttr(_ event: Event, _ key: String) -> String? {
+        let value = text(attr(event, [key]))
+        return value.isEmpty ? nil : value
+    }
+
+    /// - Parameters:
+    ///   - partner: for a tool call, the result with the same `toolUseId`, when it has come.
+    ///   - runActive: a call with no result is shown as running only while the run is active.
+    public static func timelineRow(
+        _ event: Event, partner: Event? = nil, runActive: Bool = true,
+        timeZone: TimeZone = .current
+    ) -> TimelineRowText {
         let badge = badge(for: event.kind)
+        var summary = safe(event.summary, limit: summaryLimit)
+        var failed = isError(event)
+        var running = event.status == .running
+        let isCall = event.kind == .tool && !isToolResult(event)
+        if isCall, event.toolUseId != nil {
+            if let partner {
+                summary = safe(
+                    event.summary + toolArrow + partner.summary, limit: toolSummaryLimit)
+                failed = failed || isError(partner)
+                running = false
+            } else {
+                running = runActive
+            }
+        }
         return TimelineRowText(
             id: event.id, time: time(event.ts, timeZone: timeZone), badgeType: badge.type,
-            badgeWord: badge.word, summary: safe(event.summary, limit: summaryLimit),
-            isError: isError(event), isRunning: event.status == .running,
-            trust: trustMark(event), kind: event.kind, event: event, timeZone: timeZone)
+            badgeWord: badge.word, summary: summary,
+            isError: failed, isRunning: running,
+            trust: trustMark(event), kind: event.kind, turn: intAttr(event, TraceKeys.turn),
+            isSide: SessionUse.isSide(event), isAgentStep: agentKinds.contains(event.kind),
+            isIndented: event.kind == .tool, isQuiet: event.kind == .system, event: event,
+            partner: partner, timeZone: timeZone)
     }
 
     /// The one rule for "blocked" (the Blocked chip and the coverage strip of the daemon): the

@@ -35,10 +35,13 @@ public struct SessionUse: Sendable, Equatable {
 
         for event in events {
             switch event.kind {
-            case .user: userCount += 1
-            case .tool: toolCount += 1
+            case .user: if !Self.isSide(event) { userCount += 1 }
+            case .tool:
+                if !EventRows.isToolResult(event) { toolCount += 1 }
             case .context:
-                if newestContext.map({ event.id >= $0.id }) ?? true { newestContext = event }
+                if !Self.isSide(event), newestContext.map({ event.id >= $0.id }) ?? true {
+                    newestContext = event
+                }
                 input = Self.add(input, Self.count(event, TraceKeys.inputTokens))
                 output = Self.add(output, Self.count(event, TraceKeys.outputTokens))
                 cached = Self.add(cached, Self.count(event, TraceKeys.cacheReadTokens))
@@ -82,7 +85,18 @@ public struct SessionUse: Sendable, Equatable {
 
     // MARK: Reading attrs
 
-    private static func attr(_ event: Event, _ key: String) -> RecordJSON? {
+    /// Contract section 5: `side` = 1 marks a step of a side call.
+    static func isSide(_ event: Event) -> Bool {
+        switch attr(event, TraceKeys.side) {
+        case .int(let v)?: return v == 1
+        case .double(let v)?: return v == 1
+        case .string(let s)?: return s == "1"
+        case .bool(let b)?: return b
+        default: return false
+        }
+    }
+
+    static func attr(_ event: Event, _ key: String) -> RecordJSON? {
         guard case .object(let map)? = event.attrs else { return nil }
         return map[key]
     }
@@ -144,7 +158,7 @@ public struct SessionUse: Sendable, Equatable {
 /// How the session panel writes numbers for people.
 public enum SessionText {
     public static let notReported = "Not reported"
-    public static let laterVersion = "The agent's own numbers arrive with a later version."
+    public static let laterVersion = "The agent reported no steps for this run."
 
     /// "950", "12.4K", "1.2M", "3B".
     public static func compact(_ value: Int64) -> String {
@@ -207,20 +221,24 @@ public struct SessionLine: Sendable, Equatable {
 }
 
 extension SessionUse {
-    /// The lines of the Agent group; a number nobody reported reads "Not reported".
+    /// The lines of the Agent group; a number nobody reported reads "Not reported", except the
+    /// cost, whose row is hidden. With no agent number at all there are no lines: the panel
+    /// shows one sentence instead (`SessionText.laterVersion`).
     public var agentLines: [SessionLine] {
+        guard hasAgentNumbers else { return [] }
         func line(_ key: String, _ value: String?) -> SessionLine {
             SessionLine(key: key, value: value ?? SessionText.notReported)
         }
-        return [
+        var lines = [
             line("Model", model),
             line("Turns", turns.map { String($0) }),
             line("Tool calls", toolCalls.map { String($0) }),
             line("Tokens in", inputTokens.map(SessionText.compact)),
             line("Tokens out", outputTokens.map(SessionText.compact)),
             line("Cached tokens", cachedTokens.map(SessionText.compact)),
-            line("Cost", costUsd.map(SessionText.cost)),
         ]
+        if let costUsd { lines.append(line("Cost", SessionText.cost(costUsd))) }
+        return lines
     }
 
     /// The lines of the Host group. `duration` is the run's duration as text, when known.

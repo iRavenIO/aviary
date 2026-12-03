@@ -26,7 +26,7 @@ A step of the agent is an event. The kinds an adapter writes:
 | `system` | A note of the agent itself (compaction, a retry, a limit) | `note` |
 
 The summary of every step is plain text of at most 200 characters. Long text lives in a blob
-(wave 3). Trust and source follow amendment A3: what the adapter read from a request is
+(section 6). Trust and source follow amendment A3: what the adapter read from a request is
 "sent by the agent, seen by the host".
 
 ## 3. Session use
@@ -51,3 +51,52 @@ The app's session panel is a pure function of a run's events (`SessionUse` in
 - Turns: the number of `user` events. Tool calls: the number of `tool` events.
 - Requests, blocked requests, bytes sent and received: from `net` and `blocked` events.
   These come from the host and are there for every agent, also with no adapter.
+
+## 5. The exact keys (wave 2)
+
+Sections 2 and 3 give the meaning. This section fixes what an adapter writes, so that the
+adapter and the app can be built apart. All `attrs` values are text or whole numbers.
+
+Keys on every step an adapter writes:
+
+| Key | Value |
+|---|---|
+| `origin` | `request` (read from what the agent sent) or `response` (read from the answer) |
+| `thread` | A short name of the conversation the step belongs to (8 hex characters) |
+| `side` | `1` when the call is a side call of the agent (a title, a summary, a check), else absent |
+| `turn` | The number of the prompt this step belongs to, from 1, counted per thread |
+
+Per kind:
+
+| Kind | Event | Further keys | Text |
+|---|---|---|---|
+| `user` | status `ok` | | The prompt |
+| `assistant` | status `ok` | `model`, `part` (`text` or `thinking`) | The text of the part |
+| `tool` (call) | status `running`, `toolUseId` set | `phase` = `call`, `tool` (the tool's name) | The input, as the JSON the model wrote |
+| `tool` (result) | status `ok` or `error`, the same `toolUseId` | `phase` = `result`, `tool` when known, `durationMs` when the call was seen | The result as text |
+| `context` | status `ok` | the keys of section 3, and `durationMs` (the length of the model call), `stopReason` | none |
+| `system` | status `ok` or `error` | `note`: `system-prompt`, `reminder`, `model-error`, `unrecognized`, `gap`, `capture-stopped` | The text, when there is one |
+
+Rules for a reader:
+
+- A tool call is one row: the call and the result with the same `toolUseId`, joined by the
+  reader. A call with no result yet is running. Tool calls: the number of `call` events.
+- Turns: the number of `user` events without `side`.
+- Model, window and tokens in the window: from the newest `context` event without `side`.
+  The sums of tokens run over all `context` events, side calls included.
+- `contextTokens` is input plus cached input plus output of the call. `contextWindow` is a
+  rule of the adapter, not a fact from the provider: for the Anthropic adapter 200,000, or
+  1,000,000 when the request asks for the long window.
+- The summary is the first 200 characters of the text on one line. For a tool call it is the
+  tool's name, a space and the start of the input.
+
+## 6. Captured requests and answers
+
+A `net` event of an inspected request may name blobs: `requestHeaders`, `requestBody`,
+`responseHeaders`, `responseBody`. A step with long text names the blob `text`. The app
+fetches a blob by the event and the name.
+
+- Headers are a JSON array of `[name, value]` pairs in the order sent. The values of
+  credential headers are `[redacted]`.
+- A body is the bytes as sent, at most 1 MiB; `attrs` then holds `requestBodyCut` or
+  `responseBodyCut` = 1. A missing blob means that part was not captured.

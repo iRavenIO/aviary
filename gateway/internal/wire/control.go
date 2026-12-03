@@ -188,6 +188,20 @@ func (m AllowRule) Validate() error { return m.Rule.validate("rule") }
 
 func (m AllowRule) wireBody() any { return m }
 
+// RemoveRule takes back one rule that an allow-rule added during the run
+// (amendment C16). The id follows the rules of a rule id.
+type RemoveRule struct {
+	ID string `json:"id"`
+}
+
+// Type returns TypeRemoveRule.
+func (RemoveRule) Type() Type { return TypeRemoveRule }
+
+// Validate checks the message.
+func (m RemoveRule) Validate() error { return checkIdentifier("id", m.ID, true) }
+
+func (m RemoveRule) wireBody() any { return m }
+
 // Stop asks a helper to finish. Reason is for its log.
 type Stop struct {
 	Reason string `json:"reason,omitempty"`

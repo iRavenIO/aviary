@@ -124,6 +124,10 @@ type state struct {
 	pol policy.Policy
 	// slotHost is the exact host each slot may go to.
 	slotHost map[string]string
+	// added holds the ids of the rules allow-rule added during the run; only
+	// these can be removed (amendment C16). A state's map is never changed
+	// after the state is stored.
+	added map[string]bool
 }
 
 // Server is one av-injector.
@@ -261,6 +265,8 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 		switch v := m.(type) {
 		case wire.AllowRule:
 			s.addRule(v.Rule)
+		case wire.RemoveRule:
+			s.removeRule(v.ID)
 		case wire.Stop:
 			return nil
 		case wire.InjectorConfig:
@@ -408,8 +414,49 @@ func (s *Server) addRule(r wire.Rule) {
 	next.Rules = make([]policy.Rule, 0, len(old.pol.Rules)+1)
 	next.Rules = append(next.Rules, old.pol.Rules...)
 	next.Rules = append(next.Rules, ruleFromWire(r))
-	s.st.Store(&state{pol: next, slotHost: old.slotHost})
+	added := make(map[string]bool, len(old.added)+1)
+	for k := range old.added {
+		added[k] = true
+	}
+	added[r.ID] = true
+	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: added})
 	s.log.Info("rule added", "rule", r.ID)
+}
+
+// removeRule takes a rule that allow-rule added out of the live policy, as
+// av-proxy does (amendment C16). It refuses, logs and keeps the state for an
+// unknown id, a rule of the start frame and a rule that names a credential.
+func (s *Server) removeRule(id string) {
+	old := s.st.Load()
+	at := -1
+	for i, have := range old.pol.Rules {
+		if have.ID == id {
+			at = i
+		}
+	}
+	switch {
+	case at < 0:
+		s.log.Error("remove-rule refused", "reason", "unknown id", "rule", id)
+		return
+	case !old.added[id]:
+		s.log.Error("remove-rule refused", "reason", "the rule is not one added during the run", "rule", id)
+		return
+	case old.pol.Rules[at].Credential != "":
+		s.log.Error("remove-rule refused", "reason", "the rule names a credential", "rule", id)
+		return
+	}
+	next := old.pol
+	next.Rules = make([]policy.Rule, 0, len(old.pol.Rules)-1)
+	next.Rules = append(next.Rules, old.pol.Rules[:at]...)
+	next.Rules = append(next.Rules, old.pol.Rules[at+1:]...)
+	added := make(map[string]bool, len(old.added))
+	for k := range old.added {
+		if k != id {
+			added[k] = true
+		}
+	}
+	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: added})
+	s.log.Info("rule removed", "rule", id)
 }
 
 // refuseRule logs and records a refused allow-rule. The alert names the

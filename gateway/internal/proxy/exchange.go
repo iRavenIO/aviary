@@ -62,6 +62,9 @@ type exchange struct {
 	started time.Time
 	// bodyHeld is the body budget the buffered body holds.
 	bodyHeld int64
+	// tap copies the exchange to the capture and the decoder (rulings E25,
+	// E26); nil when nothing is copied.
+	tap *tap
 }
 
 // releaseBody gives the buffered body's budget back. It may run twice.
@@ -137,6 +140,27 @@ func (ex *exchange) finish() {
 		ex.st.mu.Unlock()
 		return
 	}
+	if tp := ex.tap; tp != nil {
+		// Every capture record of the exchange goes out before its record.
+		// The wait for them is off the traffic's path: the guest's answer,
+		// its next request and the closing of its stream do not wait. The
+		// stream's own record waits for this one (stream.finish).
+		rec, st := ex.rec, ex.st
+		wait := tp.finish() // queues the end now; never waits
+		if !st.addPending() {
+			// The stream is closed (a late HTTP/2 handler): write the record
+			// at once and let the tap drop what is left.
+			tp.abandoned.Store(true)
+			st.s.record(rec)
+			return
+		}
+		go func() {
+			defer st.donePending()
+			wait()
+			st.s.record(rec)
+		}()
+		return
+	}
 	ex.st.s.record(ex.rec)
 }
 
@@ -204,6 +228,17 @@ func (ex *exchange) forward() bool {
 	if !buffered && d.MaxRequestBytes != policy.NoLimit && req.ContentLength == httpcanon.UnknownLength {
 		req.Body = &limitReader{r: req.Body, left: d.MaxRequestBytes}
 	}
+	if ex.tap = s.tap.begin(ex); ex.tap != nil {
+		ex.rec.CaptureKey = ex.tap.key
+		defer ex.tap.release()
+		if req.WebSocket == nil {
+			known := req.ContentLength
+			if known == httpcanon.UnknownLength {
+				known = -1
+			}
+			req.Body = ex.tap.reader(req.Body, partReqBody, known)
+		}
+	}
 	up := &countReader{r: req.Body}
 	req.Body = up
 
@@ -263,6 +298,9 @@ func (ex *exchange) forward() bool {
 		return false
 	}
 	ex.rec.Status = resp.StatusCode
+	if ex.tap != nil {
+		ex.tap.response(resp)
+	}
 	n, err := ex.a.relay(resp, inj, injBR)
 	ex.rec.BytesDown = uint64(n)
 	if err != nil {

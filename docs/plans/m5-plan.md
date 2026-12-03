@@ -66,6 +66,75 @@ Builder: one, for the app. Files it owns: `apps/Aviary/Features/Runs/*`, new
 `shared/AviaryKit/Sources/AviaryKit/Models/TraceKeys.swift`, the render tests of the Runs
 page and the `RENDER_NAMES` line of `Makefile`.
 
+## 3c. Wave 2: the agent's own trace, the inspector and session settings (3 December 2026)
+
+The owner saw wave 1b on his Mac and asked for: a click on a run's row to open it (no Open
+button); the "Not reported" values filled; the timeline of turns, model calls and tool calls
+with its lanes; a window per kind of row with tabs that fit it (for a request: headers,
+request, response, with ordered JSON); the request and response themselves; and a session
+settings part in the right panel that shows the run's permissions live and changes them. He
+set the usage mark for this work to 98%.
+
+| Id | Ruling |
+|---|---|
+| E18 | List mode has no Open button. One click on a row opens the run; Return does the same. This changes E14. |
+| E19 | The decoder runs in `av-proxy` (amendment A2, survey D11). It keys on host `api.anthropic.com`, method POST and path `/v1/messages`, never on a schema (survey D12). Other hosts stay plain `net` rows. |
+| E20 | A tool call is two events joined by `toolUseId`: the call (status `running`, read from the model's answer) and the result (status `ok` or `error`, read from the next request). No event is updated after its insert. This replaces survey D14 and D15, and keeps the hash chain possible at insert. |
+| E21 | The decoder sends each event when its part is complete (a content block ends, a request is read), not when the exchange ends. Survey D19 (a start record for an exchange) is not built. |
+| E22 | Threads: the decoder keeps, per run, a bounded set of chain hashes over the normalised messages of a request (role and content, without cache marks). A message whose chain hash is new gives events. A request without `tools` is a side call: its events carry `side`. |
+| E23 | Trust (survey D13, amendment A3): events read from a request have source `host.gateway`, trust `agent`; events read from an answer have trust `host`. |
+| E24 | The window's size: 200,000 tokens, or 1,000,000 when the request's `anthropic-beta` header names `context-1m`. The contract marks this as a rule of the adapter. Cost is not reported for a subscription; the panel then hides the row. |
+| E25 | Capture: `av-proxy` sends the headers and the body of every inspected request and answer as `capture` records. A part keeps at most 1 MiB and is marked cut beyond it; a run keeps at most 256 MiB, then capture stops with one `system` event. The values of `authorization`, `proxy-authorization`, `x-api-key`, `cookie` and `set-cookie` are replaced by `[redacted]` in the proxy. The daemon only joins, hashes and stores the bytes as blobs of the `net` event; it never parses them. |
+| E26 | Capture and decoding never slow or fail the traffic: bounded queues, a full queue drops and marks a gap, a panic is recovered. With both on and off the guest receives the same bytes. |
+| E27 | One new call `eventBlob(run, event, name)` returns at most 4 MiB of one blob that the event names. The XPC protocol number rises to 4. |
+| E28 | A row opens a window made for its kind (amendment C15 replaces the expansion in place of spec 5.5): a request has Overview, Request and Response (headers as a table, the body as ordered JSON when it is JSON, else as text); a tool has Input, Result and Details; a prompt, an answer and a note have Text and Details; every other kind has Details. The app parses captured bytes only to show them, bounded by the 1 MiB of a part. |
+| E29 | The Timeline gets a header with the lanes Input, Model and Tools and the views Duration, Turns and Calls; rows are grouped by turn. |
+| E30 | Building goes to the smaller builders, also for boundary code (the owner's usage rule); one independent review, one round of fixes (E12). |
+
+### Tasks
+
+One owner per file. Order: G1 and A1 side by side; then G2 and D1 side by side; then A2; S1
+(session settings) is planned in section 3d when its survey is read.
+
+| Task | Builder | Files | What |
+|---|---|---|---|
+| G1 | Go, boundary | `gateway/internal/wire/*` | Records `event` and `capture`, the field `captureKey` of `exchange`, limits, strict decoding, fixtures, fuzz |
+| G2 | Go, boundary | new `gateway/internal/anthropic/`, `gateway/internal/proxy/*`, `gateway/cmd/av-proxy/main.go` | The decoder (E19 to E24), the capture tee (E25, E26), the negative tests of the survey, section "Wave 2" |
+| D1 | Swift, boundary | `daemon/aviaryd/Gateway/GatewayWire.swift`, `RecordSink.swift`, `daemon/aviaryd/Storage/Event*.swift`, `daemon/aviaryd/Daemon/Service/EventRequests.swift`, `shared/AviaryKit/Sources/AviaryKit/XPC/*`, their tests | The Swift mirror of G1, events written from `event` records, captures joined to the `net` event as blobs, `eventBlob`, protocol 4 |
+| A1 | App | `apps/Aviary/Features/Runs/*`, `apps/Aviary/Core/Sources/{SessionUse,EventRows,RunTimelineModel,TraceLanes,EventDetail}.swift` and tests, `apps/Aviary/DesignSystem/Components/{TimelineRow,SessionPanel,SwimlaneStrip,EventDetailWindow,JSONText}.swift`, render tests, `RENDER_NAMES` | E18, E28 without captured bytes, E29, the panel per the contract, one shared `EventFeed`, removal of `RunDetailPane.swift` and `RunInfoTab.swift` |
+| A2 | App | as A1, and `apps/Aviary/Core/Sources/DaemonClient.swift` | The Request and Response tabs and long text through `eventBlob` |
+
+## 3d. Session settings (3 December 2026)
+
+What exists (survey of 3 December): the only change to a running run is `allow-rule`, which
+adds one rule without a credential (spec 13.8); the daemon call `allowRule` exists and no
+client uses it; nothing reads a live run's policy back; there is no remove.
+
+| Id | Ruling |
+|---|---|
+| E31 | The right panel gets a part "Session settings". It shows, read from the daemon and refreshed with the events: the profile, the network mode (allowlist or open), the rules (host, port, methods, paths, whether a credential is attached, whether the rule was added during the run), the credential slots by name, the file mode, how changes are applied, and whether the agent runs with its own permission prompts off. |
+| E32 | Changes while the run is live: add an allowed host (the existing `allowRule`), and remove a rule that was added during the run (new control message `remove-rule`, amendment C16 to spec 13.8). A rule of the start configuration and any rule with a credential cannot be removed. A removal counts for new requests; an open connection goes on. Both changes are written as a `system` event of the host, so the trace shows who changed what and when. |
+| E33 | Not built: switching the network mode of a live run (spec 13.8, TODO-9). It touches all three helpers and is the owner's decision. The panel shows the mode and says that it is fixed for the run. |
+| E34 | New call `runPolicy(run)`, read only. The daemon keeps the full rules of a live gateway, not only their ids. For an ended run the call gives the frozen configuration and the ids added during the run. |
+
+Tasks, each done by the builder that owns the files: G3 (Go: `remove-rule` in `wire`,
+`av-proxy` and `av-injector`, with tests that a start rule and a credential rule are
+refused), D2 (Swift: the push, `runPolicy`, `removeRule`, the events), A3 (app: the part in
+the panel and its model).
+
+### Review and outcome of wave 2 (3 December 2026)
+
+| Id | Ruling |
+|---|---|
+| E35 | One independent review of the trust-boundary code found no High finding, 3 Medium and 8 Low. One round of fixes closed all of them. M1: a late HTTP/2 handler could panic `av-proxy` through the stream's wait counter; the stream now refuses a late exchange under a lock. M2: a closed connection held its stream slot while capture drained; the slot is now freed at once. M3: a hostile JSON body froze the app; formatting is now done once, off the view, with caps of 256 KiB of input and 1 MiB of output. No second review pass, by the owner's rule. |
+| E36 | Redaction in capture goes by header name: the five names of E25 and any name that ends in `-api-key`, `-token`, `-secret` or `-auth`, plus `x-auth-token` and `x-amz-security-token`. `av-proxy` never sees an injected value, since the swap happens in `av-injector` after it. A value the guest sends under another name is stored as sent. |
+| E37 | `agentSkipsPermissions` is always false for now: the run code does not pass `skipPermissionsArgs` to the agent. |
+
+Gate on 3 December 2026, run by the managing session after the fixes: `go test -race ./...`,
+`swift build --build-tests`, the eight Swift test targets, `make lint`, `make test-xcode` and
+`make app` all passed. Not run: `make m4-gate` and any run on a real VM.
+
+
 ## 4. Done when
 
 - Every acceptance command of T1 to T5 passes, and `make m4-gate` passes.

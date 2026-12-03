@@ -91,6 +91,60 @@ public struct EventsPage: Codable, Sendable, Equatable {
     }
 }
 
+/// `eventBlob(request)`: one blob that an event names (M5 ruling E27, protocol 4). The names
+/// are the keys of the event's `blobs`: `text`, `requestHeaders`, `requestBody`,
+/// `responseHeaders` and `responseBody`.
+public struct EventBlobRequest: Codable, Sendable, Equatable {
+    /// The most bytes one reply carries.
+    public static let maxBytes = 4 << 20
+    /// The longest blob name.
+    public static let maxNameLength = 32
+
+    public var runId: String
+    public var eventId: Int
+    /// 1 to `maxNameLength` characters of `A-Z` and `a-z`.
+    public var name: String
+
+    public init(runId: String, eventId: Int, name: String) {
+        self.runId = runId
+        self.eventId = eventId
+        self.name = name
+    }
+
+    /// True when `name` has the form of a blob name.
+    public static func isValidName(_ name: String) -> Bool {
+        let bytes = name.utf8
+        return !bytes.isEmpty && bytes.count <= maxNameLength
+            && bytes.allSatisfy { ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) }
+    }
+
+    /// The first rule the request breaks, as an `invalidState` error; nil when it is sound.
+    public var violation: AviaryError? {
+        if eventId < 1 {
+            return AviaryError(.invalidState, message: "eventId must be 1 or more.")
+        }
+        if !Self.isValidName(name) {
+            return AviaryError(
+                .invalidState,
+                message: "name must be 1 to \(Self.maxNameLength) letters from A to Z.")
+        }
+        return nil
+    }
+}
+
+/// The reply of `eventBlob`.
+public struct EventBlobReply: Codable, Sendable, Equatable {
+    /// The first `EventBlobRequest.maxBytes` bytes of the blob at most.
+    public var data: Data
+    /// The blob is longer than `data`.
+    public var cut: Bool
+
+    public init(data: Data, cut: Bool) {
+        self.data = data
+        self.cut = cut
+    }
+}
+
 /// `networkCoverage(runId)`: the numbers of the coverage strip (spec 5.8), counted from the
 /// `connections` and `drop_counters` tables.
 public struct NetworkCoverage: Codable, Sendable, Equatable {

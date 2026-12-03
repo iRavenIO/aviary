@@ -106,9 +106,12 @@ func fuzzBody(f *testing.F, typ Type) {
 func FuzzDecodeStart(f *testing.F)          { fuzzBody(f, TypeStart) }
 func FuzzDecodeInjectorConfig(f *testing.F) { fuzzBody(f, TypeInjectorConfig) }
 func FuzzDecodeAllowRule(f *testing.F)      { fuzzBody(f, TypeAllowRule) }
+func FuzzDecodeRemoveRule(f *testing.F)     { fuzzBody(f, TypeRemoveRule) }
 func FuzzDecodeStop(f *testing.F)           { fuzzBody(f, TypeStop) }
 func FuzzDecodeConnection(f *testing.F)     { fuzzBody(f, TypeConnection) }
 func FuzzDecodeExchange(f *testing.F)       { fuzzBody(f, TypeExchange) }
 func FuzzDecodeDropCounters(f *testing.F)   { fuzzBody(f, TypeDropCounters) }
 func FuzzDecodeAlert(f *testing.F)          { fuzzBody(f, TypeAlert) }
 func FuzzDecodeCACertificate(f *testing.F)  { fuzzBody(f, TypeCACertificate) }
+func FuzzDecodeEvent(f *testing.F)          { fuzzBody(f, TypeEvent) }
+func FuzzDecodeCapture(f *testing.F)        { fuzzBody(f, TypeCapture) }

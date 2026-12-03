@@ -23,6 +23,13 @@ final class FakeEvents: EventReading {
         calls.withLock { $0.append("coverage:\(run.rawValue)") }
         return NetworkCoverage(connections: 1)
     }
+
+    func eventBlob(_ request: EventBlobRequest, run: RunID) async throws(AviaryError)
+        -> EventBlobReply
+    {
+        calls.withLock { $0.append("blob:\(run.rawValue):\(request.eventId):\(request.name)") }
+        return EventBlobReply(data: Data([7]), cut: false)
+    }
 }
 
 private func ask<T: Decodable & Sendable>(
@@ -264,5 +271,127 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         }.get()
         #expect(known == NetworkCoverage())
         await store.remove()
+    }
+
+    // MARK: eventBlob (ruling E27)
+
+    /// Adds an event with `blobs` to `run` and returns its id.
+    private func addEvent(
+        _ store: Store, run: RunID, blobs: [String: String]
+    ) async throws -> Int {
+        try await store.database.write { db in
+            try db.appendEvent(
+                Event(
+                    runId: run, id: 0, ts: 1, kind: .net, source: .hostGateway, trust: .host,
+                    summary: "POST api/x", status: .ok,
+                    blobs: .object(blobs.mapValues { .string($0) }))
+            ).id
+        }
+    }
+
+    @Test func eventBlobReturnsTheBlobAndCutsAtFourMebibytes() async throws {
+        let store = try Store()
+        let live = RunID(generator: ULIDGenerator())
+        try await store.addRun(live, events: 0)
+        let blobs = try #require(BlobStore.beside(store.database))
+        let small = try blobs.put(Data("hello".utf8))
+        let big = Data(repeating: 0x61, count: EventBlobRequest.maxBytes + 10)
+        let large = try blobs.put(big)
+        let id = try await addEvent(
+            store, run: live, blobs: ["text": small, "responseBody": large])
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let api = api(StoredEvents(database: store.database), fixture)
+
+        let one = try await ask(EventBlobReply.self) {
+            api.eventBlob(
+                request: encode(EventBlobRequest(runId: live.rawValue, eventId: id, name: "text")),
+                reply: $0)
+        }.get()
+        #expect(one.data == Data("hello".utf8) && !one.cut)
+        let two = try await ask(EventBlobReply.self) {
+            api.eventBlob(
+                request: encode(
+                    EventBlobRequest(runId: live.rawValue, eventId: id, name: "responseBody")),
+                reply: $0)
+        }.get()
+        #expect(two.data.count == EventBlobRequest.maxBytes && two.cut)
+        #expect(two.data == big.prefix(EventBlobRequest.maxBytes))
+        await store.remove()
+    }
+
+    /// Security negative test: another run's event, an event or a name that is not there, a
+    /// name that is not a name, and a stored value that is not a hash all give an error and no
+    /// bytes. The service is not called for a bad name.
+    @Test func eventBlobRefusesWhatItShouldNotServe() async throws {
+        let store = try Store()
+        let mine = RunID(generator: ULIDGenerator())
+        let other = RunID(generator: ULIDGenerator())
+        try await store.addRun(mine, events: 1)
+        try await store.addRun(other, events: 0)
+        let blobs = try #require(BlobStore.beside(store.database))
+        let secret = try blobs.put(Data("other run's bytes".utf8))
+        _ = try await addEvent(store, run: other, blobs: ["text": secret])
+        _ = try await addEvent(store, run: other, blobs: ["text": secret])
+        let otherId = try await addEvent(store, run: other, blobs: ["text": secret])
+        let traversal = try await addEvent(
+            store, run: mine, blobs: ["text": "../../../etc/passwd"])
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let api = api(StoredEvents(database: store.database), fixture)
+        func request(_ run: String, _ id: Int, _ name: String) async -> Result<
+            EventBlobReply, AviaryError
+        > {
+            await EventAPITests.askBlob(
+                api, encode(EventBlobRequest(runId: run, eventId: id, name: name)))
+        }
+
+        // Event 3 exists in the other run only.
+        #expect(code(await request(mine.rawValue, otherId, "text")) == .notFound)
+        // Event 1 of this run has no blobs; another run's blob name does not leak across.
+        #expect(code(await request(mine.rawValue, 1, "text")) == .notFound)
+        #expect(code(await request(mine.rawValue, 9999, "text")) == .notFound)
+        // The name is missing.
+        #expect(code(await request(other.rawValue, otherId, "requestBody")) == .notFound)
+        // The stored value is not a hash: never read as a path.
+        #expect(code(await request(mine.rawValue, traversal, "text")) == .notFound)
+        // The run is unknown.
+        let unknown = RunID(generator: ULIDGenerator()).rawValue
+        #expect(code(await request(unknown, 1, "text")) == .notFound)
+        #expect(code(await request("../x", 1, "text")) == .notFound)
+        // A bad name or id is refused before the service.
+        let fake = FakeEvents()
+        let guarded = self.api(fake, fixture)
+        for bad in ["", "a1", "a_b", "../x", "text\n", String(repeating: "a", count: 33)] {
+            let result = await EventAPITests.askBlob(
+                guarded, encode(EventBlobRequest(runId: mine.rawValue, eventId: 1, name: bad)))
+            #expect(code(result) == .invalidState, "name \(bad.debugDescription)")
+        }
+        let zero = await EventAPITests.askBlob(
+            guarded, encode(EventBlobRequest(runId: mine.rawValue, eventId: 0, name: "text")))
+        #expect(code(zero) == .invalidState)
+        let tooLarge = await EventAPITests.askBlob(
+            guarded, Data(count: DaemonAPI.Limit.requestBytes + 1))
+        #expect(code(tooLarge) == .invalidState)
+        #expect(fake.calls.withLock { $0 }.isEmpty)
+        await store.remove()
+    }
+
+    private static func askBlob(_ api: DaemonAPI, _ request: Data) async -> Result<
+        EventBlobReply, AviaryError
+    > {
+        await ask(EventBlobReply.self) { api.eventBlob(request: request, reply: $0) }
+    }
+
+    @Test func eventBlobReachesTheServiceForAGoodRequest() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let fake = FakeEvents()
+        let api = api(fake, fixture)
+        let reply = try await Self.askBlob(
+            api, encode(EventBlobRequest(runId: run, eventId: 4, name: "requestBody"))
+        ).get()
+        #expect(reply.data == Data([7]))
+        #expect(fake.calls.withLock { $0 } == ["blob:\(run):4:requestBody"])
     }
 }

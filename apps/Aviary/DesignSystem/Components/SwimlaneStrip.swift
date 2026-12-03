@@ -3,15 +3,20 @@ import SwiftUI
 /// Three lanes, Input, Model and Tools, with coloured segments over the run's duration; gaps
 /// as amber bands across all lanes, alerts as red lines (4.6, 5.4). Marks are at least 4 pt
 /// wide. The strip extends smoothly as the run grows; with Reduce Motion on it does not
-/// animate (4.8).
+/// animate (4.8). The x axis is in any unit the caller picks: seconds, turns or model calls.
+/// With `onSelect` a click on a mark gives the id of its item.
 public struct SwimlaneStrip: View {
     let items: [SwimlaneItem]
     let duration: TimeInterval
+    let onSelect: ((Int) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(items: [SwimlaneItem], duration: TimeInterval) {
+    public init(
+        items: [SwimlaneItem], duration: TimeInterval, onSelect: ((Int) -> Void)? = nil
+    ) {
         self.items = items
         self.duration = duration
+        self.onSelect = onSelect
     }
 
     public var body: some View {
@@ -54,6 +59,15 @@ public struct SwimlaneStrip: View {
                             .fill(colour(item))
                             .frame(width: frame.width, height: SwimlaneMetrics.segmentHeight)
                             .offset(x: frame.x)
+                        if onSelect != nil {
+                            // A wider target than the mark, so a thin mark can be hit.
+                            let hit = max(frame.width, SwimlaneMetrics.hitWidth)
+                            Color.clear
+                                .frame(width: hit, height: SwimlaneMetrics.laneHeight)
+                                .contentShape(Rectangle())
+                                .offset(x: max(0, frame.x - (hit - frame.width) / 2))
+                                .onTapGesture { onSelect?(item.id) }
+                        }
                     }
                 }
                 .frame(height: SwimlaneMetrics.laneHeight)
@@ -103,6 +117,8 @@ private enum SwimlaneMetrics {
     // segment is a little shorter than its lane.
     static let laneHeight = (cardHeight - 2 * Tokens.Spacing.s) / 3
     static let segmentHeight = 10.0
+    /// The narrowest click target of a mark.
+    static let hitWidth = 12.0
     // Spec is silent on the strength of the amber band; the tint used elsewhere is 14%, a
     // band over marks needs more to be seen.
     static let bandOpacity = 0.35

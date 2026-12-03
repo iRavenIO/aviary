@@ -727,15 +727,26 @@ public struct RunGatewayAccess: Sendable {
     public var push: @Sendable (VMID, GatewayRule) throws(AviaryError) -> Void
     /// Stops the VM's gateway if it still runs.
     public var stop: @Sendable (VMID) async -> Void
+    /// Takes a rule added during the run out of the VM's gateway.
+    public var remove: @Sendable (VMID, String) throws(AviaryError) -> Void
+    /// The rules and the mode in force in the VM's gateway.
+    public var policy: @Sendable (VMID) -> RunGateway.LivePolicy?
 
     public init(
         certificate: @escaping @Sendable (VMID) -> String?,
         push: @escaping @Sendable (VMID, GatewayRule) throws(AviaryError) -> Void,
-        stop: @escaping @Sendable (VMID) async -> Void
+        stop: @escaping @Sendable (VMID) async -> Void,
+        remove: @escaping @Sendable (VMID, String) throws(AviaryError) -> Void = {
+            _, _ throws(AviaryError) in
+            throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
+        },
+        policy: @escaping @Sendable (VMID) -> RunGateway.LivePolicy? = { _ in nil }
     ) {
         self.certificate = certificate
         self.push = push
         self.stop = stop
+        self.remove = remove
+        self.policy = policy
     }
 
     /// The gateways of `network`.
@@ -749,7 +760,15 @@ public struct RunGatewayAccess: Sendable {
                 }
                 try gateway.push(allowRule: rule)
             },
-            stop: { await network.gateway(for: $0)?.stop() })
+            stop: { await network.gateway(for: $0)?.stop() },
+            remove: { vm, id throws(AviaryError) in
+                guard let gateway = network.gateway(for: vm) else {
+                    throw AviaryError(
+                        .invalidState, message: "The run's network gateway is not running.")
+                }
+                try gateway.push(removeRule: id)
+            },
+            policy: { network.gateway(for: $0)?.livePolicy() })
     }
 }
 
@@ -893,6 +912,20 @@ public final class LiveRunGateways: RunGateways {
                     + "cannot be added to it.")
         }
         try access.push(vm, allowRule)
+    }
+
+    public func push(removeRule id: String, run: RunID) async throws(AviaryError) {
+        guard let vm = plans.vm(of: .run(run)) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(run.rawValue) has no running network gateway, so no rule "
+                    + "can be removed.")
+        }
+        try access.remove(vm, id)
+    }
+
+    public func livePolicy(run: RunID) -> RunGateway.LivePolicy? {
+        plans.vm(of: .run(run)).flatMap { access.policy($0) }
     }
 
     public func release(run: RunID) async {

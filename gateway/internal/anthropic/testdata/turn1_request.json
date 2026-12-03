@@ -1,0 +1,9 @@
+{"model":"claude-sonnet-4-5","max_tokens":8192,"stream":true,
+ "system":[{"type":"text","text":"You are a coding agent working in a sandbox.","cache_control":{"type":"ephemeral"}},{"type":"text","text":"Answer briefly."}],
+ "tools":[{"name":"Bash","description":"Run a shell command","input_schema":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}],
+ "messages":[
+  {"role":"user","content":[
+   {"type":"text","text":"<system-reminder>\nToday is a test day.\n</system-reminder>"},
+   {"type":"text","text":"List the files in the current folder.","cache_control":{"type":"ephemeral"}}
+  ]}
+ ]}

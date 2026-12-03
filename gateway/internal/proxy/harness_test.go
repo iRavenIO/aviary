@@ -35,12 +35,29 @@ const (
 
 // syncBuffer is a buffer that the race detector accepts.
 type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-	err error
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	err  error
+	gate chan struct{} // when set, a write waits until it is closed
+}
+
+// block makes every later write wait; the returned function lets them go.
+func (b *syncBuffer) block() (release func()) {
+	g := make(chan struct{})
+	b.mu.Lock()
+	b.gate = g
+	b.mu.Unlock()
+	var once sync.Once
+	return func() { once.Do(func() { close(g) }) }
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	g := b.gate
+	b.mu.Unlock()
+	if g != nil {
+		<-g
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.err != nil {
@@ -106,6 +123,9 @@ type fakeInjector struct {
 	// openErr, when set, is what Open returns.
 	openErr error
 	wg      sync.WaitGroup
+	// script, when set, writes the answer instead of the fixed "ok". It gets
+	// the stream to the proxy, the request and its body.
+	script func(c net.Conn, req *http.Request, body []byte)
 }
 
 func (f *fakeInjector) Open() (net.Conn, error) {
@@ -138,7 +158,12 @@ func (f *fakeInjector) Open() (net.Conn, error) {
 		}
 		f.mu.Lock()
 		f.got = append(f.got, seen{head: h, req: req, body: body})
+		script := f.script
 		f.mu.Unlock()
+		if script != nil {
+			script(b, req, body)
+			return
+		}
 		_, _ = io.WriteString(b, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: text/plain\r\n\r\nok")
 	}()
 	return a, nil

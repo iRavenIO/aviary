@@ -30,6 +30,14 @@ import Synchronization
 /// Alerts (ruling G5) become an `events` row (kind `alert`, source `host.gateway`, status
 /// `blocked`) and always go to `onAlert`, after the write, whether or not the write succeeded.
 /// `caCertificate` records are not the sink's business and are ignored.
+///
+/// Events and captures (M5 wave 2, rulings E19 to E25). An `event` record from `av-proxy`
+/// becomes one row of `events` through `appendEvent`: source `host.gateway`, trust `agent` for
+/// what the agent sent (origin `request`) and `host` for what the answer said (origin
+/// `response`, E23). A text goes to a blob named `text`. No event is updated after its insert
+/// (E20). `capture` chunks are joined in memory (`CaptureJoin`, bounded) and stored as blobs of
+/// the `net` or `blocked` event of the exchange whose `captureKey` names them. The sink never
+/// reads these bytes. Only `av-proxy` sends either record; from another helper they are refused.
 public final class RecordSink: Sendable {
     // Ruling G17: starting values in named constants; the specification gives no numbers.
 
@@ -115,6 +123,12 @@ public final class RecordSink: Sendable {
         public var failedRows = 0
         /// Rows written.
         public var writtenRows = 0
+        /// `event` and `capture` records from a helper other than `av-proxy`.
+        public var refused = 0
+        /// Captured parts and exchanges dropped for order, size or room.
+        public var captureDrops = 0
+        /// Blobs that could not be stored; the event is written without them.
+        public var blobFailures = 0
     }
 
     /// The stored id of a helper's connection or exchange id (see the type's comment).
@@ -133,9 +147,10 @@ public final class RecordSink: Sendable {
 
     fileprivate enum Item: Sendable {
         case connection(GatewayHelper, GatewayConnection)
-        case exchange(GatewayHelper, GatewayExchange)
+        case exchange(GatewayHelper, GatewayExchange, CaptureJoin.Taken?)
         case drops([GatewayDropCounter])
         case alert(GatewayHelper, GatewayAlert)
+        case event(GatewayHelper, GatewayEvent)
 
         var isAlert: Bool {
             if case .alert = self { return true }
@@ -164,6 +179,7 @@ public final class RecordSink: Sendable {
         var pending: [Entry] = []
         var queued: [VMID: Queued] = [:]
         var dropTotals: [VMID: [DropKey: GatewayDropCounter]] = [:]
+        var captures: [VMID: CaptureJoin] = [:]
         var unboundLogged: Set<VMID> = []
         var unboundFaultLines = 0
         var overflowSinceLog = 0
@@ -181,6 +197,10 @@ public final class RecordSink: Sendable {
     private let log: @Sendable (String) -> Void
     private let onAlert: @Sendable (RunID, GatewayAlert) -> Void
     private let limits: Limits
+    /// Where captured parts and long texts go. Nil when the data folder cannot be opened, and
+    /// then no blob is written. Spec is silent: it is found from the database's own folder, so a
+    /// sink can never reach a folder other than its database's.
+    private let blobs: BlobRefs?
     private let state = Mutex(State())
 
     /// - Parameters:
@@ -196,8 +216,13 @@ public final class RecordSink: Sendable {
     ) {
         self.database = database
         self.limits = limits
+        self.blobs = Self.blobRefs(for: database)
         self.log = log
         self.onAlert = onAlert
+    }
+
+    private static func blobRefs(for database: AviaryDatabase) -> BlobRefs? {
+        BlobStore.beside(database).map { BlobRefs(database: database, store: $0) }
     }
 
     /// The counts so far.
@@ -206,7 +231,10 @@ public final class RecordSink: Sendable {
     /// Writes the records of `vm` from now on under `run`.
     public func bind(vm: VMID, run: RunID) {
         state.withLock { s in
-            if s.bindings[vm] != run { s.dropTotals[vm] = nil }
+            if s.bindings[vm] != run {
+                s.dropTotals[vm] = nil
+                s.captures[vm]?.clear()
+            }
             s.bindings[vm] = run
             s.unboundLogged.remove(vm)
         }
@@ -218,6 +246,8 @@ public final class RecordSink: Sendable {
         state.withLock { s in
             s.bindings[vm] = nil
             s.dropTotals[vm] = nil
+            // Captures of a run that ends are dropped (E25). Exchanges already taken are written.
+            s.captures[vm]?.clear()
         }
         await flush()
     }
@@ -253,7 +283,27 @@ public final class RecordSink: Sendable {
             let item: Item
             switch record.message {
             case .connection(let c): item = .connection(record.helper, c)
-            case .exchange(let e): item = .exchange(record.helper, e)
+            case .exchange(let e):
+                var taken: CaptureJoin.Taken?
+                if e.captureKey != 0, record.helper == .proxy {
+                    taken = s.captures[vm]?.take(e.captureKey)
+                }
+                item = .exchange(record.helper, e, taken)
+            case .event(let e):
+                guard record.helper == .proxy else {
+                    s.counters.refused += 1
+                    return .nothing
+                }
+                item = .event(record.helper, e)
+            case .capture(let c):
+                guard record.helper == .proxy else {
+                    s.counters.refused += 1
+                    return .nothing
+                }
+                let before = s.captures[vm]?.dropTotal ?? 0
+                s.captures[vm, default: CaptureJoin()].add(c)
+                s.counters.captureDrops += (s.captures[vm]?.dropTotal ?? 0) - before
+                return .nothing
             case .alert(let a): item = .alert(record.helper, a)
             case .dropCounters(let counters):
                 item = .drops(Self.updateDrops(&s, vm, record.helper, counters, limits))
@@ -265,6 +315,7 @@ public final class RecordSink: Sendable {
                 ? queued.alerts >= limits.maxQueuedAlertsPerVM
                 : queued.records >= limits.maxQueuedRecordsPerVM
             if full {
+                if case .exchange(_, _, let taken?) = item { Self.release(&s, vm, taken.size) }
                 s.counters.overflow += 1
                 s.overflowSinceLog += 1
                 let now = ContinuousClock.now
@@ -292,6 +343,14 @@ public final class RecordSink: Sendable {
     }
 
     // MARK: Queue
+
+    /// The bytes of a taken exchange are written or dropped; the join stops counting them.
+    private static func release(_ s: inout State, _ vm: VMID, _ size: Int) {
+        guard var join = s.captures[vm] else { return }
+        s.captures[vm] = nil
+        join.release(size)
+        if join.openExchanges > 0 || join.heldBytes > 0 { s.captures[vm] = join }
+    }
 
     /// Keeps the helper's totals and returns the summed rows of the kinds it reported.
     private static func updateDrops(
@@ -367,19 +426,60 @@ public final class RecordSink: Sendable {
         var firstError: String?
     }
 
+    /// Stores the parts of a captured exchange and the text of an event as blobs of the run, and
+    /// returns their hashes by the name the event's `blobs` gives them.
+    private func storeBlobs(of entry: Entry) async -> (shas: [String: String], failures: Int) {
+        var shas: [String: String] = [:]
+        var failures = 0
+        var wanted: [(name: String, data: Data)] = []
+        switch entry.item {
+        case .exchange(_, _, let taken?):
+            for part in CaptureJoin.Part.allCases {
+                if let joined = taken.parts[part] { wanted.append((part.blobName, joined.bytes)) }
+            }
+        case .event(_, let e) where !e.text.isEmpty:
+            wanted.append(("text", Data(e.text.utf8)))
+        default:
+            break
+        }
+        for (name, data) in wanted {
+            guard let blobs else {
+                failures += 1
+                continue
+            }
+            do {
+                shas[name] = try await blobs.store(data, for: entry.run)
+            } catch {
+                failures += 1
+            }
+        }
+        return (shas, failures)
+    }
+
     private func write(_ batch: [Entry]) async {
         guard !batch.isEmpty else { return }
         var start = 0
         while start < batch.count {
             let chunk = Array(batch[start..<min(start + limits.batchRecords, batch.count)])
             start += chunk.count
+            // The blobs are stored first, each in its own transaction (the one of `BlobRefs`),
+            // so an event never names a blob that is not there. If the row then fails, the
+            // blob stays referenced by its run and goes with the run's other blobs.
+            var shas: [[String: String]] = []
+            var blobFailures = 0
+            for entry in chunk {
+                let stored = await storeBlobs(of: entry)
+                shas.append(stored.shas)
+                blobFailures += stored.failures
+            }
+            let named = shas
             let outcome: Outcome
             do {
                 outcome = try await database.write { db in
                     var outcome = Outcome()
-                    for entry in chunk {
+                    for (index, entry) in chunk.enumerated() {
                         do {
-                            try db.writeGatewayEntry(entry.run, entry.item)
+                            try db.writeGatewayEntry(entry.run, entry.item, blobs: named[index])
                             outcome.written += 1
                         } catch {
                             outcome.failed += 1
@@ -402,7 +502,11 @@ public final class RecordSink: Sendable {
             state.withLock { s in
                 s.counters.writtenRows += outcome.written
                 s.counters.failedRows += outcome.failed
+                s.counters.blobFailures += blobFailures
                 for entry in chunk {
+                    if case .exchange(_, _, let taken?) = entry.item {
+                        Self.release(&s, entry.vm, taken.size)
+                    }
                     guard var queued = s.queued[entry.vm] else { continue }
                     if entry.item.isAlert {
                         queued.alerts -= 1
@@ -422,17 +526,23 @@ public final class RecordSink: Sendable {
 extension GRDB.Database {
     /// One record in its own savepoint, so a record that fails leaves no part of itself and
     /// the rest of the batch is still written.
-    fileprivate func writeGatewayEntry(_ run: RunID, _ item: RecordSink.Item) throws {
+    fileprivate func writeGatewayEntry(
+        _ run: RunID, _ item: RecordSink.Item, blobs: [String: String]
+    ) throws {
         try inSavepoint {
-            try writeGatewayItem(run, item)
+            try writeGatewayItem(run, item, blobs: blobs)
             return .commit
         }
     }
 
-    private func writeGatewayItem(_ run: RunID, _ item: RecordSink.Item) throws {
+    private func writeGatewayItem(
+        _ run: RunID, _ item: RecordSink.Item, blobs: [String: String]
+    ) throws {
         switch item {
         case .connection(let helper, let c): try upsertGatewayConnection(run, helper, c)
-        case .exchange(let helper, let e): try upsertGatewayExchange(run, helper, e)
+        case .exchange(let helper, let e, let taken):
+            try upsertGatewayExchange(run, helper, e, taken: taken, blobs: blobs)
+        case .event(_, let e): try insertGatewayEvent(run, e, blobs: blobs)
         case .drops(let counters):
             for counter in counters { try replaceGatewayDropCounter(run, counter) }
         case .alert(let helper, let a): try insertGatewayAlert(run, helper, a)
@@ -475,34 +585,51 @@ extension GRDB.Database {
     }
 
     /// The decision is `allowed` or `blocked` (the wire refuses anything else), so the
-    /// `blocked` column holds it in full. Bodies are not stored in M3 (ruling G8):
-    /// `requestBlob`, `responseBlob`, `timings` and `tls` stay empty.
+    /// `blocked` column holds it in full. `requestBlob` and `responseBlob` hold the hashes of the
+    /// captured bodies when there are any (ruling E25); `timings` and `tls` stay empty.
     private func upsertGatewayExchange(
-        _ run: RunID, _ helper: GatewayHelper, _ e: GatewayExchange
+        _ run: RunID, _ helper: GatewayHelper, _ e: GatewayExchange,
+        taken: CaptureJoin.Taken?, blobs: [String: String]
     ) throws {
         let isNew = try !exchangeExists(run, RecordSink.storedID(helper, e.id))
         try execute(
             sql: """
                 INSERT INTO exchanges (runId, id, connectionId, ts, method, host, path, status,
-                    bytesUp, bytesDown, durationMs, ruleId, blocked, reason)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    bytesUp, bytesDown, durationMs, ruleId, blocked, reason, requestBlob,
+                    responseBlob)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (runId, id) DO UPDATE SET
                     connectionId = excluded.connectionId, ts = excluded.ts,
                     method = excluded.method, host = excluded.host, path = excluded.path,
                     status = excluded.status, bytesUp = excluded.bytesUp,
                     bytesDown = excluded.bytesDown, durationMs = excluded.durationMs,
                     ruleId = excluded.ruleId, blocked = excluded.blocked,
-                    reason = excluded.reason
+                    reason = excluded.reason,
+                    requestBlob = COALESCE(excluded.requestBlob, requestBlob),
+                    responseBlob = COALESCE(excluded.responseBlob, responseBlob)
                 """,
             arguments: [
                 run.rawValue, RecordSink.storedID(helper, e.id),
                 RecordSink.storedID(helper, e.connectionId), e.ts, e.method, e.host, e.path,
                 e.status == 0 ? nil : e.status, Self.count(e.bytesUp), Self.count(e.bytesDown),
                 Self.count(e.durationMs), Self.text(e.ruleId), e.decision == "blocked" ? 1 : 0,
-                Self.text(e.reason),
+                Self.text(e.reason), blobs["requestBody"], blobs["responseBody"],
             ])
         // A request shows when it ends (ruling E7); a repeated record adds no second event.
-        if isNew { try appendEvent(Self.exchangeEvent(run, helper, e)) }
+        if isNew {
+            var event = Self.exchangeEvent(run, helper, e)
+            if !blobs.isEmpty {
+                event.blobs = .object(blobs.mapValues { .string($0) })
+                if case .object(var attrs)? = event.attrs, let taken {
+                    if taken.parts[.requestBody]?.cut == true { attrs["requestBodyCut"] = .int(1) }
+                    if taken.parts[.responseBody]?.cut == true {
+                        attrs["responseBodyCut"] = .int(1)
+                    }
+                    event.attrs = .object(attrs)
+                }
+            }
+            try appendEvent(event)
+        }
     }
 
     private func connectionExists(_ run: RunID, _ id: Int64) throws -> Bool {
@@ -530,6 +657,53 @@ extension GRDB.Database {
                 run.rawValue, c.kind, Self.count(c.packets), c.firstTs == 0 ? nil : c.firstTs,
                 c.lastTs == 0 ? nil : c.lastTs,
             ])
+    }
+
+    /// An `event` record of `av-proxy` (rulings E19 to E23, trust contract section 5). The
+    /// wire decoder has checked every field. The event is inserted once and never updated
+    /// (E20). A text is a blob named `text`; its first 8 KiB go to the full-text table.
+    private func insertGatewayEvent(
+        _ run: RunID, _ e: GatewayEvent, blobs: [String: String]
+    ) throws {
+        // The wire allows only these kinds and statuses; the sink checks again, because `alert`
+        // and `blocked` are valid names of the table that a model API must never write.
+        guard let kind = EventKind(rawValue: e.kind),
+            [.system, .user, .assistant, .tool, .context].contains(kind),
+            let status = EventStatus(rawValue: e.status), status != .blocked,
+            e.origin == "request" || e.origin == "response"
+        else { throw AviaryError(.invalidState, message: "An event record has an unknown form.") }
+        var attrs: [String: RecordJSON] = [:]
+        for (key, value) in e.attrs {
+            switch value {
+            case .string(let text): attrs[key] = .string(text)
+            case .int(let number): attrs[key] = .int(number)
+            }
+        }
+        // The sink's own keys win over the sender's.
+        attrs["origin"] = .string(e.origin)
+        if e.textCut { attrs["textCut"] = .int(1) }
+        let event = Event(
+            runId: run, id: 0, ts: e.ts, kind: kind, source: .hostGateway,
+            trust: e.origin == "request" ? .agent : .host,
+            toolUseId: e.toolUseId.isEmpty ? nil : e.toolUseId,
+            summary: Event.truncatedSummary(e.summary), status: status, attrs: .object(attrs),
+            blobs: blobs.isEmpty ? nil : .object(blobs.mapValues { .string($0) }))
+        try appendEvent(event, searchContent: e.text.isEmpty ? nil : Self.searchPrefix(e.text))
+    }
+
+    /// The most bytes of an event's text that go to the full-text table.
+    static let maxSearchBytes = 8 << 10
+
+    /// The first `maxSearchBytes` of `text`, cut at a character.
+    private static func searchPrefix(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        var size = 0
+        for scalar in text.unicodeScalars {
+            size += String(scalar).utf8.count
+            if size > maxSearchBytes { break }
+            out.append(scalar)
+        }
+        return String(out)
     }
 
     /// Spec is silent: how a gateway alert is stored. It is an `events` row of kind `alert`,

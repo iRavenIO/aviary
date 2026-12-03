@@ -36,6 +36,15 @@ public enum GatewayWire {
     public static let maxPathBytes = 8192
     public static let maxALPNBytes = 255
     public static let maxReasonBytes = 1024
+    /// The limits of the `event` and `capture` records (`limits.go`).
+    public static let maxEventSummaryScalars = 200
+    public static let maxEventTextBytes = 64 << 10
+    public static let maxEventAttrs = 32
+    public static let maxAttrKeyBytes = 64
+    public static let maxAttrValueBytes = 1024
+    public static let maxToolUseIDBytes = 128
+    public static let maxCaptureChunkBytes = 256 << 10
+    public static let maxCaptureSeq = 63
     public static let maxDropKindBytes = 64
     public static let maxHeaderNameBytes = 64
     public static let maxPrefixBytes = 32
@@ -283,6 +292,8 @@ public enum GatewayControl: Sendable {
     case start(GatewayStart)
     case injectorConfig(GatewayInjectorConfig)
     case allowRule(GatewayRule)
+    /// Takes the rule with this id out of the live gateway (amendment C16).
+    case removeRule(id: String)
     case stop(reason: String?)
 
     var typeName: String {
@@ -290,6 +301,7 @@ public enum GatewayControl: Sendable {
         case .start: return "start"
         case .injectorConfig: return "injector-config"
         case .allowRule: return "allow-rule"
+        case .removeRule: return "remove-rule"
         case .stop: return "stop"
         }
     }
@@ -432,6 +444,10 @@ extension GatewayWire {
             sink.raw("{\"rule\":")
             emit(rule, into: &sink)
             sink.raw("}")
+        case .removeRule(let id):
+            sink.raw("{\"id\":")
+            sink.string(id)
+            sink.raw("}")
         case .stop(let reason):
             if let reason, !reason.isEmpty {
                 sink.raw("{\"reason\":")
@@ -567,6 +583,8 @@ enum ControlCheck {
             try ranges("allowPrivate", config.allowPrivate)
         case .allowRule(let rule):
             try self.rule("rule", rule)
+        case .removeRule(let id):
+            try Check.identifier("id", id, required: true)
         case .stop(let reason):
             try Check.text("reason", reason ?? "", GatewayWire.maxReasonBytes, required: false)
         }
@@ -719,6 +737,39 @@ public struct GatewayExchange: Sendable, Equatable {
     public var ruleId: String
     public var decision: String
     public var reason: String
+    /// The proxy's own key of this exchange's `capture` records; 0 when nothing was captured.
+    public var captureKey: UInt64 = 0
+}
+
+/// An attrs value of an event: a string or a whole number from 0 to 2^63-1 (trace contract 5).
+public enum GatewayAttr: Sendable, Equatable {
+    case string(String)
+    case int(Int64)
+}
+
+/// One step of the model conversation, read by `av-proxy` from the traffic of a model API
+/// (rulings E19 to E23). The daemon adds the run, the source and the trust.
+public struct GatewayEvent: Sendable, Equatable {
+    public var ts: Int64
+    public var kind: String
+    public var origin: String
+    public var status: String
+    public var toolUseId: String
+    public var summary: String
+    public var attrs: [String: GatewayAttr]
+    public var text: String
+    public var textCut: Bool
+}
+
+/// One chunk of a captured part of an HTTP exchange (ruling E25). The bytes are inert: the
+/// daemon joins, hashes and stores them and never parses them.
+public struct GatewayCapture: Sendable, Equatable {
+    public var exchange: UInt64
+    public var part: String
+    public var seq: Int
+    public var data: [UInt8]
+    public var last: Bool
+    public var cut: Bool
 }
 
 /// One drop counter, the total since the run started.
@@ -746,6 +797,8 @@ public enum GatewayRecordMessage: Sendable, Equatable {
     case exchange(GatewayExchange)
     case dropCounters([GatewayDropCounter])
     case alert(GatewayAlert)
+    case event(GatewayEvent)
+    case capture(GatewayCapture)
     /// The run CA certificate, in canonical PEM (ruling G21).
     case caCertificate(String)
 
@@ -756,6 +809,8 @@ public enum GatewayRecordMessage: Sendable, Equatable {
         case .exchange: return "exchange"
         case .dropCounters: return "drop-counters"
         case .alert: return "alert"
+        case .event: return "event"
+        case .capture: return "capture"
         case .caCertificate: return "ca-certificate"
         }
     }
@@ -775,10 +830,10 @@ public struct GatewayRecord: Sendable, Equatable {
 
 extension GatewayWire {
     private static let controlTypes: Set<String> = [
-        "start", "injector-config", "allow-rule", "stop",
+        "start", "injector-config", "allow-rule", "remove-rule", "stop",
     ]
     private static let recordTypes: Set<String> = [
-        "connection", "exchange", "drop-counters", "alert", "ca-certificate",
+        "connection", "exchange", "drop-counters", "alert", "ca-certificate", "event", "capture",
     ]
 
     /// Decodes one record payload read on a record channel. Refuses everything the Go decoder
@@ -824,6 +879,8 @@ extension GatewayWire {
         case "exchange": message = .exchange(try RecordDecode.exchange(&bodyReader))
         case "drop-counters": message = .dropCounters(try RecordDecode.dropCounters(&bodyReader))
         case "alert": message = .alert(try RecordDecode.alert(&bodyReader))
+        case "event": message = .event(try RecordDecode.event(&bodyReader))
+        case "capture": message = .capture(try RecordDecode.capture(&bodyReader))
         default: message = .caCertificate(try RecordDecode.caCertificate(&bodyReader))
         }
         try bodyReader.end()
@@ -952,6 +1009,7 @@ private enum RecordDecode {
             case "ruleId": e.ruleId = try r.string(path)
             case "decision": e.decision = try r.string(path)
             case "reason": e.reason = try r.string(path)
+            case "captureKey": e.captureKey = try r.uint(path)
             default: throw GatewayWireError(.schema, "$.body: unknown field")
             }
         }
@@ -967,6 +1025,7 @@ private enum RecordDecode {
         for (field, value) in [
             ("id", e.id), ("connectionId", e.connectionId), ("bytesUp", e.bytesUp),
             ("bytesDown", e.bytesDown), ("durationMs", e.durationMs),
+            ("captureKey", e.captureKey),
         ] {
             try Check.count(field, value)
         }
@@ -1075,6 +1134,89 @@ private enum RecordDecode {
         try Check.count("exchangeId", a.exchangeId)
         try Check.text("detail", a.detail, GatewayWire.maxReasonBytes, required: true)
         return a
+    }
+
+    static let eventKinds: Set<String> = ["system", "user", "assistant", "tool", "context"]
+    static let eventOrigins: Set<String> = ["request", "response"]
+    static let eventStatuses: Set<String> = ["ok", "error", "running"]
+    static let captureParts: Set<String> = [
+        "request-headers", "request-body", "response-headers", "response-body",
+    ]
+
+    static func event(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayEvent {
+        var e = GatewayEvent(
+            ts: 0, kind: "", origin: "", status: "", toolUseId: "", summary: "", attrs: [:],
+            text: "", textCut: false)
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            let path = "$.body.\(key)"
+            switch key {
+            case "ts": e.ts = try r.int(path)
+            case "kind": e.kind = try r.string(path)
+            case "origin": e.origin = try r.string(path)
+            case "status": e.status = try r.string(path)
+            case "toolUseId": e.toolUseId = try r.string(path)
+            case "summary": e.summary = try r.string(path)
+            case "attrs": e.attrs = try r.attrs(path)
+            case "text": e.text = try r.string(path)
+            case "textCut": e.textCut = try r.bool(path)
+            default: throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+        }
+        try required(seen, ["ts", "kind", "origin", "status", "summary"])
+        try Check.time("ts", e.ts, required: true)
+        try oneOf("kind", e.kind, eventKinds)
+        try oneOf("origin", e.origin, eventOrigins)
+        try oneOf("status", e.status, eventStatuses)
+        guard e.toolUseId.utf8.count <= GatewayWire.maxToolUseIDBytes else {
+            throw invalid("toolUseId", "longer than \(GatewayWire.maxToolUseIDBytes) bytes")
+        }
+        guard e.toolUseId.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) else {
+            throw invalid("toolUseId", "not printable ASCII")
+        }
+        guard !e.summary.isEmpty else { throw invalid("summary", "empty") }
+        guard e.summary.unicodeScalars.count <= GatewayWire.maxEventSummaryScalars else {
+            throw invalid("summary", "longer than \(GatewayWire.maxEventSummaryScalars) characters")
+        }
+        guard Check.isPrintable(e.summary) else { throw invalid("summary", "control character") }
+        guard e.text.utf8.count <= GatewayWire.maxEventTextBytes else {
+            throw invalid("text", "longer than \(GatewayWire.maxEventTextBytes) bytes")
+        }
+        return e
+    }
+
+    static func capture(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayCapture {
+        var c = GatewayCapture(exchange: 0, part: "", seq: 0, data: [], last: false, cut: false)
+        var seen = Set<String>()
+        var first = true
+        try r.openObject("$.body")
+        while let key = try r.nextKey("$.body", first: &first, seen: &seen) {
+            let path = "$.body.\(key)"
+            switch key {
+            case "exchange": c.exchange = try r.uint(path)
+            case "part": c.part = try r.string(path)
+            case "seq":
+                let value = try r.int(path)
+                guard (0...Int64(GatewayWire.maxCaptureSeq)).contains(value) else {
+                    throw invalid("seq", "not from 0 to \(GatewayWire.maxCaptureSeq)")
+                }
+                c.seq = Int(value)
+            case "data": c.data = try r.base64(path, maxDecoded: GatewayWire.maxCaptureChunkBytes)
+            case "last": c.last = try r.bool(path)
+            case "cut": c.cut = try r.bool(path)
+            default: throw GatewayWireError(.schema, "$.body: unknown field")
+            }
+        }
+        try required(seen, ["exchange", "part", "seq", "data", "last", "cut"])
+        guard c.exchange != 0 else { throw invalid("exchange", "zero") }
+        try Check.count("exchange", c.exchange)
+        try oneOf("part", c.part, captureParts)
+        guard !c.data.isEmpty || c.last else {
+            throw invalid("data", "empty and not the last chunk")
+        }
+        return c
     }
 
     static func caCertificate(_ r: inout StrictJSON) throws(GatewayWireError) -> String {
@@ -1730,6 +1872,87 @@ struct StrictJSON {
             value = value << 4 | UInt32(digit)
         }
         return value
+    }
+}
+
+// MARK: Strict JSON readers of the event and capture records
+
+extension StrictJSON {
+    mutating func bool(_ path: String) throws(GatewayWireError) -> Bool {
+        let next = try expectStart(path, "a boolean") { $0 == 0x74 || $0 == 0x66 }
+        if next == 0x74 {
+            guard literal("true") else { throw GatewayWireError(.schema, "$: invalid JSON") }
+            return true
+        }
+        guard literal("false") else { throw GatewayWireError(.schema, "$: invalid JSON") }
+        return false
+    }
+
+    /// The attrs object: at most 32 entries, keys of `[A-Za-z0-9_]` up to 64 bytes, no duplicate
+    /// key, and values that are strings up to 1024 bytes or whole numbers from 0 to 2^63-1. Null,
+    /// booleans, objects, arrays, fractions, exponents, negative numbers and `-0` are refused.
+    mutating func attrs(_ path: String) throws(GatewayWireError) -> [String: GatewayAttr] {
+        var out: [String: GatewayAttr] = [:]
+        var seen = Set<String>()
+        var first = true
+        try openObject(path)
+        while let key = try nextKey(path, first: &first, seen: &seen) {
+            guard seen.count <= GatewayWire.maxEventAttrs else {
+                throw GatewayWireError(.schema, "\(path): more than 32 entries")
+            }
+            let bytes = key.utf8
+            guard !bytes.isEmpty, bytes.count <= GatewayWire.maxAttrKeyBytes,
+                bytes.allSatisfy({
+                    ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x5A)
+                        || ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x5F
+                })
+            else { throw GatewayWireError(.schema, "\(path): a key is not in the allowed form") }
+            guard let next = peek() else { throw GatewayWireError(.schema, "$: invalid JSON") }
+            if next == 0x22 {
+                let value = try rawString()
+                guard value.utf8.count <= GatewayWire.maxAttrValueBytes else {
+                    throw GatewayWireError(.schema, "\(path): a value is longer than 1024 bytes")
+                }
+                out[key] = .string(value)
+            } else if next == 0x2D || (next >= 0x30 && next <= 0x39) {
+                let number = try rawNumber()
+                guard !number.isFraction, !number.text.hasPrefix("-"),
+                    let value = Int64(number.text)
+                else {
+                    throw GatewayWireError(
+                        .schema, "\(path): a number is not a whole number from 0 to 2^63-1")
+                }
+                out[key] = .int(value)
+            } else {
+                throw GatewayWireError(.schema, "\(path): a value is not a string or a number")
+            }
+        }
+        return out
+    }
+
+    /// A string of canonical standard base64 (padded, no line breaks, no stray bits) that decodes
+    /// to at most `maxDecoded` bytes. The length is checked before anything is decoded.
+    mutating func base64(
+        _ path: String, maxDecoded: Int
+    ) throws(GatewayWireError) -> [UInt8] {
+        let text = try string(path)
+        guard text.utf8.count <= (maxDecoded + 2) / 3 * 4 else {
+            throw GatewayWireError(.schema, "\(path): longer than \(maxDecoded) bytes decoded")
+        }
+        let bytes = Array(text.utf8)
+        let alphabet = bytes.dropLast(2).allSatisfy(Self.isBase64Byte)
+        guard bytes.count % 4 == 0, alphabet,
+            let data = Data(base64Encoded: text), data.base64EncodedString() == text
+        else { throw GatewayWireError(.schema, "\(path): not canonical standard base64") }
+        guard data.count <= maxDecoded else {
+            throw GatewayWireError(.schema, "\(path): longer than \(maxDecoded) bytes decoded")
+        }
+        return Array(data)
+    }
+
+    private static func isBase64Byte(_ b: UInt8) -> Bool {
+        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A)
+            || b == 0x2B || b == 0x2F
     }
 }
 

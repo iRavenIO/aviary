@@ -21,6 +21,30 @@ private final class FixedEventsClient: EventsClient, @unchecked Sendable {
     }
 }
 
+/// A daemon that gives one fixed policy.
+private struct StaticPolicyClient: RunPolicyClient {
+    let policy: RunPolicyReply
+    init(_ policy: RunPolicyReply) { self.policy = policy }
+    func runPolicy(runId: String) async throws -> RunPolicyReply { policy }
+    func addHost(runId: String, ruleId: String, host: String) async throws -> AllowRuleReply {
+        AllowRuleReply(runId: runId, ruleId: ruleId, file: "f")
+    }
+    func removeRule(runId: String, ruleId: String) async throws -> RemoveRuleReply {
+        RemoveRuleReply(runId: runId, ruleId: ruleId)
+    }
+}
+
+/// A loader that answers from a table.
+private struct FakeBlobLoader: EventBlobLoading {
+    let table: [String: (Data, Bool)]
+    init(_ table: [String: (Data, Bool)]) { self.table = table }
+
+    func blob(runId: String, eventId: Int, name: String) async throws -> (data: Data, cut: Bool) {
+        guard let hit = table[name] else { throw AviaryError(.internal, message: "No such blob.") }
+        return (hit.0, hit.1)
+    }
+}
+
 /// Renders the Runs page in list mode and in trace mode (host-only data, and a reported
 /// context), in both colour schemes, to `.build/render/`. It checks only that each image is a
 /// non-empty PNG; looks are judged by a person.
@@ -34,10 +58,12 @@ private final class FixedEventsClient: EventsClient, @unchecked Sendable {
         return url.appendingPathComponent(".build/render", isDirectory: true)
     }
 
-    private func render<V: View>(_ view: V, name: String, scheme: ColorScheme) throws {
+    private func render<V: View>(
+        _ view: V, name: String, scheme: ColorScheme, height: CGFloat = 680
+    ) throws {
         let framed =
             view
-            .frame(width: 1100, height: 680)
+            .frame(width: 1100, height: height)
             .background(Color(nsColor: scheme == .dark ? .black : .white))
             .environment(\.colorScheme, scheme)
             .environment(\.avStaticLayout, true)
@@ -101,8 +127,10 @@ private final class FixedEventsClient: EventsClient, @unchecked Sendable {
                 ]),
         ]
 
-    private func page(events: [Event], trace: Bool, scheme: ColorScheme, name: String) async throws
-    {
+    private func page(
+        events: [Event], trace: Bool, scheme: ColorScheme, name: String,
+        policy: RunPolicyReply? = nil, height: CGFloat = 680
+    ) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
         model.selectedRunID = Self.runId
         let client = FixedEventsClient(events)
@@ -110,23 +138,215 @@ private final class FixedEventsClient: EventsClient, @unchecked Sendable {
             try? await Task.sleep(nanoseconds: 3_600_000_000_000)
         }
         let run = try #require(model.selectedRun)
-        let timeline = RunTimelineModel(
-            client: client, runId: run.id, runActive: true, sleep: sleep)
-        await timeline.refresh()
-        let network = RunNetworkModel(client: client, runId: run.id, runActive: true, sleep: sleep)
-        await network.refresh()
-        let feed = EventFeed(
-            client: client, runId: run.id, kinds: [.net, .blocked, .context, .user, .tool],
-            sleep: sleep)
+        let feed = EventFeed(client: client, runId: run.id, sleep: sleep)
+        let timeline = RunTimelineModel(sharing: feed, runActive: true)
+        let network = RunNetworkModel(client: client, sharing: feed, runActive: true)
         await feed.fetch()
+        var settings: SessionSettingsModel?
+        if let policy {
+            settings = SessionSettingsModel(client: StaticPolicyClient(policy), runId: run.id)
+            await settings?.load()
+        }
         let view = RunsPage(
             model: model, now: { ModelFixture.now }, startsInTrace: trace,
             traceBuilder: { run, showsPanel in
                 RunTracePage(
                     run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
-                    network: network, feed: feed)
+                    network: network, feed: feed, settings: settings)
             })
+        try render(view, name: name, scheme: scheme, height: height)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sessionSettings(scheme: ColorScheme) async throws {
+        let policy = RunPolicyReply(
+            live: true, profile: "standard", networkMode: .allowlist,
+            rules: [
+                RunPolicyRule(id: "npm", host: "registry.npmjs.org", port: 443),
+                RunPolicyRule(
+                    id: "anthropic", host: "api.anthropic.com", methods: ["POST"],
+                    paths: ["/v1/messages"], hasCredential: true),
+                RunPolicyRule(id: "github", host: "*.github.com", methods: ["GET", "HEAD"]),
+                RunPolicyRule(
+                    id: "allow-docs", host: "docs.example.com", addedDuringRun: true,
+                    removable: true),
+            ], credentialSlots: ["anthropic"], filesystemMode: .isolated,
+            changeApplyMode: .manual, agentSkipsPermissions: false)
+        try await page(
+            events: Self.withContext, trace: true, scheme: scheme, name: "runs-session-settings",
+            policy: policy, height: 1000)
+    }
+
+    /// Two turns of an agent: prompts, answers, tool calls (one fine, one error, one running),
+    /// a side call and the model calls the lanes are drawn from. Times are seconds before now.
+    static var agentRun: [Event] {
+        func step(
+            _ id: Int, _ kind: EventKind, _ summary: String, ago: Double, turn: Int,
+            status: EventStatus = .ok, toolUseId: String? = nil, extra: [String: RecordJSON] = [:]
+        ) -> Event {
+            var attrs: [String: RecordJSON] = [
+                "turn": .int(Int64(turn)), "thread": .string("a1b2c3d4"),
+            ]
+            for (key, value) in extra { attrs[key] = value }
+            var e = Event(
+                runId: rawRunId, id: id, ts: ModelFixture.ago(ago), kind: kind,
+                source: .hostGateway, trust: .agent, toolUseId: toolUseId, summary: summary,
+                status: status, attrs: .object(attrs))
+            e.blobs = nil
+            return e
+        }
+        func context(_ id: Int, ago: Double, turn: Int, ms: Int64, tokens: Int64) -> Event {
+            step(
+                id, .context, "", ago: ago, turn: turn,
+                extra: [
+                    "model": .string("claude-sonnet"), "contextWindow": .int(200_000),
+                    "contextTokens": .int(tokens), "inputTokens": .int(tokens - 300),
+                    "outputTokens": .int(300), "cacheReadTokens": .int(4000),
+                    "durationMs": .int(ms),
+                ])
+        }
+        func call(_ id: Int, _ name: String, _ input: String, ago: Double, turn: Int, key: String)
+            -> Event
+        {
+            step(
+                id, .tool, "\(name) \(input)", ago: ago, turn: turn, status: .running,
+                toolUseId: key, extra: ["phase": .string("call"), "tool": .string(name)])
+        }
+        func result(_ id: Int, _ text: String, ago: Double, turn: Int, key: String, ok: Bool = true)
+            -> Event
+        {
+            step(
+                id, .tool, text, ago: ago, turn: turn, status: ok ? .ok : .error, toolUseId: key,
+                extra: ["phase": .string("result")])
+        }
+        return [
+            event(1, .lifecycle, "Run started"),
+            step(2, .user, "Fix the failing test in the parser", ago: 300, turn: 1),
+            step(
+                3, .assistant, "I will run the tests first.", ago: 290, turn: 1,
+                extra: ["part": .string("text")]),
+            call(4, "Bash", "{\"command\":\"swift test\"}", ago: 289, turn: 1, key: "t1"),
+            context(5, ago: 288, turn: 1, ms: 8000, tokens: 12_400),
+            net(6, "api.anthropic.com", "/v1/messages"),
+            result(7, "Test Suite failed: 1 failure in ParserTests", ago: 270, turn: 1, key: "t1"),
+            step(
+                8, .assistant, "title", ago: 268, turn: 1,
+                extra: ["side": .int(1), "part": .string("text")]),
+            step(
+                9, .assistant, "The parser drops the last token. I will read it.", ago: 250,
+                turn: 1, extra: ["part": .string("text")]),
+            call(10, "Read", "{\"file_path\":\"Parser.swift\"}", ago: 249, turn: 1, key: "t2"),
+            context(11, ago: 248, turn: 1, ms: 9000, tokens: 14_900),
+            result(12, "No such file: Parser.swift", ago: 240, turn: 1, key: "t2", ok: false),
+            step(13, .user, "Try Sources/Parser.swift", ago: 120, turn: 2),
+            call(
+                14, "Edit", "{\"file_path\":\"Sources/Parser.swift\"}", ago: 100, turn: 2,
+                key: "t3"),
+            context(15, ago: 99, turn: 2, ms: 6000, tokens: 16_200),
+            result(16, "Edited Sources/Parser.swift", ago: 90, turn: 2, key: "t3"),
+            call(17, "Bash", "{\"command\":\"swift test\"}", ago: 30, turn: 2, key: "t4"),
+            step(
+                18, .system, "The context was compacted", ago: 20, turn: 2,
+                extra: ["note": .string("reminder")]),
+        ]
+    }
+
+    private static let requestBlobs: [String: RecordJSON] = [
+        "requestHeaders": .string("h1"), "requestBody": .string("b1"),
+        "responseHeaders": .string("h2"),
+    ]
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func traceAgent(scheme: ColorScheme) async throws {
+        try await page(events: Self.agentRun, trace: true, scheme: scheme, name: "runs-trace-agent")
+    }
+
+    /// Loads the tab through a fake loader, as the window does when the tab is shown, then
+    /// draws the window with what came back.
+    private func detail(
+        _ events: [Event], id: Int, tab: String, blobs: [String: (Data, Bool)],
+        scheme: ColorScheme, name: String
+    ) async throws {
+        let client = FixedEventsClient(events)
+        let feed = EventFeed(
+            client: client, runId: Self.runId,
+            sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+        await feed.fetch()
+        let event = try #require(feed.event(id: id))
+        let shown = try #require(
+            EventDetail.tabs(for: event, partner: EventDetail.partner(of: event, in: feed.events))
+                .first { $0.id == tab })
+        let store = EventBlobStore(runId: Self.runId, loader: FakeBlobLoader(blobs))
+        await store.load(shown)
+        #expect(!shown.slots.isEmpty)
+        #expect(store.states.count == shown.slots.count)
+        let view = RunEventDetail(
+            feed: feed, eventId: id, ids: events.map(\.id), loader: FakeBlobLoader(blobs),
+            timeZone: TimeZone(identifier: "UTC")!, initialTab: tab, initialStates: store.states,
+            onSelect: { _ in }, onClose: {})
         try render(view, name: name, scheme: scheme)
+    }
+
+    private static func message(blobs: [String: RecordJSON]) -> Event {
+        var request = net(2, "api.anthropic.com", "/v1/messages")
+        request.blobs = .object(blobs)
+        return request
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func detailRequest(scheme: ColorScheme) async throws {
+        let request = Self.message(blobs: Self.requestBlobs)
+        let headers = Data(
+            #"[["content-type","application/json"],["x-api-key","[redacted]"],["anthropic-version","2023-06-01"]]"#
+                .utf8)
+        let body = Data(
+            #"{"model":"claude-sonnet","max_tokens":1024,"messages":[{"role":"user","content":"Fix the failing test"}],"stream":true}"#
+                .utf8)
+        try await detail(
+            [Self.event(1, .lifecycle, "Run started"), request], id: 2, tab: "Request",
+            blobs: ["requestHeaders": (headers, false), "requestBody": (body, false)],
+            scheme: scheme, name: "runs-detail-request")
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func detailResponseStream(scheme: ColorScheme) async throws {
+        let request = Self.message(
+            blobs: Self.requestBlobs.merging(
+                ["responseBody": .string("b2")], uniquingKeysWith: { $1 }))
+        let headers = Data(
+            #"[["content-type","text/event-stream"],["set-cookie","[redacted]"]]"#.utf8)
+        let stream = """
+            event: message_start
+            data: {"type":"message_start","message":{"id":"msg_1","model":"claude-sonnet"}}
+
+            event: content_block_delta
+            data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hello"}}
+
+            event: ping
+            data: not json
+
+            """
+        try await detail(
+            [Self.event(1, .lifecycle, "Run started"), request], id: 2, tab: "Response",
+            blobs: [
+                "responseHeaders": (headers, false), "responseBody": (Data(stream.utf8), true),
+            ], scheme: scheme, name: "runs-detail-response-stream")
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func detailTool(scheme: ColorScheme) async throws {
+        var events = Self.agentRun
+        if let at = events.firstIndex(where: { $0.id == 4 }) {
+            events[at].attrs = .object([
+                "turn": .int(1), "phase": .string("call"), "tool": .string("Bash"),
+            ])
+            events[at].blobs = .object(["text": .string("t1")])
+        }
+        let input = Data(
+            #"{"command":"swift test","timeout":120000,"description":"Run the tests"}"#.utf8)
+        try await detail(
+            events, id: 4, tab: "Input", blobs: ["text": (input, false)], scheme: scheme,
+            name: "runs-detail-tool")
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

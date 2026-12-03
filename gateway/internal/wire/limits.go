@@ -48,6 +48,24 @@ const (
 	// run CA is about 700 bytes.
 	MaxCertificateBytes = 16384
 
+	// MaxEventSummaryRunes limits the summary of an event, in characters.
+	MaxEventSummaryRunes = 200
+	// MaxEventTextBytes limits the text of an event (64 KiB).
+	MaxEventTextBytes = 64 << 10
+	// MaxEventAttrs limits the entries of an event's attrs.
+	MaxEventAttrs = 32
+	// MaxAttrKeyBytes limits an attrs key.
+	MaxAttrKeyBytes = 64
+	// MaxAttrValueBytes limits an attrs string value.
+	MaxAttrValueBytes = 1024
+	// MaxToolUseIDBytes limits a tool use id.
+	MaxToolUseIDBytes = 128
+	// MaxCaptureChunkBytes limits the decoded data of one capture record
+	// (256 KiB). Its base64 form, about 342 KiB, fits the 1 MiB frame.
+	MaxCaptureChunkBytes = 256 << 10
+	// MaxCaptureSeq is the highest chunk number of a captured part.
+	MaxCaptureSeq = 63
+
 	// MaxNames limits the allowed names sent to av-netstack.
 	MaxNames = 4096
 	// MaxRules limits the rules of one policy.
@@ -76,6 +94,7 @@ var (
 	// and hyphens. hostName adds the other rules of the policy.
 	hostPatternRE = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	pathPatternRE = regexp.MustCompile(`^/(([^/*\s]+|\*)/)*([^/*\s]*|\*|\*\*)$`)
+	attrKeyRE     = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	methodRE      = regexp.MustCompile(`^[A-Z]+$`)
 	// headerNameRE is the token grammar of RFC 9110, lower case.
 	headerNameRE = regexp.MustCompile(`^[a-z0-9!#$%&'*+.^_|~-]+$`)

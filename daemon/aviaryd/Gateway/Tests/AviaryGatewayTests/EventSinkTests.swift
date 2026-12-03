@@ -1,0 +1,365 @@
+import AviaryKit
+import AviaryStorage
+import Foundation
+import GRDB
+import Synchronization
+import Testing
+
+@testable import AviaryGateway
+
+// The `event` and `capture` records through `RecordSink` (M5 task D1). Every test runs in a fresh
+// temporary home; nothing reads or changes the real `~/.aviary` or the Application Support folder.
+
+private func chunk(
+    _ key: UInt64, _ part: String, _ seq: Int, _ bytes: [UInt8], last: Bool = false,
+    cut: Bool = false
+) -> GatewayRecordMessage {
+    .capture(
+        GatewayCapture(
+            exchange: key, part: part, seq: seq, data: bytes, last: last, cut: cut))
+}
+
+private func event(
+    kind: String = "assistant", origin: String = "response", status: String = "ok",
+    toolUseId: String = "", summary: String = "hello", attrs: [String: GatewayAttr] = [:],
+    text: String = "", textCut: Bool = false
+) -> GatewayEvent {
+    GatewayEvent(
+        ts: 1_700_000_000_000_000, kind: kind, origin: origin, status: status,
+        toolUseId: toolUseId, summary: summary, attrs: attrs, text: text, textCut: textCut)
+}
+
+private func exchange(
+    _ id: UInt64, key: UInt64 = 0, decision: String = "allowed"
+) -> GatewayExchange {
+    GatewayExchange(
+        id: id, connectionId: 1, ts: 1_700_000_000_100_000, method: "POST",
+        host: "api.anthropic.com", path: "/v1/messages", status: decision == "allowed" ? 200 : 0,
+        bytesUp: 10, bytesDown: 20, durationMs: 5, ruleId: "rule-1", decision: decision,
+        reason: decision == "allowed" ? "" : "denied", captureKey: key)
+}
+
+@Suite struct EventSinkTests {
+    private final class Fixture: Sendable {
+        let home: URL
+        let database: AviaryDatabase
+        let sink: RecordSink
+        let blobs: BlobStore
+
+        init() throws {
+            home = FileManager.default.temporaryDirectory.appendingPathComponent(
+                "aviary-event-sink-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            let folder = try DataFolder.open(home: home)
+            database = try AviaryDatabase(folder: folder)
+            blobs = BlobStore(folder: folder)
+            sink = RecordSink(
+                database: database,
+                limits: RecordSink.Limits(
+                    flushInterval: .seconds(3600), batchRecords: 1000,
+                    maxQueuedRecordsPerVM: 64, maxQueuedAlertsPerVM: 4, maxDropKindsPerVM: 4,
+                    overflowLogInterval: .seconds(3600)),
+                log: { _ in })
+        }
+
+        func remove() async {
+            await sink.flush()
+            try? await database.close()
+            try? FileManager.default.removeItem(at: home)
+        }
+
+        func send(_ message: GatewayRecordMessage, helper: GatewayHelper = .proxy) {
+            sink.receive(vm: vm, record: GatewayRecord(helper: helper, message: message))
+        }
+
+        func events() async throws -> [Event] {
+            await sink.flush()
+            return try await database.read {
+                try Event.fetchAll(
+                    $0, sql: "SELECT * FROM events WHERE runId = ? ORDER BY id",
+                    arguments: [run.rawValue])
+            }
+        }
+
+        func hash(_ event: Event, _ name: String) -> String? {
+            guard case .object(let members)? = event.blobs, case .string(let h)? = members[name]
+            else { return nil }
+            return h
+        }
+
+        func count(_ sql: String) async throws -> Int {
+            try await database.read { try Int.fetchOne($0, sql: sql) ?? 0 }
+        }
+    }
+
+}
+
+private let run = RunID(ulid: ULID(value: 1))
+private let vm: VMID = "vm-001"
+
+extension EventSinkTests {
+    // MARK: Events
+
+    @Test func aRequestEventIsAgentTrustAndAResponseEventIsHostTrust() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(.event(event(kind: "user", origin: "request", summary: "fix it")))
+        f.send(
+            .event(
+                event(
+                    kind: "tool", origin: "response", status: "running", toolUseId: "toolu_1",
+                    summary: "Bash ls", attrs: ["tool": .string("Bash"), "turn": .int(2)])))
+        let rows = try await f.events()
+        #expect(rows.count == 2)
+        #expect(rows[0].kind == .user && rows[0].trust == .agent && rows[0].source == .hostGateway)
+        #expect(rows[0].attrs == .object(["origin": .string("request")]))
+        #expect(rows[1].kind == .tool && rows[1].trust == .host && rows[1].status == .running)
+        #expect(rows[1].toolUseId == "toolu_1" && rows[1].id == 2)
+        #expect(
+            rows[1].attrs
+                == .object([
+                    "origin": .string("response"), "tool": .string("Bash"), "turn": .int(2),
+                ]))
+        #expect(f.sink.counters.failedRows == 0)
+        await f.remove()
+    }
+
+    /// Security negative test: the sender cannot choose the origin that sets the trust by putting
+    /// its own `origin` in attrs; the sink's value wins.
+    @Test func anAttrsOriginCannotOverrideTheTrust() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(
+            .event(event(kind: "user", origin: "request", attrs: ["origin": .string("response")])))
+        let rows = try await f.events()
+        #expect(rows[0].trust == .agent)
+        #expect(rows[0].attrs == .object(["origin": .string("request")]))
+        await f.remove()
+    }
+
+    @Test func aTextIsABlobNamedTextAndTheFirst8KiBAreSearchable() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        let text = String(repeating: "a", count: 8191) + "é" + String(repeating: "z", count: 9000)
+        f.send(.event(event(kind: "user", origin: "request", text: text, textCut: true)))
+        let rows = try await f.events()
+        let sha = try #require(f.hash(rows[0], "text"))
+        #expect(try f.blobs.get(hash: sha) == Data(text.utf8))
+        #expect(rows[0].attrs == .object(["origin": .string("request"), "textCut": .int(1)]))
+        let content = try await f.database.read {
+            try String.fetchOne(
+                $0, sql: "SELECT content FROM events_fts WHERE runId = ?",
+                arguments: [run.rawValue])
+        }
+        // 8191 one-byte characters, then a two-byte one that would pass the limit: cut before it.
+        #expect(content == String(repeating: "a", count: 8191))
+        #expect(try await f.count("SELECT COUNT(*) FROM blob_refs") == 1)
+        await f.remove()
+    }
+
+    @Test func anEventWithoutTextHasNoBlobs() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(.event(event()))
+        let rows = try await f.events()
+        #expect(rows[0].blobs == nil)
+        #expect(try await f.count("SELECT COUNT(*) FROM blob_refs") == 0)
+        await f.remove()
+    }
+
+    /// Security negative test: a record whose kind, origin or status is not one the wire allows
+    /// (as if the decoder were bypassed) writes no row and does not stop the batch.
+    @Test func anUnknownKindOriginOrStatusWritesNoRow() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(.event(event(kind: "alert")))
+        f.send(.event(event(kind: "note")))
+        f.send(.event(event(origin: "both")))
+        f.send(.event(event(status: "blocked")))
+        f.send(.event(event(summary: "good one")))
+        let rows = try await f.events()
+        #expect(rows.map(\.summary) == ["good one"])
+        #expect(f.sink.counters.failedRows == 4)
+        await f.remove()
+    }
+
+    /// Security negative test: `event` and `capture` are the proxy's records. From the injector
+    /// or the netstack they are refused and nothing is stored.
+    @Test func eventAndCaptureRecordsFromOtherHelpersAreRefused() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        for helper in [GatewayHelper.netstack, .injector] {
+            f.send(.event(event()), helper: helper)
+            f.send(chunk(7, "request-body", 0, [1], last: true), helper: helper)
+        }
+        f.send(.exchange(exchange(1, key: 7)))
+        let rows = try await f.events()
+        #expect(rows.count == 1 && rows[0].kind == .net && rows[0].blobs == nil)
+        #expect(f.sink.counters.refused == 4)
+        await f.remove()
+    }
+
+    // MARK: Captures
+
+    @Test func capturedPartsBecomeBlobsOfTheNetEventAndTheExchangeRow() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        // The request body comes in three chunks, in order.
+        f.send(chunk(5, "request-headers", 0, Array("[[\"host\",\"a\"]]".utf8), last: true))
+        f.send(chunk(5, "request-body", 0, [1, 2]))
+        f.send(chunk(5, "request-body", 1, [3]))
+        f.send(chunk(5, "request-body", 2, [4, 5], last: true))
+        f.send(chunk(5, "response-headers", 0, Array("[]".utf8), last: true))
+        f.send(chunk(5, "response-body", 0, [9, 9, 9], last: true, cut: true))
+        f.send(.exchange(exchange(1, key: 5)))
+        let rows = try await f.events()
+        #expect(rows.count == 1 && rows[0].kind == .net)
+        let names = ["requestHeaders", "requestBody", "responseHeaders", "responseBody"]
+        for name in names { #expect(f.hash(rows[0], name) != nil, "\(name)") }
+        let body = try #require(f.hash(rows[0], "requestBody"))
+        #expect(try f.blobs.get(hash: body) == Data([1, 2, 3, 4, 5]))
+        let response = try #require(f.hash(rows[0], "responseBody"))
+        #expect(try f.blobs.get(hash: response) == Data([9, 9, 9]))
+        guard case .object(let attrs)? = rows[0].attrs else {
+            Issue.record("no attrs")
+            return
+        }
+        #expect(attrs["responseBodyCut"] == .int(1))
+        #expect(attrs["requestBodyCut"] == nil)
+        let columns = try await f.database.read { db -> [String?] in
+            let row = try Row.fetchOne(db, sql: "SELECT requestBlob, responseBlob FROM exchanges")
+            return [row?["requestBlob"], row?["responseBlob"]]
+        }
+        #expect(columns == [body, response])
+        #expect(
+            try await f.count("SELECT COUNT(*) FROM blob_refs WHERE runId = '\(run.rawValue)'") == 4
+        )
+        // Nothing is stored outside the test's own home.
+        for name in names {
+            let sha = try #require(f.hash(rows[0], name))
+            #expect(try f.blobs.path(forHash: sha).path.hasPrefix(f.home.path))
+        }
+        #expect(f.sink.counters.failedRows == 0 && f.sink.counters.blobFailures == 0)
+        await f.remove()
+    }
+
+    @Test func aBlockedExchangeKeepsItsCapturedRequest() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(chunk(3, "request-body", 0, [1], last: true))
+        f.send(.exchange(exchange(1, key: 3, decision: "blocked")))
+        let rows = try await f.events()
+        #expect(rows[0].kind == .blocked && f.hash(rows[0], "requestBody") != nil)
+        await f.remove()
+    }
+
+    /// An exchange whose `captureKey` has no capture gets no blobs and is no failure.
+    @Test func anExchangeWithACaptureKeyButNoCaptureHasNoBlobs() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(.exchange(exchange(1, key: 99)))
+        f.send(.exchange(exchange(2, key: 0)))
+        let rows = try await f.events()
+        #expect(rows.count == 2 && rows.allSatisfy { $0.blobs == nil })
+        let columns = try await f.database.read { db -> [String?] in
+            let row = try Row.fetchOne(
+                db, sql: "SELECT requestBlob, responseBlob FROM exchanges WHERE id = ?",
+                arguments: [RecordSink.storedID(.proxy, 1)])
+            return [row?["requestBlob"], row?["responseBlob"]]
+        }
+        #expect(columns == [nil, nil])
+        #expect(f.sink.counters.failedRows == 0 && f.sink.counters.blobFailures == 0)
+        #expect(try await f.count("SELECT COUNT(*) FROM blob_refs") == 0)
+        await f.remove()
+    }
+
+    /// Security negative test: chunks that break the rules never reach a blob.
+    @Test func badChunksDropTheirPartAndNothingElse() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        // Out of order: seq 1 first.
+        f.send(chunk(1, "request-body", 1, [1], last: true))
+        // A duplicate chunk.
+        f.send(chunk(2, "request-body", 0, [1]))
+        f.send(chunk(2, "request-body", 0, [1], last: true))
+        // A chunk after the last.
+        f.send(chunk(3, "request-body", 0, [1], last: true))
+        f.send(chunk(3, "request-body", 1, [2], last: true))
+        // A part that never ends.
+        f.send(chunk(4, "request-body", 0, [1]))
+        // A good part of exchange 3 stays.
+        f.send(chunk(3, "response-body", 0, [7], last: true))
+        for key in 1...4 { f.send(.exchange(exchange(UInt64(key), key: UInt64(key)))) }
+        let rows = try await f.events()
+        #expect(rows.count == 4)
+        for row in rows.prefix(2) { #expect(row.blobs == nil) }
+        #expect(f.hash(rows[2], "requestBody") == nil && f.hash(rows[2], "responseBody") != nil)
+        #expect(rows[3].blobs == nil)
+        #expect(f.sink.counters.captureDrops >= 3)
+        await f.remove()
+    }
+
+    @Test func aRunThatEndsDropsItsOpenCaptures() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(chunk(5, "request-body", 0, [1], last: true))
+        await f.sink.unbind(vm: vm)
+        f.sink.bind(vm: vm, run: run)
+        f.send(.exchange(exchange(1, key: 5)))
+        let rows = try await f.events()
+        #expect(rows.count == 1 && rows[0].blobs == nil)
+        await f.remove()
+    }
+
+    @Test func aCaptureOfAnUnboundVMIsNotKept() async throws {
+        let f = try Fixture()
+        f.send(chunk(5, "request-body", 0, [1], last: true))
+        f.sink.bind(vm: vm, run: run)
+        f.send(.exchange(exchange(1, key: 5)))
+        let rows = try await f.events()
+        #expect(rows.count == 1 && rows[0].blobs == nil)
+        await f.remove()
+    }
+
+    @Test func theBlobsGoWhenTheRunsReferencesGo() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        f.send(chunk(5, "request-body", 0, [1, 2, 3], last: true))
+        f.send(.exchange(exchange(1, key: 5)))
+        f.send(.event(event(kind: "user", origin: "request", text: "long text")))
+        let rows = try await f.events()
+        let shas = [
+            try #require(f.hash(rows[1], "text")), try #require(f.hash(rows[0], "requestBody")),
+        ]
+        for sha in shas { #expect(try f.blobs.contains(hash: sha)) }
+        let refs = BlobRefs(database: f.database, store: f.blobs)
+        let deleted = try await refs.removeAll(for: run)
+        #expect(deleted == Set(shas))
+        for sha in shas { #expect(try !f.blobs.contains(hash: sha)) }
+        #expect(try await f.count("SELECT COUNT(*) FROM blob_refs") == 0)
+        await f.remove()
+    }
+
+    @Test func aBlobOfTwoRunsStaysUntilTheLastRunGoes() async throws {
+        let f = try Fixture()
+        let other = RunID(ulid: ULID(value: 2))
+        f.sink.bind(vm: vm, run: run)
+        f.sink.bind(vm: "vm-002", run: other)
+        for machine in [vm, "vm-002"] as [VMID] {
+            f.sink.receive(
+                vm: machine,
+                record: GatewayRecord(
+                    helper: .proxy, message: chunk(5, "request-body", 0, [4, 4], last: true)))
+            f.sink.receive(
+                vm: machine,
+                record: GatewayRecord(helper: .proxy, message: .exchange(exchange(1, key: 5))))
+        }
+        let rows = try await f.events()
+        let sha = try #require(f.hash(rows[0], "requestBody"))
+        let refs = BlobRefs(database: f.database, store: f.blobs)
+        #expect(try await refs.removeAll(for: run).isEmpty)
+        #expect(try f.blobs.contains(hash: sha))
+        #expect(try await refs.removeAll(for: other) == [sha])
+        await f.remove()
+    }
+}

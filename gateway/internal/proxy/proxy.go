@@ -140,6 +140,11 @@ type Config struct {
 	// H2Requests is the cap on HTTP/2 requests in flight; zero means
 	// MaxH2Requests. Tests set it lower.
 	H2Requests int
+	// DisableCapture turns the capture records off and DisableDecoder turns
+	// the Anthropic decoder off (rulings E25, E26). Both are on by default;
+	// tests turn them off to show that the traffic is the same.
+	DisableCapture bool
+	DisableDecoder bool
 }
 
 // Server is one av-proxy.
@@ -150,13 +155,18 @@ type Server struct {
 	runCA   *ca.CA
 	minter  *tlsmint.Minter
 	pol     atomic.Pointer[policy.Policy]
-	sem     chan struct{}
-	bodies  *budget
-	ids     atomic.Uint64
+	// added holds the ids of the rules allow-rule added during the run; only
+	// these can be removed (amendment C16). Only controlLoop touches it.
+	added  map[string]bool
+	sem    chan struct{}
+	bodies *budget
+	ids    atomic.Uint64
 	// h2Slots is the cap on HTTP/2 requests in flight; h2Busy counts the
 	// requests refused because it was full.
 	h2Slots chan struct{}
 	h2Busy  atomic.Uint64
+	// tap is the tee to the capture and the decoder.
+	tap *tapper
 
 	mu      sync.Mutex
 	open    map[net.Conn]struct{}
@@ -192,7 +202,7 @@ func New(cfg Config) (*Server, error) {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Server{
+	s := &Server{
 		cfg:     cfg,
 		log:     logger,
 		records: wire.NewWriter(cfg.Records),
@@ -201,7 +211,9 @@ func New(cfg Config) (*Server, error) {
 		h2Slots: make(chan struct{}, cfg.H2Requests),
 		open:    make(map[net.Conn]struct{}),
 		fatalCh: make(chan error, 1),
-	}, nil
+	}
+	s.tap = newTapper(s)
+	return s, nil
 }
 
 // Run reads the control channel and serves streams until a stop frame, or
@@ -222,6 +234,7 @@ func (s *Server) Run(control io.Reader, streams StreamSource) error {
 	}
 	s.log.Info("started")
 
+	s.tap.start()
 	ctrl := make(chan error, 1)
 	go func() { ctrl <- s.controlLoop(cr) }()
 	go s.acceptLoop(streams)
@@ -238,6 +251,7 @@ func (s *Server) Run(control io.Reader, streams StreamSource) error {
 	s.mu.Unlock()
 	_ = streams.Close()
 	s.shutdown()
+	s.tap.stop()
 	if err == nil {
 		// A record write that failed while the streams ended still fails
 		// the run: a record may be missing.
@@ -313,6 +327,8 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 		switch v := m.(type) {
 		case wire.AllowRule:
 			s.addRule(v.Rule)
+		case wire.RemoveRule:
+			s.removeRule(v.ID)
 		case wire.Stop:
 			return nil
 		case wire.Start:
@@ -387,7 +403,44 @@ func (s *Server) addRule(r wire.Rule) {
 	next.Rules = append(next.Rules, old.Rules...)
 	next.Rules = append(next.Rules, ruleFromWire(r))
 	s.pol.Store(&next)
+	if s.added == nil {
+		s.added = map[string]bool{}
+	}
+	s.added[r.ID] = true
 	s.log.Info("rule added", "rule", r.ID)
+}
+
+// removeRule takes a rule that allow-rule added out of the live policy
+// (amendment C16). It copies the policy and swaps it, as addRule does. The
+// next request sees the change; an exchange already forwarded goes on. It
+// refuses, and keeps the policy, for an unknown id, a rule of the start
+// frame and a rule that names a credential slot.
+func (s *Server) removeRule(id string) {
+	old := s.pol.Load()
+	at := -1
+	for i, have := range old.Rules {
+		if have.ID == id {
+			at = i
+		}
+	}
+	switch {
+	case at < 0:
+		s.log.Error("remove-rule refused", "reason", "unknown id", "rule", id)
+		return
+	case !s.added[id]:
+		s.log.Error("remove-rule refused", "reason", "the rule is not one added during the run", "rule", id)
+		return
+	case old.Rules[at].Credential != "":
+		s.log.Error("remove-rule refused", "reason", "the rule names a credential", "rule", id)
+		return
+	}
+	next := *old
+	next.Rules = make([]policy.Rule, 0, len(old.Rules)-1)
+	next.Rules = append(next.Rules, old.Rules[:at]...)
+	next.Rules = append(next.Rules, old.Rules[at+1:]...)
+	s.pol.Store(&next)
+	delete(s.added, id)
+	s.log.Info("rule removed", "rule", id)
 }
 
 func (s *Server) policy() policy.Policy { return *s.pol.Load() }

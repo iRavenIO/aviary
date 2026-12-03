@@ -21,4 +21,21 @@ enum EventRequests {
         if let violation = request.violation { throw violation }
         return Checked(request: request, run: run)
     }
+
+    /// The request and its run id of `eventBlob`, both checked. A bad name or event id is an
+    /// `invalidState` error that does not echo the request.
+    struct CheckedBlob {
+        let request: EventBlobRequest
+        let run: RunID
+    }
+
+    static func eventBlob(_ data: Data) throws(AviaryError) -> CheckedBlob {
+        guard data.count <= DaemonAPI.Limit.requestBytes else {
+            throw DaemonAPI.tooLarge("The request")
+        }
+        let request = try XPCEnvelope.decode(EventBlobRequest.self, from: data)
+        let run = try DaemonAPI.runID(request.runId)
+        if let violation = request.violation { throw violation }
+        return CheckedBlob(request: request, run: run)
+    }
 }

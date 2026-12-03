@@ -805,6 +805,17 @@ public actor RunCoordinator {
         try await parts.gateways.push(allowRule: rule, run: id)
     }
 
+    /// Takes a rule added during a live run out of its gateway (amendment C16). A run that is
+    /// not live is refused with `invalidState`.
+    public func push(removeRule ruleId: String, run id: RunID) async throws(AviaryError) {
+        guard let s = sessions[id], s.phase < .ending else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(id.rawValue) is not live, so no rule can be removed from it.")
+        }
+        try await parts.gateways.push(removeRule: ruleId, run: id)
+    }
+
     // MARK: Events
 
     private static let floodMessage =

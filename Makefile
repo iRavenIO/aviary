@@ -123,7 +123,7 @@ RENDER_DIR := .build/render
 RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable review-empty review-list comingsoon-timeline comingsoon-gateway \
 	runs-empty runs-list runs-selected images-nobase images-ready images-building settings \
 	timeline-empty timeline-live network-live network-blocked \
-	runs-list-mode runs-trace-host runs-trace-context
+	runs-list-mode runs-trace-host runs-trace-context runs-trace-agent runs-detail-request runs-detail-tool runs-detail-response-stream runs-session-settings
 RENDER_FILES := $(foreach n,$(RENDER_NAMES),$(n)-dark $(n)-light)
 
 m0-gate:

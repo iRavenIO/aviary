@@ -179,13 +179,28 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ credentials: Data?, _ error: Data?) -> Void
     )
 
-    // MARK: Allow (spec 10.11, 13.8; M3 ruling G1). Additive: the protocol version stays 1.
+    // MARK: Allow (spec 10.11, 13.8; M3 ruling G1). Protocol 1; `runPolicy` and `removeRule` came
+    // with protocol 4 (M5 wave 2).
 
     /// `allowRule(AllowRuleRequest) -> AllowRuleReply`: adds one allow rule to a Running run
     /// and to its project's configuration file.
     func allowRule(
         request: Data,
         reply: @escaping @Sendable (_ added: Data?, _ error: Data?) -> Void
+    )
+
+    /// `runPolicy(RunPolicyRequest) -> RunPolicyReply`: what a run may do, read only (ruling
+    /// E34). It never holds a secret, a placeholder or a header format.
+    func runPolicy(
+        request: Data,
+        reply: @escaping @Sendable (_ policy: Data?, _ error: Data?) -> Void
+    )
+
+    /// `removeRule(RemoveRuleRequest) -> RemoveRuleReply`: takes a rule that was added during a
+    /// live run out of its gateway and out of the project's file (amendment C16).
+    func removeRule(
+        request: Data,
+        reply: @escaping @Sendable (_ removed: Data?, _ error: Data?) -> Void
     )
 
     // MARK: Changes (spec 14.1; M4 rulings H16, H22 to H25, amendment C11). Protocol 2 (H29).
@@ -239,6 +254,13 @@ public protocol AviaryDaemonProtocol {
     func events(
         request: Data,
         reply: @escaping @Sendable (_ page: Data?, _ error: Data?) -> Void
+    )
+
+    /// `eventBlob(EventBlobRequest) -> EventBlobReply`: one blob an event names, at most 4 MiB
+    /// (ruling E27). Protocol 4.
+    func eventBlob(
+        request: Data,
+        reply: @escaping @Sendable (_ blob: Data?, _ error: Data?) -> Void
     )
 
     /// `networkCoverage(runId) -> NetworkCoverage`: the counts of the coverage strip.
@@ -344,6 +366,101 @@ public struct AllowRuleReply: Codable, Sendable, Equatable {
     public var file: String
 
     public init(runId: String, ruleId: String, file: String) {
+        self.runId = runId
+        self.ruleId = ruleId
+        self.file = file
+    }
+}
+
+/// `runPolicy`: the permissions of one run (M5 rulings E31, E34).
+public struct RunPolicyRequest: Codable, Sendable, Equatable {
+    public var runId: String
+
+    public init(runId: String) {
+        self.runId = runId
+    }
+}
+
+/// One allow rule as `runPolicy` shows it. It never holds a credential's header, format,
+/// placeholder or secret; `hasCredential` only says that the rule names a slot.
+public struct RunPolicyRule: Codable, Sendable, Equatable {
+    public var id: String
+    public var host: String
+    public var port: Int?
+    public var methods: [String]
+    public var paths: [String]
+    public var hasCredential: Bool
+    /// Added by Allow while the run was live, not part of its start configuration.
+    public var addedDuringRun: Bool
+    /// `removeRule` would take it out: live, added during the run, no credential.
+    public var removable: Bool
+
+    public init(
+        id: String, host: String, port: Int? = nil, methods: [String] = [], paths: [String] = [],
+        hasCredential: Bool = false, addedDuringRun: Bool = false, removable: Bool = false
+    ) {
+        self.id = id
+        self.host = host
+        self.port = port
+        self.methods = methods
+        self.paths = paths
+        self.hasCredential = hasCredential
+        self.addedDuringRun = addedDuringRun
+        self.removable = removable
+    }
+}
+
+/// The reply of `runPolicy`.
+public struct RunPolicyReply: Codable, Sendable, Equatable {
+    /// True when the numbers come from the run's running gateway; false for an ended run, whose
+    /// numbers come from the stored configuration and nothing is removable.
+    public var live: Bool
+    public var profile: String
+    public var networkMode: NetworkMode
+    public var rules: [RunPolicyRule]
+    /// The names of the credential slots; never a secret or a placeholder.
+    public var credentialSlots: [String]
+    public var filesystemMode: FilesystemMode
+    /// Nil when the filesystem mode is `direct`.
+    public var changeApplyMode: ChangeApplyMode?
+    /// True only when the run was started with the agent's skip-permissions arguments.
+    public var agentSkipsPermissions: Bool
+
+    public init(
+        live: Bool, profile: String, networkMode: NetworkMode, rules: [RunPolicyRule],
+        credentialSlots: [String], filesystemMode: FilesystemMode,
+        changeApplyMode: ChangeApplyMode?, agentSkipsPermissions: Bool
+    ) {
+        self.live = live
+        self.profile = profile
+        self.networkMode = networkMode
+        self.rules = rules
+        self.credentialSlots = credentialSlots
+        self.filesystemMode = filesystemMode
+        self.changeApplyMode = changeApplyMode
+        self.agentSkipsPermissions = agentSkipsPermissions
+    }
+}
+
+/// `removeRule`: one rule that was added during a live run.
+public struct RemoveRuleRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var ruleId: String
+
+    public init(runId: String, ruleId: String) {
+        self.runId = runId
+        self.ruleId = ruleId
+    }
+}
+
+/// The reply of `removeRule`: the rule no longer counts for new requests of the run.
+public struct RemoveRuleReply: Codable, Sendable, Equatable {
+    public var runId: String
+    public var ruleId: String
+    /// The project file the rule was taken out of; nil when the file did not hold it.
+    public var file: String?
+
+    public init(runId: String, ruleId: String, file: String? = nil) {
         self.runId = runId
         self.ruleId = ruleId
         self.file = file

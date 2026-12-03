@@ -75,8 +75,69 @@ final class XPCEventTests: XCTestCase {
         }
     }
 
-    func testTheProtocolVersionIsThree() {
-        XCTAssertEqual(ProtocolVersion.current, 3)
+    func testTheProtocolVersionIsFour() {
+        XCTAssertEqual(ProtocolVersion.current, 4)
+    }
+
+    func testEventBlobRequestRefusesABadNameOrId() {
+        let good = EventBlobRequest(runId: run, eventId: 1, name: "requestBody")
+        XCTAssertNil(good.violation)
+        let bad = [
+            EventBlobRequest(runId: run, eventId: 1, name: ""),
+            EventBlobRequest(runId: run, eventId: 1, name: String(repeating: "a", count: 33)),
+            EventBlobRequest(runId: run, eventId: 1, name: "a1"),
+            EventBlobRequest(runId: run, eventId: 1, name: "a_b"),
+            EventBlobRequest(runId: run, eventId: 1, name: "../x"),
+            EventBlobRequest(runId: run, eventId: 1, name: "text\n"),
+            EventBlobRequest(runId: run, eventId: 1, name: "tex\u{0301}t"),
+            EventBlobRequest(runId: run, eventId: 0, name: "text"),
+            EventBlobRequest(runId: run, eventId: -3, name: "text"),
+        ]
+        for request in bad {
+            XCTAssertEqual(request.violation?.code, .invalidState, "\(request)")
+        }
+        XCTAssertNil(
+            EventBlobRequest(runId: run, eventId: 1, name: String(repeating: "a", count: 32))
+                .violation)
+    }
+
+    func testRunPolicyAndRemoveRuleRoundTripThroughTheConnection() async throws {
+        let (listener, connection) = try make()
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let policy = try await connection.runPolicy(RunPolicyRequest(runId: run))
+        XCTAssertTrue(policy.live)
+        XCTAssertEqual(policy.rules.map(\.id), ["r1"])
+        XCTAssertEqual(policy.credentialSlots, ["anthropic"])
+        let removed = try await connection.removeRule(RemoveRuleRequest(runId: run, ruleId: "r1"))
+        XCTAssertEqual(removed.ruleId, "r1")
+        do {
+            _ = try await connection.runPolicy(RunPolicyRequest(runId: "unknown"))
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .notFound)
+        }
+    }
+
+    func testEventBlobRoundTripsThroughTheConnection() async throws {
+        let (listener, connection) = try make()
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let reply = try await connection.eventBlob(
+            EventBlobRequest(runId: run, eventId: 2, name: "text"))
+        XCTAssertEqual(reply.data, Data([1, 2, 3]))
+        XCTAssertTrue(reply.cut)
+        do {
+            _ = try await connection.eventBlob(
+                EventBlobRequest(runId: "unknown", eventId: 1, name: "text"))
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .notFound)
+        }
     }
 
     func testBothCallsRoundTripThroughTheConnection() async throws {

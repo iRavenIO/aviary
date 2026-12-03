@@ -216,3 +216,34 @@ extension LiveDaemonClient: EventsClient {
         try await perform { try await $0.networkCoverage(runId: runId) }
     }
 }
+
+/// The blob call of the detail window (M5 ruling E27).
+extension LiveDaemonClient: EventBlobLoading {
+    public func blob(runId: String, eventId: Int, name: String) async throws -> (
+        data: Data, cut: Bool
+    ) {
+        let request = EventBlobRequest(runId: runId, eventId: eventId, name: name)
+        let reply = try await perform { try await $0.eventBlob(request) }
+        return (reply.data, reply.cut)
+    }
+}
+
+// MARK: Session settings
+
+extension LiveDaemonClient: RunPolicyClient {
+    public func runPolicy(runId: String) async throws -> RunPolicyReply {
+        try await perform { try await $0.runPolicy(RunPolicyRequest(runId: runId)) }
+    }
+
+    public func addHost(runId: String, ruleId: String, host: String) async throws
+        -> AllowRuleReply
+    {
+        let request = AllowRuleRequest(runId: runId, rule: ConfigRule(host: host, id: ruleId))
+        return try await perform(retry: false) { try await $0.allowRule(request) }
+    }
+
+    public func removeRule(runId: String, ruleId: String) async throws -> RemoveRuleReply {
+        let request = RemoveRuleRequest(runId: runId, ruleId: ruleId)
+        return try await perform(retry: false) { try await $0.removeRule(request) }
+    }
+}

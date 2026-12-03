@@ -81,6 +81,39 @@ struct StoredRunReader: RunReading {
 /// and the Network tab (M5). Each call reads in one transaction.
 struct StoredEvents: EventReading {
     let database: AviaryDatabase
+    /// The blob store beside the database, for `eventBlob`.
+    let blobs: BlobStore?
+
+    init(database: AviaryDatabase, blobs: BlobStore? = nil) {
+        self.database = database
+        self.blobs = blobs ?? BlobStore.beside(database)
+    }
+
+    func eventBlob(_ request: EventBlobRequest, run: RunID) async throws(AviaryError)
+        -> EventBlobReply
+    {
+        do {
+            let lookup = try await database.read {
+                try $0.eventBlobHash(run: run, eventId: request.eventId, name: request.name)
+            }
+            switch lookup {
+            case .noRun: throw DaemonAPI.notFound(run.rawValue)
+            case .noEvent:
+                throw AviaryError(.notFound, message: "The event does not exist.")
+            case .noName:
+                throw AviaryError(.notFound, message: "The event has no blob of that name.")
+            case .hash(let hash):
+                guard let blobs else {
+                    throw AviaryError(.internal, message: "The blob store could not be opened.")
+                }
+                let data = try blobs.get(hash: hash)
+                let limit = EventBlobRequest.maxBytes
+                return EventBlobReply(data: data.prefix(limit), cut: data.count > limit)
+            }
+        } catch {
+            throw Self.failure(error)
+        }
+    }
 
     func events(_ request: EventsRequest, run: RunID) async throws(AviaryError) -> EventsPage {
         do {
@@ -296,7 +329,8 @@ enum LiveServeServices {
             },
             images: images,
             credentials: StoredCredentials(store: credentials),
-            allow: LiveAllowRules(store: store, root: setup.configRoot, gateways: runGateways),
+            allow: LiveAllowRules(
+                store: store, root: setup.configRoot, gateways: runGateways, database: database),
             changes: changes,
             events: StoredEvents(database: database),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
@@ -410,8 +444,30 @@ struct LiveAllowRules: AllowRuleAdding {
     let store: ConfigStore
     let root: ConfigRoot
     let gateways: any RunGatewayPushing
+    /// Where each add and removal is written as an event (ruling E32), and where an ended run's
+    /// added rules are read from. Nil in a test that needs neither.
+    var database: AviaryDatabase?
+    /// One at a time: an add and a remove each read the project file, change the gateway and
+    /// write the file, so two of them at once would lose one edit (review L6). Copies of this
+    /// value share the gate.
+    private let gate = AsyncGate()
 
     func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
+        -> AllowRuleReply
+    {
+        await gate.acquire()
+        defer { gate.release() }
+        return try await addLocked(rule, written: written, run: run)
+    }
+
+    func remove(ruleId: String, run: Run) async throws(AviaryError) -> RemoveRuleReply {
+        await gate.acquire()
+        defer { gate.release() }
+        return try await removeLocked(ruleId: ruleId, run: run)
+    }
+
+    private func addLocked(_ rule: GatewayRule, written: ConfigRule, run: Run)
+        async throws(AviaryError)
         -> AllowRuleReply
     {
         guard let path = root.projectFilePath(id: run.projectId) else {
@@ -432,6 +488,7 @@ struct LiveAllowRules: AllowRuleAdding {
                 problems, message: "The rule was not added: the project file would not be valid.")
         }
         try await gateways.push(allowRule: rule, run: run.id)
+        await writeEvent(run: run.id, note: "rule-added", ruleId: rule.id, host: rule.host)
         do {
             _ = try await store.save(path: path, text: text, baseHash: file.hash)
         } catch {
@@ -441,6 +498,215 @@ struct LiveAllowRules: AllowRuleAdding {
                     + "ends, but it was not saved in the project file: \(error.message)")
         }
         return AllowRuleReply(runId: run.id.rawValue, ruleId: rule.id, file: path)
+    }
+
+    /// Takes a rule that was added during a live run out of the gateway, then out of the project
+    /// file when the file holds it (the add wrote it there for later runs, so the removal takes
+    /// it out for later runs). The gateway decides first: a start rule, a rule with a credential
+    /// and an unknown id are refused there, and the file stays as it is. A file that cannot be
+    /// edited does not hold the removal back: the rule is already out of this run, and the error
+    /// says that the file still has it.
+    private func removeLocked(ruleId: String, run: Run) async throws(AviaryError)
+        -> RemoveRuleReply
+    {
+        guard let live = gateways.livePolicy(run: run.id) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(run.id.rawValue) has no running network gateway.")
+        }
+        guard let held = live.rules.first(where: { $0.rule.id == ruleId }) else {
+            throw AviaryError(.notFound, message: "The run has no rule with the id \(ruleId).")
+        }
+        // The file text is prepared before anything changes.
+        var edit: (path: String, text: String, hash: String)?
+        var fileProblem: String?
+        if held.removable, let path = root.projectFilePath(id: run.projectId) {
+            do {
+                let file = try await store.read(path: path)
+                if file.diagnostics.isEmpty,
+                    let text = try AllowRuleFile.removing(id: ruleId, from: file.text, path: path)
+                {
+                    let problems = try await store.validate(path: path, text: text)
+                    if problems.isEmpty {
+                        edit = (path, text, file.hash)
+                    } else {
+                        fileProblem = "the project file would not be valid without it"
+                    }
+                } else if !file.diagnostics.isEmpty {
+                    fileProblem = "the project file has problems"
+                }
+            } catch {
+                fileProblem = error.message
+            }
+        }
+        try await gateways.push(removeRule: ruleId, run: run.id)
+        await writeEvent(run: run.id, note: "rule-removed", ruleId: ruleId, host: held.rule.host)
+        if let edit {
+            do {
+                _ = try await store.save(path: edit.path, text: edit.text, baseHash: edit.hash)
+            } catch {
+                fileProblem = error.message
+            }
+        }
+        if let fileProblem {
+            throw AviaryError(
+                .invalidState,
+                message: "The rule \(ruleId) is removed for run \(run.id.rawValue), but it "
+                    + "is still in the project file: \(fileProblem).")
+        }
+        return RemoveRuleReply(runId: run.id.rawValue, ruleId: ruleId, file: edit?.path)
+    }
+
+    /// What the run may do. A live run reads its gateway; an ended run reads the configuration
+    /// stored with it, and the rules its events say were added.
+    func policy(run: Run) async throws(AviaryError) -> RunPolicyReply {
+        let live = gateways.livePolicy(run: run.id)
+        if let live {
+            let rules = live.rules.map { entry in
+                RunPolicyRule(
+                    id: entry.rule.id, host: entry.rule.host, port: entry.rule.port,
+                    methods: entry.rule.methods, paths: entry.rule.paths,
+                    hasCredential: entry.hasCredential, addedDuringRun: entry.addedDuringRun,
+                    removable: entry.removable)
+            }
+            return RunPolicyReply(
+                live: true, profile: run.profile,
+                networkMode: live.mode == .open ? .open : .allowlist, rules: rules,
+                credentialSlots: live.credentialSlots, filesystemMode: run.filesystemMode,
+                changeApplyMode: run.changeApply, agentSkipsPermissions: Self.skipsPermissions)
+        }
+        var rules = StoredPolicy.rules(of: run.effectiveConfig)
+        var changes: [RuleChange] = []
+        if let database {
+            do {
+                changes = try await database.read { try $0.ruleChanges(run: run.id) }
+            } catch {
+                throw AviaryError(.internal, message: "The run's rules could not be read.")
+            }
+        }
+        // The last change of an id decides; a rule removed again is not listed.
+        var added: [String: String] = [:]
+        var order: [String] = []
+        for change in changes {
+            if change.added {
+                if added[change.ruleId] == nil { order.append(change.ruleId) }
+                added[change.ruleId] = change.host
+            } else {
+                added[change.ruleId] = nil
+                order.removeAll { $0 == change.ruleId }
+            }
+        }
+        for id in order where !rules.contains(where: { $0.id == id }) {
+            rules.append(
+                RunPolicyRule(id: id, host: added[id] ?? "", addedDuringRun: true))
+        }
+        var slots: [String] = []
+        for name in StoredPolicy.slots(of: run.effectiveConfig) where !slots.contains(name) {
+            slots.append(name)
+        }
+        return RunPolicyReply(
+            live: false, profile: run.profile, networkMode: run.networkMode, rules: rules,
+            credentialSlots: slots, filesystemMode: run.filesystemMode,
+            changeApplyMode: run.changeApply, agentSkipsPermissions: Self.skipsPermissions)
+    }
+
+    /// Spec is silent, and nothing in the run code passes an agent's `skipPermissionsArgs`
+    /// to a run today, so no run is started with its permission prompts off.
+    static let skipsPermissions = false
+
+    /// One `system` event of the host: who changed what and when (ruling E32). A failed write is
+    /// logged nowhere and never fails the change, which is already in force.
+    private func writeEvent(run: RunID, note: String, ruleId: String, host: String) async {
+        guard let database else { return }
+        let text = note == "rule-added" ? "Rule added: \(host)" : "Rule removed: \(host)"
+        let event = Event(
+            runId: run, id: 0, ts: Date().epochMicroseconds, kind: .system, source: .hostVM,
+            trust: .host, summary: Event.truncatedSummary(text), status: .ok,
+            attrs: .object([
+                "note": .string(note), "ruleId": .string(ruleId), "host": .string(host),
+            ]))
+        _ = try? await database.write { try $0.appendEvent(event) }
+    }
+}
+
+/// A lock for async code: waiters go in first-come order, and nothing blocks a thread.
+final class AsyncGate: Sendable {
+    private struct State {
+        var held = false
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    func acquire() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let wait = state.withLock { state -> Bool in
+                if state.held {
+                    state.waiters.append(continuation)
+                    return true
+                }
+                state.held = true
+                return false
+            }
+            if !wait { continuation.resume() }
+        }
+    }
+
+    func release() {
+        let next = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            if state.waiters.isEmpty {
+                state.held = false
+                return nil
+            }
+            return state.waiters.removeFirst()
+        }
+        next?.resume()
+    }
+}
+
+/// The rules and slots of a run's stored configuration (`run.network.allow` of the effective
+/// tree). It reads only names and match fields; a credential's header, format and placeholder
+/// are never copied.
+enum StoredPolicy {
+    private static func allow(_ config: RecordJSON?) -> [[String: RecordJSON]] {
+        guard case .object(let root)? = config, case .object(let run)? = root["run"],
+            case .object(let network)? = run["network"], case .array(let items)? = network["allow"]
+        else { return [] }
+        return items.compactMap {
+            if case .object(let members) = $0 { return members }
+            return nil
+        }
+    }
+
+    private static func strings(_ value: RecordJSON?) -> [String] {
+        guard case .array(let items)? = value else { return [] }
+        return items.compactMap {
+            if case .string(let text) = $0 { return text }
+            return nil
+        }
+    }
+
+    static func rules(of config: RecordJSON?) -> [RunPolicyRule] {
+        allow(config).compactMap { member in
+            guard case .string(let id)? = member["id"], case .string(let host)? = member["host"]
+            else { return nil }
+            var port: Int?
+            if case .int(let number)? = member["port"] { port = Int(exactly: number) }
+            var hasCredential = false
+            if case .string(let slot)? = member["credential"], !slot.isEmpty {
+                hasCredential = true
+            }
+            return RunPolicyRule(
+                id: id, host: host, port: port, methods: strings(member["methods"]),
+                paths: strings(member["paths"]), hasCredential: hasCredential)
+        }
+    }
+
+    static func slots(of config: RecordJSON?) -> [String] {
+        allow(config).compactMap {
+            if case .string(let slot)? = $0["credential"], !slot.isEmpty { return slot }
+            return nil
+        }
     }
 }
 
@@ -516,6 +782,50 @@ enum AllowRuleFile {
 
         let edited = lines.joined(separator: "\n") + "\n"
         try confirm(old: old, new: try parse(edited, url), flow: flow, url: url)
+        return edited
+    }
+
+    /// `text` without the rule `id` of `run.network.allow`, or nil when no rule has that id.
+    ///
+    /// Only the one-line flow form that `adding` writes is removed. A rule written by hand in
+    /// block form, or with a comment after it, is refused with the layout error and the person
+    /// takes it out of the file by hand. When it is the only rule, `allow:` becomes `allow: []`.
+    /// The new text is parsed again and must be the old tree without that rule.
+    static func removing(id: String, from text: String, path: String) throws(AviaryError)
+        -> String?
+    {
+        let url = URL(fileURLWithPath: path)
+        let old = try parse(text, url)
+        let allowPath = KeyPath(keys: "run", "network", "allow")
+        guard let items = old.node(at: allowPath)?.sequence,
+            let index = items.firstIndex(where: { $0["id"]?.string == id })
+        else { return nil }
+        var lines = text.components(separatedBy: "\n")
+        let at = items[index].mark.line - 1
+        guard at >= 0, at < lines.count else { throw layout() }
+        let content = lines[at].drop(while: { $0 == " " })
+        guard content.hasPrefix("- {"), content.hasSuffix("}") else { throw layout() }
+        if items.count == 1 {
+            guard let network = old.node(at: KeyPath(keys: "run", "network")),
+                let key = network.entry("allow")
+            else { throw layout() }
+            let keyLine = key.keyMark.line - 1
+            guard keyLine >= 0, keyLine < lines.count, keyLine < at else { throw layout() }
+            let keyText = lines[keyLine].drop(while: { $0 == " " })
+            guard keyText == "allow:" else { throw layout() }
+            let indent = String(repeating: " ", count: lines[keyLine].count - keyText.count)
+            lines[keyLine] = indent + "allow: []"
+        }
+        lines.remove(at: at)
+        let edited = lines.joined(separator: "\n")
+        let new = try parse(edited, url)
+        let newItems = new.node(at: allowPath)?.sequence ?? []
+        var expected = items
+        expected.remove(at: index)
+        guard newItems.count == expected.count,
+            zip(newItems, expected).allSatisfy({ $0.isEqualIgnoringMarks(to: $1) }),
+            withoutAllow(old).isEqualIgnoringMarks(to: withoutAllow(new))
+        else { throw layout() }
         return edited
     }
 

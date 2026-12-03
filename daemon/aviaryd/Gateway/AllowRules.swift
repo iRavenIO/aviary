@@ -8,6 +8,22 @@ public protocol RunGatewayPushing: Sendable {
     /// Sends `allowRule` to the gateway of `run`. Throws when the run has no gateway or the
     /// gateway refused or did not take the rule; the rule is then not in force.
     func push(allowRule: GatewayRule, run: RunID) async throws(AviaryError)
+    /// Takes the rule `removeRule` out of the gateway of `run` (amendment C16). Throws when the
+    /// run has no gateway, the id is not held, the rule is a start rule or has a credential, or
+    /// a helper did not take the message (the gateway then fails closed).
+    func push(removeRule: String, run: RunID) async throws(AviaryError)
+    /// The rules and the mode in force in the gateway of `run`; nil when it has none.
+    func livePolicy(run: RunID) -> RunGateway.LivePolicy?
+}
+
+extension RunGatewayPushing {
+    public func push(removeRule: String, run: RunID) async throws(AviaryError) {
+        throw AviaryError(
+            .invalidState,
+            message: "The run \(run.rawValue) has no network gateway, so no rule can be removed.")
+    }
+
+    public func livePolicy(run: RunID) -> RunGateway.LivePolicy? { nil }
 }
 
 /// The pusher until the runs task wires the real one: every push is refused.

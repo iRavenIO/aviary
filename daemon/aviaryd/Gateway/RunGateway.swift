@@ -115,8 +115,40 @@ public final class RunGateway: Sendable {
         var caWaiter: CheckedContinuation<Void, Never>?
         var startFault: String?
         var fired = false
-        /// The ids of the rules the helpers hold: the plan's and every rule pushed since.
-        var ruleIDs: Set<String> = []
+        /// The rules the helpers hold: the plan's and every rule pushed since, oldest first.
+        var rules: [LiveRule] = []
+        var mode: GatewayMode = .allowlist
+        /// The names of the plan's credential slots. Never a secret or a placeholder.
+        var credentialSlots: [String] = []
+    }
+
+    /// One rule of the live gateway (ruling E34).
+    public struct LiveRule: Sendable, Equatable {
+        public var rule: GatewayRule
+        /// Pushed after the start (`push(allowRule:)`), not part of the start configuration.
+        public var addedDuringRun: Bool
+
+        public init(rule: GatewayRule, addedDuringRun: Bool) {
+            self.rule = rule
+            self.addedDuringRun = addedDuringRun
+        }
+
+        public var hasCredential: Bool { !(rule.credential ?? "").isEmpty }
+        /// Only a rule added during the run, and without a credential, can be removed (C16).
+        public var removable: Bool { addedDuringRun && !hasCredential }
+    }
+
+    /// The rules and the mode of a running gateway, for `runPolicy`.
+    public struct LivePolicy: Sendable, Equatable {
+        public var mode: GatewayMode
+        public var rules: [LiveRule]
+        public var credentialSlots: [String]
+
+        public init(mode: GatewayMode, rules: [LiveRule], credentialSlots: [String]) {
+            self.mode = mode
+            self.rules = rules
+            self.credentialSlots = credentialSlots
+        }
     }
 
     public let runID: String
@@ -199,8 +231,11 @@ public final class RunGateway: Sendable {
         }
         let gateway = RunGateway(
             runID: plan.runID, log: log, records: records, onStopped: onStopped, options: options)
-        let ruleIDs = Set(plan.start.policy.rules.map(\.id))
-        gateway.state.withLock { $0.ruleIDs = ruleIDs }
+        gateway.state.withLock { state in
+            state.rules = plan.start.policy.rules.map { LiveRule(rule: $0, addedDuringRun: false) }
+            state.mode = plan.mode
+            state.credentialSlots = Self.slotNames(plan)
+        }
         do throws(AviaryError) {
             try await gateway.launch(plan: plan, paths: paths, frames: frames, vmEnd: vmEnd)
         } catch {
@@ -208,6 +243,25 @@ public final class RunGateway: Sendable {
             throw error
         }
         return gateway
+    }
+
+    /// The slots of the plan's credentials and of its rules, by name, without duplicates.
+    private static func slotNames(_ plan: GatewayPlan) -> [String] {
+        var names: [String] = []
+        for name in plan.credentials.map(\.slot) + plan.rules.compactMap(\.credential)
+        where !name.isEmpty && !names.contains(name) {
+            names.append(name)
+        }
+        return names
+    }
+
+    /// The rules and the mode now in force, or nil when the gateway is not running.
+    public func livePolicy() -> LivePolicy? {
+        state.withLock { state in
+            guard state.phase == .running else { return nil }
+            return LivePolicy(
+                mode: state.mode, rules: state.rules, credentialSlots: state.credentialSlots)
+        }
     }
 
     static func checkRunID(_ runID: String) throws(AviaryError) {
@@ -479,7 +533,9 @@ public final class RunGateway: Sendable {
         // The id is taken before the send, so two pushes of one id cannot both go out.
         let taken: Bool? = state.withLock { state in
             guard state.phase == .running else { return nil }
-            return state.ruleIDs.insert(rule.id).inserted
+            guard !state.rules.contains(where: { $0.rule.id == rule.id }) else { return false }
+            state.rules.append(LiveRule(rule: rule, addedDuringRun: true))
+            return true
         }
         guard let taken else {
             throw AviaryError(
@@ -497,6 +553,53 @@ public final class RunGateway: Sendable {
         } catch {
             // The two helpers may now disagree, so the gateway fails closed.
             fail("could not take a new rule (\(error.message))")
+            throw error
+        }
+    }
+
+    /// Takes a rule that was added during the run out of the running gateway (amendment C16). It
+    /// goes to `av-proxy` and `av-injector`. Refused: an id the gateway does not hold
+    /// (`notFound`), a rule of the start configuration, a rule with a credential, and a gateway
+    /// that is not running (`invalidState`). A removal counts for new requests; an open
+    /// connection goes on. When a helper does not take the message, the gateway fails closed.
+    public func push(removeRule id: String) throws(AviaryError) {
+        let frame: GatewayFrame
+        do {
+            frame = try GatewayWire.frame(.removeRule(id: id))
+        } catch {
+            throw AviaryError(.invalidState, message: "The rule id was refused: \(error)")
+        }
+        let refusal: AviaryError? = state.withLock { state in
+            guard state.phase == .running else {
+                return AviaryError(
+                    .invalidState, message: "The network gateway of \(runID) is not running.")
+            }
+            guard let index = state.rules.firstIndex(where: { $0.rule.id == id }) else {
+                return AviaryError(.notFound, message: "The run has no rule with the id \(id).")
+            }
+            let held = state.rules[index]
+            guard held.addedDuringRun else {
+                return AviaryError(
+                    .invalidState,
+                    message: "The rule \(id) is part of the run's configuration and cannot be "
+                        + "removed while the run is live.")
+            }
+            guard !held.hasCredential else {
+                return AviaryError(
+                    .invalidState, message: "The rule \(id) has a credential and cannot be removed."
+                )
+            }
+            // Taken out before the send, so two removals of one id cannot both go out.
+            state.rules.remove(at: index)
+            return nil
+        }
+        if let refusal { throw refusal }
+        do throws(AviaryError) {
+            try send(frame, to: .proxy)
+            try send(frame, to: .injector)
+        } catch {
+            // The two helpers may now disagree, so the gateway fails closed.
+            fail("could not take a rule away (\(error.message))")
             throw error
         }
     }

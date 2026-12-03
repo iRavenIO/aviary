@@ -22,6 +22,9 @@ const (
 	TypeInjectorConfig Type = "injector-config"
 	// TypeAllowRule pushes one rule added during the run (spec 10.11).
 	TypeAllowRule Type = "allow-rule"
+	// TypeRemoveRule takes back a rule that allow-rule added during the run
+	// (amendment C16).
+	TypeRemoveRule Type = "remove-rule"
 	// TypeStop asks the helper to finish and exit.
 	TypeStop Type = "stop"
 )
@@ -40,6 +43,12 @@ const (
 	// (ruling G21, amendment C10). It is the first record on av-proxy's
 	// record descriptor.
 	TypeCACertificate Type = "ca-certificate"
+	// TypeEvent carries one step of the model conversation, decoded by
+	// av-proxy (ruling E19).
+	TypeEvent Type = "event"
+	// TypeCapture carries one chunk of a captured request or answer part
+	// (ruling E25).
+	TypeCapture Type = "capture"
 )
 
 // Channel is the direction a message type belongs to. A decoder for one
@@ -86,12 +95,15 @@ var registry = map[Type]entry{
 	TypeStart:          {ControlChannel, decodePlain[Start]},
 	TypeInjectorConfig: {ControlChannel, decodeInjectorConfig},
 	TypeAllowRule:      {ControlChannel, decodePlain[AllowRule]},
+	TypeRemoveRule:     {ControlChannel, decodePlain[RemoveRule]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
 	TypeConnection:     {RecordChannel, decodePlain[Connection]},
 	TypeExchange:       {RecordChannel, decodePlain[Exchange]},
 	TypeDropCounters:   {RecordChannel, decodePlain[DropCounters]},
 	TypeAlert:          {RecordChannel, decodePlain[Alert]},
 	TypeCACertificate:  {RecordChannel, decodePlain[CACertificate]},
+	TypeEvent:          {RecordChannel, decodePlain[Event]},
+	TypeCapture:        {RecordChannel, decodePlain[Capture]},
 }
 
 // ChannelOf returns the channel of a message type, or 0 for an unknown type.

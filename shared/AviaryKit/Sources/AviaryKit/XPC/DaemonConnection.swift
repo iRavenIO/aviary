@@ -310,12 +310,41 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Session settings (M5 wave 2)
+
+    public func runPolicy(_ request: RunPolicyRequest) async throws -> RunPolicyReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.runPolicy(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func removeRule(_ request: RemoveRuleRequest) async throws -> RemoveRuleReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.removeRule(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Events (M5)
 
     public func events(_ request: EventsRequest) async throws -> EventsPage {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in
             proxy.events(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func eventBlob(_ request: EventBlobRequest) async throws -> EventBlobReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.eventBlob(request: data) { payload, error in
                 call.finish(payload: payload, error: error)
             }
         }

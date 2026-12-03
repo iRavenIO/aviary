@@ -377,6 +377,15 @@ This subsection is newer than the rest of section 14. Where they differ, this on
 - New open points: hashing a sealed disk takes about 50 s in a Debug build, most of a small project build (55 s); `TestClaudeCodeUnpinnedUntilB2` in `imagebuilder/internal/seed/pins_test.go` still passes but its name is out of date; the ledger of M1 is `~/.claude/ledgers/aviary/m1.md`.
 - Next: spike 2 (the file door), then the plan of M2, then the preview (roadmap section 5).
 
+### State on 3 December 2026, after M5 wave 2
+
+M5 wave 2 is built, reviewed once and fixed once (plan `docs/plans/m5-plan.md`, sections 3c
+and 3d, rulings E18 to E37). `av-proxy` decodes the agent's calls to `api.anthropic.com` into
+events and captures headers and bodies; the daemon stores them and serves `eventBlob`,
+`runPolicy` and `removeRule` (protocol 4); the app shows turns, lanes, a detail window for
+each kind of row and the session settings. Nothing of it has run on a real VM. The steps for
+the owner are in `docs/owner-test-plan.md`, section 12.
+
 ### What is true right now
 
 - `main` equals `origin/main` and the working tree is clean. The last commit is the one that holds this text. No helper agent, build, test or VM process is running. Neither `~/.aviary` nor `~/Library/Application Support/Aviary` exists; no test has touched the real home folder.

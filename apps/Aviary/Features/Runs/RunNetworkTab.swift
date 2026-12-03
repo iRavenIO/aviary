@@ -10,18 +10,17 @@ struct RunNetworkTab: View {
     @State private var model: RunNetworkModel
     @State private var selection: Int?
     let runActive: Bool
+    /// A click on a row opens its window (ruling E28).
+    let onOpen: (Int) -> Void
 
-    init(model: RunNetworkModel, runActive: Bool, selection: Int? = nil) {
+    init(
+        model: RunNetworkModel, runActive: Bool, selection: Int? = nil,
+        onOpen: @escaping (Int) -> Void = { _ in }
+    ) {
         self._model = State(initialValue: model)
         self._selection = State(initialValue: selection)
         self.runActive = runActive
-    }
-
-    init(run: RunSummary, client: any EventsClient) {
-        let active = Formatting.isActive(run.state)
-        self.init(
-            model: RunNetworkModel(client: client, runId: run.id, runActive: active),
-            runActive: active)
+        self.onOpen = onOpen
     }
 
     var body: some View {
@@ -41,6 +40,12 @@ struct RunNetworkTab: View {
         .onAppear { model.show() }
         .onDisappear { model.hide() }
         .onChange(of: runActive) { model.setRunActive(runActive) }
+        .onChange(of: selection) {
+            if let id = selection {
+                onOpen(id)
+                selection = nil
+            }
+        }
     }
 
     private var counts: CoverageCounts {

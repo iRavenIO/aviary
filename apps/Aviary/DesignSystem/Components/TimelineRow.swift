@@ -14,13 +14,15 @@ public struct TimelineRowContent: Identifiable, Equatable, Sendable {
     public let isError: Bool
     public let isRunning: Bool
     public let trust: TrustGlyph
-    /// The lines shown when the row is expanded.
-    public let details: [KeyValueRow]
+    /// A tool row sits under the answer that made the call.
+    public let isIndented: Bool
+    /// A note of the agent itself: the badge is drawn quietly.
+    public let isQuiet: Bool
 
     public init(
         id: Int, time: String, badgeType: String, badgeWord: String, summary: String,
         isError: Bool = false, isRunning: Bool = false, trust: TrustGlyph = .hostObserved,
-        details: [KeyValueRow] = []
+        isIndented: Bool = false, isQuiet: Bool = false
     ) {
         self.id = id
         self.time = time
@@ -30,12 +32,8 @@ public struct TimelineRowContent: Identifiable, Equatable, Sendable {
         self.isError = isError
         self.isRunning = isRunning
         self.trust = trust
-        self.details = details
-    }
-
-    /// The details as `key: value` lines, for the Copy button.
-    public var detailsText: String {
-        details.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        self.isIndented = isIndented
+        self.isQuiet = isQuiet
     }
 }
 
@@ -78,26 +76,18 @@ public struct AvScroll<Content: View>: View {
 }
 
 /// One Timeline row (spec 5.5): 30 pt high, time in mono, the type badge, a one-line summary and
-/// the trust glyph at the right edge. A click expands the row in place and shows its fields in a
-/// key and value table with Copy.
+/// the trust glyph at the right edge. A click opens the row's window (ruling E28).
 public struct TimelineRow: View {
-    /// The tallest an expanded row grows before it scrolls (spec 5.5).
-    public static let maxExpandedHeight = 400.0
     static let timeWidth = 64.0
+    /// How far a tool row is moved in under its answer.
+    static let indent = 20.0
 
     let content: TimelineRowContent
-    let isExpanded: Bool
-    let onToggle: () -> Void
-    let onCopy: (String) -> Void
+    let onOpen: () -> Void
 
-    public init(
-        content: TimelineRowContent, isExpanded: Bool = false, onToggle: @escaping () -> Void = {},
-        onCopy: @escaping (String) -> Void = { _ in }
-    ) {
+    public init(content: TimelineRowContent, onOpen: @escaping () -> Void = {}) {
         self.content = content
-        self.isExpanded = isExpanded
-        self.onToggle = onToggle
-        self.onCopy = onCopy
+        self.onOpen = onOpen
     }
 
     private var type: TimelineType {
@@ -105,14 +95,11 @@ public struct TimelineRow: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: onToggle) { line }
-                .buttonStyle(.plain)
-                .accessibilityLabel(spoken)
-                .accessibilityHint(isExpanded ? "Collapses the row" : "Shows the fields")
-                .accessibilityAddTraits(isExpanded ? [.isButton, .isSelected] : .isButton)
-            if isExpanded { expanded }
-        }
+        Button(action: onOpen) { line }
+            .buttonStyle(.plain)
+            .accessibilityLabel(spoken)
+            .accessibilityHint("Opens the details of this event")
+            .accessibilityAddTraits(.isButton)
     }
 
     private var spoken: String {
@@ -127,6 +114,8 @@ public struct TimelineRow: View {
                 .foregroundStyle(Color.av.textSecondary)
                 .frame(width: Self.timeWidth, alignment: .leading)
             TypeBadge(type, word: content.badgeWord)
+                .opacity(content.isQuiet ? 0.6 : 1)
+                .padding(.leading, content.isIndented ? Self.indent : 0)
             Text(verbatim: content.summary)
                 .font(Font.av(Tokens.textStyle("body")))
                 .foregroundStyle(content.isError ? Color.av.errorWord : Color.av.textPrimary)
@@ -155,23 +144,26 @@ public struct TimelineRow: View {
             Color.clear.frame(width: ComponentMetrics.chipSymbolSize + 2)
         }
     }
+}
 
-    private var expanded: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            AvScroll {
-                KeyValueTable(rows: content.details)
-            }
-            .frame(maxHeight: Self.maxExpandedHeight)
-            HStack {
-                Button("Copy") { onCopy(content.detailsText) }
-                    .controlSize(.small)
-                    .accessibilityLabel("Copy the fields of this event")
-                Spacer(minLength: 0)
-            }
+/// The line "Turn N" where the turn of the steps changes.
+public struct TurnDivider: View {
+    let turn: Int
+
+    public init(turn: Int) { self.turn = turn }
+
+    public var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Text(verbatim: "Turn \(turn)")
+                .font(Font.av(Tokens.textStyle("caption")))
+                .foregroundStyle(Color.av.textTertiary)
+            Rectangle().fill(Color.av.separator).frame(height: 1)
         }
-        .padding(Tokens.Spacing.s)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
-        .padding(.bottom, Tokens.Spacing.xs)
+        .padding(.top, Tokens.Spacing.s)
+        .frame(height: Tokens.RowHeight.timeline)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Turn \(turn)")
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -210,6 +202,18 @@ public enum ScrollFollow {
     }
 }
 
+/// A request to scroll a list to the row with this id. `serial` makes two requests for the same
+/// row differ, so the second one scrolls again.
+public struct ScrollRequest: Equatable, Sendable {
+    public let id: String
+    public let serial: Int
+
+    public init(id: String, serial: Int) {
+        self.id = id
+        self.serial = serial
+    }
+}
+
 /// A lazy list of rows that follows the newest row while it is scrolled to the bottom, and shows
 /// the pill "N new events" when it is scrolled up.
 public struct FollowingList<Content: View>: View {
@@ -219,14 +223,17 @@ public struct FollowingList<Content: View>: View {
     let newCount: Int
     let noun: String
     let onFollowing: (Bool) -> Void
+    let scrollRequest: ScrollRequest?
     let content: Content
     @State private var following = true
     @Environment(\.avStaticLayout) private var staticLayout
 
     public init(
         lastId: Int?, newCount: Int, noun: String = "events",
+        scrollRequest: ScrollRequest? = nil,
         onFollowing: @escaping (Bool) -> Void, @ViewBuilder content: () -> Content
     ) {
+        self.scrollRequest = scrollRequest
         self.lastId = lastId
         self.newCount = newCount
         self.noun = noun
@@ -270,6 +277,9 @@ public struct FollowingList<Content: View>: View {
                         }
                     }
                 )
+                .onChange(of: scrollRequest) {
+                    if let id = scrollRequest?.id { proxy.scrollTo(id, anchor: .center) }
+                }
                 .onChange(of: lastId) {
                     if following { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
                 }
@@ -313,24 +323,25 @@ public struct FollowingList<Content: View>: View {
 }
 
 private struct TimelineRowGallery: View {
-    @State private var open = 2
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TimelineRow(
                 content: TimelineRowContent(
                     id: 1, time: "10:15:30", badgeType: "APPLY", badgeWord: BadgeWords.run,
                     summary: "Run started"))
+            TurnDivider(turn: 1)
             TimelineRow(
                 content: TimelineRowContent(
-                    id: 2, time: "10:15:31", badgeType: "NET", badgeWord: "NET",
-                    summary: "GET registry.npmjs.org/express · 200 · 1.2 MB",
-                    trust: .agentSentHostSeen,
-                    details: [KeyValueRow(key: "host", value: "registry.npmjs.org")]),
-                isExpanded: open == 2, onToggle: { open = open == 2 ? 0 : 2 })
+                    id: 2, time: "10:15:31", badgeType: "USER", badgeWord: "USER",
+                    summary: "Fix the failing test"))
             TimelineRow(
                 content: TimelineRowContent(
-                    id: 3, time: "10:15:32", badgeType: "BLOCKED", badgeWord: "BLOCKED",
+                    id: 3, time: "10:15:32", badgeType: "TOOL", badgeWord: "TOOL",
+                    summary: "Bash {\"command\":\"swift test\"}", isRunning: true,
+                    isIndented: true))
+            TimelineRow(
+                content: TimelineRowContent(
+                    id: 4, time: "10:15:33", badgeType: "BLOCKED", badgeWord: "BLOCKED",
                     summary: "CONNECT evil.test:443", isError: true))
         }
         .frame(maxWidth: 520)

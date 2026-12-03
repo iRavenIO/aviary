@@ -362,11 +362,16 @@ func TestControlChannelMisuse(t *testing.T) {
 		}
 	}
 	for name, steps := range map[string][]func(*testing.T, *started){
-		"stop first":          {func(t *testing.T, s *started) { s.send(t, wire.Stop{}) }},
-		"garbage first":       {garbage},
-		"oversized first":     {oversized},
-		"closed before start": {func(t *testing.T, s *started) { _ = s.ctlConn.Close() }},
-		"second start":        {func(t *testing.T, s *started) { s.send(t, startMessage()) }, func(t *testing.T, s *started) { s.waitReady(t); s.send(t, startMessage()) }},
+		"stop first":              {func(t *testing.T, s *started) { s.send(t, wire.Stop{}) }},
+		"garbage first":           {garbage},
+		"oversized first":         {oversized},
+		"closed before start":     {func(t *testing.T, s *started) { _ = s.ctlConn.Close() }},
+		"second start":            {func(t *testing.T, s *started) { s.send(t, startMessage()) }, func(t *testing.T, s *started) { s.waitReady(t); s.send(t, startMessage()) }},
+		"remove-rule after start": {func(t *testing.T, s *started) { s.send(t, startMessage()) }, func(t *testing.T, s *started) { s.waitReady(t); s.send(t, wire.RemoveRule{ID: "docs"}) }},
+		"allow-rule after start": {func(t *testing.T, s *started) { s.send(t, startMessage()) }, func(t *testing.T, s *started) {
+			s.waitReady(t)
+			s.send(t, wire.AllowRule{Rule: wire.Rule{ID: "x", Protocol: "http", Host: "a.example", MaxRequestBytes: 1}})
+		}},
 		"garbage after start": {func(t *testing.T, s *started) { s.send(t, startMessage()) }, func(t *testing.T, s *started) { s.waitReady(t); garbage(t, s) }},
 		"closed after start":  {func(t *testing.T, s *started) { s.send(t, startMessage()) }, func(t *testing.T, s *started) { s.waitReady(t); _ = s.ctlConn.Close() }},
 	} {

@@ -28,6 +28,14 @@ type stream struct {
 	raw   *countConn
 	start int64
 
+	// pmu guards pend and closed. pend counts the exchange records still
+	// waiting for their capture records; the connection record follows
+	// them. Once closed is set no exchange is added, so a late HTTP/2
+	// handler never touches a counter that is being waited on (review M1).
+	pmu    sync.Mutex
+	pend   int
+	closed bool
+
 	mu   sync.Mutex
 	rec  wire.Connection
 	hide bool // G19: the record host check refused a request host
@@ -82,8 +90,46 @@ func (st *stream) inspected() {
 	st.set(func(r *wire.Connection) { r.Visibility = wire.VisibilityInspected })
 }
 
+// addPending notes an exchange whose record waits for its capture. It
+// refuses once the stream is closed. A taken slot also holds the server's
+// wait group, which is safe: the stream's own goroutine still holds it.
+func (st *stream) addPending() bool {
+	st.pmu.Lock()
+	defer st.pmu.Unlock()
+	if st.closed {
+		return false
+	}
+	st.pend++
+	st.s.wg.Add(1)
+	return true
+}
+
+func (st *stream) donePending() {
+	st.pmu.Lock()
+	st.pend--
+	last := st.closed && st.pend == 0
+	st.pmu.Unlock()
+	if last {
+		st.writeRecord()
+	}
+	st.s.wg.Done()
+}
+
+// finish closes the stream and writes its record. The record waits, off the
+// stream's slot, for the exchange records that wait for their capture, so
+// that it still follows them (review M2).
 func (st *stream) finish() {
 	_ = st.raw.Close()
+	st.pmu.Lock()
+	st.closed = true
+	n := st.pend
+	st.pmu.Unlock()
+	if n == 0 {
+		st.writeRecord()
+	}
+}
+
+func (st *stream) writeRecord() {
 	st.mu.Lock()
 	r := st.rec
 	if st.hide {

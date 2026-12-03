@@ -5,7 +5,7 @@ import AviaryKit
 import SwiftUI
 
 /// Spec 5.2 with the first-version rulings (S11): header, search field, filter chips, the runs
-/// as rows, and a detail pane for the selected run. No New Run button: a run starts in a
+/// as rows; a click on a row opens the run's trace (ruling E18). No New Run button: a run starts in a
 /// terminal.
 struct RunsPage: View {
     @Bindable var model: AppModel
@@ -131,7 +131,9 @@ struct RunsPage: View {
                     traceBuilder(run, showsPanel)
                 } else {
                     RunTracePage(
-                        run: run, client: eventsClient, now: now(), showsPanel: showsPanel)
+                        run: run, client: eventsClient, now: now(), showsPanel: showsPanel,
+                        loader: model.changesClient as? any EventBlobLoading,
+                        policyClient: model.changesClient as? any RunPolicyClient)
                 }
             }
             .id(run.id)
@@ -221,13 +223,17 @@ struct RunsPage: View {
                 selected: run.id == model.selectedRunID,
                 showsMenu: false, showsChange: true
             )
-            Button("Open") { open(run) }
-                .controlSize(.small)
-                .accessibilityLabel("Open this run's trace")
+            // The chip's own click target: it opens the Review window, not the trace.
+            if RunsRowMapper.hasChanges(model.changes.chip(for: run)) {
+                Button("Review changes") { openReview(run) }
+                    .controlSize(.small)
+                    .accessibilityLabel("Review the changes of this run")
+            }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { open(run) }
-        .onTapGesture { model.selectedRunID = run.id }
+        // One click opens the run in trace mode (ruling E18).
+        .onTapGesture { open(run) }
+        .accessibilityAction(named: "Open") { open(run) }
         .contextMenu {
             if Formatting.isActive(run.state) {
                 Button("Stop") { stopping = run }

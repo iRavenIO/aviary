@@ -34,7 +34,7 @@ Change:
 
 - Spec 7.5 and 7.13 name `aviaryd` as the exception, and state the consequence: a bug in a host component that reads VM output, together with a sandbox escape where one applies, gives the attacker the user's account, including Aviary's configuration and records.
 - Files received from the guest (saved agent state) are a flat list of relative path, mode and bytes. The host writes regular files only, below a fixed folder opened by descriptor, without following links, with no `..`, under a per-run limit on count and bytes.
-- Model API decoding runs in the sandboxed `av-proxy`, which sends structured events to `aviaryd`. If that proves costly, it stays in `aviaryd` and the exception above covers it; decide in M5.
+- Model API decoding runs in the sandboxed `av-proxy`, which sends structured events to `aviaryd`. Decided in M5 (plan ruling E19): it stays in `av-proxy`. The daemon checks the fields of each event and stores captured bytes without parsing them.
 
 ### A3. Model API events are not all host-observed (spec 11.1, D12, 2.6)
 
@@ -392,6 +392,29 @@ iraven.io, beak to the right. The app icon is the raven on a dark tile in the ma
 shape (`scripts/make-app-icon.sh`). The menu bar item is the raven as a template image. The
 mark in the sidebar is the raven. The raven's pictures are used as they are
 (`apps/Aviary/Resources/Brand`); nothing redraws or recolours them.
+
+### C15. A row opens a window made for its kind (spec 5.5, 5.8)
+
+The specification expands a Timeline row in place and gives the Network tab an inspector.
+
+Change (owner, 3 December 2026): a click on a row opens a window with tabs that fit the
+kind of the row. A request has Overview, Request and Response, with the headers as a table
+and a JSON body in order; a tool call has Input, Result and Details; a prompt, an answer and
+a note have Text and Details; every other kind has Details. Reason: the owner found the
+expansion in place too small to read a request or a tool call.
+
+The captured headers and bodies come from `av-proxy` (plan ruling E25): at most 1 MiB of a
+part and 256 MiB of a run, with the values of credential headers replaced by `[redacted]`.
+
+### C16. A rule added during a run can be removed (spec 13.8)
+
+The specification allows one change to a running run: Allow, which adds a rule.
+
+Change (owner, 3 December 2026): the session panel shows a run's permissions and can remove
+a rule that was added during the run. A rule of the start configuration and a rule with a
+credential cannot be removed. A removal counts for new requests; an open connection goes
+on. Every add and removal is written to the run's events. Switching the network mode of a
+running run stays out (TODO-9).
 
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 

@@ -65,6 +65,33 @@ import Testing
         try await f.database.read { try $0.eventsPage(request, run: run) }
     }
 
+    /// Review L7: the filter comes before the cut, so many other notes cannot hide the history.
+    @Test func ruleHistoryIsFilteredBeforeItIsCut() async throws {
+        let f = try Fixture()
+        try await f.database.write { db in
+            func note(_ text: String, _ id: String) throws {
+                try db.appendEvent(
+                    Event(
+                        runId: runA, id: 0, ts: 1, kind: .system, source: .hostVM, trust: .host,
+                        summary: text, status: .ok,
+                        attrs: .object([
+                            "note": .string(text), "ruleId": .string(id),
+                            "host": .string("h.example"),
+                        ])))
+            }
+            for _ in 0..<4100 { try note("other", "x") }
+            try note("rule-added", "a")
+            try note("rule-removed", "a")
+            try note("rule-added", "b")
+        }
+        let changes = try await f.database.read { try $0.ruleChanges(run: runA) }
+        #expect(changes.map(\.ruleId) == ["a", "a", "b"])
+        #expect(changes.map(\.added) == [true, false, true])
+        // Another run's notes are not mixed in.
+        #expect(try await f.database.read { try $0.ruleChanges(run: runB) }.isEmpty)
+        await f.remove()
+    }
+
     @Test func idsRiseFromOneForEachRunAndTheGivenIdIsIgnored() async throws {
         let f = try Fixture()
         #expect(try await f.append(runA, 3) == [1, 2, 3])

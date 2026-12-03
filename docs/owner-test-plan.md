@@ -712,3 +712,51 @@ Not verified by anyone yet:
   only; following the newest row and the pill were checked as a rule, not on screen.
 - The trace on a real VM. The scenario of plan task T6 was not run in this wave.
 - The time from a request to its row.
+
+## 12. M5 wave 2 (3 December 2026): the agent's trace, the detail window and session settings
+
+Install again first, since the daemon's protocol number is now 4: quit Aviary, then run
+`make install-preview`. Start a new run; older runs have no agent trace and no captures.
+
+### 12.1 The runs list and the trace
+
+1. Open Runs. Expected: no Open button; a click on a row opens the run.
+2. Give the agent a small task that uses a tool. Expected: the Timeline shows a "Turn 1"
+   divider, then USER, ASSISTANT and TOOL rows as they happen, and marks in the Input, Model
+   and Tools lanes. The views Duration, Turns and Calls change the lanes.
+3. Look at the right panel. Expected: Model, Turns, Tool calls, Tokens in, Tokens out, Cached
+   tokens and the context window show numbers, not "Not reported". Cost is hidden when the
+   agent does not report it.
+
+### 12.2 The detail window
+
+1. Click a NET row for `api.anthropic.com`. Expected: a window with tabs for the summary, the
+   headers, the request and the response. The request shows ordered JSON; the response shows
+   one block per stream event. The `authorization` and `x-api-key` values read `[redacted]`.
+2. Click a TOOL row. Expected: the tool's name, its input and its result.
+3. Use Previous and Next. Expected: the window moves through the rows and keeps the tab.
+4. Open a large download. Expected: the body is cut at 1 MB with a note; a body over 256 KB
+   shows as raw text with "Too large to format".
+
+### 12.3 Session settings
+
+1. In the right panel find "Session settings". Expected: profile, network mode with "Fixed
+   for this run", file mode, change mode, the names of the credential slots and the rules.
+2. In a run with the allowlist mode, type a host and press "Allow host". Expected: the host
+   appears with "Added in this run", a request to it now passes, and the Timeline gets a
+   system row for the change.
+3. Press Remove on that rule. Expected: it leaves the list and a new request to that host is
+   blocked. Start rules and rules with a lock have no Remove button.
+4. Open an ended run. Expected: the same part with no controls.
+
+### 12.4 Not verified by anyone yet
+
+- Everything in this section on a real run. It was checked by unit tests and rendered
+  pictures only. The decoder has not seen real Claude Code traffic.
+- The late HTTP/2 handler fault (review finding M1) was fixed from reading the code; the
+  race itself was not reproduced.
+- WebSocket traffic through capture, the real 256 MiB cap of a run, and a 32 MiB request.
+- An exchange already in flight when its rule is removed.
+- "Agent permission prompts" always reads "Asked" (ruling E37).
+- Switching the network mode of a live run is not built (ruling E33). It is your decision.
+- `make m4-gate` was not run in this wave.

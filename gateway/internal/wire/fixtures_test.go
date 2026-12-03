@@ -88,6 +88,7 @@ func samples(t testing.TB) []Message {
 			Slot: "git", Kind: CredentialBasic, Placeholder: "avx_ph_git_fedcba9876543210", Secret: NewSecret([]byte(marker + ":x")),
 		}}, AllowPrivate: []string{"192.168.5.0/24", "fd00::/8"}},
 		AllowRule{Rule: Rule{ID: "extra", Protocol: "http", Host: "example.com", MaxRequestBytes: 1 << 20}},
+		RemoveRule{ID: "extra"},
 		Stop{},
 		Stop{Reason: "run ended"},
 		Connection{ID: 1, StartTs: 1764633600000000, EndTs: 1764633601000000, Protocol: "https",
@@ -104,6 +105,14 @@ func samples(t testing.TB) []Message {
 		Alert{Ts: 1764633600000000, Kind: AlertPlaceholderMisuse, Host: "evil.example", Slot: "anthropic",
 			ConnectionID: 1, ExchangeID: 2, Detail: "placeholder sent to a host outside its rule"},
 		CACertificate{Certificate: ca.certPEM},
+		Exchange{ID: 3, ConnectionID: 1, Ts: 1764633600000000, Method: "POST", Host: "api.anthropic.com",
+			Path: "/v1/messages", Status: 200, Decision: DecisionAllowed, CaptureKey: 7},
+		Event{Ts: 1764633600000000, Kind: EventKindTool, Origin: EventOriginResponse, Status: EventStatusRunning,
+			ToolUseID: "toolu_01A", Summary: "Bash ls -la", Text: "{\"command\":\"ls -la\"}\nline two",
+			Attrs: Attrs{Strings: map[string]string{"phase": "call", "tool": "Bash"}, Ints: map[string]int64{"turn": 2}}},
+		Event{Ts: 1, Kind: EventKindContext, Origin: EventOriginResponse, Status: EventStatusOK, Summary: "caf\u00e9 \u2603"},
+		Capture{Exchange: 7, Part: CapturePartRequestBody, Seq: 0, Data: []byte("{\"a\":1}\x00\xff"), Last: false},
+		Capture{Exchange: 7, Part: CapturePartResponseBody, Seq: 63, Last: true, Cut: true},
 	}
 }
 

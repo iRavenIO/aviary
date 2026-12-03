@@ -31,14 +31,12 @@ public final class EventFeed {
     @ObservationIgnored private var index: [Int: Int] = [:]
     @ObservationIgnored private let maxKept: Int
     @ObservationIgnored private var runningSet: Set<Int> = []
-    @ObservationIgnored private var changedIds: Set<Int> = []
-    @ObservationIgnored private var droppedIds: [Int] = []
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// Called after the events changed.
-    @ObservationIgnored var onChange: (() -> Void)?
+    /// Called after the events changed. Several models share one feed, so there can be many.
+    @ObservationIgnored private var observers: [() -> Void] = []
     /// Called after each load or poll, for work that rides on the same timer. The argument is
     /// true on the last call of a cycle: the run has ended, or it was ended when shown.
-    @ObservationIgnored var onTick: ((Bool) async -> Void)?
+    @ObservationIgnored private var tickHandlers: [(Bool) async -> Void] = []
 
     /// - Parameters:
     ///   - kinds: the kinds to ask for; nil for all.
@@ -58,6 +56,16 @@ public final class EventFeed {
 
     public static let realSleep: @Sendable (TimeInterval) async -> Void = { seconds in
         try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+    }
+
+    /// Registers a call that runs after the events changed.
+    func addObserver(_ observer: @escaping () -> Void) { observers.append(observer) }
+
+    /// Registers work that rides on the feed's timer.
+    func addTickHandler(_ handler: @escaping (Bool) async -> Void) { tickHandlers.append(handler) }
+
+    private func tick(_ final: Bool) async {
+        for handler in tickHandlers { await handler(final) }
     }
 
     /// Whether a timer is running.
@@ -86,30 +94,20 @@ public final class EventFeed {
     private func cycle(runActive: Bool) async {
         await fetch()
         var final = !runActive || runEnded
-        await onTick?(final)
+        await tick(final)
         guard !final else { return }
         while !Task.isCancelled {
             await sleep(interval)
             if Task.isCancelled { return }
             await fetch()
             final = runEnded
-            await onTick?(final)
+            await tick(final)
             if final { return }
         }
     }
 
-    /// The ids that changed since the last call (new or refreshed events), and the ids that were
-    /// dropped. A model uses them to rebuild only those rows.
-    func takeChanges() -> (changed: Set<Int>, dropped: [Int]) {
-        defer {
-            changedIds = []
-            droppedIds = []
-        }
-        return (changedIds, droppedIds)
-    }
-
     /// The kept event with this id.
-    func event(id: Int) -> Event? { index[id].map { events[$0] } }
+    public func event(id: Int) -> Event? { index[id].map { events[$0] } }
 
     /// One load (the first time) or one poll, following `hasMore` for a few pages.
     public func fetch() async {
@@ -178,20 +176,15 @@ public final class EventFeed {
         lastId = max(lastId, page.lastId)
         if events.count > maxKept {
             let extra = events.count - maxKept
-            for dropped in events.prefix(extra) {
-                droppedIds.append(dropped.id)
-                changedIds.remove(dropped.id)
-                runningSet.remove(dropped.id)
-            }
+            for dropped in events.prefix(extra) { runningSet.remove(dropped.id) }
             events.removeFirst(extra)
             droppedCount += extra
             reindex()
         }
-        if changed { onChange?() }
+        if changed { for observer in observers { observer() } }
     }
 
     private func note(_ event: Event) {
-        changedIds.insert(event.id)
         if event.status == .running {
             runningSet.insert(event.id)
         } else {

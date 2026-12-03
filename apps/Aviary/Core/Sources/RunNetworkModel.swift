@@ -29,52 +29,87 @@ public final class RunNetworkModel {
     /// Spec is silent: the coverage counts are read on every fourth poll (about every 2 s).
     public static let coverageEvery = 4
 
+    private struct Cached {
+        let event: Event
+        let row: NetworkRowText
+    }
+
     @ObservationIgnored private let feed: EventFeed
+    @ObservationIgnored private let ownsFeed: Bool
     @ObservationIgnored private let client: any EventsClient
     @ObservationIgnored private let timeZone: TimeZone
-    @ObservationIgnored private var cache: [Int: NetworkRowText] = [:]
+    @ObservationIgnored private var cache: [Int: Cached] = [:]
+    @ObservationIgnored private var built: [NetworkRowText] = []
     @ObservationIgnored private var seenId = 0
     @ObservationIgnored private var ticks = 0
     @ObservationIgnored private var runActive: Bool
     @ObservationIgnored private var shown = false
 
-    public init(
+    /// A model that owns its feed.
+    public convenience init(
         client: any EventsClient, runId: String, runActive: Bool,
         timeZone: TimeZone = .current, maxKept: Int = EventFeed.maxKept,
         sleep: @escaping @Sendable (TimeInterval) async -> Void = EventFeed.realSleep
     ) {
+        self.init(
+            client: client,
+            feed: EventFeed(
+                client: client, runId: runId, kinds: [.net, .dns, .blocked], maxKept: maxKept,
+                sleep: sleep),
+            owns: true, runActive: runActive, timeZone: timeZone)
+    }
+
+    /// A model over a feed that the page shares with the other models; it takes the kinds
+    /// `net`, `dns` and `blocked` out of it. The page starts and stops that feed.
+    public convenience init(
+        client: any EventsClient, sharing feed: EventFeed, runActive: Bool,
+        timeZone: TimeZone = .current
+    ) {
+        self.init(
+            client: client, feed: feed, owns: false, runActive: runActive, timeZone: timeZone)
+        absorb()
+    }
+
+    private init(
+        client: any EventsClient, feed: EventFeed, owns: Bool, runActive: Bool, timeZone: TimeZone
+    ) {
         self.client = client
-        self.feed = EventFeed(
-            client: client, runId: runId, kinds: [.net, .dns, .blocked], maxKept: maxKept,
-            sleep: sleep)
+        self.feed = feed
+        self.ownsFeed = owns
         self.runActive = runActive
         self.timeZone = timeZone
-        feed.onChange = { [weak self] in self?.absorb() }
-        feed.onTick = { [weak self] final in await self?.tick(final: final) }
+        feed.addObserver { [weak self] in self?.absorb() }
+        feed.addTickHandler { [weak self] final in await self?.tick(final: final) }
     }
 
     public var runId: String { feed.runId }
     public var hasLoaded: Bool { feed.hasLoaded }
     public var errorText: String? { feed.errorText }
-    public var totalCount: Int { feed.events.count }
+    public var totalCount: Int {
+        feed.events.lazy.filter { EventRows.networkKinds.contains($0.kind) }.count
+    }
     /// How many of the oldest events were dropped to keep the memory bounded.
     public var droppedCount: Int { feed.droppedCount }
     public var isPolling: Bool { feed.isPolling }
 
     public func show() {
         shown = true
-        feed.show(runActive: runActive)
+        if ownsFeed {
+            feed.show(runActive: runActive)
+        } else {
+            Task { await loadCoverage() }
+        }
     }
 
     public func hide() {
         shown = false
-        feed.hide()
+        if ownsFeed { feed.hide() }
     }
 
     public func setRunActive(_ active: Bool) {
         guard active != runActive else { return }
         runActive = active
-        if shown { feed.show(runActive: active) }
+        if shown && ownsFeed { feed.show(runActive: active) }
     }
 
     public func setFollowing(_ following: Bool) {
@@ -95,6 +130,9 @@ public final class RunNetworkModel {
     /// strip agrees with the table once the run has ended.
     private func tick(final: Bool) async {
         defer { ticks += 1 }
+        // A shared feed also polls while the Timeline is shown; the coverage is read only for
+        // a shown Network tab.
+        guard ownsFeed || shown else { return }
         if final || ticks % Self.coverageEvery == 0 { await loadCoverage() }
     }
 
@@ -105,22 +143,27 @@ public final class RunNetworkModel {
     }
 
     private func absorb() {
-        let changes = feed.takeChanges()
-        for id in changes.dropped { cache[id] = nil }
-        for id in changes.changed {
-            if let event = feed.event(id: id) {
-                cache[id] = EventRows.networkRow(event, timeZone: timeZone)
+        var next: [Int: Cached] = [:]
+        var out: [NetworkRowText] = []
+        for event in feed.events where EventRows.networkKinds.contains(event.kind) {
+            if let hit = cache[event.id], hit.event == event {
+                next[event.id] = hit
+                out.append(hit.row)
+            } else {
+                let row = EventRows.networkRow(event, timeZone: timeZone)
+                next[event.id] = Cached(event: event, row: row)
+                out.append(row)
             }
         }
+        cache = next
+        built = out
         refilter()
     }
 
     private func refilter() {
         let needle = searchText.trimmingCharacters(in: .whitespaces)
         var out: [NetworkRowText] = []
-        out.reserveCapacity(feed.events.count)
-        for event in feed.events {
-            guard let row = cache[event.id] else { continue }
+        for row in built {
             switch filter {
             case .all: break
             case .inspected: if !row.isInspected { continue }

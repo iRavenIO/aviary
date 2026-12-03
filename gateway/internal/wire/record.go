@@ -140,6 +140,9 @@ type Exchange struct {
 	RuleID       string `json:"ruleId,omitempty"`
 	Decision     string `json:"decision"`
 	Reason       string `json:"reason,omitempty"`
+	// CaptureKey is the proxy's own key of the exchange in capture records.
+	// Zero means nothing was captured.
+	CaptureKey uint64 `json:"captureKey,omitempty"`
 }
 
 // Type returns TypeExchange.
@@ -154,7 +157,7 @@ func (m Exchange) Validate() error {
 		return invalid("connectionId", "zero")
 	}
 	if err := checkCounts(count{"id", m.ID}, count{"connectionId", m.ConnectionID},
-		count{"bytesUp", m.BytesUp}, count{"bytesDown", m.BytesDown}, count{"durationMs", m.DurationMs}); err != nil {
+		count{"bytesUp", m.BytesUp}, count{"bytesDown", m.BytesDown}, count{"durationMs", m.DurationMs}, count{"captureKey", m.CaptureKey}); err != nil {
 		return err
 	}
 	if err := checkTime("ts", m.Ts, true); err != nil {

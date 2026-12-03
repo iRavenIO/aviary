@@ -122,6 +122,49 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    /// `runPolicy` answers a live policy for any run but `unknown`; `removeRule` echoes the ids.
+    func runPolicy(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(RunPolicyRequest.self, from: request)
+        let result: Result<RunPolicyReply, AviaryError>
+        if let decoded, decoded.runId != "unknown" {
+            result = .success(
+                RunPolicyReply(
+                    live: true, profile: "default", networkMode: .allowlist,
+                    rules: [RunPolicyRule(id: "r1", host: "a.example", removable: true)],
+                    credentialSlots: ["anthropic"], filesystemMode: .isolated,
+                    changeApplyMode: .manual, agentSkipsPermissions: false))
+        } else {
+            result = .failure(AviaryError(.notFound, message: "No such run."))
+        }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(RemoveRuleRequest.self, from: request)
+        let result: Result<RemoveRuleReply, AviaryError>
+        if let decoded, decoded.runId != "unknown" {
+            result = .success(RemoveRuleReply(runId: decoded.runId, ruleId: decoded.ruleId))
+        } else {
+            result = .failure(AviaryError(.notFound, message: "No such run."))
+        }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    /// Answers `data` of 3 bytes and `cut` for event 2; run `unknown` or a bad request is refused.
+    func eventBlob(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(EventBlobRequest.self, from: request)
+        let result: Result<EventBlobReply, AviaryError>
+        if let decoded, decoded.runId != "unknown", decoded.violation == nil {
+            result = .success(EventBlobReply(data: Data([1, 2, 3]), cut: decoded.eventId == 2))
+        } else {
+            result = .failure(AviaryError(.notFound, message: "No such run."))
+        }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"

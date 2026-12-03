@@ -20,6 +20,26 @@ public enum TraceKeys {
     public static let cacheWriteTokens = "cacheWriteTokens"
     public static let costUsd = "costUsd"
 
+    // Keys of every step (contract section 5).
+    public static let origin = "origin"
+    public static let thread = "thread"
+    /// `1` when the step belongs to a side call of the agent.
+    public static let side = "side"
+    /// `call` or `result` on a `tool` event.
+    public static let phase = "phase"
+    public static let phaseCall = "call"
+    public static let phaseResult = "result"
+    public static let stopReason = "stopReason"
+
+    // Names of the blobs an event can name (contract section 6).
+    public static let blobRequestHeaders = "requestHeaders"
+    public static let blobRequestBody = "requestBody"
+    public static let blobResponseHeaders = "responseHeaders"
+    public static let blobResponseBody = "responseBody"
+    public static let blobText = "text"
+    public static let requestBodyCut = "requestBodyCut"
+    public static let responseBodyCut = "responseBodyCut"
+
     // Host numbers of `net` and `blocked` events.
     public static let bytesUp = "bytesUp"
     public static let bytesDown = "bytesDown"
