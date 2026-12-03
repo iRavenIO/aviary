@@ -60,6 +60,29 @@ extension GRDB.Database {
             [imageId.rawValue, version, digest])
     }
 
+    /// Sets the title and the pin of a run (ruling E69). `title` nil leaves the title, `.some(nil)`
+    /// clears it, `.some(text)` stores `text` as given; `pinned` nil leaves the pin. Throws
+    /// `.notFound` for a missing run. The caller has cleaned the title.
+    public func setRunLabel(id: RunID, title: String??, pinned: Bool?) throws {
+        var assignments: [String] = []
+        var values: [(any DatabaseValueConvertible)?] = []
+        if let title {
+            assignments.append("title = ?")
+            values.append(title)
+        }
+        if let pinned {
+            assignments.append("pinned = ?")
+            values.append(pinned ? 1 : 0)
+        }
+        guard !assignments.isEmpty else {
+            guard try run(id: id) != nil else {
+                throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+            }
+            return
+        }
+        try updateRunColumns(id, assignments.joined(separator: ", "), values)
+    }
+
     /// Runs that are Queued, Starting, Running or Paused, oldest first.
     public func activeRuns() throws -> [Run] {
         try Run.fetchAll(

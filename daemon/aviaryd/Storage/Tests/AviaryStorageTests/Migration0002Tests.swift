@@ -28,7 +28,12 @@ import Testing
         }
         try await first.close()
 
-        let second = try AviaryDatabase(folder: folder)
+        let second = try AviaryDatabase(
+            folder: folder,
+            migrations: [
+                Migration(version: Migration0001.version, sql: Migration0001.sql),
+                Migration(version: Migration0002.version, sql: Migration0002.sql),
+            ])
         #expect(second.migration.fromVersion == 1)
         #expect(second.migration.toVersion == 2)
         let rows = try await second.read { db in

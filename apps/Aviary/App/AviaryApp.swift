@@ -2,13 +2,13 @@ import AppKit
 import AviaryAppCore
 import SwiftUI
 
-/// App entry point (spec 4.5, 5.1, 5.17): the main window and the menu bar extra. The app makes
+/// App entry point (spec 4.5, 5.1, 5.17): the main window and the menu bar item. The app makes
 /// the one model, starts it at launch and shuts it down at quit (ruling S6).
 @main
 struct AviaryApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: AppModel
-    @State private var navigation = AppNavigation()
+    @State private var navigation: AppNavigation
     @State private var setup: SetupModel
 
     @MainActor init() {
@@ -26,7 +26,10 @@ struct AviaryApp: App {
             initialValue: SetupModel(
                 app: made, client: made.changesClient as? any CredentialsClient,
                 wrapper: wrapper, link: link))
+        let nav = AppNavigation()
+        _navigation = State(initialValue: nav)
         AppDelegate.model = made
+        AppDelegate.navigation = nav
     }
 
     var body: some Scene {
@@ -56,14 +59,6 @@ struct AviaryApp: App {
             ReviewWindowRoot(appModel: model, runId: runId)
         }
         .defaultSize(width: ReviewWindowID.width, height: ReviewWindowID.height)
-
-        MenuBarExtra {
-            MenuBarPopover(model: model, navigation: navigation)
-        } label: {
-            // The raven as a template image, so macOS tints it (amendment C14).
-            Image("MenuBarIcon")
-        }
-        .menuBarExtraStyle(.window)
     }
 }
 
@@ -78,6 +73,9 @@ private struct SetupMenuItem: View {
 /// Starts the model at launch and holds quit until the model has shut down.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     static var model: AppModel?
+    static var navigation: AppNavigation?
+    private var statusItem: StatusItemController?
+    private var policyWatcher: ActivationPolicyWatcher?
 
     /// Longest wait for `shutdown()` before the app quits anyway.
     /// Above the worst case of `shutdown()`: 10 s for a build child, 20 s for the daemon's own
@@ -108,6 +106,13 @@ private struct SetupMenuItem: View {
             quitSignals.append(source)
         }
         guard let model = Self.model else { return }
+        // A test host starts the app too; it makes no menu bar item and keeps the Dock icon.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            if let navigation = Self.navigation {
+                statusItem = StatusItemController(model: model, navigation: navigation)
+            }
+            policyWatcher = ActivationPolicyWatcher()
+        }
         Task { await model.start() }
     }
 

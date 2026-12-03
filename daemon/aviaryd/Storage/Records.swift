@@ -290,7 +290,9 @@ extension Run: FetchableRecord, PersistableRecord {
             coverage: try StoredColumn.json(RecordJSON.self, row, "coverage"),
             gapCount: try row.decode(forColumn: "gapCount"),
             chainHead: try row.decode(forColumn: "chainHead"),
-            stats: try StoredColumn.json(RecordJSON.self, row, "stats")
+            stats: try StoredColumn.json(RecordJSON.self, row, "stats"),
+            title: try row.decode(String?.self, forColumn: "title"),
+            pinned: try StoredColumn.bool(row, "pinned")
         )
     }
 
@@ -325,6 +327,8 @@ extension Run: FetchableRecord, PersistableRecord {
         container["gapCount"] = gapCount
         container["chainHead"] = chainHead
         container["stats"] = try StoredColumn.json(stats)
+        container["title"] = title
+        container["pinned"] = pinned ? 1 : 0
     }
 }
 

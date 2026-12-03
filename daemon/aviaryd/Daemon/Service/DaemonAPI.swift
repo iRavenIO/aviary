@@ -198,6 +198,27 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    func setRunLabel(_ request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> RunSummary in
+            guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
+            let label = try XPCEnvelope.decode(SetRunLabelRequest.self, from: request)
+            let id = try Self.runID(label.runId)
+            guard try await services.reader.get(id) != nil else { throw Self.notFound(label.runId) }
+            // A given title is cleaned; an empty one clears. No title and no clear leaves it.
+            let title: String??
+            if let given = label.title {
+                title = .some(SetRunLabelRequest.cleanTitle(given))
+            } else if label.clearTitle {
+                title = .some(nil)
+            } else {
+                title = nil
+            }
+            try await services.setRunLabel(id, title, label.pinned)
+            return try await Self.summary(of: id, services)
+        }
+    }
+
     func listRuns(filter: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> [RunSummary] in
@@ -729,7 +750,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         RunSummary(
             id: run.id.rawValue, projectId: run.projectId, agentId: run.agentId, state: run.state,
             exitCode: run.exitCode, startedAt: run.startedAt, endedAt: run.endedAt, cwd: run.cwd,
-            profile: run.profile, outputFolder: services.outputFolder(run.id))
+            profile: run.profile, outputFolder: services.outputFolder(run.id),
+            title: run.title, pinned: run.pinned)
     }
 
     /// `security.terminalFilter` of the run's frozen configuration, which the run's row holds.

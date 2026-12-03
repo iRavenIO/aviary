@@ -11,7 +11,8 @@ import SwiftUI
 struct MenuBarPopover: View {
     let model: AppModel
     var navigation: AppNavigation = AppNavigation()
-    @Environment(\.openWindow) private var openWindow
+    /// Closes the popover after an action.
+    var dismiss: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -101,6 +102,7 @@ struct MenuBarPopover: View {
             Action(
                 id: "refresh", title: "Refresh", symbol: Self.symbol("Refresh"), shortcut: "r"
             ) {
+                dismiss()
                 Task { await model.refresh() }
             },
             Action(
@@ -117,8 +119,8 @@ struct MenuBarPopover: View {
     }
 
     private func showWindow() {
-        openWindow(id: AppWindow.main)
-        NSApp.activate(ignoringOtherApps: true)
+        dismiss()
+        MainWindowOpener.shared.show()
     }
 
     private static func symbol(_ item: String) -> String {
@@ -157,5 +159,13 @@ private struct MenuBarActionRow: View {
         .buttonStyle(.plain)
         .keyboardShortcut(action.shortcut, modifiers: .command)
         .onHover { hovered = $0 }
+    }
+}
+
+/// Which clicks on the menu bar item show the popover (ruling E73).
+enum StatusClick {
+    /// True for a right click, a two-finger click and a Control-click.
+    static func opensPopover(type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags) -> Bool {
+        type == .rightMouseUp || (type == .leftMouseUp && modifiers.contains(.control))
     }
 }

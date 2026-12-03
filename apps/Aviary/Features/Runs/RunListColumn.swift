@@ -19,7 +19,44 @@ struct RunListColumn: View {
     let onSelect: (RunSummary) -> Void
     let onReview: (RunSummary) -> Void
     let onStop: (RunSummary) -> Void
+    /// Saves a new name; an empty name clears the title (ruling E69).
+    var onRename: (RunSummary, String) -> Void = { _, _ in }
+    /// Pins or unpins a run (ruling E69).
+    var onPin: (RunSummary, Bool) -> Void = { _, _ in }
+    /// Where the sort choice is kept.
+    var defaults: UserDefaults = .standard
     @State private var disclosed = true
+    @State private var sort: RunSort
+    @State private var renamingID: String?
+    @State private var draft = ""
+
+    init(
+        runs: [RunSummary], openID: String?, now: Date, searchText: Binding<String>,
+        filter: Binding<RunFilter>, emptyMessage: String? = nil,
+        chip: @escaping (RunSummary) -> RunChangeChip,
+        duration: @escaping (RunSummary) -> String?,
+        onSelect: @escaping (RunSummary) -> Void, onReview: @escaping (RunSummary) -> Void,
+        onStop: @escaping (RunSummary) -> Void,
+        onRename: @escaping (RunSummary, String) -> Void = { _, _ in },
+        onPin: @escaping (RunSummary, Bool) -> Void = { _, _ in },
+        defaults: UserDefaults = .standard
+    ) {
+        self.runs = runs
+        self.openID = openID
+        self.now = now
+        _searchText = searchText
+        _filter = filter
+        self.emptyMessage = emptyMessage
+        self.chip = chip
+        self.duration = duration
+        self.onSelect = onSelect
+        self.onReview = onReview
+        self.onStop = onStop
+        self.onRename = onRename
+        self.onPin = onPin
+        self.defaults = defaults
+        _sort = State(initialValue: RunSort.stored(in: defaults))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
@@ -38,41 +75,92 @@ struct RunListColumn: View {
 
     private var searchField: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Color.av.textTertiary)
-            TextField("Search runs\u{2026}", text: $searchText)
-                .textFieldStyle(.plain)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
+            HStack(spacing: Tokens.Spacing.s) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Color.av.textTertiary)
+                TextField("Search runs\u{2026}", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+            }
+            .padding(.horizontal, Tokens.Spacing.m)
+            .frame(height: 32)
+            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
+            .accessibilityLabel("Search runs")
+            sortMenu
         }
-        .padding(.horizontal, Tokens.Spacing.m)
-        .frame(height: 32)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
         .padding(.trailing, Tokens.Spacing.m)
-        .accessibilityLabel("Search runs")
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sort) {
+                ForEach(RunSort.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+                .foregroundStyle(Color.av.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Sort by \(sort.label)")
+        .accessibilityLabel("Sort runs, now by \(sort.label)")
+        .onChange(of: sort) { _, new in new.store(in: defaults) }
     }
 
     private var rows: some View {
-        AvScroll {
+        let parts = RunListOrder.sections(runs, sort: sort, query: "")
+        return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                ForEach(runs, id: \.id) { run in
-                    VStack(alignment: .leading, spacing: 0) {
-                        RunCompactRow(
-                            run: run, now: now, selected: run.id == openID,
-                            disclosed: run.id == openID ? $disclosed : nil
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture { onSelect(run) }
-                        if run.id == openID, disclosed {
-                            RunDisclosure(
-                                run: run, duration: duration(run), chip: chip(run),
-                                onReview: { onReview(run) }, onStop: { onStop(run) })
-                        }
-                    }
+                if !parts.pinned.isEmpty {
+                    sectionTitle("Pinned")
+                    ForEach(parts.pinned, id: \.id) { rowView($0) }
+                    if !parts.others.isEmpty { sectionTitle("Runs") }
                 }
+                ForEach(parts.others, id: \.id) { rowView($0) }
             }
             .padding(.trailing, Tokens.Spacing.m)
         }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .avStyle("caption")
+            .foregroundStyle(Color.av.textTertiary)
+            .padding(.horizontal, Tokens.Spacing.s)
+            .padding(.top, Tokens.Spacing.xs)
+    }
+
+    private func rowView(_ run: RunSummary) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            RunCompactRow(
+                run: run, now: now, selected: run.id == openID,
+                disclosed: run.id == openID ? $disclosed : nil,
+                draft: renamingID == run.id ? $draft : nil,
+                onCommit: { commitRename(run) }, onCancel: { renamingID = nil }
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { if renamingID != run.id { onSelect(run) } }
+            .contextMenu {
+                Button(run.pinned == true ? "Unpin" : "Pin") { onPin(run, run.pinned != true) }
+                Button("Rename\u{2026}") {
+                    draft = run.title ?? ""
+                    renamingID = run.id
+                }
+            }
+            if run.id == openID, disclosed {
+                RunDisclosure(
+                    run: run, duration: duration(run), chip: chip(run),
+                    onReview: { onReview(run) }, onStop: { onStop(run) })
+            }
+        }
+    }
+
+    private func commitRename(_ run: RunSummary) {
+        renamingID = nil
+        onRename(run, draft)
     }
 }
 
@@ -82,6 +170,11 @@ struct RunCompactRow: View {
     let now: Date
     let selected: Bool
     var disclosed: Binding<Bool>?
+    /// The name being typed while the run is renamed; nil otherwise. Return saves, Escape cancels.
+    var draft: Binding<String>?
+    var onCommit: () -> Void = {}
+    var onCancel: () -> Void = {}
+    @FocusState private var focused: Bool
 
     var body: some View {
         let row = RunsRowMapper.model(run, now: now)
@@ -89,10 +182,29 @@ struct RunCompactRow: View {
             StatusSquare(state: row.state, agent: row.agentColor)
                 .padding(.top, Tokens.Spacing.xs)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.agentName)
-                    .avStyle("bodyStrong")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .lineLimit(1)
+                if let draft {
+                    TextField("Name", text: draft)
+                        .textFieldStyle(.roundedBorder)
+                        .avStyle("bodyStrong")
+                        .focused($focused)
+                        .onSubmit(onCommit)
+                        .onExitCommand(perform: onCancel)
+                        .onAppear { focused = true }
+                        .accessibilityLabel("Run name")
+                } else {
+                    HStack(spacing: Tokens.Spacing.xs) {
+                        if run.pinned == true {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color.av.textTertiary)
+                                .accessibilityLabel("Pinned")
+                        }
+                        Text(title(row))
+                            .avStyle("bodyStrong")
+                            .foregroundStyle(Color.av.textPrimary)
+                            .lineLimit(1)
+                    }
+                }
                 Text(
                     RunRowText.subtitle(
                         state: row.state, elapsed: row.elapsed, endedAgo: row.endedAgo)
@@ -127,7 +239,13 @@ struct RunCompactRow: View {
             in: RoundedRectangle(cornerRadius: Tokens.Radius.pill)
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(row.agentName), \(row.projectName)")
+        .accessibilityLabel("\(title(row)), \(row.projectName)")
+    }
+
+    /// The run's own title, else the agent's name.
+    private func title(_ row: RunRowModel) -> String {
+        if let title = run.title, !title.isEmpty { return title }
+        return row.agentName
     }
 }
 

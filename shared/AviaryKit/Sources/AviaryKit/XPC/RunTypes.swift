@@ -141,6 +141,11 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// work (the save of the agent's state, the stop of the VM) is in progress. A terminal cut
     /// then waits for the final state. Nil in a reply without the key (an older daemon).
     public var ending: Bool?
+    /// The name the person gave the run (ruling E69). Nil when none, and in a reply without the
+    /// key (an older daemon).
+    public var title: String?
+    /// Whether the run is pinned (ruling E69). Nil in a reply without the key.
+    public var pinned: Bool?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -150,7 +155,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         id: String, projectId: String, agentId: String, state: RunState, exitCode: Int? = nil,
         startedAt: EpochMicroseconds? = nil, endedAt: EpochMicroseconds? = nil,
         cwd: String, profile: String, outputFolder: String? = nil, notes: [String] = [],
-        ending: Bool? = nil
+        ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -164,11 +169,13 @@ public struct RunSummary: Codable, Sendable, Equatable {
         self.outputFolder = outputFolder
         self.notes = Self.boundedNotes(notes)
         self.ending = ending
+        self.title = title
+        self.pinned = pinned
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
-        case outputFolder, notes, ending
+        case outputFolder, notes, ending, title, pinned
     }
 
     public init(from decoder: any Decoder) throws {
@@ -185,6 +192,8 @@ public struct RunSummary: Codable, Sendable, Equatable {
         outputFolder = try c.decodeIfPresent(String.self, forKey: .outputFolder)
         notes = Self.boundedNotes(try c.decodeIfPresent([String].self, forKey: .notes) ?? [])
         ending = try c.decodeIfPresent(Bool.self, forKey: .ending)
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the
@@ -206,6 +215,45 @@ public struct RunSummary: Codable, Sendable, Equatable {
             }
             return kept
         }
+    }
+}
+
+/// What `setRunLabel` changes (ruling E69). `title` nil leaves the title unless `clearTitle` is
+/// true. An empty title, after cleaning, clears it. `pinned` nil leaves the pin.
+public struct SetRunLabelRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var title: String?
+    public var clearTitle: Bool
+    public var pinned: Bool?
+
+    public init(runId: String, title: String? = nil, clearTitle: Bool = false, pinned: Bool? = nil)
+    {
+        self.runId = runId
+        self.title = title
+        self.clearTitle = clearTitle
+        self.pinned = pinned
+    }
+
+    /// The longest title, in characters (ruling E69).
+    public static let maxTitleCharacters = 200
+
+    /// The title as stored: control characters removed, trimmed, cut to 200 characters. Nil
+    /// when nothing is left.
+    public static func cleanTitle(_ text: String) -> String? {
+        let kept = String(
+            String.UnicodeScalarView(
+                text.unicodeScalars.filter { !$0.properties.generalCategory.isControl }))
+        let trimmed = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cut = String(trimmed.prefix(maxTitleCharacters))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cut.isEmpty ? nil : cut
+    }
+}
+
+extension Unicode.GeneralCategory {
+    fileprivate var isControl: Bool {
+        self == .control || self == .format || self == .lineSeparator
+            || self == .paragraphSeparator
     }
 }
 

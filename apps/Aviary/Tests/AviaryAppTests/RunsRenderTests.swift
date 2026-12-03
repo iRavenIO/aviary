@@ -1,5 +1,6 @@
 import AppKit
 import AviaryAppCore
+import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 import Testing
@@ -55,5 +56,27 @@ import Testing
         try render(
             RunsPage(model: model, now: { ModelFixture.now }), name: "runs-selected",
             scheme: scheme)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func pinned(scheme: ColorScheme) async throws {
+        var runs = ModelFixture.sampleRuns
+        runs[2].pinned = true
+        runs[2].title = "Fix the flaky login test"
+        let model = try await ModelFixture.model(runs: runs)
+        let parts = RunListOrder.sections(model.visibleRuns, sort: .date, query: "")
+        #expect(parts.pinned.map(\.id) == ["r-0a9f77c3"])
+        // The scroll view of the list does not draw in an image, so the rows are drawn alone.
+        let rows = VStack(alignment: .leading, spacing: 4) {
+            Text("Pinned").foregroundStyle(Color.av.textTertiary)
+            RunCompactRow(run: runs[2], now: ModelFixture.now, selected: false)
+            Text("Runs").foregroundStyle(Color.av.textTertiary)
+            RunCompactRow(run: runs[0], now: ModelFixture.now, selected: true)
+            RunCompactRow(run: runs[1], now: ModelFixture.now, selected: false)
+        }
+        .padding()
+        .frame(width: 320, alignment: .leading)
+        .background(Color.av.bgWindow)
+        try render(rows, name: "runs-pinned", scheme: scheme)
     }
 }

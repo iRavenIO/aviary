@@ -91,6 +91,12 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
     )
 
+    /// `setRunLabel(request) -> RunSummary`. `request` is a JSON `SetRunLabelRequest` (ruling E69).
+    func setRunLabel(
+        _ request: Data,
+        reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
+    )
+
     /// `listRuns(filter, page) -> [RunSummary]`. `filter` is a JSON `RunListRequest`.
     func listRuns(
         filter: Data,

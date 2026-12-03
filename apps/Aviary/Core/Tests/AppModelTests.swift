@@ -15,6 +15,7 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private var _listRunsCalls = 0
     private var _stopped: [String] = []
     private var _onStop: (@Sendable () -> Void)?
+    private var _labels: [String] = []
 
     var runs: [RunSummary] {
         get { lock.withLock { _runs } }
@@ -31,6 +32,7 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     var helloCalls: Int { lock.withLock { _helloCalls } }
     var listRunsCalls: Int { lock.withLock { _listRunsCalls } }
     var stopped: [String] { lock.withLock { _stopped } }
+    var labels: [String] { lock.withLock { _labels } }
     var onStop: (@Sendable () -> Void)? {
         get { lock.withLock { _onStop } }
         set { lock.withLock { _onStop = newValue } }
@@ -59,6 +61,20 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
         lock.withLock { _stopped.append(runId) }
         onStop?()
         return runs.first { $0.id == runId }!
+    }
+    func setRunLabel(runId: String, title: String?, pinned: Bool?) async throws -> RunSummary {
+        try check()
+        lock.withLock {
+            _labels.append("\(runId)|\(title ?? "nil")|\(pinned.map(String.init) ?? "nil")")
+        }
+        var list = runs
+        guard let i = list.firstIndex(where: { $0.id == runId }) else {
+            throw AviaryError(.notFound, message: "no run")
+        }
+        if let title { list[i].title = title.isEmpty ? nil : title }
+        if let pinned { list[i].pinned = pinned }
+        runs = list
+        return list[i]
     }
 }
 
@@ -130,6 +146,32 @@ func makeModel(
 
 @MainActor
 @Suite struct AppModelTests {
+    @Test func newestRunIdAndLabels() async {
+        let client = FakeClient()
+        client.runs = [run("r1", .completed, started: 5), run("r2", .running, started: 9)]
+        let model = makeModel(FakeSupervisor(), client)
+        await model.start()
+        #expect(model.newestRunId == "r2")
+        await model.rename("r1", to: "  Docs  ")
+        await model.setPinned("r1", true)
+        await model.rename("r1", to: "   ")
+        #expect(client.labels == ["r1|Docs|nil", "r1|nil|true", "r1||nil"])
+        #expect(model.runs.first { $0.id == "r1" }?.title == nil)
+        #expect(model.runs.first { $0.id == "r1" }?.pinned == true)
+        #expect(model.actionError == nil)
+        await model.shutdown()
+    }
+
+    @Test func labelFailureShowsError() async {
+        let client = FakeClient()
+        client.runs = [run("r1", .running, started: 5)]
+        let model = makeModel(FakeSupervisor(), client)
+        await model.start()
+        await model.rename("nope", to: "x")
+        #expect(model.actionError != nil)
+        await model.shutdown()
+    }
+
     @Test func startReachesRunningAndLoadsData() async {
         let client = FakeClient()
         client.runs = [run("r1", .running, started: 5)]

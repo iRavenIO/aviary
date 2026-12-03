@@ -29,4 +29,11 @@ import Testing
         let renderer = ImageRenderer(content: MenuBarPopover(model: model))
         #expect(renderer.nsImage != nil)
     }
+
+    @Test func clickKinds() {
+        #expect(StatusClick.opensPopover(type: .rightMouseUp, modifiers: []))
+        #expect(StatusClick.opensPopover(type: .leftMouseUp, modifiers: .control))
+        #expect(!StatusClick.opensPopover(type: .leftMouseUp, modifiers: []))
+        #expect(!StatusClick.opensPopover(type: .leftMouseUp, modifiers: .shift))
+    }
 }

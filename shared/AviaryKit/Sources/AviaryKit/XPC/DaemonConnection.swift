@@ -123,6 +123,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func setRunLabel(_ request: SetRunLabelRequest) async throws -> RunSummary {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setRunLabel(data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func listRuns(_ filter: RunListRequest = RunListRequest()) async throws -> [RunSummary] {
         let data = try XPCEnvelope.encode(filter)
         return try await call { proxy, call in

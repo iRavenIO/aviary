@@ -11,9 +11,25 @@ import SwiftUI
 struct SettingsPage: View {
     let model: AppModel
     @State private var credentials: CredentialsModel
+    private let loginItem: any LoginItemControl
+    private let defaults: UserDefaults
+    @State private var openAtLogin: Bool
+    @State private var hideFromDock: Bool
+    @State private var loginError: String?
+    @State private var needsApproval: Bool
 
-    init(model: AppModel) {
+    /// The login item and the defaults are parameters so that tests use a fake and a private
+    /// suite; the app uses the live control and the standard defaults.
+    init(
+        model: AppModel, loginItem: any LoginItemControl = LiveLoginItemControl(),
+        defaults: UserDefaults = .standard
+    ) {
         self.model = model
+        self.loginItem = loginItem
+        self.defaults = defaults
+        _openAtLogin = State(initialValue: loginItem.isEnabled)
+        _needsApproval = State(initialValue: loginItem.requiresApproval)
+        _hideFromDock = State(initialValue: AppPresence.hideFromDock(in: defaults))
         // The live client answers the credential calls too; a fake of the tests may not.
         _credentials = State(
             initialValue: CredentialsModel(client: model.changesClient as? any CredentialsClient))
@@ -32,6 +48,9 @@ struct SettingsPage: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
             PageHeader(title: "Settings")
+            group("General") {
+                generalRows
+            }
             group("Files") {
                 fileRow(
                     title: "config.yaml", path: model.configFilePath,
@@ -56,6 +75,58 @@ struct SettingsPage: View {
         }
         .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: General
+
+    private var generalRows: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            Toggle(
+                "Open at login",
+                isOn: Binding(get: { openAtLogin }, set: { setOpenAtLogin($0) })
+            )
+            Toggle(
+                "Hide from the Dock when no window is open",
+                isOn: Binding(
+                    get: { hideFromDock },
+                    set: { value in
+                        hideFromDock = value
+                        defaults.set(value, forKey: AppPresence.hideFromDockKey)
+                    })
+            )
+            if let message = loginMessage {
+                HStack(spacing: Tokens.Spacing.m) {
+                    Text(message).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                    Button("Open Login Items Settings") {
+                        LiveLoginItemControl.openSystemSettings()
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .frame(minHeight: Tokens.RowHeight.tableRow)
+        .padding(.vertical, Tokens.Spacing.xs)
+    }
+
+    /// One line when the login item failed or waits for approval.
+    private var loginMessage: String? {
+        if let loginError { return "Open at login failed: \(loginError)" }
+        if needsApproval { return "Approve Aviary in Login Items settings to open it at login." }
+        return nil
+    }
+
+    private func setOpenAtLogin(_ on: Bool) {
+        do {
+            try loginItem.setEnabled(on)
+            loginError = nil
+        } catch {
+            loginError = error.localizedDescription
+        }
+        openAtLogin = loginItem.isEnabled
+        needsApproval = loginItem.requiresApproval
+        // A pending approval counts as on: the person asked for it.
+        if on, needsApproval { openAtLogin = true }
+        defaults.set(openAtLogin, forKey: AppPresence.openAtLoginKey)
     }
 
     // MARK: Rows

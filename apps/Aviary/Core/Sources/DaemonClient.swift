@@ -11,6 +11,19 @@ public protocol DaemonClient: Sendable {
     func listImages() async throws -> [ImageSummary]
     /// Stops one run and returns its new summary.
     func stopRun(_ runId: String) async throws -> RunSummary
+    /// Sets or clears the title and sets the pin of one run (ruling E69). A nil `title` leaves
+    /// it; an empty one clears it. A nil `pinned` leaves the pin. Returns the new summary.
+    @discardableResult
+    func setRunLabel(runId: String, title: String?, pinned: Bool?) async throws -> RunSummary
+}
+
+extension DaemonClient {
+    /// A client that does not support labels refuses the call.
+    public func setRunLabel(runId: String, title: String?, pinned: Bool?) async throws
+        -> RunSummary
+    {
+        throw AviaryError(.internal, message: "This client cannot label runs.")
+    }
 }
 
 /// The live client over `DaemonConnection`. It keeps one connection, drops it after any failure,
@@ -56,6 +69,14 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
 
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await perform { try await $0.stopRun(runId) }
+    }
+
+    @discardableResult
+    public func setRunLabel(runId: String, title: String?, pinned: Bool?) async throws
+        -> RunSummary
+    {
+        let request = SetRunLabelRequest(runId: runId, title: title, pinned: pinned)
+        return try await perform { try await $0.setRunLabel(request) }
     }
 
     // MARK: Plumbing

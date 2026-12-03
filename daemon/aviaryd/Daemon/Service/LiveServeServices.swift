@@ -338,6 +338,16 @@ enum LiveServeServices {
             outputFolder: { workspaces.movedWorkspace(run: $0)?.path },
             notes: { await coordinator.notes(for: $0) },
             ending: { await coordinator.isEnding($0) },
+            setRunLabel: { (id: RunID, title: String??, pinned: Bool?) async throws(AviaryError) in
+                do {
+                    try await database.write {
+                        try $0.setRunLabel(id: id, title: title, pinned: pinned)
+                    }
+                } catch {
+                    throw (error as? AviaryError)
+                        ?? AviaryError(.internal, message: "The run label could not be saved.")
+                }
+            },
             listImages: { () async throws(AviaryError) -> [ImageSummary] in
                 // The age limit is the global one; a list has no project.
                 let maxAge =

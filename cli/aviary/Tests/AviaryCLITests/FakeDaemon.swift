@@ -206,6 +206,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(try! XPCEnvelope.encode(state.withLock { $0.runs }), nil)
     }
 
+    func setRunLabel(_ request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, try! XPCEnvelope.encode(AviaryError(.internal, message: "not used")))
+    }
+
     func getRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let (known, silent, folder, notes, ending) = state.withLock {
             state -> (RunState?, Bool, String?, [String], Bool?) in

@@ -230,6 +230,11 @@ public final class AppModel {
         Formatting.visibleRuns(runs, filter: filter, search: searchText)
     }
 
+    /// The id of the run with the newest start; a queued run counts as newest (ruling E73).
+    public var newestRunId: String? {
+        runs.min { Formatting.newestFirst($0, $1) }?.id
+    }
+
     /// The run selected in the Runs page, if it is still listed.
     public var selectedRun: RunSummary? { runs.first { $0.id == selectedRunID } }
 
@@ -346,6 +351,28 @@ public final class AppModel {
         actionError = nil
         do {
             _ = try await client.stopRun(runID)
+        } catch {
+            actionError = Self.describe(error)
+        }
+        await refresh()
+    }
+
+    /// Renames a run. An empty name, after trimming, clears the title (ruling E69).
+    public func rename(_ runID: String, to name: String) async {
+        await label(runID, title: name.trimmingCharacters(in: .whitespacesAndNewlines), pinned: nil)
+    }
+
+    /// Pins or unpins a run (ruling E69).
+    public func setPinned(_ runID: String, _ pinned: Bool) async {
+        await label(runID, title: nil, pinned: pinned)
+    }
+
+    private func label(_ runID: String, title: String?, pinned: Bool?) async {
+        guard canPoll else { return }
+        actionError = nil
+        do {
+            let updated = try await client.setRunLabel(runId: runID, title: title, pinned: pinned)
+            if let index = runs.firstIndex(where: { $0.id == runID }) { runs[index] = updated }
         } catch {
             actionError = Self.describe(error)
         }

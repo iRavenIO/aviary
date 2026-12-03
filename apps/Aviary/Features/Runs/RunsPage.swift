@@ -91,7 +91,9 @@ struct RunsPage: View {
             emptyMessage: model.runs.isEmpty ? nil : "No runs match the filter or the search.",
             chip: { model.changes.chip(for: $0) }, duration: { model.duration(of: $0) },
             onSelect: { open($0) }, onReview: { showChanges($0) },
-            onStop: { stopping = $0 }
+            onStop: { stopping = $0 },
+            onRename: { run, name in Task { await model.rename(run.id, to: name) } },
+            onPin: { run, pinned in Task { await model.setPinned(run.id, pinned) } }
         )
     }
 

@@ -232,7 +232,7 @@ final class XPCChangeTests: XCTestCase {
     }
 
     func testTheProtocolVersionRoseForTheEventsMethods() {
-        XCTAssertEqual(ProtocolVersion.current, 5)
+        XCTAssertEqual(ProtocolVersion.current, 6)
     }
 
     /// M5 wave 5: the first-seen fields are optional, so a record or reply without them decodes.

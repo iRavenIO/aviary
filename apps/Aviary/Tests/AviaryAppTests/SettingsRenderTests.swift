@@ -1,4 +1,5 @@
 import AppKit
+import AviaryAppCore
 import SwiftUI
 import Testing
 
@@ -33,6 +34,36 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func settings(scheme: ColorScheme) async throws {
         let model = try await ModelFixture.model(configFileExists: true)
-        try render(SettingsPage(model: model), name: "settings", scheme: scheme)
+        let suite = "av-settings-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try render(
+            SettingsPage(model: model, loginItem: FakeLoginItem(), defaults: defaults),
+            name: "settings", scheme: scheme, height: 1000)
+    }
+
+    @Test func fakeLoginItemIsUsed() async throws {
+        let suite = "av-settings-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fake = FakeLoginItem(requiresApproval: true)
+        let model = try await ModelFixture.model(configFileExists: true)
+        try render(
+            SettingsPage(model: model, loginItem: fake, defaults: defaults),
+            name: "settings-approval", scheme: .dark, height: 1000)
+        #expect(fake.calls.isEmpty)
+        #expect(AppPresence.hideFromDock(in: defaults))
+    }
+}
+
+/// A login item that never touches the system.
+final class FakeLoginItem: LoginItemControl, @unchecked Sendable {
+    var isEnabled = false
+    var requiresApproval: Bool
+    var calls: [Bool] = []
+    init(requiresApproval: Bool = false) { self.requiresApproval = requiresApproval }
+    func setEnabled(_ on: Bool) throws {
+        calls.append(on)
+        isEnabled = on
     }
 }

@@ -68,6 +68,16 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(r.payload, r.error)
     }
 
+    func setRunLabel(_ request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        var run = Self.summary
+        if let label = try? XPCEnvelope.decode(SetRunLabelRequest.self, from: request) {
+            run.title = label.title
+            run.pinned = label.pinned
+        }
+        let r = XPCEnvelope.reply(Result<RunSummary, AviaryError>.success(run))
+        reply(r.payload, r.error)
+    }
+
     func listRuns(filter: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let r = XPCEnvelope.reply(Result<[RunSummary], AviaryError>.success([Self.summary]))
         reply(r.payload, r.error)
@@ -396,6 +406,23 @@ final class XPCRunTests: XCTestCase {
                 FakeDaemon()
             })
     }
+
+    func testSetRunLabelRoundTripsAndTheTitleIsCleaned() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let run = try await connection.setRunLabel(
+            SetRunLabelRequest(runId: "run-1", title: "T", pinned: true))
+        XCTAssertEqual(run.title, "T")
+        XCTAssertEqual(run.pinned, true)
+        XCTAssertEqual(SetRunLabelRequest.cleanTitle(" a\u{0000}b\n "), "ab")
+        XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
+        XCTAssertEqual(
+            SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
+        XCTAssertEqual(ProtocolVersion.current, 6)
+    }
 }
 
 final class XPCPolicyTests: XCTestCase {
@@ -470,6 +497,22 @@ final class XPCPolicyTests: XCTestCase {
             #"{"id":"r","projectId":"p","agentId":"a","state":"completed","cwd":"/c","profile":"x"}"#
                 .utf8)
         XCTAssertNil(try JSONDecoder().decode(RunSummary.self, from: oldSummary).outputFolder)
+    }
+
+    func testRunSummaryWithTitleAndPinRoundTripsAndAnOlderOneDecodes() throws {
+        var summary = RunSummary(
+            id: "r", projectId: "p", agentId: "a", state: .completed, cwd: "/c", profile: "x")
+        summary.title = "Fix login"
+        summary.pinned = true
+        let back = try XPCEnvelope.decode(RunSummary.self, from: try XPCEnvelope.encode(summary))
+        XCTAssertEqual(back.title, "Fix login")
+        XCTAssertEqual(back.pinned, true)
+        let old = Data(
+            #"{"id":"r","projectId":"p","agentId":"a","state":"completed","cwd":"/c","profile":"x"}"#
+                .utf8)
+        let decoded = try JSONDecoder().decode(RunSummary.self, from: old)
+        XCTAssertNil(decoded.title)
+        XCTAssertNil(decoded.pinned)
     }
 
     func testTheStoppingRefusalIsKnownByItsCodeAndText() {

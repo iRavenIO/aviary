@@ -176,6 +176,8 @@ final class ServeFixture: Sendable {
     let services: ServeServices
     let closeCalls = Shared(0)
     let makeCount = Shared(0)
+    /// What `setRunLabel` was asked to store: "<title>|<pinned>", "-" for no change.
+    let labels = Shared<[String]>([])
     let order: Shared<[String]>
 
     let builds: Shared<[String]>
@@ -199,6 +201,7 @@ final class ServeFixture: Sendable {
         let close = closeCalls
         let order = order
         let recovered = self.builds
+        let labels = labels
         let buildError = buildRecoveryError
         services = ServeServices(
             runs: fake, reader: FakeReader(runs: stored), config: store,
@@ -206,6 +209,10 @@ final class ServeFixture: Sendable {
             outputFolder: { _ in outputFolder },
             notes: { _ in notes },
             ending: { _ in ending },
+            setRunLabel: { _, title, pinned in
+                let shown = title.map { $0 ?? "<clear>" } ?? "-"
+                labels.withLock { $0.append("\(shown)|\(pinned.map(String.init) ?? "-")") }
+            },
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 order.withLock { $0.append("builds") }
                 if let buildError { throw buildError }
@@ -387,6 +394,40 @@ final class RawClient: @unchecked Sendable {
         let one = try await client.getRun(id.rawValue)
         #expect(one.projectId == "web-app-91c2e0")
 
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func setRunLabelCleansTheTitleAndPassesThePin() async throws {
+        let id = FakeRuns.newID()
+        let fixture = try ServeFixture(stored: [FakeReader.run(id)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+
+        _ = try await client.setRunLabel(
+            SetRunLabelRequest(
+                runId: id.rawValue, title: "  Fix\u{0007} the\nlogin  ", pinned: true))
+        _ = try await client.setRunLabel(
+            SetRunLabelRequest(runId: id.rawValue, title: "   "))
+        _ = try await client.setRunLabel(
+            SetRunLabelRequest(runId: id.rawValue, clearTitle: true))
+        _ = try await client.setRunLabel(SetRunLabelRequest(runId: id.rawValue, pinned: false))
+        _ = try await client.setRunLabel(
+            SetRunLabelRequest(runId: id.rawValue, title: String(repeating: "a", count: 300)))
+        let stored = fixture.labels.withLock { $0 }
+        #expect(stored.count == 5)
+        #expect(stored[0] == "Fix thelogin|true")
+        #expect(stored[1] == "<clear>|-")
+        #expect(stored[2] == "<clear>|-")
+        #expect(stored[3] == "-|false")
+        #expect(stored[4] == String(repeating: "a", count: 200) + "|-")
+
+        let unknown = FakeRuns.newID()
+        await #expect(throws: AviaryError.self) {
+            _ = try await client.setRunLabel(
+                SetRunLabelRequest(runId: unknown.rawValue, title: "x"))
+        }
         client.close()
         #expect(await serving.stop() == DaemonExit.success)
     }

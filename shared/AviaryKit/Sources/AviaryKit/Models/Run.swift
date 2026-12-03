@@ -105,6 +105,10 @@ public struct Run: Sendable, Equatable, Codable {
     public var gapCount: Int
     public var chainHead: String?
     public var stats: RecordJSON?
+    /// The name the person gave the run, or nil (ruling E69).
+    public var title: String?
+    /// Whether the run sits in the pinned section of the list (ruling E69).
+    public var pinned: Bool
 
     public init(
         id: RunID, projectId: String, agentId: String, agentVersion: String? = nil,
@@ -119,7 +123,8 @@ public struct Run: Sendable, Equatable, Codable {
         changeStatus: RunChangeStatus = .none, snapshotTaken: Bool = false,
         effectiveConfig: RecordJSON? = nil, configOrigins: RecordJSON? = nil,
         configHash: String? = nil, coverage: RecordJSON? = nil, gapCount: Int = 0,
-        chainHead: String? = nil, stats: RecordJSON? = nil
+        chainHead: String? = nil, stats: RecordJSON? = nil, title: String? = nil,
+        pinned: Bool = false
     ) {
         self.id = id
         self.projectId = projectId
@@ -151,5 +156,7 @@ public struct Run: Sendable, Equatable, Codable {
         self.gapCount = gapCount
         self.chainHead = chainHead
         self.stats = stats
+        self.title = title
+        self.pinned = pinned
     }
 }

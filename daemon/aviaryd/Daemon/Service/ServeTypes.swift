@@ -252,6 +252,12 @@ struct ServeServices: Sendable {
     var notes: @Sendable (_ run: RunID) async -> [String] = { _ in [] }
     /// Whether a run's Stop has begun or its end work is in progress, for `getRun`.
     var ending: @Sendable (_ run: RunID) async -> Bool = { _ in false }
+    /// Stores the cleaned title and the pin of a run (ruling E69). `title` is written as given.
+    var setRunLabel:
+        @Sendable (_ run: RunID, _ title: String??, _ pinned: Bool?) async throws(AviaryError)
+            -> Void = { _, _, _ in
+                throw AviaryError(.internal, message: "Run labels are not available.")
+            }
     /// The rows of `listImages`. The default lists nothing.
     var listImages: @Sendable () async throws(AviaryError) -> [ImageSummary] = { [] }
     /// The image builds of ruling T14. The default answers "not available".

@@ -1,3 +1,4 @@
+import AppKit
 import AviaryAppCore
 import AviaryDesignSystem
 import Observation
@@ -11,8 +12,45 @@ enum AppWindow {
 /// Which page the main window shows. The menu bar popover writes to it (Settings opens the
 /// window on the Settings page, spec 5.1 and ruling S14).
 @MainActor @Observable final class AppNavigation {
-    var page: SidebarPage = .dashboard
-    init(page: SidebarPage = .dashboard) { self.page = page }
+    var page: SidebarPage = .runs
+    /// The run the session page shows; nil lets the page pick the newest run.
+    var selectedRunId: String?
+    var sidebarVisibility: NavigationSplitViewVisibility = .all
+    init(page: SidebarPage = .runs) { self.page = page }
+
+    /// Goes to the Runs page at the newest run with the sidebar collapsed (ruling E73).
+    func openNewestRun(in model: AppModel) {
+        page = .runs
+        selectedRunId = model.newestRunId
+        sidebarVisibility = .detailOnly
+        if let id = selectedRunId { model.selectedRunID = id }
+    }
+}
+
+/// Opens the main window (ruling E73). The root view hands over its `OpenWindowAction`; before
+/// that, or when it fails to make a window, the existing window with the main identifier is used.
+@MainActor final class MainWindowOpener {
+    static let shared = MainWindowOpener()
+
+    /// Set by `RootView` when it appears.
+    var action: (() -> Void)?
+
+    /// The main window, if one exists.
+    var existingWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.contains(AppWindow.main) == true }
+    }
+
+    func show() {
+        // A window cannot show while the app is an accessory app.
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        if let window = existingWindow {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            action?()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
 }
 
 /// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column.
@@ -26,8 +64,11 @@ struct RootView: View {
         self.navigation = navigation
     }
 
+    @Environment(\.openWindow) private var openWindow
+    @State private var openedAtStart = false
+
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $navigation.sidebarVisibility) {
             SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
         } detail: {
@@ -49,6 +90,16 @@ struct RootView: View {
         }
         // Spec 4.5: main window 1280 x 800 at first launch (set by the scene), minimum 1024 x 680.
         .frame(minWidth: 1024, minHeight: 680)
+        .onAppear {
+            MainWindowOpener.shared.action = { openWindow(id: AppWindow.main) }
+            // Opening the app goes to the newest run, once.
+            guard !openedAtStart else { return }
+            openedAtStart = true
+            navigation.openNewestRun(in: model)
+        }
+        .onChange(of: navigation.selectedRunId) { _, id in
+            if let id { model.selectedRunID = id }
+        }
     }
 }
 

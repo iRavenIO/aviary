@@ -39,8 +39,23 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sidebar(scheme: ColorScheme) throws {
         try Self.render(
-            SidebarView(selection: .constant(.dashboard), activeRunCount: 2), name: "sidebar",
+            SidebarView(selection: .constant(.runs), activeRunCount: 2), name: "sidebar",
             scheme: scheme, width: 240, height: 680)
+    }
+
+    @Test func navigationOpensTheNewestRun() async throws {
+        let model = try await ModelFixture.model(
+            runs: ModelFixture.sampleRuns, images: [ModelFixture.readyBase])
+        let navigation = AppNavigation()
+        #expect(navigation.page == .runs)
+        #expect(navigation.selectedRunId == nil)
+        navigation.page = .settings
+        navigation.openNewestRun(in: model)
+        #expect(navigation.page == .runs)
+        #expect(navigation.selectedRunId == model.newestRunId)
+        #expect(navigation.selectedRunId != nil)
+        #expect(navigation.sidebarVisibility == .detailOnly)
+        #expect(model.selectedRunID == model.newestRunId)
     }
 
     @Test func sidebarGroups() {
