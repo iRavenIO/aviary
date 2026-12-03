@@ -689,6 +689,20 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    func fileHistory(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> FileHistoryReply in
+            try await services.changes.fileHistory(try ChangeRequests.fileHistory(request))
+        }
+    }
+
+    func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> FileDiffReply in
+            try await services.changes.fileVersionDiff(try ChangeRequests.fileVersionDiff(request))
+        }
+    }
+
     func resumeApply(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

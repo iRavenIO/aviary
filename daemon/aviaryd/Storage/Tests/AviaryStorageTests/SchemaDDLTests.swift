@@ -31,10 +31,10 @@ import Testing
         return db
     }
 
-    @Test func schemaVersionIsThree() {
-        #expect(SchemaVersion.current == 3)
+    @Test func schemaVersionIsFour() {
+        #expect(SchemaVersion.current == 4)
         #expect(Migration0001.version == 1)
-        #expect(Migration0003.version == SchemaVersion.current)
+        #expect(Migration0004.version == SchemaVersion.current)
     }
 
     @Test func everyTableAndColumnExists() throws {

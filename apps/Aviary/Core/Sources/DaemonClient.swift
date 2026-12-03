@@ -249,6 +249,19 @@ extension LiveDaemonClient: EventBlobLoading {
     }
 }
 
+// MARK: File history
+
+extension LiveDaemonClient: FileHistoryClient {
+    public func fileHistory(_ request: FileHistoryRequest) async throws -> FileHistoryReply {
+        try await perform { try await $0.fileHistory(request) }
+    }
+
+    public func fileVersionDiff(_ request: FileVersionDiffRequest) async throws -> FileDiffReply {
+        // A diff is made on request and can take longer than a plain read (H16).
+        try await perform(limit: 30) { try await $0.fileVersionDiff(request) }
+    }
+}
+
 // MARK: Session settings
 
 extension LiveDaemonClient: RunPolicyClient {

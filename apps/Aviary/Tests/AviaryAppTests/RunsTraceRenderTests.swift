@@ -73,6 +73,28 @@ private struct StaticChangesClient: ChangesClient {
 }
 
 /// Two hunks with context, removed and added lines, for the numbered diff renders.
+/// A daemon that holds three versions of one file.
+private struct StaticHistoryClient: FileHistoryClient {
+    let base: EpochMicroseconds
+    func fileHistory(_ request: FileHistoryRequest) async throws -> FileHistoryReply {
+        FileHistoryReply(
+            versions: [
+                FileVersion(
+                    path: "src/Parser.swift", seq: 1, ts: base, op: "create", size: 900,
+                    stored: true),
+                FileVersion(
+                    path: "src/Parser.swift", seq: 2, ts: base + 60_000_000, op: "change",
+                    size: 1_100, stored: true),
+                FileVersion(
+                    path: "src/Parser.swift", seq: 3, ts: base + 120_000_000, op: "change",
+                    size: 5_000_000, stored: false),
+            ])
+    }
+    func fileVersionDiff(_ request: FileVersionDiffRequest) async throws -> FileDiffReply {
+        FileDiffReply(path: request.path, hunks: sampleHunks)
+    }
+}
+
 private let sampleHunks: [DiffHunk] = [
     DiffHunk(
         baseStart: 8, baseLines: 4, headStart: 8, headLines: 5,
@@ -272,6 +294,19 @@ private struct FakeBlobLoader: EventBlobLoading {
         )
         .padding(16)
         try render(view, name: "runs-diff-numbers", scheme: scheme, height: 360)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func fileHistory(scheme: ColorScheme) async throws {
+        let model = FileHistoryModel(
+            runId: Self.rawRunId.rawValue, path: "src/Parser.swift",
+            client: StaticHistoryClient(base: ModelFixture.ago(300)))
+        await model.load(events: [])
+        for row in model.rows.prefix(2) { await model.toggle(row) }
+        await model.toggle(model.rows[2])
+        let view = FileHistoryView(model: model, events: [], onClose: {})
+            .padding(16)
+        try render(view, name: "runs-file-history", scheme: scheme, height: 640)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

@@ -35,6 +35,8 @@ struct RunTracePage: View {
     /// The permissions of the run, read from the daemon; nil with no daemon.
     @State private var settings: SessionSettingsModel?
     private let initialDetailStates: [BlobSlot: BlobState]
+    /// The daemon's file history, for the History controls of Changes and Memory.
+    private let history: (any FileHistoryClient)?
 
     init(
         run: RunSummary, client: (any EventsClient)?, now: Date, showsPanel: Bool,
@@ -58,7 +60,8 @@ struct RunTracePage: View {
             tab: tab, changesToReview: changesToReview,
             changesTab: RunChangesTabModel(
                 runId: run.id, client: changesClient, didChange: onChangesDecision),
-            memoryTab: MemoryTabModel(runId: run.id, loader: loader))
+            memoryTab: MemoryTabModel(runId: run.id, loader: loader),
+            history: changesClient as? any FileHistoryClient)
     }
 
     /// For tests: models that are already loaded.
@@ -68,8 +71,10 @@ struct RunTracePage: View {
         openDetail: Int? = nil, detailStates: [BlobSlot: BlobState] = [:],
         settings: SessionSettingsModel? = nil, tab: Binding<TraceTab> = .constant(.timeline),
         changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil,
-        memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel()
+        memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
+        history: (any FileHistoryClient)? = nil
     ) {
+        self.history = history
         // One range for the whole page: a change of it reaches every tab's rows.
         trace.observeRange { range in
             timeline?.timeRange = range
@@ -176,12 +181,13 @@ struct RunTracePage: View {
                     writes: FileWrites.writes(from: feed?.events ?? []),
                     endedTurns: LiveChanges.endedTurns(events: feed?.events ?? []),
                     liveMarker: LiveChanges.liveMarker(events: feed?.events ?? []),
-                    onShowAll: { traceModel.clearRange() })
+                    onShowAll: { traceModel.clearRange() }, history: history,
+                    events: feed?.events ?? [])
             case .memory:
                 if let memoryTab {
                     MemoryTabView(
                         model: memoryTab, events: feed?.events ?? [], range: traceModel.timeRange,
-                        onShowAll: { traceModel.clearRange() })
+                        history: history, runId: run.id, onShowAll: { traceModel.clearRange() })
                 } else {
                     RunTabPlaceholder()
                 }

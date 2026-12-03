@@ -1,8 +1,13 @@
 import AviaryChanges
 import AviaryKit
+import AviaryRuns
+import AviaryStorage
 import Foundation
 
 extension ChangeService: ChangeManaging {}
+
+/// The run coordinator starts and stops the share watcher through this.
+extension FileHistoryService: RunHistoryWatching {}
 
 /// The XPC boundary checks of the Changes methods (M4 task 11). Each id must have the form the
 /// daemon makes (a run id, or a lowercase UUID); anything else is answered as unknown and is
@@ -70,6 +75,28 @@ enum ChangeRequests {
         return request
     }
 
+    /// `fileHistory` (ruling E71): a run id and, when given, a path of the usual form. The
+    /// service finds the path among the run's stored versions; nothing else is ever opened.
+    static func fileHistory(_ data: Data) throws(AviaryError) -> FileHistoryRequest {
+        let request = try decode(FileHistoryRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        if let given = request.path { try historyPath(given) }
+        return request
+    }
+
+    /// `fileVersionDiff` (ruling E71): a run id, a path of the usual form and a version number
+    /// that is at least 1.
+    static func fileVersionDiff(_ data: Data) throws(AviaryError) -> FileVersionDiffRequest {
+        let request = try decode(
+            FileVersionDiffRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
+        _ = try DaemonAPI.runID(request.runId)
+        try historyPath(request.path)
+        guard (1...FileVersionStore.maxVersions).contains(request.seq) else {
+            throw AviaryError(.notFound, message: "This path has no such version.")
+        }
+        return request
+    }
+
     // MARK: Checks
 
     static var changeSetUnknown: AviaryError {
@@ -97,6 +124,15 @@ enum ChangeRequests {
                     || $0 == UInt8(ascii: "-")
             })
         else { throw unknown }
+    }
+
+    /// A path of the history methods: the form the watcher stores, checked by byte. A leading
+    /// `/`, so the stored form of a name that is not UTF-8, is not accepted (review L1).
+    static func historyPath(_ text: String) throws(AviaryError) {
+        guard FileVersionStore.isValid(path: text) else {
+            throw AviaryError(
+                .invalidState, message: "A path must be the path of a file in the workspace.")
+        }
     }
 
     /// A row path: not empty, at most `Limit.pathBytes` bytes, no NUL, and relative. The one

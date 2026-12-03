@@ -275,6 +275,13 @@ enum LiveServeServices {
             }
         }
 
+        // E70: the share watcher of each run records the versions of its files.
+        let history = FileHistoryService(
+            data: setup.folder, database: database, helper: diffHelper,
+            log: { [log = setup.log] line in log.write(line) })
+        // A diff cut short by a crash leaves copies of file content: remove them.
+        history.sweepStaleWork()
+
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
@@ -300,7 +307,7 @@ enum LiveServeServices {
             gateways: runGateways,
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) },
-            checkpoints: checkpoints)
+            checkpoints: checkpoints, history: history)
 
         let coordinator = RunCoordinator(parts: parts)
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the

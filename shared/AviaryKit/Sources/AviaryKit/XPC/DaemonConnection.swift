@@ -310,6 +310,24 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func fileHistory(_ request: FileHistoryRequest) async throws -> FileHistoryReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.fileHistory(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func fileVersionDiff(_ request: FileVersionDiffRequest) async throws -> FileDiffReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.fileVersionDiff(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

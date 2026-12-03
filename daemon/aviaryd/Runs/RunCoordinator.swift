@@ -30,6 +30,8 @@ public struct RunCoordinatorParts: Sendable {
     public var log: @Sendable (String) -> Void
     /// The final checkpoint and its change set (M4 plan task 10). Nil: runs take none.
     public var checkpoints: (any RunCheckpointing)?
+    /// The file history of the run's workspace (ruling E70). Nil: runs keep none.
+    public var history: (any RunHistoryWatching)?
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -47,9 +49,11 @@ public struct RunCoordinatorParts: Sendable {
         network: RunBanner.Network = RunBanner.Network.thisBuild,
         gateways: any RunGateways = NoRunGateways(),
         log: @escaping @Sendable (String) -> Void = { _ in },
-        checkpoints: (any RunCheckpointing)? = nil
+        checkpoints: (any RunCheckpointing)? = nil,
+        history: (any RunHistoryWatching)? = nil
     ) {
         self.checkpoints = checkpoints
+        self.history = history
         self.gateways = gateways
         self.records = records
         self.projects = projects
@@ -67,6 +71,22 @@ public struct RunCoordinatorParts: Sendable {
         self.network = network
         self.log = log
     }
+}
+
+/// The watcher of a run's shared workspace, as the coordinator calls it (ruling E70).
+/// `FileHistoryService` of AviaryChanges meets it. It never fails a run: a watcher that can't
+/// start returns a note.
+public protocol RunHistoryWatching: Sendable {
+    /// Starts watching `vms/<vm>/share/workspace`. Returns a note when it can't.
+    func startWatching(run: RunID, vm: VMID, exclude: [String]) -> String?
+    /// Stops the watcher and waits until what it passed on is recorded. Safe to repeat.
+    func stopWatching(run: RunID) async
+    /// Removes the run's versions and their blobs, for a run whose folder was discarded.
+    func removeHistory(run: RunID) async
+}
+
+extension RunHistoryWatching {
+    public func removeHistory(run: RunID) async {}
 }
 
 /// The final checkpoint of a run, as the coordinator calls it (M4 plan rulings H2 to H4, H24,
@@ -346,7 +366,10 @@ public actor RunCoordinator {
             }
             if !moveFailed { try? await parts.workspaces.discardVMFolder(vm) }
         }
-        if !kept { try? await parts.workspaces.discardRunFolder(run.id) }
+        if !kept {
+            try? await parts.workspaces.discardRunFolder(run.id)
+            await parts.history?.removeHistory(run: run.id)
+        }
         // H4: the workspace as it stands becomes an incomplete checkpoint and change set.
         if kept, let checkpoints = parts.checkpoints {
             for text in await checkpoints.recover(run: run.id) {
@@ -442,6 +465,13 @@ public actor RunCoordinator {
         let workspace = try await parts.workspaces.buildWorkspace(
             project: project, run: s.id, vm: vm.id, config: s.config)
         s.workspace = workspace
+        // E70: the share holds the workspace now. A watcher that can't start costs the run only
+        // its history.
+        if let history = parts.history,
+            let note = history.startWatching(run: s.id, vm: vm.id, exclude: s.config.exclude)
+        {
+            self.note(s, note)
+        }
         try check(s)
 
         startPump(s, channels: vm.channels)
@@ -628,6 +658,8 @@ public actor RunCoordinator {
         s.timer?.cancel()
         s.pump?.cancel()
         s.terminal?.relay.close()
+        // E70: the history stops with the run, before the VM does.
+        await parts.history?.stopWatching(run: s.id)
 
         var vmMayRun = false
         if let vm = s.vm, !s.vmStopped {
@@ -675,6 +707,7 @@ public actor RunCoordinator {
                 await recorded.recordingClosed()
             }
             try? await parts.workspaces.discardRunFolder(s.id)
+            await parts.history?.removeHistory(run: s.id)
         }
         // The client's end of the terminal, when the run never handed it out.
         s.terminal?.client = nil

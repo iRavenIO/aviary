@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryStorage
 import Foundation
 import Testing
 
@@ -46,6 +47,16 @@ final class FakeChanges: ChangeManaging {
     func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError) -> ApplyResult {
         record("resumeApply")
         return ApplyResult(applyId: request.applyId, status: .applied)
+    }
+    func fileHistory(_ request: FileHistoryRequest) async throws(AviaryError) -> FileHistoryReply {
+        record("fileHistory")
+        return FileHistoryReply(versions: [])
+    }
+    func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
+        -> FileDiffReply
+    {
+        record("fileVersionDiff")
+        return FileDiffReply(path: request.path, hunks: [])
     }
 }
 
@@ -115,11 +126,19 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
                 request: encode(ResumeApplyRequest(runId: run, applyId: set, choice: .undo)),
                 reply: $0)
         }.get()
+        _ = try await ask(FileHistoryReply.self) {
+            api.fileHistory(request: encode(FileHistoryRequest(runId: run, path: "a/b")), reply: $0)
+        }.get()
+        _ = try await ask(FileDiffReply.self) {
+            api.fileVersionDiff(
+                request: encode(FileVersionDiffRequest(runId: run, path: "a/b", seq: 1)),
+                reply: $0)
+        }.get()
         #expect(
             changes.calls.withLock { $0 }
                 == [
                     "changeSets", "changeSet", "apply", "discard", "undo", "fileDiff",
-                    "resumeApply",
+                    "resumeApply", "fileHistory", "fileVersionDiff",
                 ])
     }
 
@@ -200,6 +219,57 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
             }
             #expect(code(page) == .invalidState)
         }
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    /// Security negative test (E71): the history methods refuse a bad run id, a hostile path, a
+    /// version number out of range and an oversized request before the service sees them.
+    @Test func historyRequestsThatAreNotWellFormedNeverReachTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let bad = [
+            "/etc/passwd", "a\u{0}b", "", String(repeating: "a", count: 4097),
+            "/base64:AAEC", "a/../b", "a\u{600}/../b", "a//b",
+        ]
+        for path in bad {
+            let history = await ask(FileHistoryReply.self) {
+                api.fileHistory(
+                    request: encode(FileHistoryRequest(runId: run, path: path)), reply: $0)
+            }
+            #expect(code(history) == .invalidState)
+            let diff = await ask(FileDiffReply.self) {
+                api.fileVersionDiff(
+                    request: encode(FileVersionDiffRequest(runId: run, path: path, seq: 1)),
+                    reply: $0)
+            }
+            #expect(code(diff) == .invalidState)
+        }
+        for seq in [0, -1, FileVersionStore.maxVersions + 1, Int.max] {
+            let diff = await ask(FileDiffReply.self) {
+                api.fileVersionDiff(
+                    request: encode(FileVersionDiffRequest(runId: run, path: "a", seq: seq)),
+                    reply: $0)
+            }
+            #expect(code(diff) == .notFound, "\(seq)")
+        }
+        let hostile = "../../etc\u{0}" + String(repeating: "A", count: 300)
+        let h1 = await ask(FileHistoryReply.self) {
+            api.fileHistory(request: encode(FileHistoryRequest(runId: hostile)), reply: $0)
+        }
+        #expect(code(h1) == .notFound)
+        let h2 = await ask(FileDiffReply.self) {
+            api.fileVersionDiff(
+                request: encode(FileVersionDiffRequest(runId: hostile, path: "a", seq: 1)),
+                reply: $0)
+        }
+        #expect(code(h2) == .notFound)
+        let big = Data(count: DaemonAPI.Limit.requestBytes + 1)
+        let h3 = await ask(FileHistoryReply.self) { api.fileHistory(request: big, reply: $0) }
+        #expect(code(h3) == .invalidState)
+        let h4 = await ask(FileDiffReply.self) { api.fileVersionDiff(request: big, reply: $0) }
+        #expect(code(h4) == .invalidState)
         #expect(changes.calls.withLock { $0 }.isEmpty)
     }
 

@@ -11,11 +11,18 @@ struct MemoryTabView: View {
     let range: TraceTimeRange?
     let timeZone: TimeZone
     let onShowAll: () -> Void
+    /// The daemon's file history; with a client, each memory file has a "History" control.
+    var history: (any FileHistoryClient)?
+    let runId: String
+    @State private var historyModel: FileHistoryModel?
 
     init(
         model: MemoryTabModel, events: [Event], range: TraceTimeRange?,
-        timeZone: TimeZone = .current, onShowAll: @escaping () -> Void
+        timeZone: TimeZone = .current, history: (any FileHistoryClient)? = nil,
+        runId: String = "", onShowAll: @escaping () -> Void
     ) {
+        self.history = history
+        self.runId = runId
         self.model = model
         self.events = events
         self.range = range
@@ -25,6 +32,18 @@ struct MemoryTabView: View {
 
     var body: some View {
         let entries = model.entries(events: events, range: range)
+        if let historyModel {
+            FileHistoryView(
+                model: historyModel, events: events, timeZone: timeZone,
+                onClose: { self.historyModel = nil }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            list(entries)
+        }
+    }
+
+    private func list(_ entries: [MemoryEntry]) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             TraceRangeLine(range: range, onShowAll: onShowAll)
             Text(MemoryTabText.caption)
@@ -62,6 +81,15 @@ struct MemoryTabView: View {
                     .foregroundStyle(Color.av.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if history != nil {
+                    Button(FileHistoryText.button) {
+                        historyModel = FileHistoryModel(
+                            runId: runId, path: entry.write.path, client: history)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.av.accent)
+                }
             }
             if let diff = entry.diff {
                 DiffFileView(

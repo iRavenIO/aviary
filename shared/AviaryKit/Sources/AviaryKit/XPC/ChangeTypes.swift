@@ -369,3 +369,69 @@ public enum ChangePathDisplay {
         return out
     }
 }
+
+// MARK: File history (ruling E71). Protocol 7.
+
+/// One version of a file in a run's workspace, as the daemon's watcher saw it (E70).
+public struct FileVersion: Codable, Sendable, Equatable {
+    public var path: String
+    /// 1, 2, 3 ... per path.
+    public var seq: Int
+    public var ts: EpochMicroseconds
+    /// `create`, `change` or `delete`.
+    public var op: String
+    public var size: Int64
+    /// True when the content was kept, so a diff against it is possible.
+    public var stored: Bool
+
+    public init(
+        path: String, seq: Int, ts: EpochMicroseconds, op: String, size: Int64, stored: Bool
+    ) {
+        self.path = path
+        self.seq = seq
+        self.ts = ts
+        self.op = op
+        self.size = size
+        self.stored = stored
+    }
+}
+
+/// `fileHistory(runId, path?)`: the versions of one path, or of every path of the run.
+public struct FileHistoryRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var path: String?
+
+    public init(runId: String, path: String? = nil) {
+        self.runId = runId
+        self.path = path
+    }
+}
+
+/// The reply of `fileHistory`: oldest first for one path; by time for every path.
+public struct FileHistoryReply: Codable, Sendable, Equatable {
+    /// The most versions one reply holds.
+    public static let maxVersions = 5_000
+
+    public var versions: [FileVersion]
+    /// True when the run has more versions than the reply holds.
+    public var truncated: Bool
+
+    public init(versions: [FileVersion], truncated: Bool = false) {
+        self.versions = versions
+        self.truncated = truncated
+    }
+}
+
+/// `fileVersionDiff(runId, path, seq)`: the version `seq` against the one before it, or against
+/// the run's baseline when it is the first. The reply is a `FileDiffReply`.
+public struct FileVersionDiffRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var path: String
+    public var seq: Int
+
+    public init(runId: String, path: String, seq: Int) {
+        self.runId = runId
+        self.path = path
+        self.seq = seq
+    }
+}

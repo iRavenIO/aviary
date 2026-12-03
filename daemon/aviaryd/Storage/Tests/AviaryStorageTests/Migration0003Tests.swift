@@ -49,7 +49,7 @@ import Testing
 
         let second = try AviaryDatabase(folder: folder)
         #expect(second.migration.fromVersion == 2)
-        #expect(second.migration.toVersion == 3)
+        #expect(second.migration.toVersion == SchemaVersion.current)
         let read = try await second.read { db in try db.run(id: stored.id) }
         #expect(read?.title == nil)
         #expect(read?.pinned == false)

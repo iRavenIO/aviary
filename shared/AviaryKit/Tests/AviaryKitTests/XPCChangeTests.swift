@@ -85,6 +85,26 @@ extension FakeDaemon {
                 baseSize: 2, headSize: 2), reply)
     }
 
+    func fileHistory(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(FileHistoryRequest.self, from: request)
+        Self.reply(
+            decoded?.runId,
+            FileHistoryReply(
+                versions: [
+                    FileVersion(
+                        path: decoded?.path ?? "all", seq: 1, ts: 5, op: "create", size: 3,
+                        stored: true)
+                ], truncated: true), reply)
+    }
+
+    func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(FileVersionDiffRequest.self, from: request)
+        Self.reply(
+            decoded?.runId,
+            FileDiffReply(path: decoded?.path ?? "", hunks: [], baseHash: "b", headHash: "h"),
+            reply)
+    }
+
     func resumeApply(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(ResumeApplyRequest.self, from: request)
         Self.reply(
@@ -231,8 +251,28 @@ final class XPCChangeTests: XCTestCase {
             ChangePathDisplay.display("a\\u{202E}b"), ChangePathDisplay.display("a\u{202E}b"))
     }
 
+    func testFileHistoryMethodsRoundTripAndAnUnknownRunIsNotFound() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let history = try await connection.fileHistory(FileHistoryRequest(runId: run, path: "a/b"))
+        XCTAssertEqual(history.versions.map(\.path), ["a/b"])
+        XCTAssertTrue(history.truncated)
+        let diff = try await connection.fileVersionDiff(
+            FileVersionDiffRequest(runId: run, path: "a/b", seq: 1))
+        XCTAssertEqual(diff.path, "a/b")
+        do {
+            _ = try await connection.fileHistory(FileHistoryRequest(runId: "unknown"))
+            XCTFail("an unknown run must be refused")
+        } catch let error as AviaryError {
+            XCTAssertEqual(error.code, .notFound)
+        }
+    }
+
     func testTheProtocolVersionRoseForTheEventsMethods() {
-        XCTAssertEqual(ProtocolVersion.current, 6)
+        XCTAssertEqual(ProtocolVersion.current, 7)
     }
 
     /// M5 wave 5: the first-seen fields are optional, so a record or reply without them decodes.

@@ -197,7 +197,10 @@ public struct Exclusions: Sendable {
     /// pattern matches against it: otherwise a deep path would cost time in the square of its
     /// depth (review A finding 1.2).
     public func reason(forPath path: String, isFolder: Bool = false) -> String? {
-        let parts = path.split(separator: "/").map(String.init)
+        // By byte: a `/` joined to a neighbour in one `Character` must still split the path.
+        let parts = path.utf8.split(separator: UInt8(ascii: "/")).map {
+            String(decoding: $0, as: UTF8.self)
+        }
         let needsPrefix = extraPatterns.contains { $0.contains("/") }
         var prefix = ""
         for (index, part) in parts.enumerated() {

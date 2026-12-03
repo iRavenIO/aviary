@@ -262,6 +262,18 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ diff: Data?, _ error: Data?) -> Void
     )
 
+    /// `fileHistory(FileHistoryRequest) -> FileHistoryReply` (ruling E71). Protocol 7.
+    func fileHistory(
+        request: Data,
+        reply: @escaping @Sendable (_ history: Data?, _ error: Data?) -> Void
+    )
+
+    /// `fileVersionDiff(FileVersionDiffRequest) -> FileDiffReply` (ruling E71). Protocol 7.
+    func fileVersionDiff(
+        request: Data,
+        reply: @escaping @Sendable (_ diff: Data?, _ error: Data?) -> Void
+    )
+
     /// `resumeApply(ResumeApplyRequest) -> ApplyResult`: Finish or Undo of an interrupted
     /// apply (H25).
     func resumeApply(

@@ -1,5 +1,6 @@
 import AviaryAppCore
 import AviaryDesignSystem
+import AviaryKit
 import SwiftUI
 
 /// The Changes tab: the Review page's own view over the Review page's own model, for this run.
@@ -16,6 +17,12 @@ struct RunChangesContent: View {
     /// the set is read again when it changes.
     var liveMarker: Int64?
     var onShowAll: () -> Void = {}
+    /// The daemon's file history and the run's events; with a client, each changed file has a
+    /// "History" control (rulings E65, E66).
+    var history: (any FileHistoryClient)?
+    var events: [Event] = []
+
+    @State private var historyModel: FileHistoryModel?
 
     private struct FilterKey: Hashable {
         let range: TraceTimeRange?
@@ -26,7 +33,21 @@ struct RunChangesContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             TraceRangeLine(range: range, onShowAll: onShowAll)
-            content
+            if let historyModel {
+                FileHistoryView(
+                    model: historyModel, events: events, onClose: { self.historyModel = nil })
+            } else {
+                if history != nil, let review = model?.review {
+                    HStack {
+                        Spacer(minLength: 0)
+                        FileHistoryMenu(paths: review.rows.map(\.change.path)) { path in
+                            historyModel = FileHistoryModel(
+                                runId: model?.runId ?? "", path: path, client: history)
+                        }
+                    }
+                }
+                content
+            }
         }
         .task(id: FilterKey(range: range, writes: writes.count, loaded: model?.review != nil)) {
             guard let review = model?.review else { return }

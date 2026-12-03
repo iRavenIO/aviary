@@ -180,6 +180,9 @@ protocol ChangeManaging: Sendable {
     func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult
     func fileDiff(_ request: FileDiffRequest) async throws(AviaryError) -> FileDiffReply
     func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError) -> ApplyResult
+    func fileHistory(_ request: FileHistoryRequest) async throws(AviaryError) -> FileHistoryReply
+    func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
+        -> FileDiffReply
 }
 
 /// The Changes methods before they are wired: each one answers that it is not available.
@@ -205,6 +208,14 @@ struct UnavailableChanges: ChangeManaging {
         throw Self.error
     }
     func resumeApply(_ request: ResumeApplyRequest) async throws(AviaryError) -> ApplyResult {
+        throw Self.error
+    }
+    func fileHistory(_ request: FileHistoryRequest) async throws(AviaryError) -> FileHistoryReply {
+        throw Self.error
+    }
+    func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
+        -> FileDiffReply
+    {
         throw Self.error
     }
 }
