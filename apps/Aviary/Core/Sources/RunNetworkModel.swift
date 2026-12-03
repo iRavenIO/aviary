@@ -19,12 +19,17 @@ public final class RunNetworkModel {
     /// The rows that pass the chip and the search, oldest first.
     public private(set) var rows: [NetworkRowText] = []
     public private(set) var coverage = NetworkCoverage()
+    /// Where the connections of the run went, by country; empty with no map data.
+    public private(set) var map = NetworkMapSummary.empty
     /// Events that arrived after the person scrolled up and have not been seen.
     public private(set) var newEventCount = 0
     public private(set) var isFollowing = true
 
     public var filter: NetworkFilter = .all { didSet { refilter() } }
     public var searchText = "" { didSet { refilter() } }
+    /// Only rows of this place (a click on a dot of the map): a country code or a city's id; nil
+    /// for all.
+    public var placeFilter: String? { didSet { refilter() } }
 
     /// Spec is silent: the coverage counts are read on every fourth poll (about every 2 s).
     public static let coverageEvery = 4
@@ -38,6 +43,7 @@ public final class RunNetworkModel {
     @ObservationIgnored private let ownsFeed: Bool
     @ObservationIgnored private let client: any EventsClient
     @ObservationIgnored private let timeZone: TimeZone
+    @ObservationIgnored private let geo: GeoData?
     @ObservationIgnored private var cache: [Int: Cached] = [:]
     @ObservationIgnored private var built: [NetworkRowText] = []
     @ObservationIgnored private var seenId = 0
@@ -48,7 +54,7 @@ public final class RunNetworkModel {
     /// A model that owns its feed.
     public convenience init(
         client: any EventsClient, runId: String, runActive: Bool,
-        timeZone: TimeZone = .current, maxKept: Int = EventFeed.maxKept,
+        timeZone: TimeZone = .current, maxKept: Int = EventFeed.maxKept, geo: GeoData? = nil,
         sleep: @escaping @Sendable (TimeInterval) async -> Void = EventFeed.realSleep
     ) {
         self.init(
@@ -56,23 +62,26 @@ public final class RunNetworkModel {
             feed: EventFeed(
                 client: client, runId: runId, kinds: [.net, .dns, .blocked], maxKept: maxKept,
                 sleep: sleep),
-            owns: true, runActive: runActive, timeZone: timeZone)
+            owns: true, runActive: runActive, timeZone: timeZone, geo: geo)
     }
 
     /// A model over a feed that the page shares with the other models; it takes the kinds
     /// `net`, `dns` and `blocked` out of it. The page starts and stops that feed.
     public convenience init(
         client: any EventsClient, sharing feed: EventFeed, runActive: Bool,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current, geo: GeoData? = nil
     ) {
         self.init(
-            client: client, feed: feed, owns: false, runActive: runActive, timeZone: timeZone)
+            client: client, feed: feed, owns: false, runActive: runActive, timeZone: timeZone,
+            geo: geo)
         absorb()
     }
 
     private init(
-        client: any EventsClient, feed: EventFeed, owns: Bool, runActive: Bool, timeZone: TimeZone
+        client: any EventsClient, feed: EventFeed, owns: Bool, runActive: Bool, timeZone: TimeZone,
+        geo: GeoData?
     ) {
+        self.geo = geo
         self.client = client
         self.feed = feed
         self.ownsFeed = owns
@@ -81,6 +90,9 @@ public final class RunNetworkModel {
         feed.addObserver { [weak self] in self?.absorb() }
         feed.addTickHandler { [weak self] final in await self?.tick(final: final) }
     }
+
+    /// Whether the map data is there, so the tab can draw the map.
+    public var hasMap: Bool { geo != nil }
 
     public var runId: String { feed.runId }
     public var hasLoaded: Bool { feed.hasLoaded }
@@ -138,7 +150,12 @@ public final class RunNetworkModel {
 
     private func loadCoverage() async {
         if let fresh = try? await client.networkCoverage(runId: feed.runId), fresh != coverage {
+            let hadDestinations = coverage.destinations != nil
             coverage = fresh
+            if fresh.destinations != nil || hadDestinations {
+                rebuildMap()
+                refilter()
+            }
         }
     }
 
@@ -150,14 +167,37 @@ public final class RunNetworkModel {
                 next[event.id] = hit
                 out.append(hit.row)
             } else {
-                let row = EventRows.networkRow(event, timeZone: timeZone)
+                let row = EventRows.networkRow(event, timeZone: timeZone, geo: geo)
                 next[event.id] = Cached(event: event, row: row)
                 out.append(row)
             }
         }
         cache = next
         built = out
+        // With the daemon's destinations the map does not change as events come in.
+        if coverage.destinations == nil { rebuildMap() }
         refilter()
+    }
+
+    /// Feeds the map from the daemon's destinations (the addresses really dialled) when it gave
+    /// them, and only otherwise from the events: their addresses can be the gateway's DNS pool.
+    private func rebuildMap() {
+        guard let geo else { return }
+        if let destinations = coverage.destinations {
+            map = NetworkMapModel.summarize(
+                connections: NetworkMapModel.connections(from: destinations), geo: geo)
+        } else {
+            map = NetworkMapModel.summarize(
+                events: feed.events.filter { EventRows.networkKinds.contains($0.kind) }, geo: geo)
+        }
+    }
+
+    /// Whether a row belongs to the place a person picked. With the daemon's destinations the rows
+    /// hold no real address, so the place's host names decide; otherwise the row's own place.
+    private func matches(_ row: NetworkRowText, place: String) -> Bool {
+        guard coverage.destinations != nil else { return row.place == place }
+        guard let dot = map.dots.first(where: { $0.id == place }) else { return false }
+        return dot.hostNames.contains(row.host.lowercased())
     }
 
     private func refilter() {
@@ -170,6 +210,7 @@ public final class RunNetworkModel {
             case .metadataOnly: if !row.isMetadataOnly { continue }
             case .blocked: if !row.isBlocked { continue }
             }
+            if let place = placeFilter, !matches(row, place: place) { continue }
             if !needle.isEmpty
                 && !EventRows.contains(
                     needle,

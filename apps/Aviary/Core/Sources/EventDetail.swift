@@ -846,40 +846,41 @@ public final class EventBlobStore {
     }
 
     public func load(_ tab: DetailTab?) async {
-        guard let loader, let tab else { return }
+        guard loader != nil, let tab else { return }
         for slot in tab.slots {
+            // A cancelled caller starts nothing new; what it began still finishes.
+            if Task.isCancelled { return }
             switch states[slot] {
             case .loading, .loaded: continue
             case .failed, nil: break
             }
             states[slot] = .loading
-            do {
-                let blob = try await loader.blob(
-                    runId: runId, eventId: slot.eventId, name: slot.name)
-                if Task.isCancelled {
-                    states[slot] = nil
-                    return
-                }
-                // Formatting can be slow for a big body: it runs off the main thread, once.
-                let type = contentType(for: slot)
-                let data = blob.data
-                let made = await Task.detached(priority: .userInitiated) {
-                    EventDetail.render(slot, data: data, contentType: type)
-                }.value
-                if Task.isCancelled {
-                    states[slot] = nil
-                    return
-                }
-                renders[slot] = made
-                madeCount += 1
-                states[slot] = .loaded(blob.data, cut: blob.cut)
-            } catch {
-                if Task.isCancelled {
-                    states[slot] = nil
-                    return
-                }
-                states[slot] = .failed(Self.failureText)
-            }
+            // The fetch does not belong to the caller's task. The window starts a new load when
+            // the shown tab is set, which cancels the first one; that second load skips a slot
+            // that is loading, so a fetch that stopped with its caller would leave the slot on
+            // "Loading..." for good.
+            await Task { await self.fetch(slot) }.value
+        }
+    }
+
+    private func fetch(_ slot: BlobSlot) async {
+        guard let loader else { return }
+        do {
+            let blob = try await loader.blob(runId: runId, eventId: slot.eventId, name: slot.name)
+            // Formatting can be slow for a big body: it runs off the main thread, once.
+            let type = contentType(for: slot)
+            let data = blob.data
+            let made = await Task.detached(priority: .userInitiated) {
+                EventDetail.render(slot, data: data, contentType: type)
+            }.value
+            // `keep` drops the slots of an event the person has left; its answer is not kept.
+            guard states[slot] == .loading else { return }
+            renders[slot] = made
+            madeCount += 1
+            states[slot] = .loaded(blob.data, cut: blob.cut)
+        } catch {
+            guard states[slot] == .loading else { return }
+            states[slot] = .failed(Self.failureText)
         }
     }
 }

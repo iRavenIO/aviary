@@ -179,7 +179,8 @@ private struct FakeBlobLoader: EventBlobLoading {
     private func page(
         events: [Event], trace: Bool, scheme: ColorScheme, name: String,
         policy: RunPolicyReply? = nil, height: CGFloat = 680, tab: TraceTab = .timeline,
-        changes: (any ChangesClient)? = nil, changesToReview: Int = 0
+        changes: (any ChangesClient)? = nil, changesToReview: Int = 0,
+        turnSelected: Int? = nil, geo: GeoData? = nil, country: String? = nil
     ) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
         model.selectedRunID = Self.runId
@@ -190,8 +191,13 @@ private struct FakeBlobLoader: EventBlobLoading {
         let run = try #require(model.selectedRun)
         let feed = EventFeed(client: client, runId: run.id, sleep: sleep)
         let timeline = RunTimelineModel(sharing: feed, runActive: true)
-        let network = RunNetworkModel(client: client, sharing: feed, runActive: true)
+        let network = RunNetworkModel(
+            client: client, sharing: feed, runActive: true, geo: geo)
         await feed.fetch()
+        network.placeFilter = country
+        if let turnSelected {
+            timeline.timeRange = TraceLanes.turnRange(events: events, turn: turnSelected)
+        }
         var settings: SessionSettingsModel?
         if let policy {
             settings = SessionSettingsModel(client: StaticPolicyClient(policy), runId: run.id)
@@ -221,25 +227,105 @@ private struct FakeBlobLoader: EventBlobLoading {
             changesToReview: 3)
     }
 
+    private static func policy(
+        mode: NetworkMode, duplicate: Bool = true
+    ) -> RunPolicyReply {
+        var rules = [
+            RunPolicyRule(id: "npm", host: "registry.npmjs.org", port: 443),
+            RunPolicyRule(
+                id: "anthropic", host: "api.anthropic.com", methods: ["POST"],
+                paths: ["/v1/messages"], hasCredential: true),
+            RunPolicyRule(id: "github", host: "*.github.com", methods: ["GET", "HEAD"]),
+            RunPolicyRule(
+                id: "allow-docs", host: "docs.example.com", addedDuringRun: true, removable: true),
+        ]
+        if duplicate {
+            // The same host added twice is one row.
+            rules.append(
+                RunPolicyRule(
+                    id: "allow-docs-2", host: "docs.example.com", addedDuringRun: true,
+                    removable: true))
+        }
+        return RunPolicyReply(
+            live: true, profile: "standard", networkMode: mode, rules: rules,
+            credentialSlots: ["anthropic"], filesystemMode: .isolated, changeApplyMode: .manual,
+            agentPermissionMode: .ask, agentPermissionsFixedByOpenMode: false,
+            networkModeChangeable: true)
+    }
+
+    /// Connections with addresses: some in a few countries, one blocked, two with no country.
+    private static var mapEvents: [Event] {
+        func connection(
+            _ id: Int, _ host: String, _ address: String?, up: Int64, down: Int64,
+            blocked: Bool = false
+        ) -> Event {
+            var attrs: [String: RecordJSON] = [
+                "protocol": .string("https"), "visibility": .string("metadata-only"),
+                "host": .string(host), "bytesUp": .int(up), "bytesDown": .int(down),
+                "durationMs": .int(120),
+            ]
+            if let address { attrs["address"] = .string(address) }
+            return Event(
+                runId: rawRunId, id: id, ts: ModelFixture.ago(Double(500 - id * 20)),
+                kind: blocked ? .blocked : .net, source: .hostGateway, trust: .host,
+                summary: "CONNECT \(host):443", status: blocked ? .blocked : .ok,
+                attrs: .object(attrs))
+        }
+        return [
+            connection(1, "api.anthropic.com", "160.79.104.10", up: 40_000, down: 900_000),
+            connection(2, "registry.npmjs.org", "104.16.1.34", up: 2_000, down: 4_800_000),
+            connection(3, "github.com", "140.82.112.3", up: 9_000, down: 600_000),
+            connection(4, "api.github.com", "140.82.112.5", up: 1_000, down: 20_000),
+            connection(5, "pypi.org", "151.101.0.223", up: 1_000, down: 300_000),
+            connection(6, "example.de", "2a00:1450:4001::200e", up: 500, down: 12_000),
+            connection(7, "cdn.example.jp", "202.32.15.70", up: 500, down: 80_000),
+            connection(8, "evil.test", "5.45.205.244", up: 0, down: 0, blocked: true),
+            connection(9, "registry.local", "10.0.0.5", up: 100, down: 100),
+            connection(10, "localhost", "127.0.0.1", up: 100, down: 100),
+        ]
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func networkMap(scheme: ColorScheme) async throws {
+        let shared = try #require(GeoDataLoader.shared)
+        // With the city file (`make geo-data`) the dots are cities; without it, countries.
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<3 { url.deleteLastPathComponent() }
+        url.appendPathComponent("Resources/geocity.bin")
+        let cities = (try? Data(contentsOf: url, options: .alwaysMapped)).flatMap {
+            CityTable(data: $0)
+        }
+        let geo = GeoData(table: shared.table, map: shared.map, cities: cities)
+        try await page(
+            events: Self.mapEvents, trace: true, scheme: scheme, name: "runs-network-map",
+            height: 900, tab: .network, geo: geo)
+    }
+
+    @Test func theMapDataIsInTheBundle() throws {
+        let geo = try #require(GeoDataLoader.shared)
+        #expect(geo.table.country(forAddress: "8.8.8.8") == "US")
+        #expect(!GeoDataLoader.land.isEmpty)
+    }
+
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sessionSettings(scheme: ColorScheme) async throws {
-        let policy = RunPolicyReply(
-            live: true, profile: "standard", networkMode: .allowlist,
-            rules: [
-                RunPolicyRule(id: "npm", host: "registry.npmjs.org", port: 443),
-                RunPolicyRule(
-                    id: "anthropic", host: "api.anthropic.com", methods: ["POST"],
-                    paths: ["/v1/messages"], hasCredential: true),
-                RunPolicyRule(id: "github", host: "*.github.com", methods: ["GET", "HEAD"]),
-                RunPolicyRule(
-                    id: "allow-docs", host: "docs.example.com", addedDuringRun: true,
-                    removable: true),
-            ], credentialSlots: ["anthropic"], filesystemMode: .isolated,
-            changeApplyMode: .manual, agentPermissionMode: .ask,
-            agentPermissionsFixedByOpenMode: false, networkModeChangeable: true)
         try await page(
             events: Self.withContext, trace: true, scheme: scheme, name: "runs-session-settings",
-            policy: policy, height: 1000)
+            policy: Self.policy(mode: .allowlist), height: 1100)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sessionSettingsOpen(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.withContext, trace: true, scheme: scheme,
+            name: "runs-session-settings-open", policy: Self.policy(mode: .open), height: 1100)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func traceSelection(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.agentRun, trace: true, scheme: scheme, name: "runs-trace-selection",
+            height: 900, turnSelected: 2)
     }
 
     /// Two turns of an agent: prompts, answers, tool calls (one fine, one error, one running),

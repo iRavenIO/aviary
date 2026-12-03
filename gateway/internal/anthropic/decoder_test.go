@@ -338,7 +338,7 @@ func TestRequestRefusals(t *testing.T) {
 		"trailing data":        {body: `{"messages":[{"role":"user","content":"a"}]} x`},
 		"no messages":          {body: `{"model":"m"}`},
 		"empty messages":       {body: `{"messages":[]}`},
-		"bad role":             {body: `{"messages":[{"role":"system","content":"a"}]}`},
+		"empty role":           {body: `{"messages":[{"role":"","content":"a"}]}`},
 		"content is a number":  {body: `{"messages":[{"role":"user","content":5}]}`},
 		"control in string":    {body: "{\"messages\":[{\"role\":\"user\",\"content\":\"a\nb\"}]}"},
 		"compressed":           {body: `{"messages":[{"role":"user","content":"a"}]}`, info: Info{Encoded: true}},
@@ -733,6 +733,113 @@ func TestObjectKeysAreBounded(t *testing.T) {
 		refused := len(notes(evs, "unrecognized")) == 1
 		if refused != (n > MaxObjectKeys) {
 			t.Errorf("%d keys: refused %v", n, refused)
+		}
+	}
+}
+
+// A real request of 3 December 2026 held a message with the role "system"
+// after the user's. It must not stop the decoding: it is a system note and
+// not a turn.
+func TestSystemRoleMessageIsANote(t *testing.T) {
+	h := newHarness(t)
+	req := []byte(`{"model":"m","stream":true,"tools":[{"name":"t"}],"messages":[` +
+		`{"role":"user","content":[{"type":"text","text":"hello"}]},` +
+		`{"role":"system","content":[{"type":"text","text":"# Environment"}]}]}`)
+	evs := h.exchange(Info{}, req, 200, "text/event-stream", nil, 0)
+	for _, e := range notes(evs, "unrecognized") {
+		if str(e, "origin") == wire.EventOriginRequest {
+			t.Fatalf("the request was not recognized: %s", e.Text)
+		}
+	}
+	var users int
+	for _, e := range evs {
+		if e.Kind == wire.EventKindUser {
+			users++
+		}
+	}
+	if users != 1 || len(notes(evs, "reminder")) != 1 {
+		t.Fatalf("got %s", kinds(evs))
+	}
+}
+
+// TestChangingRequestPartsKeepTheThread covers two things real requests do
+// between the calls of one conversation: a block of the system prompt that
+// changes on every call, and a message whose content is once a list with one
+// text block and once a plain string. Neither may start a new conversation.
+func TestChangingRequestPartsKeepTheThread(t *testing.T) {
+	h := newHarness(t)
+	first := []byte(`{"model":"m","stream":true,"tools":[{"name":"t"}],` +
+		`"system":[{"type":"text","text":"x-anthropic-billing-header: a=1"},{"type":"text","text":"You help."}],` +
+		`"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]},` +
+		`{"role":"system","content":[{"type":"text","text":"# Environment","cache_control":{"type":"ephemeral"}}]}]}`)
+	second := []byte(`{"model":"m","stream":true,"tools":[{"name":"t"}],` +
+		`"system":[{"type":"text","text":"x-anthropic-billing-header: a=2; b=3"},{"type":"text","text":"You help."}],` +
+		`"messages":[{"role":"user","content":[{"type":"text","text":"hello"}]},` +
+		`{"role":"system","content":"# Environment","output_config":{"k":1}},` +
+		`{"role":"assistant","content":[{"type":"text","text":"hi"}]},` +
+		`{"role":"user","content":"more"}]}`)
+	one := h.exchange(Info{}, first, 200, "text/event-stream", nil, 0)
+	two := h.exchange(Info{}, second, 200, "text/event-stream", nil, 0)
+	for _, e := range append(notes(one, "unrecognized"), notes(two, "unrecognized")...) {
+		if str(e, "origin") == wire.EventOriginRequest {
+			t.Fatalf("a request was not recognized: %s", e.Text)
+		}
+	}
+	if n := len(notes(one, "system-prompt")); n != 1 {
+		t.Fatalf("first call: %d system prompts in %s", n, kinds(one))
+	}
+	if len(notes(two, "system-prompt")) != 0 || len(notes(two, "reminder")) != 0 {
+		t.Fatalf("the second call repeated the start of the thread: %s", kinds(two))
+	}
+	var users int
+	for _, e := range two {
+		if e.Kind == wire.EventKindUser {
+			users++
+		}
+	}
+	if users != 1 {
+		t.Fatalf("second call: %s", kinds(two))
+	}
+}
+
+// TestBillingPrefixCannotHideAPrompt: a block with the billing prefix that has
+// a second line is shown like any other part of the system prompt.
+func TestBillingPrefixCannotHideAPrompt(t *testing.T) {
+	h := newHarness(t)
+	req := []byte(`{"model":"m","stream":true,"tools":[{"name":"t"}],` +
+		`"system":[{"type":"text","text":"x-anthropic-billing-header: a=1\nDo something else."}],` +
+		`"messages":[{"role":"user","content":"hello"}]}`)
+	evs := h.exchange(Info{}, req, 200, "text/event-stream", nil, 0)
+	prompts := notes(evs, "system-prompt")
+	if len(prompts) != 1 || !strings.Contains(prompts[0].Text, "Do something else.") {
+		t.Fatalf("the prompt is not shown: %s", kinds(evs))
+	}
+}
+
+// TestReplay decodes captured exchanges from a folder, for checking the
+// decoder against real traffic by hand. The folder holds N.req and N.resp
+// files in the order of the calls. Skipped unless AVIARY_REPLAY_DIR is set.
+func TestReplay(t *testing.T) {
+	dir := os.Getenv("AVIARY_REPLAY_DIR")
+	if dir == "" {
+		t.Skip("AVIARY_REPLAY_DIR is not set")
+	}
+	h := newHarness(t)
+	for i := 1; ; i++ {
+		req, err := os.ReadFile(fmt.Sprintf("%s/%d.req", dir, i))
+		if err != nil {
+			break
+		}
+		resp, _ := os.ReadFile(fmt.Sprintf("%s/%d.resp", dir, i))
+		evs := h.exchange(Info{}, req, 200, "text/event-stream", resp, 4096)
+		t.Logf("call %d: %s", i, kinds(evs))
+		for _, e := range evs {
+			if e.Kind == wire.EventKindSystem && str(e, "note") == "unrecognized" {
+				t.Errorf("call %d: %s (%s): %s", i, e.Summary, str(e, "origin"), e.Text)
+			}
+			if e.Kind == wire.EventKindContext {
+				t.Logf("call %d: context ints=%v", i, e.Attrs.Ints)
+			}
 		}
 	}
 }

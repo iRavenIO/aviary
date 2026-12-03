@@ -19,15 +19,21 @@ public protocol RunPolicyClient: Sendable {
 public enum SessionSettingsText {
     public static let networkFixed = "Fixed for this run"
     public static let permissionsNextStart = "Applies at the next start of the agent"
+    /// What the two choices do. The stored values stay `ask` and `skip` (ruling E41).
+    public static let permissionsHelp =
+        "Ask each time: the agent asks before it runs a tool or edits a file. "
+        + "Allow all: the agent runs tools and edits files without asking. It still cannot leave "
+        + "the VM or pass the network rules."
+    public static let openModeRow = "All hosts are allowed (open mode)"
     public static let permissionsFixed = "Fixed by open network mode"
     public static let networkKey = "Network"
     public static let permissionsKey = "Agent permissions"
 
     public static func agentPermissionMode(_ mode: AgentPermissionMode) -> String {
         switch mode {
-        case .ask: "Ask"
+        case .ask: "Ask each time"
         case .acceptEdits: "Accept edits"
-        case .skip: "Skip"
+        case .skip: "Allow all"
         }
     }
 
@@ -88,6 +94,48 @@ public enum SessionSettingsText {
             SessionLine(
                 key: permissionsKey, value: agentPermissionMode(policy.agentPermissionMode)))
         return out
+    }
+
+    /// One row of the Allowed part: equal rules are shown once, and the row keeps the ids of all
+    /// of them, so a removal takes each one out.
+    public struct MergedRule: Equatable, Sendable {
+        public let ids: [String]
+        public let title: String
+        public let detail: String?
+        public let hasCredential: Bool
+        /// Every rule of the row was added during the run.
+        public let addedDuringRun: Bool
+        /// Every rule of the row can be removed.
+        public let removable: Bool
+    }
+
+    /// Rules with the same host, port, methods, paths and credential are one row.
+    public static func mergedRules(_ rules: [RunPolicyRule]) -> [MergedRule] {
+        struct Key: Hashable {
+            let host: String
+            let port: Int?
+            let methods: [String]
+            let paths: [String]
+            let credential: Bool
+        }
+        var order: [Key] = []
+        var groups: [Key: [RunPolicyRule]] = [:]
+        for rule in rules {
+            let key = Key(
+                host: rule.host.lowercased(), port: rule.port,
+                methods: Set(rule.methods.map { $0.uppercased() }).sorted(),
+                paths: Set(rule.paths).sorted(), credential: rule.hasCredential)
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(rule)
+        }
+        return order.map { key in
+            let group = groups[key] ?? []
+            let first = group[0]
+            return MergedRule(
+                ids: group.map(\.id), title: ruleTitle(first), detail: ruleDetail(first),
+                hasCredential: key.credential, addedDuringRun: group.allSatisfy(\.addedDuringRun),
+                removable: group.allSatisfy(\.removable))
+        }
     }
 
     /// "api.example.com:443", or just the host when the rule has no port.
@@ -300,20 +348,37 @@ public final class SessionSettingsModel {
     }
 
     /// Takes a rule out of the run. Only a rule the daemon marked removable is sent.
-    public func remove(ruleId: String) async {
-        guard canChange, !isBusy,
-            policy?.rules.first(where: { $0.id == ruleId })?.removable == true
+    public func remove(ruleId: String) async { await remove(ruleIds: [ruleId]) }
+
+    /// Takes out every rule of a merged row, one after the other. Nothing is sent unless all of
+    /// them are removable. On a refusal it stops, shows the daemon's sentence and reads the
+    /// policy again, so what was removed before the refusal shows too.
+    public func remove(ruleIds: [String]) async {
+        guard canChange, !isBusy, !ruleIds.isEmpty,
+            ruleIds.allSatisfy({ id in
+                policy?.rules.first(where: { $0.id == id })?.removable == true
+            })
         else { return }
         isBusy = true
         defer { isBusy = false }
-        do {
-            _ = try await client.removeRule(runId: runId, ruleId: ruleId)
-        } catch {
-            errorText = Self.describe(error, fallback: Self.changeFailed)
-            return
+        for ruleId in ruleIds {
+            do {
+                _ = try await client.removeRule(runId: runId, ruleId: ruleId)
+            } catch {
+                let message = Self.describe(error, fallback: Self.changeFailed)
+                await reload()
+                errorText = message
+                return
+            }
         }
         await reload()
     }
+
+    /// Whether the button "Allow all hosts" shows: an allowlist run whose mode can be switched.
+    public var canAllowAll: Bool { canSwitchNetwork && policy?.networkMode == .allowlist }
+
+    /// "Allow all hosts" is the switch to open mode, with the same confirmation.
+    public func allowAllHosts() { requestNetworkMode(.open) }
 
     private func reload() async {
         do {

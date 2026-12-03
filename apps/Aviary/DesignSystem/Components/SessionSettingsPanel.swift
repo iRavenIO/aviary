@@ -2,7 +2,9 @@ import SwiftUI
 
 /// One allow rule as the Session settings part draws it. The text is plain.
 public struct SettingsRule: Identifiable, Equatable, Sendable {
-    public let id: String
+    public var id: String { ids.first ?? title }
+    /// The ids of the rules this row stands for; equal rules are shown once.
+    public let ids: [String]
     public let title: String
     public let detail: String?
     public let hasCredential: Bool
@@ -10,10 +12,10 @@ public struct SettingsRule: Identifiable, Equatable, Sendable {
     public let removable: Bool
 
     public init(
-        id: String, title: String, detail: String? = nil, hasCredential: Bool = false,
+        ids: [String], title: String, detail: String? = nil, hasCredential: Bool = false,
         addedDuringRun: Bool = false, removable: Bool = false
     ) {
-        self.id = id
+        self.ids = ids
         self.title = title
         self.detail = detail
         self.hasCredential = hasCredential
@@ -54,13 +56,18 @@ public struct SessionSettingsPanel: View {
     let errorText: String?
     @Binding var hostInput: String
     let onAllow: () -> Void
-    let onRemove: (String) -> Void
+    let onRemove: ([String]) -> Void
+    /// The one first row of open mode: every host is allowed.
+    let openModeNote: String?
+    /// The button "Allow all hosts" of allowlist mode; nil hides it.
+    let onAllowAll: (() -> Void)?
 
     public init(
         rows: [KeyValueRow], notes: [String: String] = [:], pickers: [String: SettingsPicker] = [:],
         rules: [SettingsRule], canChange: Bool,
         isBusy: Bool = false, errorText: String? = nil, hostInput: Binding<String>,
-        onAllow: @escaping () -> Void = {}, onRemove: @escaping (String) -> Void = { _ in }
+        onAllow: @escaping () -> Void = {}, onRemove: @escaping ([String]) -> Void = { _ in },
+        openModeNote: String? = nil, onAllowAll: (() -> Void)? = nil
     ) {
         self.rows = rows
         self.notes = notes
@@ -72,6 +79,8 @@ public struct SessionSettingsPanel: View {
         self._hostInput = hostInput
         self.onAllow = onAllow
         self.onRemove = onRemove
+        self.openModeNote = openModeNote
+        self.onAllowAll = onAllowAll
     }
 
     public var body: some View {
@@ -138,11 +147,25 @@ public struct SessionSettingsPanel: View {
     }
 
     @ViewBuilder private var rulesList: some View {
-        Text("Allowed")
-            .font(Font.av(Tokens.textStyle("bodyStrong")))
-            .foregroundStyle(Color.av.textPrimary)
-            .padding(.top, Tokens.Spacing.xs)
-        if rules.isEmpty {
+        HStack {
+            Text("Allowed")
+                .font(Font.av(Tokens.textStyle("bodyStrong")))
+                .foregroundStyle(Color.av.textPrimary)
+            Spacer(minLength: Tokens.Spacing.xs)
+            if let onAllowAll {
+                Button("Allow all hosts", action: onAllowAll)
+                    .controlSize(.small)
+                    .disabled(isBusy)
+                    .accessibilityHint("Switches this run to open network mode, after you confirm")
+            }
+        }
+        .padding(.top, Tokens.Spacing.xs)
+        if let openModeNote {
+            Text(verbatim: openModeNote)
+                .font(Font.av(Tokens.textStyle("body")))
+                .foregroundStyle(Color.av.textPrimary)
+        }
+        if rules.isEmpty && openModeNote == nil {
             Text("No rules")
                 .font(Font.av(Tokens.textStyle("caption")))
                 .foregroundStyle(Color.av.textTertiary)
@@ -178,7 +201,7 @@ public struct SessionSettingsPanel: View {
                 }
                 Spacer(minLength: Tokens.Spacing.xs)
                 if canChange && rule.removable {
-                    Button("Remove") { onRemove(rule.id) }
+                    Button("Remove") { onRemove(rule.ids) }
                         .controlSize(.small)
                         .disabled(isBusy)
                         .accessibilityLabel("Remove the rule for \(rule.title)")
@@ -218,7 +241,7 @@ private struct SessionSettingsGallery: View {
         SessionSettingsPanel(
             rows: [KeyValueRow(key: "Profile", value: "standard")],
             notes: ["Profile": "Fixed for this run"],
-            rules: [SettingsRule(id: "a", title: "api.example.com:443", removable: true)],
+            rules: [SettingsRule(ids: ["a"], title: "api.example.com:443", removable: true)],
             canChange: true, hostInput: $host
         )
         .frame(width: 260)

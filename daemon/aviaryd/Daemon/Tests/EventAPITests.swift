@@ -269,7 +269,48 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         let known = try await ask(NetworkCoverage.self) {
             api.networkCoverage(runId: live.rawValue, reply: $0)
         }.get()
-        #expect(known == NetworkCoverage())
+        #expect(known == NetworkCoverage(destinations: []))
+        await store.remove()
+    }
+
+    /// The reply of `networkCoverage` carries the public destinations of the run, not another
+    /// run's, and not the gateway's DNS pool or a private address.
+    @Test func networkCoverageCarriesTheRunsPublicDestinations() async throws {
+        let store = try Store()
+        let live = RunID(generator: ULIDGenerator())
+        let other = RunID(generator: ULIDGenerator())
+        try await store.addRun(live, events: 0)
+        try await store.addRun(other, events: 0)
+        try await store.database.write { db in
+            func add(_ run: RunID, _ id: Int, _ address: String, _ name: String?, _ down: Int)
+                throws
+            {
+                try db.execute(
+                    sql: """
+                        INSERT INTO connections (runId, id, startTs, protocol, visibility, name,
+                            address, status, bytesUp, bytesDown)
+                        VALUES (?, ?, 1, 'https', 'inspected', ?, ?, 'completed', 0, ?)
+                        """,
+                    arguments: [run.rawValue, id, name, address, down])
+            }
+            try add(live, 1, "198.18.0.9", "api.example.com", 5)
+            try add(live, 2, "104.18.1.1", "api.example.com", 70)
+            try add(live, 3, "10.1.2.3", nil, 9)
+            try add(other, 1, "8.8.8.8", nil, 9)
+        }
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let api = api(StoredEvents(database: store.database), fixture)
+        let reply = try await ask(NetworkCoverage.self) {
+            api.networkCoverage(runId: live.rawValue, reply: $0)
+        }.get()
+        #expect(reply.connections == 3)
+        #expect(
+            reply.destinations == [
+                NetworkDestination(
+                    address: "104.18.1.1", name: "api.example.com", connections: 1, bytes: 70,
+                    blocked: 0)
+            ])
         await store.remove()
     }
 

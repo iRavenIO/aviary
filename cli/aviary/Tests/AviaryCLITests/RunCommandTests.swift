@@ -43,6 +43,8 @@ final class RunWorld: @unchecked Sendable {
     }
 
     var environment: [String: String]
+    /// The definitions folder the context names; nil for the built-in default.
+    var agentsFolder: String?
 
     deinit {
         daemon.shutDown()
@@ -57,7 +59,7 @@ final class RunWorld: @unchecked Sendable {
             physicalMemory: 1 << 33, temporaryDirectory: base,
             writeOutput: { text in captured.output.withLock { $0 += text } },
             writeError: { text in captured.error.withLock { $0 += text } },
-            readLine: { nil })
+            readLine: { nil }, agentsFolder: agentsFolder)
     }
 
     var stdout: String { captured.output.withLock { $0 } }
@@ -101,6 +103,15 @@ final class RunWorld: @unchecked Sendable {
 
     /// Parses `aviary <arguments>` and runs the command with the fake services.
     func run(_ arguments: [String], launcher: DaemonLauncher? = nil) async throws -> Int32 {
+        // The agent form is rewritten as `AviaryCLI.run` does before it parses.
+        var arguments = arguments
+        switch AgentForm.rewrite(arguments, catalog: AgentCatalog.load(context)) {
+        case .unchanged: break
+        case .rewritten(let words): arguments = words
+        case .refused(let text):
+            context.printError("aviary: " + text)
+            return 64
+        }
         let command = try AviaryCommand.parseAsRoot(arguments)
         let services = services(launcher)
         switch command {

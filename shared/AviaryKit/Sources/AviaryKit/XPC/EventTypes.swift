@@ -158,15 +158,45 @@ public struct NetworkCoverage: Codable, Sendable, Equatable {
     public var blocked: Int
     /// IPv6 packets dropped (`drop_counters`).
     public var droppedIPv6Packets: Int
+    /// The real places the run's connections went to, largest first, at most
+    /// `NetworkDestination.maxCount`. Nil when the daemon is older and does not say; an empty
+    /// list means the run reached no public address.
+    public var destinations: [NetworkDestination]?
 
     public init(
         connections: Int = 0, inspected: Int = 0, metadataOnly: Int = 0, blocked: Int = 0,
-        droppedIPv6Packets: Int = 0
+        droppedIPv6Packets: Int = 0, destinations: [NetworkDestination]? = nil
     ) {
+        self.destinations = destinations
         self.connections = connections
         self.inspected = inspected
         self.metadataOnly = metadataOnly
         self.blocked = blocked
         self.droppedIPv6Packets = droppedIPv6Packets
+    }
+}
+
+/// One place a run's connections went to: a public address, with the name the guest asked for
+/// when there was one. Private, loopback, link-local, unspecified and DNS pool addresses, DNS
+/// flows and rows without an address are never listed.
+public struct NetworkDestination: Codable, Sendable, Equatable {
+    /// The most destinations one reply carries.
+    public static let maxCount = 500
+
+    public var address: String
+    public var name: String?
+    /// Connections to this destination, blocked ones included.
+    public var connections: Int
+    /// Bytes sent plus bytes received.
+    public var bytes: Int
+    /// Connections the gateway refused or blocked.
+    public var blocked: Int
+
+    public init(address: String, name: String? = nil, connections: Int, bytes: Int, blocked: Int) {
+        self.address = address
+        self.name = name
+        self.connections = connections
+        self.bytes = bytes
+        self.blocked = blocked
     }
 }

@@ -154,6 +154,40 @@ Tasks: G4 `set-mode` in the helpers (builder-boundary); D3 the two calls, the ev
 agent's arguments (builder-boundary); A4 the Changes tab, the list without buttons, the two
 pickers (builder). One independent review of G4 and D3, one round of fixes.
 
+## 3f. Wave 4: real traffic, lanes, the map and the agent form (3 December 2026)
+
+The owner ran wave 3 for real and asked for these. Rulings:
+
+- E45. The decoder takes what real requests hold. A message with a role other than `user`
+  and `assistant` is not a turn; its text is shown as a `system` note `reminder`. A short,
+  one-line system block that starts with `x-anthropic-billing-header:` changes on every call
+  and is left out of the prompt and of the thread id. A longer block or one with a line
+  break is shown, so the prefix cannot hide a prompt. `TestReplay` replays captured calls
+  from `AVIARY_REPLAY_DIR`; captures are private and never committed.
+- E46. The detail window's fetch does not belong to the view's task, so a cancelled load
+  cannot leave a part on "Loading...". A cancelled caller starts no new fetch.
+- E47. The lanes (Input, Model, Tools) are always at the top of the Timeline tab, with
+  Duration, Turns and Calls above and a time axis below. A drag, the "Select turn" menu or
+  "Select this turn" picks a time range; the rows show only that range. Tool rows show
+  their duration.
+- E48. Agent permissions keep the two stored values of E41. The picker shows them as
+  "Ask each time" and "Allow all", with a help line.
+- E49. The Allowed part shows equal rules once, says in open mode that all hosts are
+  allowed, and in allowlist mode has "Allow all hosts", which switches to open mode through
+  the path and confirmation of E39.
+- E50. `aviary <agent> run ...` is the main form (amendment C19). The agent's name comes
+  from the definition files; `aviary run` stays and uses the default agent.
+  `docs/adding-an-agent.md` lists what a new agent needs and what is not yet modular.
+- E51. The Network tab has a world map (amendment C20). Places come from the addresses the
+  injector really dialled, sent in `networkCoverage` as `destinations`; pool, private and
+  loopback addresses are left out. The lookup is offline. The country table is in the
+  repository; the city table (about 89 MB) is built by `make geo-data` and is not in git.
+  Approved downloads: DB-IP Lite country and city (CC BY 4.0) and Natural Earth 110m.
+- E52. Review of wave 4: no High, two Medium (the billing prefix could hide a prompt; a
+  cancelled load went on to other parts), both fixed. Report: `.build/m5w4-review.md`.
+  Left open: an unknown role is always shown as a reminder; two sessions with the same
+  start share a thread.
+
 ## 4. Done when
 
 - Every acceptance command of T1 to T5 passes, and `make m4-gate` passes.

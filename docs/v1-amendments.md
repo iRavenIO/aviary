@@ -461,3 +461,20 @@ is named and refused until the agent's adapter file has arguments for it. A chan
 from the next start of the agent, because a running agent cannot be told from outside; it
 can be made on an ended run too. Open mode does not fix the value. Reason: the owner wants
 all permissions of a session in one place.
+
+## C19. The agent's name is the first word of the command (3 December 2026)
+
+`aviary <agent> run ...` starts a run, for example `aviary claude-code run`. The name is
+read from the agent definition files, so a new agent needs no change to the parser.
+`aviary run` stays and uses the default agent. A command name wins over an agent name.
+Reason: the owner wants each agent to be a separate module that is added by implementing a
+fixed set of interfaces. `docs/adding-an-agent.md` lists the parts that are not there yet.
+
+## C20. A world map of a run's destinations (3 December 2026)
+
+The Network tab shows where a run's connections went: one dot per place, larger with more
+connections and bytes. The places come from the addresses the host really dialled. The
+lookup uses tables inside the app and makes no network call. The app shows the source of
+the tables (DB-IP, CC BY 4.0). With the city table the app is about 89 MB larger; the owner
+accepted up to 300 MB. Places are approximate, and a service behind a CDN shows the CDN's
+place. Reason: the owner wants to see at a glance where traffic goes.

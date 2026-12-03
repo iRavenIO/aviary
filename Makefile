@@ -11,7 +11,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-gate m4-integration
+.PHONY: geo-data build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-gate m4-integration
 
 build: build-go build-swift app
 
@@ -107,6 +107,18 @@ app: build-go
 	xcodegen generate
 	$(XCODEBUILD) build
 
+# The city file of the Network tab's map (DB-IP City Lite, CC BY 4.0; about 89 MB). It is not in git.
+# `make geo-data` downloads the pinned month, checks its SHA-256 and builds
+# apps/Aviary/Resources/geocity.bin; `make app` and `make install-preview` then bundle it, because
+# that folder is a source of the app target. Without the file the map shows countries.
+# To use a newer month, change both values (see tools/geo/README.md).
+GEO_MONTH := 2026-12
+GEO_CITY_SHA256 := 2abbd3e236894e0ac2e4c618da9a9eb107409a9a672dc6cdb23537bb08882584
+GEO_CITY_FILE := apps/Aviary/Resources/geocity.bin
+
+geo-data:
+	tools/geo/fetch.sh $(GEO_MONTH) $(GEO_CITY_SHA256) $(GEO_CITY_FILE)
+
 # Installs the preview build in ~/Applications (plan M6 part b, ruling P1). No sudo.
 .PHONY: install-preview
 install-preview: app
@@ -123,7 +135,7 @@ RENDER_DIR := .build/render
 RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable review-empty review-list comingsoon-timeline comingsoon-gateway \
 	runs-empty runs-list runs-selected images-nobase images-ready images-building settings \
 	timeline-empty timeline-live network-live network-blocked \
-	runs-list-mode runs-trace-host runs-trace-context runs-trace-agent runs-detail-request runs-detail-tool runs-detail-response-stream runs-session-settings runs-changes-tab
+	runs-list-mode runs-trace-host runs-trace-context runs-trace-agent runs-detail-request runs-detail-tool runs-detail-response-stream runs-session-settings runs-session-settings-open runs-network-map runs-trace-selection runs-changes-tab
 RENDER_FILES := $(foreach n,$(RENDER_NAMES),$(n)-dark $(n)-light)
 
 m0-gate:

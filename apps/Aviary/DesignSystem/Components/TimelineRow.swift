@@ -18,12 +18,15 @@ public struct TimelineRowContent: Identifiable, Equatable, Sendable {
     public let isIndented: Bool
     /// A note of the agent itself: the badge is drawn quietly.
     public let isQuiet: Bool
+    /// "1.2 s" for a tool call that has ended.
+    public let durationText: String?
 
     public init(
         id: Int, time: String, badgeType: String, badgeWord: String, summary: String,
         isError: Bool = false, isRunning: Bool = false, trust: TrustGlyph = .hostObserved,
-        isIndented: Bool = false, isQuiet: Bool = false
+        isIndented: Bool = false, isQuiet: Bool = false, durationText: String? = nil
     ) {
+        self.durationText = durationText
         self.id = id
         self.time = time
         self.badgeType = badgeType
@@ -84,10 +87,16 @@ public struct TimelineRow: View {
 
     let content: TimelineRowContent
     let onOpen: () -> Void
+    /// Selects the turn of the row on the lanes; also an accessibility action.
+    let onSelectTurn: (() -> Void)?
 
-    public init(content: TimelineRowContent, onOpen: @escaping () -> Void = {}) {
+    public init(
+        content: TimelineRowContent, onOpen: @escaping () -> Void = {},
+        onSelectTurn: (() -> Void)? = nil
+    ) {
         self.content = content
         self.onOpen = onOpen
+        self.onSelectTurn = onSelectTurn
     }
 
     private var type: TimelineType {
@@ -100,6 +109,9 @@ public struct TimelineRow: View {
             .accessibilityLabel(spoken)
             .accessibilityHint("Opens the details of this event")
             .accessibilityAddTraits(.isButton)
+            .accessibilityActions {
+                if let onSelectTurn { Button("Select this turn", action: onSelectTurn) }
+            }
     }
 
     private var spoken: String {
@@ -122,6 +134,12 @@ public struct TimelineRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if let duration = content.durationText {
+                Text(verbatim: duration)
+                    .font(Font.av(Tokens.textStyle("mono")))
+                    .foregroundStyle(Color.av.textTertiary)
+                    .accessibilityLabel("took \(duration)")
+            }
             if content.isRunning {
                 ProgressView().controlSize(.mini)
             }

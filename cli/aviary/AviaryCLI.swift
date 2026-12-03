@@ -51,6 +51,8 @@ struct CLIContext: Sendable {
     var writeError: @Sendable (String) -> Void
     /// Reads one line of standard input, without its line break, or `nil` at its end.
     var readLine: @Sendable () -> String?
+    /// The folder of the agent definition files (`<id>.json`), or nil for the built-in default.
+    var agentsFolder: String?
 
     /// The context of this process.
     static func live() -> CLIContext {
@@ -62,7 +64,8 @@ struct CLIContext: Sendable {
             temporaryDirectory: FileManager.default.temporaryDirectory.path,
             writeOutput: { FileHandle.standardOutput.write(Data($0.utf8)) },
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },
-            readLine: { Swift.readLine(strippingNewline: true) })
+            readLine: { Swift.readLine(strippingNewline: true) },
+            agentsFolder: AgentCatalog.liveFolder(environment: ProcessInfo.processInfo.environment))
     }
 
     /// Writes `text` and a line break to standard output.
@@ -99,7 +102,13 @@ protocol ContextCommand: ParsableCommand {
 struct AviaryCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "aviary",
-        abstract: "The Aviary command.",
+        abstract: "The Aviary command. Start a run with `aviary <agent> run`, for example "
+            + "`aviary claude-code run`; `aviary run` uses the default agent.",
+        discussion: """
+            Start a run: aviary <agent> run [options] -- [agent arguments]
+            For example: aviary claude-code run
+            The older form, aviary run [--agent <agent>], does the same with the default agent.
+            """,
         version: "0.0.0",
         subcommands: [
             ConfigCommand.self, ImageCommands.self, ShimsCommand.self, RunCommand.self,
@@ -116,6 +125,14 @@ enum AviaryCLI {
         // A secret option is refused with its reason wherever it stands, even before the slot.
         if let status = CredentialCommand.Set.refuseSecretOptions(in: arguments, context: context) {
             return status
+        }
+        var arguments = arguments
+        switch AgentForm.rewrite(arguments, catalog: AgentCatalog.load(context)) {
+        case .unchanged: break
+        case .rewritten(let words): arguments = words
+        case .refused(let text):
+            context.printError("aviary: " + text)
+            return ExitStatus.usage
         }
         let command: any ParsableCommand
         do {

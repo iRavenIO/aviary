@@ -1,4 +1,5 @@
 import AviaryKit
+import Darwin
 import Foundation
 import GRDB
 
@@ -155,7 +156,48 @@ extension GRDB.Database {
             connections: row?["total"] ?? 0, inspected: row?["inspected"] ?? 0,
             metadataOnly: row?["metadata"] ?? 0,
             blocked: (row?["blocked"] ?? 0) + blockedRequests,
-            droppedIPv6Packets: Int(clamping: packets))
+            droppedIPv6Packets: Int(clamping: packets),
+            destinations: try networkDestinations(run: run))
+    }
+
+    /// The public places of the run's connections, from the `connections` table. Grouped by
+    /// address and name, largest bytes first, at most `NetworkDestination.maxCount`.
+    ///
+    /// Left out: DNS flows, rows with no address, and every address that is not a public one by
+    /// `PublicAddress` (decided on the parsed address, an unparsable one included). The
+    /// grouping is in SQL; the exclusion needs the parsed address, so it runs on the groups.
+    /// Spec is silent: a group counts as blocked by the rule of the coverage strip (visibility
+    /// `blocked` or `dropped`, status `blocked` or `refused`).
+    public func networkDestinations(run: RunID) throws -> [NetworkDestination] {
+        let rows = try Row.fetchAll(
+            self,
+            sql: """
+                SELECT address, name, COUNT(*) AS connections,
+                    COALESCE(SUM(bytesUp), 0) + COALESCE(SUM(bytesDown), 0) AS bytes,
+                    COALESCE(SUM(visibility IN ('blocked', 'dropped')
+                        OR status IN ('blocked', 'refused')), 0) AS blocked
+                FROM connections
+                WHERE runId = ? AND protocol != 'dns' AND address IS NOT NULL AND address != ''
+                GROUP BY address, name
+                """,
+            arguments: [run.rawValue])
+        var found: [NetworkDestination] = []
+        for row in rows {
+            let address: String = row["address"]
+            guard PublicAddress.isPublic(address) else { continue }
+            let name: String? = row["name"]
+            found.append(
+                NetworkDestination(
+                    address: address, name: name?.isEmpty == true ? nil : name,
+                    connections: row["connections"] ?? 0, bytes: row["bytes"] ?? 0,
+                    blocked: row["blocked"] ?? 0))
+        }
+        found.sort {
+            $0.bytes != $1.bytes
+                ? $0.bytes > $1.bytes
+                : ($0.address, $0.name ?? "") < ($1.address, $1.name ?? "")
+        }
+        return Array(found.prefix(NetworkDestination.maxCount))
     }
 
     /// What `eventBlobHash` found.
@@ -251,4 +293,42 @@ public struct RuleChange: Sendable, Equatable {
     public var added: Bool
     public var ruleId: String
     public var host: String
+}
+
+/// Whether an address text names a place on the public internet. Decided on the parsed address,
+/// never on a string prefix. False for: an unparsable text (a zone, a port, a name), the
+/// unspecified, loopback, link-local and private ranges of IPv4 and IPv6, and the DNS pool of
+/// the gateway (198.18.0.0/15), which is not a real place. An IPv4 address inside an IPv6
+/// `::ffff:` form is judged as IPv4.
+enum PublicAddress {
+    static func isPublic(_ text: String) -> Bool {
+        var v4 = in_addr()
+        if inet_pton(AF_INET, text, &v4) == 1 {
+            return isPublicV4(withUnsafeBytes(of: &v4) { Array($0) })
+        }
+        var v6 = in6_addr()
+        if inet_pton(AF_INET6, text, &v6) == 1 {
+            let b = withUnsafeBytes(of: &v6) { Array($0) }
+            if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xFF && b[11] == 0xFF {
+                return isPublicV4(Array(b[12...]))
+            }
+            // ::, ::1, and the IPv4-compatible ::a.b.c.d form, which names no public place.
+            if b[0..<12].allSatisfy({ $0 == 0 }) { return false }
+            if b[0] & 0xFE == 0xFC { return false }  // fc00::/7, unique local
+            if b[0] == 0xFE && b[1] & 0xC0 == 0x80 { return false }  // fe80::/10, link-local
+            return true
+        }
+        return false
+    }
+
+    private static func isPublicV4(_ b: [UInt8]) -> Bool {
+        switch (b[0], b[1]) {
+        case (0, _), (10, _), (127, _): return false
+        case (169, 254): return false
+        case (172, 16...31): return false
+        case (192, 168): return false
+        case (198, 18...19): return false
+        default: return true
+        }
+    }
 }

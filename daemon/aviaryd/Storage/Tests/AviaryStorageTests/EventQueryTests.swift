@@ -360,9 +360,106 @@ import Testing
             coverage
                 == NetworkCoverage(
                     connections: 4, inspected: 2, metadataOnly: 1, blocked: 2,
-                    droppedIPv6Packets: 7))
+                    droppedIPv6Packets: 7, destinations: []))
         let other = try await f.database.read { try $0.networkCoverage(run: runB) }
-        #expect(other == NetworkCoverage())
+        #expect(other == NetworkCoverage(destinations: []))
+        await f.remove()
+    }
+
+    private func addConnection(
+        _ db: GRDB.Database, _ run: RunID, _ id: Int, address: String?, name: String? = nil,
+        proto: String = "https", visibility: String = "inspected", status: String = "completed",
+        up: Int = 0, down: Int = 0
+    ) throws {
+        try db.execute(
+            sql: """
+                INSERT INTO connections (runId, id, startTs, protocol, visibility, name, address,
+                    status, bytesUp, bytesDown)
+                VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            arguments: [run.rawValue, id, proto, visibility, name, address, status, up, down])
+    }
+
+    @Test func destinationsAreGroupedByAddressAndNameAndCountBytesAndBlocked() async throws {
+        let f = try Fixture()
+        try await f.addRun(runA)
+        try await f.database.write { db in
+            try addConnection(
+                db, runA, 1, address: "93.184.216.34", name: "example.com", up: 10, down: 90)
+            try addConnection(
+                db, runA, 2, address: "93.184.216.34", name: "example.com", up: 5, down: 5)
+            try addConnection(
+                db, runA, 3, address: "93.184.216.34", name: "example.com", visibility: "blocked",
+                status: "refused")
+            // The same address under another name is another group; no name is a group too.
+            try addConnection(
+                db, runA, 4, address: "93.184.216.34", name: "www.example.com", down: 1)
+            try addConnection(db, runA, 5, address: "2606:4700::1111", down: 500)
+            // Another run's rows are not counted.
+            try addConnection(
+                db, runB, 1, address: "93.184.216.34", name: "example.com", down: 9999)
+        }
+        let list = try #require(
+            try await f.database.read { try $0.networkCoverage(run: runA) }.destinations)
+        #expect(
+            list == [
+                NetworkDestination(
+                    address: "2606:4700::1111", name: nil, connections: 1, bytes: 500, blocked: 0),
+                NetworkDestination(
+                    address: "93.184.216.34", name: "example.com", connections: 3, bytes: 110,
+                    blocked: 1),
+                NetworkDestination(
+                    address: "93.184.216.34", name: "www.example.com", connections: 1, bytes: 1,
+                    blocked: 0),
+            ])
+        await f.remove()
+    }
+
+    @Test func destinationsLeaveOutDNSPoolPrivateAndUnparsableAddresses() async throws {
+        let f = try Fixture()
+        try await f.addRun(runA)
+        let hidden = [
+            "198.18.0.5", "198.19.255.255", "10.0.0.1", "172.16.0.1", "172.31.255.255",
+            "192.168.1.1", "127.0.0.1", "169.254.169.254", "0.0.0.0", "::", "::1", "fe80::1",
+            "febf::1", "fc00::1", "fd12:3456::1", "::ffff:10.0.0.1", "::ffff:198.18.0.1",
+            "::ffff:127.0.0.1", "fe80::1%en0", "not an address", "93.184.216.34:443", "1.2.3",
+            "010.0.0.1x", "2001:db8::zz",
+        ]
+        let shown = [
+            "198.17.255.255", "198.20.0.1", "172.15.0.1", "172.32.0.1", "11.0.0.1",
+            "169.253.0.1", "2606:4700::1", "::ffff:8.8.8.8", "fec0::1", "fe00::1",
+        ]
+        try await f.database.write { db in
+            var id = 1
+            for address in hidden + shown {
+                try addConnection(db, runA, id, address: address, down: 1)
+                id += 1
+            }
+            try addConnection(db, runA, id, address: nil, down: 1)
+            try addConnection(db, runA, id + 1, address: "", down: 1)
+            try addConnection(db, runA, id + 2, address: "8.8.4.4", proto: "dns", down: 1)
+        }
+        let list = try #require(
+            try await f.database.read { try $0.networkCoverage(run: runA) }.destinations)
+        #expect(Set(list.map(\.address)) == Set(shown))
+        await f.remove()
+    }
+
+    @Test func destinationsAreCappedAtFiveHundredLargestFirst() async throws {
+        let f = try Fixture()
+        try await f.addRun(runA)
+        try await f.database.write { db in
+            for index in 0..<650 {
+                try addConnection(
+                    db, runA, index + 1, address: "\(20 + index / 250).\(index % 250).1.1",
+                    down: 1000 - index)
+            }
+        }
+        let list = try #require(
+            try await f.database.read { try $0.networkCoverage(run: runA) }.destinations)
+        #expect(list.count == NetworkDestination.maxCount)
+        #expect(list.map(\.bytes) == list.map(\.bytes).sorted(by: >))
+        #expect(list.first?.bytes == 1000 && list.last?.bytes == 501)
         await f.remove()
     }
 }

@@ -17,7 +17,8 @@ struct RunCommand: ContextCommand {
     /// The sentence of ruling R2.
     static let notInThisVersion = "not in this version of Aviary"
 
-    @Option(name: .long, help: "The agent to run.") var agent: String = "claude-code"
+    @Option(name: .long, help: "The agent to run. `aviary <agent> run` names it first.")
+    var agent: String = AgentCatalog.defaultAgent
     @Option(name: .long, help: "The profile to run with.") var profile: String?
     @Option(name: .long, help: "The file system mode: isolated.") var fs: String?
     @Option(name: .long, help: "The guest user (not in this version).") var user: String?
@@ -37,9 +38,10 @@ struct RunCommand: ContextCommand {
     var arguments: [String] = []
 
     /// Why the flags are refused, or `nil` when they are accepted. The text is final.
-    func refusal() -> String? {
-        if agent != "claude-code" {
-            return "--agent \(shown(agent)) is \(Self.notInThisVersion); use --agent claude-code"
+    func refusal(known: [String] = AgentCatalog.fallbackIDs) -> String? {
+        if !known.contains(agent) {
+            return "--agent \(shown(agent)) is \(Self.notInThisVersion); use --agent "
+                + known.joined(separator: " or --agent ")
         }
         if let fs {
             if fs == "direct" { return "--fs direct is \(Self.notInThisVersion)" }
@@ -68,7 +70,7 @@ struct RunCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: RunServices) async -> Int32 {
-        if let message = refusal() {
+        if let message = refusal(known: AgentCatalog.load(context).ids) {
             context.printError("aviary: " + message)
             return ExitStatus.usage
         }

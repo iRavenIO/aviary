@@ -100,7 +100,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
             lines.map(\.key) == [
                 "Profile", "Network", "Files", "Changes", "Credentials", "Agent permissions",
             ])
-        #expect(lines.last?.value == "Ask")
+        #expect(lines.last?.value == "Ask each time")
         #expect(lines[4].value == "anthropic")
         #expect(SessionSettingsText.ruleTitle(model.policy!.rules[0]) == "registry.npmjs.org:443")
     }
@@ -338,5 +338,85 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.setAgentPermissions(.skip)
         #expect(client.permissions.isEmpty)
         #expect(SessionSettingsText.permissionsFixed == "Fixed by open network mode")
+    }
+
+    // MARK: Wording, the Allowed part and Allow all hosts
+
+    @Test func theAgentPermissionsShowPlainWords() {
+        #expect(SessionSettingsText.agentPermissionMode(.ask) == "Ask each time")
+        #expect(SessionSettingsText.agentPermissionMode(.skip) == "Allow all")
+        #expect(SessionSettingsText.permissionsHelp.contains("without asking"))
+        #expect(SessionSettingsText.permissionsHelp.contains("cannot leave the VM"))
+        // The stored values do not change (ruling E41).
+        #expect(
+            AgentPermissionMode.ask.rawValue == "ask" && AgentPermissionMode.skip.rawValue == "skip"
+        )
+    }
+
+    @Test func equalRulesAreOneRowWithAllTheirIds() {
+        let rules = [
+            RunPolicyRule(
+                id: "a", host: "docs.example.com", methods: ["GET", "POST"], removable: true),
+            RunPolicyRule(
+                id: "b", host: "Docs.Example.com", methods: ["POST", "get"], removable: true),
+            RunPolicyRule(id: "c", host: "docs.example.com", port: 8080, removable: true),
+            RunPolicyRule(
+                id: "d", host: "docs.example.com", methods: ["GET", "POST"], hasCredential: true),
+            RunPolicyRule(
+                id: "e", host: "docs.example.com", methods: ["GET", "POST"], removable: false),
+        ]
+        let merged = SessionSettingsText.mergedRules(rules)
+        #expect(merged.map(\.ids) == [["a", "b", "e"], ["c"], ["d"]])
+        // One rule of the row cannot be removed, so the row cannot either.
+        #expect(merged[0].removable == false && merged[1].removable)
+        #expect(merged[0].title == "docs.example.com" && merged[1].title == "docs.example.com:8080")
+    }
+
+    @Test func removingAMergedRowRemovesEachId() async {
+        let client = FakePolicyClient(
+            RunPolicyReply(
+                live: true, profile: "p", networkMode: .allowlist,
+                rules: [
+                    RunPolicyRule(id: "a", host: "x.test", removable: true),
+                    RunPolicyRule(id: "b", host: "x.test", removable: true),
+                ], credentialSlots: [], filesystemMode: .isolated, changeApplyMode: nil,
+                agentPermissionMode: .ask, agentPermissionsFixedByOpenMode: false,
+                networkModeChangeable: true))
+        let model = SessionSettingsModel(client: client, runId: "r")
+        await model.load()
+        await model.remove(ruleIds: ["a", "b"])
+        #expect(client.removed == ["a", "b"])
+        #expect(model.policy?.rules.isEmpty == true)
+    }
+
+    @Test func aMergedRemovalThatFailsHalfwayShowsWhatIsLeftAndTheSentence() async {
+        let (model, client) = make()
+        await model.load()
+        // "added" is removable, "base" is not: nothing is sent for the pair.
+        await model.remove(ruleIds: ["added", "base"])
+        #expect(client.removed.isEmpty)
+        client.refuse(AviaryError(.invalidState, message: "The helper is gone."))
+        await model.remove(ruleIds: ["added"])
+        #expect(model.errorText == "The helper is gone.")
+        #expect(model.policy?.rules.count == 3)
+    }
+
+    @Test func allowAllHostsIsTheSwitchToOpenModeWithItsConfirmation() async {
+        let (model, client) = make()
+        await model.load()
+        #expect(model.canAllowAll)
+        model.allowAllHosts()
+        #expect(model.pendingNetworkMode == .open && client.modes.isEmpty)
+        await model.confirmNetworkMode()
+        #expect(client.modes == [.open] && model.policy?.networkMode == .open)
+        // In open mode the button is gone and the first row says so.
+        #expect(!model.canAllowAll)
+        #expect(SessionSettingsText.openModeRow == "All hosts are allowed (open mode)")
+    }
+
+    @Test func noAllowAllHostsWhenTheModeIsFixed() async {
+        let (model, _) = make(changeable: false)
+        await model.load()
+        #expect(!model.canAllowAll)
     }
 }

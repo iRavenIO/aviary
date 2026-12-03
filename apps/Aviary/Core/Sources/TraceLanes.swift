@@ -36,12 +36,119 @@ public struct TraceMark: Identifiable, Equatable, Sendable {
     public let rowId: Int
 }
 
+/// One point of the axis: the place `x` (in the units of the marks) is the time `time`.
+public struct TraceAxisPoint: Equatable, Sendable {
+    public let x: Double
+    public let time: EpochMicroseconds
+}
+
+/// A span of time, for the selection over the lanes. Both ends count.
+public struct TraceTimeRange: Equatable, Sendable {
+    public let start: EpochMicroseconds
+    public let end: EpochMicroseconds
+
+    public init(start: EpochMicroseconds, end: EpochMicroseconds) {
+        self.start = min(start, end)
+        self.end = max(start, end)
+    }
+
+    /// Whether the span `[from, to]` touches the range.
+    public func overlaps(from: EpochMicroseconds, to: EpochMicroseconds) -> Bool {
+        to >= start && from <= end
+    }
+
+    public var length: TimeInterval { Double(end - start) / 1e6 }
+
+    /// "10:51:40 to 10:52:20 (40s)".
+    public func text(timeZone: TimeZone = .current) -> String {
+        "\(EventRows.time(start, timeZone: timeZone)) to \(EventRows.time(end, timeZone: timeZone))"
+            + " (\(SessionText.duration(length)))"
+    }
+}
+
 public struct TraceLayout: Equatable, Sendable {
     public let marks: [TraceMark]
     /// The width of the whole x axis, in the units of the marks; never zero.
     public let total: Double
+    /// How x maps to time: piecewise linear, in the order of x. Empty when there are no marks.
+    public let axis: [TraceAxisPoint]
+
+    init(marks: [TraceMark], total: Double, axis: [TraceAxisPoint] = []) {
+        self.marks = marks
+        self.total = total
+        self.axis = axis
+    }
 
     public func marks(in lane: TraceLaneKind) -> [TraceMark] { marks.filter { $0.lane == lane } }
+
+    /// The pieces of the axis that have a width.
+    private var pieces: [(a: TraceAxisPoint, b: TraceAxisPoint)] {
+        zip(axis, axis.dropFirst()).filter { $0.0.x < $0.1.x }.map { ($0.0, $0.1) }
+    }
+
+    /// The time at place `x`. At a seam between two pieces (such as two turns) a start takes the
+    /// later piece and an end the earlier one, so a drag across whole turns keeps them whole.
+    public func time(at x: Double, isStart: Bool) -> EpochMicroseconds? {
+        let all = pieces
+        guard let first = all.first, let last = all.last else { return axis.first?.time }
+        if x <= first.a.x { return first.a.time }
+        if x >= last.b.x { return last.b.time }
+        let hits = all.filter { $0.a.x <= x && x <= $0.b.x }
+        guard let piece = isStart ? hits.last : hits.first else { return nil }
+        let part = (x - piece.a.x) / (piece.b.x - piece.a.x)
+        return piece.a.time + EpochMicroseconds(Double(piece.b.time - piece.a.time) * part)
+    }
+
+    /// The place of a time. A time in a gap between pieces goes to the next piece for a start
+    /// and to the previous one for an end.
+    public func x(at time: EpochMicroseconds, isStart: Bool) -> Double? {
+        let all = pieces
+        guard let first = all.first, let last = all.last else { return axis.first?.x }
+        if time <= first.a.time { return first.a.x }
+        if time >= last.b.time { return last.b.x }
+        for (index, piece) in all.enumerated() {
+            if time >= piece.a.time && time <= piece.b.time {
+                guard piece.b.time > piece.a.time else { return isStart ? piece.a.x : piece.b.x }
+                let part = Double(time - piece.a.time) / Double(piece.b.time - piece.a.time)
+                return piece.a.x + (piece.b.x - piece.a.x) * part
+            }
+            if index + 1 < all.count, time > piece.b.time, time < all[index + 1].a.time {
+                return isStart ? all[index + 1].a.x : piece.b.x
+            }
+        }
+        return nil
+    }
+
+    /// The time range of a drag from place `a` to place `b`, in either direction.
+    public func timeRange(from a: Double, to b: Double) -> TraceTimeRange? {
+        let low = min(a, b)
+        let high = max(a, b)
+        guard let start = time(at: low, isStart: true), let end = time(at: high, isStart: false)
+        else { return nil }
+        return TraceTimeRange(start: start, end: end)
+    }
+
+    /// The places of a time range, for drawing it.
+    public func places(of range: TraceTimeRange) -> ClosedRange<Double>? {
+        guard let a = x(at: range.start, isStart: true), let b = x(at: range.end, isStart: false)
+        else { return nil }
+        return min(a, b)...max(a, b)
+    }
+}
+
+/// The three figures over the lanes: how long, how many turns, how many model calls.
+public struct TraceFigures: Equatable, Sendable {
+    public let duration: TimeInterval
+    public let turns: Int
+    public let calls: Int
+
+    public var durationText: String { SessionText.duration(duration) }
+}
+
+/// A clock label under the lanes, at `fraction` (0 to 1) of the axis.
+public struct TraceTick: Equatable, Sendable {
+    public let fraction: Double
+    public let label: String
 }
 
 /// The geometry of the lanes as a pure function of a run's events (contract section 5): Input
@@ -118,6 +225,7 @@ public enum TraceLanes {
         }
         var marks: [TraceMark] = []
         var total: Double
+        var axis: [TraceAxisPoint] = []
         switch mode {
         case .duration:
             for span in spans {
@@ -125,6 +233,10 @@ public enum TraceLanes {
                     make(span, Double(span.start - origin) / 1e6, Double(span.end - origin) / 1e6))
             }
             total = Double(latest - origin) / 1e6
+            axis = [
+                TraceAxisPoint(x: 0, time: origin),
+                TraceAxisPoint(x: max(total, 1e-6), time: latest),
+            ]
         case .turns:
             let turns = Array(Set(spans.map(\.turn))).sorted()
             var bounds: [Int: (lo: Int64, hi: Int64)] = [:]
@@ -141,6 +253,11 @@ public enum TraceLanes {
                         index + fraction(span.end, range.lo, range.hi)))
             }
             total = Double(turns.count)
+            for (index, turn) in turns.enumerated() {
+                let range = bounds[turn] ?? (origin, latest)
+                axis.append(TraceAxisPoint(x: Double(index), time: range.lo))
+                axis.append(TraceAxisPoint(x: Double(index + 1), time: range.hi))
+            }
         case .calls:
             let times = contexts.map(\.ts)
             func slot(_ t: Int64) -> Double {
@@ -159,8 +276,81 @@ public enum TraceLanes {
                 }
             }
             total = max(Double(times.count), marks.map(\.end).max() ?? 0)
+            for index in 0..<max(1, Int(total.rounded(.up))) {
+                let lo = index == 0 ? origin : times[min(index - 1, times.count - 1)]
+                let hi = index < times.count ? times[index] : max(latest, lo)
+                axis.append(TraceAxisPoint(x: Double(index), time: lo))
+                axis.append(TraceAxisPoint(x: Double(index + 1), time: hi))
+            }
         }
-        return TraceLayout(marks: marks, total: total > 0 ? total : 1)
+        return TraceLayout(marks: marks, total: total > 0 ? total : 1, axis: axis)
+    }
+
+    /// Duration, turns and calls of the whole run, or of `range` when one is selected. Side calls
+    /// do not count. A step is in the range when its time touches it; a model call when its end
+    /// time is inside.
+    public static func figures(events: [Event], range: TraceTimeRange? = nil) -> TraceFigures {
+        let steps = events.filter {
+            EventRows.agentKinds.contains($0.kind) && !SessionUse.isSide($0)
+        }
+        var results: [String: Event] = [:]
+        for event in steps where EventRows.isToolResult(event) {
+            if let key = event.toolUseId { results[key] = event }
+        }
+        func end(_ event: Event) -> EpochMicroseconds {
+            max(event.ts, event.toolUseId.flatMap { results[$0]?.ts } ?? event.endTs ?? event.ts)
+        }
+        let inRange = steps.filter { event in
+            range.map { $0.overlaps(from: event.ts, to: end(event)) } ?? true
+        }
+        let duration: TimeInterval
+        if let range {
+            duration = range.length
+        } else if let first = steps.map(\.ts).min(), let last = steps.map(end).max() {
+            duration = Double(last - first) / 1e6
+        } else {
+            duration = 0
+        }
+        let turns = Set(
+            inRange.compactMap { EventRows.intAttr($0, TraceKeys.turn) }.filter { $0 > 0 })
+        let calls = inRange.filter { event in
+            event.kind == .context
+                && (range.map { $0.start <= event.ts && event.ts <= $0.end } ?? true)
+        }
+        return TraceFigures(duration: duration, turns: turns.count, calls: calls.count)
+    }
+
+    /// Clock labels along the axis: `count` of them (4 to 6), the first at the start and the last
+    /// at the end.
+    public static func ticks(
+        layout: TraceLayout, count: Int = 5, timeZone: TimeZone = .current
+    ) -> [TraceTick] {
+        guard !layout.axis.isEmpty else { return [] }
+        let n = min(6, max(4, count))
+        return (0..<n).compactMap { i in
+            let fraction = Double(i) / Double(n - 1)
+            guard let time = layout.time(at: layout.total * fraction, isStart: i < n - 1)
+            else { return nil }
+            return TraceTick(fraction: fraction, label: EventRows.time(time, timeZone: timeZone))
+        }
+    }
+
+    /// The turns the steps belong to, oldest first. Side calls do not count.
+    public static func turns(events: [Event]) -> [Int] {
+        let numbers = events.filter { !SessionUse.isSide($0) }.compactMap {
+            EventRows.intAttr($0, TraceKeys.turn)
+        }
+        return Array(Set(numbers.filter { $0 > 0 })).sorted()
+    }
+
+    /// The time a turn took: from its first step to the end of its last one.
+    public static func turnRange(events: [Event], turn: Int) -> TraceTimeRange? {
+        let mine = events.filter {
+            !SessionUse.isSide($0) && EventRows.intAttr($0, TraceKeys.turn) == turn
+        }
+        guard let start = mine.map(\.ts).min(), let end = mine.map({ $0.endTs ?? $0.ts }).max()
+        else { return nil }
+        return TraceTimeRange(start: start, end: end)
     }
 
     /// The part of `[lo, hi]` that `t` is at, from 0 to 1; 0 for an empty range.

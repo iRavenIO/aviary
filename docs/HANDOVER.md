@@ -404,6 +404,16 @@ owner's steps are in `docs/owner-test-plan.md`, section 13.
 - What exists, by folder: `shared/AviaryKit/.../Guest/` and `guest/linux/internal/proto` (the vsock messages, 132 shared contract fixtures in `tests/fixtures/vsock/`, made by a scratch generator that is not in the repository); `daemon/aviaryd/Storage`, `Images` (key, steps, manifest, status, retention, build driver and queue, base build), `VM` (configuration, disk operations, `VMManager`, build network), `Telemetry` (guest channels), `Gateway` (helper supervisor), `Daemon` (foreground mode); `imagebuilder/` (fetch, signature, qcow2 to RAW, seed); `guest/linux/` (agent, provisioning, vsock listener, the A1 probe); `gateway/` (`av-netstack` with a Debug-only relay); `cli/aviary/` (`config` and `image` commands); `tests/integration/runner/` (15 scenarios, `aviary-integration --list`); `tests/security/release-network.sh`.
 - Pins: Ubuntu `release-20261017` and its key are in the code; Node.js 22.23.5 is pinned in `imagebuilder/internal/seed/pins.go`; **Claude Code is not pinned yet**, so a base build refuses to start until B2 sets `ClaudeCodeVersion` and `ClaudeCodeSHA256` there and `install.version` in `apps/Aviary/Resources/agents/claude-code.json` (a Go test fails if the two differ). The sources are in the M1 plan, section 1, "Pin sources".
 
+### State on 3 December 2026, after M5 wave 4
+
+Wave 4 is in `docs/plans/m5-plan.md` section 3f (rulings E45 to E52), amendments C19 and
+C20, and section 14 of `docs/owner-test-plan.md`. The decoder now reads real requests; check
+it with `AVIARY_REPLAY_DIR` and private captures. The city table is not in git: run
+`make geo-data` before `make app`; the month and hash are pinned in the Makefile and must
+be updated by hand, because DB-IP removes old files. Left open: the parts in
+`docs/adding-an-agent.md` under "Not yet modular", and a third agent permission
+(`acceptEdits`).
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

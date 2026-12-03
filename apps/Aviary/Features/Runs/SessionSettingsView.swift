@@ -16,16 +16,18 @@ struct SessionSettingsView: View {
                     KeyValueRow(key: $0.key, value: $0.value)
                 },
                 notes: notes(policy), pickers: pickers(policy),
-                rules: policy.rules.map {
+                rules: SessionSettingsText.mergedRules(policy.rules).map {
                     SettingsRule(
-                        id: $0.id, title: SessionSettingsText.ruleTitle($0),
-                        detail: SessionSettingsText.ruleDetail($0), hasCredential: $0.hasCredential,
-                        addedDuringRun: $0.addedDuringRun, removable: $0.removable)
+                        ids: $0.ids, title: $0.title, detail: $0.detail,
+                        hasCredential: $0.hasCredential, addedDuringRun: $0.addedDuringRun,
+                        removable: $0.removable)
                 },
                 canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
                 hostInput: $model.hostInput,
                 onAllow: { Task { await model.addHost() } },
-                onRemove: { id in Task { await model.remove(ruleId: id) } }
+                onRemove: { ids in Task { await model.remove(ruleIds: ids) } },
+                openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
+                onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil
             )
             .confirmationDialog(
                 "Switch the network mode?", isPresented: confirming, titleVisibility: .visible
@@ -62,7 +64,9 @@ struct SessionSettingsView: View {
         if policy.agentPermissionsFixedByOpenMode {
             out[SessionSettingsText.permissionsKey] = SessionSettingsText.permissionsFixed
         } else if model.canSetPermissions {
-            out[SessionSettingsText.permissionsKey] = SessionSettingsText.permissionsNextStart
+            out[SessionSettingsText.permissionsKey] =
+                SessionSettingsText.permissionsHelp + "\n"
+                + SessionSettingsText.permissionsNextStart
         }
         return out
     }

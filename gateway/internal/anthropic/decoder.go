@@ -616,11 +616,15 @@ func (c *Call) decodeRequest(at time.Time) {
 			return
 		}
 		var err error
-		switch {
-		case m.role == "user":
+		switch m.role {
+		case "user":
 			err = c.userEvents(m, at)
-		case created:
-			err = c.assistantEvents(m, at)
+		case "assistant":
+			if created {
+				err = c.assistantEvents(m, at)
+			}
+		default:
+			err = c.contextEvents(m, at)
 		}
 		if err != nil {
 			c.fail(wire.EventOriginRequest, "a message is not what a model request holds", at)
@@ -673,6 +677,20 @@ func (c *Call) userEvents(m msg, at time.Time) error {
 			}
 			c.send(e, at, false)
 		}
+		return nil
+	})
+}
+
+// contextEvents writes a message that is neither the user's nor the
+// assistant's, such as one with the role "system": text the harness adds to
+// the conversation. It is not a turn.
+func (c *Call) contextEvents(m msg, at time.Time) error {
+	return readBlocks(m.content, 2, func(b *block) error {
+		if b.typ != "text" || len(b.text) == 0 {
+			return nil
+		}
+		c.send(ev{kind: wire.EventKindSystem, origin: wire.EventOriginRequest, status: wire.EventStatusOK,
+			summary: string(b.text), text: b.text, strs: kv("note", "reminder")}, at, false)
 		return nil
 	})
 }

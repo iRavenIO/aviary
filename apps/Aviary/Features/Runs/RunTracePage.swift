@@ -43,7 +43,10 @@ struct RunTracePage: View {
             run: run, now: now, showsPanel: showsPanel,
             timeline: feed.map { RunTimelineModel(sharing: $0, runActive: active) },
             network: client.flatMap { client in
-                feed.map { RunNetworkModel(client: client, sharing: $0, runActive: active) }
+                feed.map {
+                    RunNetworkModel(
+                        client: client, sharing: $0, runActive: active, geo: GeoDataLoader.shared)
+                }
             },
             feed: feed, loader: loader,
             settings: policyClient.map { SessionSettingsModel(client: $0, runId: run.id) },

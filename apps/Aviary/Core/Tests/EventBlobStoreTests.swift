@@ -199,4 +199,24 @@ final class FakeBlobLoader: EventBlobLoading, @unchecked Sendable {
         }
         #expect(text.contains("<U+202E>") && !text.contains("\u{202E}"))
     }
+
+    /// The window sets the shown tab right after it opens, which cancels the first load and
+    /// starts a second one. The slot must still end loaded.
+    @Test func aCancelledLoadStillFinishes() async {
+        let loader = FakeBlobLoader(["a": (Data("x: 1".utf8), false)])
+        let store = EventBlobStore(runId: Self.runId.rawValue, loader: loader)
+        let tab = DetailTab(
+            title: "Request",
+            parts: [.blob(title: nil, BlobSlot(eventId: 7, name: "a", kind: .headers))])
+        let first = Task { await store.load(tab) }
+        first.cancel()
+        await store.load(tab)
+        await first.value
+        let slot = tab.slots[0]
+        guard case .loaded = store.states[slot] else {
+            Issue.record("the slot is \(String(describing: store.states[slot]))")
+            return
+        }
+        #expect(loader.calls == ["7:a"])
+    }
 }

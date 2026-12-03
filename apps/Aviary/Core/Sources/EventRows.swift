@@ -48,6 +48,12 @@ public struct TimelineRowText: Identifiable, Equatable, Sendable {
     public let isIndented: Bool
     /// A note of the agent itself: its badge is drawn quietly.
     public let isQuiet: Bool
+    /// When the step began and ended, in microseconds. For a joined tool row the end is the
+    /// result's time; for any other row it is the event's own end, or its start.
+    public let startMicros: EpochMicroseconds
+    public let endMicros: EpochMicroseconds
+    /// "1.2 s" for a tool call that has ended; nil for any other row.
+    public let durationText: String?
     let event: Event
     /// For a tool call, the result that came back with the same `toolUseId`.
     let partner: Event?
@@ -76,6 +82,10 @@ public struct NetworkRowText: Identifiable, Equatable, Sendable {
     public let isMetadataOnly: Bool
     public let isInspected: Bool
     public let isError: Bool
+    /// The country of the address the run connected to, when the table names one.
+    public let country: String?
+    /// The place the map puts the address in: a country code or a city's id.
+    public let place: String?
     let event: Event
     let timeZone: TimeZone
 
@@ -264,8 +274,28 @@ public enum EventRows {
             isError: failed, isRunning: running,
             trust: trustMark(event), kind: event.kind, turn: intAttr(event, TraceKeys.turn),
             isSide: SessionUse.isSide(event), isAgentStep: agentKinds.contains(event.kind),
-            isIndented: event.kind == .tool, isQuiet: event.kind == .system, event: event,
-            partner: partner, timeZone: timeZone)
+            isIndented: event.kind == .tool, isQuiet: event.kind == .system,
+            startMicros: event.ts, endMicros: endMicros(event, partner),
+            durationText: toolDuration(event, partner), event: event, partner: partner,
+            timeZone: timeZone)
+    }
+
+    /// The end of a row: the result's time for a joined tool call, else the event's own end.
+    static func endMicros(_ event: Event, _ partner: Event?) -> EpochMicroseconds {
+        max(event.ts, partner?.ts ?? event.endTs ?? event.ts)
+    }
+
+    /// How long a finished tool call took: the length the adapter wrote (`durationMs`, on the
+    /// result or the call), else the time from the call to its result or its own end.
+    static func toolDuration(_ event: Event, _ partner: Event?) -> String? {
+        guard event.kind == .tool, !isToolResult(event) else { return nil }
+        let wrote =
+            partner.flatMap { intAttr($0, TraceKeys.durationMs) }
+            ?? intAttr(event, TraceKeys.durationMs)
+        if let wrote, wrote >= 0 { return durationText(milliseconds: Int64(wrote)) }
+        guard partner != nil || event.endTs != nil else { return nil }
+        let micros = endMicros(event, partner) - event.ts
+        return micros > 0 ? durationText(milliseconds: micros / 1000) : nil
     }
 
     /// The one rule for "blocked" (the Blocked chip and the coverage strip of the daemon): the
@@ -275,8 +305,11 @@ public enum EventRows {
         event.kind == .blocked || event.status == .blocked
     }
 
-    public static func networkRow(_ event: Event, timeZone: TimeZone = .current) -> NetworkRowText {
+    public static func networkRow(
+        _ event: Event, timeZone: TimeZone = .current, geo: GeoData? = nil
+    ) -> NetworkRowText {
         let blocked = isBlocked(event)
+        let resolved = geo.flatMap { NetworkMapModel.place(of: event, in: $0) }
         let visibilityRaw = text(attr(event, ["visibility"])).lowercased()
         let method = text(attr(event, ["method"]))
         let metadataOnly = visibilityRaw.contains("metadata")
@@ -314,6 +347,7 @@ public enum EventRows {
             reason: safe(text(attr(event, ["reason"])), limit: reasonLimit),
             isBlocked: blocked, isMetadataOnly: metadataOnly, isInspected: inspected,
             isError: blocked || event.status == .error || statusNumber >= 400,
+            country: resolved?.countryCode, place: resolved?.id,
             event: event, timeZone: timeZone)
     }
 

@@ -47,6 +47,9 @@ public final class RunTimelineModel {
     public var scope: TimelineScope = .all { didSet { refilter() } }
     /// Side calls of the agent (a title, a summary, a check) are hidden unless this is on.
     public var showSideCalls = false { didSet { refilter() } }
+    /// Only steps that touch this span of time; nil for all. The person sets it by dragging
+    /// across the lanes or by choosing a turn.
+    public var timeRange: TraceTimeRange? { didSet { refilter() } }
 
     /// Spec is silent: the kinds the type filter offers. A `context` event has no row.
     public static let filterKinds: [EventKind] = [
@@ -111,7 +114,7 @@ public final class RunTimelineModel {
     public var droppedCount: Int { feed.droppedCount }
     public var isPolling: Bool { feed.isPolling }
     public var hasFilter: Bool {
-        !selectedKinds.isEmpty || errorsOnly || scope != .all
+        !selectedKinds.isEmpty || errorsOnly || scope != .all || timeRange != nil
             || !searchText.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
@@ -203,6 +206,11 @@ public final class RunTimelineModel {
             }
             if !selectedKinds.isEmpty && !selectedKinds.contains(row.kind) { continue }
             if errorsOnly && !row.isError { continue }
+            if let range = timeRange,
+                !range.overlaps(from: row.startMicros, to: row.endMicros)
+            {
+                continue
+            }
             if !needle.isEmpty
                 && !EventRows.contains(needle, in: [row.summary, row.badgeWord, row.time])
             {

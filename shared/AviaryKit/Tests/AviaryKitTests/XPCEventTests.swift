@@ -143,6 +143,34 @@ final class XPCEventTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(SetAgentPermissionsRequest.self, from: bad))
     }
 
+    /// An older daemon sends no `destinations`: the reply still decodes, with nil.
+    func testACoverageReplyWithoutDestinationsDecodes() throws {
+        let old = Data(
+            #"{"connections":4,"inspected":2,"metadataOnly":1,"blocked":1,"droppedIPv6Packets":3}"#
+                .utf8)
+        let decoded = try JSONDecoder().decode(NetworkCoverage.self, from: old)
+        XCTAssertNil(decoded.destinations)
+        XCTAssertEqual(decoded.connections, 4)
+        let full = NetworkCoverage(
+            connections: 1,
+            destinations: [
+                NetworkDestination(
+                    address: "93.184.216.34", name: "example.com", connections: 2, bytes: 30,
+                    blocked: 1),
+                NetworkDestination(address: "2606:4700::1", connections: 1, bytes: 5, blocked: 0),
+            ])
+        let back = try JSONDecoder().decode(
+            NetworkCoverage.self, from: try JSONEncoder().encode(full))
+        XCTAssertEqual(back, full)
+        // A reply with the field, from a newer daemon, keeps an empty list apart from nil.
+        let empty = try JSONDecoder().decode(
+            NetworkCoverage.self,
+            from: Data(
+                #"{"connections":0,"inspected":0,"metadataOnly":0,"blocked":0,"droppedIPv6Packets":0,"destinations":[]}"#
+                    .utf8))
+        XCTAssertEqual(empty.destinations, [])
+    }
+
     func testEventBlobRoundTripsThroughTheConnection() async throws {
         let (listener, connection) = try make()
         defer {

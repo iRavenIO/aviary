@@ -33,7 +33,8 @@ enum EventRowMapper {
         TimelineRowContent(
             id: row.id, time: row.time, badgeType: row.badgeType, badgeWord: row.badgeWord,
             summary: row.summary, isError: row.isError, isRunning: row.isRunning,
-            trust: trust(row.trust), isIndented: row.isIndented, isQuiet: row.isQuiet)
+            trust: trust(row.trust), isIndented: row.isIndented, isQuiet: row.isQuiet,
+            durationText: row.durationText)
     }
 
     static func content(_ row: NetworkRowText) -> NetworkRowContent {
@@ -91,8 +92,8 @@ struct RunTimelineTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            filterRow
             lanes
+            filterRow
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -103,16 +104,29 @@ struct RunTimelineTab: View {
 
     // MARK: Lanes
 
+    /// The lanes are always at the top, also for a run with no agent steps yet.
     @ViewBuilder private var lanes: some View {
         let layout = TraceLanes.layout(events: events, mode: mode)
-        if !layout.marks.isEmpty {
-            TraceLanesHeader(
-                layout: layout, mode: $mode,
-                onSelect: { eventId in
-                    let target = layout.marks.first { $0.id == eventId }?.rowId ?? eventId
-                    scroll(toEvent: target)
-                })
-        }
+        TraceLanesHeader(
+            layout: layout, figures: TraceLanes.figures(events: events, range: model.timeRange),
+            ticks: TraceLanes.ticks(layout: layout), mode: $mode, range: model.timeRange,
+            turns: TraceLanes.turns(events: events),
+            onSelect: { eventId in
+                let target = layout.marks.first { $0.id == eventId }?.rowId ?? eventId
+                scroll(toEvent: target)
+            },
+            onDrag: { low, high in
+                if high > low, let range = layout.timeRange(from: low, to: high) {
+                    model.timeRange = range
+                }
+            },
+            onSelectTurn: { selectTurn($0) }, onShowAll: { model.timeRange = nil })
+    }
+
+    /// Selects the time one turn took. The same call serves the menu and the row's action, so the
+    /// range can be set without a drag.
+    private func selectTurn(_ turn: Int) {
+        model.timeRange = TraceLanes.turnRange(events: events, turn: turn)
     }
 
     /// Scrolls to the row of an event, or to the nearest row after it when filters hide it.
@@ -205,7 +219,8 @@ struct RunTimelineTab: View {
                             TurnDivider(turn: turn)
                         case .row(let row):
                             TimelineRow(
-                                content: EventRowMapper.content(row), onOpen: { onOpen(row.id) })
+                                content: EventRowMapper.content(row), onOpen: { onOpen(row.id) },
+                                onSelectTurn: row.turn.map { turn in { selectTurn(turn) } })
                         }
                     }
                 })
@@ -227,16 +242,50 @@ struct RunTimelineTab: View {
     }
 }
 
-/// The header of the Timeline (ruling E29): the lanes Input, Model and Tools, and the switch
-/// between the views Duration, Turns and Calls.
+/// The header of the Timeline (ruling E29): the lanes Input, Model and Tools on one axis, the
+/// switch between the views Duration, Turns and Calls, and the selection of a span of time. A
+/// drag across the lanes selects; the menu "Select turn" does the same without a drag; "Show all"
+/// clears it.
 struct TraceLanesHeader: View {
     let layout: TraceLayout
+    /// Duration, turns and calls: of the run, or of the selected span.
+    let figures: TraceFigures
+    let ticks: [TraceTick]
     @Binding var mode: TraceViewMode
+    /// The span the rows are limited to, or nil.
+    let range: TraceTimeRange?
+    let turns: [Int]
     let onSelect: (Int) -> Void
+    /// A drag across the lanes, as places on the axis, low to high.
+    let onDrag: (Double, Double) -> Void
+    let onSelectTurn: (Int) -> Void
+    let onShowAll: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            HStack {
+            HStack(spacing: Tokens.Spacing.xl) {
+                figure("Duration", figures.durationText)
+                figure("Turns", String(figures.turns))
+                figure("Calls", String(figures.calls))
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                "Duration \(figures.durationText), \(figures.turns) turns, \(figures.calls) calls")
+            HStack(spacing: Tokens.Spacing.s) {
+                if !turns.isEmpty {
+                    Menu {
+                        ForEach(turns, id: \.self) { turn in
+                            Button("Turn \(turn)") { onSelectTurn(turn) }
+                        }
+                    } label: {
+                        Text("Select turn")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .controlSize(.small)
+                    .accessibilityLabel("Select a turn to show")
+                }
                 Spacer(minLength: 0)
                 Picker("View", selection: $mode) {
                     ForEach(TraceViewMode.allCases) { Text($0.rawValue).tag($0) }
@@ -247,7 +296,41 @@ struct TraceLanesHeader: View {
                 .controlSize(.small)
                 .accessibilityLabel("Lane view: duration, turns or calls")
             }
-            SwimlaneStrip(items: Self.items(layout), duration: layout.total, onSelect: onSelect)
+            SwimlaneStrip(
+                items: Self.items(layout), duration: layout.total, onSelect: onSelect,
+                selection: range.flatMap { layout.places(of: $0) },
+                onDragSelect: { onDrag($0.lowerBound, $0.upperBound) },
+                axisLabels: ticks.map { SwimlaneAxisLabel(fraction: $0.fraction, text: $0.label) })
+            if layout.marks.isEmpty {
+                Text("No agent steps yet. The lanes fill in as the agent works.")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            } else if range == nil {
+                Text("Drag across the lanes to show only that time.")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+            if let range {
+                HStack(spacing: Tokens.Spacing.s) {
+                    Text(verbatim: "Showing \(range.text())")
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .accessibilityLabel("Showing only \(range.text())")
+                    Button("Show all", action: onShowAll)
+                        .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private func figure(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textTertiary)
+            Text(verbatim: value)
+                .avStyle("bodyStrong")
+                .foregroundStyle(Color.av.textPrimary)
         }
     }
 

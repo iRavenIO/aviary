@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -331,7 +332,8 @@ func flatten(content []byte, depth int) ([]byte, error) {
 	return out, err
 }
 
-// parseMessage reads the role and the content of one message.
+// parseMessage reads the role and the content of one message. The role is
+// read up to 16 bytes.
 func parseMessage(span []byte) (role string, content []byte, err error) {
 	l := newLexer(span)
 	l.depth = 1
@@ -350,7 +352,10 @@ func parseMessage(span []byte) (role string, content []byte, err error) {
 	if err == nil {
 		err = l.end()
 	}
-	if err == nil && ((role != "user" && role != "assistant") || content == nil) {
+	// Real requests also hold messages with the role "system" (seen on
+	// 3 December 2026), so any short role is taken; the caller decides
+	// what to show for it.
+	if err == nil && (role == "" || content == nil) {
 		err = errShape
 	}
 	return role, content, err
@@ -358,13 +363,29 @@ func parseMessage(span []byte) (role string, content []byte, err error) {
 
 // systemText reads the system value: a string, or an array of text blocks
 // joined by a new line.
+// billingPrefix starts a block of the system prompt that the agent's client
+// changes on every call (seen in real traffic on 3 December 2026). It is not
+// part of the prompt: with it, every call would look like a new conversation.
+const billingPrefix = "x-anthropic-billing-header:"
+
+// maxBillingBlock is the longest block that is taken for the billing line.
+const maxBillingBlock = 512
+
+// isBillingBlock tells if a system block is the client's billing line: short,
+// one line, with the prefix. A longer block or one with a line break is shown
+// as part of the prompt, so the prefix cannot hide instructions from the trace.
+func isBillingBlock(text []byte) bool {
+	return len(text) <= maxBillingBlock && bytes.HasPrefix(text, []byte(billingPrefix)) &&
+		!bytes.ContainsAny(text, "\r\n")
+}
+
 func systemText(span []byte) ([]byte, error) {
 	if len(span) == 0 || strings.TrimSpace(string(span)) == "null" {
 		return nil, nil
 	}
 	var out []byte
 	err := readBlocks(span, 1, func(b *block) error {
-		if b.typ != "text" {
+		if b.typ != "text" || isBillingBlock(b.text) {
 			return nil
 		}
 		if len(out) > 0 {

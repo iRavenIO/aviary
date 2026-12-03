@@ -810,3 +810,43 @@ Install again first, since the daemon's protocol number is now 5: quit Aviary, t
 - The clicks themselves and the confirmation dialog; the rendered pictures cannot show the
   pickers open.
 - `make m4-gate` was not run in this wave.
+
+## 14. Wave 4: trace of a real run, lanes, the map and the agent form (3 December 2026)
+
+Before testing: quit Aviary, then run `make geo-data` once (downloads 85 MB) and
+`make install-preview`.
+
+### 14.1 The agent's trace and the context
+
+1. Start a run with `aviary claude-code run` in a project and give the agent a small task.
+   Expected: the run starts as with `aviary run`.
+2. Open the run, Timeline tab. Expected: user, tool and assistant rows, no row
+   "Unrecognized model request", and "Context window" on the right shows tokens.
+3. Open a row's detail window and each of its tabs. Expected: no tab stays on "Loading...".
+
+### 14.2 The lanes
+
+1. Expected at the top of Timeline: Duration, Turns, Calls, the lanes Input, Model, Tools
+   and a time axis.
+2. Drag across the lanes. Expected: only rows of that time show, with "Showing ... to ...".
+   "Show all" brings all rows back. Tool rows show how long each call took.
+
+### 14.3 Session settings
+
+1. Agent permissions shows "Ask each time" and "Allow all" with a help line.
+2. In allowlist mode, "Allow all hosts" asks for confirmation and switches to open mode.
+   In open mode the first row says all hosts are allowed, and no host shows twice.
+
+### 14.4 The map
+
+1. Network tab. Expected: a world map with dots where the run connected; a larger dot for
+   more traffic; a caption with the precision and the source.
+2. Click a dot. Expected: the rows show only that place; "Show all" clears it.
+
+### 14.5 Not verified by anyone yet
+
+- A live run after the decoder fix. It was checked by replaying three captured calls only.
+- A real drag on the lanes, clicks on the map, VoiceOver, and the pickers open.
+- The map with a real run's destinations, and the app with the city table bundled.
+- `aviary claude-code run` against a real daemon.
+- `make m4-gate` was not run in this wave.

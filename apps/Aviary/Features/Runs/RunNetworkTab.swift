@@ -25,6 +25,7 @@ struct RunNetworkTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            if model.hasMap { NetworkMapSection(model: model) }
             AvScroll(.horizontal, showsIndicators: false) {
                 CoverageStrip(
                     counts: counts, selected: stripSelection,
