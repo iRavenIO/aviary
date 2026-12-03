@@ -188,6 +188,42 @@ The owner ran wave 3 for real and asked for these. Rulings:
   Left open: an unknown role is always shown as a reminder; two sessions with the same
   start share a thread.
 
+## 3g. Wave 5: turns on the lanes, zoom, one time range, live Changes, Files and Memory (3 December 2026)
+
+The owner's feedback after his real run of wave 4. Tasks: A9 and A10 (app), D6 and D7 (daemon).
+
+- E53. Turn boundaries are lines across all lanes, labelled "Start" and "Turn N".
+- E54. Idle time is cut by the existing "Turns" view of the lanes, and that view is the
+  default (the owner's word). "Duration" shows the full time axis. A cut gap has no event
+  of any lane, is longer than 30 s and longer than 5% of the run, and shows a break mark
+  with its length.
+- E55. Zoom is a view, not a filter. The lanes and the map each have zoom and pan; rows are
+  not filtered by zoom. The lanes open on the longer of the last 10 minutes and the last
+  2 turns; "Fit" shows the whole run. The owner's "10 seconds" was a guess; 10 minutes
+  suits a run whose turns take minutes.
+- E56. With no range selected and no pan, the lanes follow the present and the row list
+  stays at its end. "Latest" returns to that state.
+- E57. One selected time range belongs to the run's page and limits the Timeline, the
+  Network rows and map, Changes and Memory. In a range the map is built from events joined
+  to destinations by host name, and its caption says so.
+- E58. Changes of a running run. Cause of the owner's report: changes were computed only
+  after the run ended. Now the daemon diffs the baseline against the VM's shared workspace
+  when a turn ends and stores a live change set (checkpoint number 0). It only reads: no
+  commit, ref, index change or file in the project folder or its `.git`, which a test
+  checks byte for byte. This replaces the owner's idea of a temporary commit per turn,
+  with the same result and no trace. A live set cannot be applied or discarded. Each file
+  carries the time and turn it was first seen changed; the final change set inherits them.
+- E59. Live refreshes are bounded: one diff start per run per 10 s, with one trailing
+  refresh. The protocol number stays 5; all new fields are optional.
+- E60. "Files" and "Memory" lanes and a "Memory" tab are derived from the agent's own tool
+  calls (Edit, Write, MultiEdit, NotebookEdit). Memory is a path with a `memory` folder
+  under `.claude`, or `CLAUDE.md`, `MEMORY.md`, `AGENTS.md`; one table in Core. The tab
+  shows a diff per write and says that changes made another way are not shown.
+- E61. Review of wave 5 (daemon part): no High, three Medium (no gap between refreshes; the
+  first-seen map in every summary; a live set left behind), four Low. One fix round closed
+  the Mediums and two Lows. Open: the turn-end check fires per batch (the gap absorbs it);
+  no cleanup of a left-over live set at daemon start for runs that recovery does not visit.
+
 ## 4. Done when
 
 - Every acceptance command of T1 to T5 passes, and `make m4-gate` passes.

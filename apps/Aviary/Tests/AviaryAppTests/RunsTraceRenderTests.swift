@@ -24,6 +24,8 @@ private final class FixedEventsClient: EventsClient, @unchecked Sendable {
 /// A daemon that holds one change set of three files.
 private struct StaticChangesClient: ChangesClient {
     let runId: RunID
+    /// The live change set of a running run (checkpoint 0), its files with the turn they came in.
+    var live = false
 
     private var rows: [ChangeRow] {
         [
@@ -34,14 +36,20 @@ private struct StaticChangesClient: ChangesClient {
                 change: Change(
                     changesetId: "cs1", path: $0.0, kind: $0.1, flags: [], reason: nil,
                     baseHash: "sha256:aaaaaaaaaaaaaaaa", agentHash: "sha256:bbbbbbbbbbbbbbbb",
-                    decision: .pending))
+                    decision: .pending),
+                firstSeen: live
+                    ? ChangeFirstSeen(
+                        ts: ModelFixture.ago($0.0.hasPrefix("Tests") ? 100 : 250),
+                        turn: $0.0.hasPrefix("Tests") ? 2 : 1)
+                    : nil)
         }
     }
 
     private var summary: ChangeSetSummary {
         ChangeSetSummary(
             changeSet: ChangeSet(
-                id: "cs1", runId: runId, checkpointN: 1, state: .pending,
+                id: "cs1", runId: runId, checkpointN: live ? ChangeSet.liveCheckpointN : 1,
+                state: .pending,
                 stats: ChangeSetStats(addedLines: 42, removedLines: 7),
                 createdAt: 1_796_205_600_000_000),
             total: 3, warning: nil, interrupted: [], undoableApplyId: nil)
@@ -180,7 +188,8 @@ private struct FakeBlobLoader: EventBlobLoading {
         events: [Event], trace: Bool, scheme: ColorScheme, name: String,
         policy: RunPolicyReply? = nil, height: CGFloat = 680, tab: TraceTab = .timeline,
         changes: (any ChangesClient)? = nil, changesToReview: Int = 0,
-        turnSelected: Int? = nil, geo: GeoData? = nil, country: String? = nil
+        turnSelected: Int? = nil, geo: GeoData? = nil, country: String? = nil,
+        memory: Bool = false
     ) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
         model.selectedRunID = Self.runId
@@ -195,8 +204,14 @@ private struct FakeBlobLoader: EventBlobLoading {
             client: client, sharing: feed, runActive: true, geo: geo)
         await feed.fetch()
         network.placeFilter = country
+        let traceModel = RunTraceModel()
+        let memoryTab = memory ? MemoryTabModel(runId: run.id, loader: nil) : nil
+        traceModel.observeRange { range in
+            timeline.timeRange = range
+            network.timeRange = range
+        }
         if let turnSelected {
-            timeline.timeRange = TraceLanes.turnRange(events: events, turn: turnSelected)
+            traceModel.select(TraceLanes.turnRange(events: events, turn: turnSelected))
         }
         var settings: SessionSettingsModel?
         if let policy {
@@ -206,7 +221,7 @@ private struct FakeBlobLoader: EventBlobLoading {
         var changesTab: RunChangesTabModel?
         if let changes {
             changesTab = RunChangesTabModel(runId: run.id, client: changes)
-            await changesTab?.show()
+            await changesTab?.show(endedTurns: LiveChanges.endedTurns(events: events))
         }
         let view = RunsPage(
             model: model, now: { ModelFixture.now }, startsInTrace: trace,
@@ -214,9 +229,18 @@ private struct FakeBlobLoader: EventBlobLoading {
                 RunTracePage(
                     run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
                     network: network, feed: feed, settings: settings,
-                    tab: .constant(tab), changesToReview: changesToReview, changesTab: changesTab)
+                    tab: .constant(tab), changesToReview: changesToReview, changesTab: changesTab,
+                    memoryTab: memoryTab, trace: traceModel)
             })
         try render(view, name: name, scheme: scheme, height: height)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func changesLive(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.agentRun, trace: true, scheme: scheme, name: "runs-changes-live",
+            height: 900, tab: .changes,
+            changes: StaticChangesClient(runId: Self.rawRunId, live: true))
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
@@ -319,6 +343,83 @@ private struct FakeBlobLoader: EventBlobLoading {
         try await page(
             events: Self.withContext, trace: true, scheme: scheme,
             name: "runs-session-settings-open", policy: Self.policy(mode: .open), height: 1100)
+    }
+
+    /// Two turns an hour and a half apart; file writes, two of them to the agent's memory.
+    static var gapRun: [Event] {
+        func step(
+            _ id: Int, _ kind: EventKind, _ summary: String, ago: Double, turn: Int,
+            toolUseId: String? = nil, status: EventStatus = .ok, extra: [String: RecordJSON] = [:]
+        ) -> Event {
+            var attrs: [String: RecordJSON] = ["turn": .int(Int64(turn))]
+            for (key, value) in extra { attrs[key] = value }
+            return Event(
+                runId: rawRunId, id: id, ts: ModelFixture.ago(ago), kind: kind,
+                source: .hostGateway, trust: .agent, toolUseId: toolUseId, summary: summary,
+                status: status, attrs: .object(attrs))
+        }
+        func write(_ id: Int, _ tool: String, _ input: String, ago: Double, turn: Int) -> [Event] {
+            [
+                step(
+                    id, .tool, "\(tool) \(input.prefix(30))", ago: ago, turn: turn,
+                    toolUseId: "w\(id)", status: .running,
+                    extra: [
+                        "phase": .string("call"), "tool": .string(tool), "input": .string(input),
+                    ]),
+                step(
+                    id + 1, .tool, "ok", ago: ago - 4, turn: turn, toolUseId: "w\(id)",
+                    extra: ["phase": .string("result")]),
+            ]
+        }
+        return [
+            step(1, .lifecycle, "Run started", ago: 6_100, turn: 1),
+            step(2, .user, "Set up the project notes", ago: 6_000, turn: 1),
+            step(
+                3, .context, "", ago: 5_980, turn: 1,
+                extra: [
+                    "contextTokens": .int(9_000), "contextWindow": .int(200_000),
+                    "durationMs": .int(8_000), "model": .string("claude-sonnet"),
+                ]),
+        ]
+            + write(
+                4, "Write",
+                ##"{"file_path":"/work/proj/CLAUDE.md","content":"# Notes\nUse swift test.\nNever edit generated files."}"##,
+                ago: 5_970, turn: 1)
+            + write(
+                6, "Edit",
+                #"{"file_path":"/work/proj/src/Parser.swift","old_string":"let x = 1","new_string":"let x = 2"}"#,
+                ago: 5_900, turn: 1)
+            + [
+                step(8, .user, "Now fix the parser", ago: 300, turn: 2),
+                step(
+                    9, .context, "", ago: 280, turn: 2,
+                    extra: [
+                        "contextTokens": .int(15_000), "contextWindow": .int(200_000),
+                        "durationMs": .int(9_000),
+                    ]),
+            ]
+            + write(
+                10, "Edit",
+                #"{"file_path":"/home/u/.claude/projects/p/memory/parser.md","old_string":"TODO","new_string":"Parser fixed"}"#,
+                ago: 270, turn: 2)
+            + write(
+                12, "Edit",
+                #"{"file_path":"/work/proj/src/Lexer.swift","old_string":"a","new_string":"b"}"#,
+                ago: 200, turn: 2)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func traceGaps(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.gapRun, trace: true, scheme: scheme, name: "runs-trace-gaps",
+            height: 900)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func memoryTab(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.gapRun, trace: true, scheme: scheme, name: "runs-memory-tab",
+            height: 900, tab: .memory, memory: true)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

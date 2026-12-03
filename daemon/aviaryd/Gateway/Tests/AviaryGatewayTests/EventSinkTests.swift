@@ -199,6 +199,40 @@ extension EventSinkTests {
         await f.remove()
     }
 
+    // MARK: The end of a turn (M5 wave 5)
+
+    @Test func aTurnEndsOnAnAnswersContextEventWithEndTurn() async throws {
+        let f = try Fixture()
+        let calls = Mutex<[Int?]>([])
+        f.sink.setTurnEnd { _, turn in calls.withLock { $0.append(turn) } }
+        f.sink.bind(vm: vm, run: run)
+        let end: [String: GatewayAttr] = ["stopReason": .string("end_turn"), "turn": .int(3)]
+        f.send(.event(event(kind: "context", attrs: end)))
+        // Not a turn end: a tool stop, a side call, a request, a non-context event.
+        f.send(.event(event(kind: "context", attrs: ["stopReason": .string("tool_use")])))
+        f.send(.event(event(kind: "context", attrs: end.merging(["side": .int(1)]) { $1 })))
+        f.send(.event(event(kind: "context", origin: "request", attrs: end)))
+        f.send(.event(event(kind: "assistant", attrs: end)))
+        // A turn end with no turn number.
+        f.send(.event(event(kind: "context", attrs: ["stopReason": .string("end_turn")])))
+        _ = try await f.events()
+        #expect(calls.withLock { $0 } == [3, nil])
+        await f.remove()
+    }
+
+    @Test func aTurnEndOfAnUnboundVMOrFromAnotherHelperCallsNothing() async throws {
+        let f = try Fixture()
+        let calls = Mutex(0)
+        f.sink.setTurnEnd { _, _ in calls.withLock { $0 += 1 } }
+        let end: [String: GatewayAttr] = ["stopReason": .string("end_turn")]
+        f.send(.event(event(kind: "context", attrs: end)))
+        f.sink.bind(vm: vm, run: run)
+        f.send(.event(event(kind: "context", attrs: end)), helper: .injector)
+        _ = try await f.events()
+        #expect(calls.withLock { $0 } == 0)
+        await f.remove()
+    }
+
     // MARK: Captures
 
     @Test func capturedPartsBecomeBlobsOfTheNetEventAndTheExchangeRow() async throws {

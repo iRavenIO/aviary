@@ -42,9 +42,7 @@ extension ChangeService {
         let run = try Self.runID(request.runId)
         let setId = request.changeSetId
         let (runRow, project) = try await loadRun(run)
-        guard try await db({ try $0.changeSet(id: setId)?.runId == run }) else {
-            throw Self.unknownChangeSet()
-        }
+        try await requireFinalSet(setId, run: run)
         let identity = try Self.identity(project)
         let key = Self.rootKey(project, run: run)
         try claim(key)
@@ -186,9 +184,7 @@ extension ChangeService {
         let run = try Self.runID(request.runId)
         let setId = request.changeSetId
         let (_, project) = try await loadRun(run)
-        guard try await db({ try $0.changeSet(id: setId)?.runId == run }) else {
-            throw Self.unknownChangeSet()
-        }
+        try await requireFinalSet(setId, run: run)
         let key = Self.rootKey(project, run: run)
         try claim(key)
         defer { release(key) }
@@ -250,6 +246,18 @@ extension ChangeService {
     func record(_ report: ApplyReport) async throws(AviaryError) {
         guard let store = report.store else { return }
         try await db(write: true) { try $0.recordApply(store) }
+    }
+
+    /// The change set must be one of this run, and not the live one (`refreshLive`).
+    func requireFinalSet(_ setId: String, run: RunID) async throws(AviaryError) {
+        let found = try await db { db -> (Bool, Bool) in
+            guard let set = try db.changeSet(id: setId), set.runId == run else {
+                return (false, false)
+            }
+            return (true, set.isLive)
+        }
+        guard found.0 else { throw Self.unknownChangeSet() }
+        if found.1 { throw Self.liveRefusal() }
     }
 
     func currentSummary(_ setId: String, run: RunID) async throws(AviaryError)

@@ -42,6 +42,61 @@ import Testing
         }
     }
 
+    /// M5 wave 5: the live change set keeps first-seen times, forgets files taken back, leaves the
+    /// run's change status alone, and is refused for a run that is not running or has a final set.
+    @Test func theLiveChangeSetKeepsFirstSeenAndLeavesTheRunStatusAlone() async throws {
+        let f = try await Fixture()
+        let run = f.runId
+        // A run that is not running gets nothing.
+        let refused = try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a"], set: "live"), turn: 1, at: 10)
+        }
+        #expect(refused == nil)
+        try await f.database.write { db in
+            try db.execute(sql: "UPDATE runs SET state = 'running'")
+        }
+        let first = try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a", "b"], set: "live"), turn: 1, at: 10)
+        }
+        #expect(first?.isLive == true)
+        #expect(
+            first?.stats?.firstSeen == [
+                "a": ChangeFirstSeen(ts: 10, turn: 1),
+                "b": ChangeFirstSeen(ts: 10, turn: 1),
+            ])
+        let second = try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["b", "c"], set: "live"), turn: 2, at: 20)
+        }
+        #expect(
+            second?.stats?.firstSeen == [
+                "b": ChangeFirstSeen(ts: 10, turn: 1),
+                "c": ChangeFirstSeen(ts: 20, turn: 2),
+            ])
+        #expect(try await f.runStatus() == RunChangeStatus.none)
+        let counts = try await f.database.read { db in
+            (try db.changeSets(runId: run).count, try db.changeCount(changesetId: "live"))
+        }
+        #expect(counts.0 == 1 && counts.1 == 2)
+        // With a final set the run gets no live set.
+        try await f.database.write { db in
+            try db.insertChangeSet(f.changeSet("final"), changes: changes(["z"], set: "final"))
+            try db.deleteLiveChangeSets(runId: run)
+        }
+        try await f.database.write { db in
+            try db.execute(sql: "UPDATE runs SET state = 'running'")
+        }
+        let late = try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a"], set: "live"), turn: 3, at: 30)
+        }
+        #expect(late == nil)
+        #expect(try await f.database.read { try $0.changeSets(runId: run).map(\.id) } == ["final"])
+        await f.remove()
+    }
+
     private func changes(_ paths: [String], set: String = "cs1") -> [Change] {
         paths.map {
             Change(changesetId: set, path: $0, kind: .modified, baseHash: "b", agentHash: "a")

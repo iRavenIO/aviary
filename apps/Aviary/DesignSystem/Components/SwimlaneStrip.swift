@@ -11,6 +11,31 @@ public struct SwimlaneAxisLabel: Equatable, Sendable {
     }
 }
 
+/// An extra lane under the three of the spec (Files, Memory): a name and its marks.
+public struct SwimlaneLaneSpec: Equatable {
+    public enum Style: Sendable { case files, memory }
+    public let name: String
+    public let style: Style
+    public let items: [SwimlaneItem]
+
+    public init(name: String, style: Style, items: [SwimlaneItem]) {
+        self.name = name
+        self.style = style
+        self.items = items
+    }
+}
+
+/// A thin line across the lanes with a small label, where a turn starts.
+public struct SwimlaneVLine: Equatable, Sendable {
+    public let x: Double
+    public let label: String
+
+    public init(x: Double, label: String) {
+        self.x = x
+        self.label = label
+    }
+}
+
 /// Three lanes, Input, Model and Tools, with coloured segments over the run's duration; gaps
 /// as amber bands across all lanes, alerts as red lines (4.6, 5.4). Marks are at least 4 pt
 /// wide. The strip extends smoothly as the run grows; with Reduce Motion on it does not
@@ -26,15 +51,31 @@ public struct SwimlaneStrip: View {
     let onDragSelect: ((ClosedRange<Double>) -> Void)?
     /// Clock labels under the lanes, each at a part (0 to 1) of the axis.
     let axisLabels: [SwimlaneAxisLabel]
+    let extraLanes: [SwimlaneLaneSpec]
+    let turnLines: [SwimlaneVLine]
+    /// Idle time left out of the axis: a dashed line and the length, at the place.
+    let breaks: [SwimlaneVLine]
+    /// Places to mark across all lanes, such as the events of one host.
+    let highlights: [Double]
+
+    private var laneCount: Int { 3 + extraLanes.count }
+    private var laneArea: Double { SwimlaneMetrics.laneHeight * Double(laneCount) }
+    private var hasTopRow: Bool { !turnLines.isEmpty || !breaks.isEmpty }
     @State private var dragging: ClosedRange<Double>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         items: [SwimlaneItem], duration: TimeInterval, onSelect: ((Int) -> Void)? = nil,
         selection: ClosedRange<Double>? = nil,
-        onDragSelect: ((ClosedRange<Double>) -> Void)? = nil, axisLabels: [SwimlaneAxisLabel] = []
+        onDragSelect: ((ClosedRange<Double>) -> Void)? = nil, axisLabels: [SwimlaneAxisLabel] = [],
+        extraLanes: [SwimlaneLaneSpec] = [], turnLines: [SwimlaneVLine] = [],
+        breaks: [SwimlaneVLine] = [], highlights: [Double] = []
     ) {
         self.axisLabels = axisLabels
+        self.extraLanes = extraLanes
+        self.turnLines = turnLines
+        self.breaks = breaks
+        self.highlights = highlights
         self.items = items
         self.duration = duration
         self.onSelect = onSelect
@@ -44,13 +85,15 @@ public struct SwimlaneStrip: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if hasTopRow { topRow }
             lanesRow
             if !axisLabels.isEmpty { axis }
         }
         .padding(Tokens.Spacing.s)
         .frame(
-            height: SwimlaneMetrics.cardHeight
+            height: 2 * Tokens.Spacing.s + laneArea
                 + (axisLabels.isEmpty ? 0 : SwimlaneMetrics.axisHeight)
+                + (hasTopRow ? SwimlaneMetrics.axisHeight : 0)
         )
         .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
         .accessibilityElement(children: .ignore)
@@ -94,11 +137,50 @@ public struct SwimlaneStrip: View {
         return 0
     }
 
+    /// The labels of the turn lines and the idle breaks, above the lanes.
+    private var topRow: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Color.clear.frame(width: SwimlaneMetrics.labelWidth, height: 1)
+            GeometryReader { proxy in
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(turnLines.enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: line.label)
+                            .font(Font.av(Tokens.textStyle("caption")))
+                            .foregroundStyle(Color.av.textTertiary)
+                            .fixedSize()
+                            .offset(x: place(line.x, proxy.size.width) + 2)
+                    }
+                    ForEach(Array(breaks.enumerated()), id: \.offset) { _, mark in
+                        Text(verbatim: mark.label)
+                            .font(Font.av(Tokens.textStyle("caption")).italic())
+                            .foregroundStyle(Color.av.relaxed)
+                            .frame(width: 90, alignment: .trailing)
+                            // Left of the seam, so it does not sit on the next turn's label.
+                            .offset(x: place(mark.x, proxy.size.width) - 92, y: 0)
+                    }
+                }
+            }
+        }
+        .frame(height: SwimlaneMetrics.axisHeight)
+        .accessibilityHidden(true)
+    }
+
+    private func place(_ x: Double, _ width: Double) -> Double {
+        guard duration > 0 else { return 0 }
+        return min(width, max(0, x / duration * width))
+    }
+
     private var lanesRow: some View {
         HStack(alignment: .top, spacing: Tokens.Spacing.s) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(TimelineLane.allCases, id: \.self) { lane in
                     Text(lane.rawValue)
+                        .avTextStyle("caption")
+                        .foregroundStyle(Color.av.textTertiary)
+                        .frame(height: SwimlaneMetrics.laneHeight, alignment: .leading)
+                }
+                ForEach(extraLanes, id: \.name) { lane in
+                    Text(lane.name)
                         .avTextStyle("caption")
                         .foregroundStyle(Color.av.textTertiary)
                         .frame(height: SwimlaneMetrics.laneHeight, alignment: .leading)
@@ -110,6 +192,7 @@ public struct SwimlaneStrip: View {
                     lanes(width: proxy.size.width)
                     bands(width: proxy.size.width)
                     alerts(width: proxy.size.width)
+                    marks(width: proxy.size.width)
                     selectionBand(width: proxy.size.width)
                 }
                 .contentShape(Rectangle())
@@ -120,7 +203,33 @@ public struct SwimlaneStrip: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: items)
             }
         }
-        .frame(height: SwimlaneMetrics.laneHeight * 3)
+        .frame(height: laneArea)
+    }
+
+    /// Turn lines, idle breaks and highlighted places, across all lanes.
+    private func marks(width: Double) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(turnLines.enumerated()), id: \.offset) { _, line in
+                Rectangle()
+                    .fill(Color.av.textTertiary.opacity(0.6))
+                    .frame(width: 1, height: laneArea)
+                    .offset(x: place(line.x, width))
+            }
+            ForEach(Array(breaks.enumerated()), id: \.offset) { _, mark in
+                Path { path in
+                    path.move(to: CGPoint(x: place(mark.x, width), y: 0))
+                    path.addLine(to: CGPoint(x: place(mark.x, width), y: laneArea))
+                }
+                .stroke(Color.av.relaxed, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+            ForEach(Array(highlights.enumerated()), id: \.offset) { _, x in
+                Rectangle()
+                    .fill(Color.av.accent.opacity(0.85))
+                    .frame(width: 1.5, height: laneArea)
+                    .offset(x: place(x, width))
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private func lanes(width: Double) -> some View {
@@ -149,7 +258,34 @@ public struct SwimlaneStrip: View {
                 }
                 .frame(height: SwimlaneMetrics.laneHeight)
             }
+            ForEach(extraLanes, id: \.name) { lane in
+                laneRow(lane, width: width)
+            }
         }
+    }
+
+    private func laneRow(_ lane: SwimlaneLaneSpec, width: Double) -> some View {
+        ZStack(alignment: .leading) {
+            Rectangle().fill(Color.av.separator)
+                .frame(height: ComponentMetrics.iconButtonBorder)
+            ForEach(lane.items) { item in
+                let frame = SwimlaneLayout.frame(
+                    start: item.start, end: item.end, duration: duration, width: width)
+                RoundedRectangle(cornerRadius: Tokens.Radius.statusSquare)
+                    .fill(lane.style == .memory ? Color.av.relaxed : Color.av.accent)
+                    .frame(width: frame.width, height: SwimlaneMetrics.segmentHeight)
+                    .offset(x: frame.x)
+                if onSelect != nil {
+                    let hit = max(frame.width, SwimlaneMetrics.hitWidth)
+                    Color.clear
+                        .frame(width: hit, height: SwimlaneMetrics.laneHeight)
+                        .contentShape(Rectangle())
+                        .offset(x: max(0, frame.x - (hit - frame.width) / 2))
+                        .onTapGesture { onSelect?(item.id) }
+                }
+            }
+        }
+        .frame(height: SwimlaneMetrics.laneHeight)
     }
 
     /// The part of the lanes the person selected, or is selecting.
@@ -162,7 +298,7 @@ public struct SwimlaneStrip: View {
                 Rectangle()
                     .fill(Color.av.accent.opacity(0.18))
                     .overlay(Rectangle().stroke(Color.av.accent, lineWidth: 1))
-                    .frame(width: frame.width, height: SwimlaneMetrics.laneHeight * 3)
+                    .frame(width: frame.width, height: laneArea)
                     .offset(x: frame.x)
                     .allowsHitTesting(false)
             }
@@ -197,7 +333,7 @@ public struct SwimlaneStrip: View {
                         (Color.av.lane(item.type) ?? Color.av.relaxed).opacity(
                             SwimlaneMetrics.bandOpacity)
                     )
-                    .frame(width: frame.width, height: SwimlaneMetrics.laneHeight * 3)
+                    .frame(width: frame.width, height: laneArea)
                     .offset(x: frame.x)
             }
         }
@@ -210,7 +346,7 @@ public struct SwimlaneStrip: View {
                     start: item.start, end: item.start, duration: duration, width: width)
                 Rectangle()
                     .fill(Color.av.lane(item.type) ?? Color.av.laneToolFailed)
-                    .frame(width: frame.width, height: SwimlaneMetrics.laneHeight * 3)
+                    .frame(width: frame.width, height: laneArea)
                     .offset(x: frame.x)
             }
         }

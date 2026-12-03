@@ -97,7 +97,10 @@ extension ChangeService {
     static func summary(
         _ set: ChangeSet, total: Int, interrupted: [InterruptedFolder], latest: Apply?
     ) -> ChangeSetSummary {
-        ChangeSetSummary(
+        // The rows carry the first-seen times; the summary does not (review M2).
+        var set = set
+        set.stats?.firstSeen = nil
+        return ChangeSetSummary(
             changeSet: set, total: total,
             warning: set.incomplete ? ChangeSetWarning.incomplete : nil,
             interrupted: interrupted.filter { $0.changeSetId == set.id }.map {

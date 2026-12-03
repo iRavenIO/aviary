@@ -202,6 +202,8 @@ public final class RecordSink: Sendable {
     /// sink can never reach a folder other than its database's.
     private let blobs: BlobRefs?
     private let state = Mutex(State())
+    /// Called after the batch that holds the end of a turn is written (M5 wave 5).
+    private let turnEnd = Mutex<(@Sendable (RunID, Int?) -> Void)?>(nil)
 
     /// - Parameters:
     ///   - database: the daemon's database.
@@ -223,6 +225,25 @@ public final class RecordSink: Sendable {
 
     private static func blobRefs(for database: AviaryDatabase) -> BlobRefs? {
         BlobStore.beside(database).map { BlobRefs(database: database, store: $0) }
+    }
+
+    /// Sets the function called when a turn of the agent ends: a `context` event of the model's
+    /// answer with the stop reason `end_turn` and no `side` mark, read from the proxy's records.
+    /// It runs after the batch is written, on the sink's writer task, with the run and the
+    /// turn's number when the event names it. It must return quickly.
+    public func setTurnEnd(_ handler: @escaping @Sendable (RunID, Int?) -> Void) {
+        turnEnd.withLock { $0 = handler }
+    }
+
+    /// The runs and turns of the events in `chunk` that end a turn.
+    static func turnEnds(in chunk: [GatewayEvent]) -> [Int?] {
+        chunk.compactMap { event in
+            guard event.kind == "context", event.origin == "response",
+                event.attrs["stopReason"] == .string("end_turn"), event.attrs["side"] == nil
+            else { return nil }
+            if case .int(let turn)? = event.attrs["turn"] { return .some(Int(clamping: turn)) }
+            return .some(nil)
+        }
     }
 
     /// The counts so far.
@@ -498,6 +519,12 @@ public final class RecordSink: Sendable {
             }
             for entry in chunk {
                 if case .alert(_, let alert) = entry.item { onAlert(entry.run, alert) }
+                if case .event(_, let event) = entry.item,
+                    let turn = Self.turnEnds(in: [event]).first, outcome.written > 0,
+                    let handler = turnEnd.withLock({ $0 })
+                {
+                    handler(entry.run, turn)
+                }
             }
             state.withLock { s in
                 s.counters.writtenRows += outcome.written

@@ -39,6 +39,9 @@ acceptable finished state, and not to wait for him. He is away and will test at 
   Exception (owner, 3 December 2026): wave 4 of M5 (`docs/plans/m5-plan.md`, section 3f) goes
   on up to the 98% mark, built by smaller models. The owner asked for it after his real run
   of wave 3, when the usage was 78%; the managing session read that as his go-ahead.
+  Exception (owner, 3 December 2026): wave 5 of M5 (`docs/plans/m5-plan.md`, section 3g) goes
+  on to the end, split into small tasks for smaller models. The owner said so in words, with
+  the usage in front of him, and wants it finished before the weekly limit is reached.
   Exception (owner, 2 December 2026): the first wave of M6 part b (`docs/plans/m6b-plan.md`) and
   the install of the preview on his Mac go on past 70%, built by smaller models.
 

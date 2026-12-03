@@ -335,4 +335,53 @@ import Testing
         await model.refresh()
         #expect(model.map.dots.map(\.id) == ["US"])
     }
+
+    // MARK: One range for the page
+
+    @Test func aRangeLimitsTheRowsAndBuildsTheMapFromEventsJoinedByHost() async {
+        let events = [
+            Self.connection(1, address: "198.18.0.5", host: "a.test", up: 10, down: 90),
+            Self.connection(2, address: "198.18.0.6", host: "b.test", up: 1, down: 1),
+            Self.connection(3, address: "198.18.0.7", host: "a.test", up: 5, down: 5),
+        ]
+        let coverage = NetworkCoverage(
+            destinations: [
+                NetworkDestination(
+                    address: "8.8.8.8", name: "a.test", connections: 2, bytes: 110, blocked: 0),
+                NetworkDestination(
+                    address: "20.1.1.1", name: "b.test", connections: 1, bytes: 2, blocked: 0),
+            ])
+        let model = await model(events: events, coverage: coverage)
+        #expect(model.map.total == 3 && !model.map.joinedByHost)
+        // The events are one second apart: ids 1 and 2 are in the range, id 3 is not.
+        model.timeRange = TraceTimeRange(start: 500_000, end: 2_500_000)
+        #expect(model.rows.map(\.id) == [1, 2])
+        #expect(model.map.joinedByHost)
+        #expect(model.map.dots.first { $0.id == "US" }?.connections == 1)
+        #expect(model.map.dots.first { $0.id == "US" }?.bytes == 100)
+        #expect(model.map.dots.first { $0.id == "DE" }?.connections == 1)
+        #expect(model.map.total == 2)
+        // A place picked inside the range goes by host name, and its hosts mark the lanes.
+        model.placeFilter = "US"
+        #expect(model.rows.map(\.id) == [1])
+        #expect(model.selectedPlaceHosts == ["a.test"])
+        let times = TraceLanes.hostEventTimes(events: events, hosts: model.selectedPlaceHosts)
+        #expect(times == [1_000_000, 3_000_000])
+        model.timeRange = nil
+        #expect(model.rows.map(\.id) == [1, 3] && !model.map.joinedByHost)
+    }
+
+    @Test func aRangeWithoutDestinationsUsesTheEventsOwnAddresses() async {
+        let events = [
+            Self.connection(1, address: "8.8.8.8", host: "a.test"),
+            Self.connection(2, address: "20.0.0.1", host: "b.test"),
+        ]
+        let model = await model(events: events, coverage: NetworkCoverage(destinations: nil))
+        model.timeRange = TraceTimeRange(start: 1_500_000, end: 2_500_000)
+        #expect(model.map.dots.map(\.id) == ["DE"] && !model.map.joinedByHost)
+    }
+
+    @Test func noHostsMarkNothing() {
+        #expect(TraceLanes.hostEventTimes(events: Self.poolEvents, hosts: []).isEmpty)
+    }
 }

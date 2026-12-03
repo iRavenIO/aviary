@@ -242,16 +242,19 @@ public struct FollowingList<Content: View>: View {
     let noun: String
     let onFollowing: (Bool) -> Void
     let scrollRequest: ScrollRequest?
+    /// Whether a new row scrolls the list to the end. It does not while a range is selected.
+    let follows: Bool
     let content: Content
     @State private var following = true
     @Environment(\.avStaticLayout) private var staticLayout
 
     public init(
         lastId: Int?, newCount: Int, noun: String = "events",
-        scrollRequest: ScrollRequest? = nil,
+        scrollRequest: ScrollRequest? = nil, follows: Bool = true,
         onFollowing: @escaping (Bool) -> Void, @ViewBuilder content: () -> Content
     ) {
         self.scrollRequest = scrollRequest
+        self.follows = follows
         self.lastId = lastId
         self.newCount = newCount
         self.noun = noun
@@ -299,7 +302,7 @@ public struct FollowingList<Content: View>: View {
                     if let id = scrollRequest?.id { proxy.scrollTo(id, anchor: .center) }
                 }
                 .onChange(of: lastId) {
-                    if following { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                    if following && follows { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
                 }
                 if !following && newCount > 0 {
                     Button {

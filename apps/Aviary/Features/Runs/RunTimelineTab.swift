@@ -74,7 +74,10 @@ struct EventSearchField: View {
 struct RunTimelineTab: View {
     @State private var model: RunTimelineModel
     @State private var scrollRequest: ScrollRequest?
-    @State private var mode: TraceViewMode = .duration
+    /// The range, the mode and the window of the lanes, shared by the pages of the run.
+    let trace: RunTraceModel
+    /// The host names of the place picked on the map; their events are marked in the lanes.
+    let highlightHosts: Set<String>
     let runActive: Bool
     /// The events of the run, for the lanes.
     let events: [Event]
@@ -82,8 +85,11 @@ struct RunTimelineTab: View {
 
     init(
         model: RunTimelineModel, runActive: Bool, events: [Event] = [],
+        trace: RunTraceModel = RunTraceModel(), highlightHosts: Set<String> = [],
         onOpen: @escaping (Int) -> Void = { _ in }
     ) {
+        self.trace = trace
+        self.highlightHosts = highlightHosts
         self._model = State(initialValue: model)
         self.runActive = runActive
         self.events = events
@@ -106,27 +112,36 @@ struct RunTimelineTab: View {
 
     /// The lanes are always at the top, also for a run with no agent steps yet.
     @ViewBuilder private var lanes: some View {
-        let layout = TraceLanes.layout(events: events, mode: mode)
+        let full = TraceLanes.layout(events: events, mode: trace.mode)
+        // Zoom and pan only choose how much time the lanes show; the rows are not touched.
+        let window = trace.window(layout: full, events: events)
+        let layout = window.map { full.clipped(to: $0) } ?? full
         TraceLanesHeader(
-            layout: layout, figures: TraceLanes.figures(events: events, range: model.timeRange),
-            ticks: TraceLanes.ticks(layout: layout), mode: $mode, range: model.timeRange,
-            turns: TraceLanes.turns(events: events),
+            layout: layout, figures: TraceLanes.figures(events: events, range: trace.timeRange),
+            ticks: TraceLanes.ticks(layout: layout),
+            highlights: layout.places(
+                ofTimes: TraceLanes.hostEventTimes(events: events, hosts: highlightHosts)),
+            mode: Binding(get: { trace.mode }, set: { trace.mode = $0 }), range: trace.timeRange,
+            turns: TraceLanes.turns(events: events), following: trace.isFollowing,
+            zoomedIn: window != nil,
+            onZoom: { trace.zoom(by: $0, layout: full, events: events) },
+            onFit: { trace.fit() }, onLatest: { trace.latest() },
             onSelect: { eventId in
                 let target = layout.marks.first { $0.id == eventId }?.rowId ?? eventId
                 scroll(toEvent: target)
             },
             onDrag: { low, high in
                 if high > low, let range = layout.timeRange(from: low, to: high) {
-                    model.timeRange = range
+                    trace.select(range)
                 }
             },
-            onSelectTurn: { selectTurn($0) }, onShowAll: { model.timeRange = nil })
+            onSelectTurn: { selectTurn($0) }, onShowAll: { trace.clearRange() })
     }
 
     /// Selects the time one turn took. The same call serves the menu and the row's action, so the
     /// range can be set without a drag.
     private func selectTurn(_ turn: Int) {
-        model.timeRange = TraceLanes.turnRange(events: events, turn: turn)
+        trace.select(TraceLanes.turnRange(events: events, turn: turn))
     }
 
     /// Scrolls to the row of an event, or to the nearest row after it when filters hide it.
@@ -210,7 +225,7 @@ struct RunTimelineTab: View {
             }
             FollowingList(
                 lastId: model.rows.last?.id, newCount: model.newEventCount,
-                scrollRequest: scrollRequest,
+                scrollRequest: scrollRequest, follows: trace.timeRange == nil,
                 onFollowing: { model.setFollowing($0) },
                 content: {
                     ForEach(model.items) { item in
@@ -251,10 +266,20 @@ struct TraceLanesHeader: View {
     /// Duration, turns and calls: of the run, or of the selected span.
     let figures: TraceFigures
     let ticks: [TraceTick]
+    /// Places to mark across the lanes, such as the connections of one host.
+    let highlights: [Double]
     @Binding var mode: TraceViewMode
     /// The span the rows are limited to, or nil.
     let range: TraceTimeRange?
     let turns: [Int]
+    /// The window follows the present.
+    let following: Bool
+    /// The lanes show less than the whole run.
+    let zoomedIn: Bool
+    /// A factor over 1 zooms in.
+    let onZoom: (Double) -> Void
+    let onFit: () -> Void
+    let onLatest: () -> Void
     let onSelect: (Int) -> Void
     /// A drag across the lanes, as places on the axis, low to high.
     let onDrag: (Double, Double) -> Void
@@ -294,13 +319,39 @@ struct TraceLanesHeader: View {
                 .labelsHidden()
                 .fixedSize()
                 .controlSize(.small)
-                .accessibilityLabel("Lane view: duration, turns or calls")
+                .accessibilityLabel(
+                    "Lane view. Turns leaves out idle time; Duration shows the whole time axis")
+                Button {
+                    onZoom(0.5)
+                } label: {
+                    Image(systemName: "plus.magnifyingglass")
+                }
+                .help("Zoom in on the lanes")
+                .accessibilityLabel("Zoom in")
+                Button {
+                    onZoom(2)
+                } label: {
+                    Image(systemName: "minus.magnifyingglass")
+                }
+                .help("Zoom out")
+                .accessibilityLabel("Zoom out")
+                Button("Fit", action: onFit)
+                    .help("Show the whole run")
+                if !following {
+                    Button("Latest", action: onLatest)
+                        .help("Follow the newest events again")
+                }
             }
+            .controlSize(.small)
             SwimlaneStrip(
                 items: Self.items(layout), duration: layout.total, onSelect: onSelect,
                 selection: range.flatMap { layout.places(of: $0) },
                 onDragSelect: { onDrag($0.lowerBound, $0.upperBound) },
-                axisLabels: ticks.map { SwimlaneAxisLabel(fraction: $0.fraction, text: $0.label) })
+                axisLabels: ticks.map { SwimlaneAxisLabel(fraction: $0.fraction, text: $0.label) },
+                extraLanes: Self.extraLanes(layout),
+                turnLines: layout.turnLines.map { SwimlaneVLine(x: $0.x, label: $0.label) },
+                breaks: layout.breaks.map { SwimlaneVLine(x: $0.x, label: $0.label) },
+                highlights: highlights)
             if layout.marks.isEmpty {
                 Text("No agent steps yet. The lanes fill in as the agent works.")
                     .avStyle("caption")
@@ -334,15 +385,33 @@ struct TraceLanesHeader: View {
         }
     }
 
+    /// The Files and Memory lanes, drawn when they have marks.
+    static func extraLanes(_ layout: TraceLayout) -> [SwimlaneLaneSpec] {
+        func items(_ lane: TraceLaneKind) -> [SwimlaneItem] {
+            layout.marks(in: lane).map {
+                SwimlaneItem(
+                    id: $0.id, type: SwimlaneItem.type(named: "TOOL"), start: $0.start, end: $0.end)
+            }
+        }
+        var out: [SwimlaneLaneSpec] = []
+        if !layout.marks(in: .files).isEmpty {
+            out.append(SwimlaneLaneSpec(name: "Files", style: .files, items: items(.files)))
+        }
+        if !layout.marks(in: .memory).isEmpty {
+            out.append(SwimlaneLaneSpec(name: "Memory", style: .memory, items: items(.memory)))
+        }
+        return out
+    }
+
     /// The marks of the layout as items of the strip. The strip knows no unit: seconds, turns
     /// and calls all work.
     static func items(_ layout: TraceLayout) -> [SwimlaneItem] {
-        layout.marks.map { mark in
+        layout.marks.filter { [.input, .model, .tools].contains($0.lane) }.map { mark in
             let word =
                 switch mark.lane {
                 case .input: "USER"
                 case .model: "ASSISTANT"
-                case .tools: "TOOL"
+                case .tools, .files, .memory: "TOOL"
                 }
             return SwimlaneItem(
                 id: mark.id, type: SwimlaneItem.type(named: word), start: mark.start,

@@ -60,4 +60,20 @@ import Testing
         await model.review?.discard()
         #expect(told >= 1)
     }
+
+    @Test func theChangesCanBeLimitedToTheFilesOfASelectedRange() async {
+        let client = FakeChangesClient()
+        client.set(summary: Self.summary(total: 2), rows: Self.rows())
+        let model = RunChangesTabModel(runId: Self.runId, client: client)
+        await model.show()
+        let review = try! #require(model.review)
+        #expect(review.filterNote == nil && review.groups.flatMap(\.rows).count == 2)
+        review.pathFilter = { $0 == "a.txt" }
+        #expect(review.groups.flatMap(\.rows).map(\.change.path) == ["a.txt"])
+        #expect(review.filterNote?.hasPrefix("Showing 1 of 2 files") == true)
+        // A ticked file that is hidden is still counted by Apply, and the note says so.
+        #expect(review.filterNote?.contains("hidden and still counted by Apply") == true)
+        review.pathFilter = nil
+        #expect(review.groups.flatMap(\.rows).count == 2)
+    }
 }

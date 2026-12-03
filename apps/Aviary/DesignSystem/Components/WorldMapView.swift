@@ -63,9 +63,17 @@ public enum WorldMapGeometry {
     public static func hit(
         _ location: CGPoint, dots: [WorldMapDot], in size: CGSize
     ) -> WorldMapDot? {
+        hit(location, dots: dots, in: size) { point(longitude: $0, latitude: $1, in: size) }
+    }
+
+    /// The same with the caller's projection (the zoomed and moved view).
+    public static func hit(
+        _ location: CGPoint, dots: [WorldMapDot], in size: CGSize,
+        project: (Double, Double) -> CGPoint
+    ) -> WorldMapDot? {
         var best: (WorldMapDot, Double)?
         for dot in dots {
-            let center = point(longitude: dot.longitude, latitude: dot.latitude, in: size)
+            let center = project(dot.longitude, dot.latitude)
             let distance = hypot(location.x - center.x, location.y - center.y)
             let reach = max(8, radius(weight: dot.weight))
             if distance <= reach, best.map({ distance < $0.1 }) ?? true { best = (dot, distance) }
@@ -84,16 +92,30 @@ public struct WorldMapView: View {
     let dots: [WorldMapDot]
     let selection: String?
     let onSelect: (String) -> Void
+    /// Where a point of the globe is in a frame: the caller's zoomed and moved view.
+    let project: (Double, Double, CGSize) -> CGPoint
+    /// A pinch or a scroll with Option: a factor over 1 zooms in.
+    let onZoom: (Double) -> Void
+    /// A drag moves the view by this many points.
+    let onPan: (CGSize) -> Void
+    @State private var lastDrag = CGSize.zero
+    @State private var hovering = false
+    @State private var monitor: Any?
 
     /// - Parameter land: rings of (longitude, latitude) points; filled with the even-odd rule.
     public init(
         land: [[CGPoint]], dots: [WorldMapDot], selection: String? = nil,
-        onSelect: @escaping (String) -> Void = { _ in }
+        project: ((Double, Double, CGSize) -> CGPoint)? = nil,
+        onSelect: @escaping (String) -> Void = { _ in },
+        onZoom: @escaping (Double) -> Void = { _ in }, onPan: @escaping (CGSize) -> Void = { _ in }
     ) {
         self.land = land
         self.dots = dots
         self.selection = selection
+        self.project = project ?? { WorldMapGeometry.point(longitude: $0, latitude: $1, in: $2) }
         self.onSelect = onSelect
+        self.onZoom = onZoom
+        self.onPan = onPan
     }
 
     public var body: some View {
@@ -103,8 +125,7 @@ public struct WorldMapView: View {
                 var path = Path()
                 for ring in land where ring.count >= 3 {
                     for (index, p) in ring.enumerated() {
-                        let place = WorldMapGeometry.point(
-                            longitude: p.x, latitude: p.y, in: size)
+                        let place = project(p.x, p.y, size)
                         if index == 0 { path.move(to: place) } else { path.addLine(to: place) }
                     }
                     path.closeSubpath()
@@ -112,8 +133,7 @@ public struct WorldMapView: View {
                 context.fill(path, with: .color(Color.av.bgRaised), style: FillStyle(eoFill: true))
                 context.stroke(path, with: .color(Color.av.separator), lineWidth: 0.5)
                 for dot in dots {
-                    let center = WorldMapGeometry.point(
-                        longitude: dot.longitude, latitude: dot.latitude, in: size)
+                    let center = project(dot.longitude, dot.latitude, size)
                     let r = WorldMapGeometry.radius(weight: dot.weight)
                     let rect = CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
                     let colour = dot.hasBlocked ? Color.av.relaxed : Color.av.accent
@@ -129,9 +149,37 @@ public struct WorldMapView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture(coordinateSpace: .local) { location in
-                if let hit = WorldMapGeometry.hit(location, dots: dots, in: size) {
+                if let hit = WorldMapGeometry.hit(
+                    location, dots: dots, in: size,
+                    project: { project($0, $1, size) })
+                {
                     onSelect(hit.id)
                 }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { value in
+                        onPan(
+                            CGSize(
+                                width: value.translation.width - lastDrag.width,
+                                height: value.translation.height - lastDrag.height))
+                        lastDrag = value.translation
+                    }
+                    .onEnded { _ in lastDrag = .zero }
+            )
+            .gesture(MagnifyGesture().onEnded { onZoom($0.magnification) })
+            .onHover { hovering = $0 }
+            .onAppear {
+                // A scroll with Option held over the map zooms it; a plain scroll is left alone.
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+                    guard hovering, event.modifierFlags.contains(.option) else { return event }
+                    onZoom(exp(event.scrollingDeltaY * 0.01))
+                    return nil
+                }
+            }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
             }
             .accessibilityRepresentation {
                 VStack {

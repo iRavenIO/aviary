@@ -49,9 +49,30 @@ public struct NetworkMapSummary: Equatable, Sendable {
     public let unlocated: Int
     public let total: Int
     public let precision: MapPrecision
+    /// The map was built from the events of a selected range, joined to the daemon's destinations
+    /// by host name (the destinations have no times).
+    public let joinedByHost: Bool
+
+    public init(
+        dots: [MapDot], unlocated: Int, total: Int, precision: MapPrecision,
+        joinedByHost: Bool = false
+    ) {
+        self.dots = dots
+        self.unlocated = unlocated
+        self.total = total
+        self.precision = precision
+        self.joinedByHost = joinedByHost
+    }
 
     public static let empty = NetworkMapSummary(
         dots: [], unlocated: 0, total: 0, precision: .country)
+
+    /// The same dots, marked as built from a range by host name.
+    public var joined: NetworkMapSummary {
+        NetworkMapSummary(
+            dots: dots, unlocated: unlocated, total: total, precision: precision,
+            joinedByHost: true)
+    }
 
     /// The one line under the map, or nil when every connection was placed.
     public var unlocatedText: String? {
@@ -122,6 +143,27 @@ public enum NetworkMapModel {
             MapConnection(
                 address: $0.address, name: $0.name, connections: $0.connections,
                 bytes: Int64($0.bytes), blocked: $0.blocked)
+        }
+    }
+
+    /// The events of a range, each given the address of the destination with the same host name
+    /// (an event with a name no destination has is unplaced).
+    public static func connections(
+        from events: [Event], joinedTo destinations: [NetworkDestination]
+    ) -> [MapConnection] {
+        var byName: [String: String] = [:]
+        for destination in destinations {
+            if let name = destination.name?.lowercased(), byName[name] == nil {
+                byName[name] = destination.address
+            }
+        }
+        return connections(from: events).map { connection in
+            var joined = connection
+            joined.address = connection.name.flatMap {
+                byName[EventRows.safe($0, limit: EventRows.hostLimit).lowercased()]
+                    ?? byName[$0.lowercased()]
+            }
+            return joined
         }
     }
 

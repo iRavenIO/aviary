@@ -120,6 +120,22 @@ public struct FinalCheckpoints: Sendable {
     /// the run's change status (H24). A run with no checkpoint, or with a change set already,
     /// is left as it is. A diff failure keeps the checkpoint and records the failure.
     public func makeChangeSet(run: RunID) async -> [String] {
+        let notes = await makeFinalChangeSet(run: run)
+        // Whatever came of it, the run has ended: a live change set must not stay behind as
+        // the run's only one (review M3). The final set already took its first-seen times.
+        await dropLiveChangeSets(run: run)
+        return notes
+    }
+
+    private func dropLiveChangeSets(run: RunID) async {
+        do {
+            try await database.write { db in try db.deleteLiveChangeSets(runId: run) }
+        } catch {
+            log("Run \(run.rawValue): the live changes could not be removed: \(error)")
+        }
+    }
+
+    private func makeFinalChangeSet(run: RunID) async -> [String] {
         let state: (Checkpoint?, [ChangeSet], CheckpointSummary?, Run?)
         do {
             state = try await database.read { db in
@@ -134,7 +150,8 @@ public struct FinalCheckpoints: Sendable {
             log("Run \(run.rawValue): the checkpoint record could not be read: \(error)")
             return ["The changes could not be listed: the run's records could not be read."]
         }
-        guard let checkpoint = state.0, state.1.isEmpty else { return [] }
+        // A live change set (a turn's) does not count: the final one replaces it.
+        guard let checkpoint = state.0, state.1.allSatisfy(\.isLive) else { return [] }
         var summary = state.2 ?? CheckpointSummary()
         summary.diffFailure = nil
         let settings = CheckpointRunSettings(effectiveConfig: state.3?.effectiveConfig)
@@ -152,6 +169,8 @@ public struct FinalCheckpoints: Sendable {
                 runId: run, checkpointN: checkpoint.n, incomplete: !checkpoint.complete,
                 createdAt: now())
             summary.changeSet = id
+            // The final set takes the first-seen times of the live set, which then goes.
+            try? await database.write { db in try db.carryLiveFirstSeen(runId: run, into: id) }
         } catch let failure as DiffFailure {
             summary.diffFailure = failure.message
         } catch {
@@ -173,6 +192,12 @@ public struct FinalCheckpoints: Sendable {
     /// gets one from `runs/<run-id>/workspace/`, marked incomplete; then a checkpoint without
     /// a change set gets its diff. Call it after the workspace was moved out of the VM.
     public func recover(run: RunID) async -> [String] {
+        let notes = await recoverRun(run: run)
+        await dropLiveChangeSets(run: run)
+        return notes
+    }
+
+    private func recoverRun(run: RunID) async -> [String] {
         let restarted = "The daemon restarted during the run."
         do {
             try folders.removePartial(run)

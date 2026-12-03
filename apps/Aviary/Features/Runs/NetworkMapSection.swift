@@ -57,21 +57,63 @@ enum NetworkMapText {
 /// the table to that country; "Show all" clears it.
 struct NetworkMapSection: View {
     let model: RunNetworkModel
+    @State private var viewport = MapViewport()
+    @State private var size = CGSize(width: 600, height: WorldMapView.height)
 
     var body: some View {
         let summary = model.map
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            let clusters = MapClustering.clusters(
+                dots: summary.dots, viewport: viewport, size: size)
             WorldMapView(
                 land: GeoDataLoader.land,
-                dots: summary.dots.map { dot in
+                dots: clusters.map { cluster in
                     WorldMapDot(
-                        id: dot.code, longitude: dot.longitude, latitude: dot.latitude,
-                        weight: dot.weight, hasBlocked: dot.blocked > 0, label: dot.summary)
+                        id: cluster.id, longitude: cluster.longitude, latitude: cluster.latitude,
+                        weight: cluster.weight, hasBlocked: cluster.blocked > 0,
+                        label: cluster.summary)
                 },
                 selection: model.placeFilter,
-                onSelect: { code in
-                    model.placeFilter = model.placeFilter == code ? nil : code
-                })
+                project: { [viewport] lon, lat, size in
+                    viewport.project(longitude: lon, latitude: lat, in: size)
+                },
+                onSelect: { id in
+                    // A merged dot zooms in on its places; a single dot limits the table.
+                    if let cluster = clusters.first(where: { $0.id == id }), !cluster.isSingle {
+                        viewport = MapClustering.fit(cluster, viewport: viewport, size: size)
+                    } else {
+                        model.placeFilter = model.placeFilter == id ? nil : id
+                    }
+                },
+                onZoom: { viewport = viewport.zoomed(by: $0, in: size) },
+                onPan: { viewport = viewport.panned(dx: $0.width, dy: $0.height, in: size) }
+            )
+            .onGeometryChange(for: CGSize.self) {
+                $0.size
+            } action: {
+                size = $0
+            }
+            HStack(spacing: Tokens.Spacing.s) {
+                Button {
+                    viewport = viewport.zoomed(by: 2, in: size)
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("Zoom the map in")
+                Button {
+                    viewport = viewport.zoomed(by: 0.5, in: size)
+                } label: {
+                    Image(systemName: "minus")
+                }
+                .accessibilityLabel("Zoom the map out")
+                Button("World") { viewport = MapViewport() }
+                    .disabled(viewport.isWorld)
+                Text("Zoom changes only the view. Drag to move; Option and scroll to zoom.")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
             if let chosen = summary.dots.first(where: { $0.code == model.placeFilter }) {
                 HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
                     Text(verbatim: NetworkMapText.detail(chosen))
@@ -99,6 +141,15 @@ struct NetworkMapSection: View {
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if summary.joinedByHost {
+                Text(
+                    "With a time range selected, the map uses the connections of that time and "
+                        + "joins them to the places by host name."
+                )
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
             }
             Text(NetworkMapText.places(summary.precision))
                 .avStyle("caption")

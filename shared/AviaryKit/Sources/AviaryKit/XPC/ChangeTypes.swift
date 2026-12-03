@@ -65,8 +65,14 @@ public struct ChangeRow: Codable, Sendable, Equatable {
     public var change: Change
     public var displayPath: String
     public var displayOldPath: String?
+    /// When the file was first seen changed, and in which turn when known. Nil when the daemon
+    /// does not say (an older daemon, or a change set made without it).
+    public var firstSeenAt: EpochMicroseconds?
+    public var firstSeenTurn: Int?
 
-    public init(change: Change) {
+    public init(change: Change, firstSeen: ChangeFirstSeen? = nil) {
+        firstSeenAt = firstSeen?.ts
+        firstSeenTurn = firstSeen?.turn
         self.change = change
         displayPath = ChangePathDisplay.display(change.path)
         displayOldPath = change.oldPath.map(ChangePathDisplay.display)
@@ -255,7 +261,8 @@ public struct ApplyResult: Codable, Sendable, Equatable {
     }
 }
 
-/// `fileDiff(runId, path, checkpoint)` (H16). Only checkpoint 1 exists in v1 (H2).
+/// `fileDiff(runId, path, checkpoint)` (H16). Checkpoint 1 is the run's final checkpoint (H2);
+/// checkpoint 0 is the live workspace of a run that is still running.
 public struct FileDiffRequest: Codable, Sendable, Equatable {
     public var runId: String
     public var path: String

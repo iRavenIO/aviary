@@ -414,6 +414,15 @@ be updated by hand, because DB-IP removes old files. Left open: the parts in
 `docs/adding-an-agent.md` under "Not yet modular", and a third agent permission
 (`acceptEdits`).
 
+### State on 3 December 2026, after M5 wave 5
+
+Wave 5 is built, checked and pushed: turn lines and cut idle time on the lanes ("Turns" is
+the default view), zoom and pan on lanes and map, one time range for the whole run page,
+a live change set at each turn end (plan rulings E53 to E61, amendments C21 and C22), and
+Files and Memory lanes with a Memory tab. Not run: a real VM, `make m4-gate`. The owner
+tests with `docs/owner-test-plan.md`, section 15. Open from the review: cleanup of a
+left-over live set at daemon start; a refresh on the app's request needs protocol 6.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

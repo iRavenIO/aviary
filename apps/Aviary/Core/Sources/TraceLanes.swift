@@ -6,6 +6,10 @@ public enum TraceLaneKind: String, CaseIterable, Sendable {
     case input = "Input"
     case model = "Model"
     case tools = "Tools"
+    /// One mark per tool call that writes a file.
+    case files = "Files"
+    /// The marks of `files` whose path is the agent's memory.
+    case memory = "Memory"
 }
 
 /// How the x axis of the lanes is laid out.
@@ -43,7 +47,7 @@ public struct TraceAxisPoint: Equatable, Sendable {
 }
 
 /// A span of time, for the selection over the lanes. Both ends count.
-public struct TraceTimeRange: Equatable, Sendable {
+public struct TraceTimeRange: Hashable, Sendable {
     public let start: EpochMicroseconds
     public let end: EpochMicroseconds
 
@@ -66,20 +70,96 @@ public struct TraceTimeRange: Equatable, Sendable {
     }
 }
 
+/// A thin line across the lanes where a turn starts.
+public struct TraceTurnLine: Equatable, Sendable {
+    /// "Start" or "Turn 3".
+    public let label: String
+    public let x: Double
+}
+
+/// A stretch of idle time between two turns that the Turns view leaves out: no event of any
+/// kind happened in it, and it is long.
+public struct TraceBreak: Equatable, Sendable {
+    /// Where the turns meet.
+    public let x: Double
+    public let start: EpochMicroseconds
+    public let end: EpochMicroseconds
+
+    public var seconds: TimeInterval { Double(end - start) / 1e6 }
+
+    /// "idle 2h 14m", "idle 45s".
+    public var label: String {
+        let total = Int(min(seconds, 1e9))
+        if total >= 3600 {
+            return "idle \(total / 3600)h \(String(format: "%02d", (total % 3600) / 60))m"
+        }
+        if total >= 60 { return "idle \(total / 60)m \(total % 60)s" }
+        return "idle \(total)s"
+    }
+}
+
 public struct TraceLayout: Equatable, Sendable {
     public let marks: [TraceMark]
+    public let turnLines: [TraceTurnLine]
+    public let breaks: [TraceBreak]
     /// The width of the whole x axis, in the units of the marks; never zero.
     public let total: Double
     /// How x maps to time: piecewise linear, in the order of x. Empty when there are no marks.
     public let axis: [TraceAxisPoint]
 
-    init(marks: [TraceMark], total: Double, axis: [TraceAxisPoint] = []) {
+    init(
+        marks: [TraceMark], total: Double, axis: [TraceAxisPoint] = [],
+        turnLines: [TraceTurnLine] = [], breaks: [TraceBreak] = []
+    ) {
+        self.turnLines = turnLines
+        self.breaks = breaks
         self.marks = marks
         self.total = total
         self.axis = axis
     }
 
     public func marks(in lane: TraceLaneKind) -> [TraceMark] { marks.filter { $0.lane == lane } }
+
+    /// The layout as seen through a window of the axis (zoom and pan): only what falls inside is
+    /// kept, moved so the window starts at 0 and clipped at its edges. The window is not a
+    /// filter of events: the rows below are not touched.
+    public func clipped(to window: ClosedRange<Double>) -> TraceLayout {
+        let low = max(0, window.lowerBound)
+        let high = min(total, window.upperBound)
+        guard high > low, !(low == 0 && high >= total) else { return self }
+        let shifted: [TraceMark] = marks.compactMap { mark in
+            guard mark.end >= low, mark.start <= high else { return nil }
+            return TraceMark(
+                id: mark.id, lane: mark.lane, start: max(mark.start, low) - low,
+                end: min(mark.end, high) - low, failed: mark.failed, running: mark.running,
+                rowId: mark.rowId)
+        }
+        var newAxis: [TraceAxisPoint] = []
+        for piece in pieces where piece.b.x > low && piece.a.x < high {
+            func time(_ x: Double) -> EpochMicroseconds {
+                let part = (x - piece.a.x) / (piece.b.x - piece.a.x)
+                return piece.a.time + EpochMicroseconds(Double(piece.b.time - piece.a.time) * part)
+            }
+            let x0 = max(piece.a.x, low)
+            let x1 = min(piece.b.x, high)
+            newAxis.append(TraceAxisPoint(x: x0 - low, time: time(x0)))
+            newAxis.append(TraceAxisPoint(x: x1 - low, time: time(x1)))
+        }
+        return TraceLayout(
+            marks: shifted, total: high - low, axis: newAxis,
+            turnLines: turnLines.filter { $0.x >= low && $0.x <= high }.map {
+                TraceTurnLine(label: $0.label, x: $0.x - low)
+            },
+            breaks: breaks.filter { $0.x >= low && $0.x <= high }.map {
+                TraceBreak(x: $0.x - low, start: $0.start, end: $0.end)
+            })
+    }
+
+    /// The places of the given times, for marking events (such as the connections of one place)
+    /// across the lanes.
+    public func places(ofTimes times: [EpochMicroseconds]) -> [Double] {
+        times.compactMap { x(at: $0, isStart: true) }.filter { $0 >= 0 && $0 <= total }
+    }
 
     /// The pieces of the axis that have a width.
     private var pieces: [(a: TraceAxisPoint, b: TraceAxisPoint)] {
@@ -155,6 +235,11 @@ public struct TraceTick: Equatable, Sendable {
 /// marks are `user` events, Model spans come from `context` events (end = the event's time,
 /// start = end minus `durationMs`), and Tools spans run from a call to its result.
 public enum TraceLanes {
+    /// An idle stretch is cut out of the Turns view when it is longer than this many seconds ...
+    public static let idleSeconds = 30.0
+    /// ... and longer than this share of the run.
+    public static let idleShare = 0.05
+
     private struct Span {
         let id: Int
         let lane: TraceLaneKind
@@ -181,6 +266,9 @@ public enum TraceLanes {
         let used = events.filter { includeSide || !SessionUse.isSide($0) }
         let contexts = used.filter { $0.kind == .context }.sorted { $0.ts < $1.ts }
 
+        let writeById = Dictionary(
+            FileWrites.writes(from: used).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first })
         var spans: [Span] = []
         var carried = 1
         for event in used.sorted(by: { $0.id < $1.id }) {
@@ -205,11 +293,19 @@ public enum TraceLanes {
                 let ended = partner.map { max($0.ts, event.ts) }
                 let running = partner == nil && event.status == .running
                 let end = ended ?? (running ? max(newest, event.ts) : (event.endTs ?? event.ts))
+                let failed = partner.map { EventRows.isError($0) } ?? EventRows.isError(event)
                 spans.append(
                     Span(
-                        id: event.id, lane: .tools, start: event.ts, end: end,
-                        failed: partner.map { EventRows.isError($0) } ?? EventRows.isError(event),
+                        id: event.id, lane: .tools, start: event.ts, end: end, failed: failed,
                         running: running, rowId: event.id, turn: carried))
+                if let write = writeById[event.id] {
+                    for lane in write.isMemory ? [TraceLaneKind.files, .memory] : [.files] {
+                        spans.append(
+                            Span(
+                                id: event.id, lane: lane, start: event.ts, end: end, failed: failed,
+                                running: running, rowId: event.id, turn: carried))
+                    }
+                }
             default: continue
             }
         }
@@ -226,6 +322,7 @@ public enum TraceLanes {
         var marks: [TraceMark] = []
         var total: Double
         var axis: [TraceAxisPoint] = []
+        var breaks: [TraceBreak] = []
         switch mode {
         case .duration:
             for span in spans {
@@ -257,6 +354,22 @@ public enum TraceLanes {
                 let range = bounds[turn] ?? (origin, latest)
                 axis.append(TraceAxisPoint(x: Double(index), time: range.lo))
                 axis.append(TraceAxisPoint(x: Double(index + 1), time: range.hi))
+                // The Turns view leaves the time between two turns out; when that time is long
+                // and nothing at all happened in it, it gets a break mark with its length.
+                if index + 1 < turns.count, let next = bounds[turns[index + 1]] {
+                    let gap = next.lo - range.hi
+                    let quiet = !events.contains { e in
+                        let end = max(e.ts, e.endTs ?? e.ts)
+                        return end > range.hi && e.ts < next.lo
+                    }
+                    if Double(gap) > idleSeconds * 1_000_000,
+                        Double(gap) > idleShare * Double(latest - origin),
+                        quiet
+                    {
+                        breaks.append(
+                            TraceBreak(x: Double(index + 1), start: range.hi, end: next.lo))
+                    }
+                }
             }
         case .calls:
             let times = contexts.map(\.ts)
@@ -283,7 +396,21 @@ public enum TraceLanes {
                 axis.append(TraceAxisPoint(x: Double(index + 1), time: hi))
             }
         }
-        return TraceLayout(marks: marks, total: total > 0 ? total : 1, axis: axis)
+        // A thin line where each turn starts: the left edge of its first mark. "Start" marks the
+        // beginning of the run when something other than a turn comes first.
+        var firsts: [Int: Double] = [:]
+        for (span, mark) in zip(spans, marks) {
+            firsts[span.turn] = min(firsts[span.turn] ?? .infinity, mark.start)
+        }
+        var lines = firsts.sorted { $0.key < $1.key }.map {
+            TraceTurnLine(label: "Turn \($0.key)", x: $0.value)
+        }
+        if let first = lines.first, first.x > 0.01 * max(total, 1e-9) {
+            lines.insert(TraceTurnLine(label: "Start", x: 0), at: 0)
+        }
+        return TraceLayout(
+            marks: marks, total: total > 0 ? total : 1, axis: axis, turnLines: lines,
+            breaks: breaks)
     }
 
     /// Duration, turns and calls of the whole run, or of `range` when one is selected. Side calls
@@ -332,6 +459,21 @@ public enum TraceLanes {
             guard let time = layout.time(at: layout.total * fraction, isStart: i < n - 1)
             else { return nil }
             return TraceTick(fraction: fraction, label: EventRows.time(time, timeZone: timeZone))
+        }
+    }
+
+    /// The times of the connection events (`net`, `dns`, `blocked`) whose host is one of `hosts`
+    /// (lower case), for marking a place's events across the lanes.
+    public static func hostEventTimes(
+        events: [Event], hosts: Set<String>
+    ) -> [EpochMicroseconds] {
+        guard !hosts.isEmpty else { return [] }
+        return events.compactMap { event in
+            guard EventRows.networkKinds.contains(event.kind),
+                let host = EventRows.textAttr(event, "host"),
+                hosts.contains(EventRows.safe(host, limit: EventRows.hostLimit).lowercased())
+            else { return nil }
+            return event.ts
         }
     }
 

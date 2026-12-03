@@ -12,11 +12,14 @@ struct RunNetworkTab: View {
     let runActive: Bool
     /// A click on a row opens its window (ruling E28).
     let onOpen: (Int) -> Void
+    /// The range shared by the page, shown here too; "Show all" clears it for every tab.
+    let trace: RunTraceModel?
 
     init(
-        model: RunNetworkModel, runActive: Bool, selection: Int? = nil,
+        model: RunNetworkModel, runActive: Bool, selection: Int? = nil, trace: RunTraceModel? = nil,
         onOpen: @escaping (Int) -> Void = { _ in }
     ) {
+        self.trace = trace
         self._model = State(initialValue: model)
         self._selection = State(initialValue: selection)
         self.runActive = runActive
@@ -25,6 +28,7 @@ struct RunNetworkTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            TraceRangeLine(range: trace?.timeRange, onShowAll: { trace?.clearRange() })
             if model.hasMap { NetworkMapSection(model: model) }
             AvScroll(.horizontal, showsIndicators: false) {
                 CoverageStrip(

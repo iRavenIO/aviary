@@ -12,6 +12,37 @@ public enum RunChangesTabText {
     }
 }
 
+/// What the Changes tab needs from the trace for the live change set of a running run.
+public enum LiveChanges {
+    /// The numbers of the turns that have ended: a turn whose model call stopped with
+    /// `end_turn`, and every turn before the newest one (it ended, or the next could not begin).
+    /// Side calls do not count.
+    public static func endedTurns(events: [Event]) -> [Int] {
+        var ended = Set<Int>()
+        var newest = 0
+        for event in events where !SessionUse.isSide(event) {
+            guard let turn = EventRows.intAttr(event, TraceKeys.turn), turn > 0 else { continue }
+            newest = max(newest, turn)
+            if event.kind == .context, EventRows.textAttr(event, TraceKeys.stopReason) == "end_turn"
+            {
+                ended.insert(turn)
+            }
+        }
+        if newest > 1 { ended.formUnion(1..<newest) }
+        return ended.sorted()
+    }
+
+    /// Whether a changed file belongs to the selected time. The time the daemon first saw the
+    /// file changed decides when the row carries it; else a tool call of the range that touched
+    /// the file does (the way of the Memory and Files lanes).
+    public static func matches(row: ChangeRow, range: TraceTimeRange, writes: [FileWrite]) -> Bool {
+        if let seen = row.firstSeenAt { return range.start <= seen && seen <= range.end }
+        return writes.contains {
+            range.overlaps(from: $0.ts, to: $0.endTs) && $0.touches(changePath: row.change.path)
+        }
+    }
+}
+
 /// The Changes tab of one run. It holds the same `ReviewModel` as the Review window, so the
 /// change sets, the diff, Apply, Discard, Undo and the resume are the one piece of logic. The
 /// model is made when the tab is first shown and reads the run again each time it is shown.
@@ -20,6 +51,7 @@ public final class RunChangesTabModel {
     public let runId: String
     public private(set) var review: ReviewModel?
 
+    @ObservationIgnored private var lastEnded = -1
     @ObservationIgnored private let client: (any ChangesClient)?
     @ObservationIgnored private let didChange: (@MainActor () -> Void)?
 
@@ -32,11 +64,31 @@ public final class RunChangesTabModel {
         self.didChange = didChange
     }
 
+    /// The number of files of a live change set, for the tab's label; 0 for any other.
+    public var liveCount: Int {
+        guard let review, review.isLive else { return 0 }
+        return review.rows.count
+    }
+
+    /// The turns that ended are known: the live change set is read again when a turn has ended
+    /// since the last call, and says which turn it is as of. Nothing is sent when the tab has not
+    /// been opened.
+    public func sync(endedTurns: [Int]) async {
+        guard let review else { return }
+        review.liveTurn = endedTurns.max()
+        guard endedTurns.count != lastEnded else { return }
+        lastEnded = endedTurns.count
+        if review.isLive || review.summary == nil { await review.load() }
+        review.liveTurn = endedTurns.max()
+    }
+
     /// Why the tab has nothing to show, when it has no daemon to ask.
     public var unavailableText: String? { client == nil ? RunChangesTabText.notAvailable : nil }
 
     /// The tab is shown: make the model once, and read the run's change set.
-    public func show() async {
+    /// - Parameter endedTurns: the turns that have ended (`LiveChanges.endedTurns`), so the
+    ///   reading made now counts as the one for them.
+    public func show(endedTurns: [Int] = []) async {
         guard let client else { return }
         if review == nil {
             let made = ReviewModel(runId: runId, client: client)
@@ -44,5 +96,8 @@ public final class RunChangesTabModel {
             review = made
         }
         await review?.load()
+        // Opening the tab reads the set; the next turn end reads it again.
+        review?.liveTurn = endedTurns.max()
+        lastEnded = endedTurns.count
     }
 }

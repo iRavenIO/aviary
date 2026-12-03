@@ -28,6 +28,23 @@ public actor ChangeService {
     var busyRoots: Set<String> = []
     /// The apply folders in use, which never read as interrupted.
     var activeFolders: Set<String> = []
+    /// The runs whose live change set is being made (`refreshLive`).
+    var liveBusy: Set<RunID> = []
+    /// The least time between the starts of two live refreshes of one run (review M1). Turn ends
+    /// that come sooner are coalesced into one trailing refresh after the gap.
+    public static let defaultLiveGap: Duration = .seconds(10)
+    var liveGap: Duration = ChangeService.defaultLiveGap
+    var liveLastStart: [RunID: ContinuousClock.Instant] = [:]
+    /// A turn end that came too soon or during a refresh: the newest one waits here.
+    var livePending: [RunID: Int?] = [:]
+    var liveTrailing: Set<RunID> = []
+    var liveLog: (@Sendable (String) -> Void)?
+
+    /// Where the lines of a trailing refresh go (the daemon log).
+    public func setLiveLog(_ log: @escaping @Sendable (String) -> Void) { liveLog = log }
+
+    /// For tests: the gap between live refreshes.
+    func setLiveGap(_ gap: Duration) { liveGap = gap }
 
     public init(
         data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
@@ -154,22 +171,37 @@ public actor ChangeService {
         return ChangeSetPage(
             summary: Self.summary(
                 set, total: total, interrupted: interruptedApplies(run), latest: latest),
-            rows: rows.map(ChangeRow.init),
+            rows: rows.map {
+                ChangeRow(change: $0, firstSeen: set.stats?.firstSeen?[$0.path])
+            },
             nextAfter: fetched.count > limit ? rows.last?.path : nil)
     }
 
     /// The text diff of one row of the run's change set, within av-diff's caps (H6, H16).
     public func fileDiff(_ request: FileDiffRequest) async throws(AviaryError) -> FileDiffReply {
         let run = try Self.runID(request.runId)
-        guard request.checkpoint == CheckpointFolders.number else {
+        guard
+            request.checkpoint == CheckpointFolders.number
+                || request.checkpoint == ChangeSet.liveCheckpointN
+        else {
             throw AviaryError(
-                .invalidState, message: "A run has one checkpoint, number 1, in this version.")
+                .invalidState,
+                message: "A run has one checkpoint, number 1, and its live workspace, number 0.")
         }
         let path = request.path
+        let wanted = request.checkpoint
+        if wanted == ChangeSet.liveCheckpointN {
+            // The live workspace exists for a running run only (review M3).
+            let state = try await db { try $0.run(id: run)?.state }
+            guard let state else { throw Self.unknownRun(run) }
+            guard state == .running else {
+                throw AviaryError(.invalidState, message: "The run is not running.")
+            }
+        }
         let read = try await db { db -> (Bool, Change?) in
             guard try db.run(id: run) != nil else { return (false, nil) }
             for set in try db.changeSets(runId: run).reversed()
-            where set.checkpointN == CheckpointFolders.number {
+            where set.checkpointN == wanted {
                 if let row = try Self.row(db, changeSet: set.id, path: path) {
                     return (true, row)
                 }
@@ -191,9 +223,17 @@ public actor ChangeService {
         // it shows the agent's file as added; the row names the old path.
         let diff: FileDiff
         do {
+            var head = Self.checkpointPath(data, run)
+            if wanted == ChangeSet.liveCheckpointN {
+                // The live head is the VM's share workspace; a run that has no VM has none.
+                let vm = try await db { try $0.run(id: run)?.vmId }
+                guard let vm, let live = Self.liveHead(data, vm) else {
+                    throw AviaryError(.invalidState, message: "The run has no live workspace.")
+                }
+                head = live
+            }
             diff = try await helper.file(
-                base: data.baseline(run).path,
-                head: Self.checkpointPath(data, run), path: row.path)
+                base: data.baseline(run).path, head: head, path: row.path)
         } catch let failure as DiffFailure {
             throw AviaryError(.internal, message: "The diff failed: \(failure.description)")
         } catch {

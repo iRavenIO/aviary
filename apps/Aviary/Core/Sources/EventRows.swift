@@ -82,6 +82,8 @@ public struct NetworkRowText: Identifiable, Equatable, Sendable {
     public let isMetadataOnly: Bool
     public let isInspected: Bool
     public let isError: Bool
+    /// When the request began, in microseconds.
+    public let startMicros: EpochMicroseconds
     /// The country of the address the run connected to, when the table names one.
     public let country: String?
     /// The place the map puts the address in: a country code or a city's id.
@@ -347,7 +349,7 @@ public enum EventRows {
             reason: safe(text(attr(event, ["reason"])), limit: reasonLimit),
             isBlocked: blocked, isMetadataOnly: metadataOnly, isInspected: inspected,
             isError: blocked || event.status == .error || statusNumber >= 400,
-            country: resolved?.countryCode, place: resolved?.id,
+            startMicros: event.ts, country: resolved?.countryCode, place: resolved?.id,
             event: event, timeZone: timeZone)
     }
 

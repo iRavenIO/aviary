@@ -234,4 +234,34 @@ final class XPCChangeTests: XCTestCase {
     func testTheProtocolVersionRoseForTheEventsMethods() {
         XCTAssertEqual(ProtocolVersion.current, 5)
     }
+
+    /// M5 wave 5: the first-seen fields are optional, so a record or reply without them decodes.
+    func testFirstSeenIsOptionalOnStatsAndRows() throws {
+        let oldStats = Data(
+            #"{"added":1,"modified":0,"modeChanged":0,"deleted":0,"renamed":0,"typeChanged":0,"flagged":0,"ignored":0}"#
+                .utf8)
+        XCTAssertNil(try JSONDecoder().decode(ChangeSetStats.self, from: oldStats).firstSeen)
+        let change = Change(changesetId: "c", path: "a.txt", kind: .added)
+        let plain = ChangeRow(change: change)
+        XCTAssertNil(plain.firstSeenAt)
+        let withTime = ChangeRow(change: change, firstSeen: ChangeFirstSeen(ts: 5, turn: 2))
+        let back = try JSONDecoder().decode(
+            ChangeRow.self, from: try JSONEncoder().encode(withTime))
+        XCTAssertEqual(back, withTime)
+        XCTAssertEqual(back.firstSeenTurn, 2)
+        // A row from an older daemon has no such keys.
+        var object =
+            try JSONSerialization.jsonObject(with: try JSONEncoder().encode(plain))
+            as! [String: Any]
+        object["firstSeenAt"] = nil
+        object["firstSeenTurn"] = nil
+        let old = try JSONDecoder().decode(
+            ChangeRow.self, from: try JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(old.firstSeenAt)
+        XCTAssertTrue(
+            ChangeSet(
+                id: "l", runId: RunID(generator: ULIDGenerator()), checkpointN: 0,
+                state: .pending, createdAt: 1
+            ).isLive)
+    }
 }

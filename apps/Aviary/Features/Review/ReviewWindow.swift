@@ -145,6 +145,8 @@ struct ReviewView: View {
     @ViewBuilder private var banners: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             if let text = model.warningText { note(text, error: false) }
+            if let text = model.liveNote { note(text, error: false) }
+            if let text = model.filterNote { note(text, error: false) }
             if let text = model.errorText { note(text, error: true) }
             if model.interrupted != nil { interruptedPrompt }
             if let outcome = model.outcome { outcomeView(outcome) }
@@ -275,17 +277,22 @@ struct ReviewView: View {
         HStack(spacing: Tokens.Spacing.s) {
             if model.isBusy { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
-            Button("Discard…") { confirmingDiscard = true }
-                .disabled(!model.canDiscard)
-                .accessibilityLabel("Discard these changes")
+            // The live change set of a running run can be read, not applied or discarded.
+            if !model.isLive {
+                Button("Discard…") { confirmingDiscard = true }
+                    .disabled(!model.canDiscard)
+                    .accessibilityLabel("Discard these changes")
+            }
             Button("Later", action: onLater)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Decide later")
-            Button(model.applyTitle) { Task { await model.apply() } }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!model.canApply)
-                .accessibilityLabel(model.applyTitle)
+            if !model.isLive {
+                Button(model.applyTitle) { Task { await model.apply() } }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!model.canApply)
+                    .accessibilityLabel(model.applyTitle)
+            }
         }
         .padding(Tokens.Spacing.m)
     }
@@ -333,6 +340,11 @@ struct ReviewRowView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let turn = ReviewModel.turnText(row) {
+                    Text(verbatim: turn)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textTertiary)
+                }
                 ForEach(
                     row.change.flags.sorted().filter { $0 != .ignored }, id: \.self
                 ) { flag in
@@ -478,27 +490,38 @@ struct ReviewDiffPane: View {
                     Text("This diff is cut short.")
                         .avStyle("caption").foregroundStyle(Color.av.textSecondary)
                 }
-                ScrollView([.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(diff.hunks.enumerated()), id: \.offset) { _, hunk in
-                            Text(verbatim: ReviewDiffText.hunkHeader(hunk))
-                                .avStyle("mono").foregroundStyle(Color.av.textTertiary)
-                                .padding(.vertical, Tokens.Spacing.xs)
-                            ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
-                                Text(verbatim: ReviewDiffText.line(line))
-                                    .avStyle("mono")
-                                    .foregroundStyle(Self.colour(line.op))
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityLabel("Changed lines")
+                DiffHunksView(diff: diff)
             }
         } else {
             ProgressView().controlSize(.small)
         }
+    }
+
+}
+
+/// The changed lines of one file, as plain text: the Changes tab's diff, and the Memory tab's. A
+/// line from the guest or the agent is never read as markup (ruling E11).
+struct DiffHunksView: View {
+    let diff: FileDiffReply
+
+    var body: some View {
+        AvScroll([.vertical, .horizontal]) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(diff.hunks.enumerated()), id: \.offset) { _, hunk in
+                    Text(verbatim: ReviewDiffText.hunkHeader(hunk))
+                        .avStyle("mono").foregroundStyle(Color.av.textTertiary)
+                        .padding(.vertical, Tokens.Spacing.xs)
+                    ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
+                        Text(verbatim: ReviewDiffText.line(line))
+                            .avStyle("mono")
+                            .foregroundStyle(Self.colour(line.op))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityLabel("Changed lines")
     }
 
     static func colour(_ op: DiffLineOp) -> Color {

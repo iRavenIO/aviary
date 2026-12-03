@@ -8,6 +8,8 @@ enum TraceTab: String, CaseIterable, Hashable {
     case timeline = "Timeline"
     case network = "Network"
     case changes = "Changes"
+    /// The writes to the agent's memory, from its own tool calls.
+    case memory = "Memory"
 }
 
 /// The middle and right columns of trace mode (ruling E14): the trace with its switch, and the
@@ -22,6 +24,9 @@ struct RunTracePage: View {
     /// Files of this run that wait for a decision, for the label of the Changes tab.
     let changesToReview: Int
     @State private var changesTab: RunChangesTabModel?
+    /// The range, the mode and the window of the lanes: one for all the pages of the run.
+    @State private var traceModel: RunTraceModel
+    @State private var memoryTab: MemoryTabModel?
     @State private var timeline: RunTimelineModel?
     @State private var network: RunNetworkModel?
     /// The one feed of the open run: every kind, shared by the three readers.
@@ -39,20 +44,21 @@ struct RunTracePage: View {
     ) {
         let active = Formatting.isActive(run.state)
         let feed = client.map { EventFeed(client: $0, runId: run.id) }
+        let timeline = feed.map { RunTimelineModel(sharing: $0, runActive: active) }
+        let network = client.flatMap { client in
+            feed.map {
+                RunNetworkModel(
+                    client: client, sharing: $0, runActive: active, geo: GeoDataLoader.shared)
+            }
+        }
         self.init(
-            run: run, now: now, showsPanel: showsPanel,
-            timeline: feed.map { RunTimelineModel(sharing: $0, runActive: active) },
-            network: client.flatMap { client in
-                feed.map {
-                    RunNetworkModel(
-                        client: client, sharing: $0, runActive: active, geo: GeoDataLoader.shared)
-                }
-            },
+            run: run, now: now, showsPanel: showsPanel, timeline: timeline, network: network,
             feed: feed, loader: loader,
             settings: policyClient.map { SessionSettingsModel(client: $0, runId: run.id) },
             tab: tab, changesToReview: changesToReview,
             changesTab: RunChangesTabModel(
-                runId: run.id, client: changesClient, didChange: onChangesDecision))
+                runId: run.id, client: changesClient, didChange: onChangesDecision),
+            memoryTab: MemoryTabModel(runId: run.id, loader: loader))
     }
 
     /// For tests: models that are already loaded.
@@ -61,8 +67,16 @@ struct RunTracePage: View {
         network: RunNetworkModel?, feed: EventFeed?, loader: (any EventBlobLoading)? = nil,
         openDetail: Int? = nil, detailStates: [BlobSlot: BlobState] = [:],
         settings: SessionSettingsModel? = nil, tab: Binding<TraceTab> = .constant(.timeline),
-        changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil
+        changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil,
+        memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel()
     ) {
+        // One range for the whole page: a change of it reaches every tab's rows.
+        trace.observeRange { range in
+            timeline?.timeRange = range
+            network?.timeRange = range
+        }
+        self._traceModel = State(initialValue: trace)
+        self._memoryTab = State(initialValue: memoryTab)
         self._tab = tab
         self.changesToReview = changesToReview
         self._changesTab = State(initialValue: changesTab)
@@ -112,7 +126,7 @@ struct RunTracePage: View {
         switch tab {
         case .timeline: timeline?.rows.map(\.id) ?? []
         case .network: network?.rows.map(\.id) ?? []
-        case .changes: []
+        case .changes, .memory: []
         }
     }
 
@@ -143,29 +157,47 @@ struct RunTracePage: View {
                 if let timeline {
                     RunTimelineTab(
                         model: timeline, runActive: runActive, events: feed?.events ?? [],
+                        trace: traceModel, highlightHosts: network?.selectedPlaceHosts ?? [],
                         onOpen: { detailId = $0 })
                 } else {
                     RunTabPlaceholder()
                 }
             case .network:
                 if let network {
-                    RunNetworkTab(model: network, runActive: runActive, onOpen: { detailId = $0 })
+                    RunNetworkTab(
+                        model: network, runActive: runActive, trace: traceModel,
+                        onOpen: { detailId = $0 })
                 } else {
                     RunTabPlaceholder()
                 }
             case .changes:
-                RunChangesContent(model: changesTab, onLater: { tab = .timeline })
+                RunChangesContent(
+                    model: changesTab, onLater: { tab = .timeline }, range: traceModel.timeRange,
+                    writes: FileWrites.writes(from: feed?.events ?? []),
+                    endedTurns: LiveChanges.endedTurns(events: feed?.events ?? []),
+                    onShowAll: { traceModel.clearRange() })
+            case .memory:
+                if let memoryTab {
+                    MemoryTabView(
+                        model: memoryTab, events: feed?.events ?? [], range: traceModel.timeRange,
+                        onShowAll: { traceModel.clearRange() })
+                } else {
+                    RunTabPlaceholder()
+                }
             }
         }
         .padding(.horizontal, Tokens.Spacing.l)
     }
 
     private func title(for tab: TraceTab) -> String {
-        tab == .changes ? RunChangesTabText.title(toReview: changesToReview) : tab.rawValue
+        tab == .changes
+            ? RunChangesTabText.title(toReview: max(changesToReview, changesTab?.liveCount ?? 0))
+            : tab.rawValue
     }
 
     private func symbol(for tab: TraceTab) -> String {
         if tab == .changes { return "plusminus.circle" }
+        if tab == .memory { return "brain" }
         return Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 

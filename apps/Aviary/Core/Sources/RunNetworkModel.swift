@@ -30,6 +30,19 @@ public final class RunNetworkModel {
     /// Only rows of this place (a click on a dot of the map): a country code or a city's id; nil
     /// for all.
     public var placeFilter: String? { didSet { refilter() } }
+    /// Only connections that began in this span; nil for all. It limits the rows and the map.
+    public var timeRange: TraceTimeRange? {
+        didSet {
+            rebuildMap()
+            refilter()
+        }
+    }
+
+    /// The host names (lower case) of the place picked on the map, for marking their events in
+    /// the lanes.
+    public var selectedPlaceHosts: Set<String> {
+        placeFilter.flatMap { id in map.dots.first { $0.id == id }?.hostNames } ?? []
+    }
 
     /// Spec is silent: the coverage counts are read on every fourth poll (about every 2 s).
     public static let coverageEvery = 4
@@ -183,6 +196,23 @@ public final class RunNetworkModel {
     /// them, and only otherwise from the events: their addresses can be the gateway's DNS pool.
     private func rebuildMap() {
         guard let geo else { return }
+        let all = feed.events.filter { EventRows.networkKinds.contains($0.kind) }
+        if let range = timeRange {
+            let inRange = all.filter {
+                range.overlaps(from: $0.ts, to: max($0.ts, $0.endTs ?? $0.ts))
+            }
+            if let destinations = coverage.destinations {
+                map =
+                    NetworkMapModel.summarize(
+                        connections: NetworkMapModel.connections(
+                            from: inRange, joinedTo: destinations),
+                        geo: geo
+                    ).joined
+            } else {
+                map = NetworkMapModel.summarize(events: inRange, geo: geo)
+            }
+            return
+        }
         if let destinations = coverage.destinations {
             map = NetworkMapModel.summarize(
                 connections: NetworkMapModel.connections(from: destinations), geo: geo)
@@ -196,6 +226,7 @@ public final class RunNetworkModel {
     /// hold no real address, so the place's host names decide; otherwise the row's own place.
     private func matches(_ row: NetworkRowText, place: String) -> Bool {
         guard coverage.destinations != nil else { return row.place == place }
+        // With a range the map is built from the events joined by host name, as the rows are.
         guard let dot = map.dots.first(where: { $0.id == place }) else { return false }
         return dot.hostNames.contains(row.host.lowercased())
     }
@@ -209,6 +240,11 @@ public final class RunNetworkModel {
             case .inspected: if !row.isInspected { continue }
             case .metadataOnly: if !row.isMetadataOnly { continue }
             case .blocked: if !row.isBlocked { continue }
+            }
+            if let range = timeRange,
+                !range.overlaps(from: row.startMicros, to: row.startMicros)
+            {
+                continue
             }
             if let place = placeFilter, !matches(row, place: place) { continue }
             if !needle.isEmpty

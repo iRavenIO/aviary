@@ -254,6 +254,16 @@ enum LiveServeServices {
                     homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
                     dataFolder: setup.folder.root.path)))
         for line in await changes.start() { setup.log.write(line) }
+        // M5 wave 5: when a turn ends, the run's live change set is made (one at a time per run).
+        let turnLog = setup.log
+        await changes.setLiveLog { line in turnLog.write(line) }
+        live.sink.setTurnEnd { run, turn in
+            Task {
+                if let line = await changes.refreshLive(run: run, turn: turn) {
+                    turnLog.write(line)
+                }
+            }
+        }
 
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,

@@ -147,9 +147,40 @@ public final class ReviewModel {
     /// their group, so the list still shows what the apply did.
     public var groups: [(group: ReviewGroup, rows: [ChangeRow])] {
         ReviewGroup.allCases.compactMap { group in
-            let inGroup = rows.filter { self.group(of: $0) == group }
+            let inGroup = shownRows.filter { self.group(of: $0) == group }
             return inGroup.isEmpty ? nil : (group, inGroup)
         }
+    }
+
+    /// Limits the list to some paths (the files a tool call of the selected range touched). It
+    /// limits what is shown, never what Apply and Discard act on.
+    public var pathFilter: ((String) -> Bool)?
+    /// The same, by row: the time a file was first seen changed, when the row carries it.
+    public var rowFilter: ((ChangeRow) -> Bool)?
+
+    var shownRows: [ChangeRow] {
+        guard pathFilter != nil || rowFilter != nil else { return rows }
+        return rows.filter { isShown($0) }
+    }
+
+    private func isShown(_ row: ChangeRow) -> Bool {
+        (pathFilter?(row.change.path) ?? true) && (rowFilter?(row) ?? true)
+    }
+
+    /// A sentence for a limited list, or nil. Ticked files that are hidden are still applied, so
+    /// the sentence says so.
+    public var filterNote: String? {
+        guard pathFilter != nil || rowFilter != nil else { return nil }
+        let hiddenTicked = rows.filter { row in
+            selection.contains(row.change.path) && !isShown(row)
+        }.count
+        var text =
+            "Showing \(shownRows.count) of \(rows.count) files: those that changed in the selected time."
+        if hiddenTicked > 0 {
+            text +=
+                " \(hiddenTicked) ticked \(hiddenTicked == 1 ? "file is" : "files are") hidden and still counted by Apply."
+        }
+        return text
     }
 
     public var attentionCount: Int {
@@ -196,7 +227,11 @@ public final class ReviewModel {
         diffToken += 1
         let token = diffToken
         do {
-            let reply = try await client.fileDiff(FileDiffRequest(runId: runId, path: path))
+            // The live change set of a running run is checkpoint 0; a final one is checkpoint 1.
+            let reply = try await client.fileDiff(
+                FileDiffRequest(
+                    runId: runId, path: path,
+                    checkpoint: isLive ? ChangeSet.liveCheckpointN : 1))
             guard token == diffToken else { return }
             diff = reply
             shownDiffs.insert(path)
@@ -235,8 +270,26 @@ public final class ReviewModel {
 
     public var interrupted: InterruptedApply? { summary?.interrupted.first }
 
+    /// The change set is the live one of a running run: it can be read, not applied or discarded.
+    public var isLive: Bool { summary?.changeSet.isLive == true }
+
+    /// The turn whose end the live change set is as of; the Changes tab sets it from the trace.
+    public var liveTurn: Int?
+
+    /// The line over a live change set, or nil for any other.
+    public var liveNote: String? {
+        guard isLive else { return nil }
+        let when = liveTurn.map { ", as of the end of turn \($0)" } ?? ""
+        return "Changes so far\(when). They can be applied when the run ends."
+    }
+
+    /// "Turn 2" for a file whose first change was seen in a turn the daemon named.
+    public static func turnText(_ row: ChangeRow) -> String? {
+        row.firstSeenTurn.map { "Turn \($0)" }
+    }
+
     public var canApply: Bool {
-        guard !isBusy, interrupted == nil, let summary else { return false }
+        guard !isLive, !isBusy, interrupted == nil, let summary else { return false }
         let state = summary.changeSet.state
         return !selection.isEmpty && unresolvedConflicts.isEmpty
             && (state == .pending || state == .partial)
@@ -284,7 +337,7 @@ public final class ReviewModel {
     }
 
     public var canDiscard: Bool {
-        guard !isBusy, interrupted == nil, let summary else { return false }
+        guard !isLive, !isBusy, interrupted == nil, let summary else { return false }
         return summary.changeSet.state == .pending || summary.changeSet.state == .partial
     }
 

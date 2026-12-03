@@ -850,3 +850,28 @@ Before testing: quit Aviary, then run `make geo-data` once (downloads 85 MB) and
 - The map with a real run's destinations, and the app with the city table bundled.
 - `aviary claude-code run` against a real daemon.
 - `make m4-gate` was not run in this wave.
+
+## 15. Wave 5: turns, zoom, one time range, live Changes, Files and Memory (3 December 2026)
+
+Install: `make install-preview`, then start a run with two or more turns and a pause between.
+
+1. Timeline tab. Expected: lines "Start", "Turn 1", "Turn 2" across the lanes; the view is
+   "Turns" and a long pause shows as a break mark with its length. "Duration" shows the
+   full axis.
+2. Zoom with +, -, Option-scroll or pinch; drag to pan; "Fit". Expected: the rows below do
+   not change. "Latest" returns to the present.
+3. Send a prompt with nothing selected. Expected: the lanes move to the new events and the
+   row list scrolls to the new row. Scroll up first: the list does not move.
+4. Drag a range on the lanes, then open Network, Changes and Memory. Expected: each shows
+   the range line and only what happened in it; "Show all" clears it. On the map, zoom and
+   pan work; picking a place marks its events in the lanes.
+5. Ask the agent to add a file and wait for the turn to end, with the run still running.
+   Expected: Changes shows the file with "Changes so far, as of the end of turn N", and no
+   Apply or Discard. Run `git status` in the project: nothing new from Aviary.
+6. End the run. Expected: the same files, now with Apply and Discard.
+7. Ask the agent to remember something. Expected: a mark on the "Memory" lane and a diff
+   in the Memory tab. Each file edit shows on the "Files" lane.
+
+Not verified by anyone: a real VM turn with a live refresh, a refresh racing the end of a
+run, real drag, pinch and scroll, VoiceOver, the light appearance. The render of the live
+Changes tab does not draw its file list (the renders do not draw scroll views).

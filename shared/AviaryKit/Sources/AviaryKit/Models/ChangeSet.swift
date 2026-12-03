@@ -73,6 +73,18 @@ public struct Checkpoint: Sendable, Equatable, Codable {
     }
 }
 
+/// When a changed file was first seen changed in a live run, and in which turn when the turn is
+/// known. Kept in `changesets.stats` (M5 wave 5).
+public struct ChangeFirstSeen: Sendable, Equatable, Codable {
+    public var ts: EpochMicroseconds
+    public var turn: Int?
+
+    public init(ts: EpochMicroseconds, turn: Int? = nil) {
+        self.ts = ts
+        self.turn = turn
+    }
+}
+
 /// The JSON in `changesets.stats`.
 public struct ChangeSetStats: Sendable, Equatable, Codable {
     public var added: Int
@@ -86,12 +98,18 @@ public struct ChangeSetStats: Sendable, Equatable, Codable {
     /// Changes that carry at least one flag other than `ignored`.
     public var flagged: Int
     public var ignored: Int
+    /// By path: when each file was first seen changed, for at most `maxFirstSeen` files. Nil
+    /// for a change set made without it, so an older record still decodes.
+    public var firstSeen: [String: ChangeFirstSeen]?
+    /// The most files `firstSeen` names.
+    public static let maxFirstSeen = 5000
 
     public init(
         added: Int = 0, modified: Int = 0, modeChanged: Int = 0, deleted: Int = 0,
         renamed: Int = 0, typeChanged: Int = 0, addedLines: Int? = nil, removedLines: Int? = nil,
-        flagged: Int = 0, ignored: Int = 0
+        flagged: Int = 0, ignored: Int = 0, firstSeen: [String: ChangeFirstSeen]? = nil
     ) {
+        self.firstSeen = firstSeen
         self.added = added
         self.modified = modified
         self.modeChanged = modeChanged
@@ -128,6 +146,13 @@ public struct ChangeSetStats: Sendable, Equatable, Codable {
 
 /// Spec 13.10, table `changesets`.
 public struct ChangeSet: Sendable, Equatable, Codable {
+    /// The `checkpointN` of the change set of a run that is still running. It compares the
+    /// run's baseline with its live workspace, can be neither applied nor discarded, and gives
+    /// way to the final change set when the run ends.
+    public static let liveCheckpointN = 0
+    /// True for the change set of a run that is still running.
+    public var isLive: Bool { checkpointN == Self.liveCheckpointN }
+
     // Spec is silent: the id type; kept as text.
     public var id: String
     public var runId: RunID

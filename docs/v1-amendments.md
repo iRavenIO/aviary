@@ -478,3 +478,17 @@ lookup uses tables inside the app and makes no network call. The app shows the s
 the tables (DB-IP, CC BY 4.0). With the city table the app is about 89 MB larger; the owner
 accepted up to 300 MB. Places are approximate, and a service behind a CDN shows the CDN's
 place. Reason: the owner wants to see at a glance where traffic goes.
+
+## C21. Changes of a running run (3 December 2026)
+
+The specification computes a run's changes when the run ends. The owner wants to see them
+while the run goes on, and by time range. The daemon now also computes a live change set at
+the end of each turn, read-only, from the VM's shared workspace. It leaves no trace in the
+project folder or its repository, and it cannot be applied or discarded before the run
+ends. Reason: a long run with many turns was a blank Changes tab until its end.
+
+## C22. A Memory tab and lane (3 December 2026)
+
+The run's page gets a "Memory" tab and lane: what the agent wrote to its own memory files,
+as diffs, taken from its tool calls. Reason: the owner wants to follow what an agent
+learns in a run. Writes made another way (a shell command) are not shown; the tab says so.

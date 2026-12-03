@@ -60,6 +60,79 @@ extension GRDB.Database {
         return stored
     }
 
+    // MARK: The live change set of a running run (M5 wave 5)
+
+    /// Replaces the live change set of `runId` with `rows`, in the caller's transaction, and
+    /// returns it. The live set compares the run's baseline with its workspace while the run
+    /// runs (`ChangeSet.liveCheckpointN`). Nothing is written, and nil is returned, when the
+    /// run is not `running` or already has its final change set, so a late refresh cannot
+    /// leave a live set behind. The run's `changeStatus` is not touched.
+    ///
+    /// Each file keeps the time and turn it was first seen changed; a file new in `rows` gets
+    /// `at` and `turn`; a file no longer changed is forgotten.
+    @discardableResult
+    public func replaceLiveChangeSet(
+        runId: RunID, id: String, rows: [Change], turn: Int?, at: EpochMicroseconds
+    ) throws -> ChangeSet? {
+        guard try run(id: runId)?.state == .running else { return nil }
+        let sets = try changeSets(runId: runId)
+        if sets.contains(where: { !$0.isLive }) { return nil }
+        var seen = sets.first(where: \.isLive)?.stats?.firstSeen ?? [:]
+        let paths = Set(rows.map(\.path))
+        seen = seen.filter { paths.contains($0.key) }
+        for row in rows.sorted(by: { $0.path < $1.path }) where seen[row.path] == nil {
+            if seen.count >= ChangeSetStats.maxFirstSeen { break }
+            seen[row.path] = ChangeFirstSeen(ts: at, turn: turn)
+        }
+        try deleteLiveChangeSets(runId: runId)
+        var stats = ChangeSetStats(counting: rows)
+        stats.firstSeen = seen
+        var set = ChangeSet(
+            id: id, runId: runId, checkpointN: ChangeSet.liveCheckpointN,
+            state: ChangeSetState.derive(decisions: rows.map(\.decision)), incomplete: false,
+            stats: stats, createdAt: at)
+        set.decidedAt = nil
+        try set.insert(self)
+        for var row in rows {
+            row.changesetId = id
+            try row.insert(self)
+        }
+        return set
+    }
+
+    /// Removes the live change sets of `runId` and their rows.
+    public func deleteLiveChangeSets(runId: RunID) throws {
+        let ids = try String.fetchAll(
+            self, sql: "SELECT id FROM changesets WHERE runId = ? AND checkpointN = ?",
+            arguments: [runId.rawValue, ChangeSet.liveCheckpointN])
+        for id in ids {
+            try execute(sql: "DELETE FROM changes WHERE changesetId = ?", arguments: [id])
+            try execute(sql: "DELETE FROM changesets WHERE id = ?", arguments: [id])
+        }
+    }
+
+    /// The run's final change set `finalId` takes the first-seen times of the live set for the
+    /// files it names, then the live set goes. Call it in the transaction that made the final
+    /// set, or after it; with no live set it only does nothing.
+    public func carryLiveFirstSeen(runId: RunID, into finalId: String) throws {
+        guard let live = try changeSets(runId: runId).first(where: \.isLive),
+            var final = try changeSet(id: finalId), !final.isLive
+        else { return }
+        let paths = Set(
+            try String.fetchAll(
+                self, sql: "SELECT path FROM changes WHERE changesetId = ?", arguments: [finalId]))
+        let carried = (live.stats?.firstSeen ?? [:]).filter { paths.contains($0.key) }
+        if !carried.isEmpty {
+            var stats = final.stats ?? ChangeSetStats()
+            stats.firstSeen = carried
+            final.stats = stats
+            try execute(
+                sql: "UPDATE changesets SET stats = ? WHERE id = ?",
+                arguments: [try StoredColumn.json(stats), finalId])
+        }
+        try deleteLiveChangeSets(runId: runId)
+    }
+
     public func changeSet(id: String) throws -> ChangeSet? {
         try ChangeSet.fetchOne(self, key: id)
     }
