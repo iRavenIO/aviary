@@ -264,10 +264,12 @@ public final class TerminalLink: @unchecked Sendable {
     }
 }
 
-/// The two daemon calls of the Terminal tab. Tests use a fake.
+/// The daemon calls of the Terminal tab. Tests use a fake.
 public protocol TerminalClient: Sendable {
     func attachTerminal(runId: String) async throws -> TerminalLink
     func stopRun(_ runId: String) async throws -> RunSummary
+    /// Puts a Running run on standby (ruling E83).
+    func pauseRun(runId: String) async throws
 }
 
 extension LiveDaemonClient: TerminalClient {
@@ -294,9 +296,23 @@ public enum TerminalToolbar {
 
     public static func stopEnabled(_ state: RunState) -> Bool { Formatting.isActive(state) }
 
-    /// Pause stays disabled until standby (step 6).
-    public static let pauseEnabled = false
-    public static let pauseHelp = "Comes with standby"
+    /// Pause puts a Running run on standby (ruling E83). A run already on standby, or one that
+    /// has not started or has ended, cannot be paused.
+    public static func pauseEnabled(_ state: RunState) -> Bool { state == .running }
+
+    public static let pauseHelp = "Pause the run"
+
+    /// The state shown in the tab's toolbar: "Standby" for a paused run (ruling E82), else
+    /// nothing, as before.
+    public static func stateLabel(_ state: RunState) -> String? {
+        state == .paused ? "Standby" : nil
+    }
+
+    /// The line under a run on standby. Typing still goes to the agent: the daemon wakes the
+    /// run first (ruling E82).
+    public static func stateNote(_ state: RunState) -> String? {
+        state == .paused ? "Type to wake it." : nil
+    }
 }
 
 /// The state of one Terminal tab: attach, detach and stop.
@@ -312,6 +328,7 @@ public enum TerminalToolbar {
 
     public private(set) var phase = Phase.idle
     public private(set) var stopError: String?
+    public private(set) var pauseError: String?
     public let runId: String
     private let client: (any TerminalClient)?
     private var link: TerminalLink?
@@ -378,6 +395,13 @@ public enum TerminalToolbar {
         guard let client else { return }
         stopError = nil
         do { _ = try await client.stopRun(runId) } catch { stopError = Self.text(error) }
+    }
+
+    /// Puts the run on standby (ruling E83). The terminal stays attached; the next key wakes it.
+    public func pause() async {
+        guard let client else { return }
+        pauseError = nil
+        do { try await client.pauseRun(runId: runId) } catch { pauseError = Self.text(error) }
     }
 
     private func finish(_ link: TerminalLink) {

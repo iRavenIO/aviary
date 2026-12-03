@@ -165,6 +165,11 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// When the run's folder was cleaned up (ruling E90). Nil when it was not, and in a reply
     /// without the key.
     public var cleanedAt: EpochMicroseconds?
+    /// True while a run recorded Paused is on standby (E82, E83): idle, or paused by hand. A
+    /// frame from a terminal, an attach or a Stop wakes it. False while it is paused only for
+    /// the Mac's sleep or low disk space. Nil for a run that is not Paused, and in a reply
+    /// without the key (an older daemon). Protocol 11.
+    public var standby: Bool?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -176,8 +181,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
         cwd: String, profile: String, outputFolder: String? = nil, notes: [String] = [],
         ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil,
         diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
-        diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil
+        diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil,
+        standby: Bool? = nil
     ) {
+        self.standby = standby
         self.id = id
         self.projectId = projectId
         self.agentId = agentId
@@ -201,7 +208,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
         case outputFolder, notes, ending, title, pinned
-        case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt
+        case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
     }
 
     public init(from decoder: any Decoder) throws {
@@ -224,6 +231,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         diskApparentBytes = try c.decodeIfPresent(Int64.self, forKey: .diskApparentBytes)
         diskMeasuredAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .diskMeasuredAt)
         cleanedAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .cleanedAt)
+        standby = try c.decodeIfPresent(Bool.self, forKey: .standby)
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

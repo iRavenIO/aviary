@@ -123,6 +123,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// E83: puts a Running run on standby (`pauseRun`).
+    public func pauseRun(_ runId: String) async throws -> RunSummary {
+        try await call { proxy, call in
+            proxy.pauseRun(runId: runId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func setRunLabel(_ request: SetRunLabelRequest) async throws -> RunSummary {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

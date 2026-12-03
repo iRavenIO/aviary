@@ -20,10 +20,23 @@ protocol RunControlling: Sendable {
     func attach(_ id: RunID) async throws(AviaryError) -> FileHandle
     /// Stops a run as Interrupted and returns when it has ended.
     func stop(_ id: RunID) async throws(AviaryError)
+    /// E83: puts a Running run on standby at once.
+    func pause(_ id: RunID) async throws(AviaryError)
+    /// E82: true while run `id` is on standby.
+    func isStandby(_ id: RunID) async -> Bool
     /// The runs that have not ended.
     var activeRuns: [RunID] { get async }
     /// Marks the runs a dead daemon left as Interrupted (R12). Returns them.
     func recover() async throws(AviaryError) -> [RunID]
+}
+
+extension RunControlling {
+    /// A run control with no standby refuses a Pause.
+    func pause(_ id: RunID) async throws(AviaryError) {
+        throw AviaryError(.invalidState, message: "The run \(id.rawValue) cannot be paused.")
+    }
+
+    func isStandby(_ id: RunID) async -> Bool { false }
 }
 
 extension RunCoordinator: RunControlling {}

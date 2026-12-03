@@ -423,6 +423,21 @@ Files and Memory lanes with a Memory tab. Not run: a real VM, `make m4-gate`. Th
 tests with `docs/owner-test-plan.md`, section 15. Open from the review: cleanup of a
 left-over live set at daemon start; a refresh on the app's request needs protocol 6.
 
+### State on 3 December 2026, after M5 wave 6
+
+Wave 6 is built, checked and pushed in eight commits: live Changes reload and one runs page
+(step 1), the session page with pin, rename and sort (2), a history of each file's changes
+(3), a Terminal tab and runs that go on in the background, with `run -i` and Ctrl-] to leave
+(4, 5b), delete and resume (5), real disk use and clean-up after the Changes are decided
+(5c), standby after 60 s idle and Pause (6). Plans: `docs/plans/m5-wave6-plan.md` and
+`docs/plans/m5-wave6-step5c.md` (rulings E62 to E97), amendments C23 to C32. Protocol 11,
+schema 6. Each daemon step had one independent review and one fix round. Not run: a real VM,
+`make m4-gate`, real login items, real VM pause and resume. The owner tests with
+`docs/owner-test-plan.md`, section 16. Open: review lows L4 and L6 of step 5c; the gateway
+does not report an open exchange, so standby waits for a turn end instead (E95); tests that
+depend on timing fail when other processes push the load average above about 60 (the Go
+`TestSetMode...` tests and four `DiffRunnerTests`); they pass on a rerun when the load drops.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

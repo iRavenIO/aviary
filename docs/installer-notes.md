@@ -141,6 +141,9 @@ The installer needs the same rule.
 | Memory needed per run, and behaviour on an 8 GB Mac | Unknown |
 | Behaviour behind a company proxy, a VPN, or a TLS-inspecting firewall | Unknown |
 | Behaviour when another VM tool (Docker Desktop, UTM, Parallels) runs at the same time | Unknown |
+| A run's folder is mostly APFS clones of the project; `du` and Finder count them in full, the app shows private bytes (a lower bound) | Tested on the development Mac |
+| A run whose Changes are decided loses its working copy and keeps only the files it changed | From the tests |
+| An idle run's VM pauses after 60 s (frees CPU, not memory) | From the tests |
 
 What the installer must do:
 

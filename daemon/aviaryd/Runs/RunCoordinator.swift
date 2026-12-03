@@ -35,6 +35,12 @@ public struct RunCoordinatorParts: Sendable {
     /// The clean-up and the measure at the end of a run (ruling E92). Nil: runs are not
     /// cleaned up.
     public var cleanup: (any RunCleaning)?
+    /// The clock of the runs' standby (E82). Nil is the daemon's clock, which stands still while
+    /// the Mac sleeps.
+    public var standbyClock: (any TelemetryClock)?
+    /// The standby clocks of the running runs, shared with the gateway's records and the live
+    /// change sets (E82).
+    public var standby = StandbyClocks()
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -145,6 +151,8 @@ public actor RunCoordinator {
     private var pausedRuns: Set<RunID> = []
     /// The VMs paused now, for any reason, as the VM manager last said.
     private var pausedVMs: Set<VMID> = []
+    /// The number of the VM manager's pause snapshot applied last (W6-D8 review M2).
+    private var pauseGeneration: UInt64 = 0
     /// The runs whose Stop has begun, the Stop grace included (plan ruling T13, B-7).
     private var stoppingRuns: Set<RunID> = []
     /// Answers to a restore the coordinator gave up waiting for. The guest may still send them;
@@ -293,7 +301,16 @@ public actor RunCoordinator {
     /// Running, or whose Stop has begun, is refused with `invalidState`, one that is not known
     /// with `notFound`, and a run with all its terminals with `capacity`. A run recorded Paused
     /// is live and may be attached (plan ruling T13).
-    public func attach(_ id: RunID) throws(AviaryError) -> FileHandle {
+    public func attach(_ id: RunID) async throws(AviaryError) -> FileHandle {
+        try attachable(id)
+        // E82: an attach resumes a VM on standby first. A resume that fails refuses the attach.
+        try await wakeFromStandby(id, cause: .attach)
+        return try attachable(id).relay.attach()
+    }
+
+    /// The terminal of run `id`, when a terminal may attach to it now.
+    @discardableResult
+    private func attachable(_ id: RunID) throws(AviaryError) -> RunTerminal {
         guard let session = sessions[id] else {
             if reports[id] != nil { throw Self.notRunning(id) }
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
@@ -303,7 +320,7 @@ public actor RunCoordinator {
         else {
             throw Self.notRunning(id)
         }
-        return try terminal.relay.attach()
+        return terminal
     }
 
     static func notRunning(_ id: RunID) -> AviaryError {
@@ -346,12 +363,38 @@ public actor RunCoordinator {
 
     // MARK: Pause (ADR 0007, plan ruling T5)
 
-    /// The VM manager paused or resumed VMs, for disk space or for sleep. `paused` is every VM
-    /// paused now, for any reason. A Running run whose VM is in it is recorded Paused; a Paused
-    /// run whose VM is not is recorded Running again. A run that is not Running yet changes
-    /// when it gets there. A record that cannot be written leaves the run as it was.
+    /// The VM manager paused or resumed VMs, for disk space, for sleep or on standby.
+    /// `snapshot` holds every VM paused now, with its reasons. A Running run whose VM is in it
+    /// is recorded Paused; a Paused run whose VM is not is recorded Running again. A run that
+    /// is not Running yet changes when it gets there. A record that cannot be written leaves
+    /// the run as it was.
+    ///
+    /// W6-D8 review M2: a snapshot older than one applied already is dropped, so a snapshot
+    /// read before a standby change can never undo it. Review L1: a run on standby whose VM no
+    /// longer has the reason `standby` (a resume that passed its limit landed later) is awake.
+    public func vmPauseChanged(_ snapshot: VMPauseSnapshot) async {
+        guard snapshot.generation > pauseGeneration else { return }
+        pauseGeneration = snapshot.generation
+        pausedVMs = snapshot.paused
+        for id in sessions.keys.sorted() {
+            guard let s = sessions[id], s.onStandby, s.standbyWakes == 0, s.standbyPause == nil,
+                let vm = s.vm?.id, !snapshot.standby.contains(vm)
+            else { continue }
+            s.onStandby = false
+            s.standby?.woke()
+            try? await parts.records.recordHostEvent(id, .wake(.lateResume))
+        }
+        await applyPauseToAll()
+    }
+
+    /// The paused VMs from a source that gives no order and no reasons (tests): applied as
+    /// they come.
     public func vmPauseChanged(paused: Set<VMID>) async {
         pausedVMs = paused
+        await applyPauseToAll()
+    }
+
+    private func applyPauseToAll() async {
         for id in sessions.keys.sorted() {
             if let s = sessions[id] { await applyPause(s) }
         }
@@ -373,6 +416,196 @@ public actor RunCoordinator {
             guard s.phase == .running else { return }
             if pause { pausedRuns.remove(s.id) } else { pausedRuns.insert(s.id) }
         }
+    }
+
+    // MARK: Standby (E82, E83)
+
+    /// E83: Pause by hand puts run `id` on standby at once. Resume works as for an idle run:
+    /// a frame to the guest, an attach or a Stop. A run on standby already is left as it is.
+    /// Refused with `invalidState` for a run that is not Running (Queued, Starting, being
+    /// stopped or ended) or whose agent is in its turn (review M1), and with `notFound` for a
+    /// run the daemon does not know.
+    public func pause(_ id: RunID) async throws(AviaryError) {
+        guard let s = sessions[id] else {
+            if reports[id] != nil { throw Self.notPausable(id) }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        // Review L4: a standby pause under way finishes first, so the reply tells its outcome.
+        if let pending = s.standbyPause { _ = await pending.value }
+        guard standbyAllowed(s), let clock = s.standby, let vm = s.vm?.id else {
+            throw Self.notPausable(id)
+        }
+        // A second Pause changes nothing.
+        if s.onStandby { return }
+        if clock.isTurnOpen { throw Self.agentWorking(id) }
+        // A clock that fired but whose call has not come yet: this Pause does the work, and
+        // the call finds it done.
+        if !clock.isStanding {
+            guard clock.markStanding() else {
+                throw clock.isTurnOpen ? Self.agentWorking(id) : Self.notPausable(id)
+            }
+        }
+        if let error = await enterStandby(s, vm: vm, byHand: true) { throw error }
+    }
+
+    /// True while run `id` is recorded Paused and on standby.
+    public func isStandby(_ id: RunID) -> Bool {
+        pausedRuns.contains(id) && sessions[id]?.onStandby == true
+    }
+
+    public static func notPausable(_ id: RunID) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The run \(id.rawValue) is not Running. Only a Running run can be paused.")
+    }
+
+    /// Review M1: a Pause while the agent works could cut its model request.
+    static func agentWorking(_ id: RunID) -> AviaryError {
+        AviaryError(.invalidState, message: "The agent is working. Pause when its turn ends.")
+    }
+
+    /// True while a run may go on standby: Running, and not being stopped or ended.
+    private func standbyAllowed(_ s: RunSession) -> Bool {
+        s.phase == .running && !stoppingRuns.contains(s.id) && !endWorkRuns.contains(s.id)
+            && s.standby?.hasEnded == false
+    }
+
+    private func makeStandby(_ s: RunSession) -> StandbyClock {
+        let id = s.id
+        let clock = StandbyClock(
+            clock: parts.standbyClock ?? SuspendingTelemetryClock(),
+            limit: parts.timings.standbyIdle,
+            wake: { [weak self] in await self?.wakeForTurn(id) },
+            fire: { [weak self] in await self?.standbyFired(id) })
+        s.standby = clock
+        return clock
+    }
+
+    /// Review M1: a turn began while the run was on standby or going on it. A request sent
+    /// just before the VM froze must not wait for a terminal's frame.
+    private func wakeForTurn(_ id: RunID) async {
+        do throws(AviaryError) {
+            try await wakeFromStandby(id, cause: .turn)
+        } catch {
+            // Logged by the wake; the next frame or signal tries again.
+        }
+    }
+
+    /// The clock found the run idle. It marked itself standing already.
+    private func standbyFired(_ id: RunID) async {
+        guard let s = sessions[id], let clock = s.standby else { return }
+        // A wake, or a Pause by hand that did the work, may have come between the clock's
+        // decision and now.
+        guard clock.isStanding, !s.onStandby, s.standbyPause == nil else { return }
+        guard standbyAllowed(s), !clock.isTurnOpen, let vm = s.vm?.id else {
+            clock.woke()
+            return
+        }
+        if let error = await enterStandby(s, vm: vm, byHand: false) {
+            parts.log("Run \(id.rawValue): standby did not begin: \(error.message)")
+        }
+    }
+
+    /// Pauses the run's VM on standby and records the run Paused. The clock is marked standing
+    /// already. Returns the error of a pause that did not happen; the clock then counts again.
+    /// The work runs in a task that a wake awaits, so a wake always comes after the pause and
+    /// its records.
+    private func enterStandby(
+        _ s: RunSession, vm: VMID, byHand: Bool
+    ) async -> AviaryError? {
+        let task = Task { () -> AviaryError? in
+            await self.pauseOnStandby(s, vm: vm, byHand: byHand)
+        }
+        s.standbyPause = task
+        let error = await task.value
+        if s.standbyPause == task { s.standbyPause = nil }
+        return error
+    }
+
+    private func pauseOnStandby(
+        _ s: RunSession, vm: VMID, byHand: Bool
+    ) async -> AviaryError? {
+        do throws(AviaryError) {
+            try await parts.vms.pauseStandby(vm)
+        } catch {
+            s.standby?.woke()
+            return error
+        }
+        s.onStandby = true
+        try? await parts.records.recordHostEvent(s.id, .standby(byHand: byHand))
+        await standbyChanged(s, vm: vm, paused: true)
+        return nil
+    }
+
+    /// Review M2: after a standby change the run states follow the VM manager's own snapshot,
+    /// through the ordered path of the other pause changes. A host with no snapshot changes
+    /// this VM alone.
+    private func standbyChanged(_ s: RunSession, vm: VMID, paused: Bool) async {
+        if let snapshot = await parts.vms.pauseSnapshot() {
+            await vmPauseChanged(snapshot)
+            return
+        }
+        if paused { pausedVMs.insert(vm) } else { pausedVMs.remove(vm) }
+        await applyPause(s)
+    }
+
+    /// E82: resumes run `id` from standby, when it is on standby. A pause for sleep or disk
+    /// stays. Throws, with the run still on standby, when the resume failed.
+    func wakeFromStandby(_ id: RunID, cause: RunWakeCause) async throws(AviaryError) {
+        guard let s = sessions[id], let clock = s.standby else { return }
+        // A standby pause under way finishes first, so the resume comes after it.
+        if let pending = s.standbyPause { _ = await pending.value }
+        guard s.onStandby else {
+            // Review L3: the clock decided, but the VM was never paused. No wake is recorded,
+            // and the clock's call finds the run awake.
+            if clock.isStanding, s.standbyPause == nil { clock.woke() }
+            return
+        }
+        guard let vm = s.vm?.id else {
+            s.onStandby = false
+            clock.woke()
+            return
+        }
+        s.standbyWakes += 1
+        let runs: Bool
+        do {
+            runs = try await parts.vms.resumeStandby(vm)
+        } catch {
+            s.standbyWakes -= 1
+            parts.log(
+                "Run \(id.rawValue): the VM could not be resumed from standby: \(error.message)")
+            throw AviaryError(
+                error.code,
+                message: "The run \(id.rawValue) could not be woken from standby: "
+                    + error.message)
+        }
+        s.standbyWakes -= 1
+        // Another caller may have woken it meanwhile: record the wake once.
+        guard s.onStandby else { return }
+        s.onStandby = false
+        clock.woke()
+        try? await parts.records.recordHostEvent(id, .wake(cause))
+        await standbyChanged(s, vm: vm, paused: !runs)
+    }
+
+    /// The run is ending: its clock stops for good, and a VM on standby is resumed. Review L2:
+    /// a resume that fails is tried once more. Returns false when the VM is still on standby;
+    /// the run ends anyway.
+    @discardableResult
+    private func endStandby(_ s: RunSession, cause: RunWakeCause) async -> Bool {
+        guard let clock = s.standby else { return true }
+        clock.end()
+        parts.standby.remove(run: s.id)
+        for attempt in 1...2 {
+            do throws(AviaryError) {
+                try await wakeFromStandby(s.id, cause: cause)
+                return true
+            } catch {
+                // Logged by the wake.
+                if attempt == 2 { return false }
+            }
+        }
+        return false
     }
 
     // MARK: Recovery (R12)
@@ -448,6 +681,10 @@ public actor RunCoordinator {
         // The cleanup runs in a task of its own, so a cancel of the run's task cannot cut it.
         let outcome = finish
         endWorkRuns.insert(s.id)
+        // E82: an ending run never goes on standby, and the save of the agent's state and the
+        // checkpoint need its VM awake. Review L2: a VM that stays on standby is not asked
+        // for the state.
+        if !s.standbyWakeFailed, await !endStandby(s, cause: .stop) { s.standbyWakeFailed = true }
         await Task {
             // Plan ruling T15: the save comes after the agent exits and before the VM stops.
             await self.saveState(s, outcome)
@@ -473,7 +710,14 @@ public actor RunCoordinator {
             try await waitForImage(s)
         }
         try check(s)
-        try FreeSpace.checkRun(freeBytes: try parts.freeBytes())
+        do {
+            try FreeSpace.checkRun(freeBytes: try parts.freeBytes())
+        } catch let error as AviaryError where error.code == .capacity {
+            // Step 4 review M2, W6-D8 review M3: the free-disk refusal is the one that
+            // stopping other runs can help, so it names the runs with no terminal attached.
+            let hint = Self.unattachedHint(unattachedRuns(except: s.id))
+            throw hint.isEmpty ? error : AviaryError(.capacity, message: error.message + " " + hint)
+        }
         guard let image = s.image else {
             throw AviaryError(.internal, message: "The run has no image to boot.")
         }
@@ -499,7 +743,10 @@ public actor RunCoordinator {
         let vm = try await parts.vms.start(
             RunVMStart(
                 runId: s.id, image: image, cpus: s.config.cpus,
-                memoryBytes: s.config.memoryBytes, share: project))
+                memoryBytes: s.config.memoryBytes, share: project,
+                waitingForMemory: { [weak self, id = s.id] in
+                    Task { await self?.waitingForMemory(id) }
+                }))
         s.vm = vm
         watchVM(s, vm.id)
         try await parts.records.setVM(s.id, vm: vm.id)
@@ -528,10 +775,16 @@ public actor RunCoordinator {
         try await awaitHello(s, channels: vm.channels)
         try check(s)
 
+        let standby = makeStandby(s)
         let terminal = try parts.relays.makeRelay(
             guest: vm.channels, handlers: relayHandlers(s.id),
             run: RunRelayContext(
-                runId: s.id, columns: s.request.columns, rows: s.request.rows))
+                runId: s.id, columns: s.request.columns, rows: s.request.rows,
+                standby: StandbyTerminalGate(
+                    clock: standby,
+                    wake: { [id = s.id] () async throws(AviaryError) in
+                        try await self.wakeFromStandby(id, cause: .input)
+                    })))
         s.terminal = terminal
         if s.request.detached == true {
             // E77: nobody holds the first terminal. Closing its client end leaves the relay
@@ -558,6 +811,9 @@ public actor RunCoordinator {
         let started = parts.now()
         try await parts.records.move(s.id, to: .running, startedAt: started, endedAt: nil)
         s.runningSince = started
+        // E82: the idle time counts from the agent's start.
+        parts.standby.register(standby, run: s.id, vm: vm.id)
+        standby.start()
         s.banner = RunBanner.lines(
             agent: s.launch.displayName, project: s.project.name, imageVersion: image.version,
             config: s.config, workspace: workspace, network: parts.network,
@@ -668,6 +924,9 @@ public actor RunCoordinator {
     /// `signal TERM`, then up to the grace for the agent to exit (spec 3.4).
     private func stopAgent(_ s: RunSession, _ cause: RunInterruption) async -> RunFinish {
         stoppingRuns.insert(s.id)
+        // E82: a Stop resumes the VM first, so the agent gets its signal. Review L2: a VM
+        // that stays on standby is not tried again at the run's end.
+        if await !endStandby(s, cause: .stop) { s.standbyWakeFailed = true }
         try? await s.vm?.channels.send(.signal(.term))
         setTimer(s, .graceOver, after: parts.timings.stopGrace)
         while let event = await nextEvent(s) {
@@ -710,6 +969,9 @@ public actor RunCoordinator {
         }
         s.phase = .ending
         pausedRuns.remove(s.id)
+        // Review L5: the coordinator forgets the VM's pause; the manager's next snapshot no
+        // longer holds it either.
+        if let vm = s.vm?.id { pausedVMs.remove(vm) }
         stoppingRuns.remove(s.id)
         s.timer?.cancel()
         s.pump?.cancel()
@@ -871,6 +1133,46 @@ public actor RunCoordinator {
         // M3: the kind of the failure reaches the client (`capacity` is exit 69).
         if let error = error as? AviaryError { return .failed(error.message, code: error.code) }
         return .failed("The run failed: \(error)")
+    }
+
+    /// The Running runs, other than `except`, with no terminal attached, oldest first.
+    private func unattachedRuns(except: RunID) -> [RunID] {
+        sessions.values
+            .filter { s in
+                s.id != except && s.phase == .running && !stoppingRuns.contains(s.id)
+                    && s.terminal.map({ $0.relay.terminalCount == 0 }) == true
+            }
+            .map(\.id).sorted()
+    }
+
+    /// Spec is silent on the wording (step 4 review M2): the sentence added to a `capacity`
+    /// refusal. It names at most `unattachedLimit` runs, each with the command that stops it.
+    static func unattachedHint(_ runs: [RunID]) -> String {
+        guard !runs.isEmpty else { return "" }
+        let shown = runs.prefix(unattachedLimit).map { "aviary stop \($0.rawValue)" }
+        var text =
+            "Runs with no terminal attached still hold memory and disk space: "
+            + shown.joined(separator: ", ")
+        if runs.count > unattachedLimit { text += ", and \(runs.count - unattachedLimit) more" }
+        return text + "."
+    }
+
+    static let unattachedLimit = 5
+
+    /// W6-D8 review M3: the start waits for memory that other runs hold. The client hears it as
+    /// progress, with the runs that hold memory while nobody is attached.
+    private func waitingForMemory(_ id: RunID) {
+        guard let s = sessions[id] else { return }
+        s.progress(
+            RunProgress(runId: id.rawValue, text: Self.memoryWaitText(unattachedRuns(except: id))))
+    }
+
+    /// Spec is silent on the wording (review M3): the progress line of a start that waits for
+    /// memory.
+    static func memoryWaitText(_ runs: [RunID]) -> String {
+        let wait = "Waiting for memory: other runs hold it. The run starts when one ends."
+        let hint = unattachedHint(runs)
+        return hint.isEmpty ? wait : wait + " " + hint
     }
 
     private static func failing(
@@ -1393,6 +1695,13 @@ extension RunCoordinator {
         if case .failed = result { return }
         if s.vmStopped {
             note(s, "The agent's state was not saved: the VM had stopped.")
+            return
+        }
+        // Review L2: a frozen VM would hold the save until its limit.
+        if s.standbyWakeFailed {
+            let reason = "the VM could not be woken from standby"
+            note(s, "The agent's state was not saved: \(reason).")
+            try? await parts.records.recordHostEvent(s.id, .wakeFailed(reason))
             return
         }
         // Ruling T16, C-4: a home whose restore did not end well may be empty or half filled.

@@ -149,8 +149,24 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
         #expect(!TerminalToolbar.playEnabled(.completed, attached: false))
         #expect(TerminalToolbar.stopEnabled(.running))
         #expect(!TerminalToolbar.stopEnabled(.failed))
-        #expect(!TerminalToolbar.pauseEnabled)
-        #expect(TerminalToolbar.pauseHelp == "Comes with standby")
+        #expect(TerminalToolbar.pauseEnabled(.running))
+        #expect(!TerminalToolbar.pauseEnabled(.paused))
+        #expect(!TerminalToolbar.pauseEnabled(.completed))
+        #expect(!TerminalToolbar.pauseEnabled(.failed))
+        #expect(!TerminalToolbar.pauseEnabled(.interrupted))
+        #expect(!TerminalToolbar.pauseEnabled(.queued))
+        #expect(TerminalToolbar.pauseHelp == "Pause the run")
+    }
+
+    /// A paused run is on standby (ruling E82); the tab says how to wake it.
+    @Test func pausedRunShowsStandby() {
+        #expect(TerminalToolbar.stateLabel(.paused) == "Standby")
+        #expect(TerminalToolbar.stateNote(.paused) == "Type to wake it.")
+        #expect(TerminalToolbar.stateLabel(.running) == nil)
+        #expect(TerminalToolbar.stateNote(.running) == nil)
+        // Typing still reaches the run: Play and Stop stay as for a live run.
+        #expect(TerminalToolbar.playEnabled(.paused, attached: false))
+        #expect(TerminalToolbar.stopEnabled(.paused))
     }
 }
 
@@ -289,6 +305,15 @@ private final class FakeTerminalClient: TerminalClient, @unchecked Sendable {
         lock.withLock { stopped.append(runId) }
         throw AviaryError(.internal, message: "Stopped in a test.")
     }
+
+    private var paused: [String] = []
+    var pauses: [String] { lock.withLock { paused } }
+    var pauseFails = false
+
+    func pauseRun(runId: String) async throws {
+        lock.withLock { paused.append(runId) }
+        if pauseFails { throw AviaryError(.internal, message: "The run is not running.") }
+    }
 }
 
 @MainActor @Suite struct RunTerminalModelTests {
@@ -348,5 +373,36 @@ private final class FakeTerminalClient: TerminalClient, @unchecked Sendable {
         await model.stop()
         #expect(fake.stops == ["run_9"])
         #expect(model.stopError == "Stopped in a test.")
+    }
+
+    @Test func pauseCallsTheDaemonWithTheRunId() async throws {
+        let fake = FakeTerminalClient(pair: nil)
+        let model = RunTerminalModel(runId: "run_7", client: fake)
+        await model.pause()
+        #expect(fake.pauses == ["run_7"])
+        #expect(model.pauseError == nil)
+    }
+
+    @Test func pauseKeepsTheError() async throws {
+        let fake = FakeTerminalClient(pair: nil)
+        fake.pauseFails = true
+        let model = RunTerminalModel(runId: "run_7", client: fake)
+        await model.pause()
+        #expect(model.pauseError == "The run is not running.")
+    }
+
+    /// Keys still go to the run while it is paused: the daemon wakes it (ruling E82).
+    @Test func typingStillSendsWhilePaused() async throws {
+        let pair = try Pair()
+        let fake = FakeTerminalClient(pair: pair)
+        let model = RunTerminalModel(runId: "run_7", client: fake)
+        model.attach { _ in }
+        await wait(model, for: .attached)
+        await model.pause()
+        model.send([0x61])
+        let expected = try TerminalFrame.data([0x61]).frame(direction: .toGuest).encoded()
+        #expect(pair.hear(expected.count) == expected)
+        model.detach()
+        pair.end()
     }
 }

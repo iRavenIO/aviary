@@ -912,7 +912,13 @@ run `aviary shims install` again. SwiftTerm is pinned at 1.11.2.
     Discard another session: it is cleaned up too.
 13. Leave a session with undecided changes and restart Aviary. Expected: it stays whole.
 14. Leave a session idle for over a minute. Expected: it shows "Standby"; typing wakes it
-    and the input arrives. Pause does the same at once.
+    and the input arrives. Pause does the same at once. In the list the row says "Paused";
+    the Terminal tab says "Standby" and "Type to wake it."
+15. Ask the agent for a long task and press Pause while it works. Expected: "The agent is
+    working. Pause when its turn ends." The run does not go to standby while the agent
+    works, even past a minute.
+16. Start runs until memory runs short. Expected: the waiting run names the runs that have
+    no terminal open and suggests `aviary stop <id>`.
 
 Not verified by anyone: real login items, real VM pause and resume, the real agent's resume
 flags, private sizes on another Mac, clean-up of a large real project, Ctrl-] in terminals

@@ -123,6 +123,17 @@ final class FakeRuns: RunControlling {
             terminal: FileHandle(fileDescriptor: pair[0], closeOnDealloc: false))
     }
 
+    let paused = Shared<[RunID]>([])
+
+    func pause(_ id: RunID) async throws(AviaryError) {
+        guard active.withLock({ $0.contains(id) }) else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        paused.withLock { $0.append(id) }
+    }
+
+    func isStandby(_ id: RunID) async -> Bool { paused.withLock { $0.contains(id) } }
+
     func stop(_ id: RunID) async throws(AviaryError) {
         guard active.withLock({ $0.contains(id) }) else {
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
@@ -582,6 +593,49 @@ final class RawClient: @unchecked Sendable {
         let summary = try await client.stopRun(id.rawValue)
         #expect(summary.id == id.rawValue)
         #expect(runs.stopped.withLock { $0 } == [id])
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    @Test func pauseRunPausesARunningRun() async throws {
+        let runs = FakeRuns()
+        let id = FakeRuns.newID()
+        runs.active.withLock { $0 = [id] }
+        let fixture = try ServeFixture(runs: runs, stored: [FakeReader.run(id)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let summary = try await client.pauseRun(id.rawValue)
+        #expect(summary.id == id.rawValue)
+        #expect(runs.paused.withLock { $0 } == [id])
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    /// Negative test: an ended run is refused with `invalidState`, an unknown or malformed id
+    /// with `notFound`, and nothing is paused.
+    @Test func pauseRunRefusesARunThatIsNotRunning() async throws {
+        let runs = FakeRuns()
+        let ended = FakeRuns.newID()
+        let fixture = try ServeFixture(runs: runs, stored: [FakeReader.run(ended)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        do {
+            _ = try await client.pauseRun(ended.rawValue)
+            Issue.record("an ended run was paused")
+        } catch let error as AviaryError {
+            #expect(error.code == .invalidState)
+        }
+        for text in [FakeRuns.newID().rawValue, "../../etc/passwd", ""] {
+            do {
+                _ = try await client.pauseRun(text)
+                Issue.record("pauseRun of \"\(text)\" did not fail")
+            } catch let error as AviaryError {
+                #expect(error.code == .notFound)
+            }
+        }
+        #expect(runs.paused.withLock { $0 }.isEmpty)
         client.close()
         #expect(await serving.stop() == DaemonExit.success)
     }

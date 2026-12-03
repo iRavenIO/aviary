@@ -288,11 +288,21 @@ enum LiveServeServices {
             guard !Task.isCancelled else { return }
             for line in await changes.measureUnmeasuredRuns() { turnLog.write(line) }
         }
+        // E82: the runs' standby clocks hear of the gateway's records, follow the agent's turns
+        // (review M1) and wait for a live change set.
+        let standby = StandbyClocks()
+        standby.listen(to: live.sink)
         live.sink.setTurnEnd { run, turn in
+            let blocked = standby.begin(.changeSet, run: run)
             Task {
+                defer { blocked?.end(.changeSet) }
                 if let line = await changes.refreshLive(run: run, turn: turn) {
                     turnLog.write(line)
                 }
+                // Review L5: a refresh that came too soon runs as a trailing one within the
+                // live gap. The block lasts that long, so the trailing one never meets a frozen
+                // VM; the block's end then gives it a full idle limit more.
+                try? await Task.sleep(for: ChangeService.defaultLiveGap)
             }
         }
 
@@ -330,7 +340,9 @@ enum LiveServeServices {
             log: { [log = setup.log] line in log.write(line) },
             checkpoints: checkpoints, history: history, cleanup: changes)
 
-        let coordinator = RunCoordinator(parts: parts)
+        var standbyParts = parts
+        standbyParts.standby = standby
+        let coordinator = RunCoordinator(parts: standbyParts)
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the
         // services do. `close` stops them before the database closes.
         let log = setup.log
@@ -339,7 +351,7 @@ enum LiveServeServices {
             freeBytes: { () throws(AviaryError) -> UInt64 in
                 try FreeSpace.freeBytes(at: setup.folder.root)
             },
-            pauseChanged: { await coordinator.vmPauseChanged(paused: $0) },
+            pauseChanged: { await coordinator.vmPauseChanged($0) },
             log: { log.write($0) })
         watches.start()
 
@@ -1303,7 +1315,7 @@ final class ServeWatches: Sendable {
     private let freeBytes: @Sendable () throws(AviaryError) -> UInt64
     private let clock: any TelemetryClock
     private let diskInterval: Duration
-    private let pauseChanged: @Sendable (Set<VMID>) async -> Void
+    private let pauseChanged: @Sendable (VMPauseSnapshot) async -> Void
     private let log: @Sendable (String) -> Void
     private let tasks = Mutex(Tasks())
     private let ticks: AsyncStream<Void>
@@ -1314,7 +1326,7 @@ final class ServeWatches: Sendable {
         freeBytes: @escaping @Sendable () throws(AviaryError) -> UInt64,
         clock: any TelemetryClock = SuspendingTelemetryClock(),
         diskInterval: Duration = DiskWatch.defaultInterval,
-        pauseChanged: @escaping @Sendable (Set<VMID>) async -> Void,
+        pauseChanged: @escaping @Sendable (VMPauseSnapshot) async -> Void,
         log: @escaping @Sendable (String) -> Void
     ) {
         self.manager = manager
@@ -1379,11 +1391,13 @@ final class ServeWatches: Sendable {
         }
         // One consumer, so the paused sets reach the coordinator in order. Plan ruling T13
         // (review B-6): a driver pause or resume that lands after its limit changes the paused
-        // set too, so it ticks as well.
+        // set too, so it ticks as well. W6-D8 review M2: each snapshot carries the number of
+        // the manager's last pause turn, so the coordinator drops one older than a standby
+        // change it read itself.
         let sync = Task {
             await manager.onLateLanding { tick.yield() }
             for await _ in ticks {
-                await pauseChanged(Set(await manager.pausedVMs))
+                await pauseChanged(await manager.pauseSnapshot)
             }
         }
         tasks.withLock {

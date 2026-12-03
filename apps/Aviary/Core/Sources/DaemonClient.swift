@@ -11,6 +11,9 @@ public protocol DaemonClient: Sendable {
     func listImages() async throws -> [ImageSummary]
     /// Stops one run and returns its new summary.
     func stopRun(_ runId: String) async throws -> RunSummary
+    /// Puts a Running run on standby (rulings E82, E83). Any typing, resize or attach wakes it
+    /// in the daemon.
+    func pauseRun(runId: String) async throws
     /// Sets or clears the title and sets the pin of one run (ruling E69). A nil `title` leaves
     /// it; an empty one clears it. A nil `pinned` leaves the pin. Returns the new summary.
     @discardableResult
@@ -33,6 +36,11 @@ extension DaemonClient {
         -> RunSummary
     {
         throw AviaryError(.internal, message: "This client cannot label runs.")
+    }
+
+    /// A client that does not support pause refuses the call.
+    public func pauseRun(runId: String) async throws {
+        throw AviaryError(.internal, message: "This client cannot pause runs.")
     }
 
     /// A client that does not support delete refuses the call.
@@ -95,6 +103,12 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
 
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await perform { try await $0.stopRun(runId) }
+    }
+
+    /// Spec is silent: the time limit of a pause. The daemon pauses the VM, which can take
+    /// longer than the 2 seconds of a read; 30 seconds. Not sent again after a failure.
+    public func pauseRun(runId: String) async throws {
+        _ = try await perform(limit: 30, retry: false) { try await $0.pauseRun(runId) }
     }
 
     @discardableResult

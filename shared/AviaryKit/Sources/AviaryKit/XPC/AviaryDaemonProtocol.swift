@@ -91,6 +91,15 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
     )
 
+    /// `pauseRun(runId) -> RunSummary` (E83): Pause by hand puts a Running run on standby at
+    /// once. A frame from a terminal, an attach or a Stop wakes it. A run on standby already is
+    /// left as it is. A run that is not Running is refused with `invalidState`, an unknown one
+    /// with `notFound`. Protocol 11.
+    func pauseRun(
+        runId: String,
+        reply: @escaping @Sendable (_ run: Data?, _ error: Data?) -> Void
+    )
+
     /// `setRunLabel(request) -> RunSummary`. `request` is a JSON `SetRunLabelRequest` (ruling E69).
     func setRunLabel(
         _ request: Data,

@@ -542,6 +542,14 @@ agent's saved state and session; the agent definition gains `launch.resumeArgs` 
 `launch.continueArgs`. Reason: old runs filled the list, and the owner wants to go on with a
 conversation (E80, E81).
 
+## C31. Standby and Pause (3 December 2026)
+
+An idle run's VM pauses after 60 s with no terminal input or output, and wakes on the next
+input, resize, attach or Stop; the input then arrives. It never pauses during the agent's
+turn, so a model request is never cut. Pause in the Terminal tab does the same at once, and
+is refused during a turn. Pause frees CPU, not memory. Protocol 11. Reason: idle background
+runs (C23) held CPU with nobody watching (E82, E83, E95).
+
 ## C32. Real run size and clean-up after the end (3 December 2026)
 
 A run shows the space it really holds (its private bytes, a lower bound), with a note that

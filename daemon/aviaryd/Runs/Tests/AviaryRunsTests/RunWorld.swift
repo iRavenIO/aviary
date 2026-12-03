@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTelemetry
 import AviaryVM
 import AviaryWorkspace
 import Foundation
@@ -46,7 +47,9 @@ final class World: Sendable {
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         gateways: any RunGateways = NoRunGateways(), agentCredentials: [RunAgentCredential] = [],
         checkpoints: (any RunCheckpointing)? = nil, resumeArgs: [String]? = nil,
-        continueArgs: [String]? = nil, cleanup: (any RunCleaning)? = nil
+        continueArgs: [String]? = nil, cleanup: (any RunCleaning)? = nil,
+        standbyClock: (any TelemetryClock)? = nil, standbyIdle: Duration = .seconds(60),
+        standby: StandbyClocks? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -66,23 +69,25 @@ final class World: Sendable {
         let free = self.free
         let ids = ULIDGenerator()
         let daemonLog = self.daemonLog
-        coordinator = RunCoordinator(
-            parts: RunCoordinatorParts(
-                records: records, projects: FakeProjects(path: Self.projectPath, log: log),
-                config: config,
-                agents: FakeAgents(
-                    persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
-                    continueArgs: continueArgs),
-                images: images,
-                workspaces: workspaces,
-                vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },
-                now: { Date().epochMicroseconds }, newRunID: { RunID(generator: ids) },
-                sleep: sleep ?? { try await Task.sleep(for: $0) },
-                timings: RunTimings(
-                    helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace,
-                    stateTransfer: stateTransfer),
-                network: network, gateways: gateways, log: { line in daemonLog.add(line) },
-                checkpoints: checkpoints, cleanup: cleanup))
+        var parts = RunCoordinatorParts(
+            records: records, projects: FakeProjects(path: Self.projectPath, log: log),
+            config: config,
+            agents: FakeAgents(
+                persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
+                continueArgs: continueArgs),
+            images: images,
+            workspaces: workspaces,
+            vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },
+            now: { Date().epochMicroseconds }, newRunID: { RunID(generator: ids) },
+            sleep: sleep ?? { try await Task.sleep(for: $0) },
+            timings: RunTimings(
+                helloReport: helloReport, readyWait: readyWait, stopGrace: stopGrace,
+                stateTransfer: stateTransfer, standbyIdle: standbyIdle),
+            network: network, gateways: gateways, log: { line in daemonLog.add(line) },
+            checkpoints: checkpoints, cleanup: cleanup)
+        parts.standbyClock = standbyClock
+        if let standby { parts.standby = standby }
+        coordinator = RunCoordinator(parts: parts)
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }

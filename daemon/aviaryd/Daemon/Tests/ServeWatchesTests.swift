@@ -69,7 +69,7 @@ private final class WatchWorld {
         watches = ServeWatches(
             manager: manager, power: power, freeBytes: fixedFree,
             diskInterval: .milliseconds(5),
-            pauseChanged: { set in changes.withLock { $0.append(set) } },
+            pauseChanged: { snapshot in changes.withLock { $0.append(snapshot.paused) } },
             log: { line in lines.withLock { $0.append(line) } })
     }
 

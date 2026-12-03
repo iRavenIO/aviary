@@ -186,6 +186,17 @@ final class RunSession {
     var pump: Task<Void, Never>?
     var timer: Task<Void, Never>?
     var runningSince: EpochMicroseconds?
+    /// The run's standby clock (E82), from the terminal's start to the run's end.
+    var standby: StandbyClock?
+    /// A standby pause in progress: a wake waits for it, so it never resumes before the pause.
+    var standbyPause: Task<AviaryError?, Never>?
+    /// True from a standby pause that worked until the wake that ended it (W6-D8 review L3):
+    /// only then is a wake recorded.
+    var onStandby = false
+    /// Wakes from standby under way (review L1).
+    var standbyWakes = 0
+    /// The run is ending and its VM could not be woken from standby (review L2).
+    var standbyWakeFailed = false
     var banner = ""
 
     var startResult: Result<RunLaunch, AviaryError>?

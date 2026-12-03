@@ -59,6 +59,18 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(pair.client, nil)
     }
 
+    func pauseRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        if hang { return }
+        var paused = Self.summary
+        paused.standby = true
+        let result: Result<RunSummary, AviaryError> =
+            runId == "run-1"
+            ? .success(paused)
+            : .failure(AviaryError(.invalidState, message: "Run \(runId) is not Running."))
+        let r = XPCEnvelope.reply(result)
+        reply(r.payload, r.error)
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         if hang { return }
         let result: Result<RunSummary, AviaryError> =
@@ -257,6 +269,14 @@ final class XPCRunTests: XCTestCase {
 
         let stopped = try await connection.stopRun("run-1")
         XCTAssertEqual(stopped, FakeDaemon.summary)
+        let paused = try await connection.pauseRun("run-1")
+        XCTAssertEqual(paused.standby, true)
+        do {
+            _ = try await connection.pauseRun("run-2")
+            XCTFail("a run that is not Running was paused")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .invalidState)
+        }
         let list = try await connection.listRuns(RunListRequest(states: [.running]))
         XCTAssertEqual(list, [FakeDaemon.summary])
         let one = try await connection.getRun("run-1")
@@ -421,7 +441,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 10)
+        XCTAssertEqual(ProtocolVersion.current, 11)
     }
 }
 

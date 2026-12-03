@@ -1,0 +1,344 @@
+import AviaryGateway
+import AviaryKit
+import AviaryTelemetry
+import Foundation
+import Synchronization
+
+// Standby (rulings E82, E83). A Running run whose terminal has seen no input and no output for
+// `idleLimit`, with no model exchange open and no checkpoint or live change set being taken,
+// has its VM paused with the reason `standby`. Any frame to the guest, an attach and a Stop
+// resume it first. Pause frees CPU, not memory.
+//
+// The daemon cannot see an exchange that is open: the gateway sends its records (connection,
+// exchange, capture, event) to the daemon when they end or as they stream, never when a request
+// starts. So every gateway record of the run's VM counts as activity, as terminal output does,
+// and `Block.exchange` is there for a source that can tell an open exchange.
+//
+// Standby must never cut a model request (W6-D8 review M1). So the agent's turn blocks the
+// clock: it begins with a line the person submits in a terminal or with a model request of the
+// main thread (the proxy's request events), and ends only with the answer that ends the turn
+// (`end_turn`, the signal that drives the live change set). Fail safe: a turn whose end is
+// never seen keeps the run awake.
+
+/// One run's standby clock. It counts on an injectable clock and calls `fire` once when the run
+/// has been idle for `limit`. After it fired it stays quiet until `woke()`.
+public final class StandbyClock: Sendable {
+    /// E82: how long a run must be idle before it goes on standby.
+    public static let idleLimit: Duration = .seconds(60)
+
+    /// What keeps a run awake while it lasts.
+    public enum Block: String, Sendable, Hashable {
+        /// A model exchange is open.
+        case exchange
+        /// A checkpoint is being taken.
+        case checkpoint
+        /// A live change set is being made.
+        case changeSet
+    }
+
+    private struct State {
+        var lastActivity: Duration
+        var blocks: [Block: Int] = [:]
+        /// The run is ending (Stop, exit, failure, delete): the clock never fires again.
+        var ending = false
+        /// True from the moment standby begins until the VM runs again.
+        var standing = false
+        var fired = 0
+        var task: Task<Void, Never>?
+        /// The agent's turn (review M1).
+        var turn = Turn.closed
+
+        /// A tentative turn older than `tentativeLimit` closes. Its end counts as activity, so
+        /// the idle time starts then.
+        mutating func expireTurn(now: Duration, tentativeLimit: Duration) {
+            guard case .tentative(let since) = turn, now - since >= tentativeLimit else { return }
+            turn = .closed
+            lastActivity = max(lastActivity, since + tentativeLimit)
+        }
+    }
+
+    /// The agent's turn. A submitted line opens it tentatively: the line may never reach the
+    /// model (a shell command, an empty line). A request of the agent's proxy makes it firm
+    /// until `end_turn`.
+    private enum Turn {
+        case closed
+        case tentative(since: Duration)
+        case firm
+    }
+
+    /// How long a turn opened by a line waits for the agent's first request before it closes.
+    public static let tentativeLimit: Duration = .seconds(300)
+
+    private enum Step {
+        case end
+        case wait(Duration)
+        case fire
+    }
+
+    private let clock: any TelemetryClock
+    private let limit: Duration
+    private let tentativeLimit: Duration
+    private let fire: @Sendable () async -> Void
+    private let wake: (@Sendable () async -> Void)?
+    private let state: Mutex<State>
+
+    /// - Parameters:
+    ///   - clock: the clock idle time is counted on. The daemon's stands still while the Mac
+    ///     sleeps, so a Mac's sleep is not idle time.
+    ///   - limit: `idleLimit`; a test passes its own.
+    ///   - fire: called once, on the clock's task, when the run goes on standby.
+    ///   - wake: called on a task of its own when a turn begins while the run is on standby, or
+    ///     going on it: a request sent just before the VM froze must not wait for a frame.
+    public init(
+        clock: any TelemetryClock, limit: Duration = StandbyClock.idleLimit,
+        tentativeLimit: Duration = StandbyClock.tentativeLimit,
+        wake: (@Sendable () async -> Void)? = nil,
+        fire: @escaping @Sendable () async -> Void
+    ) {
+        self.clock = clock
+        self.limit = limit
+        self.tentativeLimit = tentativeLimit
+        self.fire = fire
+        self.wake = wake
+        state = Mutex(State(lastActivity: clock.now()))
+    }
+
+    deinit {
+        state.withLock { $0.task }?.cancel()
+    }
+
+    /// Starts counting from now. A second call does nothing.
+    public func start() {
+        state.withLock { state in
+            guard state.task == nil, !state.ending else { return }
+            state.lastActivity = clock.now()
+            state.task = Task { [weak self] in await self?.run() }
+        }
+    }
+
+    /// Ends the clock for good: it never fires again.
+    public func end() {
+        let task = state.withLock { state -> Task<Void, Never>? in
+            state.ending = true
+            defer { state.task = nil }
+            return state.task
+        }
+        task?.cancel()
+    }
+
+    /// Input, output or network traffic: the idle time starts again.
+    public func activity() {
+        let now = clock.now()
+        state.withLock { $0.lastActivity = now }
+    }
+
+    /// `block` begins. Calls nest; the clock waits until each one has ended.
+    public func begin(_ block: Block) {
+        state.withLock { $0.blocks[block, default: 0] += 1 }
+    }
+
+    /// `block` ended. It counts as activity, so the idle time starts again.
+    public func end(_ block: Block) {
+        let now = clock.now()
+        state.withLock { state in
+            guard let count = state.blocks[block] else { return }
+            if count <= 1 { state.blocks[block] = nil } else { state.blocks[block] = count - 1 }
+            state.lastActivity = now
+        }
+    }
+
+    /// The person submitted a line: the agent's turn may begin. The turn is tentative: it
+    /// closes after `tentativeLimit` unless a request of the agent makes it firm first.
+    public func lineSubmitted() {
+        let now = clock.now()
+        state.withLock { state in
+            state.lastActivity = now
+            if case .firm = state.turn { return }
+            state.turn = .tentative(since: now)
+        }
+    }
+
+    /// The agent's turn began (review M1): the clock does not fire until it ends. A second call
+    /// changes nothing. On standby, `wake` is called.
+    public func turnBegan() {
+        let now = clock.now()
+        let standing = state.withLock { state -> Bool in
+            state.turn = .firm
+            state.lastActivity = now
+            return state.standing && !state.ending
+        }
+        if standing, let wake { Task { await wake() } }
+    }
+
+    /// The agent's turn ended: the idle time starts now.
+    public func turnEnded() {
+        let now = clock.now()
+        state.withLock { state in
+            state.turn = .closed
+            state.lastActivity = now
+        }
+    }
+
+    /// True from a turn's beginning until its end, or until a tentative turn closes.
+    public var isTurnOpen: Bool {
+        let now = clock.now()
+        return state.withLock { state in
+            state.expireTurn(now: now, tentativeLimit: tentativeLimit)
+            if case .closed = state.turn { return false }
+            return true
+        }
+    }
+
+    /// Marks the run as on standby without waiting, for a Pause by hand (E83). False when the
+    /// clock has ended, the run is on standby already or the agent's turn is in progress.
+    public func markStanding() -> Bool {
+        let now = clock.now()
+        return state.withLock { state in
+            state.expireTurn(now: now, tentativeLimit: tentativeLimit)
+            guard case .closed = state.turn else { return false }
+            guard !state.ending, !state.standing else { return false }
+            state.standing = true
+            return true
+        }
+    }
+
+    /// The VM runs again, or standby did not happen: the clock counts from now.
+    public func woke() {
+        let now = clock.now()
+        state.withLock { state in
+            state.standing = false
+            state.lastActivity = now
+        }
+    }
+
+    /// True from the moment standby begins until `woke()`.
+    public var isStanding: Bool { state.withLock { $0.standing } }
+
+    /// True once `end()` was called.
+    public var hasEnded: Bool { state.withLock { $0.ending } }
+
+    /// How many times the clock fired. For tests.
+    public var fireCount: Int { state.withLock { $0.fired } }
+
+    private func run() async {
+        while true {
+            let step = next()
+            switch step {
+            case .end:
+                return
+            case .fire:
+                await fire()
+            case .wait(let wait):
+                do {
+                    try await clock.sleep(for: wait)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func next() -> Step {
+        let now = clock.now()
+        return state.withLock { state -> Step in
+            if state.ending || Task.isCancelled { return .end }
+            // Standing, or blocked: look again after a full limit. The end of a block and a
+            // wake count as activity, so the run never goes on standby early.
+            state.expireTurn(now: now, tentativeLimit: tentativeLimit)
+            if case .tentative(let since) = state.turn {
+                return .wait(min(limit, since + tentativeLimit - now))
+            }
+            if case .firm = state.turn { return .wait(limit) }
+            if state.standing || !state.blocks.isEmpty { return .wait(limit) }
+            let idle = now - state.lastActivity
+            guard idle >= limit else { return .wait(limit - idle) }
+            state.standing = true
+            state.fired += 1
+            return .fire
+        }
+    }
+}
+
+/// The standby clocks of the running runs, by run and by VM, so the gateway's records and the
+/// live change sets reach the right clock (E82). Every call returns at once.
+public final class StandbyClocks: Sendable {
+    private struct State {
+        var byRun: [RunID: StandbyClock] = [:]
+        var byVM: [VMID: StandbyClock] = [:]
+        var vmOfRun: [RunID: VMID] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    public init() {}
+
+    func register(_ clock: StandbyClock, run: RunID, vm: VMID) {
+        state.withLock { state in
+            state.byRun[run] = clock
+            state.byVM[vm] = clock
+            state.vmOfRun[run] = vm
+        }
+    }
+
+    func remove(run: RunID) {
+        state.withLock { state in
+            state.byRun[run] = nil
+            if let vm = state.vmOfRun.removeValue(forKey: run) { state.byVM[vm] = nil }
+        }
+    }
+
+    /// A gateway record of `vm` came: network activity.
+    public func networkActivity(vm: VMID) {
+        state.withLock { $0.byVM[vm] }?.activity()
+    }
+
+    /// `block` begins for run `run`. Returns the clock to end it on, nil for a run with none.
+    public func begin(_ block: StandbyClock.Block, run: RunID) -> StandbyClock? {
+        let clock = state.withLock { $0.byRun[run] }
+        clock?.begin(block)
+        return clock
+    }
+
+    /// An event of `vm` began or ended the agent's turn (review M1).
+    public func turnSignal(vm: VMID, _ signal: RecordSink.TurnSignal) {
+        guard let clock = state.withLock({ $0.byVM[vm] }) else { return }
+        switch signal {
+        case .began: clock.turnBegan()
+        case .ended: clock.turnEnded()
+        }
+    }
+
+    /// Lets the gateway's records of `sink` reach the clocks: each record is activity, and the
+    /// proxy's events begin and end the agent's turn.
+    public func listen(to sink: RecordSink) {
+        sink.setActivity { [weak self] vm in self?.networkActivity(vm: vm) }
+        sink.setTurnSignal { [weak self] vm, signal in self?.turnSignal(vm: vm, signal) }
+    }
+
+    /// The clock of run `run`, for tests.
+    public func clock(run: RunID) -> StandbyClock? { state.withLock { $0.byRun[run] } }
+}
+
+/// The gate a run's terminal fan-out asks before each frame to the guest (E82).
+struct StandbyTerminalGate: TerminalStandbyGate {
+    let clock: StandbyClock
+    let wake: @Sendable () async throws(AviaryError) -> Void
+
+    func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError) {
+        clock.activity()
+        if clock.isStanding { try await wake() }
+        if Self.submitsLine(frame) { clock.lineSubmitted() }
+    }
+
+    /// True for input that holds a carriage return or a line feed: the person submitted a
+    /// line, so the agent's turn may begin (review M1). Keys typed before it, a terminal's own
+    /// replies and focus reports hold none, so they do not keep the run awake for good.
+    static func submitsLine(_ frame: TerminalFrame) -> Bool {
+        guard case .data(let bytes) = frame else { return false }
+        return bytes.contains(0x0D) || bytes.contains(0x0A)
+    }
+
+    func guestOutput() {
+        clock.activity()
+    }
+}

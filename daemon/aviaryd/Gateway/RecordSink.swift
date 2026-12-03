@@ -204,6 +204,18 @@ public final class RecordSink: Sendable {
     private let state = Mutex(State())
     /// Called after the batch that holds the end of a turn is written (M5 wave 5).
     private let turnEnd = Mutex<(@Sendable (RunID, Int?) -> Void)?>(nil)
+    /// Called for each record of a VM, before it is stored (E82).
+    private let activity = Mutex<(@Sendable (VMID) -> Void)?>(nil)
+    /// Called, in the order the records come, when an event of a VM begins or ends a turn (E82).
+    private let turnSignal = Mutex<(@Sendable (VMID, TurnSignal) -> Void)?>(nil)
+
+    /// What an event of the proxy says about the agent's turn (E82).
+    public enum TurnSignal: Sendable, Equatable {
+        /// A model request of the main thread: the agent is working.
+        case began
+        /// The model's answer ended the turn (`end_turn`, not a side call).
+        case ended
+    }
 
     /// - Parameters:
     ///   - database: the daemon's database.
@@ -233,6 +245,29 @@ public final class RecordSink: Sendable {
     /// turn's number when the event names it. It must return quickly.
     public func setTurnEnd(_ handler: @escaping @Sendable (RunID, Int?) -> Void) {
         turnEnd.withLock { $0 = handler }
+    }
+
+    /// Sets the function told of each record a helper of a VM sends, the CA certificate aside:
+    /// the VM's network is in use, so its run is not idle (E82). Only the VM id is passed, never
+    /// the record. It runs on the caller of `receive` and must return at once.
+    public func setActivity(_ handler: @escaping @Sendable (VMID) -> Void) {
+        activity.withLock { $0 = handler }
+    }
+
+    /// Sets the function told, in the order the records come and before they are stored, when an
+    /// event of the proxy begins or ends the agent's turn (E82). A request of the main thread
+    /// begins it: the proxy sends the request's events once its body has ended, before the
+    /// answer. The answer that ends a turn ends it. Only the VM id and the signal are passed,
+    /// never the record. It runs on the caller of `receive` and must return at once.
+    public func setTurnSignal(_ handler: @escaping @Sendable (VMID, TurnSignal) -> Void) {
+        turnSignal.withLock { $0 = handler }
+    }
+
+    /// The turn signal of `event`, nil for an event that is neither.
+    static func turnSignal(of event: GatewayEvent) -> TurnSignal? {
+        if !turnEnds(in: [event]).isEmpty { return .ended }
+        if event.origin == "request", event.attrs["side"] == nil { return .began }
+        return nil
     }
 
     /// The runs and turns of the events in `chunk` that end a turn.
@@ -281,6 +316,12 @@ public final class RecordSink: Sendable {
     /// Takes one record of a helper of `vm`. Never waits for the database.
     public func receive(vm: VMID, record: GatewayRecord) {
         if case .caCertificate = record.message { return }
+        activity.withLock { $0 }?(vm)
+        if case .event(let event) = record.message, record.helper == .proxy,
+            let signal = Self.turnSignal(of: event)
+        {
+            turnSignal.withLock { $0 }?(vm, signal)
+        }
         var lines: [String] = []
         let next: Next = state.withLock { s in
             guard let run = s.bindings[vm] else {

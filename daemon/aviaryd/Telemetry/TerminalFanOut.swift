@@ -20,6 +20,17 @@ import os
 // that one task of its own owns. Input from a terminal is never recorded. The tap never blocks
 // the guest, and a recording that fails or falls behind stops alone; the run goes on.
 
+/// What a run's standby asks of its terminal (E82). The fan-out asks `beforeFrame` before each
+/// frame a terminal sends to the guest, and tells `guestOutput` of each piece of output.
+public protocol TerminalStandbyGate: Sendable {
+    /// Counts as input, and resumes the VM first when it is on standby. `frame` is the frame
+    /// about to be sent, so a line the person submits can begin the agent's turn. Throws when
+    /// the resume failed: the frame is then not sent, and its terminal alone is closed.
+    func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError)
+    /// Output from the guest: the idle time starts again. Returns at once.
+    func guestOutput()
+}
+
 /// Where a run's terminal is recorded.
 public struct TerminalRecording: Sendable {
     /// `runs/<run-id>/`; the recorder creates `terminal.cast` in it.
@@ -83,6 +94,7 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
     private let maximumTerminals: Int
     private let legBufferLimit: Int
     private let tap: RecordingTap?
+    private let standby: (any TerminalStandbyGate)?
     private let state: Mutex<State>
 
     /// - Parameters:
@@ -95,6 +107,7 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
     ///   - recordingStopped: called at most once, with a sentence of ours, when the recording
     ///     cannot open or stops. It runs on the recorder's task, never on the guest's path (ruling
     ///     T11). The run is not touched.
+    ///   - standby: the run's standby gate (E82); nil has none.
     public init(
         guest: any TerminalGuestLink, handlers: TerminalRelayHandlers = TerminalRelayHandlers(),
         recording: TerminalRecording? = nil,
@@ -102,9 +115,11 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         lagLimit: Int = TerminalFanOut.lagLimit,
         recordingQueueLimit: Int = TerminalFanOut.recordingQueueLimit,
         scrollbackLimit: Int = TerminalFanOut.scrollbackLimit,
-        recordingStopped: (@Sendable (String) -> Void)? = nil
+        recordingStopped: (@Sendable (String) -> Void)? = nil,
+        standby: (any TerminalStandbyGate)? = nil
     ) {
         self.guest = guest
+        self.standby = standby
         self.handlers = handlers
         state = Mutex(State(ring: OutputRing(capacity: scrollbackLimit)))
         maximumTerminals = max(terminalLimit, 1)
@@ -144,8 +159,11 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
             defer { state.nextLeg += 1 }
             return state.nextLeg
         }
+        let link = LegLink(
+            guest: guest, tap: tap, standby: standby,
+            wakeFailed: { [weak self] reason in self?.wakeFailed(id, reason) })
         let relay = TerminalRelay(
-            clientDescriptor: pair[0], guest: LegLink(guest: guest, tap: tap),
+            clientDescriptor: pair[0], guest: link,
             handlers: legHandlers(id), bufferLimit: legBufferLimit)
         enum Admission { case start, wait, ended, full }
         let admission = state.withLock { state -> Admission in
@@ -219,7 +237,10 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         }
         guard let legs else { return }
         switch frame {
-        case .data(let bytes), .stderr(let bytes): tap?.output(bytes)
+        case .data(let bytes), .stderr(let bytes):
+            tap?.output(bytes)
+            // E82: output from the guest keeps the run awake.
+            standby?.guestOutput()
         default: break
         }
         for leg in legs { leg.receive(frame) }
@@ -246,6 +267,17 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
                 Self.logger.notice("a terminal was closed: \(reason, privacy: .public)")
                 self?.legGone(id, .cut)
             })
+    }
+
+    /// E82: the VM could not be resumed for a frame of terminal `id`. The frame is not sent,
+    /// and this terminal alone is closed before its relay hears of the failure, so the run and
+    /// its other terminals go on. The terminal's client sees its connection close.
+    private func wakeFailed(_ id: Int, _ reason: String) {
+        let relay = state.withLock { $0.legs[id] }
+        Self.logger.notice(
+            "a terminal was closed: the VM could not be resumed: \(reason, privacy: .public)")
+        relay?.close()
+        legGone(id, .cut)
     }
 
     private func legGone(_ id: Int, _ how: Gone) {
@@ -276,12 +308,23 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
 }
 
 /// The guest link a leg sends through. A resize is recorded once the guest has it; input is
-/// never recorded.
+/// never recorded. With a standby gate, each frame waits for the VM's resume first; frames of a
+/// leg go one at a time, so they keep their order while they wait (E82).
 private struct LegLink: TerminalGuestLink {
     let guest: any TerminalGuestLink
     let tap: RecordingTap?
+    let standby: (any TerminalStandbyGate)?
+    let wakeFailed: @Sendable (String) -> Void
 
     func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {
+        if let standby {
+            do {
+                try await standby.beforeFrame(frame)
+            } catch {
+                wakeFailed(error.message)
+                throw error
+            }
+        }
         try await guest.sendTerminal(frame)
         if case .resize(let rows, let columns) = frame {
             tap?.resize(columns: columns, rows: rows)

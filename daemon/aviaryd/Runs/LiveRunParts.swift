@@ -58,6 +58,19 @@ public struct StoredRunRecords: RunRecords {
         try await write { try $0.setRunVM(id: id, vmId: vm) }
     }
 
+    /// E82: a `lifecycle` event of source `host.vm`, trust `host`, with the attribute `event`
+    /// set to `standby` or `wake`, so the trace shows it with the other host events.
+    public func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {
+        let time = now()
+        try await write { db in
+            try db.appendEvent(
+                Event(
+                    runId: id, id: 0, ts: time, kind: .lifecycle, source: .hostVM, trust: .host,
+                    summary: Event.truncatedSummary(event.summary), status: event.status,
+                    attrs: .object(["event": .string(event.name)])))
+        }
+    }
+
     public func setImage(_ id: RunID, image: RunImage) async throws(AviaryError) {
         try await write {
             try $0.setRunImage(
@@ -352,11 +365,16 @@ public struct LiveRunVMHost: RunVMHost {
         // `keepVM` keeps the VM's folder after it stops. The manager would delete the share
         // with it, and the workspace has to move out first. The coordinator deletes the folder
         // itself when it is done.
+        var sinks = VMSinks()
+        if let waiting = request.waitingForMemory {
+            sinks.waitingForMemory = { @Sendable (_: UInt64, _: UInt64) in waiting() }
+        }
         let started = try await manager.start(
             VMStartRequest(
                 role: .run, imageId: request.image.id, sourceDisk: request.image.disk,
                 cpuCount: request.cpus, memorySize: request.memoryBytes, keepVM: true,
-                runId: request.runId, share: request.share))
+                runId: request.runId, share: request.share),
+            sinks: sinks)
         return RunVMHandle(id: started.id, channels: started.channels)
     }
 
@@ -370,6 +388,18 @@ public struct LiveRunVMHost: RunVMHost {
 
     public func recoverAfterRestart() async throws(AviaryError) -> [VMID] {
         try await manager.recoverAfterRestart()
+    }
+
+    public func pauseStandby(_ id: VMID) async throws(AviaryError) {
+        try await manager.pauseForStandby(id)
+    }
+
+    public func resumeStandby(_ id: VMID) async throws(AviaryError) -> Bool {
+        try await manager.resumeFromStandby(id)
+    }
+
+    public func pauseSnapshot() async -> VMPauseSnapshot? {
+        await manager.pauseSnapshot
     }
 }
 
@@ -457,7 +487,7 @@ public struct LiveRunRelays: RunRelayFactory {
             stopped == nil ? nil : { @Sendable reason in stopped?(runId, reason) }
         let fanOut = TerminalFanOut(
             guest: guest, handlers: handlers, recording: recording, lagLimit: bufferLimit,
-            recordingStopped: handler)
+            recordingStopped: handler, standby: run.standby)
         do {
             // The client's handle is the only reference to its end, so the relay sees the
             // client's close.

@@ -224,6 +224,13 @@ The owner's feedback after his real run of wave 4. Tasks: A9 and A10 (app), D6 a
   the Mediums and two Lows. Open: the turn-end check fires per batch (the gap absorbs it);
   no cleanup of a left-over live set at daemon start for runs that recovery does not visit.
 
+## 3h. Wave 6: the owner's points after wave 5 (3 December 2026)
+
+Wave 6 has its own plan: `docs/plans/m5-wave6-plan.md` (rulings E62 to E84, steps 1 to 6,
+the owner's findings F1 to F5 in step 5b) and `docs/plans/m5-wave6-step5c.md` (run size and
+clean-up, rulings E85 to E94). Amendments C23 to C32. Owner test steps: section 16 of
+`docs/owner-test-plan.md`.
+
 ## 4. Done when
 
 - Every acceptance command of T1 to T5 passes, and `make m4-gate` passes.

@@ -75,9 +75,21 @@ struct RunTerminalTab: View {
             IconButton(symbol: "stop.fill", label: "Stop the run") { confirmingStop = true }
                 .disabled(!TerminalToolbar.stopEnabled(run.state) || !model.hasDaemon)
                 .help("Stop the run")
-            IconButton(symbol: "pause.fill", label: "Pause the run") {}
-                .disabled(!TerminalToolbar.pauseEnabled)
-                .help(TerminalToolbar.pauseHelp)
+            IconButton(symbol: "pause.fill", label: TerminalToolbar.pauseHelp) {
+                Task { await model.pause() }
+            }
+            .disabled(!TerminalToolbar.pauseEnabled(run.state) || !model.hasDaemon)
+            .help(TerminalToolbar.pauseHelp)
+            if let label = TerminalToolbar.stateLabel(run.state) {
+                Text(label)
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                if let note = TerminalToolbar.stateNote(run.state) {
+                    Text(note)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
+            }
             Spacer(minLength: 0)
         }
     }
@@ -99,6 +111,7 @@ struct RunTerminalTab: View {
 
     private var statusText: String? {
         if let error = model.stopError { return error }
+        if let error = model.pauseError { return error }
         switch model.phase {
         case .idle, .attached: return nil
         case .connecting: return "Connecting."

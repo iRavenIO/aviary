@@ -138,13 +138,18 @@ public struct VMSinks: Sendable {
     public var console: @Sendable (ConsoleLine) -> Void
     /// The guest channels' handlers: step output, records, the gap hook.
     public var guest: GuestChannelHandlers
+    /// Told once when this start waits for memory, with the bytes it asks for and the bytes
+    /// free when it began to wait (W6-D8 review M3). Runs on the manager; must return at once.
+    public var waitingForMemory: (@Sendable (_ requested: UInt64, _ available: UInt64) -> Void)?
 
     public init(
         console: @escaping @Sendable (ConsoleLine) -> Void = { _ in },
-        guest: GuestChannelHandlers = GuestChannelHandlers()
+        guest: GuestChannelHandlers = GuestChannelHandlers(),
+        waitingForMemory: (@Sendable (_ requested: UInt64, _ available: UInt64) -> Void)? = nil
     ) {
         self.console = console
         self.guest = guest
+        self.waitingForMemory = waitingForMemory
     }
 }
 
@@ -225,6 +230,28 @@ public enum VMManagerEvent: Sendable, Equatable {
     case cleanupFailed(VMID, String)
 }
 
+/// The VMs paused now with their reasons, and the number of the last pause turn that ended
+/// (W6-D8 review M2). Every change to a VM's reasons happens in a pause turn, and the number
+/// grows when a turn ends, so a reader can tell an older snapshot from a newer one and drop the
+/// older. A snapshot read during a turn carries the number from before it; the turn's end
+/// gives a newer one.
+public struct VMPauseSnapshot: Sendable, Equatable {
+    public var generation: UInt64
+    /// The reasons of each paused VM. A VM that runs is not in it.
+    public var reasons: [VMID: Set<VMPauseReason>]
+
+    public init(generation: UInt64, reasons: [VMID: Set<VMPauseReason>]) {
+        self.generation = generation
+        self.reasons = reasons.filter { !$0.value.isEmpty }
+    }
+
+    /// The VMs paused now, for any reason.
+    public var paused: Set<VMID> { Set(reasons.keys) }
+
+    /// The VMs that have the reason `standby`.
+    public var standby: Set<VMID> { Set(reasons.filter { $0.value.contains(.standby) }.keys) }
+}
+
 /// Why a VM is paused (ADR 0007, plan ruling T5). A VM carries a set of them and runs only when
 /// the set is empty, so a wake does not end a pause for disk space, and free space does not end
 /// a pause for sleep.
@@ -236,6 +263,10 @@ public enum VMPauseReason: String, Sendable, Hashable, CaseIterable {
     /// The run is ending and its final checkpoint is being taken (M4 plan ruling H3). Only
     /// `pauseForCheckpoint` adds it and nothing takes it away: the VM is stopped next.
     case checkpoint
+    /// The run has been idle, or the person paused it (E82, E83). Only `pauseForStandby` adds
+    /// it and only `resumeFromStandby` takes it away, so a wake or freed disk space never ends
+    /// a standby, and the end of a standby never ends a pause for sleep or disk.
+    case standby
 }
 
 /// What one `pauseAll` or `resumeAll` did.
@@ -692,6 +723,8 @@ public actor VMManager {
     /// Told after a driver pause or resume that passed its limit has landed (plan ruling T13,
     /// review B-6). Set once by whoever keeps the run states.
     private var lateLandingHandler: (@Sendable () -> Void)?
+    /// Grows by one each time a pause turn ends (W6-D8 review M2).
+    private var pauseGeneration: UInt64 = 1
 
     /// - Parameters:
     ///   - folder: the data folder; VMs live in its `vms/`, build disks in `images/.building/`.
@@ -743,6 +776,14 @@ public actor VMManager {
     /// The VMs paused now, for any reason.
     public var pausedVMs: [VMID] { entries.values.filter(\.isPaused).map(\.id).sorted() }
 
+    /// The paused VMs and their reasons, with the number of the last pause turn that ended
+    /// (W6-D8 review M2).
+    public var pauseSnapshot: VMPauseSnapshot {
+        VMPauseSnapshot(
+            generation: pauseGeneration,
+            reasons: entries.filter { $0.value.isPaused }.mapValues(\.pauseReasons))
+    }
+
     /// Why VM `id` is paused. Empty while it runs, and for an unknown VM.
     public func pauseReasons(of id: VMID) -> Set<VMPauseReason> {
         entries[id]?.pauseReasons ?? []
@@ -791,8 +832,10 @@ public actor VMManager {
         let memory = LinuxConfig.clampedMemorySize(request.memorySize)
         let available = await budget.availableBytes
         let events = self.events
+        let waiting = sinks.waitingForMemory
         let reservation = try await budget.reserve(memory) {
             events(.waitingForMemory(requested: memory, available: available))
+            waiting?(memory, available)
         }
 
         var made = Made()
@@ -1374,7 +1417,75 @@ public actor VMManager {
     /// and a pause that fails or passes `driverCallLimit`. A pause that lands after its limit
     /// is undone, as for `pauseAll`.
     public func pauseForCheckpoint(_ id: VMID) async throws(AviaryError) {
-        let reason = VMPauseReason.checkpoint
+        try await pauseOne(id, reason: .checkpoint, message: Self.checkpointMessage)
+    }
+
+    /// Spec is silent on the wording: the `paused` event of a VM put on standby (E82).
+    static let standbyMessage = "Paused on standby: the run was idle or paused by hand."
+
+    /// E82, E83: pauses VM `id` on standby, under the rules of `pauseForCheckpoint`. A VM paused
+    /// for another reason only gains `standby`; a VM that has it already is left as it is.
+    /// Throws, with the VM running on and without the reason, for an unknown VM, a VM not
+    /// started yet or being stopped, a VM whose earlier pause or resume has not returned, and a
+    /// pause that fails or passes `driverCallLimit`.
+    public func pauseForStandby(_ id: VMID) async throws(AviaryError) {
+        try await pauseOne(id, reason: .standby, message: Self.standbyMessage)
+    }
+
+    /// E82: takes `standby` away from VM `id`. The VM resumes when it has no other reason; a
+    /// pause for sleep, disk or a checkpoint stays. Returns true when the VM runs now. Throws
+    /// for an unknown VM or one being stopped, and when the driver's resume fails or passes
+    /// `driverCallLimit`: the VM then keeps `standby` and stays paused, so the caller may try
+    /// again.
+    @discardableResult
+    public func resumeFromStandby(_ id: VMID) async throws(AviaryError) -> Bool {
+        let reason = VMPauseReason.standby
+        await takePauseTurn()
+        defer { endPauseTurn() }
+        guard let entry = entries[id] else {
+            throw AviaryError(.notFound, message: "No VM \(id.rawValue) runs here.")
+        }
+        guard entry.finishTask == nil else {
+            throw AviaryError(
+                .invalidState, message: "VM \(id.rawValue) is stopping, so it was not resumed.")
+        }
+        entry.resumeAskedAt[reason] = entry.pauseCounts[reason, default: 0]
+        guard entry.pauseReasons.contains(reason) else { return !entry.isPaused }
+        entry.pauseReasons.remove(reason)
+        guard !entry.isPaused else { return false }
+        if entry.callOut {
+            entry.pauseReasons.insert(reason)
+            var ignored = VMPauseChange()
+            fail(entry, Self.busyMessage, into: &ignored)
+            throw AviaryError(.invalidState, message: Self.busyMessage)
+        }
+        var failure: String?
+        await callDrivers([entry], .resume, reason: reason) { entry, outcome in
+            var ignored = VMPauseChange()
+            switch outcome {
+            case .done:
+                await resumed(entry)
+            case .failed(let message):
+                entry.pauseReasons.insert(reason)
+                failure = message
+                fail(entry, message, into: &ignored)
+            case .timedOut:
+                entry.pauseReasons.insert(reason)
+                entry.callOut = true
+                failure = Self.lateMessage(.resume)
+                fail(entry, Self.lateMessage(.resume), into: &ignored)
+            }
+        }
+        if let failure {
+            throw AviaryError(.internal, message: failure)
+        }
+        return true
+    }
+
+    /// Pauses one VM for `reason`; see `pauseForCheckpoint`.
+    private func pauseOne(
+        _ id: VMID, reason: VMPauseReason, message: String
+    ) async throws(AviaryError) {
         await takePauseTurn()
         defer { endPauseTurn() }
         guard let entry = entries[id] else {
@@ -1405,7 +1516,7 @@ public actor VMManager {
             case .done:
                 entry.pauseReasons.insert(reason)
                 entry.pausedSince = clock.now()
-                events(.paused(entry.id, Self.checkpointMessage))
+                events(.paused(entry.id, message))
             case .failed(let message):
                 failure = message
                 fail(entry, message, into: &ignored)
@@ -1653,6 +1764,7 @@ public actor VMManager {
     }
 
     private func endPauseTurn() {
+        pauseGeneration &+= 1
         if pauseWaiters.isEmpty {
             pausing = false
         } else {

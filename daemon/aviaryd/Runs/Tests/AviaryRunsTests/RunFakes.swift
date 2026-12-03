@@ -15,6 +15,7 @@ final class CallLog: Sendable {
     func add(_ line: String) { lines.withLock { $0.append(line) } }
     var all: [String] { lines.withLock { $0 } }
     func has(_ line: String) -> Bool { all.contains(line) }
+    func count(_ line: String) -> Int { all.filter { $0 == line }.count }
     func index(of line: String) -> Int? { all.firstIndex(of: line) }
 }
 
@@ -34,7 +35,15 @@ final class FakeRecords: RunRecords, Sendable {
     /// Every state a `move` asked for, whether or not it was allowed.
     let asked = Mutex<[RunState]>([])
 
+    /// The host events recorded, by name, in order (E82).
+    let hostEvents = Mutex<[String]>([])
+
     init(log: CallLog) { self.log = log }
+
+    func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {
+        hostEvents.withLock { $0.append(event.name) }
+        log.add("records.host.\(event.name)")
+    }
 
     func run(_ id: RunID) -> Run? { state.withLock { $0.runs[id] } }
     func failure(_ id: RunID) -> String? { state.withLock { $0.failure[id] } }
@@ -523,6 +532,11 @@ final class FakeVMHost: RunVMHost, Sendable {
     func start(_ request: RunVMStart) async throws(AviaryError) -> RunVMHandle {
         log.add("vms.start")
         if let error = failStart.withLock({ $0 }) { throw error }
+        // Review M3: the start waits for memory until the test lets it go.
+        if waitForMemory.withLock({ $0 }) {
+            request.waitingForMemory?()
+            while waitForMemory.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        }
         let id = state.withLock { state -> VMID in
             state.count += 1
             return VMID(number: state.count) ?? VMID(rawValue: "vm-\(state.count)")
@@ -563,6 +577,69 @@ final class FakeVMHost: RunVMHost, Sendable {
             }
             if done { waiter.resume() }
         }
+    }
+
+    /// E82: the VMs on standby now.
+    let standing = Mutex<Set<VMID>>([])
+    /// While set, a standby resume fails with this error and the VM stays paused.
+    let failResume = Mutex<AviaryError?>(nil)
+    /// While true, a standby pause waits, so a wake comes while it is under way.
+    let holdPause = Mutex(false)
+
+    /// While true, a start waits for memory (review M3).
+    let waitForMemory = Mutex(false)
+    /// The number of the last standby change, as the VM manager's pause turns (review M2).
+    let generation = Mutex<UInt64>(1)
+    /// While set, a standby pause that fails throws this.
+    let failPause = Mutex<AviaryError?>(nil)
+    /// When set, a standby resume returns as if it timed out, then lands later: the VM runs,
+    /// but the call threw (review L1).
+    let lateResume = Mutex(false)
+    /// When true, the next standby resume fails once, then this turns false (review L2).
+    let failResumeOnce = Mutex(false)
+
+    func pauseStandby(_ id: VMID) async throws(AviaryError) {
+        log.add("vms.pauseStandby")
+        while holdPause.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        if let error = failPause.withLock({ $0 }) { throw error }
+        standing.withLock { _ = $0.insert(id) }
+        generation.withLock { $0 += 1 }
+    }
+
+    func pauseSnapshot() async -> VMPauseSnapshot? {
+        let standing = standing.withLock { $0 }
+        return VMPauseSnapshot(
+            generation: generation.withLock { $0 },
+            reasons: Dictionary(uniqueKeysWithValues: standing.map { ($0, [.standby]) }))
+    }
+
+    /// A late resume lands: the VM runs, and the manager's turn ends.
+    func landLateResume(_ id: VMID) {
+        standing.withLock { _ = $0.remove(id) }
+        generation.withLock { $0 += 1 }
+    }
+
+    func resumeStandby(_ id: VMID) async throws(AviaryError) -> Bool {
+        if let error = failResume.withLock({ $0 }) {
+            log.add("vms.resumeStandby.failed")
+            throw error
+        }
+        if failResumeOnce.withLock({
+            let once = $0
+            $0 = false
+            return once
+        }) {
+            log.add("vms.resumeStandby.failed")
+            throw AviaryError(.internal, message: "The resume failed once.")
+        }
+        if lateResume.withLock({ $0 }) {
+            log.add("vms.resumeStandby.late")
+            throw AviaryError(.internal, message: "The resume passed its time limit.")
+        }
+        log.add("vms.resumeStandby")
+        standing.withLock { _ = $0.remove(id) }
+        generation.withLock { $0 += 1 }
+        return true
     }
 
     func recoverAfterRestart() async throws(AviaryError) -> [VMID] {
@@ -677,6 +754,9 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
 
 final class FakeRelay: RunRelay, Sendable {
     private let log: CallLog
+    /// How many terminals are attached (E82 capacity hint).
+    let terminals = Mutex(1)
+    var terminalCount: Int { terminals.withLock { $0 } }
     init(log: CallLog) { self.log = log }
     func receive(_ frame: TerminalFrame) {}
     func start() { log.add("relay.start") }

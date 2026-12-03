@@ -146,8 +146,8 @@ The preview data was read read-only (structure, counts, kinds and paths only).
   the VM with `VMPauseReason.standby`; the run shows `paused`. Any frame to the guest (data, resize, signal),
   an attach or a Stop resumes it first; the frame is then delivered. Pause frees CPU, not memory. Needs
   independent review.
-- **E83** Manual Pause is standby now: XPC `pauseRun(runId)`, protocol 10. Resume works as in E82.
-- **E84** Protocol numbers: step 2 is 6, step 3 is 7, step 4 is 8, step 5 is 9, step 6 is 10. Schema: step 2
+- **E83** Manual Pause is standby now: XPC `pauseRun(runId)`, protocol 11. Resume works as in E82.
+- **E84** Protocol numbers: step 2 is 6, step 3 is 7, step 4 is 8, step 5 is 9, step 5c is 10, step 6 is 11 (changed on 3 December 2026 by step 5c, E93). Schema: step 2
   adds `Migration0003`, step 3 `Migration0004`, step 5 `Migration0005`. New fields are optional so older peers
   decode.
 
@@ -164,7 +164,7 @@ run `scripts/test-wrap.sh make m4-gate` when a VM image is present.
 | 3 File history | 1 | W6-DAEMON-3, then W6-DAEMON-4, then W6-APP-7 | 7 | yes (DAEMON-3, 4) |
 | 4 Terminal | 7 | approval, W6-DAEMON-5 and W6-CLI-1, then W6-APP-8 | 8 | yes (DAEMON-5) |
 | 5 Delete and resume | 9 | W6-DAEMON-6, then W6-DAEMON-7, then W6-APP-9 | 9 | yes (DAEMON-7) |
-| 6 Standby and Pause | 9 | W6-DAEMON-8, then W6-APP-10 | 10 | yes (DAEMON-8) |
+| 6 Standby and Pause | 9 | W6-DAEMON-8, then W6-APP-10 | 11 | yes (DAEMON-8) |
 
 "Then" means the next task starts after the earlier one is gated. Tasks joined by "and" run in parallel.
 
@@ -449,14 +449,15 @@ Commands: `scripts/test-wrap.sh make test-xcode`.
 
 ### Step 6 (needs independent review: W6-DAEMON-8)
 
-**W6-DAEMON-8** (owner DAEMON, builder-boundary). Standby and Pause (E82, E83). Protocol 10.
+**W6-DAEMON-8** (owner DAEMON, builder-boundary). Standby and Pause (E82, E83). Protocol 11. It also names the runs with no terminal in the `capacity`
+refusal (step 4 review M2).
 Files: `daemon/aviaryd/VM/VMManager.swift`, `daemon/aviaryd/Runs/RunCoordinator.swift`,
 `daemon/aviaryd/Telemetry/TerminalFanOut.swift`, new `daemon/aviaryd/Runs/StandbyClock.swift`,
 `shared/AviaryKit/Sources/AviaryKit/XPC/AviaryDaemonProtocol.swift`, `shared/AviaryKit/Sources/AviaryKit/XPC/DaemonConnection.swift`,
 `shared/AviaryKit/Sources/AviaryKit/XPC/ProtocolVersion.swift`, `daemon/aviaryd/Daemon/Service/DaemonAPI.swift`, tests.
 1. `VMPauseReason.standby`. `StandbyClock` (injectable clock) fires after 60 s idle.
 2. Every frame to the guest, an attach and a Stop wait for resume first; frames queue meanwhile.
-3. Host lifecycle events `standby` and `wake`. XPC `pauseRun`. `ProtocolVersion.current = 10`.
+3. Host lifecycle events `standby` and `wake`. XPC `pauseRun`. `ProtocolVersion.current = 11`.
 Tests: idle fires once; output resets it; an open exchange blocks it; a queued frame arrives after resume.
 Commands: `scripts/test-wrap.sh swift test --filter 'VMManager|RunCoordinator|Standby'`.
 
@@ -498,6 +499,23 @@ step 6.
   changes or deletes a big file in the project, every ended run that cloned it keeps the old blocks, once
   per distinct version. The owner chose two fixes (real size, clean-up after the end): step 5c,
   `docs/plans/m5-wave6-step5c.md`.
+
+### Step 6 review (3 December 2026)
+
+Independent review of W6-DAEMON-8: no High, 3 Medium, 5 Low (`.build/w6-d8-review.md`, not kept). One fix
+round, W6-D8-FIX, closed all of them.
+
+- **E95** Standby never cuts a model request. The daemon cannot see an open exchange (the gateway writes a
+  record only when one ends), so the standby clock is blocked while the agent's turn is in progress, from
+  the first input or request after a turn end until the next turn end. With no turn end seen there is no
+  standby. Pause by hand during a turn is refused: "The agent is working. Pause when its turn ends."
+  Reason: a frozen guest cannot answer the gateway's HTTP/2 PING, the connection is closed after about
+  45 s, and the agent pays for the turn again.
+- **E96** The `capacity` hint of the step 4 review (M2) goes where it helps: a run waiting for memory shows
+  progress that names up to five runs with no terminal, each with `aviary stop <id>`. Refusals that stopping
+  runs cannot fix carry no hint.
+- **E97** The run list keeps the word "Paused" (a run may be paused for sleep or low disk too); the Terminal
+  tab says "Standby" and "Type to wake it."
 
 ## 5. Not in this wave
 

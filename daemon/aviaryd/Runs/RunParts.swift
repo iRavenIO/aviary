@@ -454,6 +454,8 @@ public protocol RunRecords: Sendable {
     func storedRun(_ id: RunID) async throws(AviaryError) -> Run?
     /// Records the id of the agent's own session, already checked (ruling E81).
     func setAgentSession(_ id: RunID, sessionId: String) async throws(AviaryError)
+    /// Records a host lifecycle event of a run, `standby` or `wake` (E82), for the trace.
+    func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError)
     /// True when a run of the same project and agent was created after `run` (review M3).
     func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool
 }
@@ -462,8 +464,71 @@ extension RunRecords {
     /// A store that keeps no history knows no run, so no run can be resumed.
     public func storedRun(_ id: RunID) async throws(AviaryError) -> Run? { nil }
     public func setAgentSession(_ id: RunID, sessionId: String) async throws(AviaryError) {}
+    /// A store that keeps no history keeps no event.
+    public func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {}
     /// Without a history nothing proves that `run` is the newest, so say there may be one.
     public func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool { true }
+}
+
+/// A host lifecycle event of a run (E82), next to the moves between Running and Paused.
+public enum RunHostEvent: Sendable, Equatable {
+    /// The run went on standby: idle for the limit, or paused by hand.
+    case standby(byHand: Bool)
+    /// The run woke from standby, and why.
+    case wake(RunWakeCause)
+    /// The run is ending and its VM could not be woken from standby, twice: the agent's state
+    /// was not saved (W6-D8 review L2). The reason is ours, never the guest's.
+    case wakeFailed(String)
+
+    /// The value of the event's `event` attribute.
+    public var name: String {
+        switch self {
+        case .standby: "standby"
+        case .wake, .wakeFailed: "wake"
+        }
+    }
+
+    /// The event's status: `error` for a wake that failed.
+    public var status: EventStatus {
+        if case .wakeFailed = self { return .error }
+        return .ok
+    }
+
+    /// The trace's summary line.
+    public var summary: String {
+        switch self {
+        case .standby(let byHand):
+            byHand ? "Standby: paused by hand" : "Standby: no terminal activity for a minute"
+        case .wake(let cause):
+            "Wake: \(cause.text)"
+        case .wakeFailed(let reason):
+            "Wake failed, so the agent's state was not saved: \(reason)"
+        }
+    }
+}
+
+/// What woke a run from standby (E82).
+public enum RunWakeCause: String, Sendable, Equatable {
+    /// A terminal sent a frame (input, a resize or a signal).
+    case input
+    /// A terminal attached.
+    case attach
+    /// The run is being stopped.
+    case stop
+    /// The agent's turn began: a model request came from the VM (W6-D8 review M1).
+    case turn
+    /// A resume that passed its time limit took effect later (W6-D8 review L1).
+    case lateResume
+
+    var text: String {
+        switch self {
+        case .input: "input from a terminal"
+        case .attach: "a terminal attached"
+        case .stop: "the run is being stopped"
+        case .turn: "the agent's turn began"
+        case .lateResume: "a resume that was late took effect"
+        }
+    }
 }
 
 // MARK: Workspace
@@ -567,16 +632,19 @@ public struct RunVMStart: Sendable {
     public var memoryBytes: UInt64
     /// The verified project root. The VM manager verifies it once more before it boots.
     public var share: any VerifiedShareFolder
+    /// Told once when the start waits for memory (W6-D8 review M3). Must return at once.
+    public var waitingForMemory: (@Sendable () -> Void)?
 
     public init(
         runId: RunID, image: RunImage, cpus: Int, memoryBytes: UInt64,
-        share: any VerifiedShareFolder
+        share: any VerifiedShareFolder, waitingForMemory: (@Sendable () -> Void)? = nil
     ) {
         self.runId = runId
         self.image = image
         self.cpus = cpus
         self.memoryBytes = memoryBytes
         self.share = share
+        self.waitingForMemory = waitingForMemory
     }
 }
 
@@ -601,6 +669,27 @@ public protocol RunVMHost: Sendable {
     func waitUntilStopped(_ id: VMID) async
     /// Cleans up the VMs a dead daemon left (R12).
     func recoverAfterRestart() async throws(AviaryError) -> [VMID]
+    /// E82: pauses the VM with the reason `standby`. A VM paused for another reason only gains
+    /// it. Throws, with the VM running on, when the pause did not happen.
+    func pauseStandby(_ id: VMID) async throws(AviaryError)
+    /// E82: takes `standby` away. Returns true when the VM runs now, false when another reason
+    /// (sleep, disk) keeps it paused. Throws, with the VM still on standby, when the resume
+    /// failed.
+    func resumeStandby(_ id: VMID) async throws(AviaryError) -> Bool
+    /// The paused VMs with their reasons and the number of the last pause turn (W6-D8 review
+    /// M2). Nil for a host that cannot tell.
+    func pauseSnapshot() async -> VMPauseSnapshot?
+}
+
+extension RunVMHost {
+    public func pauseSnapshot() async -> VMPauseSnapshot? { nil }
+
+    /// A host with no standby refuses it, so the run stays awake.
+    public func pauseStandby(_ id: VMID) async throws(AviaryError) {
+        throw AviaryError(.invalidState, message: "This VM host has no standby.")
+    }
+
+    public func resumeStandby(_ id: VMID) async throws(AviaryError) -> Bool { true }
 }
 
 // MARK: Terminal relay
@@ -614,6 +703,14 @@ public protocol RunRelay: TerminalReceiver {
     /// One more terminal: the client's end of a new socket pair. Throws `capacity` at the
     /// terminal limit and `invalidState` once the terminal has ended.
     func attach() throws(AviaryError) -> FileHandle
+    /// The terminals attached now (review M2 of step 4).
+    var terminalCount: Int { get }
+}
+
+extension RunRelay {
+    /// A relay that does not count its terminals says it has one, so it is never named as a
+    /// run with no terminal.
+    public var terminalCount: Int { 1 }
 }
 
 extension TerminalFanOut: RunRelay {}
@@ -637,11 +734,21 @@ public struct RunRelayContext: Sendable, Equatable {
     public var runId: RunID
     public var columns: Int
     public var rows: Int
+    /// The run's standby gate (E82). Nil: the terminal never wakes a VM.
+    public var standby: (any TerminalStandbyGate)?
 
-    public init(runId: RunID, columns: Int, rows: Int) {
+    public init(
+        runId: RunID, columns: Int, rows: Int, standby: (any TerminalStandbyGate)? = nil
+    ) {
         self.runId = runId
         self.columns = columns
         self.rows = rows
+        self.standby = standby
+    }
+
+    /// The gate is not compared.
+    public static func == (a: RunRelayContext, b: RunRelayContext) -> Bool {
+        a.runId == b.runId && a.columns == b.columns && a.rows == b.rows
     }
 }
 
@@ -666,11 +773,15 @@ public struct RunTimings: Sendable, Equatable {
     /// Plan ruling T15: the longest a save may take. Spec is silent on a restore; it gets the
     /// same limit.
     public var stateTransfer: Duration
+    /// E82: how long a run is idle before it goes on standby.
+    public var standbyIdle: Duration
 
     public init(
         helloReport: Duration = .seconds(60), readyWait: Duration = .seconds(60),
-        stopGrace: Duration = .seconds(10), stateTransfer: Duration = .seconds(60)
+        stopGrace: Duration = .seconds(10), stateTransfer: Duration = .seconds(60),
+        standbyIdle: Duration = StandbyClock.idleLimit
     ) {
+        self.standbyIdle = standbyIdle
         self.helloReport = helloReport
         self.readyWait = readyWait
         self.stopGrace = stopGrace

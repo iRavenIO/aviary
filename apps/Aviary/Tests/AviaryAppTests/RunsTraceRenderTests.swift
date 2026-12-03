@@ -234,9 +234,10 @@ private struct FakeBlobLoader: EventBlobLoading {
         turnSelected: Int? = nil, geo: GeoData? = nil, country: String? = nil,
         memory: Bool = false, terminalPreview: String? = nil,
         runId: String = RunsTraceRenderTests.runId,
+        runs: [RunSummary] = ModelFixture.sampleRuns,
         onResume: (() -> Void)? = nil
     ) async throws {
-        let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
+        let model = try await ModelFixture.model(runs: runs)
         model.selectedRunID = runId
         let client = FixedEventsClient(events)
         let sleep: @Sendable (TimeInterval) async -> Void = { _ in
@@ -290,6 +291,19 @@ private struct FakeBlobLoader: EventBlobLoading {
             tab: .terminal,
             terminalPreview:
                 "$ claude\n\nWhat should we work on?\n\n> Fix the failing test in the parser\n")
+    }
+
+    /// A run on standby (ruling E82): the toolbar says "Standby" and how to wake it.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func terminalTabPaused(scheme: ColorScheme) async throws {
+        var runs = ModelFixture.sampleRuns
+        runs[0].state = .paused
+        try await page(
+            events: Self.hostOnly, trace: true, scheme: scheme, name: "runs-terminal-tab-paused",
+            tab: .terminal,
+            terminalPreview:
+                "$ claude\n\nWhat should we work on?\n\n> Fix the failing test in the parser\n",
+            runs: runs)
     }
 
     /// An ended run: Play resumes it (ruling E81), Stop is off.

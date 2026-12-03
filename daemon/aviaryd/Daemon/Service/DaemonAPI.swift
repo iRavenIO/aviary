@@ -251,6 +251,26 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// E83: Pause by hand. The run id is checked before the coordinator sees it.
+    func pauseRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> RunSummary in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let id = try Self.runID(runId)
+            do throws(AviaryError) {
+                try await services.runs.pause(id)
+            } catch  where error.code == .notFound {
+                // A run the coordinator no longer holds but the database knows has ended.
+                if try await services.reader.get(id) != nil {
+                    throw RunCoordinator.notPausable(id)
+                }
+                throw error
+            }
+            return try await Self.summary(of: id, services)
+        }
+    }
+
     func setRunLabel(_ request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in
@@ -836,6 +856,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         var summary = summary(run, services)
         summary.notes = await services.notes(id)
         if run.state == .running || run.state == .paused { summary.ending = ending }
+        if run.state == .paused { summary.standby = await services.runs.isStandby(id) }
         return summary
     }
 

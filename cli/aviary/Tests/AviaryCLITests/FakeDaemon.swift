@@ -191,6 +191,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
     }
 
+    func pauseRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, try! XPCEnvelope.encode(AviaryError(.invalidState, message: "No pause here.")))
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let error = state.withLock { state -> AviaryError? in
             state.stopped.append(runId)
