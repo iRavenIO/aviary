@@ -382,6 +382,17 @@ an ended run. The budget for v1 is 1 s. Reason, as amendment C7: a pull cannot f
 and the daemon keeps no list of sinks and no rule for a slow one. The record sink writes every
 250 ms, so a pull cannot keep 300 ms.
 
+### C14. The app's icon is the iRaven raven (spec 4.7)
+
+The specification draws the icon as a white rounded square with a 2 x 2 grid of coloured
+tiles, and the menu bar item as that grid.
+
+Change (owner, 3 December 2026): one icon stands for every iRaven product, the raven of
+iraven.io, beak to the right. The app icon is the raven on a dark tile in the macOS icon
+shape (`scripts/make-app-icon.sh`). The menu bar item is the raven as a template image. The
+mark in the sidebar is the raven. The raven's pictures are used as they are
+(`apps/Aviary/Resources/Brand`); nothing redraws or recolours them.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

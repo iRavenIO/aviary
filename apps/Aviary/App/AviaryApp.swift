@@ -60,7 +60,7 @@ struct AviaryApp: App {
         MenuBarExtra {
             MenuBarPopover(model: model, navigation: navigation)
         } label: {
-            // Template image of the 2 x 2 grid (spec 4.7), a vector asset.
+            // The raven as a template image, so macOS tints it (amendment C14).
             Image("MenuBarIcon")
         }
         .menuBarExtraStyle(.window)
