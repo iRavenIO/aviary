@@ -47,6 +47,25 @@ side by side; then T3 and T5; then T6.
 - Builder 2: T4 app models, T5 app views and render tests.
 - Managing session: the checks after every group, T6, the review, the documents, the commit.
 
+## 3b. Wave 1b: the trace page (3 December 2026)
+
+The owner asked for the trace to be the main content of the page, with the run list at the
+left and a session panel at the right, as coding agents show their context use; and for a
+contract between any agent and the app. He also asked for the work to go on.
+
+| Id | Ruling |
+|---|---|
+| E14 | The Runs page has two modes. List mode is the page of today without the detail pane at the right: the list takes the width, and a row has an Open button (a double click and Return do the same). Trace mode: three columns. Left, 260 pt: the runs as short rows; the open run's row has a disclosure that shows, under its name, what the detail pane showed (the Info rows and the changes chip). Middle, the largest: the trace, with the switch Timeline and Network. Right, 260 pt: the session panel. A Back button and Escape return to list mode. The right panel can be hidden. Under 900 pt of width the right panel hides itself. |
+| E15 | The contract is `docs/trace-contract.md`. The session panel is a pure function of the events and knows no agent. Until the decoder of wave 2 writes `context`, `user` and `tool` events, the panel shows the host's numbers and "Not reported" for the rest, with one sentence that says the agent's own numbers come with a later version. |
+| E16 | The session panel shows: a meter of the window (tokens in the window of the window's size, with the percent), the model, turns, tool calls, tokens in and out, cached tokens, cost; then the host's numbers: requests, blocked, sent, received, the run's duration. |
+| E17 | No daemon change and no XPC change in this wave. The key names of the contract are constants in `AviaryKit`. |
+
+Builder: one, for the app. Files it owns: `apps/Aviary/Features/Runs/*`, new
+`apps/Aviary/Core/Sources/SessionUse.swift` and its test, new
+`apps/Aviary/DesignSystem/Components/SessionPanel.swift` and `ContextMeter.swift`, new
+`shared/AviaryKit/Sources/AviaryKit/Models/TraceKeys.swift`, the render tests of the Runs
+page and the `RENDER_NAMES` line of `Makefile`.
+
 ## 4. Done when
 
 - Every acceptance command of T1 to T5 passes, and `make m4-gate` passes.

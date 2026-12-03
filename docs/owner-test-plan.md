@@ -694,8 +694,20 @@ The new daemon speaks protocol 3, so an app and a daemon of different builds do 
 | 11.7 | Run once with `aviary run --net allowlist` and let the agent fetch a host that is not allowed | A red BLOCKED row with the reason in both tabs |
 | 11.8 | End the run and select it again | `Run completed (exit 0)` as the last row; the tabs load once and stop asking |
 
+The trace page (wave 1b):
+
+| Step | Do | Expected |
+|---|---|---|
+| 11.9 | Runs: press Open on a run (or double click it) | The page becomes the trace: runs at the left, the Timeline in the middle, the session panel at the right |
+| 11.10 | Click the arrow on the open run at the left | Its details and the changes chip open under its name |
+| 11.11 | Look at the session panel | "Host" shows requests, blocked, sent, received and duration, and they grow while the run works. "Agent" and the context meter say "Not reported" until wave 2 |
+| 11.12 | Press the panel button at the top right; make the window narrow | The session panel hides and comes back |
+| 11.13 | Press Back or Escape | The list of runs at full width |
+
 Not verified by anyone yet:
 
+- The trace page in a live window: Open, Back, Escape, Return, the disclosure, the hiding of
+  the panel. Checked by rendered pictures only.
 - The two tabs in a live window. They were checked by model tests and by rendered pictures
   only; following the newest row and the pill were checked as a rule, not on screen.
 - The trace on a real VM. The scenario of plan task T6 was not run in this wave.

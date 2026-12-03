@@ -24,6 +24,10 @@ acceptable finished state, and not to wait for him. He is away and will test at 
   wave and before starting any agent. At 70% stop: start no new work, close what is open (run
   the checks, commit and push only finished and checked work), report, and go on after the
   weekly reset.
+  Exception (owner, 3 December 2026): the trace page (plan `docs/plans/m5-plan.md`, section
+  3b) and the raven icon go on past 70%, built by smaller models. The owner asked for them
+  and for the work to go on after he was told that wave 2 waits for the reset; the managing
+  session read that as his go-ahead.
   Exception (owner, 3 December 2026): wave 1 of the live trace (`docs/plans/m5-plan.md`) goes
   on past 70%, built by smaller models. The owner asked for the trace after he was told the
   mark was reached; the managing session read that as his go-ahead.

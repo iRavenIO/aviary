@@ -212,6 +212,15 @@ This subsection is the newest of section 14. Where they differ, this one is righ
   one); the Network table still scrolls sideways in the 340 pt pane; review findings A-8 and
   A-10 (plan ruling E13).
 - The owner let this wave go on past the 70% usage mark (rule file, 3 December).
+- Wave 1b, the trace page, built the same day (plan section 3b, rulings E14 to E17): the
+  Runs page has a list mode and a trace mode (run list left, trace in the middle, session
+  panel right). The contract between any agent and the app is `docs/trace-contract.md`; the
+  panel is the pure function `SessionUse`. The agent's numbers stay "Not reported" until the
+  decoder of wave 2 writes `context`, `user` and `tool` events. Checked by tests and renders
+  only; no review (view code and one pure function). Open: the panel polls the run with its
+  own feed, so an open run is polled twice; `RunDetailPane.swift` and `RunInfoTab.swift` are
+  no longer used and can go; Return and Escape are not tested.
+- The raven icon (amendment C14) is made but waits for the owner's yes before its commit.
 
 ### State on 2 December 2026, M6 part b first wave built and installed
 

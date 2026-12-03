@@ -122,7 +122,8 @@ test-xcode: build-go
 RENDER_DIR := .build/render
 RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable review-empty review-list comingsoon-timeline comingsoon-gateway \
 	runs-empty runs-list runs-selected images-nobase images-ready images-building settings \
-	timeline-empty timeline-live network-live network-blocked
+	timeline-empty timeline-live network-live network-blocked \
+	runs-list-mode runs-trace-host runs-trace-context
 RENDER_FILES := $(foreach n,$(RENDER_NAMES),$(n)-dark $(n)-light)
 
 m0-gate:
