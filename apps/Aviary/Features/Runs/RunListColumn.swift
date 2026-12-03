@@ -3,13 +3,17 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The left column of trace mode (ruling E14): the runs as short rows. The open run's row has
-/// a disclosure that shows what the detail pane showed: the change chip, the Info rows and
-/// the actions.
+/// The left column of the session page (rulings E14, E67): search and filters at the top, then
+/// the runs as short rows. The open run's row has a disclosure that shows the change chip, the
+/// Info rows and the actions.
 struct RunListColumn: View {
     let runs: [RunSummary]
     let openID: String?
     let now: Date
+    @Binding var searchText: String
+    @Binding var filter: RunFilter
+    /// Shown instead of the rows when the list is empty; nil when there are no runs at all.
+    var emptyMessage: String?
     let chip: (RunSummary) -> RunChangeChip
     let duration: (RunSummary) -> String?
     let onSelect: (RunSummary) -> Void
@@ -18,6 +22,37 @@ struct RunListColumn: View {
     @State private var disclosed = true
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+            searchField
+            FilterChips(
+                options: RunFilter.allCases.map { (id: $0, title: $0.title) },
+                selection: $filter)
+            if runs.isEmpty, let emptyMessage {
+                Text(emptyMessage)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+            rows
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Color.av.textTertiary)
+            TextField("Search runs\u{2026}", text: $searchText)
+                .textFieldStyle(.plain)
+                .avStyle("body")
+                .foregroundStyle(Color.av.textPrimary)
+        }
+        .padding(.horizontal, Tokens.Spacing.m)
+        .frame(height: 32)
+        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
+        .padding(.trailing, Tokens.Spacing.m)
+        .accessibilityLabel("Search runs")
+    }
+
+    private var rows: some View {
         AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 ForEach(runs, id: \.id) { run in

@@ -97,6 +97,68 @@ import Testing
         await f.remove()
     }
 
+    /// E62: each replace writes one host event in the same transaction, with the attrs the app reads.
+    @Test func eachLiveReplaceWritesAHostEvent() async throws {
+        let f = try await Fixture()
+        let run = f.runId
+        try await f.database.write { try $0.execute(sql: "UPDATE runs SET state = 'running'") }
+        try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a", "b"], set: "live"), turn: 3, at: 10)
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a"], set: "live"), turn: nil, at: 20)
+        }
+        let events = try await f.database.read {
+            try $0.eventsAfter(run: run, afterId: 0, limit: 10, kinds: [.checkpoint])
+        }
+        #expect(events.count == 2)
+        #expect(events[0].source == .hostShare && events[0].trust == .host)
+        #expect(events[0].summary == "Live changes: 2 files")
+        #expect(
+            events[0].attrs
+                == .object([
+                    "live": .string("true"), "files": .string("2"), "turn": .string("3"),
+                    "changeSet": .string("live"),
+                ]))
+        #expect(
+            events[1].attrs
+                == .object([
+                    "live": .string("true"), "files": .string("1"), "changeSet": .string("live"),
+                ]))
+        // A refused replace writes no event.
+        try await f.database.write { try $0.execute(sql: "UPDATE runs SET state = 'completed'") }
+        try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a"], set: "live"), turn: 4, at: 30)
+        }
+        let after = try await f.database.read {
+            try $0.eventsAfter(run: run, afterId: 0, limit: 10, kinds: [.checkpoint]).count
+        }
+        #expect(after == 2)
+        await f.remove()
+    }
+
+    /// E63: only live sets of runs that are not running go.
+    @Test func staleLiveSetsOfRunsNotRunningAreRemoved() async throws {
+        let f = try await Fixture()
+        let run = f.runId
+        try await f.database.write { try $0.execute(sql: "UPDATE runs SET state = 'running'") }
+        try await f.database.write { db in
+            try db.replaceLiveChangeSet(
+                runId: run, id: "live", rows: changes(["a"], set: "live"), turn: 1, at: 10)
+        }
+        let kept = try await f.database.write { try $0.removeStaleLiveChangeSets(running: [run]) }
+        #expect(kept == 0)
+        #expect(try await f.database.read { try $0.changeSets(runId: run).count } == 1)
+        let removed = try await f.database.write { try $0.removeStaleLiveChangeSets(running: []) }
+        #expect(removed == 1)
+        let left = try await f.database.read {
+            (try $0.changeSets(runId: run).count, try $0.changeCount(changesetId: "live"))
+        }
+        #expect(left.0 == 0 && left.1 == 0)
+        await f.remove()
+    }
+
     private func changes(_ paths: [String], set: String = "cs1") -> [Change] {
         paths.map {
             Change(changesetId: set, path: $0, kind: .modified, baseHash: "b", agentHash: "a")

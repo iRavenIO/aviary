@@ -10,8 +10,11 @@ struct RunChangesContent: View {
     /// call in it touched are listed.
     var range: TraceTimeRange?
     var writes: [FileWrite] = []
-    /// The turns that have ended, so a running run's live change set is read again at each.
+    /// The turns that have ended, for the note on the live set.
     var endedTurns: [Int] = []
+    /// The newest event that says the daemon stored a live change set (`LiveChanges.liveMarker`):
+    /// the set is read again when it changes.
+    var liveMarker: Int64?
     var onShowAll: () -> Void = {}
 
     private struct FilterKey: Hashable {
@@ -36,7 +39,9 @@ struct RunChangesContent: View {
                 review.rowFilter = nil
             }
         }
-        .task(id: endedTurns) { await model?.sync(endedTurns: endedTurns) }
+        .task(id: liveMarker) {
+            await model?.sync(liveMarker: liveMarker, endedTurns: endedTurns)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -59,6 +64,6 @@ struct RunChangesContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task { await model?.show(endedTurns: endedTurns) }
+        .task { await model?.show(endedTurns: endedTurns, liveMarker: liveMarker) }
     }
 }

@@ -4,9 +4,9 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// Spec 5.2 with the first-version rulings (S11): header, search field, filter chips, the runs
-/// as rows; a click on a row opens the run's trace (ruling E18). No New Run button: a run starts in a
-/// terminal.
+/// The session page (ruling E67): the run list column, with search and filters at its top, and
+/// the open run's page. The newest run is open when none is selected. No New Run button: a run
+/// starts in a terminal.
 struct RunsPage: View {
     @Bindable var model: AppModel
     /// The clock for the row times. Tests pass a fixed one.
@@ -16,12 +16,12 @@ struct RunsPage: View {
     /// Tests give a trace page whose models are already loaded.
     private let traceBuilder: ((RunSummary, Bool) -> RunTracePage)?
     @State private var stopping: RunSummary?
-    @State private var tracing: Bool
     @State private var panelHidden = false
+    @State private var pageWidth: CGFloat = 0
     @State private var traceTab: TraceTab = .timeline
 
     init(
-        model: AppModel, now: @escaping () -> Date = { Date() }, startsInTrace: Bool = false,
+        model: AppModel, now: @escaping () -> Date = { Date() },
         startsInTab: TraceTab = .timeline,
         eventsClient: (any EventsClient)? = nil,
         traceBuilder: ((RunSummary, Bool) -> RunTracePage)? = nil
@@ -30,7 +30,6 @@ struct RunsPage: View {
         self.now = now
         self.eventsClientOverride = eventsClient
         self.traceBuilder = traceBuilder
-        self._tracing = State(initialValue: startsInTrace)
         self._traceTab = State(initialValue: startsInTab)
     }
 
@@ -38,34 +37,41 @@ struct RunsPage: View {
         eventsClientOverride ?? (model.changesClient as? any EventsClient)
     }
 
-    /// Trace mode needs an open run that the list still holds.
-    private var openRun: RunSummary? { tracing ? model.selectedRun : nil }
+    /// The open run: the selected one, else the newest the list shows.
+    private var openRun: RunSummary? { model.selectedRun ?? model.visibleRuns.first }
 
     var body: some View {
         GeometryReader { proxy in
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-                if let run = openRun {
-                    traceHeader(run, pageWidth: proxy.size.width)
-                } else {
-                    listHeader
-                }
-
                 if let error = model.actionError {
                     Text(error)
                         .avStyle("caption")
                         .foregroundStyle(Color.av.errorWord)
                 }
-
-                if let run = openRun {
-                    traceContent(run, pageWidth: proxy.size.width)
-                } else {
-                    content
+                HStack(alignment: .top, spacing: 0) {
+                    listColumn
+                        .frame(width: RunsLayout.sideColumnWidth)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                    Rectangle().fill(Color.av.separator).frame(width: 1)
+                        .frame(maxHeight: .infinity)
+                    runArea(pageWidth: proxy.size.width)
                 }
             }
             .padding(Tokens.Spacing.contentPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onChange(of: proxy.size.width, initial: true) { _, width in pageWidth = width }
         }
         .background(Color.av.bgWindow)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if pageWidth >= RunsLayout.panelMinimumPageWidth, openRun != nil {
+                    IconButton(
+                        symbol: "sidebar.right",
+                        label: panelHidden ? "Show the session panel" : "Hide the session panel"
+                    ) { panelHidden.toggle() }
+                }
+            }
+        }
         // Asks the daemon about the change sets of ended runs when the list changes (test UX-4).
         .task(id: model.runs) { await model.changes.refresh(runs: model.runs) }
         .alert(
@@ -78,28 +84,32 @@ struct RunsPage: View {
         }
     }
 
-    private var listHeader: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-            HStack(spacing: Tokens.Spacing.m) {
-                PageHeader(title: "Runs")
-                Spacer(minLength: Tokens.Spacing.m)
-                searchField
+    private var listColumn: some View {
+        RunListColumn(
+            runs: model.visibleRuns, openID: openRun?.id, now: now(),
+            searchText: $model.searchText, filter: $model.filter,
+            emptyMessage: model.runs.isEmpty ? nil : "No runs match the filter or the search.",
+            chip: { model.changes.chip(for: $0) }, duration: { model.duration(of: $0) },
+            onSelect: { open($0) }, onReview: { showChanges($0) },
+            onStop: { stopping = $0 }
+        )
+    }
+
+    @ViewBuilder private func runArea(pageWidth: CGFloat) -> some View {
+        if let run = openRun {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
+                traceHeader(run)
+                traceContent(run, pageWidth: pageWidth)
             }
-            FilterChips(
-                options: RunFilter.allCases.map { (id: $0, title: $0.title) },
-                selection: $model.filter)
+            .padding(.leading, Tokens.Spacing.l)
+        } else {
+            EmptyState(message: emptyMessage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func traceHeader(_ run: RunSummary, pageWidth: CGFloat) -> some View {
+    private func traceHeader(_ run: RunSummary) -> some View {
         HStack(spacing: Tokens.Spacing.m) {
-            Button {
-                tracing = false
-            } label: {
-                Label("Back", systemImage: "chevron.left")
-            }
-            .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Back to the list of runs")
             Text(RunsRowMapper.agentName(run.agentId))
                 .avStyle("title")
                 .foregroundStyle(Color.av.textPrimary)
@@ -107,49 +117,31 @@ struct RunsPage: View {
             let state = AviaryDesignSystem.RunState(rawValue: run.state.rawValue) ?? .failed
             StatusPill(state: state, agent: RunsRowMapper.agentColor(run.agentId))
             Spacer(minLength: Tokens.Spacing.m)
-            if pageWidth >= RunsLayout.panelMinimumPageWidth {
-                IconButton(
-                    symbol: "sidebar.right",
-                    label: panelHidden ? "Show the session panel" : "Hide the session panel"
-                ) { panelHidden.toggle() }
-            }
         }
     }
 
     private func traceContent(_ run: RunSummary, pageWidth: CGFloat) -> some View {
         let showsPanel = RunsLayout.showsPanel(pageWidth: pageWidth, hidden: panelHidden)
-        return HStack(alignment: .top, spacing: 0) {
-            RunListColumn(
-                runs: model.visibleRuns, openID: run.id, now: now(),
-                chip: { model.changes.chip(for: $0) }, duration: { model.duration(of: $0) },
-                onSelect: { model.selectedRunID = $0.id }, onReview: { showChanges($0) },
-                onStop: { stopping = $0 }
-            )
-            .frame(width: RunsLayout.sideColumnWidth)
-            .frame(maxHeight: .infinity, alignment: .topLeading)
-            Rectangle().fill(Color.av.separator).frame(width: 1).frame(maxHeight: .infinity)
-            Group {
-                if let traceBuilder {
-                    traceBuilder(run, showsPanel)
-                } else {
-                    RunTracePage(
-                        run: run, client: eventsClient, now: now(), showsPanel: showsPanel,
-                        tab: $traceTab, changesToReview: model.changes.chip(for: run).toReview,
-                        changesClient: model.changesClient,
-                        onChangesDecision: { [changes = model.changes] in changes.invalidate(run.id)
-                        },
-                        loader: model.changesClient as? any EventBlobLoading,
-                        policyClient: model.changesClient as? any RunPolicyClient)
-                }
+        return Group {
+            if let traceBuilder {
+                traceBuilder(run, showsPanel)
+            } else {
+                RunTracePage(
+                    run: run, client: eventsClient, now: now(), showsPanel: showsPanel,
+                    tab: $traceTab, changesToReview: model.changes.chip(for: run).toReview,
+                    changesClient: model.changesClient,
+                    onChangesDecision: { [changes = model.changes] in changes.invalidate(run.id)
+                    },
+                    loader: model.changesClient as? any EventBlobLoading,
+                    policyClient: model.changesClient as? any RunPolicyClient)
             }
-            .id(run.id)
         }
+        .id(run.id)
     }
 
     private func open(_ run: RunSummary) {
         model.selectedRunID = run.id
         traceTab = .timeline
-        tracing = true
     }
 
     /// The run's changes are a tab of its own page (ruling E38).
@@ -160,39 +152,6 @@ struct RunsPage: View {
 
     private var stopAlertShown: Binding<Bool> {
         Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } })
-    }
-
-    private var searchField: some View {
-        HStack(spacing: Tokens.Spacing.s) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Color.av.textTertiary)
-            TextField("Search runs…", text: $model.searchText)
-                .textFieldStyle(.plain)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-        }
-        .padding(.horizontal, Tokens.Spacing.m)
-        .frame(width: 260, height: 32)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
-        .accessibilityLabel("Search runs")
-    }
-
-    @ViewBuilder private var content: some View {
-        if model.runs.isEmpty {
-            EmptyState(message: emptyMessage)
-        } else if model.visibleRuns.isEmpty {
-            EmptyState(message: Text("No runs match the filter or the search."))
-        } else {
-            list
-                .background {
-                    // Return opens the selected run.
-                    Button("Open") { if let run = model.selectedRun { open(run) } }
-                        .keyboardShortcut(.defaultAction)
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                        .disabled(model.selectedRun == nil)
-                }
-        }
     }
 
     /// Spec 5.22: "No runs yet. Open Terminal, go to a project folder and run claude." When the
@@ -206,28 +165,6 @@ struct RunsPage: View {
             + Text(".")
     }
 
-    /// Rows without a scroll view while they fit, a scroll view when they do not.
-    private var list: some View {
-        ViewThatFits(in: .vertical) {
-            rows.frame(maxHeight: .infinity, alignment: .top)
-            ScrollView { rows }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private var rows: some View {
-        VStack(spacing: Tokens.Spacing.s) {
-            ForEach(model.visibleRuns, id: \.id) { run in
-                row(run)
-            }
-        }
-    }
-
-    private func row(_ run: RunSummary) -> some View {
-        RunListRow(
-            run: run, now: now(), chip: model.changes.chip(for: run),
-            selected: run.id == model.selectedRunID, onOpen: { open(run) })
-    }
 }
 
 /// One row of the runs list (ruling E38): no button of any kind. A click opens the run; the

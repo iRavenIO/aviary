@@ -352,6 +352,7 @@ struct TraceLanesHeader: View {
                 turnLines: layout.turnLines.map { SwimlaneVLine(x: $0.x, label: $0.label) },
                 breaks: layout.breaks.map { SwimlaneVLine(x: $0.x, label: $0.label) },
                 highlights: highlights)
+            legend
             if layout.marks.isEmpty {
                 Text("No agent steps yet. The lanes fill in as the agent works.")
                     .avStyle("caption")
@@ -385,22 +386,73 @@ struct TraceLanesHeader: View {
         }
     }
 
-    /// The Files and Memory lanes, drawn when they have marks.
+    /// The Files and Memory lanes, always drawn (ruling E65). Each file operation has its own
+    /// glyph and colour.
     static func extraLanes(_ layout: TraceLayout) -> [SwimlaneLaneSpec] {
-        func items(_ lane: TraceLaneKind) -> [SwimlaneItem] {
-            layout.marks(in: lane).map {
+        func lane(_ kind: TraceLaneKind, _ name: String, _ style: SwimlaneLaneSpec.Style)
+            -> SwimlaneLaneSpec
+        {
+            let marks = layout.marks(in: kind)
+            let items = marks.map {
                 SwimlaneItem(
                     id: $0.id, type: SwimlaneItem.type(named: "TOOL"), start: $0.start, end: $0.end)
             }
+            var styles: [Int: SwimlaneMarkStyle] = [:]
+            for mark in marks {
+                if let op = mark.op { styles[mark.id] = opStyle(op) }
+            }
+            return SwimlaneLaneSpec(name: name, style: style, items: items, markStyles: styles)
         }
-        var out: [SwimlaneLaneSpec] = []
-        if !layout.marks(in: .files).isEmpty {
-            out.append(SwimlaneLaneSpec(name: "Files", style: .files, items: items(.files)))
+        return [lane(.files, "Files", .files), lane(.memory, "Memory", .memory)]
+    }
+
+    /// The glyph and colour token of a file operation.
+    static func opStyle(_ op: FileOp) -> SwimlaneMarkStyle {
+        switch op {
+        case .read: SwimlaneMarkStyle(symbol: "eye", color: Color.av.textSecondary)
+        case .create: SwimlaneMarkStyle(symbol: "plus", color: Color.av.stateCompleted)
+        case .write: SwimlaneMarkStyle(symbol: "square.and.pencil", color: Color.av.accent)
+        case .edit: SwimlaneMarkStyle(symbol: "pencil", color: Color.av.agentDroid)
+        case .delete: SwimlaneMarkStyle(symbol: "xmark", color: Color.av.stateFailed)
         }
-        if !layout.marks(in: .memory).isEmpty {
-            out.append(SwimlaneLaneSpec(name: "Memory", style: .memory, items: items(.memory)))
+    }
+
+    static func opWord(_ op: FileOp) -> String {
+        switch op {
+        case .read: "Read"
+        case .create: "Create"
+        case .write: "Write"
+        case .edit: "Edit"
+        case .delete: "Delete"
         }
-        return out
+    }
+
+    /// A small key under the lanes: one glyph and word per operation.
+    private var legend: some View {
+        HStack(spacing: Tokens.Spacing.m) {
+            ForEach(FileOp.allCases, id: \.self) { op in
+                let style = Self.opStyle(op)
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Image(systemName: style.symbol)
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(style.color)
+                    Text(Self.opWord(op))
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textTertiary)
+                }
+            }
+            if !Self.hasFileActivity(layout) {
+                Text("No file activity")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Key: read, create, write, edit, delete")
+    }
+
+    static func hasFileActivity(_ layout: TraceLayout) -> Bool {
+        TraceLaneKind.allCases.filter(\.alwaysShown).contains { !layout.marks(in: $0).isEmpty }
     }
 
     /// The marks of the layout as items of the strip. The strip knows no unit: seconds, turns

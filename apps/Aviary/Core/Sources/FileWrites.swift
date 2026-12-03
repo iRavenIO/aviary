@@ -6,6 +6,14 @@ import Foundation
 public enum FileTools {
     /// The names of the tools that write a file.
     public static let writeTools: Set<String> = ["Edit", "Write", "MultiEdit", "NotebookEdit"]
+    /// The names of the tools that read a file.
+    public static let readTools: Set<String> = ["Read"]
+
+    /// What a call of this tool does to its file.
+    public static func op(ofTool tool: String) -> FileOp {
+        if readTools.contains(tool) { return .read }
+        return tool == "Write" ? .write : .edit
+    }
     /// The keys of a tool's input that hold the path, in the order they are tried.
     public static let pathKeys = ["file_path", "notebook_path", "path"]
     /// File names that are agent memory, whatever the folder (compared without case).
@@ -36,6 +44,12 @@ public enum FileTools {
     }
 }
 
+/// What happened to a file (ruling E65). The first three come from tool calls, create, write and
+/// delete also from the host watcher.
+public enum FileOp: String, Sendable, CaseIterable {
+    case read, create, write, edit, delete
+}
+
 /// What a file-writing tool call did to the file, as far as its input says.
 public enum FileEdit: Equatable, Sendable {
     /// `Edit`: this text became that text.
@@ -63,6 +77,9 @@ public struct FileWrite: Identifiable, Equatable, Sendable {
     /// The event names a `text` blob that holds the whole input.
     public let hasBlob: Bool
 
+    /// What the call did: read, write (`Write`) or edit (every other tool).
+    public var op: FileOp { FileTools.op(ofTool: tool) }
+
     /// Whether `changePath`, a path of the project as the Changes tab holds it, is this file:
     /// equal, or the tool's path ends with it (the tool sees the guest's absolute path).
     public func touches(changePath: String) -> Bool {
@@ -80,15 +97,21 @@ public enum FileWrites {
 
     /// The writes of a run, oldest first: every call of a file-writing tool with a path.
     public static func writes(from events: [Event]) -> [FileWrite] {
+        calls(from: events).filter { $0.op != .read }
+    }
+
+    /// Every call of a file tool with a path, reads included, oldest first.
+    public static func calls(from events: [Event]) -> [FileWrite] {
         var results: [String: Event] = [:]
         for event in events where EventRows.isToolResult(event) {
             if let key = event.toolUseId { results[key] = event }
         }
         var out: [FileWrite] = []
         for event in events where event.kind == .tool && !EventRows.isToolResult(event) {
-            guard let tool = FileTools.toolName(of: event), FileTools.writeTools.contains(tool)
+            guard let tool = FileTools.toolName(of: event),
+                FileTools.writeTools.contains(tool) || FileTools.readTools.contains(tool)
             else { continue }
-            let parsed = parse(input: inputText(of: event))
+            let parsed = parse(input: inputText(of: event, tool: tool))
             guard let path = parsed.path else { continue }
             let hasBlob = hasTextBlob(event)
             let end = max(
@@ -112,9 +135,11 @@ public enum FileWrites {
 
     /// The input of a call as JSON text: the `input` attribute (cut by the adapter) or, when the
     /// adapter stored an object, that object written out.
-    static func inputText(of event: Event) -> String? {
+    /// The gateway sends no `input` attribute; the summary is `<tool> <input>` cut to 200
+    /// characters (ruling E64), so the text after the tool name stands in for it.
+    static func inputText(of event: Event, tool: String? = nil) -> String? {
         guard case .object(let attrs)? = event.attrs, let value = attrs[TraceKeys.input] else {
-            return nil
+            return summaryInput(of: event, tool: tool)
         }
         switch value {
         case .string(let text): return text
@@ -124,6 +149,14 @@ public enum FileWrites {
             return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) }
         default: return nil
         }
+    }
+
+    private static func summaryInput(of event: Event, tool: String?) -> String? {
+        guard let tool = tool ?? FileTools.toolName(of: event),
+            let space = event.summary.firstIndex(of: " "), event.summary[..<space] == tool
+        else { return nil }
+        let rest = event.summary[event.summary.index(after: space)...]
+        return rest.isEmpty ? nil : String(rest)
     }
 
     /// The path and the edit of a tool input. A cut input still gives its path when the path came
@@ -218,5 +251,46 @@ public enum FileWrites {
         add(edit)
         guard !hunks.isEmpty else { return nil }
         return FileDiffReply(path: path, hunks: hunks, truncated: truncated)
+    }
+}
+
+/// One thing that happened to a file in a run: a tool call, or a change the host saw in the share.
+public struct FileActivity: Sendable, Equatable {
+    public let eventId: Int64
+    public let ts: Int64
+    public let path: String
+    public let op: FileOp
+    public let isMemory: Bool
+    /// The event names a `text` blob that holds the whole input.
+    public let hasTextBlob: Bool
+}
+
+extension FileWrites {
+    /// The file activity of a run, oldest first: every file tool call with a path, and the host
+    /// events of kind `file` from `host.share` whose `op` is `create`, `change` or `delete`.
+    public static func ops(from events: [Event]) -> [FileActivity] {
+        var out: [FileActivity] = calls(from: events).map {
+            FileActivity(
+                eventId: Int64($0.id), ts: $0.ts, path: $0.path, op: $0.op, isMemory: $0.isMemory,
+                hasTextBlob: $0.hasBlob)
+        }
+        for event in events where event.kind == .file && event.source == .hostShare {
+            guard let name = EventRows.textAttr(event, "op"),
+                let path = EventRows.textAttr(event, "path")
+            else { continue }
+            let op: FileOp
+            switch name {
+            case "create": op = .create
+            case "change": op = .write
+            case "delete": op = .delete
+            default: continue
+            }
+            out.append(
+                FileActivity(
+                    eventId: Int64(event.id), ts: event.ts, path: EventRows.safe(path, limit: 1000),
+                    op: op, isMemory: FileTools.isMemory(path: path),
+                    hasTextBlob: hasTextBlob(event)))
+        }
+        return out.sorted { ($0.ts, $0.eventId) < ($1.ts, $1.eventId) }
     }
 }

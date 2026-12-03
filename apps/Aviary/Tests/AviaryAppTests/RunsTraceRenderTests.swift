@@ -65,12 +65,33 @@ private struct StaticChangesClient: ChangesClient {
     func discard(_ request: ChangeSetRef) async throws -> ChangeSetSummary { summary }
     func undo(_ request: ApplyRef) async throws -> ApplyResult { throw CancellationError() }
     func fileDiff(_ request: FileDiffRequest) async throws -> FileDiffReply {
-        throw CancellationError()
+        FileDiffReply(path: request.path, hunks: sampleHunks)
     }
     func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult {
         throw CancellationError()
     }
 }
+
+/// Two hunks with context, removed and added lines, for the numbered diff renders.
+private let sampleHunks: [DiffHunk] = [
+    DiffHunk(
+        baseStart: 8, baseLines: 4, headStart: 8, headLines: 5,
+        lines: [
+            DiffLine(op: .context, text: "func parse(_ input: String) throws -> Node {"),
+            DiffLine(op: .removed, text: "    let tokens = lex(input)"),
+            DiffLine(op: .added, text: "    let tokens = try lex(input)"),
+            DiffLine(op: .added, text: "    guard !tokens.isEmpty else { throw ParseError.empty }"),
+            DiffLine(op: .context, text: "    return try build(tokens)"),
+        ]),
+    DiffHunk(
+        baseStart: 120, baseLines: 3, headStart: 121, headLines: 3,
+        lines: [
+            DiffLine(op: .context, text: "    // end of file"),
+            DiffLine(op: .removed, text: "    return nil"),
+            DiffLine(op: .added, text: "    return .empty"),
+            DiffLine(op: .context, text: "}"),
+        ]),
+]
 
 /// A daemon that gives one fixed policy.
 private struct StaticPolicyClient: RunPolicyClient {
@@ -224,7 +245,7 @@ private struct FakeBlobLoader: EventBlobLoading {
             await changesTab?.show(endedTurns: LiveChanges.endedTurns(events: events))
         }
         let view = RunsPage(
-            model: model, now: { ModelFixture.now }, startsInTrace: trace,
+            model: model, now: { ModelFixture.now },
             traceBuilder: { run, showsPanel in
                 RunTracePage(
                     run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
@@ -241,6 +262,16 @@ private struct FakeBlobLoader: EventBlobLoading {
             events: Self.agentRun, trace: true, scheme: scheme, name: "runs-changes-live",
             height: 900, tab: .changes,
             changes: StaticChangesClient(runId: Self.rawRunId, live: true))
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func diffNumbers(scheme: ColorScheme) throws {
+        let view = DiffFileView(
+            header: DiffFileHeader(path: "src/Parser.swift", badge: .changed, oldPath: nil),
+            diff: FileDiffReply(path: "src/Parser.swift", hunks: sampleHunks)
+        )
+        .padding(16)
+        try render(view, name: "runs-diff-numbers", scheme: scheme, height: 360)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
@@ -599,11 +630,6 @@ private struct FakeBlobLoader: EventBlobLoading {
         try await detail(
             events, id: 4, tab: "Input", blobs: ["text": (input, false)], scheme: scheme,
             name: "runs-detail-tool")
-    }
-
-    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func listMode(scheme: ColorScheme) async throws {
-        try await page(events: [], trace: false, scheme: scheme, name: "runs-list-mode")
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

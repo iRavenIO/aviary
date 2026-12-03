@@ -64,10 +64,14 @@ struct MemoryTabView: View {
                     .truncationMode(.middle)
             }
             if let diff = entry.diff {
-                DiffHunksView(diff: diff)
-                    .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 220)
-                    .background(
-                        Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
+                DiffFileView(
+                    header: DiffFileHeader(
+                        path: entry.write.path, badge: .changed, oldPath: nil),
+                    diff: diff
+                )
+                .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 260)
+                .background(
+                    Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
             } else if let note = entry.note {
                 Text(verbatim: note)
                     .avStyle("caption")

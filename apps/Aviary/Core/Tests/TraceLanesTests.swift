@@ -110,4 +110,19 @@ import Testing
         #expect(layout.marks.count == 1)
         #expect(layout.total > 0)
     }
+
+    @Test func filesAndMemoryAreAlwaysShown() {
+        #expect(TraceLaneKind.allCases.filter(\.alwaysShown) == [.files, .memory])
+    }
+
+    @MainActor @Test func aSummaryOnlyCallMarksTheFilesLaneWithItsOp() {
+        let read = TraceViewTests.event(
+            1, .tool, seconds: 1, toolUseId: "r", status: .running,
+            summary: #"Read {"file_path":"/p/CLAUDE.md"}"#,
+            ["phase": .string("call"), "tool": .string("Read")])
+        let layout = TraceLanes.layout(events: [read], mode: .duration)
+        #expect(layout.marks(in: .files).map(\.op) == [.read])
+        #expect(layout.marks(in: .memory).map(\.op) == [.read])
+        #expect(layout.marks(in: .tools).first?.op == nil)
+    }
 }

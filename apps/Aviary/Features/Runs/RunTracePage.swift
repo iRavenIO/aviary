@@ -175,6 +175,7 @@ struct RunTracePage: View {
                     model: changesTab, onLater: { tab = .timeline }, range: traceModel.timeRange,
                     writes: FileWrites.writes(from: feed?.events ?? []),
                     endedTurns: LiveChanges.endedTurns(events: feed?.events ?? []),
+                    liveMarker: LiveChanges.liveMarker(events: feed?.events ?? []),
                     onShowAll: { traceModel.clearRange() })
             case .memory:
                 if let memoryTab {

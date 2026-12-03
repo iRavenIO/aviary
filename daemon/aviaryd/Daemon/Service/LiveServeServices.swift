@@ -254,6 +254,16 @@ enum LiveServeServices {
                     homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
                     dataFolder: setup.folder.root.path)))
         for line in await changes.start() { setup.log.write(line) }
+        // E63: live change sets of runs that are not running were left by a dead daemon.
+        do {
+            let removed = try await database.write { db in
+                let running = Set(try db.activeRuns().filter { $0.state == .running }.map(\.id))
+                return try db.removeStaleLiveChangeSets(running: running)
+            }
+            if removed > 0 { setup.log.write("Removed \(removed) stale live change sets.") }
+        } catch {
+            setup.log.write("The stale live change sets could not be removed: \(error)")
+        }
         // M5 wave 5: when a turn ends, the run's live change set is made (one at a time per run).
         let turnLog = setup.log
         await changes.setLiveLog { line in turnLog.write(line) }

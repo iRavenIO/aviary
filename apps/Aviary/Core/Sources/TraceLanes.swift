@@ -10,6 +10,9 @@ public enum TraceLaneKind: String, CaseIterable, Sendable {
     case files = "Files"
     /// The marks of `files` whose path is the agent's memory.
     case memory = "Memory"
+
+    /// Whether the lane is drawn when it has no marks (ruling E65).
+    public var alwaysShown: Bool { self == .files || self == .memory }
 }
 
 /// How the x axis of the lanes is laid out.
@@ -38,6 +41,8 @@ public struct TraceMark: Identifiable, Equatable, Sendable {
     public let running: Bool
     /// The event whose row a click on the mark scrolls to.
     public let rowId: Int
+    /// What happened to the file; set on the Files and Memory lanes only.
+    public var op: FileOp? = nil
 }
 
 /// One point of the axis: the place `x` (in the units of the marks) is the time `time`.
@@ -132,7 +137,7 @@ public struct TraceLayout: Equatable, Sendable {
             return TraceMark(
                 id: mark.id, lane: mark.lane, start: max(mark.start, low) - low,
                 end: min(mark.end, high) - low, failed: mark.failed, running: mark.running,
-                rowId: mark.rowId)
+                rowId: mark.rowId, op: mark.op)
         }
         var newAxis: [TraceAxisPoint] = []
         for piece in pieces where piece.b.x > low && piece.a.x < high {
@@ -249,6 +254,7 @@ public enum TraceLanes {
         let running: Bool
         let rowId: Int
         var turn: Int
+        var op: FileOp? = nil
     }
 
     /// - Parameters:
@@ -267,7 +273,7 @@ public enum TraceLanes {
         let contexts = used.filter { $0.kind == .context }.sorted { $0.ts < $1.ts }
 
         let writeById = Dictionary(
-            FileWrites.writes(from: used).map { ($0.id, $0) },
+            FileWrites.calls(from: used).map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first })
         var spans: [Span] = []
         var carried = 1
@@ -303,8 +309,16 @@ public enum TraceLanes {
                         spans.append(
                             Span(
                                 id: event.id, lane: lane, start: event.ts, end: end, failed: failed,
-                                running: running, rowId: event.id, turn: carried))
+                                running: running, rowId: event.id, turn: carried, op: write.op))
                     }
+                }
+            case .file where event.source == .hostShare:
+                guard let activity = FileWrites.ops(from: [event]).first else { continue }
+                for lane in activity.isMemory ? [TraceLaneKind.files, .memory] : [.files] {
+                    spans.append(
+                        Span(
+                            id: event.id, lane: lane, start: event.ts, end: event.ts, failed: false,
+                            running: false, rowId: event.id, turn: carried, op: activity.op))
                 }
             default: continue
             }
@@ -317,7 +331,7 @@ public enum TraceLanes {
         func make(_ span: Span, _ x0: Double, _ x1: Double) -> TraceMark {
             TraceMark(
                 id: span.id, lane: span.lane, start: x0, end: max(x0, x1), failed: span.failed,
-                running: span.running, rowId: span.rowId)
+                running: span.running, rowId: span.rowId, op: span.op)
         }
         var marks: [TraceMark] = []
         var total: Double

@@ -451,11 +451,6 @@ struct ReviewDiffPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             if let path = model.selectedPath, let row = model.row(path) {
-                Text(verbatim: row.displayPath)
-                    .avStyle("bodyStrong")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
                 if let reason = model.attentionReason(for: row) {
                     Text(verbatim: reason)
                         .avStyle("caption")
@@ -486,51 +481,19 @@ struct ReviewDiffPane: View {
                 Text(verbatim: ReviewDiffText.reason(reason))
                     .avStyle("body").foregroundStyle(Color.av.textSecondary)
             } else {
-                if diff.truncated {
-                    Text("This diff is cut short.")
-                        .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                if let path = model.selectedPath, let row = model.row(path) {
+                    DiffFileView(
+                        header: DiffFileHeader(
+                            path: row.displayPath, badge: DiffBadge(kind: row.change.kind),
+                            oldPath: row.displayOldPath),
+                        diff: diff)
                 }
-                DiffHunksView(diff: diff)
             }
         } else {
             ProgressView().controlSize(.small)
         }
     }
 
-}
-
-/// The changed lines of one file, as plain text: the Changes tab's diff, and the Memory tab's. A
-/// line from the guest or the agent is never read as markup (ruling E11).
-struct DiffHunksView: View {
-    let diff: FileDiffReply
-
-    var body: some View {
-        AvScroll([.vertical, .horizontal]) {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(diff.hunks.enumerated()), id: \.offset) { _, hunk in
-                    Text(verbatim: ReviewDiffText.hunkHeader(hunk))
-                        .avStyle("mono").foregroundStyle(Color.av.textTertiary)
-                        .padding(.vertical, Tokens.Spacing.xs)
-                    ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
-                        Text(verbatim: ReviewDiffText.line(line))
-                            .avStyle("mono")
-                            .foregroundStyle(Self.colour(line.op))
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityLabel("Changed lines")
-    }
-
-    static func colour(_ op: DiffLineOp) -> Color {
-        switch op {
-        case .added: Color.av.stateRunning
-        case .removed: Color.av.stateFailed
-        case .context: Color.av.textPrimary
-        }
-    }
 }
 
 /// The texts of the diff pane, apart from the view so a test can read them.

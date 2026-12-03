@@ -76,4 +76,35 @@ import Testing
         review.pathFilter = nil
         #expect(review.groups.flatMap(\.rows).count == 2)
     }
+
+    @Test func theLiveMarkerIsTheNewestLiveCheckpoint() {
+        func checkpoint(_ id: Int, live: String?) -> Event {
+            Event(
+                runId: RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!, id: id,
+                ts: EpochMicroseconds(id), kind: .checkpoint,
+                source: .hostShare, trust: .host, summary: "c", status: .ok,
+                attrs: .object(live.map { ["live": .string($0)] } ?? [:]))
+        }
+        #expect(LiveChanges.liveMarker(events: []) == nil)
+        let events = [
+            checkpoint(4, live: "true"), checkpoint(9, live: "true"), checkpoint(11, live: nil),
+        ]
+        #expect(LiveChanges.liveMarker(events: events) == 9)
+    }
+
+    @Test func aNewMarkerReadsTheSetAgain() async {
+        let client = FakeChangesClient()
+        client.set(summary: Self.summary(total: 2), rows: Self.rows())
+        let model = RunChangesTabModel(runId: Self.runId, client: client)
+        await model.sync(liveMarker: 5)
+        #expect(client.pageRequests.isEmpty)
+        await model.show(liveMarker: 5)
+        let first = client.pageRequests.count
+        await model.sync(liveMarker: 5)
+        #expect(client.pageRequests.count == first)
+        await model.sync(liveMarker: nil)
+        #expect(client.pageRequests.count == first)
+        await model.sync(liveMarker: 6)
+        #expect(client.pageRequests.count >= first)
+    }
 }

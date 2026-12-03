@@ -11,17 +11,34 @@ public struct SwimlaneAxisLabel: Equatable, Sendable {
     }
 }
 
-/// An extra lane under the three of the spec (Files, Memory): a name and its marks.
+/// How one mark of an extra lane is drawn: a symbol in a colour, instead of a bar.
+public struct SwimlaneMarkStyle: Equatable {
+    public let symbol: String
+    public let color: Color
+
+    public init(symbol: String, color: Color) {
+        self.symbol = symbol
+        self.color = color
+    }
+}
+
+/// An extra lane under the three of the spec (Files, Memory): a name and its marks. A mark
+/// whose id is in `markStyles` is drawn as its symbol; the others as a bar.
 public struct SwimlaneLaneSpec: Equatable {
     public enum Style: Sendable { case files, memory }
     public let name: String
     public let style: Style
     public let items: [SwimlaneItem]
+    public let markStyles: [Int: SwimlaneMarkStyle]
 
-    public init(name: String, style: Style, items: [SwimlaneItem]) {
+    public init(
+        name: String, style: Style, items: [SwimlaneItem],
+        markStyles: [Int: SwimlaneMarkStyle] = [:]
+    ) {
         self.name = name
         self.style = style
         self.items = items
+        self.markStyles = markStyles
     }
 }
 
@@ -271,10 +288,18 @@ public struct SwimlaneStrip: View {
             ForEach(lane.items) { item in
                 let frame = SwimlaneLayout.frame(
                     start: item.start, end: item.end, duration: duration, width: width)
-                RoundedRectangle(cornerRadius: Tokens.Radius.statusSquare)
-                    .fill(lane.style == .memory ? Color.av.relaxed : Color.av.accent)
-                    .frame(width: frame.width, height: SwimlaneMetrics.segmentHeight)
-                    .offset(x: frame.x)
+                if let glyph = lane.markStyles[item.id] {
+                    Image(systemName: glyph.symbol)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(glyph.color)
+                        .frame(width: 12, height: SwimlaneMetrics.segmentHeight)
+                        .offset(x: max(0, frame.x + frame.width / 2 - 6))
+                } else {
+                    RoundedRectangle(cornerRadius: Tokens.Radius.statusSquare)
+                        .fill(lane.style == .memory ? Color.av.relaxed : Color.av.accent)
+                        .frame(width: frame.width, height: SwimlaneMetrics.segmentHeight)
+                        .offset(x: frame.x)
+                }
                 if onSelect != nil {
                     let hit = max(frame.width, SwimlaneMetrics.hitWidth)
                     Color.clear

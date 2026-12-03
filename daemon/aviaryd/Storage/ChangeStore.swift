@@ -97,7 +97,37 @@ extension GRDB.Database {
             row.changesetId = id
             try row.insert(self)
         }
+        // E62: the app reloads Changes on this event, so it is written in the same transaction
+        // as the set and can never be seen before it.
+        var attrs: [String: RecordJSON] = [
+            "live": .string("true"), "files": .string("\(rows.count)"),
+            "changeSet": .string(id),
+        ]
+        if let turn { attrs["turn"] = .string("\(turn)") }
+        try appendEvent(
+            Event(
+                runId: runId, id: 0, ts: at, kind: .checkpoint, source: .hostShare, trust: .host,
+                summary: "Live changes: \(rows.count) files", status: .ok, attrs: .object(attrs)))
         return set
+    }
+
+    /// Removes the live change sets (and their rows) of every run not in `running`, and returns
+    /// how many sets went (E63). A daemon that died leaves such sets behind.
+    @discardableResult
+    public func removeStaleLiveChangeSets(running: Set<RunID>) throws -> Int {
+        let rows = try Row.fetchAll(
+            self, sql: "SELECT id, runId FROM changesets WHERE checkpointN = ?",
+            arguments: [ChangeSet.liveCheckpointN])
+        var removed = 0
+        for row in rows {
+            let id: String = row["id"]
+            let owner: String = row["runId"]
+            if let run = RunID(rawValue: owner), running.contains(run) { continue }
+            try execute(sql: "DELETE FROM changes WHERE changesetId = ?", arguments: [id])
+            try execute(sql: "DELETE FROM changesets WHERE id = ?", arguments: [id])
+            removed += 1
+        }
+        return removed
     }
 
     /// Removes the live change sets of `runId` and their rows.

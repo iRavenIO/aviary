@@ -17,6 +17,8 @@ public struct MemoryEntry: Identifiable, Equatable, Sendable {
 public enum MemoryTabText {
     public static let caption =
         "From the agent's own tool calls. Changes made another way are not shown."
+    /// Shown for a call found through its summary, until the whole input arrives from its blob.
+    public static let contentInText = "Content in the call's text."
     public static let empty = "The agent has not written to its memory in this run."
     public static let emptyInRange = "The agent wrote nothing to its memory in the selected time."
 }
@@ -52,6 +54,7 @@ public final class MemoryTabModel {
                 }
                 var note = FileWrites.cutReason
                 if case .unknown(let reason) = edit { note = reason }
+                if write.hasBlob, loaded[write.id] == nil { note = MemoryTabText.contentInText }
                 return MemoryEntry(write: write, diff: nil, note: note)
             }
     }

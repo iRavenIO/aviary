@@ -198,4 +198,74 @@ import Testing
         // The diff keeps the raw text; the view shows it through `ReviewText.safe` as plain text.
         #expect(entry.diff?.hunks[0].lines[0].text.contains("<b>x</b>") == true)
     }
+
+    // MARK: Wave 6: the summary, reads and host events
+
+    /// A gateway call: no `input` attribute, the summary is the tool name and the input.
+    private static func gateway(_ id: Int, _ tool: String, _ input: String, seconds: Double)
+        -> Event
+    {
+        TraceViewTests.event(
+            id, .tool, seconds: seconds, toolUseId: "g\(id)", status: .running,
+            summary: "\(tool) \(input)", ["phase": .string("call"), "tool": .string(tool)])
+    }
+
+    @Test func aSummaryOnlyEditGivesAPathAndItsEdit() {
+        let input = #"{"file_path":"/p/a.swift","old_string":"a","new_string":"b"}"#
+        let writes = FileWrites.writes(from: [Self.gateway(1, "Edit", input, seconds: 1)])
+        #expect(writes.map(\.path) == ["/p/a.swift"])
+        #expect(writes[0].op == .edit && writes[0].edit == .replace(old: "a", new: "b"))
+    }
+
+    @Test func aCutSummaryStillGivesThePath() {
+        let cut = #"{"file_path":"/p/CLAUDE.md","content":"long te"#
+        let writes = FileWrites.writes(from: [Self.gateway(1, "Write", cut, seconds: 1)])
+        #expect(writes.map(\.path) == ["/p/CLAUDE.md"] && writes[0].op == .write)
+        #expect(writes[0].isMemory)
+        if case .unknown = writes[0].edit {} else { Issue.record("expected unknown") }
+    }
+
+    @Test func aReadIsARead() {
+        let read = Self.gateway(1, "Read", #"{"file_path":"/p/a.swift"}"#, seconds: 1)
+        #expect(FileWrites.calls(from: [read]).map(\.op) == [.read])
+        #expect(FileWrites.writes(from: [read]).isEmpty)
+        #expect(FileWrites.ops(from: [read]).map(\.op) == [.read])
+    }
+
+    @Test func aSummaryOfAnotherToolIsNotAnInput() {
+        let event = TraceViewTests.event(
+            1, .tool, seconds: 1, toolUseId: "x", summary: "Bash {\"file_path\":\"/p/a\"}",
+            ["phase": .string("call"), "tool": .string("Edit")])
+        #expect(FileWrites.writes(from: [event]).isEmpty)
+    }
+
+    @Test func hostFileEventsBecomeActivity() {
+        func host(_ id: Int, _ op: String, _ path: String, seconds: Double) -> Event {
+            Event(
+                runId: RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!, id: id,
+                ts: EpochMicroseconds(seconds * 1_000_000),
+                kind: .file, source: .hostShare, trust: .host, summary: op, status: .ok,
+                attrs: .object(["op": .string(op), "path": .string(path)]))
+        }
+        let list = FileWrites.ops(from: [
+            host(3, "delete", "CLAUDE.md", seconds: 3), host(1, "create", "a.txt", seconds: 1),
+            host(2, "change", "a.txt", seconds: 2), host(4, "rename", "a.txt", seconds: 4),
+        ])
+        #expect(list.map(\.op) == [.create, .write, .delete])
+        #expect(list.map(\.isMemory) == [false, false, true])
+        let layout = TraceLanes.layout(
+            events: [host(1, "create", "CLAUDE.md", seconds: 1)], mode: .duration)
+        #expect(layout.marks(in: .files).map(\.op) == [.create])
+        #expect(layout.marks(in: .memory).map(\.op) == [.create])
+    }
+
+    @Test func memoryEntryFromTheSummarySaysWhereTheContentIs() {
+        let cut = #"{"file_path":"/p/CLAUDE.md","content":"long te"#
+        let event = TraceViewTests.event(
+            1, .tool, seconds: 1, toolUseId: "g", status: .running, summary: "Write \(cut)",
+            ["phase": .string("call"), "tool": .string("Write")],
+            blobs: ["text": .string("sha")])
+        let entry = MemoryTabModel(runId: "r", loader: nil).entries(events: [event], range: nil)[0]
+        #expect(entry.diff == nil && entry.note == MemoryTabText.contentInText)
+    }
 }

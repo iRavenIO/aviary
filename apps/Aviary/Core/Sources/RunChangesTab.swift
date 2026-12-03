@@ -32,6 +32,14 @@ public enum LiveChanges {
         return ended.sorted()
     }
 
+    /// The id of the newest `checkpoint` event the daemon wrote when it stored a live change set
+    /// (attribute `live` is "true", ruling E62); nil when there is none.
+    public static func liveMarker(events: [Event]) -> Int64? {
+        events.filter {
+            $0.kind == .checkpoint && EventRows.textAttr($0, "live") == "true"
+        }.map { Int64($0.id) }.max()
+    }
+
     /// Whether a changed file belongs to the selected time. The time the daemon first saw the
     /// file changed decides when the row carries it; else a tool call of the range that touched
     /// the file does (the way of the Memory and Files lanes).
@@ -52,6 +60,7 @@ public final class RunChangesTabModel {
     public private(set) var review: ReviewModel?
 
     @ObservationIgnored private var lastEnded = -1
+    @ObservationIgnored private var lastMarker: Int64?
     @ObservationIgnored private let client: (any ChangesClient)?
     @ObservationIgnored private let didChange: (@MainActor () -> Void)?
 
@@ -82,13 +91,25 @@ public final class RunChangesTabModel {
         review.liveTurn = endedTurns.max()
     }
 
+    /// The daemon stored a live change set (`LiveChanges.liveMarker`): the set is read again when
+    /// the marker is newer than the last one read. Nothing is sent when the tab has not been
+    /// opened.
+    public func sync(liveMarker: Int64?, endedTurns: [Int] = []) async {
+        guard let review else { return }
+        review.liveTurn = endedTurns.max()
+        guard let liveMarker, liveMarker != lastMarker else { return }
+        lastMarker = liveMarker
+        if review.isLive || review.summary == nil { await review.load() }
+        review.liveTurn = endedTurns.max()
+    }
+
     /// Why the tab has nothing to show, when it has no daemon to ask.
     public var unavailableText: String? { client == nil ? RunChangesTabText.notAvailable : nil }
 
     /// The tab is shown: make the model once, and read the run's change set.
     /// - Parameter endedTurns: the turns that have ended (`LiveChanges.endedTurns`), so the
     ///   reading made now counts as the one for them.
-    public func show(endedTurns: [Int] = []) async {
+    public func show(endedTurns: [Int] = [], liveMarker: Int64? = nil) async {
         guard let client else { return }
         if review == nil {
             let made = ReviewModel(runId: runId, client: client)
@@ -99,5 +120,6 @@ public final class RunChangesTabModel {
         // Opening the tab reads the set; the next turn end reads it again.
         review?.liveTurn = endedTurns.max()
         lastEnded = endedTurns.count
+        lastMarker = liveMarker
     }
 }
