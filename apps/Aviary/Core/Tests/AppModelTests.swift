@@ -16,6 +16,9 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private var _stopped: [String] = []
     private var _onStop: (@Sendable () -> Void)?
     private var _labels: [String] = []
+    private var _deleted: [String] = []
+    private var _resumed: [String] = []
+    private var _refusal: AviaryError?
 
     var runs: [RunSummary] {
         get { lock.withLock { _runs } }
@@ -33,6 +36,13 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     var listRunsCalls: Int { lock.withLock { _listRunsCalls } }
     var stopped: [String] { lock.withLock { _stopped } }
     var labels: [String] { lock.withLock { _labels } }
+    var deleted: [String] { lock.withLock { _deleted } }
+    var resumed: [String] { lock.withLock { _resumed } }
+    /// When set, `deleteRun` and `resumeRun` throw it, as a daemon that refuses.
+    var refusal: AviaryError? {
+        get { lock.withLock { _refusal } }
+        set { lock.withLock { _refusal = newValue } }
+    }
     var onStop: (@Sendable () -> Void)? {
         get { lock.withLock { _onStop } }
         set { lock.withLock { _onStop = newValue } }
@@ -75,6 +85,29 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
         if let pinned { list[i].pinned = pinned }
         runs = list
         return list[i]
+    }
+    func deleteRun(_ runId: String) async throws -> DeleteRunReply {
+        try check()
+        if let refusal { throw refusal }
+        lock.withLock {
+            _deleted.append(runId)
+            _runs.removeAll { $0.id == runId }
+        }
+        return DeleteRunReply(runId: runId)
+    }
+    func resumeRun(_ run: RunSummary) async throws -> String {
+        try check()
+        if let refusal { throw refusal }
+        let id = run.id + "-resumed"
+        lock.withLock {
+            _resumed.append(run.id)
+            var next = run
+            next.id = id
+            next.state = .running
+            next.startedAt = (run.startedAt ?? 0) + 1000
+            _runs.insert(next, at: 0)
+        }
+        return id
     }
 }
 

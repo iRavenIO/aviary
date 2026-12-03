@@ -48,6 +48,20 @@ import Testing
             RunsPage(model: model, now: { ModelFixture.now }), name: "runs-list", scheme: scheme)
     }
 
+    /// The list after Delete of the selected run (ruling E80): the run is gone and the next
+    /// one is open.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func listAfterDelete(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
+        model.selectedRunID = "r-51b0d3f2"
+        #expect(await model.delete(run: "r-51b0d3f2"))
+        #expect(model.visibleRuns.map(\.id) == ["r-7c1e4a90", "r-0a9f77c3"])
+        #expect(model.selectedRunID == "r-0a9f77c3")
+        try render(
+            RunsPage(model: model, now: { ModelFixture.now }), name: "runs-list-deleted",
+            scheme: scheme)
+    }
+
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func selected(scheme: ColorScheme) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)

@@ -232,10 +232,12 @@ private struct FakeBlobLoader: EventBlobLoading {
         policy: RunPolicyReply? = nil, height: CGFloat = 680, tab: TraceTab = .timeline,
         changes: (any ChangesClient)? = nil, changesToReview: Int = 0,
         turnSelected: Int? = nil, geo: GeoData? = nil, country: String? = nil,
-        memory: Bool = false, terminalPreview: String? = nil
+        memory: Bool = false, terminalPreview: String? = nil,
+        runId: String = RunsTraceRenderTests.runId,
+        onResume: (() -> Void)? = nil
     ) async throws {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
-        model.selectedRunID = Self.runId
+        model.selectedRunID = runId
         let client = FixedEventsClient(events)
         let sleep: @Sendable (TimeInterval) async -> Void = { _ in
             try? await Task.sleep(nanoseconds: 3_600_000_000_000)
@@ -273,7 +275,8 @@ private struct FakeBlobLoader: EventBlobLoading {
                     run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
                     network: network, feed: feed, settings: settings,
                     tab: .constant(tab), changesToReview: changesToReview, changesTab: changesTab,
-                    memoryTab: memoryTab, trace: traceModel, terminalPreview: terminalPreview)
+                    memoryTab: memoryTab, trace: traceModel, terminalPreview: terminalPreview,
+                    onResume: onResume)
             })
         try render(view, name: name, scheme: scheme, height: height)
     }
@@ -285,6 +288,15 @@ private struct FakeBlobLoader: EventBlobLoading {
             tab: .terminal,
             terminalPreview:
                 "$ claude\n\nWhat should we work on?\n\n> Fix the failing test in the parser\n")
+    }
+
+    /// An ended run: Play resumes it (ruling E81), Stop is off.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func terminalTabEnded(scheme: ColorScheme) async throws {
+        try await page(
+            events: Self.hostOnly, trace: true, scheme: scheme, name: "runs-terminal-tab-ended",
+            tab: .terminal, terminalPreview: "$ claude\n\nGoodbye.\n",
+            runId: ModelFixture.sampleRuns[1].id, onResume: {})
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

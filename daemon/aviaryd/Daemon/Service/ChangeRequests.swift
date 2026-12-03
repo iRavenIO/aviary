@@ -84,6 +84,18 @@ enum ChangeRequests {
         return request
     }
 
+    /// `deleteRun` (ruling E80): a run id of the form the daemon makes. Any other text is
+    /// answered as an unknown run and is never echoed, so no path, link or odd name reaches
+    /// the service.
+    static func deleteRun(_ data: Data) throws(AviaryError) -> DeleteRunRequest {
+        let request = try decode(DeleteRunRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
+        let id = try DaemonAPI.runID(request.runId)
+        guard id.rawValue == RunIDPrefix.prefix + id.ulid.string else {
+            throw AviaryError(.notFound, message: "The run does not exist.")
+        }
+        return request
+    }
+
     /// `fileVersionDiff` (ruling E71): a run id, a path of the usual form and a version number
     /// that is at least 1.
     static func fileVersionDiff(_ data: Data) throws(AviaryError) -> FileVersionDiffRequest {

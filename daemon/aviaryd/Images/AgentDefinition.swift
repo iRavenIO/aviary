@@ -52,16 +52,31 @@ public struct AgentDefinition: Sendable, Equatable {
         public let skipPermissionsArgs: [String]
         /// Variables set when the agent runs as root.
         public let rootEnv: [String: String]
+        /// Arguments that resume one session of the agent (ruling E81). `{session}` stands for
+        /// the session id, which the daemon checks before it substitutes it. Nil when the agent
+        /// cannot resume a named session.
+        public let resumeArgs: [String]?
+        /// Arguments that continue the agent's latest session, used when no session id is stored
+        /// (ruling E81). Nil when the agent cannot.
+        public let continueArgs: [String]?
+
+        /// The text in `resumeArgs` that the session id replaces.
+        public static let sessionPlaceholder = "{session}"
 
         /// The keys of the object.
-        public static let knownKeys: Set<String> = ["argv", "skipPermissionsArgs", "rootEnv"]
+        public static let knownKeys: Set<String> = [
+            "argv", "skipPermissionsArgs", "rootEnv", "resumeArgs", "continueArgs",
+        ]
 
         public init(
-            argv: [String], skipPermissionsArgs: [String] = [], rootEnv: [String: String] = [:]
+            argv: [String], skipPermissionsArgs: [String] = [], rootEnv: [String: String] = [:],
+            resumeArgs: [String]? = nil, continueArgs: [String]? = nil
         ) {
             self.argv = argv
             self.skipPermissionsArgs = skipPermissionsArgs
             self.rootEnv = rootEnv
+            self.resumeArgs = resumeArgs
+            self.continueArgs = continueArgs
         }
     }
 
@@ -219,7 +234,26 @@ public struct AgentDefinition: Sendable, Equatable {
         let skip =
             block["skipPermissionsArgs"] == nil
             ? [] : try strings(block["skipPermissionsArgs"], path: "launch.skipPermissionsArgs")
-        return Launch(argv: argv, skipPermissionsArgs: skip, rootEnv: env)
+        let resume =
+            block["resumeArgs"] == nil
+            ? nil : try strings(block["resumeArgs"], path: "launch.resumeArgs")
+        // Review L3: resume arguments must name the session exactly once, or a resume would
+        // start another conversation while the run records that it resumes.
+        if let resume {
+            let count = resume.reduce(0) { $0 + $1.components(separatedBy: "{session}").count - 1 }
+            guard count == 1 else {
+                throw invalid("\"launch.resumeArgs\" must hold \"{session}\" exactly once")
+            }
+        }
+        let continued =
+            block["continueArgs"] == nil
+            ? nil : try strings(block["continueArgs"], path: "launch.continueArgs")
+        if let continued, continued.isEmpty || continued.contains(where: \.isEmpty) {
+            throw invalid("\"launch.continueArgs\" is empty or holds an empty string")
+        }
+        return Launch(
+            argv: argv, skipPermissionsArgs: skip, rootEnv: env, resumeArgs: resume,
+            continueArgs: continued)
     }
 
     private static func strings(_ value: Any?, path: String) throws -> [String] {

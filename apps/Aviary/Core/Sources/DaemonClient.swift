@@ -15,6 +15,14 @@ public protocol DaemonClient: Sendable {
     /// it; an empty one clears it. A nil `pinned` leaves the pin. Returns the new summary.
     @discardableResult
     func setRunLabel(runId: String, title: String?, pinned: Bool?) async throws -> RunSummary
+    /// Deletes an ended run and all of its data (ruling E80). The daemon refuses a live run and
+    /// a run whose apply was interrupted.
+    @discardableResult
+    func deleteRun(_ runId: String) async throws -> DeleteRunReply
+    /// Starts a new run that resumes the ended run `run` (ruling E81) and returns the new run's
+    /// id. The daemon refuses a live run, a run with undecided changes and a run with no saved
+    /// agent state.
+    func resumeRun(_ run: RunSummary) async throws -> String
 }
 
 extension DaemonClient {
@@ -23,6 +31,17 @@ extension DaemonClient {
         -> RunSummary
     {
         throw AviaryError(.internal, message: "This client cannot label runs.")
+    }
+
+    /// A client that does not support delete refuses the call.
+    @discardableResult
+    public func deleteRun(_ runId: String) async throws -> DeleteRunReply {
+        throw AviaryError(.internal, message: "This client cannot delete runs.")
+    }
+
+    /// A client that does not support resume refuses the call.
+    public func resumeRun(_ run: RunSummary) async throws -> String {
+        throw AviaryError(.internal, message: "This client cannot resume runs.")
     }
 }
 
@@ -77,6 +96,29 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     {
         let request = SetRunLabelRequest(runId: runId, title: title, pinned: pinned)
         return try await perform { try await $0.setRunLabel(request) }
+    }
+
+    /// Spec is silent: the time limit of a delete. It removes rows, blobs and the run folder,
+    /// which takes longer than the 2 seconds of a read. Not sent again after a failure.
+    @discardableResult
+    public func deleteRun(_ runId: String) async throws -> DeleteRunReply {
+        let request = DeleteRunRequest(runId: runId)
+        return try await perform(limit: 60, retry: false) { try await $0.deleteRun(request) }
+    }
+
+    /// The new run starts detached (ruling E77): the Terminal tab attaches to it. The run's
+    /// working folder is sent as the project root too; the daemon finds the project's root
+    /// from it, as for `aviary run` in that folder. Not sent again after a failure: a second
+    /// send could start a second run.
+    public func resumeRun(_ run: RunSummary) async throws -> String {
+        let request = StartRunRequest(
+            agentId: run.agentId, projectRoot: run.cwd, workingFolder: run.cwd, detached: true,
+            resumeOf: run.id)
+        return try await perform(limit: Self.writeLimit, retry: false) { connection in
+            let started = try await connection.startRun(request)
+            try? started.terminal?.close()
+            return started.reply.runId
+        }
     }
 
     // MARK: Plumbing

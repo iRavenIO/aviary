@@ -109,6 +109,10 @@ public struct Run: Sendable, Equatable, Codable {
     public var title: String?
     /// Whether the run sits in the pinned section of the list (ruling E69).
     public var pinned: Bool
+    /// The run this one resumes, or nil (ruling E81).
+    public var resumeOf: String?
+    /// The id of the agent's own session, found when its state was saved (ruling E81).
+    public var agentSessionId: String?
 
     public init(
         id: RunID, projectId: String, agentId: String, agentVersion: String? = nil,
@@ -124,7 +128,7 @@ public struct Run: Sendable, Equatable, Codable {
         effectiveConfig: RecordJSON? = nil, configOrigins: RecordJSON? = nil,
         configHash: String? = nil, coverage: RecordJSON? = nil, gapCount: Int = 0,
         chainHead: String? = nil, stats: RecordJSON? = nil, title: String? = nil,
-        pinned: Bool = false
+        pinned: Bool = false, resumeOf: String? = nil, agentSessionId: String? = nil
     ) {
         self.id = id
         self.projectId = projectId
@@ -158,5 +162,7 @@ public struct Run: Sendable, Equatable, Codable {
         self.stats = stats
         self.title = title
         self.pinned = pinned
+        self.resumeOf = resumeOf
+        self.agentSessionId = agentSessionId
     }
 }

@@ -127,12 +127,19 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var credentials: [RunAgentCredential]
     /// The definition's own network rules, which every run of the agent gets (spec 12.1).
     public var rules: [GatewayRule]
+    /// The definition's `launch.resumeArgs` (ruling E81), with `{session}` still in place.
+    public var resumeArgs: [String]?
+    /// The definition's `launch.continueArgs` (ruling E81).
+    public var continueArgs: [String]?
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
         persist: [String] = [], credentials: [RunAgentCredential] = [],
-        rules: [GatewayRule] = [], skipPermissionsArgs: [String] = []
+        rules: [GatewayRule] = [], skipPermissionsArgs: [String] = [],
+        resumeArgs: [String]? = nil, continueArgs: [String]? = nil
     ) {
+        self.resumeArgs = resumeArgs
+        self.continueArgs = continueArgs
         self.skipPermissionsArgs = skipPermissionsArgs
         self.credentials = credentials
         self.rules = rules
@@ -443,6 +450,20 @@ public protocol RunRecords: Sendable {
     func setFailure(_ id: RunID, reason: String) async throws(AviaryError)
     func touchProject(_ id: String, at time: EpochMicroseconds) async throws(AviaryError)
     func activeRuns() async throws(AviaryError) -> [Run]
+    /// The stored row of a run, or nil when there is none (ruling E81).
+    func storedRun(_ id: RunID) async throws(AviaryError) -> Run?
+    /// Records the id of the agent's own session, already checked (ruling E81).
+    func setAgentSession(_ id: RunID, sessionId: String) async throws(AviaryError)
+    /// True when a run of the same project and agent was created after `run` (review M3).
+    func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool
+}
+
+extension RunRecords {
+    /// A store that keeps no history knows no run, so no run can be resumed.
+    public func storedRun(_ id: RunID) async throws(AviaryError) -> Run? { nil }
+    public func setAgentSession(_ id: RunID, sessionId: String) async throws(AviaryError) {}
+    /// Without a history nothing proves that `run` is the newest, so say there may be one.
+    public func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool { true }
 }
 
 // MARK: Workspace

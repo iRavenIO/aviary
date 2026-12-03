@@ -43,6 +43,15 @@ public final class AppModel {
     public static let stopConfirmation =
         "Stop this run? The agent's process ends and the VM is deleted."
 
+    /// The confirmation text for Delete (ruling E80): it cannot be undone and undecided
+    /// changes go with the run.
+    public static let deleteConfirmation =
+        "This cannot be undone. The run's events, changes and output folder are deleted. "
+        + "Changes that were not applied or discarded are lost. The project folder is not touched."
+
+    /// The title of the Delete confirmation, naming the run by `name`.
+    public static func deleteTitle(_ name: String) -> String { "Delete \u{201C}\(name)\u{201D}?" }
+
     // MARK: State
 
     /// The state of the background service.
@@ -365,6 +374,68 @@ public final class AppModel {
     /// Pins or unpins a run (ruling E69).
     public func setPinned(_ runID: String, _ pinned: Bool) async {
         await label(runID, title: nil, pinned: pinned)
+    }
+
+    /// Deletes an ended run (ruling E80). On success the run leaves the list at once; when it
+    /// was the selected run, the selection moves to the next run of the list, else the one
+    /// before, else none. The daemon's refusal goes to `actionError`. Returns whether the run
+    /// was deleted.
+    @discardableResult
+    public func delete(run runID: String) async -> Bool {
+        guard canPoll else { return false }
+        actionError = nil
+        if let run = runs.first(where: { $0.id == runID }), Formatting.isActive(run.state) {
+            actionError = "Only an ended run can be deleted. Stop it first."
+            return false
+        }
+        let order = visibleRuns.map(\.id)
+        do {
+            try await client.deleteRun(runID)
+        } catch {
+            actionError = Self.describe(error)
+            await refresh()
+            return false
+        }
+        runs.removeAll { $0.id == runID }
+        if selectedRunID == runID { selectedRunID = Self.neighbour(of: runID, in: order, runs) }
+        await refresh()
+        return true
+    }
+
+    /// The run to select after `runID` leaves `order`: the next one still listed, else the
+    /// one before, else nil.
+    static func neighbour(of runID: String, in order: [String], _ runs: [RunSummary]) -> String? {
+        guard let index = order.firstIndex(of: runID) else { return nil }
+        let listed = Set(runs.map(\.id))
+        let after = order[(index + 1)...].first { listed.contains($0) }
+        return after ?? order[..<index].last { listed.contains($0) }
+    }
+
+    /// Resumes an ended run (ruling E81): the daemon starts a new run of the same project and
+    /// agent. On success the new run is selected. The daemon's refusal goes to `actionError`.
+    /// Returns the new run's id, or nil.
+    @discardableResult
+    public func resume(run runID: String) async -> String? {
+        guard canPoll else { return nil }
+        actionError = nil
+        guard let run = runs.first(where: { $0.id == runID }) else {
+            actionError = "The run \(runID) is no longer listed."
+            return nil
+        }
+        guard !Formatting.isActive(run.state) else {
+            actionError = "The run is still going. Attach to it instead."
+            return nil
+        }
+        let newID: String
+        do {
+            newID = try await client.resumeRun(run)
+        } catch {
+            actionError = Self.describe(error)
+            return nil
+        }
+        selectedRunID = newID
+        await refresh()
+        return newID
     }
 
     private func label(_ runID: String, title: String?, pinned: Bool?) async {

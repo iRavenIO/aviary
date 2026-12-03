@@ -292,7 +292,9 @@ extension Run: FetchableRecord, PersistableRecord {
             chainHead: try row.decode(forColumn: "chainHead"),
             stats: try StoredColumn.json(RecordJSON.self, row, "stats"),
             title: try row.decode(String?.self, forColumn: "title"),
-            pinned: try StoredColumn.bool(row, "pinned")
+            pinned: try StoredColumn.bool(row, "pinned"),
+            resumeOf: try row.decode(String?.self, forColumn: "resumeOf"),
+            agentSessionId: try row.decode(String?.self, forColumn: "agentSessionId")
         )
     }
 
@@ -329,6 +331,8 @@ extension Run: FetchableRecord, PersistableRecord {
         container["stats"] = try StoredColumn.json(stats)
         container["title"] = title
         container["pinned"] = pinned ? 1 : 0
+        container["resumeOf"] = resumeOf
+        container["agentSessionId"] = agentSessionId
     }
 }
 

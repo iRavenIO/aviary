@@ -99,7 +99,7 @@ import Foundation
 final class FixtureClient: DaemonClient, @unchecked Sendable {
     private let lock = NSLock()
     private var failing = false
-    private let runs: [RunSummary]
+    private var runs: [RunSummary]
     private let images: [ImageSummary]
 
     init(runs: [RunSummary], images: [ImageSummary]) {
@@ -123,7 +123,7 @@ final class FixtureClient: DaemonClient, @unchecked Sendable {
 
     func listRuns() async throws -> [RunSummary] {
         try check()
-        return runs
+        return lock.withLock { runs }
     }
 
     func listImages() async throws -> [ImageSummary] {
@@ -133,10 +133,16 @@ final class FixtureClient: DaemonClient, @unchecked Sendable {
 
     func stopRun(_ runId: String) async throws -> RunSummary {
         try check()
-        guard let run = runs.first(where: { $0.id == runId }) else {
+        guard let run = lock.withLock({ runs.first(where: { $0.id == runId }) }) else {
             throw AviaryError(.notFound, message: "No such run.")
         }
         return run
+    }
+
+    func deleteRun(_ runId: String) async throws -> DeleteRunReply {
+        try check()
+        lock.withLock { runs.removeAll { $0.id == runId } }
+        return DeleteRunReply(runId: runId)
     }
 }
 

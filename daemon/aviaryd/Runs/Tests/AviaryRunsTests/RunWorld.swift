@@ -45,7 +45,8 @@ final class World: Sendable {
         persist: [String] = [], stateTransfer: Duration = .seconds(10), stateRoot: URL? = nil,
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         gateways: any RunGateways = NoRunGateways(), agentCredentials: [RunAgentCredential] = [],
-        checkpoints: (any RunCheckpointing)? = nil
+        checkpoints: (any RunCheckpointing)? = nil, resumeArgs: [String]? = nil,
+        continueArgs: [String]? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -69,7 +70,9 @@ final class World: Sendable {
             parts: RunCoordinatorParts(
                 records: records, projects: FakeProjects(path: Self.projectPath, log: log),
                 config: config,
-                agents: FakeAgents(persist: persist, credentials: agentCredentials),
+                agents: FakeAgents(
+                    persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
+                    continueArgs: continueArgs),
                 images: images,
                 workspaces: workspaces,
                 vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },

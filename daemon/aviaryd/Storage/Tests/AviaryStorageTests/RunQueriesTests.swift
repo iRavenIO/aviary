@@ -56,10 +56,65 @@ import Testing
         full.gapCount = 2
         full.chainHead = "ff"
         full.stats = .object(["n": .int(9)])
+        full.resumeOf = "run_01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        full.agentSessionId = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
         let stored = full
         try await fixture.database.write { db in try db.insertRun(stored) }
         let read = try await fixture.database.read { try $0.run(id: stored.id) }
         #expect(read == full)
+        await fixture.remove()
+    }
+
+    @Test func theAgentSessionIdIsStoredOnlyWhenItIsACanonicalUUID() async throws {
+        let fixture = try Fixture()
+        let start = run(.completed)
+        try await fixture.database.write { db in try db.insertRun(start) }
+        let good = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+        for bad in ["../x", good.uppercased(), good + "0", "a; b", ""] {
+            await #expect(throws: AviaryError.self, "id \(bad)") {
+                try await fixture.database.write {
+                    try $0.setRunAgentSession(id: start.id, sessionId: bad)
+                }
+            }
+        }
+        var read = try await fixture.database.read { try $0.run(id: start.id) }
+        #expect(read?.agentSessionId == nil)
+        try await fixture.database.write {
+            try $0.setRunAgentSession(id: start.id, sessionId: good)
+        }
+        read = try await fixture.database.read { try $0.run(id: start.id) }
+        #expect(read?.agentSessionId == good)
+        await #expect(throws: AviaryError.self) {
+            try await fixture.database.write {
+                try $0.setRunAgentSession(
+                    id: RunID(generator: ULIDGenerator()), sessionId: good)
+            }
+        }
+        await fixture.remove()
+    }
+
+    /// Review M3: only a later run of the same project and agent counts as newer.
+    @Test func aNewerRunIsOneOfTheSameProjectAndAgentMadeLater() async throws {
+        let fixture = try Fixture()
+        let ids = ULIDGenerator()
+        func make(_ project: String, _ agent: String) -> Run {
+            var row = run(.completed)
+            row.id = RunID(generator: ids)
+            row.projectId = project
+            row.agentId = agent
+            return row
+        }
+        let first = make("p-abc123", "claude-code")
+        let otherProject = make("p-other1", "claude-code")
+        let otherAgent = make("p-abc123", "other")
+        try await fixture.database.write { db in
+            for row in [first, otherProject, otherAgent] { try db.insertRun(row) }
+        }
+        #expect(try await fixture.database.read { try $0.hasNewerRun(than: first) } == false)
+        let later = make("p-abc123", "claude-code")
+        try await fixture.database.write { db in try db.insertRun(later) }
+        #expect(try await fixture.database.read { try $0.hasNewerRun(than: first) })
+        #expect(try await fixture.database.read { try $0.hasNewerRun(than: later) } == false)
         await fixture.remove()
     }
 

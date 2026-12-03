@@ -43,12 +43,15 @@ struct RunTracePage: View {
     private let terminalClient: (any TerminalClient)?
     /// For tests: a fixed text in place of the live terminal.
     private let terminalPreview: String?
+    /// Resumes the ended run from the Terminal tab's Play (ruling E81); nil when it cannot.
+    private let onResume: (() -> Void)?
 
     init(
         run: RunSummary, client: (any EventsClient)?, now: Date, showsPanel: Bool,
         tab: Binding<TraceTab>, changesToReview: Int = 0, changesClient: (any ChangesClient)? = nil,
         onChangesDecision: (@MainActor () -> Void)? = nil,
-        loader: (any EventBlobLoading)? = nil, policyClient: (any RunPolicyClient)? = nil
+        loader: (any EventBlobLoading)? = nil, policyClient: (any RunPolicyClient)? = nil,
+        onResume: (() -> Void)? = nil
     ) {
         let active = Formatting.isActive(run.state)
         let feed = client.map { EventFeed(client: $0, runId: run.id) }
@@ -68,7 +71,7 @@ struct RunTracePage: View {
                 runId: run.id, client: changesClient, didChange: onChangesDecision),
             memoryTab: MemoryTabModel(runId: run.id, loader: loader),
             history: changesClient as? any FileHistoryClient,
-            terminalClient: changesClient as? any TerminalClient)
+            terminalClient: changesClient as? any TerminalClient, onResume: onResume)
     }
 
     /// For tests: models that are already loaded.
@@ -80,8 +83,9 @@ struct RunTracePage: View {
         changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil,
         memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
-        terminalPreview: String? = nil
+        terminalPreview: String? = nil, onResume: (() -> Void)? = nil
     ) {
+        self.onResume = onResume
         self.history = history
         self.terminalClient = terminalClient
         self.terminalPreview = terminalPreview
@@ -169,7 +173,9 @@ struct RunTracePage: View {
                 selection: $tab)
             switch tab {
             case .terminal:
-                RunTerminalTab(run: run, client: terminalClient, preview: terminalPreview)
+                RunTerminalTab(
+                    run: run, client: terminalClient, preview: terminalPreview,
+                    onResume: onResume)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(

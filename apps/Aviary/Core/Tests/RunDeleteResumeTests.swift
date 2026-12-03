@@ -1,0 +1,120 @@
+import AviaryKit
+import Foundation
+import Testing
+
+@testable import AviaryAppCore
+
+/// Delete (ruling E80) and Resume (ruling E81) in the app's model.
+@MainActor
+@Suite struct RunDeleteResumeTests {
+    private func model(_ client: FakeClient) async -> AppModel {
+        client.runs = [
+            run("r3", .completed, started: 30), run("r2", .failed, started: 20),
+            run("r1", .completed, started: 10), run("live", .running, started: 40),
+        ]
+        let model = makeModel(FakeSupervisor(), client)
+        await model.start()
+        return model
+    }
+
+    @Test func deleteRemovesTheRunAndMovesTheSelectionToTheNext() async {
+        let client = FakeClient()
+        let model = await model(client)
+        #expect(model.visibleRuns.map(\.id) == ["live", "r3", "r2", "r1"])
+        model.selectedRunID = "r2"
+        #expect(await model.delete(run: "r2"))
+        #expect(client.deleted == ["r2"])
+        #expect(!model.runs.contains { $0.id == "r2" })
+        #expect(model.selectedRunID == "r1")
+        #expect(model.actionError == nil)
+        await model.shutdown()
+    }
+
+    @Test func deleteOfTheLastRowSelectsTheOneBefore() async {
+        let client = FakeClient()
+        let model = await model(client)
+        model.selectedRunID = "r1"
+        #expect(await model.delete(run: "r1"))
+        #expect(model.selectedRunID == "r2")
+        await model.shutdown()
+    }
+
+    @Test func deleteOfAnotherRunKeepsTheSelection() async {
+        let client = FakeClient()
+        let model = await model(client)
+        model.selectedRunID = "r3"
+        #expect(await model.delete(run: "r1"))
+        #expect(model.selectedRunID == "r3")
+        await model.shutdown()
+    }
+
+    @Test func deleteRefusalShowsTheDaemonsMessageAndKeepsTheRun() async {
+        let client = FakeClient()
+        let model = await model(client)
+        model.selectedRunID = "r2"
+        let text = "The run r2 cannot be deleted: an apply was interrupted."
+        client.refusal = AviaryError(.invalidState, message: text)
+        #expect(!(await model.delete(run: "r2")))
+        #expect(model.actionError == text)
+        #expect(model.runs.contains { $0.id == "r2" })
+        #expect(model.selectedRunID == "r2")
+        await model.shutdown()
+    }
+
+    @Test func deleteOfALiveRunIsNotSent() async {
+        let client = FakeClient()
+        let model = await model(client)
+        #expect(!(await model.delete(run: "live")))
+        #expect(client.deleted.isEmpty)
+        #expect(model.actionError == "Only an ended run can be deleted. Stop it first.")
+        await model.shutdown()
+    }
+
+    @Test func resumeOpensTheNewRun() async {
+        let client = FakeClient()
+        let model = await model(client)
+        model.selectedRunID = "r3"
+        let newID = await model.resume(run: "r3")
+        #expect(newID == "r3-resumed")
+        #expect(client.resumed == ["r3"])
+        #expect(model.selectedRunID == "r3-resumed")
+        #expect(model.selectedRun?.state == .running)
+        #expect(model.actionError == nil)
+        await model.shutdown()
+    }
+
+    @Test func resumeRefusalShowsTheDaemonsMessage() async {
+        let client = FakeClient()
+        let model = await model(client)
+        model.selectedRunID = "r3"
+        let text = "The run r3 cannot be resumed: its changes are not decided yet."
+        client.refusal = AviaryError(.invalidState, message: text)
+        #expect(await model.resume(run: "r3") == nil)
+        #expect(model.actionError == text)
+        #expect(model.selectedRunID == "r3")
+        await model.shutdown()
+    }
+
+    @Test func resumeOfALiveRunIsNotSent() async {
+        let client = FakeClient()
+        let model = await model(client)
+        #expect(await model.resume(run: "live") == nil)
+        #expect(client.resumed.isEmpty)
+        #expect(model.actionError != nil)
+        await model.shutdown()
+    }
+
+    @Test func confirmationNamesTheRunAndWarns() {
+        #expect(AppModel.deleteTitle("Fix the parser") == "Delete \u{201C}Fix the parser\u{201D}?")
+        #expect(AppModel.deleteConfirmation.contains("cannot be undone"))
+        #expect(AppModel.deleteConfirmation.contains("not applied or discarded are lost"))
+    }
+
+    @Test func playResumesOnlyAnEndedRun() {
+        #expect(TerminalToolbar.playResumes(.completed))
+        #expect(TerminalToolbar.playResumes(.interrupted))
+        #expect(!TerminalToolbar.playResumes(.running))
+        #expect(TerminalToolbar.playLabel(.failed) == "Resume the run")
+        #expect(TerminalToolbar.playLabel(.running) == "Attach to the run")
+    }
+}

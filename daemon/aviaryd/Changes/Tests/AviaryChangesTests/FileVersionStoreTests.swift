@@ -295,7 +295,9 @@ import Testing
         #expect(!missing)
         try await first.close()
         let second = try AviaryDatabase(folder: folder)
-        #expect(second.migration.fromVersion == 3 && second.migration.toVersion == 4)
+        #expect(
+            second.migration.fromVersion == 3 && second.migration.toVersion == SchemaVersion.current
+        )
         let (exists, indexes) = try await second.read { db in
             (
                 try db.tableExists("file_versions"),

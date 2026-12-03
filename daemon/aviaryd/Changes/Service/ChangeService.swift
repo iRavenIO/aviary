@@ -28,6 +28,16 @@ public actor ChangeService {
     var busyRoots: Set<String> = []
     /// The apply folders in use, which never read as interrupted.
     var activeFolders: Set<String> = []
+    /// The runs a delete has claimed (review H1). A run stays here after its delete, so a write
+    /// that read the run before the delete and claims the root after it is still refused. Run
+    /// ids are never reused.
+    var deletingRuns: Set<RunID> = []
+    /// For tests: runs off the actor once a delete holds its claim, before any row goes.
+    var deleteHold: (@Sendable () -> Void)?
+
+    /// For tests: see `deleteHold`.
+    func setDeleteHold(_ hold: @escaping @Sendable () -> Void) { deleteHold = hold }
+
     /// The runs whose live change set is being made (`refreshLive`).
     var liveBusy: Set<RunID> = []
     /// The least time between the starts of two live refreshes of one run (review M1). Turn ends

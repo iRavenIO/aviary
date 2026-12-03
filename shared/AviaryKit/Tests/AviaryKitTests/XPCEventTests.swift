@@ -76,7 +76,7 @@ final class XPCEventTests: XCTestCase {
     }
 
     func testTheProtocolVersionIsFive() {
-        XCTAssertEqual(ProtocolVersion.current, 8)
+        XCTAssertEqual(ProtocolVersion.current, 9)
     }
 
     func testEventBlobRequestRefusesABadNameOrId() {
@@ -122,7 +122,7 @@ final class XPCEventTests: XCTestCase {
     }
 
     func testModeAndPermissionCallsRoundTripAndTheVersionIsFive() async throws {
-        XCTAssertEqual(ProtocolVersion.current, 8)
+        XCTAssertEqual(ProtocolVersion.current, 9)
         XCTAssertEqual(
             AgentPermissionMode.allCases.map(\.rawValue), ["ask", "acceptEdits", "skip"])
         let (listener, connection) = try make()

@@ -11,7 +11,9 @@
     "launch": {
         "argv": ["claude"],
         "skipPermissionsArgs": ["--dangerously-skip-permissions"],
-        "rootEnv": { "IS_SANDBOX": "1" }
+        "rootEnv": { "IS_SANDBOX": "1" },
+        "resumeArgs": ["--resume", "{session}"],
+        "continueArgs": ["--continue"]
     },
     "guests": ["linux", "macos"],
     "credentials": [

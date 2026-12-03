@@ -52,6 +52,10 @@ final class FakeChanges: ChangeManaging {
         record("fileHistory")
         return FileHistoryReply(versions: [])
     }
+    func deleteRun(_ request: DeleteRunRequest) async throws(AviaryError) -> DeleteRunReply {
+        record("deleteRun")
+        return DeleteRunReply(runId: request.runId)
+    }
     func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
         -> FileDiffReply
     {
@@ -134,11 +138,14 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
                 request: encode(FileVersionDiffRequest(runId: run, path: "a/b", seq: 1)),
                 reply: $0)
         }.get()
+        _ = try await ask(DeleteRunReply.self) {
+            api.deleteRun(request: encode(DeleteRunRequest(runId: run)), reply: $0)
+        }.get()
         #expect(
             changes.calls.withLock { $0 }
                 == [
                     "changeSets", "changeSet", "apply", "discard", "undo", "fileDiff",
-                    "resumeApply", "fileHistory", "fileVersionDiff",
+                    "resumeApply", "fileHistory", "fileVersionDiff", "deleteRun",
                 ])
     }
 
@@ -273,6 +280,30 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         #expect(changes.calls.withLock { $0 }.isEmpty)
     }
 
+    /// Security negative test (ruling E80): a run id that is not of the daemon's form, a path,
+    /// a lower-case form of a real id and an oversized request never reach the service.
+    @Test func deleteRunRefusesHostileIdsBeforeTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let hostile = [
+            "", "../../etc", "run_../../x", "/etc/passwd", run + "/../..", run.lowercased(),
+            run + "\u{0}", "run_" + String(repeating: "A", count: 300), "unknown", ".",
+            "runs/" + run,
+        ]
+        for id in hostile {
+            let reply = await ask(DeleteRunReply.self) {
+                api.deleteRun(request: encode(DeleteRunRequest(runId: id)), reply: $0)
+            }
+            #expect(code(reply) == .notFound, "\(id.prefix(20))")
+        }
+        let big = Data(count: DaemonAPI.Limit.requestBytes + 1)
+        let tooBig = await ask(DeleteRunReply.self) { api.deleteRun(request: big, reply: $0) }
+        #expect(code(tooBig) == .invalidState)
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
     /// Security negative test: requests over the limits are refused before they are decoded
     /// in full or reach the service.
     @Test func oversizedRequestsAreRefused() async throws {
@@ -311,6 +342,22 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
                 reply: $0)
         }
         #expect(code(apply) != nil)
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
+    /// Review M1: a delete is refused while the daemon stops, so a shutdown can't cut it
+    /// between the commit and the removal of the run folder.
+    @Test func aDeleteIsRefusedWhileTheDaemonStops() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let state = ServeState()
+        state.beginStop()
+        let api = api(changes, fixture, state: state)
+        let delete = await ask(DeleteRunReply.self) {
+            api.deleteRun(request: encode(DeleteRunRequest(runId: run)), reply: $0)
+        }
+        #expect(code(delete) == AviaryError.daemonStopping.code)
         #expect(changes.calls.withLock { $0 }.isEmpty)
     }
 

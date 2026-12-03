@@ -35,6 +35,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// E77: true starts the run with no terminal (120 x 40); clients attach later with
     /// `attachRun`. Nil and false give the caller the first terminal as before.
     public var detached: Bool?
+    /// E81: the id of an ended run of the same project and agent to resume. The daemon checks
+    /// it and refuses a run that cannot be resumed. Nil starts a fresh run. A daemon that does
+    /// not know the field ignores it.
+    public var resumeOf: String?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -45,7 +49,7 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         guestUser: GuestUser? = nil, networkMode: NetworkMode? = nil, allow: [String]? = nil,
         changeApply: ChangeApplyMode? = nil, vmProfile: String? = nil, cpus: Int? = nil,
         memory: String? = nil, imageVersion: Int? = nil, waitForImage: Bool? = nil,
-        noSavedState: Bool? = nil, detached: Bool? = nil
+        noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil
     ) {
         self.agentId = agentId
         self.projectRoot = projectRoot
@@ -71,6 +75,7 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         self.waitForImage = waitForImage
         self.noSavedState = noSavedState
         self.detached = detached
+        self.resumeOf = resumeOf
     }
 }
 

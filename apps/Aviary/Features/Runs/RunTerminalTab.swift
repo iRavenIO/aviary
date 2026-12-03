@@ -16,14 +16,27 @@ struct RunTerminalTab: View {
     /// A new value builds a new terminal view, so a second attach starts on an empty screen.
     @State private var generation = 0
     @State private var confirmingStop = false
+    /// Resumes the ended run (ruling E81); nil when the page cannot. The page opens the new run
+    /// and shows a refusal.
+    let onResume: (() -> Void)?
 
-    init(run: RunSummary, client: (any TerminalClient)?, preview: String? = nil) {
+    init(
+        run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
+        onResume: (() -> Void)? = nil
+    ) {
         self.run = run
         self.preview = preview
+        self.onResume = onResume
         self._model = State(initialValue: RunTerminalModel(runId: run.id, client: client))
     }
 
     private var attached: Bool { model.phase == .attached || model.phase == .connecting }
+
+    /// Play attaches to a live run and resumes an ended one (ruling E79).
+    private var playEnabled: Bool {
+        if TerminalToolbar.playResumes(run.state) { return onResume != nil }
+        return TerminalToolbar.playEnabled(run.state, attached: attached) && model.hasDaemon
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
@@ -50,11 +63,15 @@ struct RunTerminalTab: View {
 
     private var toolbar: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            IconButton(symbol: "play.fill", label: "Attach to the run") { generation += 1 }
-                .disabled(
-                    !TerminalToolbar.playEnabled(run.state, attached: attached) || !model.hasDaemon
-                )
-                .help("Attach to the run")
+            IconButton(symbol: "play.fill", label: TerminalToolbar.playLabel(run.state)) {
+                if TerminalToolbar.playResumes(run.state) {
+                    onResume?()
+                } else {
+                    generation += 1
+                }
+            }
+            .disabled(!playEnabled)
+            .help(TerminalToolbar.playLabel(run.state))
             IconButton(symbol: "stop.fill", label: "Stop the run") { confirmingStop = true }
                 .disabled(!TerminalToolbar.stopEnabled(run.state) || !model.hasDaemon)
                 .help("Stop the run")

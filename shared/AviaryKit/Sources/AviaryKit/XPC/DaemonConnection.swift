@@ -319,6 +319,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func deleteRun(_ request: DeleteRunRequest) async throws -> DeleteRunReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.deleteRun(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func fileVersionDiff(_ request: FileVersionDiffRequest) async throws -> FileDiffReply {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

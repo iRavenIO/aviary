@@ -165,6 +165,8 @@ final class RunSession {
     var phase: Phase
     var pendingDecision: RunImageDecision?
     var warnings: [String] = []
+    /// The arguments that resume an earlier run, already checked (ruling E81). Empty for a fresh run.
+    var resumeArgs: [String] = []
     var image: RunImage?
     var vm: RunVMHandle?
     var vmStopped = false

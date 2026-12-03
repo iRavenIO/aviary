@@ -93,7 +93,8 @@ struct RunsPage: View {
             onSelect: { open($0) }, onReview: { showChanges($0) },
             onStop: { stopping = $0 },
             onRename: { run, name in Task { await model.rename(run.id, to: name) } },
-            onPin: { run, pinned in Task { await model.setPinned(run.id, pinned) } }
+            onPin: { run, pinned in Task { await model.setPinned(run.id, pinned) } },
+            onDelete: { run in Task { await model.delete(run: run.id) } }
         )
     }
 
@@ -135,7 +136,8 @@ struct RunsPage: View {
                     onChangesDecision: { [changes = model.changes] in changes.invalidate(run.id)
                     },
                     loader: model.changesClient as? any EventBlobLoading,
-                    policyClient: model.changesClient as? any RunPolicyClient)
+                    policyClient: model.changesClient as? any RunPolicyClient,
+                    onResume: { resume(run) })
             }
         }
         .id(run.id)
@@ -144,6 +146,14 @@ struct RunsPage: View {
     private func open(_ run: RunSummary) {
         model.selectedRunID = run.id
         traceTab = .terminal
+    }
+
+    /// Play on an ended run (ruling E81): the new run opens on its Terminal tab. A refusal
+    /// shows above the list.
+    private func resume(_ run: RunSummary) {
+        Task {
+            if await model.resume(run: run.id) != nil { traceTab = .terminal }
+        }
     }
 
     /// The run's changes are a tab of its own page (ruling E38).

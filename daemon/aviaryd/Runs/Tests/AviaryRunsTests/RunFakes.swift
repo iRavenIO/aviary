@@ -100,6 +100,21 @@ final class FakeRecords: RunRecords, Sendable {
 
     func touchProject(_ id: String, at time: EpochMicroseconds) async throws(AviaryError) {}
 
+    func storedRun(_ id: RunID) async throws(AviaryError) -> Run? { run(id) }
+
+    func setAgentSession(_ id: RunID, sessionId: String) async throws(AviaryError) {
+        state.withLock { $0.runs[id]?.agentSessionId = sessionId }
+    }
+
+    func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool {
+        state.withLock { state in
+            state.runs.values.contains {
+                $0.projectId == run.projectId && $0.agentId == run.agentId
+                    && $0.id.rawValue > run.id.rawValue
+            }
+        }
+    }
+
     func activeRuns() async throws(AviaryError) -> [Run] {
         state.withLock {
             $0.runs.values.filter { [.queued, .starting, .running].contains($0.state) }
@@ -138,11 +153,14 @@ final class FakeConfig: RunConfigResolving, Sendable {
 struct FakeAgents: RunAgentCatalog {
     var persist: [String] = []
     var credentials: [RunAgentCredential] = []
+    var resumeArgs: [String]?
+    var continueArgs: [String]?
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         RunAgentLaunch(
             displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"],
             persist: persist, credentials: credentials,
-            skipPermissionsArgs: ["--dangerously-skip-permissions"])
+            skipPermissionsArgs: ["--dangerously-skip-permissions"],
+            resumeArgs: resumeArgs, continueArgs: continueArgs)
     }
 }
 

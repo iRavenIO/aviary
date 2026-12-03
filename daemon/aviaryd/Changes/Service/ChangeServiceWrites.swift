@@ -47,6 +47,7 @@ extension ChangeService {
         let key = Self.rootKey(project, run: run)
         try claim(key)
         defer { release(key) }
+        try refuseDeleting(run)
         try refuseInterrupted(run)
         try Self.checkSelections(request)
         progress?(ApplyProgress(phase: .checking))
@@ -114,6 +115,7 @@ extension ChangeService {
         let key = Self.rootKey(project, run: run)
         try claim(key)
         defer { release(key) }
+        try refuseDeleting(run)
         try refuseInterrupted(run)
         try await db { try $0.checkUndoAllowed(applyId: applyId, runId: run) }
         guard let folder = completeApplyFolder(run, applyId: applyId) else {
@@ -148,6 +150,7 @@ extension ChangeService {
         let key = Self.rootKey(project, run: run)
         try claim(key)
         defer { release(key) }
+        try refuseDeleting(run)
         guard let found = interruptedApplies(run).first(where: { $0.applyId == applyId }) else {
             let known = try await db { try $0.apply(id: applyId)?.runId == run }
             if known {
@@ -188,6 +191,7 @@ extension ChangeService {
         let key = Self.rootKey(project, run: run)
         try claim(key)
         defer { release(key) }
+        try refuseDeleting(run)
         try refuseInterrupted(run)
         let now = clock()
         try await db(write: true) { db in

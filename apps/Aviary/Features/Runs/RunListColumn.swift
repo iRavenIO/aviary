@@ -23,12 +23,16 @@ struct RunListColumn: View {
     var onRename: (RunSummary, String) -> Void = { _, _ in }
     /// Pins or unpins a run (ruling E69).
     var onPin: (RunSummary, Bool) -> Void = { _, _ in }
+    /// Deletes an ended run after the person confirmed it (ruling E80).
+    var onDelete: (RunSummary) -> Void = { _ in }
     /// Where the sort choice is kept.
     var defaults: UserDefaults = .standard
     @State private var disclosed = true
     @State private var sort: RunSort
     @State private var renamingID: String?
     @State private var draft = ""
+    /// The run whose Delete waits for the person's answer.
+    @State private var deleting: RunSummary?
 
     init(
         runs: [RunSummary], openID: String?, now: Date, searchText: Binding<String>,
@@ -39,6 +43,7 @@ struct RunListColumn: View {
         onStop: @escaping (RunSummary) -> Void,
         onRename: @escaping (RunSummary, String) -> Void = { _, _ in },
         onPin: @escaping (RunSummary, Bool) -> Void = { _, _ in },
+        onDelete: @escaping (RunSummary) -> Void = { _ in },
         defaults: UserDefaults = .standard
     ) {
         self.runs = runs
@@ -54,6 +59,7 @@ struct RunListColumn: View {
         self.onStop = onStop
         self.onRename = onRename
         self.onPin = onPin
+        self.onDelete = onDelete
         self.defaults = defaults
         _sort = State(initialValue: RunSort.stored(in: defaults))
     }
@@ -71,6 +77,26 @@ struct RunListColumn: View {
             }
             rows
         }
+        .alert(
+            AppModel.deleteTitle(deleting.map(Self.name) ?? ""), isPresented: deleteAlertShown,
+            presenting: deleting
+        ) { run in
+            Button("Delete", role: .destructive) { onDelete(run) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(AppModel.deleteConfirmation)
+        }
+    }
+
+    private var deleteAlertShown: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+
+    /// The name of a run for the Delete confirmation: its own title, else the agent's name
+    /// and the project.
+    static func name(_ run: RunSummary) -> String {
+        if let title = run.title, !title.isEmpty { return title }
+        return "\(RunsRowMapper.agentName(run.agentId)) run in \(run.projectId)"
     }
 
     private var searchField: some View {
@@ -148,6 +174,11 @@ struct RunListColumn: View {
                 Button("Rename\u{2026}") {
                     draft = run.title ?? ""
                     renamingID = run.id
+                }
+                // Only an ended run can be deleted (ruling E80).
+                if !Formatting.isActive(run.state) {
+                    Divider()
+                    Button("Delete\u{2026}", role: .destructive) { deleting = run }
                 }
             }
             if run.id == openID, disclosed {

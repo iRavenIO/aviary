@@ -97,6 +97,11 @@ extension FakeDaemon {
                 ], truncated: true), reply)
     }
 
+    func deleteRun(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(DeleteRunRequest.self, from: request)
+        Self.reply(decoded?.runId, DeleteRunReply(runId: decoded?.runId ?? ""), reply)
+    }
+
     func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(FileVersionDiffRequest.self, from: request)
         Self.reply(
@@ -271,8 +276,24 @@ final class XPCChangeTests: XCTestCase {
         }
     }
 
+    func testDeleteRunTravelsAndAnUnknownRunIsRefused() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let reply = try await connection.deleteRun(DeleteRunRequest(runId: run))
+        XCTAssertEqual(reply.runId, run)
+        do {
+            _ = try await connection.deleteRun(DeleteRunRequest(runId: "unknown"))
+            XCTFail("an unknown run must be refused")
+        } catch let error as AviaryError {
+            XCTAssertEqual(error.code, .notFound)
+        }
+    }
+
     func testTheProtocolVersionRoseForTheEventsMethods() {
-        XCTAssertEqual(ProtocolVersion.current, 8)
+        XCTAssertEqual(ProtocolVersion.current, 9)
     }
 
     /// M5 wave 5: the first-seen fields are optional, so a record or reply without them decodes.

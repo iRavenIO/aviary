@@ -52,6 +52,10 @@ extension FakeDaemon {
         reply(nil, Self.changesNotServed)
     }
 
+    func deleteRun(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.changesNotServed)
+    }
+
     func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, Self.changesNotServed)
     }

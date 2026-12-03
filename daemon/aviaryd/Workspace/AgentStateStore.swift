@@ -124,6 +124,17 @@ public struct AgentStateStore: Sendable {
         }
     }
 
+    /// True when a saved state file exists for the project and agent (review L1). It is not
+    /// checked here; `load` does that. Never follows a link and never throws.
+    public func hasState(projectID: String, agentID: String) -> Bool {
+        guard let dir = try? openFolder(projectID: projectID, agentID: agentID, create: false)
+        else { return false }
+        defer { Darwin.close(dir) }
+        var info = stat()
+        guard fstatat(dir, Self.fileName, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+        return info.st_mode & S_IFMT == S_IFREG
+    }
+
     /// Sets the stored state aside as `state.bad` after the guest answered that it could not
     /// restore it (plan ruling T17, D-1), so later runs start without it and save again.
     /// `file` names the file the run loaded: a newer state that another run saved meanwhile is
@@ -660,5 +671,113 @@ public final class AgentStateSave {
             done += wrote
         }
         buffer.removeAll(keepingCapacity: true)
+    }
+}
+
+/// Finds the agent's session id in the files of a collected state (ruling E81). The names come
+/// from the guest, so each is checked: only `.claude/projects/<folder>/<uuid>.jsonl` counts,
+/// and only a canonical lowercase UUID is kept.
+///
+/// Spec is silent: the stream carries no modification time. A file is "changed" when it is new
+/// or its size differs from the state restored at the start of the run. Of several changed
+/// files the newest is the one whose last line has the latest `timestamp` (review M2); the
+/// agent writes one into every line. When only one file changed it is taken; when several
+/// changed and their times can't be told apart, none is taken rather than a guess.
+public final class AgentSessionFinder: @unchecked Sendable {
+    /// The bytes kept from the end of each changed file: enough for its last lines.
+    static let tailBytes = 64 << 10
+
+    private let lock = NSLock()
+    private var baseline: [String: UInt64] = [:]
+    /// The changed files seen so far: their id and the time of their last line, if any.
+    private var changed: [(id: String, time: Date?)] = []
+    /// The changed file whose bytes are coming now, and the end of its bytes.
+    private var current: String?
+    private var tail = Data()
+
+    public init() {}
+
+    /// The session id a path names, or nil. Refuses `/` in the name, `..`, a long path, a
+    /// layout other than `.claude/projects/<folder>/<uuid>.jsonl` and any other id spelling.
+    public static func sessionId(inPath path: String) -> String? {
+        guard path.utf8.count <= 4096 else { return nil }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == ".claude", parts[1] == "projects",
+            !parts[2].isEmpty, parts[2] != ".", parts[2] != "..",
+            parts[3].hasSuffix(".jsonl")
+        else { return nil }
+        let name = String(parts[3].dropLast(".jsonl".count))
+        return AgentSessionId.isValid(name) ? name : nil
+    }
+
+    /// A file of the state that was restored into the guest.
+    public func restored(_ header: AgentStateFileHeader) {
+        guard Self.sessionId(inPath: header.path) != nil else { return }
+        lock.withLock { baseline[header.path] = header.byteCount }
+    }
+
+    /// A file of the state collected from the guest.
+    public func collected(_ header: AgentStateFileHeader) {
+        lock.withLock {
+            closeCurrent()
+            guard let id = Self.sessionId(inPath: header.path),
+                baseline[header.path] != header.byteCount
+            else { return }
+            current = id
+        }
+    }
+
+    /// Bytes of the file last given to `collected`. Only the end of a changed session file is
+    /// kept.
+    public func collectedBytes(_ data: Data) {
+        lock.withLock {
+            guard current != nil else { return }
+            tail.append(data)
+            if tail.count > Self.tailBytes { tail = Data(tail.suffix(Self.tailBytes)) }
+        }
+    }
+
+    /// The session id of the newest changed file, or nil.
+    public var sessionId: String? {
+        lock.withLock {
+            closeCurrent()
+            if changed.count == 1 { return changed[0].id }
+            let timed = changed.compactMap { item in item.time.map { (item.id, $0) } }
+            guard timed.count == changed.count, let newest = timed.map(\.1).max(),
+                timed.filter({ $0.1 == newest }).count == 1
+            else { return nil }
+            return timed.first { $0.1 == newest }?.0
+        }
+    }
+
+    /// Records the file whose bytes ended. Called with the lock held.
+    private func closeCurrent() {
+        guard let id = current else { return }
+        changed.removeAll { $0.id == id }
+        changed.append((id, Self.lastTime(tail)))
+        current = nil
+        tail = Data()
+    }
+
+    /// The `timestamp` of the last line of `tail` that is a JSON object with one, or nil.
+    /// The text is guest data: it is parsed as JSON, never run, and only an ISO 8601 time is
+    /// taken from it.
+    static func lastTime(_ tail: Data) -> Date? {
+        let lines = tail.split(separator: UInt8(ascii: "\n"))
+        for line in lines.reversed() {
+            guard line.first == UInt8(ascii: "{"),
+                let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                let text = object["timestamp"] as? String, text.utf8.count <= 64
+            else { continue }
+            return parseTime(text)
+        }
+        return nil
+    }
+
+    static func parseTime(_ text: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: text) { return date }
+        return ISO8601DateFormatter().date(from: text)
     }
 }

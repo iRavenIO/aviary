@@ -285,3 +285,60 @@ import Testing
         expectInvalid(withPersist(#"[1]"#), mentioning: "not a string")
     }
 }
+
+@Suite struct AgentDefinitionResumeTests {
+    private func decode(_ launch: String) throws -> AgentDefinition {
+        let text = """
+            {"id": "a", "name": "A", "command": "a",
+             "install": {"script": "install-a ${version}", "version": "1.2.3", "verify": "a -v"},
+             "launch": \(launch)}
+            """
+        return try AgentDefinition.decode(Data(text.utf8))
+    }
+
+    @Test func resumeAndContinueArgsDecode() throws {
+        let definition = try decode(
+            #"{"argv": ["a"], "resumeArgs": ["--resume", "{session}"], "continueArgs": ["--continue"]}"#
+        )
+        #expect(definition.launch?.resumeArgs == ["--resume", "{session}"])
+        #expect(definition.launch?.continueArgs == ["--continue"])
+        #expect(try decode(#"{"argv": ["a"]}"#).launch?.resumeArgs == nil)
+        #expect(AgentDefinition.knownKeys.contains("launch"))
+        #expect(AgentDefinition.Launch.knownKeys.isSuperset(of: ["resumeArgs", "continueArgs"]))
+    }
+
+    @Test func badResumeArgsAreRefused() {
+        #expect(throws: AviaryError.self) {
+            try decode(#"{"argv": ["a"], "resumeArgs": "x"}"#)
+        }
+        #expect(throws: AviaryError.self) {
+            try decode(#"{"argv": ["a"], "continueArgs": [1]}"#)
+        }
+    }
+
+    /// Review L3: resume arguments that do not name the session, or name it twice, would start
+    /// another conversation while the run records that it resumes; an empty continue list too.
+    @Test func resumeArgsWithoutExactlyOneSessionAndEmptyContinueArgsAreRefused() throws {
+        let bad = [
+            #"{"argv": ["a"], "resumeArgs": []}"#,
+            #"{"argv": ["a"], "resumeArgs": ["--resume"]}"#,
+            #"{"argv": ["a"], "resumeArgs": ["--resume", "{session}", "{session}"]}"#,
+            #"{"argv": ["a"], "resumeArgs": ["--resume={session}{session}"]}"#,
+            #"{"argv": ["a"], "continueArgs": []}"#,
+            #"{"argv": ["a"], "continueArgs": [""]}"#,
+        ]
+        for text in bad {
+            #expect(throws: AviaryError.self, "\(text)") { try decode(text) }
+        }
+        #expect(
+            try decode(#"{"argv": ["a"], "resumeArgs": ["--resume={session}"]}"#).launch?
+                .resumeArgs == ["--resume={session}"])
+    }
+
+    @Test func theBundledClaudeCodeDefinitionResumesBySessionOrContinues() throws {
+        let url = AgentDefinitionTests.bundledURL
+        let definition = try AgentDefinition.load(contentsOf: url)
+        #expect(definition.launch?.resumeArgs == ["--resume", "{session}"])
+        #expect(definition.launch?.continueArgs == ["--continue"])
+    }
+}

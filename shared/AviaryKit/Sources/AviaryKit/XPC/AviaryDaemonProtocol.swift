@@ -274,6 +274,13 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ diff: Data?, _ error: Data?) -> Void
     )
 
+    /// `deleteRun(DeleteRunRequest) -> DeleteRunReply`: deletes an ended run and all of its
+    /// data (ruling E80). Protocol 9.
+    func deleteRun(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
     /// `resumeApply(ResumeApplyRequest) -> ApplyResult`: Finish or Undo of an interrupted
     /// apply (H25).
     func resumeApply(

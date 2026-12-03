@@ -137,6 +137,8 @@ public actor RunCoordinator {
     /// Answers to a restore the coordinator gave up waiting for. The guest may still send them;
     /// they are dropped when they come.
     private var lateStateAnswers: [RunID: Int] = [:]
+    /// Finds the agent's session id while a run restores and saves its state (ruling E81).
+    private var sessionFinders: [RunID: AgentSessionFinder] = [:]
     /// Lines about the restore and the save of the agent's state, kept for the run's report.
     private var stateNotes: [RunID: [String]] = [:]
     /// The runs whose restore was tried and did not end with `stateRestored` (ruling T16, C-4).
@@ -193,6 +195,8 @@ public actor RunCoordinator {
         try Self.refuseUnsupported(config)
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         let launch = try parts.agents.launch(agentId: request.agentId)
+        // E81: every refusal comes before a run exists.
+        let resume = try await resumeCheck(request, project: project, launch: launch)
         // A rule the gateway cannot take is refused before a run exists.
         _ = try RunNetworkPlan.make(config.network, agentRules: launch.rules)
         let decision = try await parts.images.choose(
@@ -220,8 +224,20 @@ public actor RunCoordinator {
         session.image = image
         session.pendingDecision = decision
         session.warnings = warnings
-        try await parts.records.insert(
-            Self.row(session, state: phase == .queued ? .queued : .starting))
+        session.resumeArgs = resume?.arguments ?? []
+        var row = Self.row(session, state: phase == .queued ? .queued : .starting)
+        if let source = resume?.source {
+            // E81: title and pin carry over.
+            row.resumeOf = source.id.rawValue
+            row.title = source.title
+            row.pinned = source.pinned
+            // Review M3: the new run continues the same conversation, so it starts with that
+            // session id; its own save replaces it only when the agent changed a session file.
+            if let stored = source.agentSessionId, AgentSessionId.isValid(stored) {
+                row.agentSessionId = stored
+            }
+        }
+        try await parts.records.insert(row)
         try? await parts.records.touchProject(project.id, at: parts.now())
         sessions[id] = session
         session.driveTask = Task { await self.drive(session) }
@@ -770,6 +786,7 @@ public actor RunCoordinator {
         sessions[s.id] = nil
         endWorkRuns.remove(s.id)
         lateStateAnswers[s.id] = nil
+        sessionFinders[s.id] = nil
         failedRestores.remove(s.id)
         setAsideRestores.remove(s.id)
         guestProtocols[s.id] = nil
@@ -1084,8 +1101,9 @@ public actor RunCoordinator {
             workingFolder: s.workingFolder,
             // The placeholders come last, so no other variable can replace one.
             environment: Self.environment(s).merging(s.gatewayEnvironment) { _, new in new },
+            // E81: the resume arguments come after the agent's own, before the person's.
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
-                + s.config.agentArguments + s.request.arguments,
+                + s.resumeArgs + s.config.agentArguments + s.request.arguments,
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
             persist: keepsState(s) ? s.launch.persist : [])
     }
@@ -1105,8 +1123,80 @@ extension RunCoordinator {
     /// True when the run restores and saves the agent's state: the agent has `persist` entries,
     /// the request did not ask for `--no-saved-state`, and a store exists.
     fileprivate func keepsState(_ s: RunSession) -> Bool {
-        !s.launch.persist.isEmpty && s.request.noSavedState != true
+        keepsState(request: s.request, launch: s.launch)
+    }
+
+    fileprivate func keepsState(request: StartRunRequest, launch: RunAgentLaunch) -> Bool {
+        !launch.persist.isEmpty && request.noSavedState != true
             && parts.workspaces.agentStates != nil
+    }
+
+    /// What E81 asks before a run resumes another: the checked arguments and the old run.
+    struct ResumePlan {
+        var source: Run
+        var arguments: [String]
+    }
+
+    /// Checks `request.resumeOf` (ruling E81) and builds the arguments. Nil when the request
+    /// does not resume. Refuses with `notFound` for text that is not a run id and for a run
+    /// that does not exist, `conflict` for a run of another project or agent, and
+    /// `invalidState` for a run that is live, has undecided changes, or has no agent state to
+    /// resume from.
+    fileprivate func resumeCheck(
+        _ request: StartRunRequest, project: ProjectRecord, launch: RunAgentLaunch
+    ) async throws(AviaryError) -> ResumePlan? {
+        guard let text = request.resumeOf else { return nil }
+        guard let id = RunID(rawValue: text) else {
+            throw AviaryError(.notFound, message: "\"resumeOf\" is not a run id.")
+        }
+        if sessions[id] != nil { throw Self.resumeRefused(id, "it is still running") }
+        guard let source = try await parts.records.storedRun(id) else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard source.projectId == project.id, source.agentId == request.agentId else {
+            throw AviaryError(
+                .conflict,
+                message: "The run \(id.rawValue) belongs to another project or agent.")
+        }
+        switch source.state {
+        case .queued, .starting, .running, .paused:
+            throw Self.resumeRefused(id, "it is still running")
+        case .completed, .failed, .interrupted: break
+        }
+        if source.changeStatus == .pending || source.changeStatus == .partial {
+            throw Self.resumeRefused(id, "its changes are not decided yet")
+        }
+        guard keepsState(request: request, launch: launch) else {
+            throw Self.resumeRefused(id, "this run keeps no agent state")
+        }
+        // Review L1: without a saved state the agent would find no conversation to resume.
+        guard let states = parts.workspaces.agentStates,
+            states.hasState(projectID: project.id, agentID: request.agentId)
+        else {
+            throw Self.resumeRefused(id, "no agent state of this project is saved")
+        }
+        if let stored = source.agentSessionId, let template = launch.resumeArgs,
+            let arguments = AgentSessionId.substitute(template, sessionId: stored)
+        {
+            return ResumePlan(source: source, arguments: arguments)
+        }
+        if let arguments = launch.continueArgs {
+            // Review M3: continue opens the newest conversation of the stored state, which is
+            // this run's only when no later run of the project and agent could have saved
+            // its own. Otherwise refuse rather than open another run's conversation.
+            if try await parts.records.hasNewerRun(than: source) {
+                throw Self.resumeRefused(
+                    id,
+                    "it has no stored agent session and a later run of this project may have "
+                        + "changed the saved state. Resume the newest run instead")
+            }
+            return ResumePlan(source: source, arguments: arguments)
+        }
+        throw Self.resumeRefused(id, "it has no stored agent session")
+    }
+
+    private static func resumeRefused(_ id: RunID, _ why: String) -> AviaryError {
+        AviaryError(.invalidState, message: "The run \(id.rawValue) cannot be resumed: \(why).")
     }
 
     /// Drops a state answer the coordinator stopped waiting for. True when `status` was one.
@@ -1160,7 +1250,9 @@ extension RunCoordinator {
         // Until the guest answers `stateRestored`, this restore counts as one that failed.
         failedRestores.insert(s.id)
         let summary = snapshot.summary
-        let feed = StateFeed(snapshot)
+        let finder = AgentSessionFinder()
+        sessionFinders[s.id] = finder
+        let feed = StateFeed(snapshot, finder: finder)
         let limit = TransferLimit()
         let watchdog = startWatchdog(s, channels: channels, limit: limit)
         var problem: String?
@@ -1264,13 +1356,15 @@ extension RunCoordinator {
         let agentID = s.request.agentId
         let persist = s.launch.persist
         let sink: StateSink
+        let finder = sessionFinders[s.id] ?? AgentSessionFinder()
         do {
             // Ruling T16, C-6: the folder is opened and the temporary file made off this actor.
             sink = try await StateIO.run {
                 StateSink(
                     try store.beginSave(
                         projectID: projectID, agentID: agentID, persist: persist,
-                        now: Date(timeIntervalSince1970: seconds)))
+                        now: Date(timeIntervalSince1970: seconds)),
+                    finder: finder)
             }
         } catch {
             note(s, Self.saveWarning(Self.text(of: error)))
@@ -1328,6 +1422,11 @@ extension RunCoordinator {
             case .success(let totals)?:
                 do {
                     try await sink.finish(totals)
+                    // E81: the id is kept only once the state is stored. A row that cannot be
+                    // written costs the resume its session id, not the run its end.
+                    if let id = finder.sessionId {
+                        try? await parts.records.setAgentSession(s.id, sessionId: id)
+                    }
                     // Ruling T17, D-4: the guest leaves out files it must not copy.
                     if totals.skipped > 0 {
                         note(
@@ -1497,9 +1596,11 @@ private final class StateFeed: @unchecked Sendable {
     private var stopped = false
     private var ownFailure = false
     private let credit = DispatchSemaphore(value: 4)
+    private let finder: AgentSessionFinder?
 
-    init(_ snapshot: AgentStateSnapshot) {
+    init(_ snapshot: AgentStateSnapshot, finder: AgentSessionFinder? = nil) {
         self.snapshot = snapshot
+        self.finder = finder
     }
 
     func stop() {
@@ -1546,6 +1647,7 @@ private final class StateFeed: @unchecked Sendable {
                 try box.snapshot.send { event in
                     self.credit.wait()
                     if self.isStopped { throw CancellationError() }
+                    if case .file(let header) = event { self.finder?.restored(header) }
                     continuation.yield(.success(Self.frame(event)))
                 }
             } catch is CancellationError {
@@ -1609,9 +1711,11 @@ private final class StateSink: @unchecked Sendable {
 
     /// Used by the reading task only, then by the coordinator after the task ended.
     private let save: AgentStateSave
+    private let finder: AgentSessionFinder
 
-    init(_ save: AgentStateSave) {
+    init(_ save: AgentStateSave, finder: AgentSessionFinder) {
         self.save = save
+        self.finder = finder
     }
 
     func read(from channels: any RunGuestChannels) async -> Result<Totals, AviaryError> {
@@ -1625,8 +1729,13 @@ private final class StateSink: @unchecked Sendable {
                     }
                     let header = AgentStateFileHeader(path: path, mode: mode, byteCount: size)
                     try await store { save in try save.file(header) }
+                    // Only a file the save accepted is looked at.
+                    finder.collected(header)
                 case .data(let bytes):
-                    try await store { save in try save.bytes(Data(bytes)) }
+                    let data = Data(bytes)
+                    try await store { save in try save.bytes(data) }
+                    // Review M2: the end of a session file tells which one is newest.
+                    finder.collectedBytes(data)
                 case .end(let files, let bytes, let skipped):
                     guard let files = UInt64(exactly: files), let bytes = UInt64(exactly: bytes)
                     else {

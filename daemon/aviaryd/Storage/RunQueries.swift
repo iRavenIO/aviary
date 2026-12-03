@@ -83,6 +83,27 @@ extension GRDB.Database {
         try updateRunColumns(id, assignments.joined(separator: ", "), values)
     }
 
+    /// Records the id of the agent's own session (ruling E81). Throws `.invalidState` for an id
+    /// that is not a canonical lowercase UUID, and `.notFound` for a missing run.
+    public func setRunAgentSession(id: RunID, sessionId: String) throws {
+        guard AgentSessionId.isValid(sessionId) else {
+            throw AviaryError(.invalidState, message: "The agent session id is not valid.")
+        }
+        try updateRunColumns(id, "agentSessionId = ?", [sessionId])
+    }
+
+    /// True when a run of the same project and agent as `run` was created after it (review
+    /// M3). A run id is a ULID in one canonical spelling, so its text sorts by creation time.
+    public func hasNewerRun(than run: Run) throws -> Bool {
+        try Bool.fetchOne(
+            self,
+            sql: """
+                SELECT EXISTS (
+                    SELECT 1 FROM runs WHERE projectId = ? AND agentId = ? AND id > ?)
+                """,
+            arguments: [run.projectId, run.agentId, run.id.rawValue]) ?? true
+    }
+
     /// Runs that are Queued, Starting, Running or Paused, oldest first.
     public func activeRuns() throws -> [Run] {
         try Run.fetchAll(

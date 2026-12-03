@@ -137,6 +137,11 @@ The preview data was read read-only (structure, counts, kinds and paths only).
   collected state; it is guest data and must match `^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`. Resume is
   refused while the old run is running or has undecided changes. Title and pin carry over. Needs independent
   review.
+  Changed on 3 December 2026, after the review: the newest session file is the one whose last line has the
+  latest `timestamp`; if that is a tie or missing, no id is stored. A resumed run starts with its source's
+  session id. `continueArgs` is refused when a later run of the same project and agent exists, because the
+  newest conversation would then be that run's. Delete renames the run folder to `runs/.deleting-<id>` inside
+  its transaction; the start sweep removes only such marked entries.
 - **E82** Standby: after 60 s with no terminal input or output and no open model exchange, the daemon pauses
   the VM with `VMPauseReason.standby`; the run shows `paused`. Any frame to the guest (data, resize, signal),
   an attach or a Stop resumes it first; the frame is then delivered. Pause frees CPU, not memory. Needs
@@ -460,6 +465,26 @@ Commands: `scripts/test-wrap.sh swift test --filter 'VMManager|RunCoordinator|St
 `apps/Aviary/Tests/AviaryAppTests/RunsTraceRenderTests.swift`. After W6-DAEMON-8.
 1. `DaemonClient.pauseRun(runId:) async throws`. Enable Pause; show "Standby" for a paused run; typing wakes it.
 Renders: update `runs-terminal-tab`. Commands: `scripts/test-wrap.sh make test-xcode`.
+
+### Step 5b: the owner's findings from the preview (3 December 2026)
+
+The owner ran the preview with a real run and reported four points. They come after step 5 and before
+step 6.
+
+- **F1 Changes empty during a run.** The agent wrote `report.md` in turn 1 and the Files lane shows the write.
+  The Changes tab says "2 files, checkpoint at 20:31:05" and then "This run has no such change set." with no
+  file list. Find the cause (the change set id the app asks for against what the daemon stores for a
+  checkpoint), write a test that fails, fix it.
+- **F2 Detach from `aviary attach` without stopping the run.** Ctrl-C in an attached CLI session stopped the
+  run (also in the app). An attached terminal needs a detach key that returns the shell and leaves the run
+  going, and attach must print it. Ctrl-C goes to the agent, as now; only a starter that is the run's own
+  `-i` session stops the run when it goes away (step 4 lifecycle rule), never an `aviary attach`.
+- **F3 Terminal background.** The terminal view in the Terminal tab draws black. It must be transparent, so the
+  app's own background shows through, in light and dark.
+- **F4 The right panel.** The right panel button sits next to the left one in the toolbar. Move it to the
+  right edge. The right panel is always there (empty for pages that have no content for it yet) and mirrors
+  the left sidebar exactly: same width, same show and hide animation, same icon (mirrored) and same button
+  style.
 
 ## 5. Not in this wave
 

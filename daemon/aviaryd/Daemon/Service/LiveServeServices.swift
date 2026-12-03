@@ -254,6 +254,17 @@ enum LiveServeServices {
                     homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
                     dataFolder: setup.folder.root.path)))
         for line in await changes.start() { setup.log.write(line) }
+        // Review M1: the folders a delete marked and could not remove after its commit. No
+        // delete runs yet. Unmarked folders are never touched.
+        do {
+            let remover = RunDelete(
+                database: database, store: BlobStore(folder: setup.folder), data: setup.folder)
+            for name in try await remover.sweepDeletedFolders() {
+                setup.log.write("Removed the folder of the deleted run \(name).")
+            }
+        } catch {
+            setup.log.write("The folders of deleted runs could not be checked: \(error)")
+        }
         // E63: live change sets of runs that are not running were left by a dead daemon.
         do {
             let removed = try await database.write { db in

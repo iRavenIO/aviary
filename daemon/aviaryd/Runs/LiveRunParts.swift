@@ -92,6 +92,18 @@ public struct StoredRunRecords: RunRecords {
         try await read { try $0.activeRuns() }
     }
 
+    public func storedRun(_ id: RunID) async throws(AviaryError) -> Run? {
+        try await read { try $0.run(id: id) }
+    }
+
+    public func setAgentSession(_ id: RunID, sessionId: String) async throws(AviaryError) {
+        try await write { try $0.setRunAgentSession(id: id, sessionId: sessionId) }
+    }
+
+    public func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool {
+        try await read { try $0.hasNewerRun(than: run) }
+    }
+
     private func write<T: Sendable>(
         _ body: @Sendable (GRDB.Database) throws -> T
     ) async throws(AviaryError) -> T {
@@ -453,7 +465,9 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
             persist: definition.persist,
             credentials: RunAgentCredential.builtIn(agentId: definition.id),
             rules: AgentRules.builtIn(definition.rules),
-            skipPermissionsArgs: definition.launch?.skipPermissionsArgs ?? [])
+            skipPermissionsArgs: definition.launch?.skipPermissionsArgs ?? [],
+            resumeArgs: definition.launch?.resumeArgs,
+            continueArgs: definition.launch?.continueArgs)
     }
 }
 

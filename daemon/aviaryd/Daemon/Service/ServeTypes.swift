@@ -183,6 +183,7 @@ protocol ChangeManaging: Sendable {
     func fileHistory(_ request: FileHistoryRequest) async throws(AviaryError) -> FileHistoryReply
     func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
         -> FileDiffReply
+    func deleteRun(_ request: DeleteRunRequest) async throws(AviaryError) -> DeleteRunReply
 }
 
 /// The Changes methods before they are wired: each one answers that it is not available.
@@ -216,6 +217,9 @@ struct UnavailableChanges: ChangeManaging {
     func fileVersionDiff(_ request: FileVersionDiffRequest) async throws(AviaryError)
         -> FileDiffReply
     {
+        throw Self.error
+    }
+    func deleteRun(_ request: DeleteRunRequest) async throws(AviaryError) -> DeleteRunReply {
         throw Self.error
     }
 }

@@ -749,6 +749,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func deleteRun(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> DeleteRunReply in
+            // Review M1: a shutdown must not cut a delete between its commit and the folder.
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.changes.deleteRun(try ChangeRequests.deleteRun(request))
+        }
+    }
+
     func fileVersionDiff(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> FileDiffReply in

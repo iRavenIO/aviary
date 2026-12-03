@@ -279,9 +279,17 @@ extension LiveDaemonClient: TerminalClient {
 
 /// Which buttons of the Terminal tab work, from the run's state (ruling E79).
 public enum TerminalToolbar {
-    /// Play attaches. An ended run needs Resume, which comes with step 5.
+    /// Play attaches to a live run. On an ended run it resumes instead (`playResumes`).
     public static func playEnabled(_ state: RunState, attached: Bool) -> Bool {
         Formatting.isActive(state) && !attached
+    }
+
+    /// Whether Play on a run in `state` resumes it (ruling E81): it has ended.
+    public static func playResumes(_ state: RunState) -> Bool { !Formatting.isActive(state) }
+
+    /// The label and help of Play for a run in `state`.
+    public static func playLabel(_ state: RunState) -> String {
+        playResumes(state) ? "Resume the run" : "Attach to the run"
     }
 
     public static func stopEnabled(_ state: RunState) -> Bool { Formatting.isActive(state) }
