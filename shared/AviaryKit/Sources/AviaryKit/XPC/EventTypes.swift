@@ -1,0 +1,118 @@
+import Foundation
+
+// The Events group of spec 14.1 (M5 plan, rulings E1 to E3, E6). The app reads a run's events
+// with one pulled call, `events`, and the counts of the Network coverage strip with
+// `networkCoverage`. Event ids only rise within a run, so `afterId` is a safe cursor.
+
+/// `events(request)`: one page of a run's events, oldest first.
+public struct EventsRequest: Codable, Sendable, Equatable {
+    public static let defaultLimit = 500
+    /// The most events one reply carries.
+    public static let maxLimit = 500
+    /// The most events `tail` may ask for (the first load is 2,000, ruling E6).
+    public static let maxTail = 2000
+    /// The most ids `refreshIds` may hold.
+    public static let maxRefreshIds = 200
+
+    public var runId: String
+    /// Return events with an id above this one. 0 for the start of the run.
+    public var afterId: Int
+    /// 1 to `maxLimit`.
+    public var limit: Int
+    /// Only these kinds; nil for every kind.
+    public var kinds: [EventKind]?
+    /// The newest N events, 1 to `maxTail`, for the first load. When set, `afterId` is ignored
+    /// and the reply holds the newest N in ascending order.
+    public var tail: Int?
+    /// Ids of events the client still shows as `running`; the reply carries their current
+    /// rows in `refreshed`. At most `maxRefreshIds`, without duplicates.
+    public var refreshIds: [Int]
+
+    public init(
+        runId: String, afterId: Int = 0, limit: Int = EventsRequest.defaultLimit,
+        kinds: [EventKind]? = nil, tail: Int? = nil, refreshIds: [Int] = []
+    ) {
+        self.runId = runId
+        self.afterId = afterId
+        self.limit = limit
+        self.kinds = kinds
+        self.tail = tail
+        self.refreshIds = refreshIds
+    }
+
+    /// The first rule the request breaks, as an `invalidState` error; nil when it is sound.
+    /// The daemon applies this to every request it receives (T3 adds the check of `runId`).
+    public var violation: AviaryError? {
+        if !(1...Self.maxLimit).contains(limit) {
+            return AviaryError(
+                .invalidState, message: "limit must be from 1 to \(Self.maxLimit).")
+        }
+        if afterId < 0 {
+            return AviaryError(.invalidState, message: "afterId must not be negative.")
+        }
+        if let tail, !(1...Self.maxTail).contains(tail) {
+            return AviaryError(.invalidState, message: "tail must be from 1 to \(Self.maxTail).")
+        }
+        if refreshIds.count > Self.maxRefreshIds {
+            return AviaryError(
+                .invalidState,
+                message: "refreshIds may hold at most \(Self.maxRefreshIds) ids.")
+        }
+        if refreshIds.contains(where: { $0 < 0 }) || Set(refreshIds).count != refreshIds.count {
+            return AviaryError(
+                .invalidState, message: "refreshIds must be unique and not negative.")
+        }
+        return nil
+    }
+}
+
+/// The reply of `events`.
+public struct EventsPage: Codable, Sendable, Equatable {
+    /// New events, ascending by id, at most `EventsRequest.limit`.
+    public var events: [Event]
+    /// The current rows of the events named in `refreshIds`.
+    public var refreshed: [Event]
+    /// The highest id in `events`; the request's `afterId` when `events` is empty. Pass it as
+    /// the next `afterId`.
+    public var lastId: Int
+    /// More events wait beyond `lastId`; ask again at once.
+    public var hasMore: Bool
+    /// The run's state, so the client knows when to stop polling.
+    public var state: RunState
+
+    public init(
+        events: [Event], refreshed: [Event] = [], lastId: Int, hasMore: Bool, state: RunState
+    ) {
+        self.events = events
+        self.refreshed = refreshed
+        self.lastId = lastId
+        self.hasMore = hasMore
+        self.state = state
+    }
+}
+
+/// `networkCoverage(runId)`: the numbers of the coverage strip (spec 5.8), counted from the
+/// `connections` and `drop_counters` tables.
+public struct NetworkCoverage: Codable, Sendable, Equatable {
+    /// Every connection record of the run.
+    public var connections: Int
+    /// Connections whose requests the gateway read.
+    public var inspected: Int
+    /// Connections seen without reading them.
+    public var metadataOnly: Int
+    /// Connections or requests that were refused.
+    public var blocked: Int
+    /// IPv6 packets dropped (`drop_counters`).
+    public var droppedIPv6Packets: Int
+
+    public init(
+        connections: Int = 0, inspected: Int = 0, metadataOnly: Int = 0, blocked: Int = 0,
+        droppedIPv6Packets: Int = 0
+    ) {
+        self.connections = connections
+        self.inspected = inspected
+        self.metadataOnly = metadataOnly
+        self.blocked = blocked
+        self.droppedIPv6Packets = droppedIPv6Packets
+    }
+}

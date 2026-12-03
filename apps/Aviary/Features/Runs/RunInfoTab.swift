@@ -3,8 +3,7 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The tabs of the run detail in this version. Timeline and Network need the record of a later
-/// version, so they show one sentence.
+/// The tabs of the run detail in this version.
 enum RunDetailTab: String, CaseIterable, Hashable {
     case timeline = "Timeline"
     case network = "Network"
@@ -30,10 +29,10 @@ struct RunInfoTab: View {
     }
 }
 
-/// The text of a tab that has no data yet.
+/// The text of a tab when the app has no daemon to ask.
 struct RunTabPlaceholder: View {
     var body: some View {
-        Text("The record of this run arrives with a later version.")
+        Text("The record of this run is not available because the daemon is not reachable.")
             .avStyle("body")
             .foregroundStyle(Color.av.textSecondary)
     }

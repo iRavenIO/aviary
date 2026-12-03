@@ -175,6 +175,27 @@ struct UnavailableChanges: ChangeManaging {
     }
 }
 
+/// The Events methods (M5 plan, rulings E1 and E2). `DaemonAPI` has checked the request and
+/// the run id (`EventRequests`); the service answers `notFound` for a run that has no row.
+protocol EventReading: Sendable {
+    func events(_ request: EventsRequest, run: RunID) async throws(AviaryError) -> EventsPage
+    func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage
+}
+
+/// The Events methods before they are wired: each one answers that it is not available.
+struct UnavailableEvents: EventReading {
+    static var error: AviaryError {
+        AviaryError(.invalidState, message: "Events are not available in this build of Aviary.")
+    }
+
+    func events(_ request: EventsRequest, run: RunID) async throws(AviaryError) -> EventsPage {
+        throw Self.error
+    }
+    func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage {
+        throw Self.error
+    }
+}
+
 /// What `serve` runs on, once the data folder is locked.
 struct ServeServices: Sendable {
     var runs: any RunControlling
@@ -200,6 +221,8 @@ struct ServeServices: Sendable {
     var allow: any AllowRuleAdding = UnavailableAllow()
     /// The Changes methods of M4 task 11. The default answers "not available".
     var changes: any ChangeManaging = UnavailableChanges()
+    /// The Events methods of M5. The default answers "not available".
+    var events: any EventReading = UnavailableEvents()
     /// Marks the builds a dead daemon left running as failed (H1). Returns their ids.
     var recoverBuilds: @Sendable () async throws(AviaryError) -> [String]
     /// Deletes the staging folders a dead daemon left. Returns their names.

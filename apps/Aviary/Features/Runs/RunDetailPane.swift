@@ -9,6 +9,8 @@ struct RunDetailPane: View {
     let run: RunSummary
     let duration: String?
     var chip: RunChangeChip = .none
+    /// The daemon's event calls for the Timeline and Network tabs; nil shows a short note.
+    var eventsClient: (any EventsClient)?
     @State private var tab: RunDetailTab = .info
     var onReview: () -> Void = {}
     let onStop: () -> Void
@@ -38,7 +40,18 @@ struct RunDetailPane: View {
 
             switch tab {
             case .info: RunInfoTab(run: run, duration: duration, chip: chip)
-            case .timeline, .network: RunTabPlaceholder()
+            case .timeline:
+                if let eventsClient {
+                    RunTimelineTab(run: run, client: eventsClient).id(run.id)
+                } else {
+                    RunTabPlaceholder()
+                }
+            case .network:
+                if let eventsClient {
+                    RunNetworkTab(run: run, client: eventsClient).id(run.id)
+                } else {
+                    RunTabPlaceholder()
+                }
             }
 
             Spacer(minLength: 0)

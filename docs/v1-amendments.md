@@ -371,6 +371,17 @@ follows the agent's real requests and the rule `anthropic-account` exists (amend
 Until then open mode gives no protection against an agent that sends data to the model host
 or anywhere else; it only keeps the secret out of the VM and records the traffic.
 
+### C13. Events are pulled, and show within one second (spec 11.7, 16)
+
+The specification pushes event deltas to subscribed windows over XPC and sets a budget of
+300 ms from an event to its row in the Timeline.
+
+Change: the app pulls. One call, `events`, gives the events of a run after an id; the app
+asks every 500 ms while a Timeline or Network tab is shown and the run is active, and once for
+an ended run. The budget for v1 is 1 s. Reason, as amendment C7: a pull cannot flood a client,
+and the daemon keeps no list of sinks and no rule for a slow one. The record sink writes every
+250 ms, so a pull cannot keep 300 ms.
+
 ## Part D: minimal decisions for open TODOs (ADR 0007)
 
 A summary; the decision record is the authority.

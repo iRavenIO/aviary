@@ -314,6 +314,9 @@ public enum ImageStatus: String, Sendable, CaseIterable {
 /// Trust glyphs at the right edge of a timeline row (4.3).
 public enum TrustGlyph: String, Sendable, CaseIterable {
     case hostObserved, guestReported, guestReportedWhileRoot, agentReported
+    /// Amendment A3, ruling E8: a request the agent sent and the host saw. It is not a fact the
+    /// host verified, so it has a glyph of its own.
+    case agentSentHostSeen
 
     /// SF Symbol; nil for host-observed events, which show none.
     public var symbol: String? {
@@ -321,6 +324,8 @@ public enum TrustGlyph: String, Sendable, CaseIterable {
         case .hostObserved: nil
         case .guestReported, .guestReportedWhileRoot: "circle.dashed"
         case .agentReported: "person.wave.2"
+        // Spec is silent: the symbol of the fourth glyph.
+        case .agentSentHostSeen: "arrow.up.forward.circle"
         }
     }
     /// The glyph carries `exclamationmark` in the relaxed colour while the agent was root.
@@ -332,7 +337,23 @@ public enum TrustGlyph: String, Sendable, CaseIterable {
         case .guestReportedWhileRoot:
             "Reported from inside the VM while the agent had root: it may have been altered"
         case .agentReported: "Reported by the agent"
+        case .agentSentHostSeen: "Sent by the agent, seen by the host"
         }
+    }
+}
+
+/// Words on the timeline badges that are not the word of their colour type (spec 4.3, M5 plan
+/// rulings E5 and E9). Run lifecycle and CHECKPOINT use the APPLY colours; DNS uses NET.
+public enum BadgeWords {
+    public static let run = "RUN"
+    public static let dns = "DNS"
+    public static let checkpoint = "CHECKPOINT"
+}
+
+extension Tokens {
+    /// The timeline type with this badge word, for the colours of a badge.
+    public static func timelineType(word: String) -> TimelineType? {
+        timelineTypes.first { $0.word == word }
     }
 }
 

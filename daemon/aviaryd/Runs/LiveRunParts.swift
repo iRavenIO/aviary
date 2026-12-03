@@ -21,9 +21,15 @@ import Synchronization
 /// The `runs` table behind `RunRecords`.
 public struct StoredRunRecords: RunRecords {
     private let database: AviaryDatabase
+    private let now: @Sendable () -> EpochMicroseconds
 
-    public init(database: AviaryDatabase) {
+    /// `now` stamps the lifecycle event of a move that has no time of its own (pause, resume).
+    public init(
+        database: AviaryDatabase,
+        now: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds }
+    ) {
         self.database = database
+        self.now = now
     }
 
     public func insert(_ run: Run) async throws(AviaryError) {
@@ -34,8 +40,17 @@ public struct StoredRunRecords: RunRecords {
         _ id: RunID, to state: RunState, startedAt: EpochMicroseconds?,
         endedAt: EpochMicroseconds?
     ) async throws(AviaryError) {
-        try await write {
-            try $0.updateRunState(id: id, to: state, startedAt: startedAt, endedAt: endedAt)
+        // The lifecycle event (ruling E5) is written in the same transaction as the move, so a
+        // move that fails leaves no event and an event never exists without its move.
+        let fallback = now()
+        try await write { db in
+            let before = try db.run(id: id)?.state
+            try db.updateRunState(id: id, to: state, startedAt: startedAt, endedAt: endedAt)
+            if let event = try db.lifecycleEvent(
+                id, from: before, to: state, at: endedAt ?? startedAt ?? fallback)
+            {
+                try db.appendEvent(event)
+            }
         }
     }
 
@@ -926,5 +941,48 @@ extension SlotName {
                 .configInvalid, message: "A rule names a credential slot that is not valid.")
         }
         return slot
+    }
+}
+
+// MARK: Lifecycle events (M5 ruling E5)
+
+extension GRDB.Database {
+    /// The lifecycle event of a move of run `id`, or nil for a state that has none (Queued and
+    /// Starting). Source `host.vm`, trust `host`. The exit code and the failure reason are read
+    /// from the row, which the coordinator fills before the move.
+    ///
+    /// Spec is silent: the event of a move to Failed carries the reason, and the event of a move
+    /// to Completed carries the exit code, when the row has them.
+    fileprivate func lifecycleEvent(
+        _ id: RunID, from: RunState?, to state: RunState, at time: EpochMicroseconds
+    ) throws -> Event? {
+        var status = EventStatus.ok
+        let summary: String
+        switch state {
+        case .queued, .starting:
+            return nil
+        case .running:
+            summary = from == .paused ? "Run resumed" : "Run started"
+        case .paused:
+            summary = "Run paused"
+        case .completed:
+            let code = try run(id: id)?.exitCode
+            summary = code.map { "Run completed (exit \($0))" } ?? "Run completed"
+        case .failed:
+            status = .error
+            var reason: String?
+            if case .object(let members)? = try run(id: id)?.stats,
+                case .string(let text)? = members["failureReason"]
+            {
+                reason = text
+            }
+            summary = reason.map { "Run failed: \($0)" } ?? "Run failed"
+        case .interrupted:
+            summary = "Run interrupted"
+        }
+        return Event(
+            runId: id, id: 0, ts: time, kind: .lifecycle, source: .hostVM, trust: .host,
+            summary: Event.truncatedSummary(summary), status: status,
+            attrs: .object(["state": .string(state.rawValue)]))
     }
 }

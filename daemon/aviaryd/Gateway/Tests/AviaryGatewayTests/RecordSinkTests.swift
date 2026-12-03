@@ -141,9 +141,11 @@ import Testing
             try await f.texts("SELECT runId, kind, packets, firstTs, lastTs FROM drop_counters")
                 == [a, "udp", "5", "10", "20"])
         #expect(
-            try await f.texts("SELECT runId, id, kind, source, trust, status FROM events")
-                == [a, "1", "alert", "host.gateway", "host", "blocked"])
-        #expect(try await f.count("SELECT COUNT(*) FROM events_fts WHERE runId = ?", [a]) == 1)
+            try await f.texts(
+                "SELECT runId, id, kind, source, trust, status FROM events WHERE kind = 'alert'")
+                == [a, "2", "alert", "host.gateway", "host", "blocked"])
+        // The blocked request is event 1 and the alert event 2.
+        #expect(try await f.count("SELECT COUNT(*) FROM events_fts WHERE runId = ?", [a]) == 2)
         let alerts = f.alerts.all
         #expect(alerts.count == 1)
         #expect(alerts.first?.0 == Self.runA && alerts.first?.1 == Self.alert())
@@ -256,7 +258,9 @@ import Testing
         #expect(
             try await f.count("SELECT MAX(id) FROM exchanges")
                 == Int(RecordSink.storedID(.proxy, 8)))
-        #expect(try await f.count("SELECT COUNT(*) FROM events") == 2)
+        // Two alerts and one net event for each of the eight exchanges.
+        #expect(try await f.count("SELECT COUNT(*) FROM events") == 10)
+        #expect(try await f.count("SELECT COUNT(*) FROM events WHERE kind = 'alert'") == 2)
         #expect(try await f.count("SELECT COUNT(*) FROM connections") == 1)
         #expect(f.logged.filter { $0.contains("queue full") }.count == 1)
         // Once written, the queue takes records again.
@@ -393,9 +397,348 @@ import Testing
         await f.sink.flush()
         #expect(try await f.texts("SELECT path, reason FROM exchanges") == [path, reason])
         #expect(try await f.texts("SELECT alpn, reason FROM connections") == [c.alpn, reason])
-        #expect(try await f.texts("SELECT json_extract(attrs, '$.detail') FROM events") == [reason])
+        #expect(
+            try await f.texts(
+                "SELECT json_extract(attrs, '$.detail') FROM events WHERE kind = 'alert'")
+                == [reason])
         #expect(try await f.count("SELECT COUNT(*) FROM connections") == 1)
         #expect(f.sink.counters.failedRows == 0)
+        await f.remove()
+    }
+
+    // MARK: Events of the record (M5 ruling E4)
+
+    private func events(_ f: Fixture, run: RunID = RecordSinkTests.runA) async throws -> [Event] {
+        try await f.database.read {
+            try Event.fetchAll(
+                $0, sql: "SELECT * FROM events WHERE runId = ? ORDER BY id",
+                arguments: [run.rawValue])
+        }
+    }
+
+    private func allowed(
+        _ id: UInt64, connection: UInt64 = 1, status: Int = 200, bytesDown: UInt64 = 1_258_291
+    ) -> GatewayExchange {
+        var e = Self.exchange(id, connection: connection, path: "/express")
+        e.method = "GET"
+        e.host = "registry.npmjs.org"
+        e.status = status
+        e.bytesDown = bytesDown
+        return e
+    }
+
+    @Test func anExchangeWritesOneNetEventWithItsFields() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(1))))
+        await f.sink.flush()
+        let list = try await events(f)
+        #expect(list.count == 1)
+        let event = try #require(list.first)
+        #expect(event.id == 1 && event.kind == .net && event.status == .ok)
+        #expect(event.source == .hostGateway && event.trust == .host)
+        #expect(event.summary == "GET registry.npmjs.org/express · 200 · 1.2 MB")
+        #expect(event.ts == 1_700_000_000_100_000 && event.endTs == 1_700_000_000_112_000)
+        guard case .object(let attrs)? = event.attrs else {
+            Issue.record("attrs is not an object")
+            return
+        }
+        #expect(attrs["host"] == .string("registry.npmjs.org"))
+        #expect(attrs["path"] == .string("/express") && attrs["method"] == .string("GET"))
+        #expect(attrs["status"] == .int(200) && attrs["protocol"] == .string("http"))
+        #expect(attrs["bytesUp"] == .int(100) && attrs["bytesDown"] == .int(1_258_291))
+        #expect(attrs["durationMs"] == .int(12) && attrs["ruleId"] == .string("rule-2"))
+        #expect(attrs["connectionId"] == .int(RecordSink.storedID(.proxy, 1)))
+        await f.remove()
+    }
+
+    @Test func aBlockedExchangeWritesABlockedEventAndAnErrorStatusIsMarked() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        f.sink.receive(
+            vm: Self.vmA,
+            record: Self.record(.proxy, .exchange(Self.exchange(1, connection: 1, reason: "no"))))
+        f.sink.receive(
+            vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(2, status: 502))))
+        f.sink.receive(
+            vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(3, status: 0))))
+        await f.sink.flush()
+        let list = try await events(f)
+        #expect(list.map(\.kind) == [.blocked, .net, .net])
+        #expect(list.map(\.status) == [.blocked, .error, .error])
+        #expect(list[0].summary == "POST api.example.com/v1/messages · blocked")
+        #expect(list[2].summary.contains("no response"))
+        await f.remove()
+    }
+
+    /// Security negative test: a record sent again writes no second event, for an exchange and
+    /// for a connection, and the row stays one row.
+    @Test func aRepeatedRecordWritesNoSecondEvent() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        var dns = Self.connection(7, name: "example.com")
+        dns.networkProtocol = "dns"
+        for _ in 0..<3 {
+            f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(1))))
+            f.sink.receive(vm: Self.vmA, record: Self.record(.netstack, .connection(dns)))
+            await f.sink.flush()
+        }
+        #expect(try await events(f).map(\.kind) == [.net, .dns])
+        #expect(try await f.count("SELECT COUNT(*) FROM exchanges") == 1)
+        #expect(try await f.count("SELECT COUNT(*) FROM connections") == 1)
+        await f.remove()
+    }
+
+    /// Security negative test: whichever of a connection and its exchange arrives first, each
+    /// gives its events once.
+    @Test func anExchangeBeforeItsConnectionAndAfterGiveTheSameEvents() async throws {
+        for exchangeFirst in [true, false] {
+            let f = try Fixture()
+            f.sink.bind(vm: Self.vmA, run: Self.runA)
+            var flow = Self.connection(1)
+            flow.visibility = "metadata-only"
+            let first: [GatewayRecord] = [
+                Self.record(.proxy, .exchange(allowed(1))),
+                Self.record(.proxy, .connection(Self.connection(1))),
+            ]
+            for record in exchangeFirst ? first : first.reversed() {
+                f.sink.receive(vm: Self.vmA, record: record)
+            }
+            f.sink.receive(vm: Self.vmA, record: Self.record(.netstack, .connection(flow)))
+            await f.sink.flush()
+            // The inspected connection adds nothing; the metadata-only flow adds one net event.
+            #expect(try await events(f).map(\.kind) == [.net, .net])
+            #expect(try await events(f).map(\.id) == [1, 2])
+            await f.remove()
+        }
+    }
+
+    @Test func eachKindOfFlowWritesItsEvent() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        func send(_ id: UInt64, _ change: (inout GatewayConnection) -> Void) {
+            var c = Self.connection(id)
+            change(&c)
+            f.sink.receive(vm: Self.vmA, record: Self.record(.netstack, .connection(c)))
+        }
+        send(1) { $0.networkProtocol = "dns" }
+        send(2) {
+            $0.status = "refused"
+            $0.visibility = "blocked"
+            $0.networkProtocol = "tcp"
+        }
+        send(3) {
+            $0.status = "reset"
+            $0.networkProtocol = "tcp"
+            $0.bytesDown = 0
+        }
+        send(4) {
+            $0.visibility = "metadata-only"
+            $0.networkProtocol = "tcp"
+        }
+        send(5) { _ in }
+        await f.sink.flush()
+        let list = try await events(f)
+        #expect(list.map(\.kind) == [.dns, .blocked, .net, .net])
+        #expect(list.map(\.status) == [.ok, .blocked, .error, .ok])
+        #expect(list[2].summary == "tcp example.com:443 · reset")
+        #expect(list[0].summary == "DNS example.com")
+        #expect(list[1].summary == "Blocked tcp example.com:443 · refused")
+        #expect(list[3].summary == "TCP example.com:443 · 30 B")
+        await f.remove()
+    }
+
+    /// Security negative test: a host and a path of the largest size with a bidirectional
+    /// override give a summary of at most 200 scalars, and the row reads back.
+    @Test func aHugeHostAndPathWithAnOverrideGiveABoundedSummary() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        let host = "\u{202E}" + String(repeating: "h", count: 250)
+        let path = "/\u{202E}\u{2066}" + String(repeating: "p", count: GatewayWire.maxPathBytes - 8)
+        var e = Self.exchange(1, connection: 1, path: path)
+        e.host = host
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(e)))
+        await f.sink.flush()
+        let list = try await events(f)
+        let event = try #require(list.first)
+        #expect(event.summary.unicodeScalars.count == Event.maxSummaryScalars)
+        #expect(event.summary.contains("\u{202E}"))
+        guard case .object(let attrs)? = event.attrs else {
+            Issue.record("attrs is not an object")
+            return
+        }
+        // The attrs keep a bounded path with a mark; the row keeps the whole path.
+        let kept = String(String.UnicodeScalarView(path.unicodeScalars.prefix(1024)))
+        #expect(attrs["path"] == .string(kept) && attrs["pathCut"] == .bool(true))
+        #expect(attrs["host"] == .string(host) && attrs["hostCut"] == nil)
+        #expect(try await f.texts("SELECT path FROM exchanges") == [path])
+        #expect(f.sink.counters.failedRows == 0)
+        await f.remove()
+    }
+
+    /// A reset or a timeout after normal requests is not a red row (review A-1): the flow
+    /// that carried requests writes no event of its own, one that carried nothing writes a
+    /// plain `net` event with status `error`, and none is a `blocked` event.
+    @Test func anIdleKeepAliveThatTimesOutAfterRequestsWritesNoRedRow() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        for n in 1...3 {
+            f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(UInt64(n)))))
+        }
+        var idle = Self.connection(1)
+        idle.status = "timed-out"
+        idle.reason = "idle"
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .connection(idle)))
+        var quiet = Self.connection(2)
+        quiet.status = "timed-out"
+        quiet.visibility = "metadata-only"
+        quiet.networkProtocol = "tcp"
+        quiet.bytesDown = 0
+        f.sink.receive(vm: Self.vmA, record: Self.record(.netstack, .connection(quiet)))
+        await f.sink.flush()
+        let list = try await events(f)
+        #expect(list.map(\.kind) == [.net, .net, .net, .net])
+        #expect(list.dropLast().allSatisfy { $0.status == .ok })
+        #expect(list.last?.status == .error)
+        #expect(list.last?.summary == "tcp example.com:443 · timed out")
+        #expect(!list.contains { $0.kind == .blocked })
+        await f.remove()
+    }
+
+    /// Security negative test: a path, a host and a reason of any length are cut in the event
+    /// attrs with a mark, so one event stays small.
+    @Test func longAttrsAreCutAndMarked() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        var e = Self.exchange(
+            1, connection: 1, path: "/" + String(repeating: "/", count: 8000),
+            reason: String(repeating: "r", count: 2000))
+        e.host = String(repeating: "h", count: 253)
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(e)))
+        await f.sink.flush()
+        guard case .object(let attrs)? = try await events(f).first?.attrs,
+            case .string(let path)? = attrs["path"], case .string(let reason)? = attrs["reason"]
+        else {
+            Issue.record("attrs missing")
+            return
+        }
+        #expect(path.unicodeScalars.count == GRDB.Database.maxAttrPathScalars)
+        #expect(reason.unicodeScalars.count == 512)
+        #expect(attrs["pathCut"] == .bool(true) && attrs["reasonCut"] == .bool(true))
+        #expect(attrs["hostCut"] == nil)
+        await f.remove()
+    }
+
+    /// Security negative test: a hostile reason, host and path stay data. They are bound
+    /// parameters, and a search for the same characters is a phrase, not an FTS operator.
+    @Test func aHostileReasonStaysAParameterAndNoSearchOperatorActs() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        let reason = "\"; DROP TABLE events; -- * OR NEAR( \u{22} '"
+        var e = Self.exchange(1, connection: 1, path: "/\"*", reason: reason)
+        e.host = "a\"b*c"
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(e)))
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(2))))
+        await f.sink.flush()
+        #expect(try await events(f).count == 2)
+        #expect(
+            try await f.texts("SELECT json_extract(attrs, '$.reason') FROM events WHERE id = 1")
+                == [reason])
+        let found = try await f.database.read { try $0.searchEvents("a\"b*c", runId: Self.runA) }
+        #expect(found.map(\.id) == [1])
+        let none = try await f.database.read { try $0.searchEvents("*", runId: Self.runA) }
+        #expect(none.isEmpty)
+        #expect(f.sink.counters.failedRows == 0)
+        await f.remove()
+    }
+
+    /// Security negative test: a full queue drops whole records, so no event exists without
+    /// its row and no row without its event.
+    @Test func aFullQueueLeavesNoHalfWrittenEvent() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        for n in 1...20 {
+            f.sink.receive(
+                vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(UInt64(n)))))
+        }
+        await f.sink.flush()
+        #expect(f.sink.counters.overflow == 12)
+        #expect(try await f.count("SELECT COUNT(*) FROM exchanges") == 8)
+        let list = try await events(f)
+        #expect(list.map(\.id) == Array(1...8))
+        for event in list {
+            guard case .object(let attrs)? = event.attrs, case .int(let id)? = attrs["exchangeId"]
+            else {
+                Issue.record("an event has no exchange id")
+                return
+            }
+            #expect(try await f.count("SELECT COUNT(*) FROM exchanges WHERE id = ?", [id]) == 1)
+        }
+        await f.remove()
+    }
+
+    /// Security negative test: a record of a VM with no run writes no event, and a failing row
+    /// leaves no event behind (its savepoint is rolled back).
+    @Test func anUnboundVMWritesNoEvent() async throws {
+        let f = try Fixture()
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(1))))
+        var dns = Self.connection(1)
+        dns.networkProtocol = "dns"
+        f.sink.receive(vm: Self.vmA, record: Self.record(.netstack, .connection(dns)))
+        await f.sink.flush()
+        #expect(try await f.count("SELECT COUNT(*) FROM events") == 0)
+        #expect(try await f.count("SELECT COUNT(*) FROM events_fts") == 0)
+        await f.remove()
+    }
+
+    /// Security negative test: the sink and another writer (the run state machine) append to
+    /// one run at the same time, and every id is used once.
+    @Test func eventIdsStayUniqueUnderTwoWriters() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        let database = f.database
+        let run = Self.runA
+        async let other: Void = {
+            for n in 0..<100 {
+                try await database.write { db in
+                    try db.appendEvent(
+                        Event(
+                            runId: run, id: 0, ts: Int64(n), kind: .lifecycle, source: .hostVM,
+                            trust: .host, summary: "Run paused", status: .ok))
+                }
+            }
+        }()
+        for n in 1...100 {
+            f.sink.receive(
+                vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(UInt64(n)))))
+            if n % 5 == 0 { await f.sink.flush() }
+        }
+        await f.sink.flush()
+        try await other
+        let ids = try await events(f).map(\.id)
+        #expect(ids == Array(1...200))
+        await f.remove()
+    }
+
+    /// Security negative test: 10,000 flows are written in bounded time and each gives one
+    /// event with its own id.
+    @Test func tenThousandFlowsCostBoundedTime() async throws {
+        let limits = RecordSink.Limits(
+            flushInterval: .seconds(3600), batchRecords: 256, maxQueuedRecordsPerVM: 20_000,
+            maxQueuedAlertsPerVM: 2, maxDropKindsPerVM: 4, overflowLogInterval: .seconds(3600))
+        let f = try Fixture(limits: limits)
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        let start = ContinuousClock.now
+        for n in 1...10_000 {
+            f.sink.receive(
+                vm: Self.vmA, record: Self.record(.proxy, .exchange(allowed(UInt64(n)))))
+        }
+        await f.sink.flush()
+        let elapsed = ContinuousClock.now - start
+        #expect(try await f.count("SELECT COUNT(*) FROM events") == 10_000)
+        #expect(try await f.count("SELECT COUNT(DISTINCT id) FROM events") == 10_000)
+        #expect(try await f.count("SELECT MAX(id) FROM events") == 10_000)
+        #expect(elapsed < .seconds(60))
         await f.remove()
     }
 

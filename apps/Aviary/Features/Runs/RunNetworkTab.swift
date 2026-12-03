@@ -1,0 +1,106 @@
+import AviaryAppCore
+import AviaryDesignSystem
+import AviaryKit
+import SwiftUI
+
+/// The Network tab of a run (spec 5.8): the coverage strip, the filter chips and search, and a
+/// live table of the run's requests. No Process column, no Allow button and no bodies in this
+/// version. Host, path and reason are shown as plain text only.
+struct RunNetworkTab: View {
+    @State private var model: RunNetworkModel
+    @State private var selection: Int?
+    let runActive: Bool
+
+    init(model: RunNetworkModel, runActive: Bool, selection: Int? = nil) {
+        self._model = State(initialValue: model)
+        self._selection = State(initialValue: selection)
+        self.runActive = runActive
+    }
+
+    init(run: RunSummary, client: any EventsClient) {
+        let active = Formatting.isActive(run.state)
+        self.init(
+            model: RunNetworkModel(client: client, runId: run.id, runActive: active),
+            runActive: active)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            AvScroll(.horizontal, showsIndicators: false) {
+                CoverageStrip(
+                    counts: counts, selected: stripSelection,
+                    onSelect: { model.filter = Self.filter(for: $0, current: model.filter) })
+            }
+            FilterChips(
+                options: NetworkFilter.allCases.map { (id: $0, title: $0.rawValue) },
+                selection: $model.filter)
+            EventSearchField(prompt: "Search requests…", text: $model.searchText)
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { model.show() }
+        .onDisappear { model.hide() }
+        .onChange(of: runActive) { model.setRunActive(runActive) }
+    }
+
+    private var counts: CoverageCounts {
+        let c = model.coverage
+        return CoverageCounts(
+            connections: c.connections, inspected: c.inspected, metadataOnly: c.metadataOnly,
+            blocked: c.blocked, droppedIPv6Packets: c.droppedIPv6Packets)
+    }
+
+    private var stripSelection: CoverageFilter? {
+        switch model.filter {
+        case .all: nil
+        case .inspected: .inspected
+        case .metadataOnly: .metadataOnly
+        case .blocked: .blocked
+        }
+    }
+
+    /// A number of the strip sets the matching chip. "connections" shows all rows; the dropped
+    /// IPv6 packets have no row (they are counted, not listed), so that number changes nothing.
+    static func filter(for strip: CoverageFilter, current: NetworkFilter) -> NetworkFilter {
+        switch strip {
+        case .connections: .all
+        case .inspected: .inspected
+        case .metadataOnly: .metadataOnly
+        case .blocked: .blocked
+        case .dropped: current
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let error = model.errorText, !model.hasLoaded {
+            message(error)
+        } else if !model.hasLoaded {
+            message(EventTabText.loading)
+        } else if model.rows.isEmpty {
+            message(emptyText)
+        } else {
+            if model.droppedCount > 0 {
+                Text(EventTabText.dropped(model.droppedCount, noun: "requests"))
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+            NetworkTable(
+                rows: model.rows.map(EventRowMapper.content), selection: $selection,
+                newCount: model.newEventCount, onFollowing: { model.setFollowing($0) })
+        }
+    }
+
+    private var emptyText: String {
+        if model.totalCount > 0 { return EventTabText.noRequestsMatch }
+        return runActive ? EventTabText.waiting : EventTabText.noRequests
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .avStyle("body")
+            .foregroundStyle(Color.av.textSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityLabel(text)
+    }
+}

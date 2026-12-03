@@ -198,3 +198,21 @@ extension LiveDaemonClient: CredentialsClient {
         try await perform(retry: false) { try await $0.removeCredential(slot) }
     }
 }
+
+// MARK: Events
+
+/// The two event calls of the Timeline and Network tabs (M5 plan task T4). Tests use a fake.
+public protocol EventsClient: Sendable {
+    func events(_ request: EventsRequest) async throws -> EventsPage
+    func networkCoverage(runId: String) async throws -> NetworkCoverage
+}
+
+extension LiveDaemonClient: EventsClient {
+    public func events(_ request: EventsRequest) async throws -> EventsPage {
+        try await perform { try await $0.events(request) }
+    }
+
+    public func networkCoverage(runId: String) async throws -> NetworkCoverage {
+        try await perform { try await $0.networkCoverage(runId: runId) }
+    }
+}

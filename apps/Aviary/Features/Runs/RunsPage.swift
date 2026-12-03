@@ -89,6 +89,7 @@ struct RunsPage: View {
                     RunDetailPane(
                         run: run, duration: model.duration(of: run),
                         chip: model.changes.chip(for: run),
+                        eventsClient: model.changesClient as? any EventsClient,
                         onReview: { openReview(run) },
                         onStop: { stopping = run },
                         onClose: { model.selectedRunID = nil }

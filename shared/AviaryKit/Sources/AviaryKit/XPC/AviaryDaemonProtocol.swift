@@ -232,6 +232,20 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Events (M5 rulings E1 to E3). Protocol 3.
+
+    /// `events(EventsRequest) -> EventsPage`: a run's events after an id, or the newest N.
+    func events(
+        request: Data,
+        reply: @escaping @Sendable (_ page: Data?, _ error: Data?) -> Void
+    )
+
+    /// `networkCoverage(runId) -> NetworkCoverage`: the counts of the coverage strip.
+    func networkCoverage(
+        runId: String,
+        reply: @escaping @Sendable (_ coverage: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

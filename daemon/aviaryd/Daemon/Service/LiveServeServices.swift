@@ -77,6 +77,42 @@ struct StoredRunReader: RunReading {
     }
 }
 
+/// The `events`, `connections`, `exchanges` and `drop_counters` tables, read for the Timeline
+/// and the Network tab (M5). Each call reads in one transaction.
+struct StoredEvents: EventReading {
+    let database: AviaryDatabase
+
+    func events(_ request: EventsRequest, run: RunID) async throws(AviaryError) -> EventsPage {
+        do {
+            guard let page = try await database.read({ try $0.eventsPage(request, run: run) })
+            else { throw DaemonAPI.notFound(run.rawValue) }
+            return page
+        } catch {
+            throw Self.failure(error)
+        }
+    }
+
+    func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage {
+        do {
+            guard
+                let coverage = try await database.read({ db -> NetworkCoverage? in
+                    guard try db.run(id: run) != nil else { return nil }
+                    return try db.networkCoverage(run: run)
+                })
+            else { throw DaemonAPI.notFound(run.rawValue) }
+            return coverage
+        } catch {
+            throw Self.failure(error)
+        }
+    }
+
+    /// A database error is not sent to the client; it can hold row text.
+    private static func failure(_ error: any Error) -> AviaryError {
+        (error as? AviaryError)
+            ?? AviaryError(.internal, message: "The events could not be read.")
+    }
+}
+
 enum LiveServeServices {
     static func make(_ setup: ServeSetup) async throws(AviaryError) -> ServeServices {
         try await make(setup, gateways: NoRunGateway())
@@ -262,6 +298,7 @@ enum LiveServeServices {
             credentials: StoredCredentials(store: credentials),
             allow: LiveAllowRules(store: store, root: setup.configRoot, gateways: runGateways),
             changes: changes,
+            events: StoredEvents(database: database),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },

@@ -310,6 +310,25 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Events (M5)
+
+    public func events(_ request: EventsRequest) async throws -> EventsPage {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.events(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func networkCoverage(runId: String) async throws -> NetworkCoverage {
+        try await call { proxy, call in
+            proxy.networkCoverage(runId: runId) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Plumbing
 
     private func call<T: Sendable>(

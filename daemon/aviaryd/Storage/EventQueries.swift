@@ -1,0 +1,172 @@
+import AviaryKit
+import Foundation
+import GRDB
+
+// The reads behind the `events` and `networkCoverage` calls (M5 plan, rulings E1, E2, E6).
+// Every value is a bound parameter. The only text built into a statement is a list of `?`
+// marks whose length comes from a count that is bounded first, never from the caller's data.
+
+extension GRDB.Database {
+    /// The most bytes of events in one reply page, as the sum of `eventBytes` (4 MiB).
+    public static let maxPageBytes = 4 << 20
+
+    /// A cheap size of an event: its text, its attrs as JSON and a fixed share for the rest.
+    static func eventBytes(_ event: Event) -> Int {
+        let attrs = (try? JSONEncoder().encode(event.attrs))?.count ?? 0
+        return event.summary.utf8.count + attrs + 512
+    }
+
+    /// The events that fit in `maxPageBytes`, at least one. A page keeps the oldest first; a
+    /// tail keeps the newest.
+    static func fitted(_ events: [Event], newestFirst: Bool) -> [Event] {
+        var total = 0
+        var kept = 0
+        let ordered = newestFirst ? Array(events.reversed()) : events
+        for event in ordered {
+            total += eventBytes(event)
+            if total > maxPageBytes && kept > 0 { break }
+            kept += 1
+        }
+        if kept == events.count { return events }
+        return newestFirst ? Array(ordered.prefix(kept).reversed()) : Array(ordered.prefix(kept))
+    }
+
+    /// One page of a run's events for `request`, read in one transaction, or nil when the run
+    /// does not exist. The request must have passed `EventsRequest.violation`; the bounds are
+    /// applied again here, so a caller that forgot cannot make a reply larger than the caps.
+    ///
+    /// Spec is silent: an empty `kinds` list matches no event (nil matches every kind).
+    public func eventsPage(_ request: EventsRequest, run: RunID) throws -> EventsPage? {
+        guard
+            let stateText = try String.fetchOne(
+                self, sql: "SELECT state FROM runs WHERE id = ?", arguments: [run.rawValue])
+        else { return nil }
+        guard let state = RunState(rawValue: stateText) else {
+            throw AviaryError(.internal, message: "The run \(run.rawValue) has an unknown state.")
+        }
+        let kinds = Self.distinctKinds(request.kinds)
+
+        var events: [Event]
+        var hasMore = false
+        var lastId = max(request.afterId, 0)
+        if let tail = request.tail {
+            events = try newestEvents(run: run, count: tail, kinds: kinds)
+            lastId = events.last?.id ?? 0
+        } else {
+            let limit = min(max(request.limit, 1), EventsRequest.maxLimit)
+            // One more than asked for tells whether another page waits.
+            events = try eventsAfter(run: run, afterId: lastId, limit: limit + 1, kinds: kinds)
+            if events.count > limit {
+                hasMore = true
+                events.removeLast(events.count - limit)
+            }
+            lastId = events.last?.id ?? lastId
+        }
+        // The byte cap (review A-3): keep the oldest events of a page, or the newest of a tail,
+        // while they fit; at least one stays.
+        let fitted = Self.fitted(events, newestFirst: request.tail != nil)
+        if fitted.count < events.count {
+            events = fitted
+            if request.tail == nil {
+                hasMore = true
+                lastId = events.last?.id ?? lastId
+            }
+        }
+        let refreshed = try eventRows(run: run, ids: request.refreshIds)
+        return EventsPage(
+            events: events, refreshed: refreshed, lastId: lastId, hasMore: hasMore, state: state)
+    }
+
+    /// Events of `run` with an id above `afterId`, ascending, at most `limit`.
+    public func eventsAfter(
+        run: RunID, afterId: Int, limit: Int, kinds: [EventKind]? = nil
+    ) throws -> [Event] {
+        let kinds = Self.distinctKinds(kinds)
+        if let kinds, kinds.isEmpty { return [] }
+        var arguments: StatementArguments = [run.rawValue, max(afterId, 0)]
+        var sql = "SELECT * FROM events WHERE runId = ? AND id > ?"
+        if let kinds {
+            sql += " AND kind IN (\(Self.marks(kinds.count)))"
+            arguments += StatementArguments(kinds.map(\.rawValue))
+        }
+        sql += " ORDER BY id ASC LIMIT ?"
+        arguments += [min(max(limit, 0), EventsRequest.maxTail + 1)]
+        return try Event.fetchAll(self, sql: sql, arguments: arguments)
+    }
+
+    /// The newest `count` events of `run`, ascending (the first load of the Timeline).
+    public func newestEvents(
+        run: RunID, count: Int, kinds: [EventKind]? = nil
+    ) throws -> [Event] {
+        let kinds = Self.distinctKinds(kinds)
+        if let kinds, kinds.isEmpty { return [] }
+        var arguments: StatementArguments = [run.rawValue]
+        var sql = "SELECT * FROM events WHERE runId = ?"
+        if let kinds {
+            sql += " AND kind IN (\(Self.marks(kinds.count)))"
+            arguments += StatementArguments(kinds.map(\.rawValue))
+        }
+        sql += " ORDER BY id DESC LIMIT ?"
+        arguments += [min(max(count, 0), EventsRequest.maxTail)]
+        return try Event.fetchAll(self, sql: sql, arguments: arguments).reversed()
+    }
+
+    /// The current rows of the events with these ids, ascending. Ids of other runs, missing
+    /// ids and ids beyond the first `EventsRequest.maxRefreshIds` give no row.
+    public func eventRows(run: RunID, ids: [Int]) throws -> [Event] {
+        let wanted = Array(Set(ids.filter { $0 >= 0 }).sorted().prefix(EventsRequest.maxRefreshIds))
+        if wanted.isEmpty { return [] }
+        return try Event.fetchAll(
+            self,
+            sql: """
+                SELECT * FROM events WHERE runId = ? AND id IN (\(Self.marks(wanted.count)))
+                ORDER BY id ASC
+                """,
+            arguments: StatementArguments([run.rawValue]) + StatementArguments(wanted))
+    }
+
+    /// The numbers of the coverage strip (spec 5.8), counted from `connections`, `exchanges`
+    /// and `drop_counters`.
+    ///
+    /// Spec is silent: `blocked` counts connections whose visibility is `blocked` or `dropped`
+    /// or whose status is `blocked` or `refused`, plus the requests the gateway blocked.
+    public func networkCoverage(run: RunID) throws -> NetworkCoverage {
+        let row = try Row.fetchOne(
+            self,
+            sql: """
+                SELECT COUNT(*) AS total,
+                    COALESCE(SUM(visibility = 'inspected'), 0) AS inspected,
+                    COALESCE(SUM(visibility = 'metadata-only'), 0) AS metadata,
+                    COALESCE(SUM(visibility IN ('blocked', 'dropped')
+                        OR status IN ('blocked', 'refused')), 0) AS blocked
+                FROM connections WHERE runId = ?
+                """,
+            arguments: [run.rawValue])
+        let blockedRequests =
+            try Int.fetchOne(
+                self, sql: "SELECT COUNT(*) FROM exchanges WHERE runId = ? AND blocked = 1",
+                arguments: [run.rawValue]) ?? 0
+        let packets =
+            try Int64.fetchOne(
+                self,
+                sql: "SELECT packets FROM drop_counters WHERE runId = ? AND kind = 'ipv6'",
+                arguments: [run.rawValue]) ?? 0
+        return NetworkCoverage(
+            connections: row?["total"] ?? 0, inspected: row?["inspected"] ?? 0,
+            metadataOnly: row?["metadata"] ?? 0,
+            blocked: (row?["blocked"] ?? 0) + blockedRequests,
+            droppedIPv6Packets: Int(clamping: packets))
+    }
+
+    /// `nil` stays nil; a list loses its duplicates (there are 15 kinds, so it stays short).
+    private static func distinctKinds(_ kinds: [EventKind]?) -> [EventKind]? {
+        guard let kinds else { return nil }
+        var seen = Set<EventKind>()
+        return kinds.filter { seen.insert($0).inserted }
+    }
+
+    /// `count` question marks joined by commas; `count` is a bounded number, not caller text.
+    private static func marks(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ",")
+    }
+}

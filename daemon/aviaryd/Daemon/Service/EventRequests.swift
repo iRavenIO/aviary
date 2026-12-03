@@ -1,0 +1,24 @@
+import AviaryKit
+import Foundation
+
+/// The XPC boundary checks of the Events methods (M5 task T3), as `ChangeRequests` does for the
+/// Changes methods. The request is decoded within `DaemonAPI.Limit.requestBytes`; the run id
+/// must have the form the daemon makes, and anything else is answered as an unknown run and is
+/// never echoed; the numbers are checked by `EventsRequest.violation`.
+enum EventRequests {
+    /// The request and its run id, both checked.
+    struct Checked {
+        let request: EventsRequest
+        let run: RunID
+    }
+
+    static func events(_ data: Data) throws(AviaryError) -> Checked {
+        guard data.count <= DaemonAPI.Limit.requestBytes else {
+            throw DaemonAPI.tooLarge("The request")
+        }
+        let request = try XPCEnvelope.decode(EventsRequest.self, from: data)
+        let run = try DaemonAPI.runID(request.runId)
+        if let violation = request.violation { throw violation }
+        return Checked(request: request, run: run)
+    }
+}

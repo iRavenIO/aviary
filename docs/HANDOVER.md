@@ -191,9 +191,31 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
-### State on 2 December 2026, M6 part b first wave built and installed
+### State on 3 December 2026, M5 wave 1 built (the live trace)
 
 This subsection is the newest of section 14. Where they differ, this one is right.
+
+- The owner asked for a live trace of a run. Plan `docs/plans/m5-plan.md` (rulings E1 to
+  E12), survey `docs/plans/m5-survey.md`, review `docs/plans/m5-review-a.md`.
+- Built: events for run lifecycle, requests, blocked requests, DNS and alerts, written by the
+  daemon from data it already had (`EventAppend.swift`, `RecordSink.swift`,
+  `LiveRunParts.swift`); the pulled calls `events` and `networkCoverage` (protocol 3,
+  amendment C13); the Timeline and Network tabs of the run detail.
+- Not run on a real VM and not seen in a live window. Plan task T6 (the scenario) is open.
+- Next: wave 2, the Anthropic decoder in `av-proxy` (survey, "Wave 2"). It gives the rows the
+  owner really asked for: prompt, assistant text, tool calls and results.
+- A test that fails now and then, not from this wave:
+  `LiveImageServicesTests.aClientCancelLeavesABuildARunStarted` (it sleeps 50 ms and then
+  unwraps the first build).
+- Open from the fix round: a first page that hits the 4 MiB cap gives fewer events and does
+  not set `hasMore`; lifecycle times use the real clock in the live wiring (tests inject
+  one); the Network table still scrolls sideways in the 340 pt pane; review findings A-8 and
+  A-10 (plan ruling E13).
+- The owner let this wave go on past the 70% usage mark (rule file, 3 December).
+
+### State on 2 December 2026, M6 part b first wave built and installed
+
+This subsection was the newest of section 14 until 3 December.
 
 - Plan `docs/plans/m6b-plan.md` (rulings P1 to P8), review `docs/plans/m6b-review.md`. Built: Credentials in Settings with the subscription token of `claude setup-token` (`apps/Aviary/Core/Sources/CredentialsModel.swift`, `Features/Settings/CredentialsSection.swift`), the Review page of the sidebar (`ReviewListModel.swift`, `Features/Review/ReviewPage.swift`), the Info tab of the run detail (`RunInfoRows.swift`, `Features/Runs/RunInfoTab.swift`), the Setup window (`SetupModel.swift`, `Features/Setup/SetupWindow.swift`), and `make install-preview` (`scripts/install-preview.sh`).
 - Checks: `make m4-gate` passed in full on the wave before the review fixes; after the fixes the app tests, lint and the Xcode tests were run again. No screen was seen by a person.

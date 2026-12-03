@@ -231,7 +231,7 @@ final class XPCChangeTests: XCTestCase {
             ChangePathDisplay.display("a\\u{202E}b"), ChangePathDisplay.display("a\u{202E}b"))
     }
 
-    func testTheProtocolVersionRoseForTheChangesMethods() {
-        XCTAssertEqual(ProtocolVersion.current, 2)
+    func testTheProtocolVersionRoseForTheEventsMethods() {
+        XCTAssertEqual(ProtocolVersion.current, 3)
     }
 }

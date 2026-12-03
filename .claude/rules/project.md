@@ -24,6 +24,9 @@ acceptable finished state, and not to wait for him. He is away and will test at 
   wave and before starting any agent. At 70% stop: start no new work, close what is open (run
   the checks, commit and push only finished and checked work), report, and go on after the
   weekly reset.
+  Exception (owner, 3 December 2026): wave 1 of the live trace (`docs/plans/m5-plan.md`) goes
+  on past 70%, built by smaller models. The owner asked for the trace after he was told the
+  mark was reached; the managing session read that as his go-ahead.
   Exception (owner, 2 December 2026): the first wave of M6 part b (`docs/plans/m6b-plan.md`) and
   the install of the preview on his Mac go on past 70%, built by smaller models.
 

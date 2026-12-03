@@ -121,7 +121,8 @@ test-xcode: build-go
 # PNGs; this target only proves they are fresh and non-empty.
 RENDER_DIR := .build/render
 RENDER_NAMES := sidebar menubar dashboard-nobase dashboard-ready dashboard-unreachable review-empty review-list comingsoon-timeline comingsoon-gateway \
-	runs-empty runs-list runs-selected images-nobase images-ready images-building settings
+	runs-empty runs-list runs-selected images-nobase images-ready images-building settings \
+	timeline-empty timeline-live network-live network-blocked
 RENDER_FILES := $(foreach n,$(RENDER_NAMES),$(n)-dark $(n)-light)
 
 m0-gate:

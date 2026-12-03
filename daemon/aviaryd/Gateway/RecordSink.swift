@@ -444,6 +444,7 @@ extension GRDB.Database {
     private func upsertGatewayConnection(
         _ run: RunID, _ helper: GatewayHelper, _ c: GatewayConnection
     ) throws {
+        let isNew = try !connectionExists(run, RecordSink.storedID(helper, c.id))
         try execute(
             sql: """
                 INSERT INTO connections (runId, id, startTs, endTs, protocol, visibility, name,
@@ -467,6 +468,10 @@ extension GRDB.Database {
                 Self.count(c.bytesDown), Self.count(c.packetsUp), Self.count(c.packetsDown),
                 c.status, Self.text(c.ruleId), Self.text(c.reason),
             ])
+        // A repeated record of the same connection updates the row and adds no second event.
+        if isNew, let event = Self.connectionEvent(run, helper, c) {
+            try appendEvent(event)
+        }
     }
 
     /// The decision is `allowed` or `blocked` (the wire refuses anything else), so the
@@ -475,6 +480,7 @@ extension GRDB.Database {
     private func upsertGatewayExchange(
         _ run: RunID, _ helper: GatewayHelper, _ e: GatewayExchange
     ) throws {
+        let isNew = try !exchangeExists(run, RecordSink.storedID(helper, e.id))
         try execute(
             sql: """
                 INSERT INTO exchanges (runId, id, connectionId, ts, method, host, path, status,
@@ -495,6 +501,20 @@ extension GRDB.Database {
                 Self.count(e.durationMs), Self.text(e.ruleId), e.decision == "blocked" ? 1 : 0,
                 Self.text(e.reason),
             ])
+        // A request shows when it ends (ruling E7); a repeated record adds no second event.
+        if isNew { try appendEvent(Self.exchangeEvent(run, helper, e)) }
+    }
+
+    private func connectionExists(_ run: RunID, _ id: Int64) throws -> Bool {
+        try Int.fetchOne(
+            self, sql: "SELECT 1 FROM connections WHERE runId = ? AND id = ?",
+            arguments: [run.rawValue, id]) != nil
+    }
+
+    private func exchangeExists(_ run: RunID, _ id: Int64) throws -> Bool {
+        try Int.fetchOne(
+            self, sql: "SELECT 1 FROM exchanges WHERE runId = ? AND id = ?",
+            arguments: [run.rawValue, id]) != nil
     }
 
     private func replaceGatewayDropCounter(_ run: RunID, _ c: GatewayDropCounter) throws {
@@ -514,18 +534,11 @@ extension GRDB.Database {
 
     /// Spec is silent: how a gateway alert is stored. It is an `events` row of kind `alert`,
     /// source `host.gateway`, trust `host` (the helper is a host process) and status
-    /// `blocked`, with the alert's fields in `attrs`. The id is the next one of the run, taken
-    /// in this write transaction. `prevHash` and `hash` stay empty: no writer keeps the event
-    /// chain in M3.
+    /// `blocked`, with the alert's fields in `attrs`. `appendEvent` gives it the next id of the
+    /// run in this write transaction. `prevHash` and `hash` stay empty until wave 3 of M5.
     private func insertGatewayAlert(
         _ run: RunID, _ helper: GatewayHelper, _ a: GatewayAlert
     ) throws {
-        // RecordSink is the only writer of `events`, and this read is inside its write
-        // transaction. Another writer of the table must take its ids the same way (review C-3).
-        let last =
-            try Int.fetchOne(
-                self, sql: "SELECT MAX(id) FROM events WHERE runId = ?",
-                arguments: [run.rawValue]) ?? 0
         var attrs: [String: RecordJSON] = [
             "alert": .string(a.kind), "host": .string(a.host), "helper": .string(helper.name),
             "detail": .string(a.detail),
@@ -538,11 +551,148 @@ extension GRDB.Database {
             attrs["exchangeId"] = .int(RecordSink.storedID(helper, a.exchangeId))
         }
         let event = Event(
-            runId: run, id: last + 1, ts: a.ts, kind: .alert, source: .hostGateway,
+            runId: run, id: 0, ts: a.ts, kind: .alert, source: .hostGateway,
             trust: .host,
             summary: Event.truncatedSummary("Network alert: \(a.kind) to \(a.host), blocked"),
             status: .blocked, attrs: .object(attrs))
-        try insertEvent(event, searchContent: a.detail)
+        try appendEvent(event, searchContent: a.detail)
+    }
+
+    // MARK: Events of ruling E4
+    //
+    // The text of a helper (host, path, reason) is guest-controlled. It goes into a summary cut
+    // to 200 scalars and into `attrs` as JSON strings, and from there into bound parameters
+    // only. The id is 0 here; `appendEvent` gives the real one.
+
+    /// Spec is silent: the event of an exchange. `net` with status `ok`, or `error` when the
+    /// server did not answer or answered 400 or more; `blocked` with status `blocked` when the
+    /// gateway blocked the request. The time is the request's start and `endTs` its end.
+    fileprivate static func exchangeEvent(
+        _ run: RunID, _ helper: GatewayHelper, _ e: GatewayExchange
+    ) -> Event {
+        let target = "\(e.method) \(e.host)\(e.path)"
+        let blocked = e.decision == "blocked"
+        let summary: String
+        let status: EventStatus
+        if blocked {
+            summary = "\(target) · blocked"
+            status = .blocked
+        } else {
+            let code = e.status == 0 ? "no response" : "\(e.status)"
+            summary = "\(target) · \(code) · \(byteText(e.bytesDown))"
+            status = e.status == 0 || e.status >= 400 ? .error : .ok
+        }
+        var attrs: [String: RecordJSON] = [
+            "protocol": .string("http"), "method": .string(e.method),
+            "status": .int(Int64(e.status)),
+            "bytesUp": .int(count(e.bytesUp)), "bytesDown": .int(count(e.bytesDown)),
+            "durationMs": .int(count(e.durationMs)),
+            "connectionId": .int(RecordSink.storedID(helper, e.connectionId)),
+            "exchangeId": .int(RecordSink.storedID(helper, e.id)),
+            "decision": .string(e.decision),
+        ]
+        put(&attrs, "host", e.host, limit: maxAttrHostScalars)
+        put(&attrs, "path", e.path, limit: maxAttrPathScalars)
+        if !e.ruleId.isEmpty { attrs["ruleId"] = .string(e.ruleId) }
+        if !e.reason.isEmpty { put(&attrs, "reason", e.reason, limit: maxAttrReasonScalars) }
+        return Event(
+            runId: run, id: 0, ts: e.ts, endTs: endTime(e.ts, millis: e.durationMs),
+            kind: blocked ? .blocked : .net, source: .hostGateway, trust: .host,
+            summary: Event.truncatedSummary(summary), status: status, attrs: .object(attrs))
+    }
+
+    /// The most scalars of a path, a host and a reason kept in an event's `attrs`. The full
+    /// text stays in the `exchanges` and `connections` rows. A cut value is marked with a
+    /// `pathCut`, `hostCut` or `reasonCut` member set to true (review A-3).
+    static let maxAttrPathScalars = 1024
+    static let maxAttrHostScalars = 256
+    static let maxAttrReasonScalars = 512
+
+    /// Adds `text` under `key`, cut to `limit` scalars, and `<key>Cut` when it was cut.
+    private static func put(
+        _ attrs: inout [String: RecordJSON], _ key: String, _ text: String, limit: Int
+    ) {
+        var cut = String.UnicodeScalarView()
+        cut.append(contentsOf: text.unicodeScalars.prefix(limit))
+        attrs[key] = .string(String(cut))
+        if text.unicodeScalars.count > limit { attrs[key + "Cut"] = .bool(true) }
+    }
+
+    /// Spec is silent: the event of a connection record, or nil when its exchanges tell the
+    /// story (review A-1). A `dns` event for a DNS flow. A `blocked` event only for a flow the
+    /// policy blocked (visibility `blocked` or `dropped`, status `blocked` or `refused`). A
+    /// `net` event for a completed flow the gateway did not read (`metadata-only`). A flow that
+    /// ended `reset`, `timed-out` or otherwise failed gets one `net` event with status `error`
+    /// that names the end, unless it was inspected and carried data (`bytesDown > 0`), because
+    /// its exchanges then show it and an idle keep-alive that times out is not an error.
+    fileprivate static func connectionEvent(
+        _ run: RunID, _ helper: GatewayHelper, _ c: GatewayConnection
+    ) -> Event? {
+        let refused =
+            c.visibility == "blocked" || c.visibility == "dropped" || c.status == "blocked"
+            || c.status == "refused"
+        let failed = refused || c.status != "completed"
+        let host = c.name.isEmpty ? c.address : c.name
+        let target = c.port == 0 ? host : "\(host):\(c.port)"
+        let kind: EventKind
+        let summary: String
+        var status = EventStatus.ok
+        if c.networkProtocol == "dns" {
+            kind = .dns
+            summary = failed ? "DNS \(host) · \(c.status)" : "DNS \(host)"
+        } else if refused {
+            kind = .blocked
+            summary = "Blocked \(c.networkProtocol) \(target) · \(c.status)"
+        } else if failed {
+            if c.visibility == "inspected" && c.bytesDown > 0 { return nil }
+            kind = .net
+            let end = c.status.replacingOccurrences(of: "-", with: " ")
+            summary = "\(c.networkProtocol) \(target) · \(end)"
+        } else if c.visibility == "metadata-only" {
+            kind = .net
+            summary =
+                "\(c.networkProtocol.uppercased()) \(target) · "
+                + byteText(c.bytesUp &+ c.bytesDown)
+        } else {
+            return nil
+        }
+        if failed { status = refused ? .blocked : .error }
+        var attrs: [String: RecordJSON] = [
+            "protocol": .string(c.networkProtocol), "visibility": .string(c.visibility),
+            "port": .int(Int64(c.port)),
+            "bytesUp": .int(count(c.bytesUp)), "bytesDown": .int(count(c.bytesDown)),
+            "status": .string(c.status),
+            "connectionId": .int(RecordSink.storedID(helper, c.id)),
+        ]
+        put(&attrs, "host", host, limit: maxAttrHostScalars)
+        if !c.address.isEmpty { attrs["address"] = .string(c.address) }
+        if !c.ruleId.isEmpty { attrs["ruleId"] = .string(c.ruleId) }
+        if !c.reason.isEmpty { put(&attrs, "reason", c.reason, limit: maxAttrReasonScalars) }
+        return Event(
+            runId: run, id: 0, ts: c.startTs, endTs: c.endTs == 0 ? nil : c.endTs, kind: kind,
+            source: .hostGateway, trust: .host, summary: Event.truncatedSummary(summary),
+            status: status, attrs: .object(attrs))
+    }
+
+    /// `start` plus `millis` milliseconds in microseconds; nil for no duration or an overflow.
+    private static func endTime(_ start: Int64, millis: UInt64) -> Int64? {
+        guard millis > 0, millis <= UInt64(Int64.max / 1000) else { return nil }
+        let (end, overflow) = start.addingReportingOverflow(Int64(millis) * 1000)
+        return overflow ? nil : end
+    }
+
+    /// A size as `512 B`, `1.2 MB` (units of 1024), always with one decimal above a byte.
+    fileprivate static func byteText(_ bytes: UInt64) -> String {
+        if bytes < 1024 { return "\(bytes) B" }
+        let units = ["KB", "MB", "GB", "TB"]
+        var value = Double(bytes) / 1024
+        var unit = 0
+        while value >= 1024 && unit < units.count - 1 {
+            value /= 1024
+            unit += 1
+        }
+        let tenths = Int((value * 10).rounded())
+        return "\(tenths / 10).\(tenths % 10) \(units[unit])"
     }
 
     private static func text(_ value: String) -> String? { value.isEmpty ? nil : value }

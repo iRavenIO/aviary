@@ -101,6 +101,38 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         path: String, text: String, baseHash: String,
         reply: @escaping @Sendable (Data?, Data?) -> Void
     ) { reply(nil, nil) }
+
+    /// Events: answers with one event whose id is `afterId + 1`; run `unknown` is `notFound`.
+    func events(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(EventsRequest.self, from: request)
+        let result: Result<EventsPage, AviaryError>
+        if let decoded, decoded.runId != "unknown", decoded.violation == nil,
+            let runId = RunID(rawValue: decoded.runId)
+        {
+            let event = Event(
+                runId: runId, id: decoded.afterId + 1, ts: 5, kind: .net, source: .hostGateway,
+                trust: .host, summary: "GET example.com/", status: .ok)
+            result = .success(
+                EventsPage(
+                    events: [event], lastId: event.id, hasMore: false, state: .running))
+        } else {
+            result = .failure(AviaryError(.notFound, message: "No such run."))
+        }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let result: Result<NetworkCoverage, AviaryError> =
+            runId == "unknown"
+            ? .failure(AviaryError(.notFound, message: "No such run."))
+            : .success(
+                NetworkCoverage(
+                    connections: 4, inspected: 2, metadataOnly: 1, blocked: 1,
+                    droppedIPv6Packets: 3))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
 }
 
 final class LockedBox<T>: @unchecked Sendable {

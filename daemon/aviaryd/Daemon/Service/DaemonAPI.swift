@@ -594,6 +594,24 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         }
     }
 
+    // MARK: Events (M5). Protocol 3.
+
+    // Checks: `EventRequests`. The service answers for a run that has no row.
+    func events(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> EventsPage in
+            let checked = try EventRequests.events(request)
+            return try await services.events.events(checked.request, run: checked.run)
+        }
+    }
+
+    func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> NetworkCoverage in
+            try await services.events.networkCoverage(run: try Self.runID(runId))
+        }
+    }
+
     /// Closes the daemon's end of the terminal socket. A closed or null handle is left alone.
     static func closeDaemonCopy(of terminal: FileHandle) {
         guard terminal !== FileHandle.nullDevice else { return }
@@ -635,7 +653,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
 
     static func runID(_ text: String) throws(AviaryError) -> RunID {
         guard text.utf8.count <= Limit.nameBytes, let id = RunID(rawValue: text) else {
-            throw notFound(String(text.prefix(40)))
+            throw AviaryError(.notFound, message: "The run does not exist.")
         }
         return id
     }

@@ -673,3 +673,30 @@ Known fault: `aviary config show` and `aviary config validate` without `--root` 
   preview folders were not run by the managing session; the owner starts the app.
 - Review finding R-6 is open: the Review page asks the daemon once per ended run, one after
   the other, so it fills slowly with a long history.
+
+## 11. M5 wave 1 (3 December 2026): the live trace
+
+What it is: the Timeline and Network tabs of a run now show what the host sees, while it
+happens. What it is not yet: the agent's own steps (prompt, answer, tool calls). They come
+with wave 2, the decoder.
+
+Install first: quit Aviary, `make install-preview`, open the app (steps 10.4.1 and 10.4.2).
+The new daemon speaks protocol 3, so an app and a daemon of different builds do not talk.
+
+| Step | Do | Expected |
+|---|---|---|
+| 11.1 | Start a run (`aviary run`), open the app, Runs, select the run, tab Timeline | A row `RUN  Run started`, then DNS and NET rows as Claude Code starts |
+| 11.2 | Send one prompt to Claude Code and watch the Timeline | New NET rows for `api.anthropic.com/v1/messages` appear within about a second after each request ends. A long model call shows when it is done |
+| 11.3 | Scroll up while rows arrive | The list stays where you are and a pill counts the new events. At the bottom it follows the newest row |
+| 11.4 | Click a row | It opens in place and shows its fields, with Copy |
+| 11.5 | Type a host in the search field; switch "Errors only" on | Only matching rows remain |
+| 11.6 | Tab Network | The coverage line, the chips All, Inspected, Metadata only, Blocked, and one row per request with Method, Host, Path, Status, Sent, Received, Duration, Rule |
+| 11.7 | Run once with `aviary run --net allowlist` and let the agent fetch a host that is not allowed | A red BLOCKED row with the reason in both tabs |
+| 11.8 | End the run and select it again | `Run completed (exit 0)` as the last row; the tabs load once and stop asking |
+
+Not verified by anyone yet:
+
+- The two tabs in a live window. They were checked by model tests and by rendered pictures
+  only; following the newest row and the pill were checked as a rule, not on screen.
+- The trace on a real VM. The scenario of plan task T6 was not run in this wave.
+- The time from a request to its row.
