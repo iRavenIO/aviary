@@ -16,10 +16,13 @@ enum TraceTab: String, CaseIterable, Hashable {
 
 /// The middle and right columns of trace mode (ruling E14): the trace with its switch, and the
 /// session panel. The Timeline, the Network tab and the panel read one shared `EventFeed`; the
-/// panel is a pure function of its events (`SessionUse`).
+/// panel is a pure function of its events (`SessionUse`). The panel goes to the window's right
+/// panel (finding F4) when the shell gives one.
 struct RunTracePage: View {
     let run: RunSummary
     let now: Date
+    /// Draws the session panel in a column of the page itself. The app passes false and the
+    /// panel shows in the window's right panel; the render tests pass true, as no window is there.
     let showsPanel: Bool
     let loader: (any EventBlobLoading)?
     @Binding var tab: TraceTab
@@ -45,6 +48,10 @@ struct RunTracePage: View {
     private let terminalPreview: String?
     /// Resumes the ended run from the Terminal tab's Play (ruling E81); nil when it cannot.
     private let onResume: (() -> Void)?
+    /// The window's right panel; nil outside the main window.
+    @Environment(RightPanelSlot.self) private var rightPanel: RightPanelSlot?
+    /// Marks this page's content in the right panel.
+    @State private var panelOwner = UUID()
 
     init(
         run: RunSummary, client: (any EventsClient)?, now: Date, showsPanel: Bool,
@@ -120,11 +127,15 @@ struct RunTracePage: View {
             if showsPanel {
                 separator
                 panel
-                    .frame(width: RunsLayout.sideColumnWidth)
+                    .frame(width: ShellPanelMetrics.idealWidth)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .onAppear { feed?.show(runActive: runActive) }
+        .onChange(of: PanelKey(run: run, now: now, inline: showsPanel), initial: true) {
+            publishPanel()
+        }
+        .onDisappear { rightPanel?.clear(owner: panelOwner) }
         // The settings are read again as events arrive, and when the run ends.
         .task(id: SettingsKey(count: feed?.events.count ?? 0, active: runActive)) {
             await settings?.load()
@@ -229,9 +240,40 @@ struct RunTracePage: View {
 
     // MARK: The session panel
 
+    private var panel: RunSessionPanel {
+        RunSessionPanel(run: run, now: now, feed: feed, settings: settings)
+    }
+
+    /// Puts the session panel into the window's right panel.
+    private func publishPanel() {
+        guard !showsPanel, let rightPanel else { return }
+        rightPanel.show(AnyView(panel), owner: panelOwner)
+    }
+
+    /// What the published panel shows; a change of it publishes the panel again.
+    private struct PanelKey: Equatable {
+        let run: RunSummary
+        let now: Date
+        let inline: Bool
+    }
+
+    private struct SettingsKey: Hashable {
+        let count: Int
+        let active: Bool
+    }
+}
+
+/// The session panel of a run: the context meter, the numbers and the settings. It reads the
+/// page's shared feed, so it stays live wherever it is drawn.
+struct RunSessionPanel: View {
+    let run: RunSummary
+    let now: Date
+    let feed: EventFeed?
+    let settings: SessionSettingsModel?
+
     private var use: SessionUse { SessionUse(events: feed?.events ?? []) }
 
-    private var panel: some View {
+    var body: some View {
         let use = use
         return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
@@ -260,11 +302,6 @@ struct RunTracePage: View {
         KeyValueRow(key: line.key, value: line.value)
     }
 
-    private struct SettingsKey: Hashable {
-        let count: Int
-        let active: Bool
-    }
-
     @ViewBuilder private var settingsPart: some View {
         if let settings {
             SessionSettingsView(model: settings)
@@ -278,15 +315,9 @@ struct RunTracePage: View {
     }
 }
 
-/// The sizes of the three columns of trace mode.
+/// The size of the run list column of the session page.
 enum RunsLayout {
     static let sideColumnWidth: CGFloat = 260
-    /// Under this page width the right panel hides itself.
-    static let panelMinimumPageWidth: CGFloat = 900
-
-    static func showsPanel(pageWidth: CGFloat, hidden: Bool) -> Bool {
-        !hidden && pageWidth >= panelMinimumPageWidth
-    }
 }
 
 /// The text of a tab when the app has no daemon to ask.

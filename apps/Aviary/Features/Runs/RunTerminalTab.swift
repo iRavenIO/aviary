@@ -120,6 +120,7 @@ private struct TerminalScreen: NSViewRepresentable {
         let view = TerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
         view.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
         if Formatting.isActive(run.state) {
             Task { @MainActor in
                 model.attach { [weak view] data in
@@ -130,7 +131,10 @@ private struct TerminalScreen: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: TerminalView, context: Context) {}
+    /// A change of the appearance sets the colours again.
+    func updateNSView(_ view: TerminalView, context: Context) {
+        context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
+    }
 
     static func dismantleNSView(_ view: TerminalView, coordinator: Coordinator) {
         view.terminalDelegate = nil
@@ -140,7 +144,16 @@ private struct TerminalScreen: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, @preconcurrency TerminalViewDelegate {
         private let model: RunTerminalModel
 
+        /// The appearance the colours were last set for; a new one sets them again.
+        private var appliedScheme: ColorScheme?
+
         init(model: RunTerminalModel) { self.model = model }
+
+        func applyLook(to view: TerminalView, scheme: ColorScheme) {
+            guard appliedScheme != scheme else { return }
+            appliedScheme = scheme
+            TerminalLook.apply(to: view, scheme: scheme)
+        }
 
         func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
             model.resize(cols: newCols, rows: newRows)
@@ -171,5 +184,43 @@ private struct TerminalScreen: NSViewRepresentable {
         func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
 
         func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}
+
+/// The terminal's colours (finding F3): no background of its own, so the tab's background shows
+/// through, and text and caret in the design system's colours for the appearance.
+@MainActor enum TerminalLook {
+    struct Colors: Equatable {
+        let foreground: NSColor
+        let caret: NSColor
+        let caretText: NSColor
+    }
+
+    /// The colours for one appearance, from the design system's table. Fixed colours, because
+    /// the terminal turns them into its own colour values once.
+    static func colors(for scheme: ColorScheme) -> Colors {
+        Colors(
+            foreground: color("textPrimary", scheme), caret: color("accentChart", scheme),
+            caretText: color("bgWindow", scheme))
+    }
+
+    static func apply(to view: TerminalView, scheme: ColorScheme) {
+        let colors = colors(for: scheme)
+        view.nativeBackgroundColor = .clear
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        view.layer?.isOpaque = false
+        view.nativeForegroundColor = colors.foreground
+        view.caretColor = colors.caret
+        view.caretTextColor = colors.caretText
+    }
+
+    private static func color(_ name: String, _ scheme: ColorScheme) -> NSColor {
+        guard let token = Tokens.allColors.first(where: { $0.name == name }) else {
+            return scheme == .dark ? .white : .black
+        }
+        let hex = scheme == .dark ? token.darkColor : token.lightColor
+        return NSColor(
+            srgbRed: CGFloat(hex.red) / 255, green: CGFloat(hex.green) / 255,
+            blue: CGFloat(hex.blue) / 255, alpha: 1)
     }
 }

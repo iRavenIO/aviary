@@ -1,4 +1,5 @@
 import AppKit
+import AviaryDesignSystem
 import SwiftUI
 import Testing
 
@@ -56,6 +57,45 @@ import Testing
         #expect(navigation.selectedRunId != nil)
         #expect(navigation.sidebarVisibility == .detailOnly)
         #expect(model.selectedRunID == model.newestRunId)
+    }
+
+    /// Finding F4: the two panels share one toggle, mirrored, and one set of widths.
+    @Test func panelsMirrorEachOther() {
+        #expect(ShellSide.leading.symbol == "sidebar.left")
+        #expect(ShellSide.trailing.symbol == "sidebar.right")
+        #expect(ShellSide.leading.toggleLabel(shown: true) == "Hide the sidebar")
+        #expect(ShellSide.trailing.toggleLabel(shown: false) == "Show the right panel")
+        #expect(ShellPanelMetrics.minWidth == 220)
+        #expect(ShellPanelMetrics.idealWidth == 240)
+        #expect(ShellPanelMetrics.maxWidth == 300)
+        #expect(AppNavigation().rightPanelShown)
+    }
+
+    @Test func rightPanelKeepsOnlyItsOwnersContent() {
+        let slot = RightPanelSlot()
+        let first = UUID()
+        let second = UUID()
+        slot.show(AnyView(Text("one")), owner: first)
+        slot.show(AnyView(Text("two")), owner: second)
+        // The first page goes after the second came: the second's content stays.
+        slot.clear(owner: first)
+        #expect(slot.content != nil)
+        slot.clear(owner: second)
+        #expect(slot.content == nil)
+    }
+
+    /// The two toggles side by side, as at the two ends of the toolbar.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func panelToggles(scheme: ColorScheme) throws {
+        let view = HStack {
+            ShellPanelToggle(side: .leading, isShown: .constant(true))
+            Spacer()
+            ShellPanelToggle(side: .trailing, isShown: .constant(true))
+        }
+        .padding(8)
+        .background(Color.av.bgWindow)
+        try Self.render(
+            view, name: "shell-panel-toggles", scheme: scheme, width: 480, height: 44)
     }
 
     @Test func sidebarGroups() {

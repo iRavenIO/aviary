@@ -14,17 +14,15 @@ struct RunsPage: View {
     /// The daemon's event calls; nil takes the model's client when it has them.
     private let eventsClientOverride: (any EventsClient)?
     /// Tests give a trace page whose models are already loaded.
-    private let traceBuilder: ((RunSummary, Bool) -> RunTracePage)?
+    private let traceBuilder: ((RunSummary) -> RunTracePage)?
     @State private var stopping: RunSummary?
-    @State private var panelHidden = false
-    @State private var pageWidth: CGFloat = 0
     @State private var traceTab: TraceTab = .terminal
 
     init(
         model: AppModel, now: @escaping () -> Date = { Date() },
         startsInTab: TraceTab = .terminal,
         eventsClient: (any EventsClient)? = nil,
-        traceBuilder: ((RunSummary, Bool) -> RunTracePage)? = nil
+        traceBuilder: ((RunSummary) -> RunTracePage)? = nil
     ) {
         self.model = model
         self.now = now
@@ -41,37 +39,24 @@ struct RunsPage: View {
     private var openRun: RunSummary? { model.selectedRun ?? model.visibleRuns.first }
 
     var body: some View {
-        GeometryReader { proxy in
-            VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-                if let error = model.actionError {
-                    Text(error)
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.errorWord)
-                }
-                HStack(alignment: .top, spacing: 0) {
-                    listColumn
-                        .frame(width: RunsLayout.sideColumnWidth)
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                    Rectangle().fill(Color.av.separator).frame(width: 1)
-                        .frame(maxHeight: .infinity)
-                    runArea(pageWidth: proxy.size.width)
-                }
+        VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
+            if let error = model.actionError {
+                Text(error)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.errorWord)
             }
-            .padding(Tokens.Spacing.contentPadding)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .onChange(of: proxy.size.width, initial: true) { _, width in pageWidth = width }
+            HStack(alignment: .top, spacing: 0) {
+                listColumn
+                    .frame(width: RunsLayout.sideColumnWidth)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                Rectangle().fill(Color.av.separator).frame(width: 1)
+                    .frame(maxHeight: .infinity)
+                runArea
+            }
         }
+        .padding(Tokens.Spacing.contentPadding)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                if pageWidth >= RunsLayout.panelMinimumPageWidth, openRun != nil {
-                    IconButton(
-                        symbol: "sidebar.right",
-                        label: panelHidden ? "Show the session panel" : "Hide the session panel"
-                    ) { panelHidden.toggle() }
-                }
-            }
-        }
         // Asks the daemon about the change sets of ended runs when the list changes (test UX-4).
         .task(id: model.runs) { await model.changes.refresh(runs: model.runs) }
         .alert(
@@ -98,11 +83,11 @@ struct RunsPage: View {
         )
     }
 
-    @ViewBuilder private func runArea(pageWidth: CGFloat) -> some View {
+    @ViewBuilder private var runArea: some View {
         if let run = openRun {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
                 traceHeader(run)
-                traceContent(run, pageWidth: pageWidth)
+                traceContent(run)
             }
             .padding(.leading, Tokens.Spacing.l)
         } else {
@@ -123,14 +108,14 @@ struct RunsPage: View {
         }
     }
 
-    private func traceContent(_ run: RunSummary, pageWidth: CGFloat) -> some View {
-        let showsPanel = RunsLayout.showsPanel(pageWidth: pageWidth, hidden: panelHidden)
-        return Group {
+    /// The session panel goes to the window's right panel (finding F4), not into the page.
+    private func traceContent(_ run: RunSummary) -> some View {
+        Group {
             if let traceBuilder {
-                traceBuilder(run, showsPanel)
+                traceBuilder(run)
             } else {
                 RunTracePage(
-                    run: run, client: eventsClient, now: now(), showsPanel: showsPanel,
+                    run: run, client: eventsClient, now: now(), showsPanel: false,
                     tab: $traceTab, changesToReview: model.changes.chip(for: run).toReview,
                     changesClient: model.changesClient,
                     onChangesDecision: { [changes = model.changes] in changes.invalidate(run.id)

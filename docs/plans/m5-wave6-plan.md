@@ -477,14 +477,26 @@ step 6.
   checkpoint), write a test that fails, fix it.
 - **F2 Detach from `aviary attach` without stopping the run.** Ctrl-C in an attached CLI session stopped the
   run (also in the app). An attached terminal needs a detach key that returns the shell and leaves the run
-  going, and attach must print it. Ctrl-C goes to the agent, as now; only a starter that is the run's own
-  `-i` session stops the run when it goes away (step 4 lifecycle rule), never an `aviary attach`.
+  going, and attach must print it. Ctrl-C goes to the agent, as now. Built as Ctrl-] (also in its kitty
+  keyboard forms), with a reset of the agent's terminal modes on the way out. The daemon treats the `-i`
+  starter's terminal like any other (E77): closing it does not stop the run, so Ctrl-] in `run -i` leaves the
+  run going too; only `aviary stop`, Stop in the app or the agent's own exit ends it.
 - **F3 Terminal background.** The terminal view in the Terminal tab draws black. It must be transparent, so the
   app's own background shows through, in light and dark.
 - **F4 The right panel.** The right panel button sits next to the left one in the toolbar. Move it to the
   right edge. The right panel is always there (empty for pages that have no content for it yet) and mirrors
   the left sidebar exactly: same width, same show and hide animation, same icon (mirrored) and same button
   style.
+- **F5 Ended runs look like 4.4 GB each, but share their blocks (found by the managing session).** On the
+  owner's Mac `du` shows the preview's `runs` folder at 72 GB for 17 ended runs: each holds `baseline`,
+  `checkpoints/1` and `workspace`, about 1.5 GB each, almost all of it 1.4 GB of video files in the project.
+  A check of the first block's physical offset (`F_LOG2PHYS_EXT`) on every file over 5 MB, in the oldest run
+  and a recent one, found all of them shared with the project's own files: the clones of `CloneWalk` work,
+  and the runs hold close to no space of their own. `du` counts clones in full, so 72 GB is not real. The
+  low free disk (2.3 GB at worst, 16 GB a little later) came from the rest of the volume (415 GB used of
+  460 GB) and from temporary files of other work, not from runs. Real risk that remains: when the person
+  changes or deletes a big file in the project, every ended run that cloned it keeps the old blocks, once
+  per distinct version. Not fixed in this wave; the owner chooses a way from the options in the step 5b report.
 
 ## 5. Not in this wave
 

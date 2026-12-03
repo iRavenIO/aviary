@@ -78,6 +78,9 @@ enum TerminalSessionResult: Sendable, Equatable {
     /// A guest terminal left alone: SIGTERM or SIGHUP (`signal`), or the end of its input (nil).
     /// Nothing was sent to the agent, and the run goes on for the other terminals (review B-1).
     case detached(SessionSignal?)
+    /// The person pressed the detach key (`DetachKeyScanner`, F2). Nothing was sent to the
+    /// agent for it, only this terminal closes, and the run goes on. A clean leave: exit 0.
+    case detachKey
 
     /// The process exit status, as R15 says.
     var exitStatus: Int32 {
@@ -88,6 +91,7 @@ enum TerminalSessionResult: Sendable, Equatable {
         // Spec is silent: a detach by signal exits 128 plus the signal, like a stopped run; a
         // detach by the end of input is a clean leave and exits 0.
         case .detached(let signal): signal.map { 128 + $0.number } ?? 0
+        case .detachKey: 0
         }
     }
 }
@@ -109,6 +113,18 @@ final class TerminalSession: @unchecked Sendable {
     private var outputFilter = TerminalFilter()
     private var errorFilter = TerminalFilter()
     private var decoder = TerminalFrame.makeDecoder()
+    /// Scans the input for the detach key; only when stdin is a terminal (F2). Input from a
+    /// pipe or a file passes through unchanged, so a script's bytes are never taken.
+    private var detachKey: DetachKeyScanner?
+    /// How long the start of a key sequence is held for the rest before it is sent as it is.
+    static let heldInputWait: Int32 = 50
+    /// When the scanner began to hold its current start of a sequence (monotonic nanoseconds).
+    private var heldSince: UInt64?
+
+    static func millisecondsSince(_ start: UInt64) -> Int32 {
+        let now = DispatchTime.now().uptimeNanoseconds
+        return Int32(clamping: (now &- start) / 1_000_000)
+    }
 
     /// `exitWait` is how long to wait for the exit frame after SIGTERM or SIGHUP.
     init(
@@ -143,7 +159,10 @@ final class TerminalSession: @unchecked Sendable {
             _ = Darwin.write(writeFd, &byte, 1)
         }
         let stdinIsTerminal = isatty(standard.input) == 1
-        if stdinIsTerminal { enterRawMode() }
+        if stdinIsTerminal {
+            enterRawMode()
+            detachKey = DetachKeyScanner()
+        }
 
         defer {
             signals.stop()
@@ -166,6 +185,26 @@ final class TerminalSession: @unchecked Sendable {
         cfmakeraw(&raw)
         guard tcsetattr(standard.input, TCSANOW, &raw) == 0 else { return }
         saved = original
+    }
+
+    /// Turns off the modes the agent may have turned on, for a terminal the agent keeps (F2,
+    /// review Medium 1). CAN ends any sequence the agent left half written. Then: the kitty
+    /// keyboard flags are cleared and their stack popped, modifyOtherKeys off, bracketed paste
+    /// off, mouse reporting off, the main screen back and the cursor shown. The flags are
+    /// cleared again on the main screen, as kitty keeps one stack per screen. ESC 7 before
+    /// `CSI ? 1049 l` saves the cursor, so a terminal that is already on the main screen does
+    /// not move it to the place saved when the agent last switched screens.
+    static let modeReset: [UInt8] = Array(
+        ("\u{18}\u{1B}[=0u\u{1B}[<99u\u{1B}[>4;0m\u{1B}[?2004l"
+            + "\u{1B}[?1000l\u{1B}[?1002l\u{1B}[?1003l\u{1B}[?1006l"
+            + "\u{1B}7\u{1B}[?1049l\u{1B}[=0u\u{1B}[<99u\u{1B}[?25h").utf8)
+
+    /// Leaves while the agent still runs: resets the terminal's modes when stdout is a terminal,
+    /// then restores the terminal's settings.
+    private func leave(_ result: TerminalSessionResult) -> TerminalSessionResult {
+        if isatty(standard.output) == 1 { write(Self.modeReset, output: true) }
+        restoreTerminal()
+        return result
     }
 
     private func restoreTerminal() {
@@ -206,10 +245,25 @@ final class TerminalSession: @unchecked Sendable {
                 if left <= 0 { return .abandoned(pending ?? .terminate) }
                 timeout = Int32(min(left * 1000 + 1, Double(Int32.max)))
             }
+            if detachKey?.isHolding == true, let heldSince {
+                // The wait for the rest of a held start counts from when it was first held, not
+                // from this turn of the loop, so the agent's output cannot stretch it (Low 1).
+                let left = Int32(max(0, Self.heldInputWait - Self.millisecondsSince(heldSince)))
+                timeout = timeout < 0 ? left : min(timeout, left)
+            }
             let ready = poll(&fds, nfds_t(fds.count), timeout)
             if ready < 0 {
                 if errno == EINTR { continue }
                 return .daemonGone
+            }
+            let inputReady =
+                inputOpen && ready > 0 && fds[2].revents & Int16(POLLIN | POLLHUP | POLLERR) != 0
+            if !inputReady, detachKey?.isHolding == true, let heldSince,
+                Self.millisecondsSince(heldSince) >= Self.heldInputWait
+            {
+                // No more input came in time: the held start of a sequence was not the key.
+                if let held = detachKey?.flush() { sendData(held) }
+                self.heldSince = nil
             }
             if ready == 0 { continue }
 
@@ -224,12 +278,14 @@ final class TerminalSession: @unchecked Sendable {
                     case .interrupt: send(.signal(.int))
                     case .windowChange: sendResize()
                     case .terminate, .hangUp:
-                        if guest {
-                            restoreTerminal()
-                            return .detached(signal)
-                        }
+                        if guest { return leave(.detached(signal)) }
                         if pending == nil {
                             pending = signal
+                            // The agent was told to stop: the session now waits for its exit,
+                            // and the detach key no longer leaves (Low 3).
+                            if let held = detachKey?.flush() { sendData(held) }
+                            detachKey = nil
+                            heldSince = nil
                             send(signal == .terminate ? .signal(.term) : .signal(.hup))
                             restoreTerminal()
                             deadline = Date(timeIntervalSinceNow: exitWait)
@@ -238,14 +294,31 @@ final class TerminalSession: @unchecked Sendable {
                 }
             }
 
-            if inputOpen, fds[2].revents & Int16(POLLIN | POLLHUP | POLLERR) != 0 {
+            if inputReady {
                 let count = readRetry(standard.input, &buffer)
                 if count > 0 {
-                    // The buffer is at most the payload limit, so one read is one frame.
-                    send(.data(Array(buffer[0..<count])))
+                    let bytes = Array(buffer[0..<count])
+                    let wasHolding = detachKey?.isHolding == true
+                    switch detachKey?.feed(bytes) ?? .pass(bytes) {
+                    case .pass(let out):
+                        sendData(out)
+                        // A start held anew is timed from now; one still held keeps its time.
+                        if detachKey?.isHolding != true {
+                            heldSince = nil
+                        } else if !wasHolding || heldSince == nil {
+                            heldSince = DispatchTime.now().uptimeNanoseconds
+                        }
+                    case .detach(let before):
+                        // Only this terminal leaves: no frame for the key, no signal, no end of
+                        // input. The CLI then closes its own leg and the run goes on (E77).
+                        sendData(before)
+                        return leave(.detachKey)
+                    }
                 } else {
+                    if let held = detachKey?.flush() { sendData(held) }
+                    heldSince = nil
                     inputOpen = false
-                    if guest { return .detached(nil) }
+                    if guest { return leave(.detached(nil)) }
                     send(.endOfInput)
                 }
             }
@@ -322,6 +395,17 @@ final class TerminalSession: @unchecked Sendable {
             offset += count
         }
         return true
+    }
+
+    /// Sends input bytes as data frames of at most the payload limit (a held tail can make one
+    /// read a little longer than the buffer).
+    private func sendData(_ bytes: [UInt8]) {
+        var start = 0
+        while start < bytes.count {
+            let end = min(bytes.count, start + GuestLimits.terminalPayloadBytes)
+            send(.data(Array(bytes[start..<end])))
+            start = end
+        }
     }
 
     private func send(_ frame: TerminalFrame) {

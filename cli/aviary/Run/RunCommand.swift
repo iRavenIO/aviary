@@ -213,6 +213,10 @@ struct RunCommand: ContextCommand {
         context: CLIContext, services: RunServices, guest: Bool = false
     ) async -> Int32 {
         let begin = services.clock()
+        // F2: the session takes the detach key only when stdin is a terminal; say so once.
+        if isatty(services.standard.input) == 1 {
+            context.printError(RunText.detachHint)
+        }
         let session = TerminalSession(
             daemon: terminal.fileDescriptor, standard: services.standard, filterOn: filterOn,
             signals: services.signals(), exitWait: services.exitWait,
@@ -229,6 +233,18 @@ struct RunCommand: ContextCommand {
             if case .detached = result {
                 context.printError(
                     RunText.prefix + "detached after " + elapsed + "; the run goes on")
+                return result.exitStatus
+            }
+            if case .detachKey = result {
+                // F2: the run goes on, for `attach` and for `run -i` alike. The daemon treats the
+                // starter's leg like any other: closing it removes the leg and nothing more
+                // (`TerminalFanOut.legGone`, E77; daemon test
+                // `RunAttachTests.theRunGoesOnWhenEveryTerminalCloses` closes the start's own
+                // terminal). The start's watch (M1) stops a run only when the client goes away
+                // before the reply, and this session begins after the reply.
+                for line in RunText.detachLines(runId: runId, elapsed: elapsed) {
+                    context.printError(line)
+                }
                 return result.exitStatus
             }
             var exited = false
@@ -281,7 +297,7 @@ struct RunCommand: ContextCommand {
                 context.printError(
                     RunText.prefix + "the Aviary daemon went away after " + elapsed
                         + "; the run was interrupted")
-            case .abandoned, .detached:
+            case .abandoned, .detached, .detachKey:
                 break
             default:
                 // Interrupted while the daemon still answers: the user stopped it.

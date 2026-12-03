@@ -187,6 +187,84 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         #expect(changes.calls.withLock { $0 }.isEmpty)
     }
 
+    /// F1 (wave 6, step 5b): the live change set id `live-<run id>` that the daemon makes
+    /// during a run reaches the service for `changeSet`, `apply` and `discard`.
+    @Test func theLiveChangeSetIdReachesTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let live = "live-" + run
+        _ = try await ask(ChangeSetPage.self) {
+            api.changeSet(
+                request: encode(ChangeSetRequest(runId: run, changeSetId: live)), reply: $0)
+        }.get()
+        _ = try await ask(ApplyResult.self) {
+            api.apply(
+                request: encode(
+                    ApplyChangesRequest(runId: run, changeSetId: live, selections: ["a"])),
+                reply: $0)
+        }.get()
+        _ = try await ask(ChangeSetSummary.self) {
+            api.discard(request: encode(ChangeSetRef(runId: run, changeSetId: live)), reply: $0)
+        }.get()
+        #expect(changes.calls.withLock { $0 } == ["changeSet", "apply", "discard"])
+    }
+
+    /// Security negative test (F1): only `live-` followed by the request's own run id in the
+    /// daemon's canonical form is accepted. Every other shape near it is answered as unknown,
+    /// is not echoed and never reaches the service.
+    @Test func aHostileLiveIdNeverReachesTheService() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let changes = FakeChanges()
+        let api = api(changes, fixture)
+        let other = RunID(generator: ULIDGenerator()).rawValue
+        let hostile = [
+            "live-", "live-../x", "live-run_", "live-run_nope",
+            "live-run_" + String(repeating: "A", count: 300),
+            "live-" + run + "\u{0}", "live-" + run + "/x", "live-" + run + "-",
+            "live-" + run.lowercased(),
+            "live-" + run.replacingOccurrences(of: "run_", with: "img_"),
+            "live-" + other, "live--" + run, "live" + run, "LIVE-" + run, "lives-" + run,
+            "x-live-" + run, " live-" + run, "live-" + run + " ", run,
+        ]
+        for bad in hostile {
+            let page = await ask(ChangeSetPage.self) {
+                api.changeSet(
+                    request: encode(ChangeSetRequest(runId: run, changeSetId: bad)), reply: $0)
+            }
+            #expect(code(page) == .notFound, "\(bad)")
+            if case .failure(let error) = page { #expect(!error.message.contains(run), "\(bad)") }
+            let apply = await ask(ApplyResult.self) {
+                api.apply(
+                    request: encode(
+                        ApplyChangesRequest(runId: run, changeSetId: bad, selections: ["a"])),
+                    reply: $0)
+            }
+            #expect(code(apply) == .notFound, "\(bad)")
+            let discard = await ask(ChangeSetSummary.self) {
+                api.discard(request: encode(ChangeSetRef(runId: run, changeSetId: bad)), reply: $0)
+            }
+            #expect(code(discard) == .notFound, "\(bad)")
+            // A live form is never an apply id.
+            let undo = await ask(ApplyResult.self) {
+                api.undo(request: encode(ApplyRef(runId: run, applyId: "live-" + run)), reply: $0)
+            }
+            #expect(code(undo) == .notFound)
+        }
+        // The Kelvin sign is canonically equal to `K`; it must not pass for the run's own id.
+        let kRun = "run_01" + String(repeating: "K", count: 24)
+        #expect(RunID(rawValue: kRun) != nil)
+        let kelvin = "live-" + kRun.replacingOccurrences(of: "K", with: "\u{212A}")
+        let page = await ask(ChangeSetPage.self) {
+            api.changeSet(
+                request: encode(ChangeSetRequest(runId: kRun, changeSetId: kelvin)), reply: $0)
+        }
+        #expect(code(page) == .notFound)
+        #expect(changes.calls.withLock { $0 }.isEmpty)
+    }
+
     /// Security negative test: an absolute path, a path with NUL, an empty or an over-long
     /// path never reaches the service, as a selection, a choice or a diff path.
     @Test func aClientPathThatIsNotARowPathNeverReachesTheService() async throws {

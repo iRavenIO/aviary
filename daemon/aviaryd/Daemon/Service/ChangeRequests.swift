@@ -23,7 +23,7 @@ enum ChangeRequests {
     static func changeSet(_ data: Data) throws(AviaryError) -> ChangeSetRequest {
         let request = try decode(ChangeSetRequest.self, data, limit: DaemonAPI.Limit.requestBytes)
         _ = try DaemonAPI.runID(request.runId)
-        try id(request.changeSetId, unknown: changeSetUnknown)
+        try changeSetID(request.changeSetId, runId: request.runId)
         if let after = request.after { try path(after) }
         guard (1...ChangeSetRequest.maxLimit).contains(request.limit) else {
             throw AviaryError(
@@ -35,7 +35,7 @@ enum ChangeRequests {
     static func apply(_ data: Data) throws(AviaryError) -> ApplyChangesRequest {
         let request = try decode(ApplyChangesRequest.self, data, limit: applyRequestBytes)
         _ = try DaemonAPI.runID(request.runId)
-        try id(request.changeSetId, unknown: changeSetUnknown)
+        try changeSetID(request.changeSetId, runId: request.runId)
         guard request.selections.count <= maxSelections,
             request.resolutions.count <= request.selections.count
         else {
@@ -50,7 +50,7 @@ enum ChangeRequests {
     static func discard(_ data: Data) throws(AviaryError) -> ChangeSetRef {
         let request = try decode(ChangeSetRef.self, data, limit: DaemonAPI.Limit.requestBytes)
         _ = try DaemonAPI.runID(request.runId)
-        try id(request.changeSetId, unknown: changeSetUnknown)
+        try changeSetID(request.changeSetId, runId: request.runId)
         return request
     }
 
@@ -136,6 +136,24 @@ enum ChangeRequests {
                     || $0 == UInt8(ascii: "-")
             })
         else { throw unknown }
+    }
+
+    /// A change set id: a UUID of the form `id(_:unknown:)` accepts, or the live change set id
+    /// the daemon makes during a run (F1, wave 6 step 5b): `live-` followed by the request's
+    /// own run id in canonical form (`ChangeServiceLive`). No other shape is accepted.
+    static func changeSetID(_ text: String, runId: String) throws(AviaryError) {
+        // Compared by byte: String equality would accept canonically equal non-ASCII text.
+        let livePrefix = Array("live-".utf8)
+        let bytes = Array(text.utf8)
+        guard bytes.starts(with: livePrefix) else {
+            try id(text, unknown: changeSetUnknown)
+            return
+        }
+        let rest = bytes.dropFirst(livePrefix.count)
+        guard bytes.count <= DaemonAPI.Limit.nameBytes, rest.elementsEqual(runId.utf8),
+            let run = RunID(rawValue: runId),
+            (RunIDPrefix.prefix + run.ulid.string).utf8.elementsEqual(rest)
+        else { throw changeSetUnknown }
     }
 
     /// A path of the history methods: the form the watcher stores, checked by byte. A leading

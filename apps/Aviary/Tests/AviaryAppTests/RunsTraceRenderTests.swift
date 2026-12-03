@@ -270,9 +270,11 @@ private struct FakeBlobLoader: EventBlobLoading {
         }
         let view = RunsPage(
             model: model, now: { ModelFixture.now },
-            traceBuilder: { run, showsPanel in
+            // No window here, so the page draws the session panel where the window's right
+            // panel would be, at the same width.
+            traceBuilder: { run in
                 RunTracePage(
-                    run: run, now: ModelFixture.now, showsPanel: showsPanel, timeline: timeline,
+                    run: run, now: ModelFixture.now, showsPanel: true, timeline: timeline,
                     network: network, feed: feed, settings: settings,
                     tab: .constant(tab), changesToReview: changesToReview, changesTab: changesTab,
                     memoryTab: memoryTab, trace: traceModel, terminalPreview: terminalPreview,
@@ -699,9 +701,22 @@ private struct FakeBlobLoader: EventBlobLoading {
             events: Self.withContext, trace: true, scheme: scheme, name: "runs-trace-context")
     }
 
-    @Test func panelHidesUnderNineHundred() {
-        #expect(RunsLayout.showsPanel(pageWidth: 899, hidden: false) == false)
-        #expect(RunsLayout.showsPanel(pageWidth: 900, hidden: false))
-        #expect(RunsLayout.showsPanel(pageWidth: 1200, hidden: true) == false)
+    /// Finding F3: the terminal has no background of its own, and its text and caret take the
+    /// design system's colours for each appearance.
+    @Test func terminalColoursFollowTheAppearance() {
+        func hex(_ color: NSColor) -> String {
+            let c = color.usingColorSpace(.sRGB) ?? color
+            return String(
+                format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()),
+                Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+        }
+        let dark = TerminalLook.colors(for: .dark)
+        let light = TerminalLook.colors(for: .light)
+        #expect(hex(dark.foreground) == "#F0F2F3")
+        #expect(hex(light.foreground) == "#1B1C24")
+        #expect(hex(dark.caret) == "#8E5BEB")
+        #expect(hex(light.caret) == "#6B3FD4")
+        #expect(hex(dark.caretText) == "#14151F")
+        #expect(hex(light.caretText) == "#FFFFFF")
     }
 }

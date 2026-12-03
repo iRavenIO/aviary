@@ -16,6 +16,8 @@ enum AppWindow {
     /// The run the session page shows; nil lets the page pick the newest run.
     var selectedRunId: String?
     var sidebarVisibility: NavigationSplitViewVisibility = .all
+    /// Whether the right panel is open (finding F4). Kept here, as the sidebar's state is.
+    var rightPanelShown = true
     init(page: SidebarPage = .runs) { self.page = page }
 
     /// Goes to the Runs page at the newest run with the sidebar collapsed (ruling E73).
@@ -53,8 +55,9 @@ enum AppWindow {
     }
 }
 
-/// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column.
-/// The content column is a NavigationStack. One model is made by the app and passed down.
+/// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column,
+/// and the right panel as an inspector (finding F4). The content column is a NavigationStack.
+/// One model is made by the app and passed down.
 struct RootView: View {
     let model: AppModel
     @Bindable var navigation: AppNavigation
@@ -66,11 +69,21 @@ struct RootView: View {
 
     @Environment(\.openWindow) private var openWindow
     @State private var openedAtStart = false
+    @State private var rightPanel = RightPanelSlot()
+
+    /// The sidebar's visibility as shown or hidden, for the shared toggle.
+    private var sidebarShown: Binding<Bool> {
+        Binding(
+            get: { navigation.sidebarVisibility != .detailOnly },
+            set: { navigation.sidebarVisibility = $0 ? .all : .detailOnly })
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $navigation.sidebarVisibility) {
             SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
-                .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 300)
+                .shellPanelWidth(.leading)
+                // The shared toggle below replaces the system's, so both sides look alike.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack {
                 Group {
@@ -87,7 +100,21 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.av.bgWindow)
             }
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    ShellPanelToggle(side: .leading, isShown: sidebarShown)
+                }
+                // On macOS an automatic item sits at the trailing edge of the toolbar.
+                ToolbarItem(placement: .automatic) {
+                    ShellPanelToggle(side: .trailing, isShown: $navigation.rightPanelShown)
+                }
+            }
         }
+        .inspector(isPresented: $navigation.rightPanelShown) {
+            ShellRightPanel(slot: rightPanel)
+                .shellPanelWidth(.trailing)
+        }
+        .environment(rightPanel)
         // Spec 4.5: main window 1280 x 800 at first launch (set by the scene), minimum 1024 x 680.
         .frame(minWidth: 1024, minHeight: 680)
         .onAppear {

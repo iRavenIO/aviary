@@ -86,6 +86,38 @@ func waitFor(_ condition: () -> Bool) -> Bool {
     return condition()
 }
 
+/// Everything that comes from `fd` within `seconds`.
+func drain(_ fd: Int32, for seconds: TimeInterval) -> [UInt8] {
+    var all: [UInt8] = []
+    let end = Date(timeIntervalSinceNow: seconds)
+    while Date() < end {
+        var p = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        if poll(&p, 1, 20) > 0 {
+            var buf = [UInt8](repeating: 0, count: 65_536)
+            let n = read(fd, &buf, buf.count)
+            if n <= 0 { break }
+            all += buf[0..<n]
+        }
+    }
+    return all
+}
+
+func holds(_ bytes: [UInt8], _ part: [UInt8]) -> Bool {
+    guard bytes.count >= part.count else { return false }
+    return (0...(bytes.count - part.count)).contains {
+        bytes[$0..<($0 + part.count)].elementsEqual(part)
+    }
+}
+
+/// A flag that two threads share.
+final class Flag: Sendable {
+    private let value = Mutex(true)
+    var on: Bool {
+        get { value.withLock { $0 } }
+        set { value.withLock { $0 = newValue } }
+    }
+}
+
 /// One session on its own thread, with a fake daemon end on a socketpair.
 final class Harness: @unchecked Sendable {
     let daemonEnd: Int32
@@ -432,6 +464,236 @@ final class Harness: @unchecked Sendable {
         writeAll(h.daemonEnd, (try! TerminalFrame.endOfInput.frame(direction: .toGuest)).encoded())
         _ = h.finish()
         #expect(h.failure.withLock { $0 })
+        closeAll([inp.a, inp.b, out.a, out.b])
+        h.close()
+    }
+
+    /// The data bytes of every frame the daemon side got, and whether any other frame came.
+    func sentData(_ h: Harness) -> (data: [UInt8], other: [TerminalFrame]) {
+        Darwin.close(h.sessionEnd)
+        let got = frames(readUntil(h.daemonEnd) { _ in false }, .toGuest)
+        var data: [UInt8] = []
+        var other: [TerminalFrame] = []
+        for frame in got {
+            if case .data(let bytes) = frame { data += bytes } else { other.append(frame) }
+        }
+        return (data, other)
+    }
+
+    /// F2: Ctrl-] at a terminal leaves, for an attached terminal and for `run -i` alike. Ctrl-C
+    /// before it still goes to the agent as a byte; the key and what follows it are never
+    /// sent, nor a signal or the end of input. The terminal is restored and the exit is 0.
+    @Test(arguments: [false, true])
+    func theDetachKeyLeavesAndSendsNothingForIt(guest: Bool) {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b), guest: guest)
+        #expect(waitFor { isRaw(tty.b) })
+        writeAll(tty.a, Array("ab".utf8))
+        let first = readUntil(h.daemonEnd) {
+            frames($0, .toGuest).contains(.data(Array("ab".utf8)))
+        }
+        #expect(frames(first, .toGuest).contains(.data(Array("ab".utf8))))
+        writeAll(tty.a, [0x03, 0x1D, 0x7A])
+        let outcome = h.finish()
+        #expect(outcome == .detachKey)
+        #expect(outcome?.exitStatus == 0)
+        #expect(!isRaw(tty.b))
+        let sent = sentData(h)
+        #expect(sent.data == [0x03])
+        #expect(sent.other.filter { if case .resize = $0 { false } else { true } }.isEmpty)
+        closeAll([tty.a, tty.b, out.a, out.b, h.daemonEnd])
+    }
+
+    /// F2: the enhanced form of the key mixed with other bytes in one read is found too.
+    @Test func theEnhancedKeyFormMixedWithOtherBytesLeaves() {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b), guest: true)
+        #expect(waitFor { isRaw(tty.b) })
+        writeAll(tty.a, Array("hi\u{1B}[A\u{1B}[93;5uzz".utf8))
+        #expect(h.finish() == .detachKey)
+        #expect(sentData(h).data == Array("hi\u{1B}[A".utf8))
+        closeAll([tty.a, tty.b, out.a, out.b, h.daemonEnd])
+    }
+
+    /// F2: a held start of a sequence that gets no rest is sent as it is, without a key press.
+    @Test func aHeldStartIsSentWhenNoMoreInputComes() {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b))
+        #expect(waitFor { isRaw(tty.b) })
+        writeAll(tty.a, Array("\u{1B}[9".utf8))
+        let got = readUntil(h.daemonEnd) {
+            frames($0, .toGuest).contains(.data(Array("\u{1B}[9".utf8)))
+        }
+        #expect(frames(got, .toGuest).contains(.data(Array("\u{1B}[9".utf8))))
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))
+        #expect(h.finish() == .exited(status: 0))
+        closeAll([tty.a, tty.b, out.a, out.b])
+        h.close()
+    }
+
+    /// Medium 1: a terminal the agent keeps gets its modes reset before the shell has it back,
+    /// after the detach key and after a guest's hangup; the bytes come before the cooked mode.
+    @Test(arguments: [false, true])
+    func leavingWhileTheAgentRunsResetsTheTerminalModes(bySignal: Bool) {
+        let h = Harness()
+        let tty = Pair.pty()
+        h.start(StandardDescriptors(input: tty.b, output: tty.b, error: tty.b), guest: true)
+        #expect(waitFor { isRaw(tty.b) })
+        // The agent turned on kitty keys, mouse reporting and the alternate screen.
+        writeAll(h.daemonEnd, encode(.data(Array("hi\u{1B}[>1u\u{1B}[?1003h\u{1B}[?1049h".utf8))))
+        _ = readUntil(tty.a) { holds($0, Array("\u{1B}[?1049h".utf8)) }
+        if bySignal { h.signals.send(.hangUp) } else { writeAll(tty.a, [0x1D]) }
+        // The pty's master is read before the session is awaited: restoring the settings waits
+        // for the output to drain, as a terminal window would read it.
+        let shown = drain(tty.a, for: 0.5)
+        #expect(h.finish() == (bySignal ? .detached(.hangUp) : .detachKey))
+        #expect(holds(shown, TerminalSession.modeReset))
+        for part in [
+            "\u{1B}[<99u", "\u{1B}[?2004l", "\u{1B}[?1003l", "\u{1B}[?1049l", "\u{1B}[?25h",
+        ] {
+            #expect(holds(shown, Array(part.utf8)), "\(part.debugDescription)")
+        }
+        closeAll([tty.a, tty.b])
+        h.close()
+    }
+
+    /// Medium 1: an agent that exits cleaned up its own modes, so a normal exit writes no reset
+    /// (its `CSI ? 1049 l` could disturb the shell's screen for nothing); nor does a pipe.
+    @Test func aNormalExitAndAPipeGetNoReset() {
+        let h = Harness()
+        let tty = Pair.pty()
+        h.start(StandardDescriptors(input: tty.b, output: tty.b, error: tty.b))
+        #expect(waitFor { isRaw(tty.b) })
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))
+        let shown = drain(tty.a, for: 0.3)
+        #expect(h.finish() == .exited(status: 0))
+        #expect(!holds(shown, Array("\u{1B}[?1049l".utf8)))
+        closeAll([tty.a, tty.b])
+        h.close()
+
+        let p = Harness()
+        let input = Pair.pty()
+        let out = Pair.pipePair()
+        p.start(StandardDescriptors(input: input.b, output: out.b, error: out.b), guest: true)
+        #expect(waitFor { isRaw(input.b) })
+        writeAll(input.a, [0x1D])
+        #expect(p.finish() == .detachKey)
+        #expect(drain(out.a, for: 0.2).isEmpty)
+        closeAll([input.a, input.b, out.a, out.b])
+        p.close()
+    }
+
+    /// Low 1: a held start is sent 50 ms after it was first held, even while the agent prints
+    /// every 10 ms and so wakes the session again and again.
+    @Test func aHeldStartIsSentInTimeWhileTheAgentPrints() {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b))
+        #expect(waitFor { isRaw(tty.b) })
+        let printing = Flag()
+        let daemonEnd = h.daemonEnd
+        Thread.detachNewThread {
+            while printing.on {
+                _ = TerminalSession.writeAll(daemonEnd, encode(.data([0x2E])))
+                usleep(10_000)
+            }
+        }
+        Thread.detachNewThread {
+            while printing.on { _ = drain(out.a, for: 0.05) }
+        }
+        usleep(50_000)
+        let begin = Date()
+        writeAll(tty.a, Array("\u{1B}[9".utf8))
+        let got = readUntil(h.daemonEnd) {
+            frames($0, .toGuest).contains(.data(Array("\u{1B}[9".utf8)))
+        }
+        let waited = Date().timeIntervalSince(begin)
+        #expect(frames(got, .toGuest).contains(.data(Array("\u{1B}[9".utf8))))
+        #expect(waited < 1, "the held start waited \(waited) s")
+        printing.on = false
+        usleep(60_000)
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))
+        #expect(h.finish() == .exited(status: 0))
+        closeAll([tty.a, tty.b, out.a, out.b])
+        h.close()
+    }
+
+    /// Low 2: a paste that holds 0x1D and the text of the key reaches the agent whole, also when
+    /// the paste and its markers are split across reads; Ctrl-] after the paste still leaves.
+    @Test func aPasteIsNotScannedForTheKey() {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b))
+        #expect(waitFor { isRaw(tty.b) })
+        let parts = ["\u{1B}[20", "0~a\u{1D}b\u{1B}[93;5u", "c\u{1B}[2", "01~"]
+        var sent: [UInt8] = []
+        for part in parts {
+            sent += Array(part.utf8)
+            writeAll(tty.a, Array(part.utf8))
+            usleep(100_000)
+        }
+        writeAll(tty.a, Array("z\u{1D}y".utf8))
+        #expect(h.finish() == .detachKey)
+        #expect(sentData(h).data == sent + Array("z".utf8))
+        closeAll([tty.a, tty.b, out.a, out.b, h.daemonEnd])
+    }
+
+    /// Low 3: once a `run -i` session forwarded SIGTERM and waits for the exit, Ctrl-] no longer
+    /// leaves; the byte reaches the agent and the session ends with the agent's exit.
+    @Test func theKeyDoesNotLeaveWhileAStopIsPending() {
+        let h = Harness()
+        let tty = Pair.pty()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: tty.b, output: out.b, error: out.b), exitWait: 3)
+        #expect(waitFor { isRaw(tty.b) })
+        h.signals.send(.terminate)
+        let got = readUntil(h.daemonEnd) { frames($0, .toGuest).contains(.signal(.term)) }
+        #expect(frames(got, .toGuest).contains(.signal(.term)))
+        #expect(waitFor { !isRaw(tty.b) })
+        writeAll(tty.a, [0x1D, 0x0A])
+        let after = readUntil(h.daemonEnd) {
+            frames($0, .toGuest).contains {
+                if case .data(let d) = $0 { d.contains(0x1D) } else { false }
+            }
+        }
+        #expect(
+            frames(after, .toGuest).contains {
+                if case .data(let d) = $0 { d.contains(0x1D) } else { false }
+            })
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 15)))
+        #expect(h.finish() == .exited(status: 143))
+        closeAll([tty.a, tty.b, out.a, out.b])
+        h.close()
+    }
+
+    /// Security negative test (F2): input that is not a terminal (a script's pipe) is never
+    /// scanned, so a 0x1D byte in it reaches the agent unchanged and does not end the session.
+    @Test func aPipedDetachByteIsPassedThrough() {
+        let h = Harness()
+        let inp = Pair.pipePair()
+        let out = Pair.pipePair()
+        h.start(StandardDescriptors(input: inp.a, output: out.b, error: out.b), guest: true)
+        writeAll(inp.b, [0x41, 0x1D, 0x42])
+        let got = readUntil(h.daemonEnd) {
+            frames($0, .toGuest).flatMap { (f: TerminalFrame) -> [UInt8] in
+                if case .data(let d) = f { d } else { [] }
+            }.count >= 3
+        }
+        #expect(
+            frames(got, .toGuest).flatMap { (f: TerminalFrame) -> [UInt8] in
+                if case .data(let d) = f { d } else { [] }
+            }
+                == [0x41, 0x1D, 0x42])
+        writeAll(h.daemonEnd, encode(.exit(code: 0, signal: 0)))
+        #expect(h.finish() == .exited(status: 0))
         closeAll([inp.a, inp.b, out.a, out.b])
         h.close()
     }

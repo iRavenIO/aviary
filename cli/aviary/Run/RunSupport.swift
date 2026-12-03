@@ -87,6 +87,21 @@ enum RunText {
         if minutes > 0 { return "\(minutes)m \(String(format: "%02d", rest))s" }
         return "\(rest)s"
     }
+
+    /// Printed once when a terminal session starts at a terminal (F2).
+    static let detachHint =
+        prefix + "press " + DetachKeyScanner.name
+        + " to detach; the run goes on. Ctrl-C goes to the agent."
+
+    /// Printed after the detach key: the run id and how to come back or stop it.
+    static func detachLines(runId: String, elapsed: String) -> [String] {
+        let id = SafeText.clean(runId, keepNewlines: false)
+        return [
+            prefix + "detached after " + elapsed + "; run " + id + " goes on",
+            prefix + "attach again with: aviary attach " + id,
+            prefix + "stop it with: aviary stop " + id,
+        ]
+    }
 }
 
 /// What the CLI sends about the Mac side of a run.

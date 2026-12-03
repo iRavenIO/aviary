@@ -109,6 +109,71 @@ extension RunWorld {
         #expect(!world.stderr.contains("\u{1B}"))
     }
 
+    /// F2: at a terminal, `attach` and `run -i` print the detach key once. Ctrl-] then closes
+    /// only this terminal: no frame for it, no stop, exit 0, and the run id with the commands to
+    /// attach again and to stop.
+    @Test(arguments: [["attach", "run-1"], ["run", "-i", "--prompt", "hello"]])
+    func theDetachKeyLeavesTheRunGoing(arguments: [String]) async throws {
+        let world = try RunWorld()
+        let received = Mutex<[UInt8]>([])
+        world.daemon.state.withLock {
+            $0.finalState = .running
+            $0.script = { fd in
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while true {
+                    let count = read(fd, &buffer, buffer.count)
+                    if count <= 0 { break }
+                    received.withLock { $0 += buffer[0..<count] }
+                }
+                close(fd)
+            }
+        }
+        let tty = Pair.pty()
+        defer { closeAll([tty.a, tty.b]) }
+        var services = world.services()
+        services.standard.input = tty.b
+        let master = tty.a
+        let slave = tty.b
+        Thread.detachNewThread {
+            // Raw mode first: a terminal in line mode would hold the byte for a newline.
+            _ = waitFor {
+                var t = termios()
+                tcgetattr(slave, &t)
+                return t.c_lflag & tcflag_t(ICANON) == 0
+            }
+            _ = TerminalSession.writeAll(master, [0x03, 0x1D])
+        }
+        let command = try AviaryCommand.parseAsRoot(arguments)
+        let status: Int32
+        switch command {
+        case let attach as AttachCommand:
+            status = await attach.perform(in: world.context, services: services)
+        case let run as RunCommand:
+            status = await run.perform(in: world.context, services: services)
+        default:
+            Issue.record("not a run command")
+            return
+        }
+        #expect(status == 0)
+        let hint = world.stderr.components(separatedBy: "press Ctrl-] to detach").count - 1
+        #expect(hint == 1)
+        #expect(world.stderr.contains("goes on"))
+        // The fake daemon starts every run as `run_01`.
+        let id = arguments[0] == "attach" ? "run-1" : "run_01"
+        #expect(world.stderr.contains("run " + id + " goes on"))
+        #expect(world.stderr.contains("aviary attach " + id))
+        #expect(world.stderr.contains("aviary stop " + id))
+        #expect(world.daemon.state.withLock { $0.stopped }.isEmpty)
+        usleep(200_000)
+        let sent = frames(received.withLock { $0 }, .toGuest)
+        let data = sent.flatMap { (f: TerminalFrame) -> [UInt8] in
+            if case .data(let d) = f { d } else { [] }
+        }
+        #expect(data == [0x03])
+        #expect(!sent.contains(.endOfInput))
+        #expect(!sent.contains { if case .signal = $0 { true } else { false } })
+    }
+
     @Test func noDaemonGives75() async throws {
         let world = try RunWorld()
         let command = try AviaryCommand.parseAsRoot(["attach", "run-1"])
