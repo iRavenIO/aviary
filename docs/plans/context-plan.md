@@ -251,7 +251,7 @@ review of CTX-DAEMON-1 (a launch argument from a setting). The amendments that f
 the owner's answers are written before the first task. The owner's steps go into
 `docs/owner-test-plan.md`.
 
-## 9. Questions to the owner
+## 9. Questions to the owner (answered on 5 December 2026, see section 10)
 
 1. P1: may the gateway carry MCP server names and tool counts?
 2. P2: may the sizes feed suggestions (never automatic actions)?
@@ -259,3 +259,142 @@ the owner's answers are written before the first task. The owner's steps go into
 4. Is the first stage (interventions 1, 2 and 3 of section 5) the right cut?
 5. Where in the order of `docs/plans/roadmap-after-wave10.md`: right after wave 12, or
    after the firewall and sign-in waves?
+
+## 10. The owner's answers and the auto frame (5 December 2026)
+
+The owner answered section 9 and gave a standing go-ahead for the whole plan, stage 1 to
+stage 4 (`.claude/rules/project.md`). Where this section and an earlier one differ, this
+section holds.
+
+### Goal, in order
+
+1. A complete management system: a person sees everything and sets everything themself.
+   Nothing is hardcoded. Every setting is a schema key (R2), read per agent from
+   `AgentDefinition` (R1).
+2. Suggestions from counters and rules, each with its reason and one action.
+3. A local on-device model that makes the suggestions smarter. Off by default; turned on
+   per domain.
+4. Every call Aviary makes for this (rule or model) is visible in the timeline, in its own
+   colour, apart from the agent's calls.
+
+### A. Answers
+
+1. **P1 granted.** Reason for the amendment: the trace already carries the full tool name
+   and a cut input on every `tool` event (`docs/trace-contract.md:24,84,85`), so P1 adds
+   strictly less at the counting layer. "Tools called" is computed from existing `tool`
+   events, needs no amendment and is part of stage 1.
+2. **P2 granted.** Thresholds keep exact tokens; sizes feed only suggestions a person
+   reads (`put` in `sizes.go` writes nothing when the count is `bad`). The wording must say
+   that a suggestion never becomes an action without a click, unless a person set that
+   key's auto level to `apply`. The `apply` level has its own amendment.
+3. **P3 granted for reading only.** Writing is deferred: `importFromHost` already carries
+   the Mac's files, so a person edits there and restarts. The read path is built by the
+   boundary builder with an independent review (R3).
+4. **P4 granted.** The advisor may read the task text the person typed on the host.
+5. **The `advisor` event** in the trace contract and **the `apply` level** with the limits
+   of part B are granted. Each gets its amendment in `docs/v1-amendments.md`.
+6. **The stage 1 cut is right**, with two additions: record each suggestion with what the
+   person chose and what happened after; emit the `advisor` event from the first
+   rule-based suggestion on.
+
+### Stages
+
+| Stage | Holds | After |
+|---|---|---|
+| 1 | interventions 1, 2, 3 of section 5, the record, the `advisor` event, `auto.*` keys with `off` and `suggest` | wave 12 |
+| 2 | MCP allowlist, compact or pause at the act mark | wave 13 |
+| 3 | hook set, managed settings, P3 read | waves 13 and 14 |
+| 4 | local model advisor, then the `apply` level | stage 1 has recorded real runs; memory items that need P3 read wait for stage 3 |
+
+A dependency on wave 13 or 14 reorders the work, it does not stop it. A guessed fact
+(CTX-0, ADV-0) is checked in a VM or in the SDK by the managing session, written into
+this file, and the design follows the result. An open design choice is decided by R1 to
+R5 and these limits, with one line on why.
+
+### B. The auto frame
+
+One pipeline for all domains: observe, candidate, show with its reason, one action writes
+a schema key at a level (G, A, P, R), record the suggestion, the choice and the outcome.
+
+Each domain has one key `auto.<domain>`:
+
+| Value | Meaning |
+|---|---|
+| `off` | Default. Aviary shows data only. |
+| `suggest` | Aviary shows a suggestion. Nothing changes without a click. |
+| `apply` | Aviary applies it and shows what it did, with one-click undo. |
+
+Rules for `apply`:
+
+- Only for keys that touch no boundary. Firewall, ports, shares and credentials never get
+  `apply`.
+- Only at run start or between turns, never during a turn.
+- Only reversible actions. Every applied action is an event in the timeline.
+- `auto.provider` picks `rules` or `local-model`. `local-model` is off by default and
+  falls back to `rules` when the model is unavailable.
+
+### C. The domains
+
+- **Context (`auto.context`).** Signals: the gateway split, exact tokens, tools defined
+  against tools called, MCP servers by name (P1). Suggests: the MCP servers this run
+  needs, the autocompact mark, when to hand off to a fresh run. Apply: the MCP set at run
+  start (`--mcp-config`, `--strict-mcp-config`) and the autocompact value; depends on
+  stage 2.
+- **Memory (`auto.memory`).** Signals: the size of each file loaded on every request
+  (`CLAUDE.md`, memory files, skills, agents, commands) and which skills and agents were
+  ever used. Suggests: the `importFromHost` items this run or project needs, a large file
+  to trim, skills never used. Apply: the import set at run start only (a host-side
+  choice, no write into the VM). Files that exist only in the VM need P3 read (stage 3).
+- **Model (`auto.model`).** Signals: the task text, past runs of the project (model,
+  effort, outcome, tokens), the weekly usage mark. Suggests: a model and an effort level,
+  only from `models` and `effortLevels` of the agent definition. Apply: at run start only;
+  never a model switch inside a run.
+- Network is not part of this plan. If added later it gets `suggest` only.
+
+### D. The local model advisor
+
+- Apple `FoundationModels` on the host, behind `SystemLanguageModel.default.availability`
+  at run time and `#available` (the package targets macOS 15, the model needs macOS 26).
+- ADV-0 before any build: the real context window and the availability states, checked in
+  the local SDK. The 4k window is a guess until then.
+- Input: host-side data only: the task text the person typed (P4), names, counts, sizes.
+  Never tool results, never content from inside the VM.
+- Output: a typed choice from a closed list (`@Generable`), checked against the schema
+  before use. A wrong or empty answer falls back to the rule.
+- The model only ranks and picks among candidates the rules already allow.
+- Nothing leaves the Mac. No tokens are spent.
+- Fine-tuning is later, on the recorded data; an adapter is tied to the OS base-model
+  version.
+- If the model is not available on this Mac: build the provider behind the availability
+  check, test the fallback to rules, and say what was not exercised.
+
+### E. Aviary's own calls in the timeline
+
+- A new event kind `advisor` in `docs/trace-contract.md`. Fields: `domain`, `provider`
+  (`rules` or `local-model`), `modelVersion`, `inputBytes`, `durationMs`, `suggestionId`,
+  `result` (`shown`, `accepted`, `dismissed`, `applied`, `undone`, `fellBack`).
+- No content in the event: no task text, no model answer text.
+- `TraceLanes` shows it in a lane of its own with a colour token of the design system.
+- Each row opens the suggestion, its reason and the undo action.
+
+### F. Recording
+
+- One record per suggestion: the signals used (names and numbers only), the candidate,
+  the provider, the person's choice, and the outcome of the run (tokens, turns,
+  compactions, finished or not).
+- Stored locally through `daemon/aviaryd/Telemetry/`. Export is the person's own action.
+- This record judges the rules and is the only data set for the local model.
+
+### New tasks
+
+| Task | Stage | Holds |
+|---|---|---|
+| CTX-REC-1 | 1 | the record of suggestion, choice and outcome |
+| CTX-TRACE-1 | 1 | the `advisor` event, the trace-contract amendment, the lane and its colour |
+| CTX-AUTO-1 | 1 | `auto.<domain>` and `auto.provider` in the schemas, the Settings tab and the CLI as two faces of the same keys (`off` and `suggest` only) |
+| ADV-0 | before 4 | the FoundationModels facts, checked in the SDK |
+| ADV-1 | 4 | the local-model provider behind the same pipeline |
+| ADV-2 | 4 | the `apply` level, its amendment, an independent review |
+
+Each finished and tested task is committed and pushed. No tag. A report to the owner at
+the end of each stage: what changed, what was and was not exercised, what is left.

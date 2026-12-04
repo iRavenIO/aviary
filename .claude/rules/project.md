@@ -51,6 +51,25 @@ acceptable finished state, and not to wait for him. He is away and will test at 
   Exception (owner, 2 December 2026): the first wave of M6 part b (`docs/plans/m6b-plan.md`) and
   the install of the preview on his Mac go on past 70%, built by smaller models.
 
+## Standing go-ahead for the context plan (owner, 5 December 2026)
+
+The owner answered `docs/plans/context-plan.md` (its section 10 holds his answers) and asked
+for all of it, stage 1 to stage 4, without waiting for him between stages or tasks.
+
+- Granted: P1, P2, P3 for reading only, P4 (the advisor may read the task text typed on the
+  host), the `advisor` event in the trace contract, and the `apply` level with the limits of
+  section 10, part B. Write each amendment in `docs/v1-amendments.md` and go on.
+- A stage that depends on wave 13 or 14: do those waves in roadmap order, then the stage.
+- A guessed fact (CTX-0, ADV-0): check it in a VM or the SDK, record it in the plan, adapt.
+- An open design choice: pick what fits R1 to R5 and section 10, write one line on why.
+- The local model not available on this Mac: build the provider behind the availability
+  check, test the fallback to rules, say what was not exercised.
+- Commit and push each finished, tested task. No tag unless the roadmap calls for one.
+- Stop only for what the list below names and for the usage mark. At the usage mark write the
+  state in `docs/HANDOVER.md` so the next session resumes without the owner.
+- Report at the end of each stage: what changed, what was and was not exercised, what is left.
+- A wall-clock limit in a test is a defect: raise it or make the test independent of load.
+
 Still stop and ask, even under this go-ahead:
 
 - Anything destructive, irreversible or outward-facing: making the project public, a licence,
