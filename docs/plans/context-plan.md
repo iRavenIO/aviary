@@ -1,0 +1,261 @@
+# Context-window management
+
+Asked by the owner on 4 December 2026 (his brief, and points 2, 6, 8 and 9 of his notes on
+the real run of wave 11). This is a plan only. Nothing of it is built until the owner has
+read it and answered section 9.
+
+## 0. Verified and guessed
+
+Read in the code on 4 December 2026 (facts with file and line: `.build/w13-find-context.md`,
+not committed):
+
+- Verified: the gateway counts nine byte sizes per Anthropic request, sizes only
+  (`gateway/internal/anthropic/sizes.go:5-18`), and reads the exact token `usage` from each
+  answer (`sse.go:144-172`, `:262-290`). Both go out on one `context` event per request.
+- Verified: the series per run already exists. Every `context` event is kept; the app uses
+  only the newest for the meter (`apps/Aviary/Core/Sources/SessionUse.swift:40-90`).
+- Verified: no gateway code rewrites a request body.
+- Verified: `hooks`, `configFiles`, `decoder` and `turnEnd` in the agent definition are
+  accepted and read by nobody (`daemon/aviaryd/Images/AgentDefinition.swift:41-44`).
+- Verified: Pause is refused while the agent is in its turn
+  (`daemon/aviaryd/Runs/RunCoordinator.swift:577`).
+- Verified: the VM's `~/.claude` is on the VM disk, not on the share; no XPC call reads or
+  writes a file in a running guest; the Memory tab reads trace events, not files.
+- Verified on the Mac's Claude Code 2.1.326 by `--help` only: `--autocompact <auto|tokens>`
+  ("100k-1M tokens"), `--mcp-config`, `--strict-mcp-config`, `--settings`.
+
+Two statements of the brief were wrong:
+
+- The token totals do not come from the agent. They come from the gateway, exact. So point
+  1 of the brief ("take the real count from the answer") is already done.
+- The template `claude-code-managed.json` does not exist. The managed settings come from
+  `imagebuilder/templates/base-user-data.tmpl:32-41` and hold one `env` entry.
+
+Guesses, each to be checked in a VM with the pinned Claude Code (2.1.332) before its task:
+
+- `/compact` typed into the terminal works while the prompt is empty and the agent is idle.
+- The model suffix `[1m]` makes Claude Code ask for the 1M window.
+- Hook names (`PreCompact`, `PreToolUse`, `PostToolUse`, `SubagentStop`), settings keys
+  other than `env`, and the environment variables for compaction.
+- A subagent's request can be the "newest" context event and move the meter.
+
+Two rules stand in the way and need the owner's word (section 7):
+
+- Ruling H5 (`docs/trace-contract.md:49-53`): the sizes carry no names and "must never
+  decide anything (no limit, no policy, no cost)".
+- A tab that shows or edits files of the agent in a running VM needs a new path through the
+  VM boundary (roadmap R3).
+
+## 1. What the owner said
+
+- Settings such as the context size and compacting belong in the side bar's Context part,
+  and whatever else the agent offers (point 2).
+- In Claude Code each part of the context can be opened, read and edited. Aviary should do
+  the same, perhaps in its own tab after Memory. Other agents will differ (point 6).
+- The aim: the person manages their whole context, as well as or better than the best
+  tools today. Aviary recommends and does not impose. Nothing hardcoded. Per agent (point 8,
+  the brief).
+- Where the panel shows "Context window" twice, show the context size as a control the
+  person can raise and lower (point 9).
+
+## 2. Rulings
+
+- **X1 One Context tab.** The run page gets a tab Context after Memory (order: Terminal,
+  Timeline, Network, Changes, Memory, Context, Settings). It has five parts, top to bottom:
+  Now, Over time, Parts, Suggestions, Settings. The side bar keeps one meter and the
+  context size control; its second "Context window" heading goes (point 9).
+- **X2 Now.** The meter with exact tokens of the newest main request, the window, and the
+  compaction size when set. Under it the split in "about" tokens: each category's share of
+  the bytes times the request's input tokens (input, cache read, cache write). The label
+  says "about", because the split is measured in bytes. Bytes stay in the help text.
+- **X3 The one number.** "Fixed overhead": system prompt, tool definitions, MCP tool
+  definitions and reminders, as a share of the request and in about-tokens, with one line of
+  meaning: "Paid on every request. The rest grows with the conversation." It shows in the
+  Context tab, in the side bar under the meter, and in the CLI (X9).
+- **X4 Over time.** A chart of context tokens per main request over the run, with the
+  window and the compaction size as lines and each compaction marked. A second small chart
+  shows the fixed overhead share. A line of text says what the run does: "holds steady",
+  "grows about N tokens a turn", "compacted M times". Subagent requests are drawn apart.
+  How to tell a subagent's request from the main one is open until checked in a VM; until
+  then the chart uses the rule the meter uses today.
+- **X5 Context size (point 9).** A new setting, the size at which the agent compacts:
+  Auto, or a number of tokens. It is a launch argument from the agent definition
+  (`launch.contextArgs`, for Claude Code `--autocompact {size}`), as model and effort are
+  (C33). It holds from the next start or Resume; the control says so. A larger window
+  (1M) is a property of the model entry, not a second control: the model list marks which
+  entries have it.
+- **X6 Compact now.** A button "Compact now" in the Context tab and the side bar. It types
+  the agent's own command (definition key `context.compactCommand`, for Claude Code
+  `/compact`) into the agent's terminal through the app's terminal link, with Enter. It is
+  on only when the run is Running and the agent's turn has ended. The same for "Clear"
+  (`context.clearCommand`), behind a confirmation. Aviary never types while a turn runs.
+- **X7 Parts.** A row per category with its size, what it is, and what the person can do
+  about it. Stage 1 shows sizes and the actions that need no new path (context size,
+  compact, the MCP allowlist of X11). Stage 2 lets the person open and edit the files
+  behind a part (memory files, the agent's MCP list, skills, the agent's settings): it
+  needs proposal P3.
+- **X8 Thresholds.** Two settings: warn at a share of the window, act at a share. At the
+  warn mark the meter turns amber and a notice shows. At the act mark Aviary does what the
+  person chose: notify (default), compact at the end of the turn, or pause at the end of
+  the turn. It never stops a turn (Pause cannot) and never rewrites a request. The marks
+  use the exact tokens, not the sizes, so H5 is not touched.
+- **X9 CLI.** `aviary context <run>` prints the Now part, the fixed overhead, the trend
+  and the suggestions (`--json` too). `aviary context <run> compact` does X6 for a run the
+  CLI is attached to. The settings are flags of `run` and keys of `aviary settings`
+  (wave 12): `-C --context-size`.
+- **X10 Suggestions.** Section 6. Each suggestion states the measurement it rests on, what
+  it would change and at which level, and has one action, "Apply", that writes the setting
+  through `setProjectSetting` (wave 12) or sets it for this run. Nothing is applied by
+  itself.
+- **X11 MCP allowlist.** A list of MCP server names per project that the agent may load.
+  The daemon turns it into the agent's own argument (definition key `context.mcpArgs`, for
+  Claude Code `--strict-mcp-config` with a generated config). Default: no list, the agent
+  loads what it has. This cuts fixed overhead before a run starts.
+- **X12 Hooks.** The definition's `hooks` key gets its meaning: a named hook set shipped in
+  the image, root owned, switched on by the managed settings file. The set "aviary-context"
+  caps over-long tool output and reports compaction and subagent ends to the trace. It is
+  off by default and comes last (section 5).
+- **X13 No rewriting.** The gateway does not change request bodies, here or anywhere. It
+  verifies and refuses (`gateway/internal/inject/inject.go`). Cutting context is the
+  agent's work, driven by the agent's own switches.
+
+## 3. Settings keys
+
+Level A is refused in v1 (ADR 0006), so "per agent" means G or P today. All keys get the
+Settings tab and CLI treatment of roadmap R2.
+
+| Key | Values | Levels | Default | Aviary's advice |
+|---|---|---|---|---|
+| `run.context.size` | `auto` or 100000 to 1000000 | G P R | `auto` | from the run's trend (section 6) |
+| `run.context.warnAt` | 50 to 95 (percent of the window) | G P | 70 | 70 |
+| `run.context.actAt` | 60 to 99, above `warnAt` | G P | 90 | 90 |
+| `run.context.atAct` | `notify`, `compact`, `pause` | G P R | `notify` | `notify` until the person has seen a run |
+| `run.agent.mcp.allow` | list of server names, at most 32 | P R | not set | from the fixed overhead |
+| `run.agent.hookSet` | `none` or a set the definition names | G P | `none` | `none` in this stage |
+
+Window per model and the compaction size the agent uses by itself are not config keys.
+They come from the agent definition (section 4) and, for the window, from what the gateway
+sees in the request, which wins when both exist.
+
+## 4. Per agent
+
+Everything agent-specific comes from the agent definition. New block `context`:
+
+```json
+"context": {
+  "usage": "anthropic-messages",
+  "windows": [{ "model": "*", "tokens": 200000 }, { "model": "*[1m]", "tokens": 1000000 }],
+  "sizeArgs": ["--autocompact", "{size}"],
+  "sizeRange": [100000, 1000000],
+  "compactCommand": "/compact",
+  "clearCommand": "/clear",
+  "mcpArgs": ["--strict-mcp-config", "--mcp-config", "{file}"],
+  "hookSets": ["aviary-context"],
+  "managedSettings": "/etc/claude-code/managed-settings.json"
+}
+```
+
+- An agent whose definition names no `sizeArgs` has no context size control; the same for
+  each other key. The tab shows only what the agent offers.
+- `usage` names the reader of token use. Today the gateway picks its decoder by host and
+  path (`gateway/internal/anthropic/limits.go:60-75`), not by the definition. The context
+  event's keys are already agent-neutral (`docs/trace-contract.md:40-47`); a second agent
+  needs its own decoder that fills the same keys. That decoder is new code per protocol,
+  not per agent: an agent that speaks a known protocol needs none.
+- Places that name Claude Code today and that this work touches: the window constants
+  (`gateway/internal/anthropic/limits.go:51-56`), the managed settings in the base
+  template, the memory file names (`apps/Aviary/Core/Sources/FileWrites.swift:19-22`). Each
+  moves to the definition when its task touches it; `docs/adding-an-agent.md` gets a
+  Context section.
+
+## 5. The interventions, by risk
+
+| # | Intervention | Risk | In the first stage |
+|---|---|---|---|
+| 1 | Observe and notify: tab, chart, fixed overhead, thresholds with `notify` | none: display only | yes |
+| 2 | Context size as a launch argument; Compact now through the terminal | low: the agent's own switches; needs the VM checks of section 0 | yes |
+| 3 | Suggestions with Apply | low: writes only settings the person confirms | yes |
+| 4 | MCP allowlist | medium: a wrong list takes a tool away; needs a VM check of the flags | second stage |
+| 5 | Compact or pause at the act mark, at the end of a turn | medium: acts without a click; off by default | second stage |
+| 6 | Hook set and managed settings | higher: code that runs inside every tool call in the VM; image change; review | third stage |
+| 7 | Open and edit the files behind a part | higher: new path through the VM boundary (P3) | third stage, if P3 is granted |
+| 8 | Rewriting a request at the gateway | against the gateway's design | never |
+
+Recommended for the first stage: 1, 2 and 3.
+
+## 6. The suggestions
+
+What Aviary can say honestly from what it measures, and what each Apply writes:
+
+| Measured | Suggestion | Apply writes |
+|---|---|---|
+| Fixed overhead above 40% of the request for 5 requests | "Most of each request is fixed. Fewer MCP servers or tools would cut it." | opens the MCP allowlist (stage 2); until then, text only |
+| The run compacted 2 or more times within 20 turns | "This run compacts often. A larger context size would keep more." | `run.context.size`, larger, or a model entry with the 1M window |
+| The peak stayed under 40% of the compaction size over a whole run | "This project never comes near its limit." | nothing; a note only |
+| Tool results above 50% of the request | "Tool output fills the context. Compact now, or cap long output." | Compact now; the hook set in stage 3 |
+| Cache read share under 20% after the tenth request | "Little of the context is reused between requests." | nothing; a note with the likely cause |
+| The context passed the warn mark | "N% of the window is used." | Compact now |
+
+The numbers are first values and live in one table in code, not spread about. Rows that
+read the nine sizes need proposal P2. Two findings the brief names, cost per MCP server and
+unused tools, need proposal P1; without it the first row says only "MCP tool definitions
+are N% of each request".
+
+## 7. Amendment proposals: the owner decides
+
+None of these is assumed. The plan works without each of them, with the loss stated.
+
+**P1. Names of MCP servers and tools in the context event (changes H5).**
+- Carried: for each request, a list of at most 32 entries: the MCP server name (the part
+  between `mcp__` and the next `__`), the count of its tool definitions and their bytes;
+  and per run the count of tools defined and the count of tools called. Names are cut to 64
+  ASCII characters.
+- Still not carried: tool names of built-in tools beyond what the trace already shows for
+  a call, any description, any schema, any argument, any content.
+- Reason: "notion costs 8k a request" and "41 tools defined, 6 called" are the two findings
+  a person can act on. Privacy: a server name is what the person configured themself, and
+  tool calls already carry their tool's name in the trace today.
+- Without it: only the sum of all MCP definitions.
+
+**P2. The sizes may feed advice (changes H5's "must never decide anything").**
+- New wording: the sizes may feed suggestions shown to the person. They still never decide
+  a limit, a policy, a cost or any automatic action. Thresholds (X8) use exact tokens.
+- Without it: the suggestions that rest on the split (rows 1, 4 and 5 of section 6) are
+  left out; the split is still shown.
+
+**P3. Reading and writing the agent's context files in a running VM (roadmap R3).**
+- A new guest call lists, reads and writes a fixed set of files named by the agent
+  definition (memory files, the MCP list, skills, the agent's user settings), each at most
+  1 MiB, as the agent's user, with no path from the client. A write is recorded in the
+  trace. Built by a boundary builder, reviewed independently.
+- Reason: point 6 of the owner's notes, to open and edit each part.
+- Risk: what the guest answers is untrusted and is shown as text only. A write changes
+  what the agent reads next; it is the person's own act.
+- Without it: the Parts rows show sizes and actions, not file contents.
+
+## 8. Tasks and gates
+
+First stage (after the owner's answers), in this order:
+
+| Task | Agent | Owner files |
+|---|---|---|
+| CTX-0 VM checks | managing session | a real VM with Claude Code 2.1.332: `--autocompact`, `/compact` typed in, `[1m]`, subagent requests; results into this file |
+| CTX-CFG-1 | builder | `schemas/*`, generated config code, `daemon/aviaryd/Config/*`: the keys of section 3 that stage 1 needs (`size`, `warnAt`, `actAt`, `atAct` with `notify` only) |
+| CTX-DAEMON-1 | builder-boundary | the definition's `context` block, `launch.contextArgs` in the run start, the keys in `setProjectSetting`, `StartRunRequest.contextSize`, tests |
+| CTX-APP-1 | builder | `RunContextTab.swift` (Now, Over time, Parts stage 1, Settings), the side bar change of point 9, the series model in `Core/Sources`, render tests |
+| CTX-APP-2 | builder | Compact now and Clear, the suggestions table and Apply, notices at the marks, tests |
+| CTX-CLI-1 | builder | `aviary context`, `-C --context-size`, the reference |
+
+Gates: per task the package's tests and lint; per group the full gate; an independent
+review of CTX-DAEMON-1 (a launch argument from a setting). The amendments that follow from
+the owner's answers are written before the first task. The owner's steps go into
+`docs/owner-test-plan.md`.
+
+## 9. Questions to the owner
+
+1. P1: may the gateway carry MCP server names and tool counts?
+2. P2: may the sizes feed suggestions (never automatic actions)?
+3. P3: may Aviary read and write the agent's context files in a running VM?
+4. Is the first stage (interventions 1, 2 and 3 of section 5) the right cut?
+5. Where in the order of `docs/plans/roadmap-after-wave10.md`: right after wave 12, or
+   after the firewall and sign-in waves?
