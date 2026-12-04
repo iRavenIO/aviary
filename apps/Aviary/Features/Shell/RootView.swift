@@ -57,7 +57,8 @@ enum AppWindow {
 
 /// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column,
 /// and the right panel as an inspector (finding F4). The content column is a NavigationStack.
-/// The window has no toolbar (ruling E99): the panel toggles are in a row under the page.
+/// The window shows its own buttons and no title (ruling E100): the panel toggles are in a
+/// row above the page.
 /// One model is made by the app and passed down.
 struct RootView: View {
     let model: AppModel
@@ -99,25 +100,26 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Ruling E99: the two toggles sit in a thin row under the page, the sidebar's
+                // Ruling E100: the two toggles sit in a thin row above the page, the sidebar's
                 // at the left end and the right panel's at the right end.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                .safeAreaInset(edge: .top, spacing: 0) {
                     ShellPanelBar(
-                        sidebarShown: sidebarShown, rightPanelShown: $navigation.rightPanelShown)
+                        sidebarShown: sidebarShown, rightPanelShown: $navigation.rightPanelShown,
+                        clearsWindowButtons: !sidebarShown.wrappedValue)
                 }
                 .background(Color.av.bgWindow.ignoresSafeArea())
-                // The page goes up to the window's top edge. With the sidebar hidden the
-                // window's own buttons are over this column, so the page stays below them.
-                .ignoresSafeArea(.container, edges: sidebarShown.wrappedValue ? .top : [])
+                // The row lies in the window's top strip, level with the window's own buttons.
+                .ignoresSafeArea(.container, edges: .top)
             }
         }
         .inspector(isPresented: $navigation.rightPanelShown) {
             ShellRightPanel(slot: rightPanel)
                 .shellPanelWidth(.trailing)
-                .ignoresSafeArea(.container, edges: .top)
         }
-        // Ruling E99: the window has no toolbar, so no bar lies over the page.
-        .toolbar(.hidden, for: .windowToolbar)
+        // Ruling E100: the window keeps its own close, minimise and zoom buttons. It shows no
+        // title and no bar behind them, so nothing lies over the page.
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .environment(rightPanel)
         // Spec 4.5: main window 1280 x 800 at first launch (set by the scene), minimum 1024 x 680.
         .frame(minWidth: 1024, minHeight: 680)

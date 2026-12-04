@@ -36,7 +36,9 @@ enum ShellPanelMetrics {
     static let idealWidth: CGFloat = 240
     static let maxWidth: CGFloat = 300
     /// The row of the two toggles under the page, and one toggle in it.
-    static let barHeight: CGFloat = 26
+    static let barHeight: CGFloat = 28
+    /// The width the window's three buttons take at the left of the top strip.
+    static let windowButtonsWidth: CGFloat = 68
     static let toggleWidth: CGFloat = 30
     static let toggleSymbolSize: CGFloat = 14
     /// Show and hide use one animation on both sides.
@@ -44,7 +46,7 @@ enum ShellPanelMetrics {
 }
 
 /// The button that shows or hides one panel. One component for both sides. It is a bare icon,
-/// with no border and no background (ruling E99).
+/// with no border and no background (rulings E99 and E100).
 struct ShellPanelToggle: View {
     let side: ShellSide
     @Binding var isShown: Bool
@@ -68,11 +70,14 @@ struct ShellPanelToggle: View {
     }
 }
 
-/// The row under the page that holds the two toggles (ruling E99): the sidebar's at the left
+/// The row above the page that holds the two toggles (ruling E100): the sidebar's at the left
 /// end, the right panel's at the right end, each next to the panel it moves.
 struct ShellPanelBar: View {
     @Binding var sidebarShown: Bool
     @Binding var rightPanelShown: Bool
+    /// True when the window's close, minimise and zoom buttons lie over the row's left end (the
+    /// sidebar is hidden): the sidebar's toggle then starts to the right of them.
+    var clearsWindowButtons = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -81,6 +86,7 @@ struct ShellPanelBar: View {
             ShellPanelToggle(side: .trailing, isShown: $rightPanelShown)
         }
         .padding(.horizontal, Tokens.Spacing.s)
+        .padding(.leading, clearsWindowButtons ? ShellPanelMetrics.windowButtonsWidth : 0)
         .frame(height: ShellPanelMetrics.barHeight)
         .background(Color.av.bgWindow)
     }
@@ -139,8 +145,11 @@ struct ShellRightPanel: View {
                 Color.clear
             }
         }
+        // The content stays below the window's top strip, so its first line is never cut; only
+        // the background goes up to the window's top edge.
+        .padding(.top, Tokens.Spacing.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
+        .background(Color.av.bgWindow.ignoresSafeArea())
         .accessibilityLabel("Right panel")
     }
 }

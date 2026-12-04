@@ -31,7 +31,7 @@ public enum SessionSettingsText {
     public static let openModeRow = "All hosts are allowed (open mode)"
     public static let permissionsFixed = "Fixed by open network mode"
     public static let networkKey = "Network"
-    public static let permissionsKey = "Agent permissions"
+    public static let permissionsKey = "Permissions"
     public static let modelKey = "Model"
     public static let effortKey = "Effort"
     /// The option that removes the stored value, so the agent uses its own default.

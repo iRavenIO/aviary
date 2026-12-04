@@ -30,7 +30,9 @@ struct RunListColumn: View {
     var diskUse: (RunSummary) async -> Int64? = { _ in nil }
     /// Where the sort choice is kept.
     var defaults: UserDefaults = .standard
-    @State private var disclosed = true
+    /// The open run's details start closed, and close again when another run is opened; the
+    /// person opens them with the row's arrow.
+    @State private var disclosed = false
     @State private var sort: RunSort
     @State private var renamingID: String?
     @State private var draft = ""
@@ -153,6 +155,7 @@ struct RunListColumn: View {
         .help("Sort by \(sort.label)")
         .accessibilityLabel("Sort runs, now by \(sort.label)")
         .onChange(of: sort) { _, new in new.store(in: defaults) }
+        .onChange(of: openID) { _, _ in disclosed = false }
     }
 
     private var rows: some View {

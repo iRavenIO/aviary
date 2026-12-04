@@ -112,7 +112,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         let lines = SessionSettingsText.lines(model.policy!)
         #expect(
             lines.map(\.key) == [
-                "Profile", "Network", "Files", "Changes", "Credentials", "Agent permissions",
+                "Profile", "Network", "Files", "Changes", "Credentials", "Permissions",
             ])
         #expect(lines.last?.value == "Ask each time")
         #expect(lines[4].value == "anthropic")

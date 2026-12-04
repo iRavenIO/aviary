@@ -84,7 +84,7 @@ import Testing
         #expect(slot.content == nil)
     }
 
-    /// The row under the page with the two toggles at its two ends (ruling E99).
+    /// The row above the page with the two toggles at its two ends (ruling E100).
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func panelToggles(scheme: ColorScheme) throws {
         let view = ShellPanelBar(sidebarShown: .constant(true), rightPanelShown: .constant(true))

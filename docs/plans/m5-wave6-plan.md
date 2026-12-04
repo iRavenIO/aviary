@@ -535,6 +535,13 @@ round, W6-D8-FIX, closed all of them.
   dark bar at the top wasted space, and wanted the right panel's toggle on the right, with no circle.
   The Terminal tab attaches when the run becomes Running (it attached once, while the run was still
   starting, and the daemon refused), and a tab of the tab bar takes a click on its whole pill.
+- **E100** (owner, 4 December 2026) The window shows its own close, minimise and zoom buttons again,
+  with no title and no bar behind them, and the two panel toggles move from under the page to a thin
+  row above it, level with those buttons. With the sidebar hidden the sidebar's toggle starts to the
+  right of the window's buttons. The right panel's content starts below the top strip; only its
+  background goes to the top edge. This changes E99 in these points only. Reason: the owner found the
+  page went out of the frame at the top, missed the three window buttons, and wanted the toggles at
+  the top.
 
 ## 5. Not in this wave
 

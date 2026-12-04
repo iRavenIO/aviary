@@ -959,6 +959,18 @@ Install the preview (`make install-preview`), open a project and start a run wit
    narrow. Expected: a title row, cards, nothing clipped. On the Dashboard, click a recent
    run. Expected: the run opens.
 
+6. Look at the top of the main window. Expected: the close, minimise and zoom buttons at the
+   top left; the sidebar's toggle and the right panel's toggle in one row at the top, none at
+   the bottom; the first line of the right panel (Tokens) whole, not cut. Hide the sidebar.
+   Expected: its toggle stands to the right of the three window buttons, not under them.
+7. On Runs, select a run in the list. Expected: its details (Run ID, Agent, Project and the
+   rest) are closed; the arrow on the row opens them; selecting another run closes them again.
+8. In the right panel the settings row reads "Permissions" on one line.
+
+Not seen by anyone: steps 6 to 8 in a real window (the managing session could not take a
+picture of the screen). The height of the top row against the window's buttons is a guess
+from the system's usual sizes.
+
 Not verified by anyone: all of this section in the real app and with a real agent. The
 background task reading (the tool's name, the text "running in background with ID", the
 status of a later output read) follows what is known of Claude Code and was not checked
