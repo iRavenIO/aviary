@@ -12,6 +12,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
     private(set) var removed: [String] = []
     private(set) var modes: [NetworkMode] = []
     private(set) var permissions: [AgentPermissionMode] = []
+    private(set) var agentModelCalls: [(model: String?, effort: String?)] = []
     private(set) var reads = 0
 
     init(_ policy: RunPolicyReply) { self.policy = policy }
@@ -52,6 +53,19 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
             permissions.append(mode)
             policy.agentPermissionMode = mode
             return SetAgentPermissionsReply(runId: runId, mode: mode)
+        }
+    }
+
+    func setAgentModel(runId: String, model: String?, effort: String?) async throws
+        -> SetAgentModelReply
+    {
+        try lock.withLock {
+            if let refusal { throw refusal }
+            agentModelCalls.append((model, effort))
+            if let model { policy.agentModel = model.isEmpty ? nil : model }
+            if let effort { policy.agentEffort = effort.isEmpty ? nil : effort }
+            return SetAgentModelReply(
+                runId: runId, model: policy.agentModel, effort: policy.agentEffort)
         }
     }
 
@@ -214,6 +228,9 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
             { throw CancellationError() }
             func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
                 -> SetAgentPermissionsReply
+            { throw CancellationError() }
+            func setAgentModel(runId: String, model: String?, effort: String?) async throws
+                -> SetAgentModelReply
             { throw CancellationError() }
             func runPolicy(runId: String) async throws -> RunPolicyReply {
                 throw CancellationError()
@@ -418,5 +435,119 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         let (model, _) = make(changeable: false)
         await model.load()
         #expect(!model.canAllowAll)
+    }
+}
+
+/// The Model and Effort pickers (ruling G3, amendment C33).
+@MainActor @Suite struct SessionModelPickerTests {
+    private static func policy(
+        model: String? = nil, effort: String? = nil, models: [String]? = ["alpha", "beta"],
+        levels: [String]? = ["low", "high"]
+    ) -> RunPolicyReply {
+        RunPolicyReply(
+            live: true, profile: "standard", networkMode: .allowlist, rules: [],
+            credentialSlots: [], filesystemMode: .isolated, changeApplyMode: .manual,
+            agentPermissionMode: .ask, networkModeChangeable: true, agentModel: model,
+            agentEffort: effort, agentModels: models, agentEffortLevels: levels)
+    }
+
+    private func make(_ policy: RunPolicyReply) async -> (SessionSettingsModel, FakePolicyClient) {
+        let client = FakePolicyClient(policy)
+        let model = SessionSettingsModel(client: client, runId: "r")
+        await model.load()
+        return (model, client)
+    }
+
+    @Test func nilListsHideThePickers() async {
+        let (model, client) = await make(Self.policy(models: nil, levels: nil))
+        #expect(!model.canSetModel && !model.canSetEffort)
+        #expect(
+            !SessionSettingsText.lines(model.policy!).map(\.key).contains {
+                $0 == SessionSettingsText.modelKey || $0 == SessionSettingsText.effortKey
+            })
+        await model.setAgentModel("alpha")
+        await model.setAgentEffort("low")
+        #expect(client.agentModelCalls.isEmpty)
+    }
+
+    @Test func oneListShowsOnlyItsPicker() async {
+        let (model, _) = await make(Self.policy(levels: nil))
+        #expect(model.canSetModel && !model.canSetEffort)
+        #expect(SessionSettingsText.lines(model.policy!).last?.key == SessionSettingsText.modelKey)
+    }
+
+    @Test func anOlderDaemonsReplyHasNoPickers() async throws {
+        let json = """
+            {"live":true,"profile":"standard","networkMode":"allowlist","rules":[],
+             "credentialSlots":[],"filesystemMode":"isolated","agentPermissionMode":"ask",
+             "agentPermissionsFixedByOpenMode":false,"networkModeChangeable":true}
+            """
+        let old = try JSONDecoder().decode(RunPolicyReply.self, from: Data(json.utf8))
+        #expect(old.agentModel == nil && old.agentEffort == nil)
+        #expect(old.agentModels == nil && old.agentEffortLevels == nil)
+        let (model, _) = await make(old)
+        #expect(!model.canSetModel && !model.canSetEffort)
+    }
+
+    @Test func settingTheModelSendsOnlyTheModel() async {
+        let (model, client) = await make(Self.policy())
+        await model.setAgentModel("beta")
+        #expect(client.agentModelCalls.count == 1)
+        #expect(client.agentModelCalls.first?.model == "beta")
+        #expect(client.agentModelCalls.first?.effort == nil)
+        #expect(model.policy?.agentModel == "beta")
+        #expect(model.errorText == nil)
+        // The same value again sends nothing.
+        await model.setAgentModel("beta")
+        #expect(client.agentModelCalls.count == 1)
+    }
+
+    @Test func settingTheEffortSendsOnlyTheEffort() async {
+        let (model, client) = await make(Self.policy())
+        await model.setAgentEffort("high")
+        #expect(client.agentModelCalls.count == 1)
+        #expect(client.agentModelCalls.first?.model == nil)
+        #expect(client.agentModelCalls.first?.effort == "high")
+        #expect(model.policy?.agentEffort == "high")
+        let line = SessionSettingsText.lines(model.policy!).last
+        #expect(line?.key == SessionSettingsText.effortKey && line?.value == "high")
+    }
+
+    @Test func defaultSendsAnEmptyValueAndClearsTheKey() async {
+        let (model, client) = await make(Self.policy(model: "alpha", effort: "low"))
+        await model.setAgentModel("")
+        await model.setAgentEffort("")
+        #expect(client.agentModelCalls.map(\.model) == ["", nil])
+        #expect(client.agentModelCalls.map(\.effort) == [nil, ""])
+        #expect(model.policy?.agentModel == nil && model.policy?.agentEffort == nil)
+        #expect(SessionSettingsText.agentValue(model.policy?.agentModel) == "Default")
+        // Default when nothing is stored sends nothing.
+        await model.setAgentModel("")
+        #expect(client.agentModelCalls.count == 2)
+    }
+
+    @Test func aStoredValueOutsideTheListIsItsOwnEntry() {
+        let options = SessionSettingsText.agentOptions(list: ["alpha", "beta"], current: "gamma-1")
+        #expect(options.map(\.id) == ["", "alpha", "beta", "gamma-1"])
+        #expect(options.map(\.title) == ["Default", "alpha", "beta", "gamma-1"])
+        let inList = SessionSettingsText.agentOptions(list: ["alpha", "beta"], current: "beta")
+        #expect(inList.map(\.id) == ["", "alpha", "beta"])
+        let none = SessionSettingsText.agentOptions(list: [], current: nil)
+        #expect(none.map(\.id) == [""])
+    }
+
+    @Test func aRefusalShowsTheDaemonsSentenceAndKeepsTheStoredValue() async {
+        let (model, client) = await make(Self.policy(model: "alpha", effort: "low"))
+        client.refuse(AviaryError(.invalidState, message: "That effort level is not offered."))
+        await model.setAgentEffort("high")
+        await model.setAgentModel("beta")
+        #expect(model.errorText == "That effort level is not offered.")
+        #expect(model.policy?.agentModel == "alpha" && model.policy?.agentEffort == "low")
+        #expect(!model.isBusy)
+    }
+
+    @Test func aStoredValueIsShownSafely() {
+        #expect(SessionSettingsText.agentValue("a\u{202E}b") == "a<U+202E>b")
+        #expect(SessionSettingsText.agentValue("") == "Default")
     }
 }

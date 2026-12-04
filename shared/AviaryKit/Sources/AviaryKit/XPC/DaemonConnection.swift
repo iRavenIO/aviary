@@ -397,6 +397,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func setAgentModel(_ request: SetAgentModelRequest) async throws -> SetAgentModelReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setAgentModel(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func removeRule(_ request: RemoveRuleRequest) async throws -> RemoveRuleReply {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

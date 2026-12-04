@@ -594,6 +594,28 @@
               "x-aviary-class": "run",
               "x-aviary-spec": "13.4"
             },
+            "model": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+              "x-aviary-note": "The agent's model, passed through the agent definition's modelArgs. Letters, digits, '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.",
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "12.1, amendment C33"
+            },
+            "effort": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+              "x-aviary-note": "The agent's effort level, one of the agent definition's effortLevels; passed through its effortArgs.",
+              "x-aviary-levels": [
+                "A",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "12.1, amendment C33"
+            },
             "importSettings": {
               "type": "boolean",
               "default": false,
@@ -692,6 +714,8 @@
           "run.env",
           "run.agent.args",
           "run.agent.skipPermissions",
+          "run.agent.model",
+          "run.agent.effort",
           "run.agent.importSettings"
         ],
         "P": [
@@ -721,6 +745,8 @@
           "run.env",
           "run.agent.args",
           "run.agent.skipPermissions",
+          "run.agent.model",
+          "run.agent.effort",
           "run.agent.importSettings",
           "run.security.exclude"
         ],

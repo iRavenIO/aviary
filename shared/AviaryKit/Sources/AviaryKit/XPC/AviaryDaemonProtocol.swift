@@ -226,6 +226,14 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ mode: Data?, _ error: Data?) -> Void
     )
 
+    /// `setAgentModel(SetAgentModelRequest) -> SetAgentModelReply`: saves the agent's model and
+    /// effort level for the project; they hold from the next start or Resume of a run, never for
+    /// a running agent (amendment C33). Protocol 12.
+    func setAgentModel(
+        request: Data,
+        reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void
+    )
+
     /// `removeRule(RemoveRuleRequest) -> RemoveRuleReply`: takes a rule that was added during a
     /// live run out of its gateway and out of the project's file (amendment C16).
     func removeRule(
@@ -487,13 +495,30 @@ public struct RunPolicyReply: Codable, Sendable, Equatable {
     public var agentPermissionsFixedByOpenMode: Bool
     /// True only for a live run with a running gateway.
     public var networkModeChangeable: Bool
+    /// `run.agent.model` as the project file holds it now; nil when not set (amendment C33).
+    /// It holds from the next start or Resume. Protocol 12.
+    public var agentModel: String?
+    /// `run.agent.effort` as the project file holds it now; nil when not set.
+    public var agentEffort: String?
+    /// The models the agent's definition suggests. Nil when the agent takes no model, so the
+    /// app shows no model picker; empty when it takes one but suggests none.
+    public var agentModels: [String]?
+    /// The effort levels the agent accepts. Nil when the agent takes no effort level, so the
+    /// app shows no effort picker.
+    public var agentEffortLevels: [String]?
 
     public init(
         live: Bool, profile: String, networkMode: NetworkMode, rules: [RunPolicyRule],
         credentialSlots: [String], filesystemMode: FilesystemMode,
         changeApplyMode: ChangeApplyMode?, agentPermissionMode: AgentPermissionMode,
-        agentPermissionsFixedByOpenMode: Bool = false, networkModeChangeable: Bool = false
+        agentPermissionsFixedByOpenMode: Bool = false, networkModeChangeable: Bool = false,
+        agentModel: String? = nil, agentEffort: String? = nil, agentModels: [String]? = nil,
+        agentEffortLevels: [String]? = nil
     ) {
+        self.agentModel = agentModel
+        self.agentEffort = agentEffort
+        self.agentModels = agentModels
+        self.agentEffortLevels = agentEffortLevels
         self.live = live
         self.profile = profile
         self.networkMode = networkMode
@@ -556,6 +581,35 @@ public struct SetAgentPermissionsReply: Codable, Sendable, Equatable {
         self.runId = runId
         self.mode = mode
         self.fixedByOpenMode = fixedByOpenMode
+    }
+}
+
+/// `setAgentModel`: save the agent's model and effort level for the run's project (amendment
+/// C33). Each field is optional: nil leaves the value as it is, an empty string removes it from
+/// the project file, any other value must be valid for the run's agent or the whole request is
+/// refused and nothing is saved.
+public struct SetAgentModelRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var model: String?
+    public var effort: String?
+
+    public init(runId: String, model: String? = nil, effort: String? = nil) {
+        self.runId = runId
+        self.model = model
+        self.effort = effort
+    }
+}
+
+/// The reply of `setAgentModel`: the values the project file holds now; nil when not set.
+public struct SetAgentModelReply: Codable, Sendable, Equatable {
+    public var runId: String
+    public var model: String?
+    public var effort: String?
+
+    public init(runId: String, model: String? = nil, effort: String? = nil) {
+        self.runId = runId
+        self.model = model
+        self.effort = effort
     }
 }
 

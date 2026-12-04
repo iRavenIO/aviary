@@ -401,7 +401,10 @@ enum LiveServeServices {
             credentials: StoredCredentials(store: credentials),
             allow: LiveAllowRules(
                 store: store, root: setup.configRoot, gateways: runGateways, database: database,
-                log: { [log = setup.log] line in log.write(line) }),
+                log: { [log = setup.log] line in log.write(line) },
+                agentOptions: { id in
+                    (try? resources.definition(id))?.launch?.modelOptions ?? .none
+                }),
             changes: changes,
             events: StoredEvents(database: database),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
@@ -526,6 +529,9 @@ struct LiveAllowRules: AllowRuleAdding {
     var database: AviaryDatabase?
     /// One line for the daemon log; a failed event write is reported here.
     var log: @Sendable (String) -> Void = { _ in }
+    /// How an agent takes a model and an effort level, from its definition (amendment C33).
+    /// `.none` for an agent whose definition cannot be read or names neither.
+    var agentOptions: @Sendable (String) -> AgentModelOptions = { _ in .none }
     /// One at a time: an add and a remove each read the project file, change the gateway and
     /// write the file, so two of them at once would lose one edit (review L6). Copies of this
     /// value share the gate.
@@ -642,6 +648,7 @@ struct LiveAllowRules: AllowRuleAdding {
     func policy(run: Run) async throws(AviaryError) -> RunPolicyReply {
         let live = gateways.livePolicy(run: run.id)
         let permission = await currentPermission(run: run)
+        let model = await currentModel(run: run)
         if let live {
             let rules = live.rules.map { entry in
                 RunPolicyRule(
@@ -656,7 +663,8 @@ struct LiveAllowRules: AllowRuleAdding {
                 credentialSlots: live.credentialSlots, filesystemMode: run.filesystemMode,
                 changeApplyMode: run.changeApply, agentPermissionMode: permission,
                 agentPermissionsFixedByOpenMode: Self.openModeFixesPermissions,
-                networkModeChangeable: true)
+                networkModeChangeable: true, agentModel: model.model, agentEffort: model.effort,
+                agentModels: model.models, agentEffortLevels: model.levels)
         }
         var rules = StoredPolicy.rules(of: run.effectiveConfig)
         var changes: [RuleChange] = []
@@ -699,7 +707,8 @@ struct LiveAllowRules: AllowRuleAdding {
             credentialSlots: slots, filesystemMode: run.filesystemMode,
             changeApplyMode: run.changeApply, agentPermissionMode: permission,
             agentPermissionsFixedByOpenMode: Self.openModeFixesPermissions,
-            networkModeChangeable: false)
+            networkModeChangeable: false, agentModel: model.model, agentEffort: model.effort,
+            agentModels: model.models, agentEffortLevels: model.levels)
     }
 
     /// Amendment C12 opens the agent's network rules in open mode and nothing else, so open
@@ -801,6 +810,111 @@ struct LiveAllowRules: AllowRuleAdding {
         return SetAgentPermissionsReply(runId: run.id.rawValue, mode: mode, fixedByOpenMode: false)
     }
 
+    /// The model and effort the project file holds now, and the choices of the run's agent
+    /// (amendment C33). A value the agent's definition would not pass is still shown as the file
+    /// holds it, so the person sees it and can change it.
+    private func currentModel(run: Run) async -> (
+        model: String?, effort: String?, models: [String]?, levels: [String]?
+    ) {
+        let options = agentOptions(run.agentId)
+        var model: String?
+        var effort: String?
+        if let path = root.projectFilePath(id: run.projectId),
+            let file = try? await store.read(path: path), file.diagnostics.isEmpty
+        {
+            let url = URL(fileURLWithPath: path)
+            model = AgentPermissionFile.string("model", in: file.text, url: url)
+            effort = AgentPermissionFile.string("effort", in: file.text, url: url)
+        }
+        return (
+            model, effort, options.takesModel ? options.models : nil,
+            options.takesEffort ? options.effortLevels : nil
+        )
+    }
+
+    /// Saves the agent's model and effort level in the run's project file (amendment C33). Nil
+    /// leaves a value as it is, an empty string removes it. Each value is checked against the
+    /// run's agent before anything is read or written; the launch checks it again. A running
+    /// agent is not touched: the values hold from the next start or Resume.
+    func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
+        -> SetAgentModelReply
+    {
+        let options = agentOptions(run.agentId)
+        if let model, !model.isEmpty {
+            guard options.takesModel else {
+                throw AviaryError(
+                    .invalidState, message: "The agent \(run.agentId) takes no model setting.")
+            }
+            guard AgentModelValue.isValid(model) else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The model name is not valid. Use 1 to 64 letters, digits, '.', "
+                        + "'-', '_', '[' or ']', not starting with '-'.")
+            }
+        }
+        if let effort, !effort.isEmpty {
+            guard options.takesEffort else {
+                throw AviaryError(
+                    .invalidState, message: "The agent \(run.agentId) takes no effort setting.")
+            }
+            guard AgentModelValue.isValid(effort), options.effortLevels.contains(effort) else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The effort level is not valid. Use one of "
+                        + options.effortLevels.joined(separator: ", ") + ".")
+            }
+        }
+        await gate.acquire()
+        defer { gate.release() }
+        guard let path = root.projectFilePath(id: run.projectId) else {
+            throw AviaryError(
+                .invalidState, message: "The run \(run.id.rawValue) has no project file.")
+        }
+        let file = try await store.read(path: path)
+        guard file.diagnostics.isEmpty else {
+            throw AviaryError.configInvalid(
+                file.diagnostics,
+                message: "The project file has problems, so the setting was not saved. Fix the "
+                    + "file first.")
+        }
+        let url = URL(fileURLWithPath: path)
+        let oldModel = AgentPermissionFile.string("model", in: file.text, url: url)
+        let oldEffort = AgentPermissionFile.string("effort", in: file.text, url: url)
+        var text = file.text
+        if let model {
+            text = try AgentPermissionFile.setting(
+                "model", to: model.isEmpty ? nil : .string(model), in: text, path: path)
+        }
+        if let effort {
+            text = try AgentPermissionFile.setting(
+                "effort", to: effort.isEmpty ? nil : .string(effort), in: text, path: path)
+        }
+        let newModel = model.map { $0.isEmpty ? nil : $0 } ?? oldModel
+        let newEffort = effort.map { $0.isEmpty ? nil : $0 } ?? oldEffort
+        // The values the file already has: no write and no event (review L3).
+        if text == file.text {
+            return SetAgentModelReply(runId: run.id.rawValue, model: newModel, effort: newEffort)
+        }
+        let problems = try await store.validate(path: path, text: text)
+        guard problems.isEmpty else {
+            throw AviaryError.configInvalid(
+                problems, message: "The setting was not saved: the project file would not be valid."
+            )
+        }
+        _ = try await store.save(path: path, text: text, baseHash: file.hash)
+        func json(_ value: String?) -> RecordJSON { value.map { .string($0) } ?? .null }
+        await writeEvent(
+            run: run.id,
+            summary: "Agent model: \(newModel ?? "default"), effort: \(newEffort ?? "default"), "
+                + "from the next start",
+            attrs: [
+                "note": .string("agent-model-changed"), "modelFrom": json(oldModel),
+                "modelTo": json(newModel), "effortFrom": json(oldEffort),
+                "effortTo": json(newEffort),
+            ])
+        return SetAgentModelReply(runId: run.id.rawValue, model: newModel, effort: newEffort)
+    }
+
     /// One `system` event of the host: who changed what and when (ruling E32). A failed write is
     /// logged nowhere and never fails the change, which is already in force.
     private func writeRuleEvent(run: RunID, note: String, ruleId: String, host: String) async {
@@ -824,23 +938,61 @@ struct LiveAllowRules: AllowRuleAdding {
     }
 }
 
-/// Reads and sets `run.agent.skipPermissions` in a project file's text (amendment C18), keeping
-/// every other line. A present line `skipPermissions: true|false` is rewritten in place; a
-/// missing key is added under the deepest of `run` and `agent` that exists, or at the end of the
-/// file. Anything unusual (a flow mapping, a value that is not a boolean) is refused.
+/// Reads and sets one scalar key of `run.agent` in a project file's text: `skipPermissions`
+/// (amendment C18), `model` and `effort` (amendment C33), keeping every other line. A present
+/// line `key: value` is rewritten in place or, for a removal, taken out; a missing key is added
+/// under the deepest of `run` and `agent` that exists, or at the end of the file. Anything
+/// unusual (a flow mapping, a value of another type, a value on more than one line) is refused.
 enum AgentPermissionFile {
-    private static let path = KeyPath(keys: "run", "agent", "skipPermissions")
+    /// A value to write. A string is written in double quotes; callers pass only values that
+    /// `AgentModelValue.isValid` accepts, so it holds no quote, backslash or line break.
+    enum Scalar: Equatable {
+        case bool(Bool)
+        case string(String)
+
+        var yaml: String {
+            switch self {
+            case .bool(let value): value ? "true" : "false"
+            case .string(let value): "\"" + value + "\""
+            }
+        }
+
+        func matches(_ node: ConfigNode?) -> Bool {
+            switch self {
+            case .bool(let value): node?.bool == value
+            case .string(let value): node?.string == value
+            }
+        }
+    }
 
     static func skipPermissions(in text: String, url: URL) -> Bool? {
+        node("skipPermissions", in: text, url: url)?.bool
+    }
+
+    /// The string value of `run.agent.<key>`, or nil when the key is missing or not a string.
+    static func string(_ key: String, in text: String, url: URL) -> String? {
+        node(key, in: text, url: url)?.string
+    }
+
+    private static func node(_ key: String, in text: String, url: URL) -> ConfigNode? {
         guard let root = try? YamsParser().parse(Data(text.utf8), fileURL: url).root else {
             return nil
         }
-        return root.node(at: path)?.bool
+        return root.node(at: KeyPath(keys: "run", "agent", key))
     }
 
     static func setting(skipPermissions value: Bool, in text: String, path file: String)
         throws(AviaryError) -> String
     {
+        try setting("skipPermissions", to: .bool(value), in: text, path: file)
+    }
+
+    /// The text with `run.agent.<key>` set to `value`, or removed when `value` is nil.
+    static func setting(_ key: String, to value: Scalar?, in text: String, path file: String)
+        throws(AviaryError) -> String
+    {
+        func refuse(_ reason: String) -> AviaryError { Self.refuse(reason, key: key) }
+        func layout() -> AviaryError { Self.layout(key: key) }
         let url = URL(fileURLWithPath: file)
         // Characters that some YAML readers take for a line break and others do not, so the
         // lines Aviary counts may not be the lines the parser counts (review L6).
@@ -860,34 +1012,61 @@ enum AgentPermissionFile {
         } catch {
             throw layout()
         }
-        let word = value ? "true" : "false"
         if text.hasSuffix(separator) { lines.removeLast() }
 
         var found: [ConfigNode.Entry] = []
         var node: ConfigNode? = root
-        for key in ["run", "agent", "skipPermissions"] {
-            guard let entry = node?.entry(key) else { break }
+        let keys = ["run", "agent", key]
+        for name in keys {
+            guard let entry = node?.entry(name) else { break }
             found.append(entry)
             node = entry.value
         }
-        try refuseAnchors(lines, found: found)
+        try refuseAnchors(lines, found: found, key: key)
         if found.count == 3 {
-            guard found[2].value.bool != nil else { throw layout() }
+            let stored = found[2].value
+            let fits: Bool
+            switch value {
+            case .bool: fits = stored.bool != nil
+            case .string: fits = stored.string != nil
+            case nil: fits = stored.bool != nil || stored.string != nil
+            }
+            guard fits else { throw layout() }
             let at = found[2].keyMark.line - 1
-            guard at >= 0, at < lines.count else { throw layout() }
+            // The value is on the key's line, so one line holds all of it.
+            guard at >= 0, at < lines.count, stored.mark.line == found[2].keyMark.line else {
+                throw layout()
+            }
             let line = lines[at]
             let indent = line.prefix(while: { $0 == " " })
             let rest = line.dropFirst(indent.count)
-            guard rest.hasPrefix("skipPermissions:") else { throw layout() }
-            let after = rest.dropFirst("skipPermissions:".count).drop(while: { $0 == " " })
-            guard after.hasPrefix("true") || after.hasPrefix("false") else { throw layout() }
-            let tail = after.drop(while: { $0.isLetter })
+            guard rest.hasPrefix(key + ":") else { throw layout() }
+            let after = rest.dropFirst(key.count + 1).drop(while: { $0 == " " })
+            guard !after.isEmpty, !after.hasPrefix("#") else { throw layout() }
+            let tail = after.drop(while: { $0 != " " })
             guard tail.allSatisfy({ $0 == " " }) || tail.drop(while: { $0 == " " }).hasPrefix("#")
             else { throw layout() }
-            lines[at] = indent + "skipPermissions: " + word + tail
-        } else if found.isEmpty {
-            lines += ["run:", "  agent:", "    skipPermissions: \(word)"]
-        } else {
+            if let value {
+                lines[at] = indent + key + ": " + value.yaml + tail
+            } else {
+                // A removal that empties `agent`, and then `run`, takes their lines too: the
+                // schema refuses an `agent:` or `run:` with nothing under it.
+                var drop = [at]
+                if found[1].value.entries?.count == 1 {
+                    drop.append(found[1].keyMark.line - 1)
+                    if found[0].value.entries?.count == 1 { drop.append(found[0].keyMark.line - 1) }
+                }
+                for index in drop.sorted(by: >) {
+                    guard index >= 0, index < lines.count else { throw layout() }
+                    lines.remove(at: index)
+                }
+            }
+        } else if value == nil {
+            // Nothing to remove.
+            return text
+        } else if found.isEmpty, let value {
+            lines += ["run:", "  agent:", "    \(key): \(value.yaml)"]
+        } else if let value {
             let entry = found[found.count - 1]
             let indent: Int
             if let first = entry.value.entries?.first {
@@ -897,29 +1076,31 @@ enum AgentPermissionFile {
             } else {
                 throw layout()
             }
-            let missing = ["run", "agent", "skipPermissions"].dropFirst(found.count)
+            let missing = keys.dropFirst(found.count)
             var added: [String] = []
-            for (depth, key) in missing.enumerated() {
+            for (depth, name) in missing.enumerated() {
                 let pad = String(repeating: " ", count: indent + 2 * depth)
-                added.append(depth == missing.count - 1 ? pad + key + ": " + word : pad + key + ":")
+                added.append(
+                    depth == missing.count - 1 ? pad + name + ": " + value.yaml : pad + name + ":")
             }
             let keyLine = entry.keyMark.line - 1
             guard keyLine >= 0, keyLine < lines.count else { throw layout() }
             lines.insert(contentsOf: added, at: keyLine + 1)
         }
-        let edited = lines.joined(separator: separator) + separator
-        guard let back = skipPermissions(in: edited, url: url), back == value,
-            let new = try? YamsParser().parse(Data(edited.utf8), fileURL: url).root,
-            without(root).isEqualIgnoringMarks(to: without(new))
+        let edited = lines.isEmpty ? "" : lines.joined(separator: separator) + separator
+        guard let new = try? YamsParser().parse(Data(edited.utf8), fileURL: url).root,
+            value.map({ $0.matches(new.node(at: KeyPath(keys: "run", "agent", key))) })
+                ?? (new.node(at: KeyPath(keys: "run", "agent", key)) == nil),
+            without(root, key: key).isEqualIgnoringMarks(to: without(new, key: key))
         else { throw layout() }
         return edited
     }
 
     /// Refuses a YAML anchor or alias on the `run` line or anywhere in the `agent` block: an
     /// alias there would stand for text Aviary does not see.
-    private static func refuseAnchors(_ lines: [String], found: [ConfigNode.Entry])
-        throws(AviaryError)
-    {
+    private static func refuseAnchors(
+        _ lines: [String], found: [ConfigNode.Entry], key: String
+    ) throws(AviaryError) {
         var scan: [Int] = []
         if let run = found.first { scan.append(run.keyMark.line - 1) }
         if found.count >= 2 {
@@ -942,7 +1123,7 @@ enum AgentPermissionFile {
         }
         for index in scan where index >= 0 && index < lines.count {
             if hasAnchorOrAlias(lines[index]) {
-                throw refuse("run.agent uses a YAML anchor or alias")
+                throw refuse("run.agent uses a YAML anchor or alias", key: key)
             }
         }
     }
@@ -964,9 +1145,9 @@ enum AgentPermissionFile {
         return false
     }
 
-    /// `root` without `run.agent.skipPermissions`, and without `run.agent` and `run` when that
-    /// leaves them empty or null.
-    private static func without(_ root: ConfigNode) -> ConfigNode {
+    /// `root` without `run.agent.<key>`, and without `run.agent` and `run` when that leaves them
+    /// empty or null.
+    private static func without(_ root: ConfigNode, key: String) -> ConfigNode {
         func pruned(_ node: ConfigNode, _ keys: ArraySlice<String>) -> ConfigNode? {
             guard let key = keys.first else { return nil }
             guard let entries = node.entries else { return node }
@@ -984,23 +1165,23 @@ enum AgentPermissionFile {
             }
             return ConfigNode(.mapping(kept), mark: node.mark)
         }
-        let result = pruned(root, ["run", "agent", "skipPermissions"][...]) ?? root
+        let result = pruned(root, ["run", "agent", key][...]) ?? root
         // An empty file is a null root; it equals a mapping with no entries.
         return result.isNull ? ConfigNode(.mapping([]), mark: result.mark) : result
     }
 
-    private static func refuse(_ reason: String) -> AviaryError {
+    private static func refuse(_ reason: String, key: String) -> AviaryError {
         AviaryError(
             .invalidState,
             message: "The project file was not changed, because \(reason). Set "
-                + "run.agent.skipPermissions in the file by hand.")
+                + "run.agent.\(key) in the file by hand.")
     }
 
-    private static func layout() -> AviaryError {
+    private static func layout(key: String) -> AviaryError {
         AviaryError(
             .invalidState,
             message:
-                "The project file has a layout Aviary cannot edit. Set run.agent.skipPermissions "
+                "The project file has a layout Aviary cannot edit. Set run.agent.\(key) "
                 + "in the file by hand.")
     }
 }

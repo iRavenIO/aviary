@@ -266,6 +266,8 @@ import Testing
         run("run.agent.args", ["--verbose"]),
         refused("run.agent.importSettings", true),
         run("run.agent.skipPermissions", true),
+        run("run.agent.model", "opus"),
+        run("run.agent.effort", "high"),
         refused("run.changes.apply", "automatic"),
         refused("run.changes.limits.maxBytes", "10 MB"),
         refused("run.changes.limits.maxDeletionPercent", 10),

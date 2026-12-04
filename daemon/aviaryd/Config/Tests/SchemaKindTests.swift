@@ -83,7 +83,15 @@ import Testing
             let actual = Set(permitted.filter { $0.value.contains(row.key) }.map(\.key))
             #expect(actual == expected, "\(row.key): allowed in \(actual.sorted())")
         }
-        let known = Set(rows.map(\.key))
+        let known = Set(rows.map(\.key)).union(SchemaFileTests.amendmentKeys.keys)
+        for (key, levels) in SchemaFileTests.amendmentKeys {
+            var expected: Set<String> = []
+            if levels.contains("G") { expected.insert("Global") }
+            if levels.contains("A") { expected.insert("Agent") }
+            if levels.contains("P") { expected.insert("Project") }
+            let actual = Set(permitted.filter { $0.value.contains(key) }.map(\.key))
+            #expect(actual == expected, "\(key): allowed in \(actual.sorted())")
+        }
         for (kind, keys) in permitted {
             #expect(keys.isSubset(of: known), "\(kind): \(keys.subtracting(known).sorted())")
         }

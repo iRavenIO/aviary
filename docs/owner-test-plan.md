@@ -937,3 +937,33 @@ flags, private sizes on another Mac, clean-up of a large real project, Ctrl-] in
 other than Terminal and iTerm2's defaults, VoiceOver. Steps 17 to 19 were not run in the
 real app: the window without a toolbar, clicks on controls near the window's top edge and
 the attach of a run that was starting were checked only by build and unit tests.
+
+## 17. Wave 7: tokens, background tasks, model and effort, redrawn pages (4 December 2026)
+
+Install the preview (`make install-preview`), open a project and start a run with Claude Code.
+
+1. Open the run and show the right panel. Expected: a Tokens group above the context meter
+   with Input, Output, Cache read, Cache write and Total. Let the agent use a subagent or a
+   second model. Expected: the sums grow, and one line per model appears under Total.
+2. Ask the agent to run a long command in the background, for example a Python file it wrote
+   first. Expected: a Background tasks group lists the command with its state and time. With
+   no such command it says "No background tasks."
+3. Click the task. Expected: a window with the whole command, the log with a time for each
+   part, and the files the command names. Click the Python file. Expected: its content, and
+   a way back. A file the agent did not write in this run says "Content not recorded."
+4. In the panel's settings choose a Model and an Effort. Expected: the caption "From the next
+   start"; the running agent does not change. Pause and Resume the run (or start a new one
+   in the same project). Expected: the agent runs with the chosen model and effort. Choose
+   Default for both. Expected: the two keys leave the project file.
+5. Open Dashboard, Images, Settings and Review, in dark and in light, and make the window
+   narrow. Expected: a title row, cards, nothing clipped. On the Dashboard, click a recent
+   run. Expected: the run opens.
+
+Not verified by anyone: all of this section in the real app and with a real agent. The
+background task reading (the tool's name, the text "running in background with ID", the
+status of a later output read) follows what is known of Claude Code and was not checked
+against a real trace. Known limits: a `--model` or `--effort` in the person's own
+`run.agent.args` wins over the picker without a warning; an older image whose Claude Code
+has no `--effort` fails at start when an effort is set; model names with `@`, `:` or `/`
+are refused; the file content is shown only when the agent wrote or edited the file before
+the task started; the Dashboard has no "waiting for you" state.

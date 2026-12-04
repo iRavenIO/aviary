@@ -13,6 +13,10 @@ public protocol RunPolicyClient: Sendable {
     /// Saves the agent's permission mode; it holds from the agent's next start (ruling E41).
     func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
         -> SetAgentPermissionsReply
+    /// Saves the agent's model and effort level for the run's project; they hold from the next
+    /// start or Resume (ruling G3). Nil leaves a value alone, an empty string removes it.
+    func setAgentModel(runId: String, model: String?, effort: String?) async throws
+        -> SetAgentModelReply
 }
 
 /// The wording of the part, as plain text.
@@ -28,6 +32,27 @@ public enum SessionSettingsText {
     public static let permissionsFixed = "Fixed by open network mode"
     public static let networkKey = "Network"
     public static let permissionsKey = "Agent permissions"
+    public static let modelKey = "Model"
+    public static let effortKey = "Effort"
+    /// The option that removes the stored value, so the agent uses its own default.
+    public static let defaultChoice = "Default"
+    public static let modelNextStart = "From the next start"
+
+    /// A stored model or effort as shown; the value comes from the project file.
+    public static func agentValue(_ value: String?) -> String {
+        guard let value, !value.isEmpty else { return defaultChoice }
+        return EventRows.safe(value, limit: 64)
+    }
+
+    /// The options of a model or effort picker: Default (id ""), the daemon's list, and the
+    /// stored value as its own entry when the list does not hold it.
+    public static func agentOptions(
+        list: [String], current: String?
+    ) -> [(id: String, title: String)] {
+        var ids = [""] + list.filter { !$0.isEmpty }
+        if let current, !current.isEmpty, !ids.contains(current) { ids.append(current) }
+        return ids.map { ($0, agentValue($0)) }
+    }
 
     public static func agentPermissionMode(_ mode: AgentPermissionMode) -> String {
         switch mode {
@@ -93,6 +118,12 @@ public enum SessionSettingsText {
         out.append(
             SessionLine(
                 key: permissionsKey, value: agentPermissionMode(policy.agentPermissionMode)))
+        if policy.agentModels != nil {
+            out.append(SessionLine(key: modelKey, value: agentValue(policy.agentModel)))
+        }
+        if policy.agentEffortLevels != nil {
+            out.append(SessionLine(key: effortKey, value: agentValue(policy.agentEffort)))
+        }
         return out
     }
 
@@ -191,6 +222,13 @@ public final class SessionSettingsModel {
     /// Whether the agent's permission mode can be set. It only saves the project's setting, so
     /// it works for an ended run too; open network mode fixes it.
     public var canSetPermissions: Bool { policy?.agentPermissionsFixedByOpenMode == false }
+
+    /// Whether the model picker shows: the agent's definition names a way to pass a model. It
+    /// only saves the project's setting, so it works for an ended run too.
+    public var canSetModel: Bool { policy?.agentModels != nil }
+
+    /// Whether the effort picker shows: the agent's definition lists effort levels.
+    public var canSetEffort: Bool { policy?.agentEffortLevels != nil }
 
     /// A network mode the person picked and has not yet confirmed. The picker still shows the
     /// run's own mode until the daemon has answered and the policy was read again.
@@ -340,6 +378,31 @@ public final class SessionSettingsModel {
         defer { isBusy = false }
         do {
             _ = try await client.setAgentPermissions(runId: runId, mode: mode)
+        } catch {
+            errorText = Self.describe(error, fallback: Self.changeFailed)
+            return
+        }
+        await reload()
+    }
+
+    /// Saves the agent's model; "" removes it. Only the model is sent. The picker shows the new
+    /// value only after the reload, so on a refusal it stays on the stored one.
+    public func setAgentModel(_ model: String) async {
+        guard canSetModel, !isBusy, model != (policy?.agentModel ?? "") else { return }
+        await sendAgentModel(model: model, effort: nil)
+    }
+
+    /// Saves the agent's effort level; "" removes it. Only the effort is sent.
+    public func setAgentEffort(_ effort: String) async {
+        guard canSetEffort, !isBusy, effort != (policy?.agentEffort ?? "") else { return }
+        await sendAgentModel(model: nil, effort: effort)
+    }
+
+    private func sendAgentModel(model: String?, effort: String?) async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await client.setAgentModel(runId: runId, model: model, effort: effort)
         } catch {
             errorText = Self.describe(error, fallback: Self.changeFailed)
             return

@@ -167,6 +167,9 @@ final class RunSession {
     var warnings: [String] = []
     /// The arguments that resume an earlier run, already checked (ruling E81). Empty for a fresh run.
     var resumeArgs: [String] = []
+    /// The arguments that choose the agent's model and effort level, checked against the
+    /// definition when the run was made (amendment C33). Empty when neither is set or valid.
+    var modelArgs: [String] = []
     var image: RunImage?
     var vm: RunVMHandle?
     var vmStopped = false

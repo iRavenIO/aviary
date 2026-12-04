@@ -1,8 +1,10 @@
 import AppKit
+import AviaryAppCore
 import SwiftUI
 import Testing
 
-/// Renders the Images page in both colour schemes to `.build/render/`. It checks only that each
+/// Renders the Images page in both colour schemes to `.build/render/`, with (ruling G4) an empty
+/// and a full model at the normal and the narrowest width. It checks only that each
 /// image is a non-empty PNG; looks are judged by a person. The model comes from
 /// `ModelFixture`, so no daemon, process or real folder is involved.
 @MainActor @Suite struct ImagesRenderTests {
@@ -52,5 +54,23 @@ import Testing
             ]), images: [ModelFixture.readyBase])
         try render(ImagesPage(model: model), name: "images-building", scheme: scheme)
         await model.cancelBuild()
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func emptyModel(scheme: ColorScheme) async throws {
+        let model = try await PageFixture.emptyModel()
+        try render(ImagesPage(model: model), name: "images-empty", scheme: scheme)
+        try render(
+            ImagesPage(model: model), name: "images-empty-narrow", scheme: scheme,
+            width: PageFixture.narrowWidth)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func fullModel(scheme: ColorScheme) async throws {
+        let model = try await PageFixture.fullModel()
+        try render(ImagesPage(model: model), name: "images-full", scheme: scheme, height: 1000)
+        try render(
+            ImagesPage(model: model), name: "images-full-narrow", scheme: scheme,
+            width: PageFixture.narrowWidth, height: 1100)
     }
 }

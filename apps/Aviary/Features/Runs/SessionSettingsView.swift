@@ -68,6 +68,12 @@ struct SessionSettingsView: View {
                 SessionSettingsText.permissionsHelp + "\n"
                 + SessionSettingsText.permissionsNextStart
         }
+        // One caption for the two pickers, under the last of them (ruling G3).
+        if model.canSetEffort {
+            out[SessionSettingsText.effortKey] = SessionSettingsText.modelNextStart
+        } else if model.canSetModel {
+            out[SessionSettingsText.modelKey] = SessionSettingsText.modelNextStart
+        }
         return out
     }
 
@@ -95,6 +101,19 @@ struct SessionSettingsView: View {
                         Task { await model.setAgentPermissions(mode) }
                     }
                 })
+        }
+        if let models = policy.agentModels {
+            out[SessionSettingsText.modelKey] = SettingsPicker(
+                options: SessionSettingsText.agentOptions(list: models, current: policy.agentModel),
+                selection: policy.agentModel ?? "",
+                onPick: { id in Task { await model.setAgentModel(id) } })
+        }
+        if let levels = policy.agentEffortLevels {
+            out[SessionSettingsText.effortKey] = SettingsPicker(
+                options: SessionSettingsText.agentOptions(
+                    list: levels, current: policy.agentEffort),
+                selection: policy.agentEffort ?? "",
+                onPick: { id in Task { await model.setAgentEffort(id) } })
         }
         return out
     }

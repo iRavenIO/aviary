@@ -76,7 +76,7 @@ final class XPCEventTests: XCTestCase {
     }
 
     func testTheProtocolVersionIsFive() {
-        XCTAssertEqual(ProtocolVersion.current, 11)
+        XCTAssertEqual(ProtocolVersion.current, 12)
     }
 
     func testEventBlobRequestRefusesABadNameOrId() {
@@ -122,7 +122,7 @@ final class XPCEventTests: XCTestCase {
     }
 
     func testModeAndPermissionCallsRoundTripAndTheVersionIsFive() async throws {
-        XCTAssertEqual(ProtocolVersion.current, 11)
+        XCTAssertEqual(ProtocolVersion.current, 12)
         XCTAssertEqual(
             AgentPermissionMode.allCases.map(\.rawValue), ["ask", "acceptEdits", "skip"])
         let (listener, connection) = try make()
@@ -141,6 +141,31 @@ final class XPCEventTests: XCTestCase {
         let bad = Data(#"{"runId":"r","mode":"wide"}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(SetNetworkModeRequest.self, from: bad))
         XCTAssertThrowsError(try JSONDecoder().decode(SetAgentPermissionsRequest.self, from: bad))
+    }
+
+    /// Protocol 12 (amendment C33): `setAgentModel` round-trips; an empty value clears, a missing
+    /// one is left alone; a reply of an older daemon without the new policy keys decodes as nil.
+    func testAgentModelCallRoundTripsAndOldPolicyRepliesDecode() async throws {
+        XCTAssertEqual(ProtocolVersion.current, 12)
+        let (listener, connection) = try make()
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let set = try await connection.setAgentModel(
+            SetAgentModelRequest(runId: run, model: "opus", effort: ""))
+        XCTAssertEqual(set, SetAgentModelReply(runId: run, model: "opus", effort: nil))
+        let body = try JSONEncoder().encode(SetAgentModelRequest(runId: "r", model: "m"))
+        let decoded = try JSONDecoder().decode(SetAgentModelRequest.self, from: body)
+        XCTAssertNil(decoded.effort)
+        let old = Data(
+            (#"{"live":false,"profile":"strict","networkMode":"allowlist","rules":[],"#
+                + #""credentialSlots":[],"filesystemMode":"isolated","agentPermissionMode":"ask","#
+                + #""agentPermissionsFixedByOpenMode":false,"networkModeChangeable":false}"#).utf8)
+        let reply = try JSONDecoder().decode(RunPolicyReply.self, from: old)
+        XCTAssertNil(reply.agentModel)
+        XCTAssertNil(reply.agentModels)
+        XCTAssertNil(reply.agentEffortLevels)
     }
 
     /// An older daemon sends no `destinations`: the reply still decodes, with nil.

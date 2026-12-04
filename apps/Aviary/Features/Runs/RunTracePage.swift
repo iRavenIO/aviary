@@ -255,7 +255,7 @@ struct RunTracePage: View {
     // MARK: The session panel
 
     private var panel: RunSessionPanel {
-        RunSessionPanel(run: run, now: now, feed: feed, settings: settings)
+        RunSessionPanel(run: run, now: now, feed: feed, settings: settings, loader: loader)
     }
 
     /// Puts the session panel into the window's right panel.
@@ -274,58 +274,6 @@ struct RunTracePage: View {
     private struct SettingsKey: Hashable {
         let count: Int
         let active: Bool
-    }
-}
-
-/// The session panel of a run: the context meter, the numbers and the settings. It reads the
-/// page's shared feed, so it stays live wherever it is drawn.
-struct RunSessionPanel: View {
-    let run: RunSummary
-    let now: Date
-    let feed: EventFeed?
-    let settings: SessionSettingsModel?
-
-    private var use: SessionUse { SessionUse(events: feed?.events ?? []) }
-
-    var body: some View {
-        let use = use
-        return AvScroll {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
-                SessionPanel(
-                    meter: ContextMeter(
-                        fraction: use.contextFraction, detail: meterDetail(use),
-                        percent: use.contextFraction.map(SessionText.percent)),
-                    agentRows: use.agentLines.map(Self.row),
-                    hostRows: use.hostLines(duration: durationText).map(Self.row),
-                    agentNote: use.hasAgentNumbers ? nil : SessionText.laterVersion
-                )
-                settingsPart
-            }
-            .padding(.horizontal, Tokens.Spacing.l)
-            .padding(.bottom, Tokens.Spacing.l)
-        }
-        .accessibilityLabel("Session")
-    }
-
-    private func meterDetail(_ use: SessionUse) -> String? {
-        guard let used = use.contextTokens, let window = use.contextWindow else { return nil }
-        return "\(SessionText.compact(used)) of \(SessionText.tokens(window))"
-    }
-
-    private static func row(_ line: SessionLine) -> KeyValueRow {
-        KeyValueRow(key: line.key, value: line.value)
-    }
-
-    @ViewBuilder private var settingsPart: some View {
-        if let settings {
-            SessionSettingsView(model: settings)
-        }
-    }
-
-    private var durationText: String? {
-        guard let start = run.startedAt else { return nil }
-        let end = run.endedAt.map(Formatting.date(from:)) ?? now
-        return SessionText.duration(end.timeIntervalSince(Formatting.date(from: start)))
     }
 }
 

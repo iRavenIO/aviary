@@ -1,3 +1,4 @@
+import AviaryImages
 import AviaryKit
 import AviaryTelemetry
 import AviaryVM
@@ -49,7 +50,7 @@ final class World: Sendable {
         checkpoints: (any RunCheckpointing)? = nil, resumeArgs: [String]? = nil,
         continueArgs: [String]? = nil, cleanup: (any RunCleaning)? = nil,
         standbyClock: (any TelemetryClock)? = nil, standbyIdle: Duration = .seconds(60),
-        standby: StandbyClocks? = nil
+        standby: StandbyClocks? = nil, modelOptions: AgentModelOptions = .none
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -74,7 +75,7 @@ final class World: Sendable {
             config: config,
             agents: FakeAgents(
                 persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
-                continueArgs: continueArgs),
+                continueArgs: continueArgs, modelOptions: modelOptions),
             images: images,
             workspaces: workspaces,
             vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },

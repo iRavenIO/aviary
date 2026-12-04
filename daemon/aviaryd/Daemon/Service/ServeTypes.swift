@@ -149,6 +149,10 @@ protocol AllowRuleAdding: Sendable {
     /// Saves the agent's permission setting in the run's project file (amendment C18).
     func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
         -> SetAgentPermissionsReply
+    /// Saves the agent's model and effort level in the run's project file (amendment C33).
+    /// Nil leaves a value, an empty string removes it.
+    func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
+        -> SetAgentModelReply
 }
 
 /// Allow before it is wired: it answers that it is not available.
@@ -173,6 +177,12 @@ struct UnavailableAllow: AllowRuleAdding {
 
     func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
         -> SetAgentPermissionsReply
+    {
+        throw Self.error
+    }
+
+    func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
+        -> SetAgentModelReply
     {
         throw Self.error
     }

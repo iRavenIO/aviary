@@ -3,33 +3,71 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Images page (plan M6, S8 and S12): the base image and the project images, with the
-/// action that builds the base image and the log of that build.
+/// The Images page (plan M6, S8 and S12; ruling G4): the numbers first (base image, project
+/// images, free disk), then the base image with the action that builds it and the log of that
+/// build, then the project images.
 struct ImagesPage: View {
     let model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-            PageHeader(title: "Images")
+        // No scroll view while the page fits: the render tests cannot draw one.
+        ViewThatFits(in: .vertical) {
+            content.frame(maxHeight: .infinity, alignment: .top)
+            ScrollView { content }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.av.bgWindow)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+            PageTitleRow("Images", subtitle: subtitle)
+                .padding(.bottom, Tokens.Spacing.s)
             if let error = model.actionError {
                 Text(error)
                     .avStyle("body")
                     .foregroundStyle(Color.av.errorWord)
                     .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if showsEmptyState {
                 emptyState
             } else {
+                StatTileRow(tiles)
                 baseCard
                 if model.isBuilding || !model.buildLog.isEmpty {
-                    BuildLogView(lines: model.buildLog)
+                    SectionCard("Build log") {
+                        BuildLogView(lines: model.buildLog)
+                    }
                 }
                 projectList
             }
         }
-        .padding(Tokens.Spacing.contentPadding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
+        .pageColumn()
+    }
+
+    private var subtitle: String {
+        "The Linux images that runs start from. Aviary builds a project image when a run needs one."
+    }
+
+    // MARK: Numbers
+
+    private var tiles: [StatTileItem] {
+        let base = model.baseImage
+        let baseValue = base.map { $0.version > 0 ? "v\($0.version)" : "None" } ?? "None"
+        return [
+            StatTileItem(
+                "Base image", value: baseValue,
+                detail: base.map { shownStatus($0).rawValue } ?? "Missing",
+                tone: base.map { Color.av.tone(shownStatus($0).tone) }),
+            StatTileItem(
+                "Base image size",
+                value: base?.sizeBytes.map { Formatting.byteSize($0) } ?? "None"),
+            StatTileItem("Project images", value: "\(model.projectImages.count)"),
+            StatTileItem(
+                "Free disk", value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown"
+            ),
+        ]
     }
 
     // MARK: Empty state
@@ -42,38 +80,32 @@ struct ImagesPage: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: Tokens.Spacing.l) {
-            // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
-            Text("No Linux base image yet. Aviary needs one to start runs.")
-                .avStyle("body")
-                .foregroundStyle(Color.av.textSecondary)
-                .multilineTextAlignment(.center)
-            buildControls(title: "Build Image")
+        SectionCard("Base image") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+                // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
+                EmptyNote("No Linux base image yet. Aviary needs one to start runs.")
+                buildControls(title: "Build Image")
+            }
         }
-        .frame(maxWidth: 420)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: Base image
 
     private var baseCard: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-            Text("Base image").avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
-            if let base = model.baseImage {
-                ImageStatusBadge(
-                    shownStatus(base), version: versionText(base.version))
-                imageTable(base)
-            } else {
-                ImageStatusBadge(model.isBuilding ? .building : .missing)
-            }
-            buildControls(title: baseButtonTitle)
-            if let text = lastBuildText {
-                Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+        SectionCard("Base image") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+                if let base = model.baseImage {
+                    ImageStatusBadge(shownStatus(base), version: versionText(base.version))
+                    imageTable(base)
+                } else {
+                    ImageStatusBadge(model.isBuilding ? .building : .missing)
+                }
+                buildControls(title: baseButtonTitle)
+                if let text = lastBuildText {
+                    Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Tokens.Spacing.l)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
     }
 
     private var baseButtonTitle: String {
@@ -88,6 +120,8 @@ struct ImagesPage: View {
                 Button("Cancel") { Task { await model.cancelBuild() } }
             } else {
                 Button(title) { Task { await model.buildBase() } }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.av.accent)
                     .disabled(!model.activeRuns.isEmpty)
             }
             if let free = model.freeDiskBytes {
@@ -99,6 +133,7 @@ struct ImagesPage: View {
                 Text("A run is active. Stop it before building.")
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -115,33 +150,35 @@ struct ImagesPage: View {
 
     // MARK: Project images
 
-    @ViewBuilder private var projectList: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-            Text("Project images").avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
+    private var projectList: some View {
+        SectionCard("Project images") {
             if model.projectImages.isEmpty {
                 // Spec is silent: the text. Project images are built at run start (S8).
-                Text("Project images appear here after a run builds one.")
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
+                EmptyNote("Project images appear here after a run builds one.")
             } else {
-                ForEach(Array(model.projectImages.enumerated()), id: \.offset) { _, image in
-                    projectCard(image)
+                VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
+                    ForEach(Array(model.projectImages.enumerated()), id: \.offset) {
+                        index, image in
+                        if index > 0 { Divider().overlay(Color.av.separator) }
+                        projectEntry(image)
+                    }
                 }
             }
         }
     }
 
-    private func projectCard(_ image: ImageSummary) -> some View {
+    private func projectEntry(_ image: ImageSummary) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text("\(image.projectId ?? "Project") · \(image.agentId)")
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-            ImageStatusBadge(shownStatus(image), version: versionText(image.version))
+            HStack(spacing: Tokens.Spacing.s) {
+                Text("\(image.projectId ?? "Project") · \(image.agentId)")
+                    .avStyle("bodyStrong")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: Tokens.Spacing.s)
+                ImageStatusBadge(shownStatus(image), version: versionText(image.version))
+            }
             imageTable(image)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Tokens.Spacing.l)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
     }
 
     // MARK: Shared pieces

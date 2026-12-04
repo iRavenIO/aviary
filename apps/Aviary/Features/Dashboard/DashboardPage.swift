@@ -4,18 +4,26 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The first screen of the preview (ruling S2), top to bottom: the preview notice, the state of
-/// the background service, the base image, the active runs, and how to start a run. This is
-/// not the per-run Dashboard tab of spec 5.6.
+/// The first screen of the preview (rulings S2 and G4), top to bottom: the title row with the
+/// state of the background service, the preview notice, the numbers that matter (runs now,
+/// changes to review, disk), the newest runs, then the changes waiting and the service beside
+/// the base image and how to start a run. This is not the per-run Dashboard tab of spec 5.6.
+/// It shows only what the app model already holds; it asks the daemon nothing.
 struct DashboardPage: View {
     let model: AppModel
     /// Opens another page of the window (the base image action lives on Images).
     var open: (SidebarPage) -> Void = { _ in }
+    /// The clock for the row times. Tests pass a fixed one.
+    var now: () -> Date = { Date() }
 
     /// Exact words of ruling S3.
     static let noticeTitle = "Preview build"
     static let noticeBody =
         "This build does not keep Aviary's main security promise. The network of a run is not controlled, and your keys are not kept out of the VM. Use it only with projects and keys you would give the agent directly."
+
+    /// How many of the newest runs the page lists.
+    // Spec is silent: the number of runs in the Recent runs card.
+    static let recentCount = 5
 
     var body: some View {
         // No scroll view while the page fits: the render tests cannot draw one.
@@ -28,59 +36,199 @@ struct DashboardPage: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
-            PageHeader(title: "Dashboard")
-                .padding(.bottom, Tokens.Spacing.s)
-            notice
-            serviceCard
-            baseImageCard
-            runsCard
-            startCard
-        }
-        .padding(Tokens.Spacing.contentPadding)
-        .frame(maxWidth: 760, alignment: .topLeading)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    // MARK: Notice
-
-    // Always visible and has no close control (ruling S3).
-    private var notice: some View {
-        HStack(alignment: .top, spacing: Tokens.Spacing.m) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(Color.av.relaxed)
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                Text(Self.noticeTitle)
-                    .avStyle("bodyStrong")
-                    .foregroundStyle(Color.av.textPrimary)
-                Text(Self.noticeBody)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+            PageTitleRow("Dashboard", subtitle: runsNowSentence) {
+                StateBadge(serviceHeadline, tone: serviceTone)
+            }
+            .padding(.bottom, Tokens.Spacing.s)
+            // Always visible and has no close control (ruling S3).
+            NoticeCard(
+                title: Self.noticeTitle, message: Self.noticeBody,
+                symbol: "exclamationmark.triangle", tone: Color.av.relaxed)
+            StatTileRow(tiles)
+            recentCard
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Tokens.Spacing.cardGap) {
+                    leftColumn.column()
+                    rightColumn.column()
+                }
+                VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+                    leftColumn
+                    rightColumn
+                }
             }
         }
-        .cardStyle(border: Color.av.relaxed)
-        .accessibilityElement(children: .combine)
+        .pageColumn()
+    }
+
+    private var leftColumn: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+            changesCard
+            serviceCard
+        }
+    }
+
+    private var rightColumn: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+            baseImageCard
+            startCard
+        }
+    }
+
+    // MARK: Numbers
+
+    private var runningCount: Int { model.runs.filter { $0.state == .running }.count }
+    private var standbyCount: Int { model.runs.filter { $0.state == .paused }.count }
+    private var startingCount: Int {
+        model.runs.filter { $0.state == .queued || $0.state == .starting }.count
+    }
+
+    /// The runs whose change chip has rows waiting. The chips are those the Runs page has
+    /// already asked for; the Dashboard asks the daemon nothing.
+    private var runsWithChanges: [(run: RunSummary, chip: RunChangeChip)] {
+        newestRuns(model.runs).compactMap { run in
+            let chip = model.changes.chip(for: run)
+            return chip.toReview > 0 ? (run, chip) : nil
+        }
+    }
+
+    private var changesToReview: Int { runsWithChanges.reduce(0) { $0 + $1.chip.toReview } }
+
+    /// The disk the runs take, from the sizes the daemon last measured; nil when none is known.
+    private var runDiskBytes: Int64? {
+        let sizes = model.runs.compactMap(\.diskBytes)
+        return sizes.isEmpty ? nil : sizes.reduce(0, +)
+    }
+
+    private var tiles: [StatTileItem] {
+        var items = [
+            StatTileItem(
+                "Running", value: "\(runningCount)",
+                detail: startingCount > 0 ? "\(startingCount) starting" : nil,
+                tone: runningCount > 0 ? Color.av.stateRunning : nil),
+            StatTileItem(
+                "On standby", value: "\(standbyCount)",
+                tone: standbyCount > 0 ? Color.av.statePaused : nil),
+            StatTileItem(
+                "Changes to review", value: "\(changesToReview)",
+                detail: runsWithChanges.isEmpty ? nil : Self.inRuns(runsWithChanges.count),
+                tone: changesToReview > 0 ? Color.av.accentChart : nil),
+            StatTileItem(
+                "Free disk", value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown"
+            ),
+        ]
+        if let used = runDiskBytes {
+            items.append(StatTileItem("Used by runs", value: Formatting.byteSize(used)))
+        }
+        return items
+    }
+
+    static func inRuns(_ count: Int) -> String { count == 1 ? "In 1 run" : "In \(count) runs" }
+
+    /// The line under the title: what runs now, in words.
+    var runsNowSentence: String {
+        switch model.activeRunCount {
+        case 0: return "No run is active."
+        case 1: return "1 run is active."
+        case let n: return "\(n) runs are active."
+        }
+    }
+
+    // MARK: Recent runs
+
+    private func newestRuns(_ runs: [RunSummary]) -> [RunSummary] {
+        // A run without a start time is queued and counts as the newest (ruling E73).
+        runs.sorted { ($0.startedAt ?? .max) > ($1.startedAt ?? .max) }
+    }
+
+    private var recentCard: some View {
+        SectionCard("Recent runs") {
+            let recent = Array(newestRuns(model.runs).prefix(Self.recentCount))
+            if recent.isEmpty {
+                EmptyNote(Self.noRunsSentence)
+            } else {
+                VStack(spacing: Tokens.Spacing.s) {
+                    ForEach(recent, id: \.id) { run in
+                        RunListRow(
+                            run: run, now: now(), chip: model.changes.chip(for: run),
+                            selected: false, onOpen: { openRun(run) })
+                    }
+                }
+            }
+        } accessory: {
+            if !model.runs.isEmpty { CardLink("Show all") { open(.runs) } }
+        }
+    }
+
+    static let noRunsSentence = "No run has started yet."
+
+    /// Opens a run on the Runs page, as a click in the Runs list does.
+    private func openRun(_ run: RunSummary) {
+        model.selectedRunID = run.id
+        open(.runs)
+    }
+
+    // MARK: Changes
+
+    private var changesCard: some View {
+        SectionCard("Changes to review") {
+            if runsWithChanges.isEmpty {
+                EmptyNote(Self.noChangesSentence)
+            } else {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                    ForEach(runsWithChanges.prefix(Self.recentCount), id: \.run.id) { entry in
+                        changeRow(entry.run, chip: entry.chip)
+                    }
+                }
+            }
+        } accessory: {
+            if !runsWithChanges.isEmpty { CardLink("Open Review") { open(.review) } }
+        }
+    }
+
+    static let noChangesSentence = "No changes are waiting for review."
+
+    private func changeRow(_ run: RunSummary, chip: RunChangeChip) -> some View {
+        Button {
+            openRun(run)
+        } label: {
+            HStack(spacing: Tokens.Spacing.s) {
+                Text(
+                    RunTitle.title(
+                        agent: RunsRowMapper.agentName(run.agentId), project: run.projectId)
+                )
+                .avStyle("body")
+                .foregroundStyle(Color.av.textPrimary)
+                .lineLimit(1)
+                Spacer(minLength: Tokens.Spacing.s)
+                ChangeStatusChip(
+                    RunsRowMapper.changeStatus(chip), toReview: chip.toReview,
+                    applied: chip.applied)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            "\(RunTitle.title(agent: RunsRowMapper.agentName(run.agentId), project: run.projectId)), "
+                + "\(RunsRowMapper.changeText(chip)). Open the run.")
     }
 
     // MARK: Service
 
     private var serviceCard: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            CardTitle("Background service")
-            HStack(spacing: Tokens.Spacing.s) {
-                Circle().fill(serviceTone).frame(width: 8, height: 8)
+        SectionCard("Background service") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 Text(serviceHeadline)
-                    .avStyle("body")
+                    .avStyle("bodyStrong")
                     .foregroundStyle(Color.av.textPrimary)
+                if let detail = serviceDetail {
+                    Text(detail)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if let detail = serviceDetail {
-                Text(detail)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
-            }
+            .accessibilityElement(children: .combine)
         }
-        .cardStyle()
-        .accessibilityElement(children: .combine)
     }
 
     private var serviceHeadline: String {
@@ -113,23 +261,34 @@ struct DashboardPage: View {
     // MARK: Base image
 
     private var baseImageCard: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            CardTitle("Base image")
-            Text(baseImageSentence)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-            if let action = baseImageAction {
-                Button {
-                    open(.images)
-                } label: {
-                    Text(action)
-                        .avStyle("bodyStrong")
-                        .foregroundStyle(Color.av.accentChart)
+        SectionCard("Base image") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                if let status = baseImageStatus, let base = model.baseImage {
+                    ImageStatusBadge(status, version: base.version > 0 ? "v\(base.version)" : nil)
                 }
-                .buttonStyle(.plain)
+                Text(baseImageSentence)
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let action = baseImageAction {
+                    CardLink(action) { open(.images) }
+                }
             }
         }
-        .cardStyle()
+    }
+
+    private var baseImageStatus: ImageStatus? {
+        if case .unreachable = model.service { return nil }
+        if model.isBuilding { return .building }
+        switch model.baseImage?.status {
+        case .ready: return .ready
+        case .building: return .building
+        case .outdated: return .outdated
+        case .buildFailed: return .buildFailed
+        case .missing: return .missing
+        case .inUse: return .inUse
+        case nil: return nil
+        }
     }
 
     private var baseImageSentence: String {
@@ -163,42 +322,6 @@ struct DashboardPage: View {
 
     // MARK: Runs
 
-    private var runsCard: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            CardTitle("Active runs")
-            Text(runCountSentence)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-            ForEach(Array(model.activeRuns.prefix(3)), id: \.id) { run in
-                HStack(spacing: Tokens.Spacing.s) {
-                    Text(
-                        RunTitle.title(
-                            agent: Self.agentName(run.agentId), project: run.projectId)
-                    )
-                    .avStyle("bodyStrong")
-                    .foregroundStyle(Color.av.textPrimary)
-                    Spacer(minLength: 0)
-                    Text(
-                        [Self.stateWord(run.state), model.duration(of: run)]
-                            .compactMap { $0 }.joined(separator: ", ")
-                    )
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .cardStyle()
-    }
-
-    private var runCountSentence: String {
-        switch model.activeRunCount {
-        case 0: return "No run is active."
-        case 1: return "1 run is active."
-        case let n: return "\(n) runs are active."
-        }
-    }
-
     static func agentName(_ id: String) -> String {
         id == "claude-code" ? "Claude Code" : id
     }
@@ -218,61 +341,47 @@ struct DashboardPage: View {
     // MARK: Start a run
 
     private var startCard: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            CardTitle("Start a run")
-            Text("Open a terminal in a project folder and type:")
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-            HStack(spacing: Tokens.Spacing.m) {
-                Text(model.displayCommand)
-                    .avStyle("mono")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .textSelection(.enabled)
-                Spacer(minLength: 0)
-                Button {
-                    let board = NSPasteboard.general
-                    board.clearContents()
-                    board.setString(model.displayCommand, forType: .string)
-                } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
-                        .avStyle("bodyStrong")
-                        .foregroundStyle(Color.av.accentChart)
+        SectionCard("Start a run") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                Text("Open a terminal in a project folder and type:")
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Tokens.Spacing.m) {
+                    Text(model.displayCommand)
+                        .avStyle("mono")
+                        .foregroundStyle(Color.av.textPrimary)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Button {
+                        let board = NSPasteboard.general
+                        board.clearContents()
+                        board.setString(model.displayCommand, forType: .string)
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                            .avStyle("bodyStrong")
+                            .foregroundStyle(Color.av.accentChart)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy the command")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Copy the command")
+                .padding(Tokens.Spacing.s)
+                .background(
+                    Color.av.bgRaised, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
             }
-            .padding(Tokens.Spacing.s)
-            .background(
-                Color.av.bgRaised, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
         }
-        .cardStyle()
-    }
-}
-
-private struct CardTitle: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .avStyle("section")
-            .foregroundStyle(Color.av.textTertiary)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
 extension View {
-    /// A card of the Dashboard: padded, on `bgCard`, with an optional coloured edge.
-    fileprivate func cardStyle(border: Color? = nil) -> some View {
-        self
-            .padding(Tokens.Spacing.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Tokens.Radius.card)
-                    .strokeBorder(border ?? Color.av.separator, lineWidth: border == nil ? 1 : 1.5)
-            )
+    /// One column of the two-column part of the Dashboard: never narrower than
+    /// `PageLayout.columnMinWidth`, and asking for no more, so the page shows two columns
+    /// whenever two fit.
+    fileprivate func column() -> some View {
+        frame(
+            minWidth: PageLayout.columnMinWidth, idealWidth: PageLayout.columnMinWidth,
+            maxWidth: .infinity, alignment: .topLeading)
     }
 }

@@ -3,7 +3,8 @@ import AviaryAppCore
 import SwiftUI
 import Testing
 
-/// Renders the Settings page in both colour schemes to `.build/render/`. It checks only that each
+/// Renders the Settings page in both colour schemes to `.build/render/`, with (ruling G4) an
+/// empty and a full model at the normal and the narrowest width. It checks only that each
 /// image is a non-empty PNG; looks are judged by a person. The model comes from
 /// `ModelFixture`, so no daemon, process or real folder is involved.
 @MainActor @Suite struct SettingsRenderTests {
@@ -39,7 +40,28 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         try render(
             SettingsPage(model: model, loginItem: FakeLoginItem(), defaults: defaults),
-            name: "settings", scheme: scheme, height: 1000)
+            name: "settings", scheme: scheme, height: 1100)
+    }
+
+    private func renderPage(_ model: AppModel, name: String, scheme: ColorScheme) throws {
+        let suite = "av-settings-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let page = SettingsPage(model: model, loginItem: FakeLoginItem(), defaults: defaults)
+        try render(page, name: name, scheme: scheme, height: 1100)
+        try render(
+            page, name: "\(name)-narrow", scheme: scheme, width: PageFixture.narrowWidth,
+            height: 1300)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func emptyModel(scheme: ColorScheme) async throws {
+        try renderPage(try await PageFixture.emptyModel(), name: "settings-empty", scheme: scheme)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func fullModel(scheme: ColorScheme) async throws {
+        try renderPage(try await PageFixture.fullModel(), name: "settings-full", scheme: scheme)
     }
 
     @Test func fakeLoginItemIsUsed() async throws {
@@ -50,7 +72,7 @@ import Testing
         let model = try await ModelFixture.model(configFileExists: true)
         try render(
             SettingsPage(model: model, loginItem: fake, defaults: defaults),
-            name: "settings-approval", scheme: .dark, height: 1000)
+            name: "settings-approval", scheme: .dark, height: 1100)
         #expect(fake.calls.isEmpty)
         #expect(AppPresence.hideFromDock(in: defaults))
     }

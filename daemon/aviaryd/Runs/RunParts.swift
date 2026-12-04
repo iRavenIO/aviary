@@ -33,6 +33,10 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var agentArguments: [String]
     /// `run.agent.skipPermissions`: the run adds the agent's `skipPermissionsArgs` (C18).
     public var skipPermissions: Bool
+    /// `run.agent.model` and `run.agent.effort` as the file holds them (amendment C33). They are
+    /// checked again against the agent's definition at launch; a value that fails is not passed.
+    public var agentModel: String?
+    public var agentEffort: String?
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -55,8 +59,11 @@ public struct FrozenRunConfig: Sendable, Equatable {
         vmLocalNames: [String] = CloneWalk.defaultVMLocalNames, exclude: [String] = [],
         image: RunImageSettings = RunImageSettings(),
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
-        configHash: String = "", network: ConfigRun.Network = ConfigRun.Network()
+        configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
+        agentModel: String? = nil, agentEffort: String? = nil
     ) {
+        self.agentModel = agentModel
+        self.agentEffort = agentEffort
         self.network = network
         self.profile = profile
         self.filesystemMode = filesystemMode
@@ -131,13 +138,17 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var resumeArgs: [String]?
     /// The definition's `launch.continueArgs` (ruling E81).
     public var continueArgs: [String]?
+    /// How the agent takes a model and an effort level (amendment C33).
+    public var modelOptions: AgentModelOptions
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
         persist: [String] = [], credentials: [RunAgentCredential] = [],
         rules: [GatewayRule] = [], skipPermissionsArgs: [String] = [],
-        resumeArgs: [String]? = nil, continueArgs: [String]? = nil
+        resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
+        modelOptions: AgentModelOptions = .none
     ) {
+        self.modelOptions = modelOptions
         self.resumeArgs = resumeArgs
         self.continueArgs = continueArgs
         self.skipPermissionsArgs = skipPermissionsArgs
@@ -147,6 +158,46 @@ public struct RunAgentLaunch: Sendable, Equatable {
         self.argv = argv
         self.environment = environment
         self.persist = persist
+    }
+}
+
+extension RunAgentLaunch {
+    /// The arguments for `run.agent.model` and `run.agent.effort` (amendment C33), and one
+    /// warning for each stored value that is not passed: a value that fails the check, an effort
+    /// outside the definition's list, or a value for an agent whose definition takes none. The
+    /// values were checked when they were saved; this check runs again so that a file edited by
+    /// hand can never put an option or a second argument on the agent's command line.
+    public func modelArguments(model: String?, effort: String?) -> (
+        arguments: [String], warnings: [String]
+    ) {
+        var arguments: [String] = []
+        var warnings: [String] = []
+        if let model {
+            if let added = modelOptions.modelArguments(model) {
+                arguments += added
+            } else {
+                warnings.append(
+                    modelOptions.takesModel
+                        ? "The model in run.agent.model is not valid, so it is not passed to "
+                            + "\(displayName)."
+                        : "\(displayName) takes no model setting, so run.agent.model is not passed."
+                )
+            }
+        }
+        if let effort {
+            if let added = modelOptions.effortArguments(effort) {
+                arguments += added
+            } else {
+                warnings.append(
+                    modelOptions.takesEffort
+                        ? "The effort in run.agent.effort is not one of "
+                            + modelOptions.effortLevels.joined(separator: ", ")
+                            + ", so it is not passed to \(displayName)."
+                        : "\(displayName) takes no effort setting, so run.agent.effort is not "
+                            + "passed.")
+            }
+        }
+        return (arguments, warnings)
     }
 }
 

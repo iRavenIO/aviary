@@ -161,4 +161,84 @@ import Testing
         let with = SessionUse(events: [Self.event(1, .context, ["costUsd": .string("0.5")])])
         #expect(with.agentLines.contains { $0.key == "Cost" })
     }
+
+    // MARK: Tokens (ruling G1)
+
+    @Test func cacheReadAndWriteAreSeparateAndTotalled() {
+        let use = SessionUse(events: [
+            Self.event(
+                1, .context,
+                [
+                    "inputTokens": .int(10), "outputTokens": .int(5),
+                    "cacheReadTokens": .int(3), "cacheWriteTokens": .int(4),
+                ]),
+            Self.event(2, .context, ["inputTokens": .int(20), "cacheReadTokens": .int(100)]),
+        ])
+        #expect(use.cacheReadTokens == 103)
+        #expect(use.cacheWriteTokens == 4)
+        #expect(use.cachedTokens == 107)
+        #expect(use.totalTokens == 142)
+        #expect(
+            use.tokenLines.map(\.key) == ["Input", "Output", "Cache read", "Cache write", "Total"])
+        #expect(use.tokenLines.map(\.value) == ["30", "5", "103", "4", "142"])
+    }
+
+    @Test func unreportedTokensAreNilNotZero() {
+        let none = SessionUse(events: [Self.event(1, .net, ["bytesUp": .int(1)])])
+        #expect(none.cacheReadTokens == nil && none.cacheWriteTokens == nil)
+        #expect(none.totalTokens == nil)
+        #expect(none.tokenLines.allSatisfy { $0.value == SessionText.notReported })
+        let some = SessionUse(events: [Self.event(1, .context, ["outputTokens": .int(7)])])
+        #expect(some.inputTokens == nil)
+        #expect(some.cacheReadTokens == nil && some.cacheWriteTokens == nil)
+        #expect(some.cachedTokens == nil)
+        #expect(some.totalTokens == 7)
+        #expect(some.tokenLines.first { $0.key == "Cache write" }?.value == "Not reported")
+    }
+
+    @Test func sideCallsAndSubagentsCountInTheTokens() {
+        let use = SessionUse(events: [
+            Self.event(
+                1, .context,
+                ["model": .string("main"), "inputTokens": .int(100), "cacheWriteTokens": .int(50)]),
+            Self.event(
+                2, .context,
+                [
+                    "model": .string("small"), "inputTokens": .int(10), "outputTokens": .int(2),
+                    "side": .int(1),
+                ]),
+            Self.event(
+                3, .context,
+                ["model": .string("main"), "outputTokens": .int(30), "cacheReadTokens": .int(8)]),
+        ])
+        #expect(use.inputTokens == 110)
+        #expect(use.outputTokens == 32)
+        #expect(use.cacheReadTokens == 8 && use.cacheWriteTokens == 50)
+        #expect(use.totalTokens == 200)
+        #expect(use.model == "main")
+    }
+
+    @Test func perModelLinesAreOrderedLargestFirst() {
+        let use = SessionUse(events: [
+            Self.event(1, .context, ["model": .string("haiku"), "inputTokens": .int(40)]),
+            Self.event(2, .context, ["model": .string("opus"), "inputTokens": .int(1_500)]),
+            Self.event(3, .context, ["model": .string("sonnet"), "outputTokens": .int(40)]),
+            Self.event(4, .context, ["model": .string("opus"), "cacheReadTokens": .int(500)]),
+            Self.event(5, .context, ["model": .string("nothing")]),
+            Self.event(6, .context, ["inputTokens": .int(9)]),
+        ])
+        #expect(
+            use.modelTokens == [
+                ModelTokens(model: "opus", total: 2_000), ModelTokens(model: "haiku", total: 40),
+                ModelTokens(model: "sonnet", total: 40),
+            ])
+        #expect(use.modelTokenLines.map(\.value) == ["2K", "40", "40"])
+        #expect(use.totalTokens == 2_089)
+        let one = SessionUse(events: [
+            Self.event(1, .context, ["model": .string("opus"), "inputTokens": .int(1)]),
+            Self.event(2, .context, ["model": .string("opus"), "inputTokens": .int(2)]),
+        ])
+        #expect(one.modelTokens.count == 1)
+        #expect(one.modelTokenLines.isEmpty)
+    }
 }

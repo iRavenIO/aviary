@@ -375,4 +375,11 @@ extension LiveDaemonClient: RunPolicyClient {
         let request = SetAgentPermissionsRequest(runId: runId, mode: mode)
         return try await perform(retry: false) { try await $0.setAgentPermissions(request) }
     }
+
+    public func setAgentModel(runId: String, model: String?, effort: String?) async throws
+        -> SetAgentModelReply
+    {
+        let request = SetAgentModelRequest(runId: runId, model: model, effort: effort)
+        return try await perform(retry: false) { try await $0.setAgentModel(request) }
+    }
 }

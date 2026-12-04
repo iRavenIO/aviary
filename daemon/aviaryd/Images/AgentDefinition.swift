@@ -59,24 +59,55 @@ public struct AgentDefinition: Sendable, Equatable {
         /// Arguments that continue the agent's latest session, used when no session id is stored
         /// (ruling E81). Nil when the agent cannot.
         public let continueArgs: [String]?
+        /// Arguments that choose the agent's model (amendment C33). `{model}` is one whole element
+        /// and stands for the value, which `AgentModelValue.isValid` checks first. Nil when the
+        /// agent takes no model setting.
+        public let modelArgs: [String]?
+        /// Model names the app suggests; the person may write another valid one. Empty when the
+        /// definition suggests none.
+        public let models: [String]
+        /// Arguments that choose the agent's effort level (amendment C33). `{effort}` is one whole
+        /// element. Nil when the agent takes no effort setting.
+        public let effortArgs: [String]?
+        /// The effort levels the agent accepts; only these are ever passed. Empty exactly when
+        /// `effortArgs` is nil.
+        public let effortLevels: [String]
 
         /// The text in `resumeArgs` that the session id replaces.
         public static let sessionPlaceholder = "{session}"
+        /// The element of `modelArgs` that the model replaces.
+        public static let modelPlaceholder = "{model}"
+        /// The element of `effortArgs` that the effort level replaces.
+        public static let effortPlaceholder = "{effort}"
 
         /// The keys of the object.
         public static let knownKeys: Set<String> = [
-            "argv", "skipPermissionsArgs", "rootEnv", "resumeArgs", "continueArgs",
+            "argv", "skipPermissionsArgs", "rootEnv", "resumeArgs", "continueArgs", "modelArgs",
+            "models", "effortArgs", "effortLevels",
         ]
 
         public init(
             argv: [String], skipPermissionsArgs: [String] = [], rootEnv: [String: String] = [:],
-            resumeArgs: [String]? = nil, continueArgs: [String]? = nil
+            resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
+            modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
+            effortLevels: [String] = []
         ) {
+            self.modelArgs = modelArgs
+            self.models = models
+            self.effortArgs = effortArgs
+            self.effortLevels = effortLevels
             self.argv = argv
             self.skipPermissionsArgs = skipPermissionsArgs
             self.rootEnv = rootEnv
             self.resumeArgs = resumeArgs
             self.continueArgs = continueArgs
+        }
+
+        /// How the agent takes a model and an effort level.
+        public var modelOptions: AgentModelOptions {
+            AgentModelOptions(
+                modelArgs: modelArgs, models: models, effortArgs: effortArgs,
+                effortLevels: effortLevels)
         }
     }
 
@@ -251,9 +282,48 @@ public struct AgentDefinition: Sendable, Equatable {
         if let continued, continued.isEmpty || continued.contains(where: \.isEmpty) {
             throw invalid("\"launch.continueArgs\" is empty or holds an empty string")
         }
+        let modelArgs = try placeholderArgs(block, "modelArgs", Launch.modelPlaceholder)
+        let models =
+            block["models"] == nil ? [] : try strings(block["models"], path: "launch.models")
+        if let bad = models.first(where: { !AgentModelValue.isValid($0) }) {
+            throw invalid("\"launch.models\" holds \"\(bad)\", which is not a valid model name")
+        }
+        if !models.isEmpty, modelArgs == nil {
+            throw invalid("\"launch.models\" needs \"launch.modelArgs\"")
+        }
+        let effortArgs = try placeholderArgs(block, "effortArgs", Launch.effortPlaceholder)
+        let levels =
+            block["effortLevels"] == nil
+            ? [] : try strings(block["effortLevels"], path: "launch.effortLevels")
+        if let bad = levels.first(where: { !AgentModelValue.isValid($0) }) {
+            throw invalid("\"launch.effortLevels\" holds \"\(bad)\", which is not a valid level")
+        }
+        guard (effortArgs == nil) == levels.isEmpty else {
+            throw invalid(
+                "\"launch.effortArgs\" and a non-empty \"launch.effortLevels\" go together")
+        }
         return Launch(
             argv: argv, skipPermissionsArgs: skip, rootEnv: env, resumeArgs: resume,
-            continueArgs: continued)
+            continueArgs: continued, modelArgs: modelArgs, models: models, effortArgs: effortArgs,
+            effortLevels: levels)
+    }
+
+    /// Reads `modelArgs` or `effortArgs`: no empty element, and `placeholder` exactly once as a
+    /// whole element, so the value is always one argument of its own and never part of another
+    /// (amendment C33).
+    private static func placeholderArgs(
+        _ block: [String: Any], _ key: String, _ placeholder: String
+    ) throws -> [String]? {
+        guard block[key] != nil else { return nil }
+        let list = try strings(block[key], path: "launch.\(key)")
+        let whole = list.filter { $0 == placeholder }.count
+        let inside = list.filter { $0 != placeholder && $0.contains(placeholder) }.count
+        guard !list.contains(where: \.isEmpty), whole == 1, inside == 0 else {
+            throw invalid(
+                "\"launch.\(key)\" must hold \"\(placeholder)\" exactly once, as a whole element, "
+                    + "and no empty string")
+        }
+        return list
     }
 
     private static func strings(_ value: Any?, path: String) throws -> [String] {
@@ -281,5 +351,76 @@ public struct AgentDefinition: Sendable, Equatable {
 
     private static func invalid(_ reason: String) -> AviaryError {
         AviaryError(.internal, message: "The agent definition is not valid: \(reason).")
+    }
+}
+
+/// The check every model name and effort level passes before it is saved and again before it
+/// reaches a command line (amendment C33): 1 to 64 ASCII letters, digits, `.`, `-`, `_`, `[` or
+/// `]`, not starting with `-`. So a value is never empty, never an option, and never holds a
+/// space, `=`, a line break, NUL, a shell character or a character outside ASCII.
+public enum AgentModelValue {
+    /// The most bytes in a value.
+    public static let maxLength = 64
+
+    public static func isValid(_ text: String) -> Bool {
+        let bytes = Array(text.utf8)
+        guard (1...maxLength).contains(bytes.count), bytes[0] != UInt8(ascii: "-") else {
+            return false
+        }
+        return bytes.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
+                UInt8(ascii: "0")...UInt8(ascii: "9"):
+                return true
+            case UInt8(ascii: "."), UInt8(ascii: "-"), UInt8(ascii: "_"), UInt8(ascii: "["),
+                UInt8(ascii: "]"):
+                return true
+            default:
+                return false
+            }
+        }
+    }
+}
+
+/// How an agent takes a model and an effort level (amendment C33), from its definition's
+/// `launch` block. `none` for an agent that takes neither.
+public struct AgentModelOptions: Sendable, Equatable {
+    public var modelArgs: [String]?
+    public var models: [String]
+    public var effortArgs: [String]?
+    public var effortLevels: [String]
+
+    public static let none = AgentModelOptions()
+
+    public init(
+        modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
+        effortLevels: [String] = []
+    ) {
+        self.modelArgs = modelArgs
+        self.models = models
+        self.effortArgs = effortArgs
+        self.effortLevels = effortLevels
+    }
+
+    /// True when the agent takes a model.
+    public var takesModel: Bool { modelArgs != nil }
+    /// True when the agent takes an effort level.
+    public var takesEffort: Bool { effortArgs != nil && !effortLevels.isEmpty }
+
+    /// `modelArgs` with `model` in place of `{model}`, or nil when the agent takes no model or
+    /// the value is not valid. The check runs here again, at launch, whatever was checked when
+    /// the value was saved.
+    public func modelArguments(_ model: String) -> [String]? {
+        guard let modelArgs, AgentModelValue.isValid(model) else { return nil }
+        return modelArgs.map { $0 == AgentDefinition.Launch.modelPlaceholder ? model : $0 }
+    }
+
+    /// `effortArgs` with `effort` in place of `{effort}`, or nil when the agent takes no effort
+    /// or the value is not one of `effortLevels`.
+    public func effortArguments(_ effort: String) -> [String]? {
+        guard let effortArgs, AgentModelValue.isValid(effort), effortLevels.contains(effort) else {
+            return nil
+        }
+        return effortArgs.map { $0 == AgentDefinition.Launch.effortPlaceholder ? effort : $0 }
     }
 }

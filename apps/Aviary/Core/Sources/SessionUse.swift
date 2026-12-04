@@ -13,7 +13,14 @@ public struct SessionUse: Sendable, Equatable {
     public var toolCalls: Int?
     public var inputTokens: Int64?
     public var outputTokens: Int64?
+    /// Cache read and cache write together; the Agent group shows it as "Cached tokens".
     public var cachedTokens: Int64?
+    public var cacheReadTokens: Int64?
+    public var cacheWriteTokens: Int64?
+    /// Input, output, cache read and cache write together; nil when no event reported any.
+    public var totalTokens: Int64?
+    /// The tokens of each model of the run, largest total first.
+    public var modelTokens: [ModelTokens] = []
     public var costUsd: Double?
 
     // Host numbers (from `net` and `blocked` events).
@@ -30,7 +37,10 @@ public struct SessionUse: Sendable, Equatable {
         var toolCount = 0
         var input: Int64?
         var output: Int64?
-        var cached: Int64?
+        var cacheRead: Int64?
+        var cacheWrite: Int64?
+        var total: Int64?
+        var perModel: [String: Int64] = [:]
         var cost: Double?
 
         for event in events {
@@ -42,10 +52,21 @@ public struct SessionUse: Sendable, Equatable {
                 if !Self.isSide(event), newestContext.map({ event.id >= $0.id }) ?? true {
                     newestContext = event
                 }
-                input = Self.add(input, Self.count(event, TraceKeys.inputTokens))
-                output = Self.add(output, Self.count(event, TraceKeys.outputTokens))
-                cached = Self.add(cached, Self.count(event, TraceKeys.cacheReadTokens))
-                cached = Self.add(cached, Self.count(event, TraceKeys.cacheWriteTokens))
+                // Every model call counts, side calls and subagents included (ruling G1).
+                let counts = [
+                    TraceKeys.inputTokens, TraceKeys.outputTokens, TraceKeys.cacheReadTokens,
+                    TraceKeys.cacheWriteTokens,
+                ].map { Self.count(event, $0) }
+                input = Self.add(input, counts[0])
+                output = Self.add(output, counts[1])
+                cacheRead = Self.add(cacheRead, counts[2])
+                cacheWrite = Self.add(cacheWrite, counts[3])
+                let eventTotal = counts.reduce(nil as Int64?) { Self.add($0, $1) }
+                total = Self.add(total, eventTotal)
+                // Spec is silent: a call that names no model is left out of the per-model lines.
+                if let name = Self.text(event, TraceKeys.model), let eventTotal {
+                    perModel[name] = Self.clampedAdd(perModel[name] ?? 0, eventTotal)
+                }
                 cost = Self.add(cost, Self.money(event, TraceKeys.costUsd))
             case .net, .blocked:
                 if event.kind == .net { requests = Self.clampedAdd(requests, 1) }
@@ -65,7 +86,12 @@ public struct SessionUse: Sendable, Equatable {
         toolCalls = toolCount > 0 ? toolCount : nil
         inputTokens = input
         outputTokens = output
-        cachedTokens = cached
+        cacheReadTokens = cacheRead
+        cacheWriteTokens = cacheWrite
+        cachedTokens = Self.add(cacheRead, cacheWrite)
+        totalTokens = total
+        modelTokens = perModel.map { ModelTokens(model: $0.key, total: $0.value) }
+            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.model < $1.model }
         costUsd = cost
     }
 
@@ -155,6 +181,17 @@ public struct SessionUse: Sendable, Equatable {
     }
 }
 
+/// The tokens one model used over a run.
+public struct ModelTokens: Sendable, Equatable {
+    public let model: String
+    public let total: Int64
+
+    public init(model: String, total: Int64) {
+        self.model = model
+        self.total = total
+    }
+}
+
 /// How the session panel writes numbers for people.
 public enum SessionText {
     public static let notReported = "Not reported"
@@ -233,12 +270,30 @@ extension SessionUse {
             line("Model", model),
             line("Turns", turns.map { String($0) }),
             line("Tool calls", toolCalls.map { String($0) }),
-            line("Tokens in", inputTokens.map(SessionText.compact)),
-            line("Tokens out", outputTokens.map(SessionText.compact)),
-            line("Cached tokens", cachedTokens.map(SessionText.compact)),
         ]
         if let costUsd { lines.append(line("Cost", SessionText.cost(costUsd))) }
         return lines
+    }
+
+    /// The lines of the Tokens group (ruling G1): sums over every model call of the run. A number
+    /// no event carried reads "Not reported", never 0. No cost is computed here.
+    public var tokenLines: [SessionLine] {
+        func line(_ key: String, _ value: Int64?) -> SessionLine {
+            SessionLine(key: key, value: value.map(SessionText.compact) ?? SessionText.notReported)
+        }
+        return [
+            line("Input", inputTokens),
+            line("Output", outputTokens),
+            line("Cache read", cacheReadTokens),
+            line("Cache write", cacheWriteTokens),
+            line("Total", totalTokens),
+        ]
+    }
+
+    /// One line per model with its total, only when the run used more than one model.
+    public var modelTokenLines: [SessionLine] {
+        guard modelTokens.count > 1 else { return [] }
+        return modelTokens.map { SessionLine(key: $0.model, value: SessionText.compact($0.total)) }
     }
 
     /// The lines of the Host group. `duration` is the run's duration as text, when known.

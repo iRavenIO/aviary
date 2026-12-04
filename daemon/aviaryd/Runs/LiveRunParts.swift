@@ -518,7 +518,8 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
             rules: AgentRules.builtIn(definition.rules),
             skipPermissionsArgs: definition.launch?.skipPermissionsArgs ?? [],
             resumeArgs: definition.launch?.resumeArgs,
-            continueArgs: definition.launch?.continueArgs)
+            continueArgs: definition.launch?.continueArgs,
+            modelOptions: definition.launch?.modelOptions ?? .none)
     }
 }
 
@@ -694,7 +695,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             exclude: run.security?.exclude ?? [], image: image,
             effectiveConfig: try Self.record(config.canonicalJSON),
             configOrigins: try Self.record(config.originsJSON), configHash: config.configHash,
-            network: run.network ?? ConfigRun.Network())
+            network: run.network ?? ConfigRun.Network(),
+            agentModel: run.agent?.model, agentEffort: run.agent?.effort)
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`

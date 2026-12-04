@@ -7,18 +7,18 @@ import SwiftUI
     import AppKit
 #endif
 
-/// The Credentials section of Settings (plan M6b task 1). It lists the slots and has two ways to
+/// The Credentials card of Settings (plan M6b task 1). It lists the slots and has two ways to
 /// add one. The secret field has no echo and is cleared by the model after every save.
 struct CredentialsSection: View {
     let model: CredentialsModel
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text("Credentials").avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
+        SectionCard("Credentials") {
             VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
                 if !model.isAvailable {
-                    note("The Aviary service is not available, so credentials cannot be shown.")
+                    EmptyNote(
+                        "The Aviary service is not available, so credentials cannot be shown.")
                 } else {
                     slotList
                     chooser
@@ -28,10 +28,6 @@ struct CredentialsSection: View {
                     }
                 }
             }
-            .padding(.horizontal, Tokens.Spacing.l)
-            .padding(.vertical, Tokens.Spacing.m)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
         }
         .task { await model.refresh() }
         // The field's own String copy cannot be wiped, so do not keep a typed token around when
@@ -46,11 +42,11 @@ struct CredentialsSection: View {
 
     @ViewBuilder private var slotList: some View {
         if model.credentials.isEmpty {
-            note("No credential is stored. Add one below.")
+            EmptyNote("No credential is stored. Add one below.")
         } else {
             ForEach(model.credentials, id: \.slot) { slot in
                 HStack(spacing: Tokens.Spacing.l) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                         Text(slot.label).avStyle("body").foregroundStyle(Color.av.textPrimary)
                         Text("\(slot.slot) \u{2022} \(slot.hosts.joined(separator: ", "))")
                             .avStyle("mono").foregroundStyle(Color.av.textSecondary)
@@ -100,7 +96,7 @@ struct CredentialsSection: View {
             @Bindable var bound = model
             SecureField("Secret", text: $bound.secret)
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 420)
+                .frame(maxWidth: PageLayout.columnMinWidth)
             HStack(spacing: Tokens.Spacing.s) {
                 Button("Save") { Task { await model.save() } }
                     .disabled(model.isBusy)

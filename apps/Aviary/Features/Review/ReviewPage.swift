@@ -3,8 +3,9 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Review page of the sidebar: the runs that have a change set, newest first. A row opens the
-/// Review window of that run, as the chip of the Runs page does.
+/// The Review page of the sidebar (ruling G4): the numbers first, then the runs that have a change
+/// set, newest first, in one card. A row opens the Review window of that run, as the chip of the
+/// Runs page does.
 struct ReviewPage: View {
     let model: AppModel
     @State private var list: ReviewListModel
@@ -23,11 +24,11 @@ struct ReviewPage: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-            PageHeader(title: "Review")
-            content
+        // No scroll view while the page fits: the render tests cannot draw one.
+        ViewThatFits(in: .vertical) {
+            page.frame(maxHeight: .infinity, alignment: .top)
+            ScrollView { page }
         }
-        .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
         .task(id: model.runs) { await list.refresh(runs: model.runs) }
@@ -48,18 +49,44 @@ struct ReviewPage: View {
 
     static let refreshInterval: Double = 5
 
-    @ViewBuilder private var content: some View {
-        if list.items.isEmpty {
-            EmptyState(message: Text(Self.emptyMessage))
-        } else {
-            ScrollView {
-                VStack(spacing: Tokens.Spacing.s) {
-                    ForEach(list.items) { item in
-                        row(item)
+    private var page: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+            PageTitleRow("Review", subtitle: Self.subtitle)
+                .padding(.bottom, Tokens.Spacing.s)
+            if list.items.isEmpty {
+                SectionCard("Runs with changes") {
+                    EmptyNote(Self.emptyMessage)
+                }
+            } else {
+                StatTileRow(tiles)
+                SectionCard("Runs with changes") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(list.items.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { Divider().overlay(Color.av.separator) }
+                            row(item)
+                        }
                     }
                 }
             }
         }
+        .pageColumn()
+    }
+
+    static let subtitle =
+        "The changes runs made to a copy of your project. Open one to apply or discard it."
+
+    /// The numbers first (ruling G4): runs whose set still waits, the changes in them, and sets decided.
+    private var tiles: [StatTileItem] {
+        let waiting = list.items.filter { $0.state == .pending || $0.state == .partial }
+        let changes = waiting.reduce(0) { $0 + $1.changeCount }
+        let decided = list.items.count - waiting.count
+        return [
+            StatTileItem(
+                "Runs waiting", value: "\(waiting.count)",
+                tone: waiting.isEmpty ? nil : Color.av.accentChart),
+            StatTileItem("Changes waiting", value: "\(changes)"),
+            StatTileItem("Decided", value: "\(decided)"),
+        ]
     }
 
     static let emptyMessage = "No run has changes to review."
@@ -71,7 +98,7 @@ struct ReviewPage: View {
             HStack(spacing: Tokens.Spacing.m) {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                     Text(item.projectName)
-                        .avStyle("body")
+                        .avStyle("bodyStrong")
                         .foregroundStyle(Color.av.textPrimary)
                     Text(endedText(item))
                         .avStyle("caption")
@@ -88,9 +115,8 @@ struct ReviewPage: View {
                 .avStyle("caption")
                 .foregroundStyle(status(item).usesAccent ? Color.av.accent : Color.av.textSecondary)
             }
-            .padding(Tokens.Spacing.m)
+            .padding(.vertical, Tokens.Spacing.s)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -1,5 +1,6 @@
 import AviaryConfig
 import AviaryGateway
+import AviaryImages
 import AviaryKit
 import AviaryStorage
 import AviaryTestSupport
@@ -122,7 +123,8 @@ private final class PolicyPusher: RunGatewayPushing {
 
     private func setup(
         state: RunState = .running, active: Bool = true, live: Bool = true,
-        sendError: AviaryError? = nil, effectiveConfig: RecordJSON? = nil
+        sendError: AviaryError? = nil, effectiveConfig: RecordJSON? = nil,
+        agentOptions: AgentModelOptions = .none
     ) throws -> Setup {
         let runs = FakeRuns(order: Shared([]))
         let id = FakeRuns.newID()
@@ -138,7 +140,7 @@ private final class PolicyPusher: RunGatewayPushing {
         var services = fixture.services
         services.allow = LiveAllowRules(
             store: services.config, root: ConfigRoot(path: fixture.box.sandbox.root),
-            gateways: pusher, database: database)
+            gateways: pusher, database: database, agentOptions: { _ in agentOptions })
         return Setup(
             fixture: fixture, pusher: pusher,
             api: DaemonAPI(services: services, state: ServeState()), id: id, home: home,
@@ -382,6 +384,142 @@ private final class PolicyPusher: RunGatewayPushing {
         #expect(throws: AviaryError.self) {
             try set("run:\n  agent:\n    skipPermissions: 3\n", true)
         }
+    }
+
+    // MARK: Model and effort (amendment C33)
+
+    private static let modelOptions = AgentModelOptions(
+        modelArgs: ["--model", "{model}"], models: ["opus", "sonnet"],
+        effortArgs: ["--effort", "{effort}"], effortLevels: ["low", "medium", "high"])
+
+    private func model(_ s: Setup, model: String?, effort: String?, run: RunID? = nil) async
+        -> Result<SetAgentModelReply, AviaryError>
+    {
+        let body = try! XPCEnvelope.encode(
+            SetAgentModelRequest(runId: (run ?? s.id).rawValue, model: model, effort: effort))
+        return decode(
+            SetAgentModelReply.self, await raw { s.api.setAgentModel(request: body, reply: $0) })
+    }
+
+    @Test func theModelAndEffortAreSavedShownAndClearedWithOneEventEach() async throws {
+        let s = try setup(agentOptions: Self.modelOptions)
+        let first = try await policy(s).get()
+        #expect(first.agentModel == nil && first.agentEffort == nil)
+        #expect(first.agentModels == ["opus", "sonnet"])
+        #expect(first.agentEffortLevels == ["low", "medium", "high"])
+
+        let set = try await model(s, model: "claude-opus-4-1[1m]", effort: "high").get()
+        #expect(
+            set
+                == SetAgentModelReply(
+                    runId: s.id.rawValue, model: "claude-opus-4-1[1m]", effort: "high"))
+        let text = try s.text()
+        #expect(text.contains("model: \"claude-opus-4-1[1m]\""))
+        #expect(text.contains("effort: \"high\""))
+        let shown = try await policy(s).get()
+        #expect(shown.agentModel == "claude-opus-4-1[1m]" && shown.agentEffort == "high")
+
+        // Nil leaves a value alone; an empty string removes it from the file.
+        let cleared = try await model(s, model: "", effort: nil).get()
+        #expect(cleared.model == nil && cleared.effort == "high")
+        #expect(!(try s.text().contains("model:")))
+        #expect(try s.text().contains("effort: \"high\""))
+        _ = try await model(s, model: nil, effort: "").get()
+        #expect(!(try s.text().contains("effort:")))
+        let after = try await policy(s).get()
+        #expect(after.agentModel == nil && after.agentEffort == nil)
+
+        let events = try await s.events()
+        #expect(events.count == 3)
+        #expect(events.allSatisfy { $0.attrs?.noteValue == "agent-model-changed" })
+        #expect(
+            events[0].attrs
+                == .object([
+                    "note": .string("agent-model-changed"), "modelFrom": .null,
+                    "modelTo": .string("claude-opus-4-1[1m]"), "effortFrom": .null,
+                    "effortTo": .string("high"),
+                ]))
+        // A running run is not touched: nothing reaches its gateway or its agent.
+        #expect(s.pusher.sent.withLock { $0 }.isEmpty)
+        #expect(s.fixture.runs.active.withLock { $0 } == [s.id])
+        #expect(s.fixture.order.withLock { $0 }.isEmpty)
+        // The same values again: no write and no event.
+        let unchanged = try s.text()
+        _ = try await model(s, model: "", effort: "").get()
+        #expect(try s.text() == unchanged)
+        #expect(try await s.events().count == 3)
+        await s.close()
+    }
+
+    /// Security negative test: no value that could become an option, a second argument or a
+    /// YAML trick is saved; the file and the events stay as they were.
+    @Test func aBadModelOrEffortIsRefusedAndChangesNothing() async throws {
+        let s = try setup(agentOptions: Self.modelOptions)
+        let before = try s.text()
+        let badModels = [
+            "-x", "--dangerously-skip-permissions", "a b", "a=b", "opus\n", "opus\nrun:", "op\0us",
+            "$(id)", "`id`", "a;b", "a|b", "a'b", "a\"b", "a\\b", "a#b", "a: b", "*x", "&x", "!x",
+            String(repeating: "a", count: 65), "\u{043E}pus", "\u{FF4F}pus", "opus\u{2010}4",
+            "\u{2013}x",
+        ]
+        for bad in badModels {
+            let result = await model(s, model: bad, effort: "high")
+            #expect(failure(result)?.code == .invalidState, "\(bad.debugDescription)")
+            #expect(failure(result)?.message.contains(bad) == false)
+        }
+        for bad in ["max", "HIGH", "high ", "-high", "high\n", ""] where !bad.isEmpty {
+            #expect(failure(await model(s, model: "opus", effort: bad))?.code == .invalidState)
+        }
+        #expect(try s.text() == before)
+        #expect(try await s.events().isEmpty)
+        #expect(
+            failure(await model(s, model: "opus", effort: nil, run: FakeRuns.newID()))?.code
+                == .notFound)
+        await s.close()
+
+        // An agent whose definition names neither takes neither, but may still clear them.
+        let none = try setup()
+        #expect(failure(await model(none, model: "opus", effort: nil))?.code == .invalidState)
+        #expect(failure(await model(none, model: nil, effort: "high"))?.code == .invalidState)
+        #expect(try await model(none, model: "", effort: "").get().model == nil)
+        let policy = try await policy(none).get()
+        #expect(policy.agentModels == nil && policy.agentEffortLevels == nil)
+        #expect(try await none.events().isEmpty)
+        await none.close()
+    }
+
+    @Test func theModelFileEditorKeepsOtherLinesAndRefusesOddLayouts() throws {
+        func set(_ text: String, _ key: String, _ value: String?) throws -> String {
+            try AgentPermissionFile.setting(
+                key, to: value.map { .string($0) }, in: text, path: "/p.yaml")
+        }
+        #expect(try set("", "model", "opus") == "run:\n  agent:\n    model: \"opus\"\n")
+        #expect(
+            try set("run:\n  agent:\n    skipPermissions: true\n", "model", "[x]")
+                == "run:\n  agent:\n    model: \"[x]\"\n    skipPermissions: true\n")
+        #expect(
+            try set("run:\n  agent:\n    model: opus # mine\n    args: [a]\n", "model", "sonnet")
+                == "run:\n  agent:\n    model: \"sonnet\" # mine\n    args: [a]\n")
+        #expect(
+            try set("run:\n  agent:\n    model: opus\n    args: [a]\n", "model", nil)
+                == "run:\n  agent:\n    args: [a]\n")
+        #expect(try set("name: x\n", "effort", nil) == "name: x\n")
+        // Removing the last key takes the empty `agent` and `run` with it.
+        #expect(try set("name: x\nrun:\n  agent:\n    model: opus\n", "model", nil) == "name: x\n")
+        #expect(
+            try set("run:\n  profile: strict\n  agent:\n    effort: high\n", "effort", nil)
+                == "run:\n  profile: strict\n")
+        #expect(try set("run:\n  agent:\n    model: opus\n", "model", nil) == "")
+        #expect(throws: AviaryError.self) {
+            try set("run:\n  agent:\n    model: >-\n      opus\n", "model", "sonnet")
+        }
+        #expect(throws: AviaryError.self) {
+            try set("run:\n  agent:\n    model: >-\n      opus\n", "model", nil)
+        }
+        #expect(throws: AviaryError.self) {
+            try set("run:\n  agent:\n    model: [a, b]\n", "model", "sonnet")
+        }
+        #expect(throws: AviaryError.self) { try set("run: {agent: {model: a}}\n", "model", nil) }
     }
 
     /// Review L3: the value the run already has is no change: nothing is sent, saved or written.

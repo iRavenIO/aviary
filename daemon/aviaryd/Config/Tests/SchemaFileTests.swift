@@ -97,6 +97,13 @@ import Testing
         }
     }
 
+    /// Keys an amendment added after spec 13.4, with their levels. They are not in the 13.4
+    /// fixture, so the checks against it leave them out and check them here.
+    static let amendmentKeys: [String: [String]] = [
+        // Amendment C33.
+        "run.agent.model": ["A", "P"], "run.agent.effort": ["A", "P"],
+    ]
+
     @Test func everyFixtureKeyIsInTheSharedDefinitions() throws {
         let set = try SchemaSet.load()
         let rows = try KeyReference.load()
@@ -117,8 +124,14 @@ import Testing
             for level in ["G", "A", "P", "R"] {
                 let expected = rows.filter { $0.key.hasPrefix(section + ".") }
                     .filter { $0.levels.contains(level) }.map { JSONValue.string($0.key) }
+                let allowed = def.node["x-aviary-allowed-keys"]?[level]
+                let amended = Self.amendmentKeys.filter { $0.key.hasPrefix(section + ".") }
+                    .filter { $0.value.contains(level) }.keys
+                var listed: [JSONValue] = []
+                if case .array(let all)? = allowed { listed = all }
+                for key in amended { #expect(listed.contains(.string(key)), "\(key) at \(level)") }
                 #expect(
-                    def.node["x-aviary-allowed-keys"]?[level] == .array(expected),
+                    listed.filter { item in !amended.contains { item == .string($0) } } == expected,
                     "\(section): allowed keys of level \(level)")
             }
         }

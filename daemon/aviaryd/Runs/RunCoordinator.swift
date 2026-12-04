@@ -251,6 +251,13 @@ public actor RunCoordinator {
         session.pendingDecision = decision
         session.warnings = warnings
         session.resumeArgs = resume?.arguments ?? []
+        // Amendment C33: checked again here; a stored value that fails is noted, never passed.
+        let model = launch.modelArguments(model: config.agentModel, effort: config.agentEffort)
+        session.modelArgs = model.arguments
+        for warning in model.warnings {
+            session.warnings.append(warning)
+            note(session, warning)
+        }
         var row = Self.row(session, state: phase == .queued ? .queued : .starting)
         if let source = resume?.source {
             // E81: title and pin carry over.
@@ -1460,8 +1467,9 @@ public actor RunCoordinator {
             // The placeholders come last, so no other variable can replace one.
             environment: Self.environment(s).merging(s.gatewayEnvironment) { _, new in new },
             // E81: the resume arguments come after the agent's own, before the person's.
+            // C33: the model and effort arguments come right after the agent's own.
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
-                + s.resumeArgs + s.config.agentArguments + s.request.arguments,
+                + s.modelArgs + s.resumeArgs + s.config.agentArguments + s.request.arguments,
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
             persist: keepsState(s) ? s.launch.persist : [])
     }

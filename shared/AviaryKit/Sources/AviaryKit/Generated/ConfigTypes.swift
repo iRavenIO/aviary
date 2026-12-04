@@ -901,18 +901,28 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     public struct Agent: Codable, Sendable, Equatable, Hashable {
         /// Added before the user's own arguments.
         public var args: [String]?
+        /// The agent's effort level, one of the agent definition's effortLevels; passed through its
+        /// effortArgs.
+        public var effort: String?
         /// Section 12.1.
         public var importSettings: Bool?
+        /// The agent's model, passed through the agent definition's modelArgs. Letters, digits,
+        /// '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.
+        public var model: String?
         /// Section 12.1.
         public var skipPermissions: Bool?
 
         public init(
             args: [String]? = nil,
+            effort: String? = nil,
             importSettings: Bool? = nil,
+            model: String? = nil,
             skipPermissions: Bool? = nil
         ) {
             self.args = args
+            self.effort = effort
             self.importSettings = importSettings
+            self.model = model
             self.skipPermissions = skipPermissions
         }
     }
@@ -1162,10 +1172,24 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.agent.effort",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.agent.importSettings",
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.model",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -1647,10 +1671,24 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.agent.effort",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.agent.importSettings",
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.model",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2070,10 +2108,24 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "agents.*.run.agent.effort",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "agents.*.run.agent.importSettings",
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.model",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2551,10 +2603,24 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.agent.effort",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.agent.importSettings",
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.model",
+            keyClass: .run,
+            levels: [.agent, .project],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(

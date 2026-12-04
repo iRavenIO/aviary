@@ -660,6 +660,24 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> SetAgentModelReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(SetAgentModelRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            return try await services.allow.setAgentModel(
+                model: parsed.model, effort: parsed.effort, run: run)
+        }
+    }
+
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

@@ -6,8 +6,8 @@ import SwiftUI
     import AppKit
 #endif
 
-/// The Settings page (plan M6, S13): where the files are and what the model knows, and since
-/// M6b the credentials. It has no control for the network.
+/// The Settings page (plan M6, S13; ruling G4): where the files are and what the model knows,
+/// and since M6b the credentials, each in a card of its own. It has no control for the network.
 struct SettingsPage: View {
     let model: AppModel
     @State private var credentials: CredentialsModel
@@ -46,35 +46,66 @@ struct SettingsPage: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-            PageHeader(title: "Settings")
-            group("General") {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+            PageTitleRow("Settings", subtitle: "Aviary \(model.appVersion)")
+                .padding(.bottom, Tokens.Spacing.s)
+            StatTileRow(tiles)
+            SectionCard("General") {
                 generalRows
             }
-            group("Files") {
-                fileRow(
-                    title: "config.yaml", path: model.configFilePath,
-                    note: model.configFileExists ? nil : "Not created yet",
-                    button: "Open", enabled: model.configFileExists
-                ) { open(model.configFilePath) }
-                fileRow(
-                    title: "Data folder", path: model.dataFolderPath, note: nil,
-                    button: "Show in Finder", enabled: true
-                ) { reveal(model.dataFolderPath) }
+            SectionCard("Files") {
+                VStack(alignment: .leading, spacing: 0) {
+                    fileRow(
+                        title: "config.yaml", path: model.configFilePath,
+                        note: model.configFileExists ? nil : "Not created yet",
+                        button: "Open", enabled: model.configFileExists
+                    ) { open(model.configFilePath) }
+                    Divider().overlay(Color.av.separator)
+                    fileRow(
+                        title: "Data folder", path: model.dataFolderPath, note: nil,
+                        button: "Show in Finder", enabled: true
+                    ) { reveal(model.dataFolderPath) }
+                }
             }
             CredentialsSection(model: credentials)
-            group("Storage") {
-                KeyValueTable(rows: storageRows)
+            SectionCard("Storage") {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                    KeyValueTable(rows: storageRows)
+                    // ADR 0007. The numbers are starting values, not settings. As sentences,
+                    // so they wrap at the window's smallest width.
+                    ForEach(Self.storageLimits, id: \.self) { line in
+                        Text(line)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
-            group("About") {
+            SectionCard("About") {
                 KeyValueTable(rows: aboutRows)
             }
             Text("Network settings arrive with a later step.")
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
         }
-        .padding(Tokens.Spacing.contentPadding)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .pageColumn()
+    }
+
+    /// The numbers first (ruling G4): the service, free disk and whether the configuration file
+    /// exists.
+    private var tiles: [StatTileItem] {
+        [
+            StatTileItem(
+                "Background service", value: model.daemonInfo == nil ? "Not running" : "Running",
+                detail: model.daemonInfo.map { "Version \($0.daemonVersion)" },
+                tone: model.daemonInfo == nil ? Color.av.degraded : Color.av.stateRunning),
+            StatTileItem(
+                "Free disk", value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown"
+            ),
+            StatTileItem(
+                "config.yaml", value: model.configFileExists ? "Created" : "Not created",
+                detail: model.configFileExists ? nil : "Aviary uses its defaults"),
+        ]
     }
 
     // MARK: General
@@ -97,6 +128,7 @@ struct SettingsPage: View {
             if let message = loginMessage {
                 HStack(spacing: Tokens.Spacing.m) {
                     Text(message).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button("Open Login Items Settings") {
                         LiveLoginItemControl.openSystemSettings()
                     }
@@ -104,8 +136,6 @@ struct SettingsPage: View {
                 }
             }
         }
-        .frame(minHeight: Tokens.RowHeight.tableRow)
-        .padding(.vertical, Tokens.Spacing.xs)
     }
 
     /// One line when the login item failed or waits for approval.
@@ -135,16 +165,15 @@ struct SettingsPage: View {
         [
             KeyValueRow(
                 key: "Free space",
-                value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown"),
-            // ADR 0007. The numbers are starting values, not settings.
-            KeyValueRow(
-                key: "Build limit",
-                value: "A build does not start below the base image size plus 5 GB free."),
-            KeyValueRow(key: "Run limit", value: "A run does not start below 5 GB free."),
-            KeyValueRow(
-                key: "Pause limit", value: "Running VMs are paused below 2 GB free."),
+                value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown")
         ]
     }
+
+    static let storageLimits = [
+        "Build limit: a build does not start below the base image size plus 5 GB free.",
+        "Run limit: a run does not start below 5 GB free.",
+        "Pause limit: running VMs are paused below 2 GB free.",
+    ]
 
     private var aboutRows: [KeyValueRow] {
         [
@@ -161,26 +190,12 @@ struct SettingsPage: View {
 
     // MARK: Pieces
 
-    private func group<Content: View>(
-        _ title: String, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text(title).avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
-            VStack(alignment: .leading, spacing: 0) { content() }
-                .padding(.horizontal, Tokens.Spacing.l)
-                .padding(.vertical, Tokens.Spacing.s)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
-        }
-    }
-
     private func fileRow(
         title: String, path: String, note: String?, button: String, enabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
         HStack(spacing: Tokens.Spacing.l) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 Text(title).avStyle("body").foregroundStyle(Color.av.textPrimary)
                 Text(path).avStyle("mono").foregroundStyle(Color.av.textSecondary)
                     .textSelection(.enabled)
@@ -192,7 +207,7 @@ struct SettingsPage: View {
             Button(button, action: action).disabled(!enabled)
         }
         .frame(minHeight: Tokens.RowHeight.tableRow)
-        .padding(.vertical, Tokens.Spacing.xs)
+        .padding(.vertical, Tokens.Spacing.s)
     }
 
     private func open(_ path: String) {

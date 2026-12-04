@@ -182,6 +182,19 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(SetAgentModelRequest.self, from: request)
+        let result: Result<SetAgentModelReply, AviaryError> =
+            decoded.map {
+                .success(
+                    SetAgentModelReply(
+                        runId: $0.runId, model: $0.model?.isEmpty == true ? nil : $0.model,
+                        effort: $0.effort?.isEmpty == true ? nil : $0.effort))
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(RemoveRuleRequest.self, from: request)
         let result: Result<RemoveRuleReply, AviaryError>
@@ -441,7 +454,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 11)
+        XCTAssertEqual(ProtocolVersion.current, 12)
     }
 }
 

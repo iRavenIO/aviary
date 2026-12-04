@@ -559,3 +559,15 @@ Undo, apply after Undo, history and resume keep working. A run whose Changes are
 or that has no change set, is kept whole until the person decides or deletes it. Protocol 10,
 schema 6; the standby step moves to protocol 11. Reason: the owner saw runs that looked like
 4.4 GB each and a full disk (step 5b item F5, rulings E85 to E93).
+
+## C33. Model and effort of the agent (4 December 2026)
+
+Two new optional keys under `run.agent`, `model` and `effort`, at levels A and P. Each is 1 to
+64 ASCII letters, digits, `.`, `-`, `_`, `[` or `]` and does not start with `-`. The agent's
+definition says how the agent takes them: `launch.modelArgs` and `launch.effortArgs`, each with
+its placeholder as one whole argument, the effort levels the agent accepts, and the models the
+app suggests. An agent whose definition names none takes no setting. The daemon checks a value
+when it is saved and again at every start and Resume; a value that fails is not passed, and
+the run says so. A change holds from the next start or Resume; a running agent is not touched.
+XPC `setAgentModel`, protocol 12. Reason: the owner asked on 4 December 2026 to change model
+and effort from the app.
