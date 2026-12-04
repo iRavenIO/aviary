@@ -103,7 +103,7 @@ struct RunTerminalTab: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if model.hasDaemon {
             TerminalScreen(model: model, run: run)
-                .id(generation)
+                .id(TerminalToolbar.screenIdentity(generation: generation, state: run.state))
         } else {
             RunTabPlaceholder().padding(Tokens.Spacing.m)
         }
@@ -121,8 +121,9 @@ struct RunTerminalTab: View {
     }
 }
 
-/// The SwiftTerm view. It attaches when it appears, feeds the guarded output and sends the
-/// screen size and the keys.
+/// The SwiftTerm view. It attaches when it appears on a run that can be attached, feeds the
+/// guarded output and sends the screen size and the keys. The tab gives it a new identity when
+/// the run becomes attachable, so it is made again and attaches then.
 private struct TerminalScreen: NSViewRepresentable {
     let model: RunTerminalModel
     let run: RunSummary
@@ -134,7 +135,7 @@ private struct TerminalScreen: NSViewRepresentable {
         view.terminalDelegate = context.coordinator
         view.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
-        if Formatting.isActive(run.state) {
+        if TerminalToolbar.attachable(run.state) {
             Task { @MainActor in
                 model.attach { [weak view] data in
                     view?.feed(byteArray: [UInt8](data)[...])

@@ -281,9 +281,10 @@ extension LiveDaemonClient: TerminalClient {
 
 /// Which buttons of the Terminal tab work, from the run's state (ruling E79).
 public enum TerminalToolbar {
-    /// Play attaches to a live run. On an ended run it resumes instead (`playResumes`).
+    /// Play attaches to a run that can be attached. On an ended run it resumes instead
+    /// (`playResumes`); on a run that is queued or starting it waits.
     public static func playEnabled(_ state: RunState, attached: Bool) -> Bool {
-        Formatting.isActive(state) && !attached
+        attachable(state) && !attached
     }
 
     /// Whether Play on a run in `state` resumes it (ruling E81): it has ended.
@@ -295,6 +296,19 @@ public enum TerminalToolbar {
     }
 
     public static func stopEnabled(_ state: RunState) -> Bool { Formatting.isActive(state) }
+
+    /// True when the daemon lets a terminal attach: the run is Running or on standby. A run
+    /// that is queued or starting has no terminal yet, and the daemon refuses the attach.
+    public static func attachable(_ state: RunState) -> Bool {
+        state == .running || state == .paused
+    }
+
+    /// The identity of the terminal view. It changes with each Play and when the run becomes
+    /// attachable, so a tab opened on a run that was still starting gets a new view, which
+    /// attaches, the moment the run is Running.
+    public static func screenIdentity(generation: Int, state: RunState) -> String {
+        "\(generation)-\(attachable(state) ? "live" : "waiting")"
+    }
 
     /// Pause puts a Running run on standby (ruling E83). A run already on standby, or one that
     /// has not started or has ended, cannot be paused.

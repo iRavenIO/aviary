@@ -57,6 +57,7 @@ enum AppWindow {
 
 /// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column,
 /// and the right panel as an inspector (finding F4). The content column is a NavigationStack.
+/// The window has no toolbar (ruling E99): the panel toggles are in a row under the page.
 /// One model is made by the app and passed down.
 struct RootView: View {
     let model: AppModel
@@ -82,7 +83,7 @@ struct RootView: View {
         NavigationSplitView(columnVisibility: $navigation.sidebarVisibility) {
             SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
                 .shellPanelWidth(.leading)
-                // The shared toggle below replaces the system's, so both sides look alike.
+                // The shared toggles of `ShellPanelBar` replace the system's.
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack {
@@ -98,22 +99,25 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.av.bgWindow)
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    ShellPanelToggle(side: .leading, isShown: sidebarShown)
+                // Ruling E99: the two toggles sit in a thin row under the page, the sidebar's
+                // at the left end and the right panel's at the right end.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    ShellPanelBar(
+                        sidebarShown: sidebarShown, rightPanelShown: $navigation.rightPanelShown)
                 }
-                // On macOS an automatic item sits at the trailing edge of the toolbar.
-                ToolbarItem(placement: .automatic) {
-                    ShellPanelToggle(side: .trailing, isShown: $navigation.rightPanelShown)
-                }
+                .background(Color.av.bgWindow.ignoresSafeArea())
+                // The page goes up to the window's top edge. With the sidebar hidden the
+                // window's own buttons are over this column, so the page stays below them.
+                .ignoresSafeArea(.container, edges: sidebarShown.wrappedValue ? .top : [])
             }
         }
         .inspector(isPresented: $navigation.rightPanelShown) {
             ShellRightPanel(slot: rightPanel)
                 .shellPanelWidth(.trailing)
+                .ignoresSafeArea(.container, edges: .top)
         }
+        // Ruling E99: the window has no toolbar, so no bar lies over the page.
+        .toolbar(.hidden, for: .windowToolbar)
         .environment(rightPanel)
         // Spec 4.5: main window 1280 x 800 at first launch (set by the scene), minimum 1024 x 680.
         .frame(minWidth: 1024, minHeight: 680)

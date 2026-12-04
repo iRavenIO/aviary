@@ -438,6 +438,12 @@ does not report an open exchange, so standby waits for a turn end instead (E95);
 depend on timing fail when other processes push the load average above about 60 (the Go
 `TestSetMode...` tests and four `DiffRunnerTests`); they pass on a rerun when the load drops.
 
+On 4 December 2026, after two reviews, E98 was settled: a turn with no seen end never leads
+to standby by itself, and Pause by hand works 5 minutes after the last model request. The
+owner's findings of that day are ruling E99: the main window has no toolbar, the panel
+toggles are in a row under the page, the Terminal tab attaches when the run becomes Running,
+and a tab takes a click on its whole pill. None of E99 was run in the real app.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

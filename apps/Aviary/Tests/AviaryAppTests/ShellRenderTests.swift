@@ -84,18 +84,13 @@ import Testing
         #expect(slot.content == nil)
     }
 
-    /// The two toggles side by side, as at the two ends of the toolbar.
+    /// The row under the page with the two toggles at its two ends (ruling E99).
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func panelToggles(scheme: ColorScheme) throws {
-        let view = HStack {
-            ShellPanelToggle(side: .leading, isShown: .constant(true))
-            Spacer()
-            ShellPanelToggle(side: .trailing, isShown: .constant(true))
-        }
-        .padding(8)
-        .background(Color.av.bgWindow)
+        let view = ShellPanelBar(sidebarShown: .constant(true), rightPanelShown: .constant(true))
         try Self.render(
-            view, name: "shell-panel-toggles", scheme: scheme, width: 480, height: 44)
+            view, name: "shell-panel-toggles", scheme: scheme, width: 480,
+            height: ShellPanelMetrics.barHeight)
     }
 
     @Test func sidebarGroups() {

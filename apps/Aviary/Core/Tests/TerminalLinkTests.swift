@@ -143,6 +143,23 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
         #expect(TerminalGuestPolicy.clipboardRead() == nil)
     }
 
+    /// A tab opened on a run that is still starting attaches when the run is Running: the
+    /// view's identity changes then, and not between Running and standby.
+    @Test func theTerminalAttachesWhenTheRunBecomesRunning() {
+        #expect(!TerminalToolbar.attachable(.queued))
+        #expect(!TerminalToolbar.attachable(.starting))
+        #expect(TerminalToolbar.attachable(.running))
+        #expect(TerminalToolbar.attachable(.paused))
+        #expect(!TerminalToolbar.attachable(.completed))
+        #expect(!TerminalToolbar.playEnabled(.starting, attached: false))
+        let waiting = TerminalToolbar.screenIdentity(generation: 0, state: .starting)
+        let live = TerminalToolbar.screenIdentity(generation: 0, state: .running)
+        #expect(waiting != live)
+        #expect(TerminalToolbar.screenIdentity(generation: 0, state: .queued) == waiting)
+        #expect(TerminalToolbar.screenIdentity(generation: 0, state: .paused) == live)
+        #expect(TerminalToolbar.screenIdentity(generation: 1, state: .running) != live)
+    }
+
     @Test func playStopAndPause() {
         #expect(TerminalToolbar.playEnabled(.running, attached: false))
         #expect(!TerminalToolbar.playEnabled(.running, attached: true))

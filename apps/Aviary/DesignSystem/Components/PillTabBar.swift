@@ -41,7 +41,12 @@ public struct PillTabBar<ID: Hashable & Sendable>: View {
                     .padding(.vertical, Tokens.Spacing.xs + ComponentMetrics.tightPadding)
                     .background(
                         selected ? Color.av.accentSelected : Color.clear,
-                        in: RoundedRectangle(cornerRadius: Tokens.Radius.tabPill))
+                        in: RoundedRectangle(cornerRadius: Tokens.Radius.tabPill)
+                    )
+                    // The whole pill takes the click. Without this a plain button takes it only
+                    // on the drawn parts, so a click between the icon and the label, or in the
+                    // padding of a tab that is not selected, did nothing.
+                    .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.tabPill))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.title)

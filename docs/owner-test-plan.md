@@ -917,9 +917,23 @@ run `aviary shims install` again. SwiftTerm is pinned at 1.11.2.
 15. Ask the agent for a long task and press Pause while it works. Expected: "The agent is
     working. Pause when its turn ends." The run does not go to standby while the agent
     works, even past a minute.
+    Interrupt the agent (Esc) and wait five minutes. Expected: Pause works then. The run
+    does not go to standby by itself until a later turn of the agent has ended.
 16. Start runs until memory runs short. Expected: the waiting run names the runs that have
     no terminal open and suggests `aviary stop <id>`.
+17. Start a new session and stay on its Terminal tab. Expected: the agent's screen shows
+    as soon as the run is Running, without leaving the tab and coming back.
+18. Click the tabs (Terminal, Timeline, Network, Changes, Memory) anywhere on a tab: on the
+    icon, between the icon and the word, near the edge. Expected: each click changes the
+    tab at once.
+19. Look at the window's top. Expected: no dark bar; the page starts at the top edge. The
+    two panel buttons are bare icons in a thin row at the bottom of the page, the sidebar's
+    at the left and the right panel's at the right. Hide the sidebar. Expected: the page
+    moves below the red, yellow and green buttons and nothing lies under them. Drag the
+    window by its top edge. Expected: it moves.
 
 Not verified by anyone: real login items, real VM pause and resume, the real agent's resume
 flags, private sizes on another Mac, clean-up of a large real project, Ctrl-] in terminals
-other than Terminal and iTerm2's defaults, VoiceOver.
+other than Terminal and iTerm2's defaults, VoiceOver. Steps 17 to 19 were not run in the
+real app: the window without a toolbar, clicks on controls near the window's top edge and
+the attach of a run that was starting were checked only by build and unit tests.

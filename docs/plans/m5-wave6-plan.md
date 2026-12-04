@@ -508,7 +508,7 @@ round, W6-D8-FIX, closed all of them.
 - **E95** Standby never cuts a model request. The daemon cannot see an open exchange (the gateway writes a
   record only when one ends), so the standby clock is blocked while the agent's turn is in progress, from
   the first input or request after a turn end until the next turn end. With no turn end seen there is no
-  standby. Pause by hand during a turn is refused: "The agent is working. Pause when its turn ends."
+  standby by itself (E98 lets a Pause by hand through). Pause by hand during a turn is refused: "The agent is working. Pause when its turn ends."
   Reason: a frozen guest cannot answer the gateway's HTTP/2 PING, the connection is closed after about
   45 s, and the agent pays for the turn again.
 - **E96** The `capacity` hint of the step 4 review (M2) goes where it helps: a run waiting for memory shows
@@ -516,11 +516,25 @@ round, W6-D8-FIX, closed all of them.
   runs cannot fix carry no hint.
 - **E97** The run list keeps the word "Paused" (a run may be paused for sleep or low disk too); the Terminal
   tab says "Standby" and "Type to wake it."
-- **E98** (review of 4 December 2026) A turn whose end is never seen closes after 5 minutes with no input,
-  no output and no gateway record. Reason: a turn the person interrupts, a request that fails and an answer
-  that stops for another reason than `end_turn` send no turn end, so under E95 the run stayed awake and
-  Pause was refused until a later turn ended. An open request streams, so it is not silent that long. This
-  replaces the sentence of E95 "With no turn end seen there is no standby."
+- **E98** (two reviews of 4 December 2026) A turn whose end is never seen (the person interrupts it, a
+  request fails, an answer stops for another reason than `end_turn`) stays open for the standby clock, as
+  E95 says: the daemon cannot tell it from a long quiet request or a long quiet tool, and a run frozen in
+  its work has nothing to wake it. What changes is Pause by hand: it is refused only for 5 minutes after
+  the last model request (or the last submitted line); after that it works and ends the turn, because the
+  person decided. Other traffic and terminal output do not move that limit. Reason: the first form of
+  this ruling let the clock close a silent turn after 5 minutes; the independent review
+  (`.build/w6-e98-review.md`, not kept) showed that it froze a live request or a quiet tool with no wake
+  (M1, M2) and that any traffic kept a dead turn open (M3). Cost, accepted: after an interrupted turn the
+  run does not go on standby by itself until a later turn ends. Left open: a gateway record at the start
+  and the end of an exchange would let the clock know, with no guess (review M1, durable fix); an
+  `end_turn` of a subagent with tools closes the turn (review L5, not verified on a real run).
+- **E99** (owner, 4 December 2026) The main window has no toolbar. The two panel toggles are bare icons in
+  a thin row under the page: the sidebar's at the left end, the right panel's at the right end. The page
+  and the right panel go up to the window's top edge; with the sidebar hidden the page stays below the
+  window's own buttons. This changes the place E68 and F4 gave the toggles. Reason: the owner found the
+  dark bar at the top wasted space, and wanted the right panel's toggle on the right, with no circle.
+  The Terminal tab attaches when the run becomes Running (it attached once, while the run was still
+  starting, and the daemon refused), and a tab of the tab bar takes a click on its whole pill.
 
 ## 5. Not in this wave
 

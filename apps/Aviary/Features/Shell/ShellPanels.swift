@@ -35,11 +35,16 @@ enum ShellPanelMetrics {
     static let minWidth: CGFloat = 220
     static let idealWidth: CGFloat = 240
     static let maxWidth: CGFloat = 300
+    /// The row of the two toggles under the page, and one toggle in it.
+    static let barHeight: CGFloat = 26
+    static let toggleWidth: CGFloat = 30
+    static let toggleSymbolSize: CGFloat = 14
     /// Show and hide use one animation on both sides.
     static let animation: Animation = .default
 }
 
-/// The toolbar button that shows or hides one panel. One component for both sides.
+/// The button that shows or hides one panel. One component for both sides. It is a bare icon,
+/// with no border and no background (ruling E99).
 struct ShellPanelToggle: View {
     let side: ShellSide
     @Binding var isShown: Bool
@@ -48,11 +53,36 @@ struct ShellPanelToggle: View {
         Button {
             withAnimation(ShellPanelMetrics.animation) { isShown.toggle() }
         } label: {
-            Label(side.toggleLabel(shown: isShown), systemImage: side.symbol)
-                .labelStyle(.iconOnly)
+            Image(systemName: side.symbol)
+                .font(.system(size: ShellPanelMetrics.toggleSymbolSize))
+                .foregroundStyle(Color.av.textSecondary)
+                .frame(
+                    width: ShellPanelMetrics.toggleWidth, height: ShellPanelMetrics.barHeight
+                )
+                // The whole frame takes the click, not only the drawn lines of the icon.
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .help(side.toggleLabel(shown: isShown))
         .accessibilityLabel(side.toggleLabel(shown: isShown))
+    }
+}
+
+/// The row under the page that holds the two toggles (ruling E99): the sidebar's at the left
+/// end, the right panel's at the right end, each next to the panel it moves.
+struct ShellPanelBar: View {
+    @Binding var sidebarShown: Bool
+    @Binding var rightPanelShown: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ShellPanelToggle(side: .leading, isShown: $sidebarShown)
+            Spacer(minLength: 0)
+            ShellPanelToggle(side: .trailing, isShown: $rightPanelShown)
+        }
+        .padding(.horizontal, Tokens.Spacing.s)
+        .frame(height: ShellPanelMetrics.barHeight)
+        .background(Color.av.bgWindow)
     }
 }
 
