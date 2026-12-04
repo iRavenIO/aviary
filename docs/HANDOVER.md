@@ -450,6 +450,14 @@ pickers (protocol 12, amendment C33, from the next start), and redrew the Dashbo
 Settings and Review pages. Nothing of it was run in the real app; see section 17 of
 `docs/owner-test-plan.md`.
 
+Also on 4 December 2026, wave 8 (`docs/plans/m5-wave8-plan.md`, rulings H1 to H6) answered
+the owner's look at the preview: the right panel is a column of the Runs page only and the
+run list has a toggle; the Model picker lists more names and an "Other" entry; the terminal
+is more transparent; the pages use the whole width and the Dashboard shows more; the
+`context` event carries the sizes of the request's parts and the panel shows a context
+split; Settings can delete all ended runs. No protocol or schema change. Nothing of it was
+run in the real app; see section 18 of `docs/owner-test-plan.md`.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

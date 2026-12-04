@@ -54,6 +54,53 @@ public enum SessionSettingsText {
         return ids.map { ($0, agentValue($0)) }
     }
 
+    /// The last entry of the Model picker: it opens a field for any name (ruling H2).
+    public static let otherChoice = "Other"
+    /// The id of "Other". It holds a `*`, which no model name may hold, so it never meets a
+    /// real name.
+    public static let otherModelId = "*other"
+    public static let otherModelTitle = "Other model"
+    public static let otherModelPrompt = "Model name, such as claude-opus-5-5"
+    public static let otherModelEmpty = "Type a model name."
+    public static let otherModelInvalid =
+        "A model name has 1 to 64 letters, digits, '.', '-', '_', '[' or ']' and does not "
+        + "start with '-'."
+
+    /// The options of the Model picker: Default, the definition's names with readable labels,
+    /// the stored name as itself when the list does not hold it, and "Other" last (ruling H2).
+    public static func modelOptions(
+        list: [String], current: String?
+    ) -> [(id: String, title: String)] {
+        var out: [(id: String, title: String)] = [("", defaultChoice)]
+        var seen: Set<String> = [""]
+        for name in list where !name.isEmpty && !seen.contains(name) {
+            seen.insert(name)
+            out.append((name, modelLabel(name)))
+        }
+        if let current, !current.isEmpty, !seen.contains(current) {
+            out.append((current, agentValue(current)))
+        }
+        out.append((otherModelId, otherChoice))
+        return out
+    }
+
+    /// A readable label for a model name of the list. The definition keeps plain names (no
+    /// schema change), so the label is made here: `opus` gives "Opus", `claude-opus-5-5` gives
+    /// "Opus 5.5". Any other name shows as itself.
+    public static func modelLabel(_ name: String) -> String {
+        let parts = name.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        let isWord = { (s: String) in !s.isEmpty && s.allSatisfy { $0.isASCII && $0.isLowercase } }
+        let isNumber = { (s: String) in !s.isEmpty && s.allSatisfy { $0.isASCII && $0.isNumber } }
+        if parts.count == 1, isWord(name) { return name.prefix(1).uppercased() + name.dropFirst() }
+        if parts.count >= 3, parts[0] == "claude", isWord(parts[1]),
+            parts.dropFirst(2).allSatisfy(isNumber)
+        {
+            let family = parts[1].prefix(1).uppercased() + parts[1].dropFirst()
+            return family + " " + parts.dropFirst(2).joined(separator: ".")
+        }
+        return agentValue(name)
+    }
+
     public static func agentPermissionMode(_ mode: AgentPermissionMode) -> String {
         switch mode {
         case .ask: "Ask each time"
@@ -388,8 +435,78 @@ public final class SessionSettingsModel {
     /// Saves the agent's model; "" removes it. Only the model is sent. The picker shows the new
     /// value only after the reload, so on a refusal it stays on the stored one.
     public func setAgentModel(_ model: String) async {
-        guard canSetModel, !isBusy, model != (policy?.agentModel ?? "") else { return }
+        guard canSetModel, !isBusy, model != SessionSettingsText.otherModelId,
+            model != (policy?.agentModel ?? "")
+        else { return }
         await sendAgentModel(model: model, effort: nil)
+    }
+
+    /// Whether the field for a model outside the list is open (the person picked "Other").
+    public private(set) var isEnteringOtherModel = false
+    /// The text of the field for a model outside the list.
+    public var otherModelInput = ""
+    /// The reason the typed name cannot be sent, shown in the field's sheet; nil when none.
+    public private(set) var otherModelError: String?
+
+    /// The id the Model picker shows: "Other" while its field is open, else the stored name.
+    public var modelSelection: String {
+        isEnteringOtherModel ? SessionSettingsText.otherModelId : (policy?.agentModel ?? "")
+    }
+
+    /// Checks a model name before it is sent, with the daemon's own pattern (amendment C33):
+    /// 1 to 64 ASCII letters, digits, `.`, `-`, `_`, `[` or `]`, not starting with `-`.
+    /// Spaces around the name are dropped.
+    public static func check(modelName raw: String) -> HostCheck {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return .invalid(SessionSettingsText.otherModelEmpty) }
+        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_[]")
+        guard name.utf8.count <= 64, !name.hasPrefix("-"),
+            name.allSatisfy({ allowed.contains($0) })
+        else { return .invalid(SessionSettingsText.otherModelInvalid) }
+        return .valid(name)
+    }
+
+    /// The person picked an entry of the Model picker. "Other" opens the field; any other entry
+    /// closes it and is saved.
+    public func pickModel(_ id: String) async {
+        guard canSetModel else { return }
+        if id == SessionSettingsText.otherModelId {
+            otherModelInput = ""
+            otherModelError = nil
+            isEnteringOtherModel = true
+            return
+        }
+        isEnteringOtherModel = false
+        otherModelError = nil
+        await setAgentModel(id)
+    }
+
+    /// Closes the field without sending; the picker goes back to the stored name.
+    public func cancelOtherModel() {
+        isEnteringOtherModel = false
+        otherModelInput = ""
+        otherModelError = nil
+    }
+
+    /// Sends the typed name when it passes the check. The field closes once the daemon took it
+    /// and the policy was read again; a check failure or a refusal keeps it open with the
+    /// sentence.
+    public func submitOtherModel() async {
+        guard canSetModel, !isBusy else { return }
+        switch Self.check(modelName: otherModelInput) {
+        case .invalid(let reason):
+            otherModelError = reason
+        case .valid(let name):
+            otherModelError = nil
+            if name != (policy?.agentModel ?? "") {
+                await sendAgentModel(model: name, effort: nil)
+                if policy?.agentModel != name {
+                    otherModelError = errorText ?? Self.changeFailed
+                    return
+                }
+            }
+            cancelOtherModel()
+        }
     }
 
     /// Saves the agent's effort level; "" removes it. Only the effort is sent.

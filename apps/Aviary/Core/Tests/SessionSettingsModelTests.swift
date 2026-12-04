@@ -550,4 +550,110 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         #expect(SessionSettingsText.agentValue("a\u{202E}b") == "a<U+202E>b")
         #expect(SessionSettingsText.agentValue("") == "Default")
     }
+
+    // MARK: Ruling H2: labels, "Other" and names outside the list
+
+    @Test func theModelPickerHasLabelsAndOtherLast() {
+        let list = ["opus", "haiku", "claude-opus-5-5", "claude-fable-5-2", "my-model"]
+        let options = SessionSettingsText.modelOptions(list: list, current: nil)
+        #expect(options.map(\.id) == [""] + list + [SessionSettingsText.otherModelId])
+        #expect(
+            options.map(\.title) == [
+                "Default", "Opus", "Haiku", "Opus 5.5", "Fable 5.2", "my-model", "Other",
+            ])
+    }
+
+    @Test func aStoredNameOutsideTheListShowsAsItselfBeforeOther() {
+        let options = SessionSettingsText.modelOptions(
+            list: ["opus"], current: "claude-opus-4-1[1m]")
+        #expect(
+            options.map(\.id) == [
+                "", "opus", "claude-opus-4-1[1m]", SessionSettingsText.otherModelId,
+            ])
+        #expect(options[2].title == "claude-opus-4-1[1m]")
+        // A stored name that the list holds is not repeated.
+        let inList = SessionSettingsText.modelOptions(list: ["opus"], current: "opus")
+        #expect(inList.map(\.id) == ["", "opus", SessionSettingsText.otherModelId])
+    }
+
+    @Test func theOtherIdIsNeverAValidModelName() {
+        #expect(
+            SessionSettingsModel.check(modelName: SessionSettingsText.otherModelId)
+                == .invalid(SessionSettingsText.otherModelInvalid))
+    }
+
+    @Test func theModelNameCheckFollowsTheDaemonsPattern() {
+        for good in [
+            "opus", "claude-opus-5-5", "claude-opus-4-1[1m]", "a.b_c", "4", "[x]",
+            String(repeating: "a", count: 64),
+        ] {
+            #expect(SessionSettingsModel.check(modelName: good) == .valid(good), "\(good)")
+        }
+        #expect(SessionSettingsModel.check(modelName: "  opus \n") == .valid("opus"))
+        #expect(
+            SessionSettingsModel.check(modelName: "   ")
+                == .invalid(SessionSettingsText.otherModelEmpty))
+        for bad in [
+            "-opus", "opus model", "op/us", "opus;rm", "\u{00E9}t\u{00E9}", "a\"b", "a\nb",
+            String(repeating: "a", count: 65),
+        ] {
+            #expect(
+                SessionSettingsModel.check(modelName: bad)
+                    == .invalid(SessionSettingsText.otherModelInvalid), "\(bad)")
+        }
+    }
+
+    @Test func pickingOtherOpensTheFieldAndSendsNothing() async {
+        let (model, client) = await make(Self.policy(model: "alpha"))
+        await model.pickModel(SessionSettingsText.otherModelId)
+        #expect(model.isEnteringOtherModel)
+        #expect(model.modelSelection == SessionSettingsText.otherModelId)
+        #expect(client.agentModelCalls.isEmpty)
+        model.cancelOtherModel()
+        #expect(!model.isEnteringOtherModel && model.modelSelection == "alpha")
+    }
+
+    @Test func anInvalidOtherNameIsNotSent() async {
+        let (model, client) = await make(Self.policy())
+        await model.pickModel(SessionSettingsText.otherModelId)
+        model.otherModelInput = "-rm"
+        await model.submitOtherModel()
+        #expect(client.agentModelCalls.isEmpty)
+        #expect(model.otherModelError == SessionSettingsText.otherModelInvalid)
+        #expect(model.isEnteringOtherModel)
+    }
+
+    @Test func aValidOtherNameIsSentAndClosesTheField() async {
+        let (model, client) = await make(Self.policy())
+        await model.pickModel(SessionSettingsText.otherModelId)
+        model.otherModelInput = " claude-opus-4-1[1m] "
+        await model.submitOtherModel()
+        #expect(client.agentModelCalls.map(\.model) == ["claude-opus-4-1[1m]"])
+        #expect(client.agentModelCalls.first?.effort == nil)
+        #expect(model.policy?.agentModel == "claude-opus-4-1[1m]")
+        #expect(!model.isEnteringOtherModel && model.otherModelError == nil)
+        #expect(model.modelSelection == "claude-opus-4-1[1m]")
+    }
+
+    @Test func aRefusedOtherNameKeepsTheFieldOpenWithTheSentence() async {
+        let (model, client) = await make(Self.policy(model: "alpha"))
+        client.refuse(AviaryError(.invalidState, message: "The model name is not valid."))
+        await model.pickModel(SessionSettingsText.otherModelId)
+        model.otherModelInput = "gamma"
+        await model.submitOtherModel()
+        #expect(model.isEnteringOtherModel)
+        #expect(model.otherModelError == "The model name is not valid.")
+        #expect(model.policy?.agentModel == "alpha")
+    }
+
+    @Test func pickingAListEntryClosesTheField() async {
+        let (model, client) = await make(Self.policy())
+        await model.pickModel(SessionSettingsText.otherModelId)
+        await model.pickModel("beta")
+        #expect(!model.isEnteringOtherModel)
+        #expect(client.agentModelCalls.map(\.model) == ["beta"])
+        // The Other id itself is never sent.
+        await model.setAgentModel(SessionSettingsText.otherModelId)
+        #expect(client.agentModelCalls.count == 1)
+    }
 }

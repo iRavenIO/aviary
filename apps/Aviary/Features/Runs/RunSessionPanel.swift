@@ -21,9 +21,7 @@ struct RunSessionPanel: View {
         return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
                 tokensPart(use)
-                ContextMeter(
-                    fraction: use.contextFraction, detail: meterDetail(use),
-                    percent: use.contextFraction.map(SessionText.percent))
+                contextPart(use)
                 BackgroundTasksSection(
                     runId: feed?.runId ?? run.id, events: feed?.events ?? [],
                     runActive: Formatting.isActive(feed?.runState ?? run.state), loader: loader)
@@ -56,6 +54,20 @@ struct RunSessionPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// The context meter, and under it the split by kind when the newest event carried one
+    /// (ruling H5); older runs show the meter alone.
+    private func contextPart(_ use: SessionUse) -> some View {
+        let split = use.contextSplit
+        return VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+            ContextMeter(
+                fraction: use.contextFraction, detail: meterDetail(use),
+                percent: use.contextFraction.map(SessionText.percent))
+            if !split.isEmpty {
+                ContextSplitView(rows: split, free: use.contextFree)
+            }
+        }
     }
 
     private func meterDetail(_ use: SessionUse) -> String? {

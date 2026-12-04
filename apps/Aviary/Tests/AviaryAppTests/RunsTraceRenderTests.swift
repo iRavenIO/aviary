@@ -274,8 +274,9 @@ private struct FakeBlobLoader: EventBlobLoading {
         }
         let view = RunsPage(
             model: model, now: { ModelFixture.now },
-            // No window here, so the page draws the session panel where the window's right
-            // panel would be, at the same width.
+            // The trace draws the session panel itself, at the same width, so the page's own
+            // right panel column stays closed.
+            rightPanelShown: .constant(false),
             traceBuilder: { run in
                 RunTracePage(
                     run: run, now: ModelFixture.now, showsPanel: true, timeline: timeline,

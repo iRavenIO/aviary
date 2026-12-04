@@ -2,17 +2,20 @@ import AviaryDesignSystem
 import Observation
 import SwiftUI
 
-/// The two side panels of the main window (ruling E68, finding F4): the sidebar on the left and
-/// the panel on the right. Both take their width, animation, icon and toggle from here, so the
-/// two sides cannot drift apart.
+/// The panels that open and close (ruling E68, finding F4, ruling H1): the window's sidebar on
+/// the left, and on the Runs page the run list and the right panel. All take their animation,
+/// icon and toggle from here, so they cannot drift apart.
 enum ShellSide: CaseIterable, Hashable {
     case leading
+    /// The run list column of the Runs page (ruling H1).
+    case runList
     case trailing
 
     /// The same symbol, mirrored.
     var symbol: String {
         switch self {
         case .leading: "sidebar.left"
+        case .runList: "list.bullet.rectangle"
         case .trailing: "sidebar.right"
         }
     }
@@ -21,6 +24,7 @@ enum ShellSide: CaseIterable, Hashable {
     var name: String {
         switch self {
         case .leading: "sidebar"
+        case .runList: "run list"
         case .trailing: "right panel"
         }
     }
@@ -35,7 +39,7 @@ enum ShellPanelMetrics {
     static let minWidth: CGFloat = 220
     static let idealWidth: CGFloat = 240
     static let maxWidth: CGFloat = 300
-    /// The row of the two toggles under the page, and one toggle in it.
+    /// The row of the toggles above the page, and one toggle in it.
     static let barHeight: CGFloat = 28
     /// The width the window's three buttons take at the left of the top strip.
     static let windowButtonsWidth: CGFloat = 68
@@ -70,11 +74,13 @@ struct ShellPanelToggle: View {
     }
 }
 
-/// The row above the page that holds the two toggles (ruling E100): the sidebar's at the left
-/// end, the right panel's at the right end, each next to the panel it moves.
+/// The row above the page that holds the toggles (rulings E100 and H1): the sidebar's at the
+/// left end, then the run list's, and the right panel's at the right end. The run list and the
+/// right panel belong to the Runs page: other pages pass nil and show neither toggle.
 struct ShellPanelBar: View {
     @Binding var sidebarShown: Bool
-    @Binding var rightPanelShown: Bool
+    var runListShown: Binding<Bool>?
+    var rightPanelShown: Binding<Bool>?
     /// True when the window's close, minimise and zoom buttons lie over the row's left end (the
     /// sidebar is hidden): the sidebar's toggle then starts to the right of them.
     var clearsWindowButtons = false
@@ -82,8 +88,13 @@ struct ShellPanelBar: View {
     var body: some View {
         HStack(spacing: 0) {
             ShellPanelToggle(side: .leading, isShown: $sidebarShown)
+            if let runListShown {
+                ShellPanelToggle(side: .runList, isShown: runListShown)
+            }
             Spacer(minLength: 0)
-            ShellPanelToggle(side: .trailing, isShown: $rightPanelShown)
+            if let rightPanelShown {
+                ShellPanelToggle(side: .trailing, isShown: rightPanelShown)
+            }
         }
         .padding(.horizontal, Tokens.Spacing.s)
         .padding(.leading, clearsWindowButtons ? ShellPanelMetrics.windowButtonsWidth : 0)
@@ -93,8 +104,8 @@ struct ShellPanelBar: View {
 }
 
 extension View {
-    /// Sets a column's width limits from the shared metrics. The sidebar uses the split view's
-    /// column width, the right panel the inspector's.
+    /// Sets a column's width from the shared metrics. The sidebar uses the split view's column
+    /// width; the run list and the right panel are fixed columns of the Runs page (ruling H1).
     func shellPanelWidth(_ side: ShellSide) -> some View {
         Group {
             switch side {
@@ -102,10 +113,10 @@ extension View {
                 navigationSplitViewColumnWidth(
                     min: ShellPanelMetrics.minWidth, ideal: ShellPanelMetrics.idealWidth,
                     max: ShellPanelMetrics.maxWidth)
+            case .runList:
+                frame(width: RunsLayout.sideColumnWidth)
             case .trailing:
-                inspectorColumnWidth(
-                    min: ShellPanelMetrics.minWidth, ideal: ShellPanelMetrics.idealWidth,
-                    max: ShellPanelMetrics.maxWidth)
+                frame(width: ShellPanelMetrics.idealWidth)
             }
         }
     }
@@ -133,7 +144,8 @@ extension View {
     }
 }
 
-/// The right panel's column: the page's content, or an empty panel.
+/// The right panel's column of the Runs page (ruling H1): the open run's content, or an empty
+/// panel.
 struct ShellRightPanel: View {
     let slot: RightPanelSlot
 
@@ -145,11 +157,9 @@ struct ShellRightPanel: View {
                 Color.clear
             }
         }
-        // The content stays below the window's top strip, so its first line is never cut; only
-        // the background goes up to the window's top edge.
-        .padding(.top, Tokens.Spacing.s)
+        // The column starts at the same height as the run list, below the top row.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow.ignoresSafeArea())
+        .background(Color.av.bgWindow)
         .accessibilityLabel("Right panel")
     }
 }

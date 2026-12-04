@@ -22,6 +22,11 @@ public struct SessionUse: Sendable, Equatable {
     /// The tokens of each model of the run, largest total first.
     public var modelTokens: [ModelTokens] = []
     public var costUsd: Double?
+    /// The sizes in bytes of the parts of the newest main-thread request (ruling H5), in a fixed
+    /// order; empty when that event carried no valid split (older runs).
+    public var contextParts: [ContextPart] = []
+    /// The output tokens of the newest main-thread answer, part of `contextTokens`.
+    public var contextAnswerTokens: Int64?
 
     // Host numbers (from `net` and `blocked` events).
     public var requests = 0
@@ -81,6 +86,8 @@ public struct SessionUse: Sendable, Equatable {
             model = Self.text(newestContext, TraceKeys.model)
             contextWindow = Self.count(newestContext, TraceKeys.contextWindow)
             contextTokens = Self.count(newestContext, TraceKeys.contextTokens)
+            contextAnswerTokens = Self.count(newestContext, TraceKeys.outputTokens)
+            contextParts = Self.parts(newestContext)
         }
         turns = userCount > 0 ? userCount : nil
         toolCalls = toolCount > 0 ? toolCount : nil
@@ -107,6 +114,79 @@ public struct SessionUse: Sendable, Equatable {
     public var contextFraction: Double? {
         guard let window = contextWindow, let used = contextTokens, window > 0 else { return nil }
         return min(1, max(0, Double(used) / Double(window)))
+    }
+
+    /// The tokens of the request: the context tokens less the newest answer's output.
+    private var requestTokens: Int64? {
+        guard let used = contextTokens else { return nil }
+        return used - min(used, max(0, contextAnswerTokens ?? 0))
+    }
+
+    /// The estimated tokens of each part: its share of the bytes of all parts, times the tokens
+    /// of the request. Largest remainder rounding makes them add up to the request's tokens
+    /// exactly. Empty when there is no split, no context tokens or no bytes.
+    public func estimatedTokens() -> [(part: ContextPart, tokens: Int64)] {
+        guard let request = requestTokens, !contextParts.isEmpty else { return [] }
+        var total: Int64 = 0
+        for part in contextParts {
+            let (sum, overflow) = total.addingReportingOverflow(part.bytes)
+            guard !overflow, part.bytes >= 0 else { return [] }
+            total = sum
+        }
+        guard total > 0 else { return [] }
+        // Each share is request * bytes / total in full width: bytes <= total, so the quotient
+        // is at most the request and fits.
+        var shares: [(tokens: Int64, rest: Int64)] = contextParts.map { part in
+            let (q, r) = total.dividingFullWidth(request.multipliedFullWidth(by: part.bytes))
+            return (q, r)
+        }
+        var left = request - shares.reduce(Int64(0)) { $0 + $1.tokens }
+        let order = shares.indices.sorted {
+            shares[$0].rest != shares[$1].rest ? shares[$0].rest > shares[$1].rest : $0 < $1
+        }
+        for index in order where left > 0 && shares[index].rest > 0 {
+            shares[index].tokens += 1
+            left -= 1
+        }
+        return zip(contextParts, shares).map { ($0, $1.tokens) }
+    }
+
+    /// The rows of the context split: one per part with estimated tokens, then the newest
+    /// answer. Each fraction is a share of the window, or of the tokens in use when they are
+    /// more than the window, so the rows never add up to more than the bar. Empty when there is
+    /// no split, no context tokens or no window.
+    public var contextSplit: [ContextShare] {
+        guard let window = contextWindow, window > 0 else { return [] }
+        var rows: [(ContextPart.Kind, Int64)] = estimatedTokens().compactMap {
+            $0.tokens > 0 ? ($0.part.kind, $0.tokens) : nil
+        }
+        guard !rows.isEmpty else { return [] }
+        if let answer = contextAnswerTokens, answer > 0 { rows.append((.answer, answer)) }
+        let inUse = rows.reduce(Int64(0)) { Self.clampedAdd($0, $1.1) }
+        let scale = max(window, inUse)
+        return rows.map { ContextShare(kind: $0.0, tokens: $0.1, scale: scale) }
+    }
+
+    /// The window's free tokens and their share, when the split is shown; 0 when the tokens in
+    /// use fill or pass the window.
+    public var contextFree: ContextShare? {
+        guard let window = contextWindow, window > 0, let used = contextTokens,
+            !contextSplit.isEmpty
+        else { return nil }
+        return ContextShare(kind: .free, tokens: window - min(window, used), scale: window)
+    }
+
+    /// The sizes of a `context` event (ruling H5): the eight request parts must all be valid,
+    /// else there is no split. `otherBytes` came later: an event without it (runs recorded
+    /// before it) still has a split; an event with an invalid one has none.
+    private static func parts(_ event: Event) -> [ContextPart] {
+        var out: [ContextPart] = []
+        for kind in ContextPart.Kind.requestParts {
+            if kind == .other, attr(event, TraceKeys.otherBytes) == nil { continue }
+            guard let key = kind.key, let bytes = count(event, key) else { return [] }
+            out.append(ContextPart(kind: kind, bytes: bytes))
+        }
+        return out
     }
 
     // MARK: Reading attrs
@@ -178,6 +258,80 @@ public struct SessionUse: Sendable, Equatable {
         guard let b else { return a }
         let sum = (a ?? 0) + b
         return sum.isFinite ? sum : Double.greatestFiniteMagnitude
+    }
+}
+
+/// One part of a request, by kind, with its size in bytes (ruling H5).
+public struct ContextPart: Sendable, Equatable {
+    public enum Kind: String, Sendable, CaseIterable {
+        case systemPrompt, tools, mcpTools, userText, agentText, toolCalls, toolResults
+        case reminders, other, answer, free
+
+        /// The parts a request's split names, in the order the panel shows them.
+        public static let requestParts: [Kind] = [
+            .systemPrompt, .tools, .mcpTools, .reminders, .userText, .agentText, .toolCalls,
+            .toolResults, .other,
+        ]
+
+        public var label: String {
+            switch self {
+            case .systemPrompt: "System prompt"
+            case .tools: "Agent tools"
+            case .mcpTools: "MCP tools"
+            case .userText: "Your text"
+            case .agentText: "Agent text"
+            case .toolCalls: "Tool calls"
+            case .toolResults: "Tool results"
+            case .reminders: "Reminders"
+            case .other: "Images and other"
+            case .answer: "Latest answer"
+            case .free: "Free space"
+            }
+        }
+
+        /// The event key of the part's bytes; nil for the rows that are not request parts.
+        public var key: String? {
+            switch self {
+            case .systemPrompt: TraceKeys.systemPromptBytes
+            case .tools: TraceKeys.toolDefsBytes
+            case .mcpTools: TraceKeys.mcpToolDefsBytes
+            case .userText: TraceKeys.userTextBytes
+            case .agentText: TraceKeys.agentTextBytes
+            case .toolCalls: TraceKeys.toolCallsBytes
+            case .toolResults: TraceKeys.toolResultsBytes
+            case .reminders: TraceKeys.remindersBytes
+            case .other: TraceKeys.otherBytes
+            case .answer, .free: nil
+            }
+        }
+    }
+
+    public let kind: Kind
+    public let bytes: Int64
+
+    public var label: String { kind.label }
+
+    public init(kind: Kind, bytes: Int64) {
+        self.kind = kind
+        self.bytes = bytes
+    }
+}
+
+/// A row of the context split: estimated tokens and their share of `scale` (the window, or the
+/// tokens in use when they are more).
+public struct ContextShare: Sendable, Equatable, Identifiable {
+    public let kind: ContextPart.Kind
+    public let tokens: Int64
+    /// From 0 to 1.
+    public let fraction: Double
+
+    public var id: ContextPart.Kind { kind }
+    public var label: String { kind.label }
+
+    public init(kind: ContextPart.Kind, tokens: Int64, scale: Int64) {
+        self.kind = kind
+        self.tokens = max(0, tokens)
+        fraction = scale > 0 ? min(1, max(0, Double(max(0, tokens)) / Double(scale))) : 0
     }
 }
 

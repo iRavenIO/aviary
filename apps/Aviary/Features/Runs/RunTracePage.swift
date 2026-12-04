@@ -16,13 +16,14 @@ enum TraceTab: String, CaseIterable, Hashable {
 
 /// The middle and right columns of trace mode (ruling E14): the trace with its switch, and the
 /// session panel. The Timeline, the Network tab and the panel read one shared `EventFeed`; the
-/// panel is a pure function of its events (`SessionUse`). The panel goes to the window's right
-/// panel (finding F4) when the shell gives one.
+/// panel is a pure function of its events (`SessionUse`). The panel goes to the Runs page's right
+/// panel column (ruling H1) when the page gives one.
 struct RunTracePage: View {
     let run: RunSummary
     let now: Date
-    /// Draws the session panel in a column of the page itself. The app passes false and the
-    /// panel shows in the window's right panel; the render tests pass true, as no window is there.
+    /// Draws the session panel in a column of the trace itself. The app passes false and the
+    /// panel shows in the Runs page's right panel column (ruling H1); render tests that build the
+    /// trace themselves pass true.
     let showsPanel: Bool
     let loader: (any EventBlobLoading)?
     @Binding var tab: TraceTab
@@ -48,7 +49,7 @@ struct RunTracePage: View {
     private let terminalPreview: String?
     /// Resumes the ended run from the Terminal tab's Play (ruling E81); nil when it cannot.
     private let onResume: (() -> Void)?
-    /// The window's right panel; nil outside the main window.
+    /// The Runs page's right panel (ruling H1); nil outside the Runs page.
     @Environment(RightPanelSlot.self) private var rightPanel: RightPanelSlot?
     /// Marks this page's content in the right panel.
     @State private var panelOwner = UUID()
@@ -258,7 +259,7 @@ struct RunTracePage: View {
         RunSessionPanel(run: run, now: now, feed: feed, settings: settings, loader: loader)
     }
 
-    /// Puts the session panel into the window's right panel.
+    /// Puts the session panel into the Runs page's right panel.
     private func publishPanel() {
         guard !showsPanel, let rightPanel else { return }
         rightPanel.show(AnyView(panel), owner: panelOwner)

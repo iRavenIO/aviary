@@ -65,35 +65,17 @@ public struct StatTile: View {
     }
 }
 
-/// The tiles of a page in one row when they fit, else two to a row.
+/// The tiles of a page in as many columns as the width holds (ruling H4): one row in a wide
+/// page, two or three rows of equal tiles in a narrow one.
 public struct StatTileRow: View {
     let items: [StatTileItem]
 
     public init(_ items: [StatTileItem]) { self.items = items }
 
     public var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Tokens.Spacing.cardGap) {
-                ForEach(items) { StatTile($0) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Grid(
-                alignment: .topLeading, horizontalSpacing: Tokens.Spacing.cardGap,
-                verticalSpacing: Tokens.Spacing.cardGap
-            ) {
-                ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
-                    GridRow {
-                        StatTile(pair[0])
-                        if pair.count > 1 { StatTile(pair[1]) } else { Color.clear }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+        AdaptiveGrid(minWidth: PageLayout.tileMinWidth) {
+            ForEach(items) { StatTile($0) }
         }
-    }
-
-    private var pairs: [[StatTileItem]] {
-        stride(from: 0, to: items.count, by: 2).map { Array(items[$0..<min($0 + 2, items.count)]) }
     }
 }
 

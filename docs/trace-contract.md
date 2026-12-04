@@ -42,6 +42,15 @@ except `model` (text) and `costUsd` (text, a decimal number).
 | `inputTokens`, `outputTokens` | Tokens of this call |
 | `cacheReadTokens`, `cacheWriteTokens` | Cached tokens of this call |
 | `costUsd` | The cost of this call, when the provider or a price table gives it |
+| `systemPromptBytes`, `toolDefsBytes`, `mcpToolDefsBytes` | Sizes in bytes of the request's system prompt, of the agent's own tool definitions and of the `mcp__` tool definitions |
+| `userTextBytes`, `agentTextBytes`, `toolCallsBytes`, `toolResultsBytes`, `remindersBytes` | Sizes in bytes of the parts of the request's messages: the person's text, the agent's text, tool calls, tool results and reminders |
+| `otherBytes` | Size in bytes of the blocks of no other kind (images, documents and block types the adapter does not know) |
+
+The size keys come together or not at all (wave 8, ruling H5). They are sizes only: no
+content and no name of a tool reaches the event. The panel shows them as shares of
+`contextTokens`, marked as estimated. They are for display and must never decide anything
+(no limit, no policy, no cost). An event of an older run has none of them, or all but
+`otherBytes`.
 
 The app's session panel is a pure function of a run's events (`SessionUse` in
 `apps/Aviary/Core/Sources/SessionUse.swift`):

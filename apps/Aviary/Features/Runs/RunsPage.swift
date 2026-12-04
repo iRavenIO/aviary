@@ -4,9 +4,10 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The session page (ruling E67): the run list column, with search and filters at its top, and
-/// the open run's page. The newest run is open when none is selected. No New Run button: a run
-/// starts in a terminal.
+/// The session page (ruling E67): the run list column, with search and filters at its top, the
+/// open run's page, and the right panel (ruling H1). The run list and the right panel open and
+/// close from the window's top row; both start at the same height. The newest run is open when
+/// none is selected. No New Run button: a run starts in a terminal.
 struct RunsPage: View {
     @Bindable var model: AppModel
     /// The clock for the row times. Tests pass a fixed one.
@@ -17,14 +18,24 @@ struct RunsPage: View {
     private let traceBuilder: ((RunSummary) -> RunTracePage)?
     @State private var stopping: RunSummary?
     @State private var traceTab: TraceTab = .terminal
+    /// Whether the run list column shows (ruling H1). Hiding it keeps the open run.
+    @Binding var runListShown: Bool
+    /// Whether the right panel column shows (ruling H1).
+    @Binding var rightPanelShown: Bool
+    /// What the right panel shows: the open run's page puts its session panel here.
+    @State private var rightPanel = RightPanelSlot()
 
     init(
         model: AppModel, now: @escaping () -> Date = { Date() },
         startsInTab: TraceTab = .terminal,
         eventsClient: (any EventsClient)? = nil,
+        runListShown: Binding<Bool> = .constant(true),
+        rightPanelShown: Binding<Bool> = .constant(true),
         traceBuilder: ((RunSummary) -> RunTracePage)? = nil
     ) {
         self.model = model
+        self._runListShown = runListShown
+        self._rightPanelShown = rightPanelShown
         self.now = now
         self.eventsClientOverride = eventsClient
         self.traceBuilder = traceBuilder
@@ -46,14 +57,23 @@ struct RunsPage: View {
                     .foregroundStyle(Color.av.errorWord)
             }
             HStack(alignment: .top, spacing: 0) {
-                listColumn
-                    .frame(width: RunsLayout.sideColumnWidth)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
-                Rectangle().fill(Color.av.separator).frame(width: 1)
-                    .frame(maxHeight: .infinity)
+                if runListShown {
+                    listColumn
+                        .shellPanelWidth(.runList)
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                    columnSeparator
+                }
                 runArea
+                    .padding(.leading, runListShown ? Tokens.Spacing.l : 0)
+                if rightPanelShown {
+                    columnSeparator
+                    // The panel's content pads itself.
+                    ShellRightPanel(slot: rightPanel)
+                        .shellPanelWidth(.trailing)
+                }
             }
         }
+        .environment(rightPanel)
         .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
@@ -84,13 +104,17 @@ struct RunsPage: View {
         )
     }
 
+    private var columnSeparator: some View {
+        Rectangle().fill(Color.av.separator).frame(width: 1)
+            .frame(maxHeight: .infinity)
+    }
+
     @ViewBuilder private var runArea: some View {
         if let run = openRun {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
                 traceHeader(run)
                 traceContent(run)
             }
-            .padding(.leading, Tokens.Spacing.l)
         } else {
             EmptyState(message: emptyMessage)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -109,7 +133,7 @@ struct RunsPage: View {
         }
     }
 
-    /// The session panel goes to the window's right panel (finding F4), not into the page.
+    /// The session panel goes to the page's right panel column (ruling H1), not into the trace.
     private func traceContent(_ run: RunSummary) -> some View {
         Group {
             if let traceBuilder {

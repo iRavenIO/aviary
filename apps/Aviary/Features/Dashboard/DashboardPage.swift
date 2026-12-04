@@ -4,11 +4,14 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The first screen of the preview (rulings S2 and G4), top to bottom: the title row with the
-/// state of the background service, the preview notice, the numbers that matter (runs now,
-/// changes to review, disk), the newest runs, then the changes waiting and the service beside
-/// the base image and how to start a run. This is not the per-run Dashboard tab of spec 5.6.
-/// It shows only what the app model already holds; it asks the daemon nothing.
+/// The first screen of the preview (rulings S2, G4 and H4), top to bottom: the title row with
+/// the state of the background service, the preview notice, the numbers that matter (runs now,
+/// changes to review, disk, runs in all), the newest runs as a table, then the changes
+/// waiting, the base image, the service and how to start a run in as many columns as the width
+/// holds. The page fills the window's width, and lists more runs when the window is tall. This
+/// is not the per-run Dashboard tab of spec 5.6. It shows only what the app model already
+/// holds; it asks the daemon nothing. The run list carries no token total and no model, so the
+/// page shows neither.
 struct DashboardPage: View {
     let model: AppModel
     /// Opens another page of the window (the base image action lives on Images).
@@ -21,20 +24,26 @@ struct DashboardPage: View {
     static let noticeBody =
         "This build does not keep Aviary's main security promise. The network of a run is not controlled, and your keys are not kept out of the VM. Use it only with projects and keys you would give the agent directly."
 
-    /// How many of the newest runs the page lists.
-    // Spec is silent: the number of runs in the Recent runs card.
-    static let recentCount = 5
+    /// How many of the newest runs the page lists: the most of these that fit the window's
+    /// height without a scroll bar, else the last.
+    // Spec is silent: the numbers of runs in the Recent runs card.
+    static let recentCounts = [15, 10, 5]
+    static var recentCount: Int { recentCounts.last ?? 5 }
 
     var body: some View {
-        // No scroll view while the page fits: the render tests cannot draw one.
+        // No scroll view while the page fits: the render tests cannot draw one. A tall window
+        // lists more of the newest runs.
         ViewThatFits(in: .vertical) {
-            content.frame(maxHeight: .infinity, alignment: .top)
-            ScrollView { content }
+            ForEach(Self.recentCounts, id: \.self) { count in
+                content(recent: count).frame(maxHeight: .infinity, alignment: .top)
+            }
+            ScrollView { content(recent: Self.recentCount) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
     }
 
-    private var content: some View {
+    private func content(recent: Int) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
             PageTitleRow("Dashboard", subtitle: runsNowSentence) {
                 StateBadge(serviceHeadline, tone: serviceTone)
@@ -45,33 +54,15 @@ struct DashboardPage: View {
                 title: Self.noticeTitle, message: Self.noticeBody,
                 symbol: "exclamationmark.triangle", tone: Color.av.relaxed)
             StatTileRow(tiles)
-            recentCard
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Tokens.Spacing.cardGap) {
-                    leftColumn.column()
-                    rightColumn.column()
-                }
-                VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
-                    leftColumn
-                    rightColumn
-                }
+            recentCard(count: recent)
+            AdaptiveGrid(minWidth: PageLayout.columnMinWidth) {
+                changesCard
+                baseImageCard
+                serviceCard
+                startCard
             }
         }
         .pageColumn()
-    }
-
-    private var leftColumn: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
-            changesCard
-            serviceCard
-        }
-    }
-
-    private var rightColumn: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
-            baseImageCard
-            startCard
-        }
     }
 
     // MARK: Numbers
@@ -119,7 +110,15 @@ struct DashboardPage: View {
         if let used = runDiskBytes {
             items.append(StatTileItem("Used by runs", value: Formatting.byteSize(used)))
         }
+        items.append(
+            StatTileItem(
+                "Runs", value: "\(model.runs.count)",
+                detail: endedCount > 0 ? "\(endedCount) ended" : nil))
         return items
+    }
+
+    private var endedCount: Int {
+        model.runs.filter { [.completed, .failed, .interrupted].contains($0.state) }.count
     }
 
     static func inRuns(_ count: Int) -> String { count == 1 ? "In 1 run" : "In \(count) runs" }
@@ -140,17 +139,23 @@ struct DashboardPage: View {
         runs.sorted { ($0.startedAt ?? .max) > ($1.startedAt ?? .max) }
     }
 
-    private var recentCard: some View {
+    private func recentCard(count: Int) -> some View {
         SectionCard("Recent runs") {
-            let recent = Array(newestRuns(model.runs).prefix(Self.recentCount))
+            let recent = Array(newestRuns(model.runs).prefix(count))
             if recent.isEmpty {
                 EmptyNote(Self.noRunsSentence)
             } else {
-                VStack(spacing: Tokens.Spacing.s) {
-                    ForEach(recent, id: \.id) { run in
-                        RunListRow(
-                            run: run, now: now(), chip: model.changes.chip(for: run),
-                            selected: false, onOpen: { openRun(run) })
+                // The widest form that fits: the full table, the table without duration and
+                // size, then the rows of the Runs list.
+                ViewThatFits(in: .horizontal) {
+                    runTable(recent, full: true)
+                    runTable(recent, full: false)
+                    VStack(spacing: Tokens.Spacing.s) {
+                        ForEach(recent, id: \.id) { run in
+                            RunListRow(
+                                run: run, now: now(), chip: model.changes.chip(for: run),
+                                selected: false, onOpen: { openRun(run) })
+                        }
                     }
                 }
             }
@@ -160,6 +165,12 @@ struct DashboardPage: View {
     }
 
     static let noRunsSentence = "No run has started yet."
+
+    private func runTable(_ runs: [RunSummary], full: Bool) -> some View {
+        DashboardRunTable(
+            runs: runs, now: now(), chip: { model.changes.chip(for: $0) }, full: full,
+            onOpen: openRun)
+    }
 
     /// Opens a run on the Runs page, as a click in the Runs list does.
     private func openRun(_ run: RunSummary) {
@@ -216,19 +227,35 @@ struct DashboardPage: View {
 
     private var serviceCard: some View {
         SectionCard("Background service") {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                Text(serviceHeadline)
-                    .avStyle("bodyStrong")
-                    .foregroundStyle(Color.av.textPrimary)
-                if let detail = serviceDetail {
-                    Text(detail)
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    Text(serviceHeadline)
+                        .avStyle("bodyStrong")
+                        .foregroundStyle(Color.av.textPrimary)
+                    if let detail = serviceDetail {
+                        Text(detail)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .readableLine()
+                    }
                 }
+                .accessibilityElement(children: .combine)
+                KeyValueTable(rows: serviceRows)
             }
-            .accessibilityElement(children: .combine)
         }
+    }
+
+    /// The version and protocol of a running service, the active runs and the app version.
+    private var serviceRows: [KeyValueRow] {
+        var rows: [KeyValueRow] = []
+        if case .running(let daemonVersion, let protocolVersion) = model.service {
+            rows.append(KeyValueRow(key: "Version", value: daemonVersion))
+            rows.append(KeyValueRow(key: "Protocol", value: "\(protocolVersion)"))
+        }
+        rows.append(KeyValueRow(key: "Active runs", value: "\(model.activeRunCount)"))
+        rows.append(KeyValueRow(key: "App", value: model.appVersion))
+        return rows
     }
 
     private var serviceHeadline: String {
@@ -242,8 +269,8 @@ struct DashboardPage: View {
 
     private var serviceDetail: String? {
         switch model.service {
-        case .running(let daemonVersion, let protocolVersion):
-            return "Version \(daemonVersion), protocol \(protocolVersion)"
+        // The version and protocol are rows of the card's table.
+        case .running: return nil
         case .unreachable(let message): return message
         case .building: return "The service is stopped while the image builds."
         case .starting: return nil
@@ -270,11 +297,30 @@ struct DashboardPage: View {
                     .avStyle("body")
                     .foregroundStyle(Color.av.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableLine()
+                if !baseImageRows.isEmpty { KeyValueTable(rows: baseImageRows) }
                 if let action = baseImageAction {
                     CardLink(action) { open(.images) }
                 }
             }
         }
+    }
+
+    /// What the image list holds about the base image: its size, when it was built and the
+    /// project images made from it.
+    private var baseImageRows: [KeyValueRow] {
+        if case .unreachable = model.service { return [] }
+        guard let base = model.baseImage, base.status != .missing else { return [] }
+        var rows: [KeyValueRow] = []
+        if let size = base.sizeBytes {
+            rows.append(KeyValueRow(key: "Size", value: Formatting.byteSize(size)))
+        }
+        if let built = base.builtAt {
+            let age = now().timeIntervalSince(Formatting.date(from: built))
+            rows.append(KeyValueRow(key: "Built", value: RunRowText.age(age)))
+        }
+        rows.append(KeyValueRow(key: "Project images", value: "\(model.projectImages.count)"))
+        return rows
     }
 
     private var baseImageStatus: ImageStatus? {
@@ -347,6 +393,7 @@ struct DashboardPage: View {
                     .avStyle("body")
                     .foregroundStyle(Color.av.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableLine()
                 HStack(spacing: Tokens.Spacing.m) {
                     Text(model.displayCommand)
                         .avStyle("mono")
@@ -372,16 +419,5 @@ struct DashboardPage: View {
                     Color.av.bgRaised, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
             }
         }
-    }
-}
-
-extension View {
-    /// One column of the two-column part of the Dashboard: never narrower than
-    /// `PageLayout.columnMinWidth`, and asking for no more, so the page shows two columns
-    /// whenever two fit.
-    fileprivate func column() -> some View {
-        frame(
-            minWidth: PageLayout.columnMinWidth, idealWidth: PageLayout.columnMinWidth,
-            maxWidth: .infinity, alignment: .topLeading)
     }
 }

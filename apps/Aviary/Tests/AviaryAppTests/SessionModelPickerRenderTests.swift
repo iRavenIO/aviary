@@ -82,4 +82,32 @@ private struct PickerPolicyClient: RunPolicyClient {
     func storedModelOutsideTheList(scheme: ColorScheme) async throws {
         try await render(model: "model-old", name: "session-model-picker-other", scheme: scheme)
     }
+
+    /// Ruling H2: the form behind "Other", with a name that fails the check and its sentence.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func otherModelForm(scheme: ColorScheme) async throws {
+        let settings = SessionSettingsModel(
+            client: PickerPolicyClient(policy: Self.policy(model: nil)), runId: "r")
+        await settings.load()
+        await settings.pickModel(SessionSettingsText.otherModelId)
+        settings.otherModelInput = "bad name"
+        await settings.submitOtherModel()
+        #expect(settings.otherModelError == SessionSettingsText.otherModelInvalid)
+        let framed = OtherModelForm(model: settings)
+            .background(Color(nsColor: scheme == .dark ? .black : .white))
+            .environment(\.colorScheme, scheme)
+            .environment(\.avStaticLayout, true)
+        let renderer = ImageRenderer(content: framed)
+        renderer.scale = 2
+        let image = try #require(renderer.nsImage)
+        let tiff = try #require(image.tiffRepresentation)
+        let rep = try #require(NSBitmapImageRep(data: tiff))
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        #expect(png.count > 1000)
+        try FileManager.default.createDirectory(
+            at: Self.renderDirectory, withIntermediateDirectories: true)
+        try png.write(
+            to: Self.renderDirectory.appendingPathComponent(
+                "session-model-other-form-\(scheme == .dark ? "dark" : "light").png"))
+    }
 }

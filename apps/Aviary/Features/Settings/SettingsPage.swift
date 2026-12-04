@@ -17,6 +17,7 @@ struct SettingsPage: View {
     @State private var hideFromDock: Bool
     @State private var loginError: String?
     @State private var needsApproval: Bool
+    @State private var clearRuns: ClearRunsModel
 
     /// The login item and the defaults are parameters so that tests use a fake and a private
     /// suite; the app uses the live control and the standard defaults.
@@ -33,6 +34,16 @@ struct SettingsPage: View {
         // The live client answers the credential calls too; a fake of the tests may not.
         _credentials = State(
             initialValue: CredentialsModel(client: model.changesClient as? any CredentialsClient))
+        // Ruling H6: the same delete the Runs page uses, one run at a time. The app model's
+        // delete reports a refusal in `actionError`; it becomes the failure's text.
+        _clearRuns = State(
+            initialValue: ClearRunsModel(
+                delete: { [model] id in
+                    guard await model.delete(run: id) else {
+                        throw ClearRunsFailure(model.actionError ?? "The run was not deleted.")
+                    }
+                },
+                refresh: { [model] in await model.refresh() }))
     }
 
     var body: some View {
@@ -68,6 +79,7 @@ struct SettingsPage: View {
                 }
             }
             CredentialsSection(model: credentials)
+            DataSection(runs: model.runs, clear: clearRuns)
             SectionCard("Storage") {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                     KeyValueTable(rows: storageRows)

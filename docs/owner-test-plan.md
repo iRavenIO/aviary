@@ -979,3 +979,48 @@ against a real trace. Known limits: a `--model` or `--effort` in the person's ow
 has no `--effort` fails at start when an effort is set; model names with `@`, `:` or `/`
 are refused; the file content is shown only when the agent wrote or edited the file before
 the task started; the Dashboard has no "waiting for you" state.
+
+## 18. Wave 8: Runs page panels, models, terminal, full-width pages, context split, clear data (4 December 2026)
+
+Install the preview (`make install-preview`) and open the app.
+
+1. Open Dashboard, Images, Settings and Review. Expected: no right panel and no toggle for
+   it. Open Runs. Expected: the top row holds the sidebar's toggle, a toggle for the run
+   list, and at the right end the toggle for the right panel. The right panel starts at the
+   same height as the run list, below the top row.
+2. On Runs, hide the run list with its toggle. Expected: the open run stays open and gets
+   the space. Show it again. Quit and open the app. Expected: both choices are kept.
+3. In the right panel open the Model picker. Expected: Default, Fable, Opus, Sonnet, Haiku,
+   the full names of the current models, and "Other" last. Choose Other and type a model
+   name. Expected: a name the pattern allows is saved and shows as itself; a name with a
+   space or `/` is refused with a reason. Resume the run. Expected: the agent runs with it.
+4. Open the Terminal tab. Expected: the window behind shows through a little more than
+   before, and the text is still easy to read in dark and in light.
+5. Make the window wide and open Dashboard, Images and Settings. Expected: each page uses the
+   whole width. The Dashboard shows six tiles, the recent runs as a table (project, agent,
+   state, started, duration, size, changes), and cards for changes to review, the base
+   image, the background service and the start command.
+6. Start a run and let the agent work for some turns. Expected: under the context meter a
+   coloured bar and rows (System prompt, Agent tools, MCP tools, Reminders, Your text, Agent
+   text, Tool calls, Tool results, Images and other, Latest answer, Free space) with tokens
+   and percent, and the line "Estimated from the size of each part". A run recorded before
+   this build shows the meter alone.
+7. Open Settings, card Data. Expected: the number of ended runs and their size. Click
+   "Delete all ended runs". Expected: a window that says what goes and that it cannot be
+   undone, with Cancel as the default. Confirm. Expected: the ended runs leave the list;
+   active runs, images, keys and `config.yaml` stay.
+
+Not verified by anyone: all of this section in the real app. The managing session saw only
+the rendered images of the pages, not a real window. Known limits:
+
+- The context split is an estimate: the parts are measured in bytes and shown as shares of
+  the tokens the provider reports. It is not the agent's own `/context` view; Skills and
+  Memory files are not rows of their own (they arrive inside the system prompt and the
+  reminders).
+- Why Claude Code in the VM offers fewer models than the owner's own Claude Code was not
+  found out. The list is Claude Code's own; Aviary does not filter it. "Other" and `/model`
+  in the terminal take any name the account allows.
+- "Delete all ended runs" deletes runs only. It does not delete images, credentials or the
+  configuration. If the owner meant those too, that is a further step and needs his word.
+- The Dashboard's recent runs carry no token total and no model: the run list does not
+  carry them.

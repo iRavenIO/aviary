@@ -96,6 +96,7 @@ type Call struct {
 	side     bool
 	tip      digest
 	tipOK    bool
+	sizes    *reqSizes // the parts of the request, nil when not counted
 
 	// answer
 	status  int
@@ -518,8 +519,8 @@ func (d *Decoder) closeCall(id string) {
 // the request
 
 type reqParts struct {
-	model, system, messages []byte
-	hasTools                bool
+	model, system, messages, tools []byte
+	hasTools                       bool
 }
 
 func nonEmptyList(raw []byte) bool {
@@ -545,6 +546,7 @@ func (c *Call) decodeRequest(at time.Time) {
 			var raw []byte
 			raw, err = l.raw()
 			p.hasTools = nonEmptyList(raw)
+			p.tools = raw
 		case "messages":
 			p.messages, err = l.raw()
 		default:
@@ -566,6 +568,9 @@ func (c *Call) decodeRequest(at time.Time) {
 	}
 	sysSum := sum(sys)
 	prev := chainBase(sysSum)
+	sizes := &reqSizes{}
+	sizes.add(&sizes.system, len(sys))
+	sizes.toolDefs(p.tools)
 	var msgs []msg
 	ml := newLexer(p.messages)
 	ml.depth = 1
@@ -579,7 +584,11 @@ func (c *Call) decodeRequest(at time.Time) {
 			return err
 		}
 		h := newMsgHasher(role)
-		if err := readBlocks(content, 2, h.block); err != nil {
+		count := func(b *block) error {
+			sizes.block(role, b)
+			return h.block(b)
+		}
+		if err := readBlocks(content, 2, count); err != nil {
 			return err
 		}
 		m := msg{role: role, content: content, digest: h.sum()}
@@ -597,6 +606,7 @@ func (c *Call) decodeRequest(at time.Time) {
 	}
 
 	c.side = !p.hasTools
+	c.sizes = sizes
 	c.threadID = threadID(sysSum, msgs[0].digest)
 	th, created := d.threadFor(c.threadID, c.side)
 	c.th = th
@@ -644,7 +654,7 @@ func (c *Call) userEvents(m msg, at time.Time) error {
 			if len(b.text) == 0 {
 				return nil
 			}
-			if strings.HasPrefix(strings.TrimLeft(string(b.text[:min(len(b.text), 64)]), " \t\r\n"), reminderPrefix) {
+			if isReminder(b.text) {
 				c.send(ev{kind: wire.EventKindSystem, origin: wire.EventOriginRequest, status: wire.EventStatusOK,
 					summary: string(b.text), text: b.text, strs: kv("note", "reminder")}, at, false)
 				return nil
@@ -924,6 +934,7 @@ func (c *Call) finishMessage(at time.Time) {
 		e.ints["contextTokens"] = n
 		e.summary += ": " + strconv.FormatInt(n, 10) + " tokens in the window"
 	}
+	c.sizes.put(e.ints)
 	c.send(e, at, false)
 	if c.th != nil && c.tipOK && c.asstOK && c.asst != nil {
 		c.d.add(c, c.th, chainNext(c.tip, c.asst.sum()), at)

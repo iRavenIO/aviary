@@ -108,6 +108,8 @@ private final class ListEventsClient: EventsClient, @unchecked Sendable {
             .joined(separator: "\n")
         let page = RunsPage(
             model: model, now: { ModelFixture.now },
+            // The trace draws the session panel itself, so the page's own column stays closed.
+            rightPanelShown: .constant(false),
             traceBuilder: { run in
                 RunTracePage(
                     run: run, now: ModelFixture.now, showsPanel: true,

@@ -28,6 +28,10 @@ type block struct {
 	isError bool
 	// span is the whole block as written.
 	span []byte
+	// inner is the raw length of the non-text blocks in a tool_result's
+	// content, and marks the bytes of the "[type]" marks and joiners that
+	// stand for them in text. Only the size counter reads them.
+	inner, marks int
 }
 
 // msg is one message of a request.
@@ -301,11 +305,11 @@ func readBlock(span []byte, depth int) (*block, error) {
 		b.text = fThink
 	case "tool_result":
 		if resultContent != nil {
-			t, err := flatten(resultContent, depth+1)
+			t, inner, marks, err := flatten(resultContent, depth+1)
 			if err != nil {
 				return nil, err
 			}
-			b.text = t
+			b.text, b.inner, b.marks = t, inner, marks
 		}
 	}
 	return b, nil
@@ -313,12 +317,14 @@ func readBlock(span []byte, depth int) (*block, error) {
 
 // flatten turns the content of a tool_result into text: a string as it is,
 // an array as its text blocks joined by a new line, and any other block as
-// its type in brackets.
-func flatten(content []byte, depth int) ([]byte, error) {
-	var out []byte
-	err := readBlocks(content, depth, func(b *block) error {
+// its type in brackets. inner is the raw length of those other blocks, and
+// marks the length of their brackets and of the joiners, so the size counter
+// can count them apart from the text.
+func flatten(content []byte, depth int) (out []byte, inner, marks int, err error) {
+	err = readBlocks(content, depth, func(b *block) error {
 		if len(out) > 0 {
 			out = append(out, '\n')
+			marks++
 		}
 		if b.typ == "text" {
 			out = append(out, b.text...)
@@ -326,10 +332,12 @@ func flatten(content []byte, depth int) ([]byte, error) {
 			out = append(out, '[')
 			out = append(out, b.typ...)
 			out = append(out, ']')
+			marks += len(b.typ) + 2
+			inner += len(b.span)
 		}
 		return nil
 	})
-	return out, err
+	return out, inner, marks, err
 }
 
 // parseMessage reads the role and the content of one message. The role is

@@ -43,6 +43,7 @@ struct SessionSettingsView: View {
                     Text(SessionSettingsText.networkConfirmation(for: mode))
                 }
             }
+            .sheet(isPresented: enteringOther) { OtherModelForm(model: model) }
         } else if let error = model.errorText {
             Text(verbatim: error)
                 .avStyle("caption")
@@ -54,6 +55,12 @@ struct SessionSettingsView: View {
         Binding(
             get: { model.pendingNetworkMode != nil },
             set: { if !$0 { model.cancelNetworkMode() } })
+    }
+
+    private var enteringOther: Binding<Bool> {
+        Binding(
+            get: { model.isEnteringOtherModel },
+            set: { if !$0 { model.cancelOtherModel() } })
     }
 
     private func notes(_ policy: RunPolicyReply) -> [String: String] {
@@ -104,9 +111,9 @@ struct SessionSettingsView: View {
         }
         if let models = policy.agentModels {
             out[SessionSettingsText.modelKey] = SettingsPicker(
-                options: SessionSettingsText.agentOptions(list: models, current: policy.agentModel),
-                selection: policy.agentModel ?? "",
-                onPick: { id in Task { await model.setAgentModel(id) } })
+                options: SessionSettingsText.modelOptions(list: models, current: policy.agentModel),
+                selection: model.modelSelection,
+                onPick: { id in Task { await model.pickModel(id) } })
         }
         if let levels = policy.agentEffortLevels {
             out[SessionSettingsText.effortKey] = SettingsPicker(
@@ -116,5 +123,44 @@ struct SessionSettingsView: View {
                 onPick: { id in Task { await model.setAgentEffort(id) } })
         }
         return out
+    }
+}
+
+/// The small form behind "Other" in the Model picker (ruling H2): one field for any model
+/// name. The name is checked with the daemon's pattern before it is sent; a failed check or a
+/// refusal shows as one sentence and the form stays open.
+struct OtherModelForm: View {
+    @Bindable var model: SessionSettingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            Text(SessionSettingsText.otherModelTitle)
+                .avStyle("title")
+            TextField(SessionSettingsText.otherModelPrompt, text: $model.otherModelInput)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { Task { await model.submitOtherModel() } }
+                .accessibilityLabel("Model name")
+            if let error = model.otherModelError {
+                Text(verbatim: error)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.errorWord)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(SessionSettingsText.modelNextStart)
+                .avStyle("caption")
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { model.cancelOtherModel() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") { Task { await model.submitOtherModel() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(
+                        model.isBusy
+                            || model.otherModelInput.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(Tokens.Spacing.l)
+        .frame(width: 340)
     }
 }

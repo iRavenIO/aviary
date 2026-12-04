@@ -43,7 +43,7 @@ struct RunTerminalTab: View {
             toolbar
             screen
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.av.bgRaised)
+                .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity))
                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.iconButton))
             if let note = statusText {
                 Text(note)
@@ -204,6 +204,11 @@ private struct TerminalScreen: NSViewRepresentable {
 /// The terminal's colours (finding F3): no background of its own, so the tab's background shows
 /// through, and text and caret in the design system's colours for the appearance.
 @MainActor enum TerminalLook {
+    /// The opacity of the tab's `bgRaised` background behind the terminal (ruling H3). It was
+    /// fully opaque (1.0); at 0.7 the window shows through a little, and the text keeps at
+    /// least 4.5:1 against the blend on `bgWindow` in both appearances.
+    static let backgroundOpacity = 0.7
+
     struct Colors: Equatable {
         let foreground: NSColor
         let caret: NSColor

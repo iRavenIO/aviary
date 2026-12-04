@@ -16,8 +16,11 @@ enum AppWindow {
     /// The run the session page shows; nil lets the page pick the newest run.
     var selectedRunId: String?
     var sidebarVisibility: NavigationSplitViewVisibility = .all
-    /// Whether the right panel is open (finding F4). Kept here, as the sidebar's state is.
+    /// Whether the Runs page's right panel is open (finding F4, ruling H1). Kept here, as the
+    /// sidebar's state is, so it outlives a visit to another page.
     var rightPanelShown = true
+    /// Whether the Runs page's run list is open (ruling H1). Hiding it keeps the open run.
+    var runListShown = true
     init(page: SidebarPage = .runs) { self.page = page }
 
     /// Goes to the Runs page at the newest run with the sidebar collapsed (ruling E73).
@@ -55,10 +58,10 @@ enum AppWindow {
     }
 }
 
-/// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column,
-/// and the right panel as an inspector (finding F4). The content column is a NavigationStack.
-/// The window shows its own buttons and no title (ruling E100): the panel toggles are in a
-/// row above the page.
+/// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column.
+/// The content column is a NavigationStack. The right panel is a column of the Runs page, not
+/// of the window (ruling H1). The window shows its own buttons and no title (ruling E100): the
+/// panel toggles are in a row above the page.
 /// One model is made by the app and passed down.
 struct RootView: View {
     let model: AppModel
@@ -71,7 +74,6 @@ struct RootView: View {
 
     @Environment(\.openWindow) private var openWindow
     @State private var openedAtStart = false
-    @State private var rightPanel = RightPanelSlot()
 
     /// The sidebar's visibility as shown or hidden, for the shared toggle.
     private var sidebarShown: Binding<Bool> {
@@ -92,7 +94,10 @@ struct RootView: View {
                     switch navigation.page {
                     case .dashboard:
                         DashboardPage(model: model) { navigation.page = $0 }
-                    case .runs: RunsPage(model: model)
+                    case .runs:
+                        RunsPage(
+                            model: model, runListShown: $navigation.runListShown,
+                            rightPanelShown: $navigation.rightPanelShown)
                     case .images: ImagesPage(model: model)
                     case .settings: SettingsPage(model: model)
                     case .review: ReviewPage(model: model)
@@ -100,11 +105,14 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Ruling E100: the two toggles sit in a thin row above the page, the sidebar's
-                // at the left end and the right panel's at the right end.
+                // Rulings E100 and H1: the toggles sit in a thin row above the page. The run
+                // list's and the right panel's show on the Runs page only.
                 .safeAreaInset(edge: .top, spacing: 0) {
+                    let runs = navigation.page == .runs
                     ShellPanelBar(
-                        sidebarShown: sidebarShown, rightPanelShown: $navigation.rightPanelShown,
+                        sidebarShown: sidebarShown,
+                        runListShown: runs ? $navigation.runListShown : nil,
+                        rightPanelShown: runs ? $navigation.rightPanelShown : nil,
                         clearsWindowButtons: !sidebarShown.wrappedValue)
                 }
                 .background(Color.av.bgWindow.ignoresSafeArea())
@@ -112,15 +120,10 @@ struct RootView: View {
                 .ignoresSafeArea(.container, edges: .top)
             }
         }
-        .inspector(isPresented: $navigation.rightPanelShown) {
-            ShellRightPanel(slot: rightPanel)
-                .shellPanelWidth(.trailing)
-        }
         // Ruling E100: the window keeps its own close, minimise and zoom buttons. It shows no
         // title and no bar behind them, so nothing lies over the page.
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        .environment(rightPanel)
         // Spec 4.5: main window 1280 x 800 at first launch (set by the scene), minimum 1024 x 680.
         .frame(minWidth: 1024, minHeight: 680)
         .onAppear {

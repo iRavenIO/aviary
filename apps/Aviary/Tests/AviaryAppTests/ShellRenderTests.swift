@@ -69,6 +69,27 @@ import Testing
         #expect(ShellPanelMetrics.idealWidth == 240)
         #expect(ShellPanelMetrics.maxWidth == 300)
         #expect(AppNavigation().rightPanelShown)
+        #expect(ShellSide.runList.toggleLabel(shown: true) == "Hide the run list")
+        #expect(ShellSide.runList.toggleLabel(shown: false) == "Show the run list")
+    }
+
+    /// Ruling H1: the run list opens and closes, starts shown, and the choice stays in the
+    /// navigation state (as the right panel's does) across pages; the open run stays open.
+    @Test func runListShownIsRemembered() async throws {
+        let model = try await ModelFixture.model(
+            runs: ModelFixture.sampleRuns, images: [ModelFixture.readyBase])
+        let navigation = AppNavigation()
+        #expect(navigation.runListShown)
+        navigation.openNewestRun(in: model)
+        let open = navigation.selectedRunId
+        navigation.runListShown = false
+        navigation.rightPanelShown = false
+        navigation.page = .settings
+        navigation.page = .runs
+        #expect(!navigation.runListShown)
+        #expect(!navigation.rightPanelShown)
+        #expect(navigation.selectedRunId == open)
+        #expect(model.selectedRunID == open)
     }
 
     @Test func rightPanelKeepsOnlyItsOwnersContent() {
@@ -84,13 +105,38 @@ import Testing
         #expect(slot.content == nil)
     }
 
-    /// The row above the page with the two toggles at its two ends (ruling E100).
+    /// The row above the Runs page with three toggles: sidebar and run list at the left end,
+    /// the right panel at the right end (rulings E100 and H1).
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func panelToggles(scheme: ColorScheme) throws {
-        let view = ShellPanelBar(sidebarShown: .constant(true), rightPanelShown: .constant(true))
+        let view = ShellPanelBar(
+            sidebarShown: .constant(true), runListShown: .constant(true),
+            rightPanelShown: .constant(true))
         try Self.render(
             view, name: "shell-panel-toggles", scheme: scheme, width: 480,
             height: ShellPanelMetrics.barHeight)
+    }
+
+    /// On other pages the row has the sidebar's toggle only, clear of the window's buttons when
+    /// the sidebar is hidden (ruling H1).
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sidebarToggleOnly(scheme: ColorScheme) throws {
+        let view = ShellPanelBar(sidebarShown: .constant(false), clearsWindowButtons: true)
+        try Self.render(
+            view, name: "shell-panel-toggles-other-page", scheme: scheme, width: 480,
+            height: ShellPanelMetrics.barHeight)
+    }
+
+    /// The Runs page with the run list hidden keeps the open run and its right panel.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func runsPageWithoutRunList(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(
+            runs: ModelFixture.sampleRuns, images: [ModelFixture.readyBase])
+        let view = RunsPage(
+            model: model, now: { ModelFixture.now }, runListShown: .constant(false),
+            rightPanelShown: .constant(true))
+        try Self.render(
+            view, name: "runs-without-run-list", scheme: scheme, width: 1024, height: 680)
     }
 
     @Test func sidebarGroups() {

@@ -1,13 +1,16 @@
 import SwiftUI
 
-/// Sizes shared by the pages of the main window (ruling G4) that Tokens.swift does not hold.
+/// Sizes shared by the pages of the main window (rulings G4 and H4) that Tokens.swift does not
+/// hold.
 public enum PageLayout {
-    // Spec is silent: how wide a page's content may grow. Lines stay readable in a wide window.
-    public static let readableWidth = 880.0
+    // Ruling H4: a page fills the width it gets; only a long line of body text keeps a limit.
+    // Spec is silent: the longest line of body text, about 100 characters at 13 pt.
+    public static let readableWidth = 720.0
     // Spec is silent: the narrowest a column of cards may be before the page shows one column.
     public static let columnMinWidth = 300.0
-    // Spec is silent: the narrowest a stat tile may be before the tiles wrap to two per row.
-    public static let tileMinWidth = 120.0
+    // Spec is silent: the narrowest a stat tile may be, so the longest label ("Changes to
+    // review") fits on one line.
+    public static let tileMinWidth = 150.0
     // Spec is silent: the edge of a card, as the hairlines of 4.2.
     public static let cardBorder = 1.0
     // Spec is silent: the edge of a card that carries a warning.
@@ -30,12 +33,97 @@ extension View {
             )
     }
 
-    /// A page's content: padded like the content area (4.5), no wider than `readableWidth`,
+    /// A page's content: padded like the content area (4.5), as wide as the page (ruling H4),
     /// and placed at the top left.
     public func pageColumn() -> some View {
         self
             .padding(Tokens.Spacing.contentPadding)
-            .frame(maxWidth: PageLayout.readableWidth, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    /// A long line of body text: no wider than `PageLayout.readableWidth`, at the left.
+    public func readableLine() -> some View {
+        frame(maxWidth: PageLayout.readableWidth, alignment: .leading)
+    }
+}
+
+/// Cards or tiles in as many equal columns as the width holds, each at least `minWidth` wide
+/// (ruling H4). The items are spread evenly over the rows: six items in a width for four go
+/// three to a row, not four and two. Each row is as tall as its tallest item, and every item
+/// is offered the full height of its row.
+public struct AdaptiveGrid: Layout {
+    let minWidth: CGFloat
+    let spacing: CGFloat
+
+    public init(minWidth: CGFloat, spacing: CGFloat = Tokens.Spacing.cardGap) {
+        self.minWidth = minWidth
+        self.spacing = spacing
+    }
+
+    /// How many columns `count` items take in `width`.
+    public static func columns(count: Int, width: CGFloat, minWidth: CGFloat, spacing: CGFloat)
+        -> Int
+    {
+        guard count > 0 else { return 1 }
+        let fit = max(1, Int((width + spacing) / (minWidth + spacing)))
+        let most = min(count, fit)
+        let rows = (count + most - 1) / most
+        return (count + rows - 1) / rows
+    }
+
+    private struct Plan {
+        let columns: Int
+        let columnWidth: CGFloat
+        let rowHeights: [CGFloat]
+    }
+
+    private func plan(width: CGFloat?, subviews: Subviews) -> Plan {
+        let count = subviews.count
+        let available = width ?? (CGFloat(count) * (minWidth + spacing) - spacing)
+        let columns = Self.columns(
+            count: count, width: available, minWidth: minWidth, spacing: spacing)
+        let columnWidth = max(0, (available - CGFloat(columns - 1) * spacing) / CGFloat(columns))
+        var heights: [CGFloat] = []
+        for start in stride(from: 0, to: count, by: columns) {
+            let row = subviews[start..<min(start + columns, count)]
+            let tallest =
+                row.map {
+                    $0.sizeThatFits(ProposedViewSize(width: columnWidth, height: nil)).height
+                }.max() ?? 0
+            heights.append(tallest)
+        }
+        return Plan(columns: columns, columnWidth: columnWidth, rowHeights: heights)
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ())
+        -> CGSize
+    {
+        guard !subviews.isEmpty else { return .zero }
+        let plan = plan(width: proposal.width, subviews: subviews)
+        let height =
+            plan.rowHeights.reduce(0, +) + CGFloat(max(0, plan.rowHeights.count - 1)) * spacing
+        let width =
+            proposal.width
+            ?? (CGFloat(plan.columns) * plan.columnWidth + CGFloat(plan.columns - 1) * spacing)
+        return CGSize(width: width, height: height)
+    }
+
+    public func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        guard !subviews.isEmpty else { return }
+        let plan = plan(width: bounds.width, subviews: subviews)
+        var y = bounds.minY
+        for (rowIndex, height) in plan.rowHeights.enumerated() {
+            for column in 0..<plan.columns {
+                let index = rowIndex * plan.columns + column
+                guard index < subviews.count else { break }
+                let x = bounds.minX + CGFloat(column) * (plan.columnWidth + spacing)
+                subviews[index].place(
+                    at: CGPoint(x: x, y: y), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: plan.columnWidth, height: height))
+            }
+            y += height + spacing
+        }
     }
 }

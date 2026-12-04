@@ -28,6 +28,7 @@ public struct NoticeCard: View {
                     .avTextStyle("body")
                     .foregroundStyle(Color.av.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableLine()
             }
         }
         .pageCard(border: tone)

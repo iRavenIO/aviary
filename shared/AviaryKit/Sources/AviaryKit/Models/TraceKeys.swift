@@ -20,6 +20,20 @@ public enum TraceKeys {
     public static let cacheWriteTokens = "cacheWriteTokens"
     public static let costUsd = "costUsd"
 
+    // Context split of a `context` event (ruling H5): the sizes in bytes of the parts of the
+    // request that led to the answer. All nine or none (events recorded before `otherBytes`
+    // have the first eight); sizes only, never content.
+    public static let systemPromptBytes = "systemPromptBytes"
+    public static let toolDefsBytes = "toolDefsBytes"
+    public static let mcpToolDefsBytes = "mcpToolDefsBytes"
+    public static let userTextBytes = "userTextBytes"
+    public static let agentTextBytes = "agentTextBytes"
+    public static let toolCallsBytes = "toolCallsBytes"
+    public static let toolResultsBytes = "toolResultsBytes"
+    public static let remindersBytes = "remindersBytes"
+    /// Blocks of other types: images, documents, redacted thinking.
+    public static let otherBytes = "otherBytes"
+
     // Keys of every step (contract section 5).
     public static let origin = "origin"
     public static let thread = "thread"
