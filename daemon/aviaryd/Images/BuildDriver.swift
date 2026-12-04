@@ -102,6 +102,56 @@ public struct BuildEventProgress: Sendable, Equatable {
 public protocol BuildVMHost: Sendable {
     func startBuildVM(_ request: VMStartRequest, sinks: VMSinks) async throws(AviaryError)
         -> any BuildVMSession
+    /// Whether a build VM of `memorySize` bytes would get its memory now, and how much is free.
+    /// Read only.
+    func memoryCheck(_ memorySize: UInt64) async -> MemoryCheck
+}
+
+extension BuildVMHost {
+    /// A host with no memory budget of its own: everything fits.
+    public func memoryCheck(_ memorySize: UInt64) async -> MemoryCheck {
+        MemoryCheck(bytes: memorySize, freeBytes: .max, fits: true)
+    }
+}
+
+/// How a build VM's start treats the memory budget (review 1 of W11-DAEMON-1, M3).
+public enum BuildMemoryRule: Sendable, Equatable {
+    /// Waits in the budget's queue for as long as it takes, first in, first out.
+    case wait
+    /// A person's base build: refused at once when the build VM does not fit beside the VMs
+    /// that run. It never waits in the budget's queue, so it never holds back a run's start.
+    case refuse
+    /// A base build a run start began: waits outside the budget's queue until the build VM
+    /// fits, at most `limit`, then fails with a plain sentence.
+    case waitUpTo(Duration)
+
+    /// The wait of a base build that a run start began.
+    // Spec is silent: 10 minutes. A run that ends frees its memory; a longer wait leaves the
+    // starting run Queued with no sign of life.
+    public static let runStartWait: Duration = .seconds(600)
+
+    /// The rule for a base build of `trigger`: a person's build (`manual`) is refused when it
+    /// does not fit; any other was begun by a run start and may wait.
+    public static func forBaseBuild(_ trigger: BuildTrigger) -> BuildMemoryRule {
+        trigger == .manual ? .refuse : .waitUpTo(runStartWait)
+    }
+
+    /// The sentence of a refused build.
+    public static func refusal(_ check: MemoryCheck) -> String {
+        "Not enough free memory to build beside the active runs: the build VM needs "
+            + "\(MemoryCheck.describe(check.bytes)) and \(MemoryCheck.describe(check.freeBytes)) "
+            + "is free. Stop a run or try again later."
+    }
+
+    /// The sentence of a build whose wait for memory passed its limit.
+    public static func waitedTooLong(_ check: MemoryCheck, limit: Duration) -> String {
+        let seconds = Int(limit.components.seconds)
+        let (count, unit) = seconds < 60 ? (seconds, "second") : (seconds / 60, "minute")
+        let waited = "\(count) \(unit)" + (count == 1 ? "" : "s")
+        return "The build waited \(waited) for free memory beside the active runs and stopped: "
+            + "the build VM needs \(MemoryCheck.describe(check.bytes)) and "
+            + "\(MemoryCheck.describe(check.freeBytes)) is free. Stop a run or try again later."
+    }
 }
 
 /// The real host: the VM manager of task 16. The poweroff grace runs on the manager's clock.
@@ -117,6 +167,10 @@ public struct VMManagerBuildHost: BuildVMHost {
     {
         let vm = try await manager.start(request, sinks: sinks)
         return ManagedBuildVM(manager: manager, vm: vm)
+    }
+
+    public func memoryCheck(_ memorySize: UInt64) async -> MemoryCheck {
+        await manager.memoryCheck(memorySize)
     }
 }
 
@@ -277,6 +331,9 @@ public struct BuildJob: Sendable {
     /// Spec 8.4 step 1: when a Ready version with the same key exists by the time the build's
     /// turn comes, it becomes current and nothing is built.
     public var skipIfKeyExists: Bool
+    /// How the build VM's start treats the memory budget. Golden Image builds wait in its
+    /// queue; a base build follows who began it (`BuildMemoryRule.forBaseBuild`).
+    public var memory: BuildMemoryRule
 
     public init(
         buildId: BuildID, line: ImageLine, trigger: BuildTrigger, imageKey: String,
@@ -287,8 +344,9 @@ public struct BuildJob: Sendable {
         guestVersion: String, agentVersion: String, keepVM: Bool,
         keepVersions: Int = ImageSettings.defaultKeepVersions,
         profile: BuildVMProfile = .small, skipIfKeyExists: Bool = true,
-        network: BuildNetworkPolicy = .base
+        network: BuildNetworkPolicy = .base, memory: BuildMemoryRule = .wait
     ) {
+        self.memory = memory
         self.network = network
         self.buildId = buildId
         self.line = line
@@ -763,14 +821,133 @@ public final class BuildDriver: Sendable {
             "Starting the \(job.role.displayName): \(job.profile.name) profile, "
                 + "\(job.profile.cpus) processors, \(job.profile.memoryBytes >> 30) GB, "
                 + "no shared folder.")
-        do {
-            let session = try await host.startBuildVM(request, sinks: sinks)
-            log.note("The build VM \(session.vmID.rawValue) started.")
-            return session
-        } catch {
-            if Task.isCancelled { throw .cancelled(at: "start VM") }
-            throw BuildStop(step: "start VM", message: error.message, cancelled: false)
+        if job.memory == .wait {
+            do {
+                let session = try await host.startBuildVM(request, sinks: sinks)
+                log.note("The build VM \(session.vmID.rawValue) started.")
+                return session
+            } catch {
+                if Task.isCancelled { throw .cancelled(at: "start VM") }
+                throw BuildStop(step: "start VM", message: error.message, cancelled: false)
+            }
         }
+        return try await startWithinMemory(job, request: request, sinks: sinks, log: log)
+    }
+
+    /// A start under `refuse` or `waitUpTo`: the build VM starts only when it fits now, and a
+    /// start that the budget would still queue (another VM took the memory in between) is
+    /// cancelled, so the build never waits in front of a run's start.
+    private func startWithinMemory(
+        _ job: BuildJob, request: VMStartRequest, sinks: VMSinks, log: BuildLog
+    ) async throws(BuildStop) -> any BuildVMSession {
+        let bytes = job.profile.memoryBytes
+        let clock = ContinuousClock()
+        let started = clock.now
+        var noted = false
+        while true {
+            let check = await host.memoryCheck(bytes)
+            if Task.isCancelled { throw .cancelled(at: "start VM") }
+            if check.fits {
+                switch await startUnqueued(request, sinks: sinks) {
+                case .started(let session):
+                    log.note("The build VM \(session.vmID.rawValue) started.")
+                    return session
+                case .failed(let error):
+                    if Task.isCancelled { throw .cancelled(at: "start VM") }
+                    throw BuildStop(step: "start VM", message: error.message, cancelled: false)
+                case .wouldWait:
+                    if Task.isCancelled { throw .cancelled(at: "start VM") }
+                }
+            }
+            switch job.memory {
+            case .wait, .refuse:
+                let now = await host.memoryCheck(bytes)
+                throw BuildStop(
+                    step: "start VM",
+                    message: BuildMemoryRule.refusal(check.fits ? now : check), cancelled: false)
+            case .waitUpTo(let limit):
+                if clock.now - started >= limit {
+                    throw BuildStop(
+                        step: "start VM",
+                        message: BuildMemoryRule.waitedTooLong(check, limit: limit),
+                        cancelled: false)
+                }
+                if !noted {
+                    noted = true
+                    log.note(
+                        "Waiting for free memory beside the active runs: the build VM needs "
+                            + "\(MemoryCheck.describe(check.bytes)) and "
+                            + "\(MemoryCheck.describe(check.freeBytes)) is free.")
+                }
+                let pause = min(Self.memoryPoll, limit / 10)
+                do {
+                    try await Task.sleep(for: pause)
+                } catch {
+                    throw .cancelled(at: "start VM")
+                }
+            }
+        }
+    }
+
+    /// How often a build that waits for memory looks again.
+    static let memoryPoll: Duration = .seconds(1)
+
+    private enum UnqueuedStart {
+        case started(any BuildVMSession)
+        case failed(AviaryError)
+        /// The budget would have queued the start; it was cancelled before it took memory.
+        case wouldWait
+    }
+
+    /// Starts the build VM and cancels the start when the budget makes it wait.
+    private func startUnqueued(_ request: VMStartRequest, sinks: VMSinks) async -> UnqueuedStart {
+        let gate = StartGate()
+        var sinks = sinks
+        sinks.waitingForMemory = { _, _ in gate.queued() }
+        let host = host
+        let task = Task { () -> Result<any BuildVMSession, AviaryError> in
+            do throws(AviaryError) {
+                return .success(try await host.startBuildVM(request, sinks: sinks))
+            } catch {
+                return .failure(error)
+            }
+        }
+        gate.set(task)
+        let result = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        switch result {
+        case .success(let session):
+            return .started(session)
+        case .failure(let error):
+            return gate.wasQueued ? .wouldWait : .failed(error)
+        }
+    }
+
+    /// Cancels a start once the budget says it has to wait.
+    private final class StartGate: Sendable {
+        typealias Start = Task<Result<any BuildVMSession, AviaryError>, Never>
+        private let state = Mutex<(task: Start?, queued: Bool)>((nil, false))
+
+        func set(_ task: Start) {
+            let cancel = state.withLock { state -> Bool in
+                state.task = task
+                return state.queued
+            }
+            if cancel { task.cancel() }
+        }
+
+        func queued() {
+            let task = state.withLock { state -> Start? in
+                state.queued = true
+                return state.task
+            }
+            task?.cancel()
+        }
+
+        var wasQueued: Bool { state.withLock { $0.queued } }
     }
 
     /// What the guest reported, for the manifest.

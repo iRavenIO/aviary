@@ -705,9 +705,17 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.loadModelList()
         #expect(model.modelList?.source == .claudeCode)
         #expect(model.modelOptions.map(\.id) == ["", "claude-mythos-5-2", "opus", "*other"])
-        #expect(model.modelOptions.map(\.title) == ["Default", "Mythos 5.2", "Opus", "Other"])
+        // Ruling K1: the agent's own name, with its own value beside it.
+        #expect(
+            model.modelOptions.map(\.title) == [
+                "Default", "Mythos 5.2 (claude-mythos-5-2)", "Opus (opus)", "Other",
+            ])
         #expect(
             SessionSettingsText.modelListCaption(model.modelList!.source)
+                == "From Claude Code on this Mac")
+        // The answer and the version call gave no version, so the caption names none.
+        #expect(
+            SessionSettingsText.modelListCaption(model.modelList!)
                 == "From Claude Code on this Mac")
         // Shown again: not asked again. Refresh asks again.
         await model.loadModelList()
@@ -778,6 +786,37 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await none.loadModelList()
         #expect(none.modelList == nil)
         #expect(none.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+    }
+
+    /// Ruling K1: a label is made only for a name with none; the value is the agent's own and
+    /// is what is sent; the caption names the version.
+    @Test func ownNamesAndValuesAndTheVersionShow() async {
+        let line =
+            #"{"type":"control_response","response":{"subtype":"success","request_id":"r1","#
+            + #""response":{"claude_code_version":"2.1.326","models":["#
+            + #"{"value":"claude-opus-5-5","displayName":"Opus 5.5 (1M context)"},"#
+            + #"{"value":"claude-haiku-4-5"},"#
+            + #"{"value":"fable","displayName":"fable"}]}}}"#
+        let client = FakePolicyClient(Self.policy())
+        let model = SessionSettingsModel(
+            client: client, runId: "r", catalog: Self.catalog(FakeCatalogRunner(lines: [line])))
+        await model.load()
+        await model.loadModelList()
+        #expect(
+            model.modelOptions.map(\.title) == [
+                "Default", "Opus 5.5 (1M context) (claude-opus-5-5)",
+                "Haiku 4.5 (claude-haiku-4-5)", "fable", "Other",
+            ])
+        #expect(
+            SessionSettingsText.modelListCaption(model.modelList!)
+                == "From Claude Code 2.1.326 on this Mac")
+        await model.pickModel("claude-opus-5-5")
+        #expect(client.agentModelCalls.map(\.model) == ["claude-opus-5-5"])
+        // The built-in list names no version.
+        #expect(
+            SessionSettingsText.modelListCaption(
+                AgentModelList(entries: [], source: .builtIn(.timedOut), version: "1.0"))
+                == "Built-in list")
     }
 
     @Test func theNameCheckIsTheOneOfTheOtherField() {

@@ -814,12 +814,17 @@ public struct BaseBuildRequest: Sendable {
     /// `advanced.keepVM`.
     public var keepVM: Bool
     public var profile: BuildVMProfile
+    /// How the build VM's start treats the memory budget. A person's build is refused when it
+    /// does not fit beside the running VMs; one a run start began may wait (review 1, M3).
+    public var memory: BuildMemoryRule
 
+    /// `memory` nil takes the rule of `trigger` (`BuildMemoryRule.forBaseBuild`).
     public init(
         agent: AgentDefinition, baseDefinition: String = EffectiveImage.linuxBase,
         trigger: BuildTrigger = .manual, diskBytes: UInt64 = BaseImageBuilder.defaultDiskBytes,
-        keepVM: Bool = false, profile: BuildVMProfile = .small
+        keepVM: Bool = false, profile: BuildVMProfile = .small, memory: BuildMemoryRule? = nil
     ) {
+        self.memory = memory ?? BuildMemoryRule.forBaseBuild(trigger)
         self.agent = agent
         self.baseDefinition = baseDefinition
         self.trigger = trigger
@@ -954,6 +959,14 @@ public struct BaseImageBuilder: Sendable {
                     + "aviaryd again, then build again.")
         }
         try driver.checkFreeSpace()
+        // Review 1, M3: a person's build that does not fit beside the running VMs is refused
+        // now, before the download, with no row. It is checked again when its VM starts.
+        if request.memory == .refuse {
+            let check = await driver.host.memoryCheck(request.profile.memoryBytes)
+            guard check.fits else {
+                throw AviaryError(.capacity, message: BuildMemoryRule.refusal(check))
+            }
+        }
         await sweepStaging()
 
         let buildId = BuildID(generator: ids)
@@ -994,7 +1007,7 @@ public struct BaseImageBuilder: Sendable {
             // Spec is silent on a base build whose key a Ready version already has. A base is
             // rebuilt on request or weekly to take in new packages from the Ubuntu archive,
             // which the key cannot see, so it always builds.
-            skipIfKeyExists: false)
+            skipIfKeyExists: false, memory: request.memory)
         let report: BuildReport
         do {
             report = try await driver.submit(job)
@@ -1277,6 +1290,12 @@ public struct BaseImageBuilder: Sendable {
                     // A build that waits in the queue or runs clones its base at its turn, so
                     // the base it was resolved with stays while the build has not ended.
                     guard used == 0, running == 0, !driver.isSourceInUse(id) else { return false }
+                    // Ruling K2: a base build may end beside runs. A run records its image
+                    // before its VM clones the disk, and keeps it while it is active. A run that
+                    // is active with no image recorded yet may have chosen this version and not
+                    // cloned it: nothing is deleted then. The next base build's retention
+                    // deletes what is left.
+                    guard try Self.activeRunsHold(db, id) == false else { return false }
                     try db.execute(
                         sql: """
                             UPDATE images SET state = 'deleting', current = 0
@@ -1295,6 +1314,51 @@ public struct BaseImageBuilder: Sendable {
             }
         } catch {
             driver.notes("Base retention for \(BuildDriver.describe(line)) stopped: \(error)")
+        }
+        return deleted
+    }
+
+    /// True when an active run (queued, starting, running or paused) records version `id` as
+    /// its image, or has no image recorded yet and so may be about to clone any version.
+    static func activeRunsHold(_ db: GRDB.Database, _ id: String) throws -> Bool {
+        let count =
+            try Int.fetchOne(
+                db,
+                sql: """
+                    SELECT COUNT(*) FROM runs
+                    WHERE state IN ('queued', 'starting', 'running', 'paused')
+                      AND (imageId IS NULL OR imageId = ?)
+                    """, arguments: [id]) ?? 0
+        return count > 0
+    }
+
+    /// Base retention for every base line that has a version (review 1, H1). A build that a run
+    /// start began ends while that run is still active with no image, so its retention keeps
+    /// the old version; this runs again once the hold is gone: when a run ends and when `serve`
+    /// starts. It never removes a version a run or a VM uses. Returns the deleted versions.
+    @discardableResult
+    public func applyRetentionToAllLines() async -> [String] {
+        let lines: [ImageLine]
+        do {
+            lines = try await driver.read("read the base lines") { db in
+                try Image.fetchAll(db, sql: "SELECT * FROM images WHERE kind = 'base'")
+                    .compactMap { image -> ImageLine? in
+                        guard let definition = image.baseDefinition, let agentId = image.agentId
+                        else { return nil }
+                        return .base(
+                            baseDefinition: definition, agentId: agentId,
+                            guest: image.guest)
+                    }
+            }
+        } catch {
+            driver.notes("Base retention could not read the base lines: \(error)")
+            return []
+        }
+        var deleted: [String] = []
+        var seen = Set<String>()
+        for line in lines
+        where seen.insert("\(line.baseDefinition ?? "")|\(line.agentId)|\(line.guest)").inserted {
+            deleted += await applyRetention(line)
         }
         return deleted
     }

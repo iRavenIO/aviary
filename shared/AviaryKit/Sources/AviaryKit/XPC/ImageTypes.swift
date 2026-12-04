@@ -14,6 +14,21 @@ public enum ImageDisplayState: String, Sendable, Codable, CaseIterable {
     case inUse
 }
 
+/// The state of a base image against the definition the daemon would build now (ruling K2 of
+/// the wave 11 plan of M5).
+public enum BaseImageState: String, Sendable, Codable, CaseIterable {
+    /// No usable version exists.
+    case missing
+    /// The current version was built from the current definition, guest binary and agent
+    /// version.
+    case current
+    /// The current version's recorded key differs from the key of the current definition,
+    /// guest binary and agent version. A run may still use it.
+    case outOfDate
+    /// A build of the base is queued or running.
+    case building
+}
+
 /// One line of images, as `listImages` reports it (S9 of the M6 plan): the current version of a
 /// base image or of a project's image for one agent.
 public struct ImageSummary: Codable, Sendable, Equatable {
@@ -26,11 +41,14 @@ public struct ImageSummary: Codable, Sendable, Equatable {
     public var digest: String?
     public var sizeBytes: Int64?
     public var builtAt: EpochMicroseconds?
+    /// For a base image only: missing, current, out of date or building (ruling K2, protocol
+    /// 15). Nil for a project image, and for a base the daemon cannot judge.
+    public var baseState: BaseImageState?
 
     public init(
         kind: ImageKind, agentId: String, projectId: String? = nil, version: Int,
         status: ImageDisplayState, digest: String? = nil, sizeBytes: Int64? = nil,
-        builtAt: EpochMicroseconds? = nil
+        builtAt: EpochMicroseconds? = nil, baseState: BaseImageState? = nil
     ) {
         self.kind = kind
         self.agentId = agentId
@@ -40,6 +58,7 @@ public struct ImageSummary: Codable, Sendable, Equatable {
         self.digest = digest
         self.sizeBytes = sizeBytes
         self.builtAt = builtAt
+        self.baseState = baseState
     }
 }
 

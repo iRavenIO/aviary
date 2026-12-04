@@ -47,10 +47,12 @@ import Testing
                 .project(projectId: projectId, agentId: agentId, guest: .linux))
         }
 
-        func launchBase(agentId: String, baseDefinition: String) async throws(AviaryError)
-            -> BuildLaunch
+        func launchBase(agentId: String, baseDefinition: String, trigger: BuildTrigger)
+            async throws(AviaryError) -> BuildLaunch
         {
-            try await launch(.base(baseDefinition: baseDefinition, agentId: agentId, guest: .linux))
+            try await launch(
+                .base(baseDefinition: baseDefinition, agentId: agentId, guest: .linux),
+                trigger: trigger)
         }
 
         func statusInputs(root: String, agentId: String) async throws(AviaryError)
@@ -61,13 +63,15 @@ import Testing
 
         func release(_ id: BuildID) { released.withLock { _ = $0.insert(id.rawValue) } }
 
-        private func launch(_ line: ImageLine) async throws(AviaryError) -> BuildLaunch {
+        private func launch(_ line: ImageLine, trigger: BuildTrigger = .manual)
+            async throws(AviaryError) -> BuildLaunch
+        {
             launches.withLock { $0 += 1 }
             while held.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
             let id = BuildID(generator: ids)
             let row = ImageBuild(
                 id: id.rawValue, kind: line.kind, projectId: line.projectId,
-                agentId: line.agentId, baseDefinition: line.baseDefinition, trigger: .manual,
+                agentId: line.agentId, baseDefinition: line.baseDefinition, trigger: trigger,
                 state: .queued)
             try await write { try row.insert($0) }
             let task = Task { () -> Result<BuildReport, AviaryError> in
@@ -227,7 +231,7 @@ import Testing
                 return error
             }
         }
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await runsWait(images, started.build!.id))
         setup.engine.release(BuildID(rawValue: started.build!.id)!)
         let failure = await run.value
         let launches = setup.engine.launches.withLock { $0 }
@@ -251,7 +255,7 @@ import Testing
                 return error
             }
         }
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await runsWait(images, started.build!.id))
         run.cancel()
         let failure = await run.value
         try await Task.sleep(for: .milliseconds(30))
@@ -273,7 +277,7 @@ import Testing
                 return error
             }
         }
-        try await Task.sleep(for: .milliseconds(50))
+        _ = try await buildARunWaitsFor(images)
         let builds = try await setup.images.list(BuildListRequest())
         run.cancel()
         _ = await run.value
@@ -308,7 +312,7 @@ import Testing
         let started = try await setup.images.buildImage(setup.request)
         let id = BuildID(rawValue: started.build!.id)!
         let run = runTask(setup.images)
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await runsWait(setup.images, id.rawValue))
         let reply = try await setup.images.cancel(id)
         try await Task.sleep(for: .milliseconds(30))
         let afterCancel = try await setup.state(id.rawValue)
@@ -328,8 +332,7 @@ import Testing
     @Test func aClientCancelLeavesABuildARunStarted() async throws {
         let setup = try Setup()
         let run = runTask(setup.images)
-        try await Task.sleep(for: .milliseconds(50))
-        let id = BuildID(rawValue: try await setup.images.list(BuildListRequest()).first!.id)!
+        let id = try await buildARunWaitsFor(setup.images)
         let reply = try await setup.images.cancel(id)
         let afterCancel = try await setup.state(id.rawValue)
         run.cancel()
@@ -361,10 +364,11 @@ import Testing
         let started = try await setup.images.buildImage(setup.request)
         let id = BuildID(rawValue: started.build!.id)!
         let run = runTask(setup.images)
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await runsWait(setup.images, id.rawValue))
         run.cancel()
         _ = await run.value
-        try await Task.sleep(for: .milliseconds(30))
+        // The run leaves the build in a task of its own; the cancel must come after that.
+        #expect(await runsWait(setup.images, id.rawValue, count: 0))
         let reply = try await setup.images.cancel(id)
         await setup.remove()
         #expect(reply.keptForRun == nil)
@@ -380,7 +384,7 @@ import Testing
         let started = try await setup.images.buildImage(setup.request)
         let id = BuildID(rawValue: started.build!.id)!
         let run = runTask(setup.images)
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await runsWait(setup.images, id.rawValue))
         let reply = try await setup.images.cancel(id)
         run.cancel()
         _ = await run.value
@@ -398,7 +402,7 @@ import Testing
         _ = try await setup.images.buildImage(setup.request)
         let id = BuildID(rawValue: started.build!.id)!
         let run = runTask(setup.images)
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await runsWait(setup.images, id.rawValue))
         let reply = try await setup.images.cancel(id)
         run.cancel()
         _ = await run.value
@@ -415,8 +419,7 @@ import Testing
     @Test func aCancelByAClientThatNeverAskedChangesNothing() async throws {
         let setup = try Setup()
         let run = runTask(setup.images)
-        try await Task.sleep(for: .milliseconds(50))
-        let id = BuildID(rawValue: try await setup.images.list(BuildListRequest()).first!.id)!
+        let id = try await buildARunWaitsFor(setup.images)
         let reply = try await setup.images.cancel(id)
         let joined = try await setup.images.buildImage(setup.request)
         run.cancel()
@@ -439,7 +442,8 @@ import Testing
         let started = try await images.buildImage(setup.request)
         let first = BuildID(rawValue: started.build!.id)!
         let cancelling = Task { try await images.cancel(first) }
-        try await Task.sleep(for: .milliseconds(30))
+        // The run must ask after the cancel took hold; a fixed sleep did not promise that.
+        #expect(await eventually { await images.registry.isCancelling(first) })
         let run = runTask(images)
         try await Task.sleep(for: .milliseconds(30))
         let launchesWhileCancelling = setup.engine.launches.withLock { $0 }
@@ -472,7 +476,8 @@ import Testing
         let started = try await images.buildImage(setup.request)
         let first = BuildID(rawValue: started.build!.id)!
         let cancelling = Task { try await images.cancel(first) }
-        try await Task.sleep(for: .milliseconds(30))
+        // The run must ask after the cancel took hold; a fixed sleep did not promise that.
+        #expect(await eventually { await images.registry.isCancelling(first) })
         let run = runTask(images)
         try await Task.sleep(for: .milliseconds(30))
         await images.close()
@@ -495,7 +500,8 @@ import Testing
         let started = try await images.buildImage(setup.request)
         let first = BuildID(rawValue: started.build!.id)!
         let cancelling = Task { try await images.cancel(first) }
-        try await Task.sleep(for: .milliseconds(30))
+        // The run must ask after the cancel took hold; a fixed sleep did not promise that.
+        #expect(await eventually { await images.registry.isCancelling(first) })
         let stopped = runTask(images)
         let other = runTask(images)
         try await Task.sleep(for: .milliseconds(30))
@@ -538,7 +544,7 @@ import Testing
         let images = setup.images
         let request = setup.request
         let first = Task { try await images.buildImage(request) }
-        try await Task.sleep(for: .milliseconds(30))
+        #expect(await eventually { setup.engine.launches.withLock { $0 } == 1 })
         let joiner = Task { try await images.buildImage(request) }
         try await Task.sleep(for: .milliseconds(30))
         setup.engine.held.withLock { $0 = false }
@@ -560,7 +566,8 @@ import Testing
         let images = setup.images
         let request = setup.request
         let starting = Task { try await images.buildImage(request) }
-        try await Task.sleep(for: .milliseconds(30))
+        // `close` must come while the launch is held; a fixed sleep did not promise that.
+        #expect(await eventually { setup.engine.launches.withLock { $0 } == 1 })
         let closing = Task { await images.close() }
         try await Task.sleep(for: .milliseconds(30))
         setup.engine.held.withLock { $0 = false }
@@ -580,6 +587,55 @@ import Testing
         #expect(outcomeCode(after) == .invalidState)
         #expect(outcomeCode(forRun) == .invalidState)
         #expect(launches == 1)
+    }
+
+    /// Review 1, L4: a run's Stop ends its wait while the build still launches. The launch
+    /// goes on in its own task; with nobody else waiting, the build it makes is cancelled.
+    @Test func aStoppedRunStopsWaitingWhileTheBuildLaunches() async throws {
+        let setup = try Setup()
+        setup.engine.held.withLock { $0 = true }
+        let images = setup.images
+        let run = runTask(images)
+        #expect(await eventually { setup.engine.launches.withLock { $0 } == 1 })
+        run.cancel()
+        let ended = await LiveImageBuilds.wait(for: run, upTo: .seconds(2))
+        let failure = ended ? await run.value : nil
+        setup.engine.held.withLock { $0 = false }
+        var id: String?
+        for _ in 0..<1000 where id == nil {
+            id = try await images.list(BuildListRequest()).first?.id
+            if id == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let cancelled = try await setup.until(id ?? "", is: .cancelled)
+        await setup.remove()
+        #expect(ended, "the run did not wait for the launch")
+        #expect(failure?.message == ServeBuildRegistry.waitEnded.message)
+        #expect(cancelled, "nobody waits for the build any more")
+    }
+
+    /// Negative: a run that stops while a build a client asked for launches leaves that build
+    /// running for the client.
+    @Test func aStoppedRunLeavesALaunchingBuildAClientAskedFor() async throws {
+        let setup = try Setup()
+        setup.engine.held.withLock { $0 = true }
+        let images = setup.images
+        let request = setup.request
+        let client = Task { try await images.buildImage(request) }
+        #expect(await eventually { setup.engine.launches.withLock { $0 } == 1 })
+        let run = runTask(images)
+        try await Task.sleep(for: .milliseconds(30))
+        run.cancel()
+        let ended = await LiveImageBuilds.wait(for: run, upTo: .seconds(2))
+        setup.engine.held.withLock { $0 = false }
+        let started = try await client.value
+        let id = try #require(started.build?.id)
+        let running = try await setup.until(id, is: .running)
+        setup.engine.release(BuildID(rawValue: id)!)
+        let succeeded = try await setup.until(id, is: .succeeded)
+        await setup.remove()
+        #expect(ended)
+        #expect(running)
+        #expect(succeeded)
     }
 
     /// Two builds that do not stop on a cancel: `close` waits one deadline in all, not one
@@ -835,4 +891,32 @@ private func capture<T>(_ body: () async throws(AviaryError) -> T) async -> Resu
     } catch {
         return .failure(error)
     }
+}
+
+/// Waits until `condition` holds, at most 5 seconds. True when it held.
+private func eventually(_ condition: () async -> Bool) async -> Bool {
+    for _ in 0..<1000 {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return false
+}
+
+/// Waits until `count` runs wait for build `id`, at most 5 seconds.
+private func runsWait(_ images: LiveImageBuilds, _ id: String, count: Int = 1) async -> Bool {
+    guard let build = BuildID(rawValue: id) else { return false }
+    return await eventually { await images.registry.runsWaiting(build) == count }
+}
+
+/// The build a run started, once the run counts as waiting for it, at most 5 seconds.
+private func buildARunWaitsFor(_ images: LiveImageBuilds) async throws -> BuildID {
+    var found: BuildID?
+    _ = await eventually {
+        guard let row = try? await images.list(BuildListRequest()).first,
+            let id = BuildID(rawValue: row.id), await images.registry.runsWaiting(id) == 1
+        else { return false }
+        found = id
+        return true
+    }
+    return try #require(found)
 }

@@ -28,6 +28,16 @@ final class FakeCleanup: RunCleaning {
 
     var all: [RunState?] { calls.withLock { $0 } }
 
+    /// The runs `runEndedWithoutWork` was called for, with their state then.
+    private let withoutWork = Mutex<[RunState?]>([])
+    var allWithoutWork: [RunState?] { withoutWork.withLock { $0 } }
+
+    func runEndedWithoutWork(run: RunID) async -> [String] {
+        let seen = state.withLock { $0 }?(run)
+        withoutWork.withLock { $0.append(seen) }
+        return ["retention note"]
+    }
+
     func runEnded(run: RunID) async -> [String] {
         let seen = state.withLock { $0 }?(run)
         calls.withLock { $0.append(seen) }
@@ -92,6 +102,27 @@ final class FakeCleanup: RunCleaning {
         _ = try? await world.startRunning()
         try? await Task.sleep(for: .milliseconds(50))
         #expect(fake.all.isEmpty)
+    }
+
+    /// Review 1 of W11-DAEMON-1, H1: a run that kept no work still ends its hold on a base
+    /// version, so the part of the clean-up that needs no work (base retention) runs for it,
+    /// after its state moved to its end. The Changes clean-up does not.
+    @Test func aRunWithNoWorkStillGetsBaseRetention() async throws {
+        let fake = FakeCleanup()
+        let world = World(cleanup: fake)
+        let records = world.records
+        fake.attach(world.log) { id in records.runs.first { $0.id == id }?.state }
+        world.vms.failStart.withLock {
+            $0 = AviaryError(.internal, message: "The VM could not start.")
+        }
+        _ = try? await world.startRunning()
+        for _ in 0..<400 where fake.allWithoutWork.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(fake.all.isEmpty)
+        #expect(fake.allWithoutWork.count == 1)
+        #expect(fake.allWithoutWork.first == .failed, "the run's hold had ended")
+        #expect(world.daemonLogLines.contains { $0.contains("retention note") })
     }
 
     // MARK: discardRunFolder

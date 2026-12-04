@@ -5,7 +5,8 @@ import SwiftUI
 
 /// The Images page (plan M6, S8 and S12; ruling G4): the numbers first (base image, project
 /// images, free disk), then the base image with the action that builds it and the log of that
-/// build, then the project images.
+/// build, then the project images. The daemon builds the base image beside active runs
+/// (ruling K2 of the wave 11 plan of M5).
 struct ImagesPage: View {
     let model: AppModel
 
@@ -57,9 +58,8 @@ struct ImagesPage: View {
         let baseValue = base.map { $0.version > 0 ? "v\($0.version)" : "None" } ?? "None"
         return [
             StatTileItem(
-                "Base image", value: baseValue,
-                detail: base.map { shownStatus($0).rawValue } ?? "Missing",
-                tone: base.map { Color.av.tone(shownStatus($0).tone) }),
+                "Base image", value: baseValue, detail: baseDetail,
+                tone: base.map { Color.av.tone(baseTone($0)) }),
             StatTileItem(
                 "Base image size",
                 value: base?.sizeBytes.map { Formatting.byteSize($0) } ?? "None"),
@@ -70,19 +70,31 @@ struct ImagesPage: View {
         ]
     }
 
+    /// The base image's state in the words of ruling K2, else the older status word.
+    private var baseDetail: String {
+        if let state = model.baseState { return BaseBuildText.words(state) }
+        return model.baseImage.map { shownStatus($0).rawValue } ?? "Missing"
+    }
+
+    private func baseTone(_ base: ImageSummary) -> PostureTone {
+        if let state = model.baseState { return BaseStateLabel.tone(state) }
+        return shownStatus(base).tone
+    }
+
     // MARK: Empty state
 
     /// No base image and no build going or shown: the message of spec 5.22.
     private var showsEmptyState: Bool {
         let missing = model.baseImage == nil || model.baseImage?.status == .missing
         return missing && !model.isBuilding && model.buildLog.isEmpty
-            && model.lastBuild == nil
+            && model.baseBuild == nil && model.baseBuildError == nil
     }
 
     private var emptyState: some View {
         SectionCard("Base image") {
             VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
                 // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
+                if let state = model.baseState { BaseStateLabel(state: state) }
                 EmptyNote("No Linux base image yet. Aviary needs one to start runs.")
                 buildControls(title: "Build Image")
             }
@@ -94,13 +106,29 @@ struct ImagesPage: View {
     private var baseCard: some View {
         SectionCard("Base image") {
             VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-                if let base = model.baseImage {
+                if let state = model.baseState {
+                    BaseStateLabel(
+                        state: state, version: model.baseImage.flatMap { versionText($0.version) })
+                } else if let base = model.baseImage {
                     ImageStatusBadge(shownStatus(base), version: versionText(base.version))
-                    imageTable(base)
                 } else {
                     ImageStatusBadge(model.isBuilding ? .building : .missing)
                 }
+                if let reason = model.automaticBuildReason {
+                    Text(BaseBuildText.automatic(reason))
+                        .avStyle("body")
+                        .foregroundStyle(Color.av.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let base = model.baseImage, base.version > 0 { imageTable(base) }
                 buildControls(title: baseButtonTitle)
+                if let error = model.baseBuildError {
+                    Text(error)
+                        .avStyle("body")
+                        .foregroundStyle(Color.av.errorWord)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let text = lastBuildText {
                     Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
                 }
@@ -113,39 +141,26 @@ struct ImagesPage: View {
         return "Build Base Image"
     }
 
-    /// The button (or Cancel while a build runs), with the free disk space beside it (S8).
+    /// The button, with the free disk space beside it (S8). A run may be active (ruling K2).
+    /// While a build runs the button is off: the daemon has no cancel call in this client, and
+    /// a second request would only join the running build.
     @ViewBuilder private func buildControls(title: String) -> some View {
         HStack(spacing: Tokens.Spacing.m) {
-            if model.isBuilding {
-                Button("Cancel") { Task { await model.cancelBuild() } }
-            } else {
-                Button(title) { Task { await model.buildBase() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.av.accent)
-                    .disabled(!model.activeRuns.isEmpty)
-            }
+            Button(title) { Task { await model.buildBase() } }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.av.accent)
+                .disabled(model.isBuilding || !model.service.isRunning)
             if let free = model.freeDiskBytes {
                 Text("\(Formatting.byteSize(free)) free")
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
             }
-            if !model.activeRuns.isEmpty && !model.isBuilding {
-                Text("A run is active. Stop it before building.")
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 
     private var lastBuildText: String? {
-        guard !model.isBuilding, let outcome = model.lastBuild else { return nil }
-        if let error = outcome.daemonError {
-            return "The background service did not start again: \(error)"
-        }
-        if outcome.cancelled { return "The last build was cancelled." }
-        if outcome.exitStatus == 0 { return "The last build finished." }
-        return "The last build failed with exit status \(outcome.exitStatus)."
+        guard !model.isBuilding, let build = model.baseBuild else { return nil }
+        return BaseBuildText.ended(build)
     }
 
     // MARK: Project images
@@ -200,7 +215,7 @@ struct ImagesPage: View {
 
     private func versionText(_ version: Int) -> String? { version > 0 ? "v\(version)" : nil }
 
-    /// The base image shows Building while this app's build child runs.
+    /// The base image shows Building while the app follows its build.
     private func shownStatus(_ image: ImageSummary) -> ImageStatus {
         if image.kind == .base && model.isBuilding { return .building }
         switch image.status {
@@ -210,6 +225,44 @@ struct ImagesPage: View {
         case .buildFailed: return .buildFailed
         case .missing: return .missing
         case .inUse: return .inUse
+        }
+    }
+}
+
+/// The base image's state in the words of ruling K2 ("Not built", "Up to date", "Out of date",
+/// "Building"), with its version. The Images page and the Dashboard both show it.
+struct BaseStateLabel: View {
+    let state: BaseImageState
+    var version: String?
+
+    var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            if state == .building {
+                // A symbol, not a ProgressView: the render tests cannot draw an AppKit control.
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.av.textSecondary)
+            } else {
+                Circle()
+                    .fill(Color.av.tone(Self.tone(state)))
+                    .frame(width: 8, height: 8)
+            }
+            Text(BaseBuildText.words(state))
+                .avStyle("bodyStrong")
+                .foregroundStyle(Color.av.textPrimary)
+            if let version {
+                Text(version).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Missing is bad, out of date a warning, the rest neutral.
+    static func tone(_ state: BaseImageState) -> PostureTone {
+        switch state {
+        case .missing: return .degraded
+        case .outOfDate: return .relaxed
+        case .current, .building: return .neutral
         }
     }
 }

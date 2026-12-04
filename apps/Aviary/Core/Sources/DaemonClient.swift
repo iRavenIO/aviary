@@ -28,6 +28,16 @@ public protocol DaemonClient: Sendable {
     func resumeRun(_ run: RunSummary) async throws -> String
     /// Measures an ended run's real size, stores it and returns it (ruling E93).
     func runDiskUse(_ runId: String) async throws -> RunDiskUseReply
+    /// Asks the daemon to build the base image of `agentId` (ruling K2). It works beside
+    /// active runs. A build that is queued or running is joined (`joined` is true). A refusal by
+    /// the disk rule or the memory budget is thrown as an `AviaryError` whose message is the
+    /// sentence to show.
+    func buildBase(agentId: String) async throws -> BuildStartReply
+    /// The next piece of a build's log from `offset` (amendment C7). `ended` is true once the
+    /// build has ended and nothing more will come.
+    func readBuildLog(buildId: String, offset: Int) async throws -> BuildLogChunk
+    /// The base image builds of `agentId`, newest first: the state of a build the app follows.
+    func baseBuilds(agentId: String, activeOnly: Bool) async throws -> [BuildSummary]
 }
 
 extension DaemonClient {
@@ -57,6 +67,21 @@ extension DaemonClient {
     /// A client that does not support sizes refuses the call.
     public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
         throw AviaryError(.internal, message: "This client cannot measure runs.")
+    }
+
+    /// A client that does not support base builds refuses the call.
+    public func buildBase(agentId: String) async throws -> BuildStartReply {
+        throw AviaryError(.internal, message: "This client cannot build the base image.")
+    }
+
+    /// A client that does not support build logs refuses the call.
+    public func readBuildLog(buildId: String, offset: Int) async throws -> BuildLogChunk {
+        throw AviaryError(.internal, message: "This client cannot read build logs.")
+    }
+
+    /// A client that does not support builds lists none.
+    public func baseBuilds(agentId: String, activeOnly: Bool) async throws -> [BuildSummary] {
+        []
     }
 }
 
@@ -149,6 +174,29 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     }
 
     static let measureLimit: TimeInterval = 20
+
+    // MARK: Base image (ruling K2)
+
+    /// Spec is silent: the time limit of a build request. The daemon answers once the build
+    /// has its row, after its checks and a sweep of old staging folders; 30 seconds. Not sent
+    /// again after a failure: the build may have started.
+    public func buildBase(agentId: String) async throws -> BuildStartReply {
+        let request = BuildBaseRequest(agentId: agentId)
+        return try await perform(limit: Self.buildRequestLimit, retry: false) {
+            try await $0.buildBase(request)
+        }
+    }
+
+    public func readBuildLog(buildId: String, offset: Int) async throws -> BuildLogChunk {
+        try await perform { try await $0.readBuildLog(buildId, offset: offset) }
+    }
+
+    public func baseBuilds(agentId: String, activeOnly: Bool) async throws -> [BuildSummary] {
+        let filter = BuildListRequest(agentId: agentId, kind: .base, activeOnly: activeOnly)
+        return try await perform { try await $0.listBuilds(filter) }
+    }
+
+    static let buildRequestLimit: TimeInterval = 30
 
     // MARK: Plumbing
 

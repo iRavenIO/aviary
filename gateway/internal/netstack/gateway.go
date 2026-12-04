@@ -59,6 +59,11 @@ const (
 	// half the DNS query rate, with a burst a tenth of the record queue.
 	BlockedRecordsPerSecond = 50
 	BlockedRecordBurst      = 100
+	// HandoffFailureLogEvery limits the Error line for a stream av-proxy did
+	// not take (review W11 L3): the first is logged, then one line for each
+	// further HandoffFailureLogEvery, with the count so far. A stalled
+	// av-proxy refuses every new stream, and the guest chooses how many.
+	HandoffFailureLogEvery = 100
 )
 
 // Reasons of a blocked TCP record.
@@ -128,6 +133,9 @@ type Gateway struct {
 	down     func(error)
 	downOnce sync.Once
 	wg       sync.WaitGroup
+
+	// handoffFailures counts streams av-proxy did not take, for the log limit.
+	handoffFailures atomic.Uint64
 
 	mu     sync.Mutex
 	conns  map[net.Conn]struct{}
@@ -311,7 +319,9 @@ func (g *Gateway) handleTCP(req *tcp.ForwarderRequest) {
 			if errors.Is(err, handoff.ErrChannelDown) {
 				g.proxyDown(err)
 			} else {
-				g.n.log.Error("cannot hand a stream to av-proxy", "reason", err.Error())
+				if n := g.handoffFailures.Add(1); n == 1 || n%HandoffFailureLogEvery == 0 {
+					g.n.log.Error("cannot hand a stream to av-proxy", "reason", err.Error(), "refused", n)
+				}
 			}
 			return
 		}

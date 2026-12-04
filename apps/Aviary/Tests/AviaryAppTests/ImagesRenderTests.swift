@@ -45,15 +45,59 @@ import Testing
         try render(ImagesPage(model: model), name: "images-ready", scheme: scheme)
     }
 
+    /// A build started by a run is joined and shown with its log while a run is active
+    /// (ruling K2).
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func building(scheme: ColorScheme) async throws {
         let model = try await ModelFixture.model(
-            service: .building([
-                "Downloading the Linux image", "Verifying the checksum",
-                "Installing packages (12 of 40)",
-            ]), images: [ModelFixture.readyBase])
-        try render(ImagesPage(model: model), name: "images-building", scheme: scheme)
-        await model.cancelBuild()
+            service: .building(ModelFixture.buildLines), runs: ModelFixture.sampleRuns,
+            images: [ModelFixture.readyBase])
+        #expect(model.isBuilding && model.activeRunCount == 1)
+        try render(
+            ImagesPage(model: model), name: "images-building", scheme: scheme,
+            height: 1000)
+        await model.shutdown()
+    }
+
+    /// The app started the build by itself because the base is out of date (ruling K2).
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func buildingByItself(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(
+            service: .buildingByItself(ModelFixture.buildLines), runs: ModelFixture.sampleRuns,
+            images: [ModelFixture.outOfDateBase])
+        #expect(model.automaticBuildReason == .outOfDate)
+        try render(
+            ImagesPage(model: model), name: "images-building-auto", scheme: scheme,
+            height: 1000)
+        await model.shutdown()
+    }
+
+    /// The daemon refused the build; the page says why and that the base is out of date.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func refused(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(
+            service: .refused(
+                "The base image build needs 4 GB of memory and 2 GB are left in the budget. "
+                    + "Stop a run or wait for one to end."),
+            runs: ModelFixture.sampleRuns, images: [ModelFixture.outOfDateBase])
+        #expect(model.baseBuildError != nil && !model.isBuilding)
+        try render(
+            ImagesPage(model: model), name: "images-refused", scheme: scheme,
+            height: 1000)
+        await model.shutdown()
+    }
+
+    /// The daemon lists the base as not built and refused the build for the disk rule.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func notBuilt(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(
+            service: .refused("Less than 20 GB would be free after the build. Free some disk."),
+            images: [ModelFixture.notBuiltBase])
+        #expect(model.baseState == .missing)
+        try render(
+            ImagesPage(model: model), name: "images-notbuilt", scheme: scheme,
+            height: 1000)
+        await model.shutdown()
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

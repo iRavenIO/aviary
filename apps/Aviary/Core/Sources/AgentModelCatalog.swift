@@ -42,10 +42,14 @@ public enum AgentModelListFallback: Equatable, Sendable {
 public struct AgentModelList: Equatable, Sendable {
     public let entries: [AgentModelEntry]
     public let source: AgentModelListSource
+    /// The version of Claude Code the list came from (plan ruling K1): digits and dots only,
+    /// nil when it is not known or the list is the built-in one.
+    public let version: String?
 
-    public init(entries: [AgentModelEntry], source: AgentModelListSource) {
+    public init(entries: [AgentModelEntry], source: AgentModelListSource, version: String? = nil) {
         self.entries = entries
         self.source = source
+        self.version = version
     }
 }
 
@@ -104,8 +108,15 @@ public actor AgentModelCatalog {
     /// The value Claude Code gives its own default; the picker's Default stands for it.
     public static let defaultValue = "default"
 
-    /// The places the program is looked for, in order. Never a path from a project or from
-    /// `PATH`.
+    /// The arguments of the version call, made only when the answer carries no version.
+    public static let versionArguments = ["--version"]
+    /// The most bytes read from the version call.
+    public static let maxVersionOutputBytes = 256
+    /// The longest version kept, in characters.
+    public static let maxVersionLength = 32
+
+    /// The places the program is looked for, in order; every trusted one is asked (plan
+    /// ruling K1). Never a path from a project or from `PATH`.
     public static func programPlaces(home: URL) -> [URL] {
         [
             home.appendingPathComponent(".local/bin/claude"),
@@ -198,10 +209,84 @@ public actor AgentModelCatalog {
             source: .builtIn(reason))
     }
 
+    /// What one place gave.
+    enum PlaceOutcome: Equatable, Sendable {
+        case read(entries: [AgentModelEntry], version: String?)
+        case failed(AgentModelListFallback)
+    }
+
+    /// Asks every trusted place at once, all within one time limit, and keeps the best answer
+    /// (plan ruling K1). When no place answers, the reason is the one of the first place asked.
     private func ask() async -> AgentModelList {
-        guard let program = Self.programPlaces(home: home).first(where: isExecutable) else {
-            return fallback(.notInstalled)
+        let places = Self.programPlaces(home: home).filter(isExecutable)
+        guard !places.isEmpty else { return fallback(.notInstalled) }
+        let deadline = ContinuousClock.now + timeLimit
+        let runner = self.runner
+        let environment = Self.childEnvironment(self.environment)
+        let temporaryRoot = self.temporaryRoot
+        let outcomes = await withTaskGroup(of: (Int, PlaceOutcome).self) { group in
+            for (index, place) in places.enumerated() {
+                group.addTask {
+                    let outcome = await Self.ask(
+                        place, runner: runner, environment: environment,
+                        temporaryRoot: temporaryRoot, deadline: deadline)
+                    return (index, outcome)
+                }
+            }
+            var out = [PlaceOutcome](repeating: .failed(.failed), count: places.count)
+            for await (index, outcome) in group { out[index] = outcome }
+            return out
         }
+        if let best = Self.best(outcomes) {
+            return AgentModelList(entries: best.entries, source: .claudeCode, version: best.version)
+        }
+        if case .failed(let reason) = outcomes[0] { return fallback(reason) }
+        return fallback(.unreadable)
+    }
+
+    /// The list and version kept from all places.
+    typealias Chosen = (entries: [AgentModelEntry], version: String?)
+
+    /// The answer kept from the places' outcomes, in place order: the newest version when
+    /// both versions are known and differ, otherwise the longer list; on a full tie the
+    /// earlier place.
+    static func best(_ outcomes: [PlaceOutcome]) -> Chosen? {
+        var best: Chosen?
+        for outcome in outcomes {
+            guard case .read(let entries, let version) = outcome else { continue }
+            guard let current = best else {
+                best = (entries, version)
+                continue
+            }
+            let newer: Bool
+            if let mine = version.map(versionParts), let theirs = current.version.map(versionParts),
+                mine != theirs
+            {
+                newer = theirs.lexicographicallyPrecedes(mine)
+            } else {
+                newer = entries.count > current.entries.count
+            }
+            if newer { best = (entries, version) }
+        }
+        return best
+    }
+
+    /// A version's numbers, with missing trailing parts as zero up to six parts, so that
+    /// `2.1` and `2.1.0` compare equal.
+    static func versionParts(_ version: String) -> [Int] {
+        var parts = version.split(separator: ".").map { Int($0) ?? 0 }
+        while parts.count < 6 { parts.append(0) }
+        return parts
+    }
+
+    /// Asks one place: the `initialize` request and, when the answer carries no version, the
+    /// version call, both within the overall deadline, in an empty folder of its own.
+    static func ask(
+        _ program: URL, runner: any ModelCatalogProcessRunner, environment: [String: String],
+        temporaryRoot: URL, deadline: ContinuousClock.Instant
+    ) async -> PlaceOutcome {
+        let left = deadline - ContinuousClock.now
+        guard left > .zero else { return .failed(.timedOut) }
         let folder = temporaryRoot.appendingPathComponent(
             "aviary-model-list-" + UUID().uuidString, isDirectory: true)
         do {
@@ -209,28 +294,71 @@ public actor AgentModelCatalog {
                 at: folder, withIntermediateDirectories: false,
                 attributes: [.posixPermissions: 0o700])
         } catch {
-            return fallback(.failed)
+            return .failed(.failed)
         }
         defer { try? FileManager.default.removeItem(at: folder) }
         let launch = ModelCatalogLaunch(
-            executable: program, arguments: Self.arguments,
-            environment: Self.childEnvironment(environment), workingDirectory: folder)
-        let scanner = ControlResponseScanner(maxBytes: Self.maxOutputBytes)
+            executable: program, arguments: arguments, environment: environment,
+            workingDirectory: folder)
+        let scanner = ControlResponseScanner(maxBytes: maxOutputBytes)
         let end = await runner.run(
-            launch, input: Data(Self.requestLine.utf8), timeLimit: timeLimit,
+            launch, input: Data(requestLine.utf8), timeLimit: left,
             output: { scanner.feed($0) })
         if let answer = scanner.finish() {
-            if let entries = Self.entries(fromAnswer: answer) {
-                return AgentModelList(entries: entries, source: .claudeCode)
+            guard let entries = entries(fromAnswer: answer) else { return .failed(.unreadable) }
+            var version = version(fromAnswer: answer)
+            if version == nil {
+                version = await askVersion(
+                    program, runner: runner, environment: environment, folder: folder,
+                    deadline: deadline)
             }
-            return fallback(.unreadable)
+            return .read(entries: entries, version: version)
         }
         switch end {
-        case .timedOut: return fallback(.timedOut)
-        case .couldNotStart: return fallback(.failed)
-        case .exited(let status) where status != 0: return fallback(.failed)
-        case .exited, .stoppedByReader: return fallback(.unreadable)
+        case .timedOut: return .failed(.timedOut)
+        case .couldNotStart: return .failed(.failed)
+        case .exited(let status) where status != 0: return .failed(.failed)
+        case .exited, .stoppedByReader: return .failed(.unreadable)
         }
+    }
+
+    /// The version call (`--version`) for an older program whose answer has no version: its
+    /// first line, bounded in bytes, within what is left of the deadline. Nil on any failure.
+    static func askVersion(
+        _ program: URL, runner: any ModelCatalogProcessRunner, environment: [String: String],
+        folder: URL, deadline: ContinuousClock.Instant
+    ) async -> String? {
+        let left = deadline - ContinuousClock.now
+        guard left > .zero else { return nil }
+        let launch = ModelCatalogLaunch(
+            executable: program, arguments: versionArguments, environment: environment,
+            workingDirectory: folder)
+        let reader = FirstLineReader(maxBytes: maxVersionOutputBytes)
+        _ = await runner.run(launch, input: Data(), timeLimit: left, output: { reader.feed($0) })
+        return programVersion(reader.line)
+    }
+
+    /// The version at the start of an untrusted text, such as `2.1.326 (Claude Code)`: one to
+    /// six groups of one to six digits joined by dots, ending at the text's end or at a space,
+    /// `-` or `+`. Nil for anything else; nothing else of the text is kept.
+    static func programVersion(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var bytes: [UInt8] = []
+        for byte in trimmed.utf8 {
+            if byte == UInt8(ascii: " ") || byte == UInt8(ascii: "-") || byte == UInt8(ascii: "+") {
+                break
+            }
+            let isDigit = (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+            guard isDigit || byte == UInt8(ascii: ".") else { return nil }
+            bytes.append(byte)
+            if bytes.count > maxVersionLength { return nil }
+        }
+        let version = String(decoding: bytes, as: UTF8.self)
+        let groups = version.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...6).contains(groups.count),
+            groups.allSatisfy({ (1...6).contains($0.count) })
+        else { return nil }
+        return version
     }
 
     // MARK: Reading the answer
@@ -247,10 +375,22 @@ public actor AgentModelCatalog {
                 case requestId = "request_id"
             }
         }
-        /// Only `models` is declared, so nothing else of the answer (such as `account`) is
-        /// kept.
+        /// Only `models` and the version are declared, so nothing else of the answer (such as
+        /// `account`) is kept. Newer Claude Code versions carry `claude_code_version`; older
+        /// ones do not.
         struct Inner: Decodable {
             let models: [Model]?
+            let version: String?
+            enum CodingKeys: String, CodingKey {
+                case models
+                case version = "claude_code_version"
+            }
+            init(from decoder: any Decoder) throws {
+                let box = try decoder.container(keyedBy: CodingKeys.self)
+                models = try box.decodeIfPresent([Model].self, forKey: .models)
+                // A version of the wrong shape counts as none; it does not cost the models.
+                version = try? box.decodeIfPresent(String.self, forKey: .version)
+            }
         }
         struct Model: Decodable {
             let value: String?
@@ -306,6 +446,15 @@ public actor AgentModelCatalog {
             if out.count == maxEntries { break }
         }
         return out.isEmpty && !sawDefault ? nil : out
+    }
+
+    /// The program's version from an answer line, checked by `programVersion`; nil when the
+    /// answer carries none or one of another shape.
+    static func version(fromAnswer line: Data) -> String? {
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: line),
+            let text = answer.response?.response?.version
+        else { return nil }
+        return programVersion(text)
     }
 
     /// Untrusted text as plain text: control, format (such as a right-to-left override),
@@ -396,6 +545,34 @@ final class ControlResponseScanner: @unchecked Sendable {
         answer = data
         return true
     }
+}
+
+/// Keeps the first line of the version call's output, within a byte bound.
+final class FirstLineReader: @unchecked Sendable {
+    private let lock = NSLock()
+    private let maxBytes: Int
+    private var buffer = Data()
+    private var done = false
+
+    init(maxBytes: Int) { self.maxBytes = maxBytes }
+
+    /// Takes one piece of output; true once a line end came or the bound was reached.
+    func feed(_ chunk: Data) -> Bool {
+        lock.withLock {
+            if done { return true }
+            buffer.append(chunk.prefix(maxBytes - buffer.count))
+            if let newline = buffer.firstIndex(of: 0x0A) {
+                buffer = Data(buffer[..<newline])
+                done = true
+            } else if buffer.count >= maxBytes {
+                done = true
+            }
+            return done
+        }
+    }
+
+    /// The line read so far, as text.
+    var line: String { lock.withLock { String(decoding: buffer, as: UTF8.self) } }
 }
 
 /// Runs the program with `posix_spawn` in a process group of its own, so hooks and servers it
@@ -517,13 +694,48 @@ public struct SystemModelCatalogRunner: ModelCatalogProcessRunner {
         kill(-pid, SIGTERM)
         let graceEnd = now() + milliseconds(grace)
         while !hasExited(pid), now() < graceEnd { usleep(10_000) }
-        kill(-pid, SIGKILL)
+        killGroup(pid)
         var status: Int32 = 0
         while waitpid(pid, &status, 0) == -1, errno == EINTR {}
         if let decision { return decision }
         // Exit status as the shell gives it: the code, or 128 and the signal.
         let signal = status & 0x7f
         return .exited(signal == 0 ? (status >> 8) & 0xff : 128 + signal)
+    }
+
+    /// The most time spent ending the group's last members.
+    static let groupKillBound: Int64 = 2000
+
+    /// Sends SIGKILL to the group until no member but the leader (not reaped yet, so the
+    /// group's id cannot be reused) is left, within `groupKillBound` milliseconds. One signal
+    /// is not enough: a member that was in the middle of a fork when it came leaves a child
+    /// that never got it, and that child (such as a `while` loop of a shell) would live on.
+    static func killGroup(_ leader: pid_t) {
+        let end = now() + groupKillBound
+        while true {
+            kill(-leader, SIGKILL)
+            if livingMembers(of: leader).isEmpty || now() >= end { return }
+            usleep(5_000)
+        }
+    }
+
+    /// The members of the group other than its leader that have not ended yet. An ended
+    /// member waiting to be reaped is left out.
+    static func livingMembers(of leader: pid_t) -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: 1024)
+        let bytes = proc_listpids(
+            UInt32(PROC_PGRP_ONLY), UInt32(leader), &pids,
+            Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard bytes > 0 else { return [] }
+        return pids.prefix(Int(bytes) / MemoryLayout<pid_t>.size).filter { pid in
+            guard pid > 0, pid != leader else { return false }
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else {
+                return false
+            }
+            return info.pbi_status != UInt32(SZOMB) && info.pbi_pgid == UInt32(leader)
+        }
     }
 
     /// Whether the program has ended, without reaping it.

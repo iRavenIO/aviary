@@ -106,6 +106,14 @@ public protocol RunCleaning: Sendable {
     /// After the run's state moved to its end: the clean-up when its Changes are final, else
     /// the measure of its size. Returns lines for the daemon's log.
     func runEnded(run: RunID) async -> [String]
+    /// After the state of a run that kept no work moved to its end (no output folder, or one
+    /// being deleted): only what does not touch its Changes, such as base retention (review 1
+    /// of W11-DAEMON-1, H1). Returns lines for the daemon's log.
+    func runEndedWithoutWork(run: RunID) async -> [String]
+}
+
+extension RunCleaning {
+    public func runEndedWithoutWork(run: RunID) async -> [String] { [] }
 }
 
 /// The final checkpoint of a run, as the coordinator calls it (M4 plan rulings H2 to H4, H24,
@@ -840,6 +848,8 @@ public actor RunCoordinator {
     private func launch(_ s: RunSession) async throws {
         if s.phase == .queued {
             try await waitForImage(s)
+        } else {
+            try await chooseAgainIfGone(s)
         }
         try check(s)
         do {
@@ -951,6 +961,31 @@ public actor RunCoordinator {
             config: s.config, workspace: workspace, network: parts.network,
             restoredState: restored
         ).joined(separator: "\n")
+    }
+
+    /// Review 1 of W11-DAEMON-1, M1: the image was chosen before the run had a row, so a base
+    /// retention in that moment did not see the run and may have deleted the version. Now the
+    /// row holds it; when the version is gone or being deleted, the image is chosen once more.
+    private func chooseAgainIfGone(_ s: RunSession) async throws {
+        guard let chosen = s.image, await !parts.images.isUsable(chosen) else { return }
+        let again = try await parts.images.choose(
+            projectId: s.project.id, agentId: s.request.agentId, settings: s.config.image)
+        switch again {
+        case .boot(let image, let warning):
+            s.image = image
+            if let warning, !s.warnings.contains(warning) { s.warnings.append(warning) }
+        case .wait(let startBuild, let reason):
+            // The row says Starting already; the run waits for the build as a Queued run does.
+            let id = s.id.rawValue
+            let progress = s.progress
+            progress(RunProgress(runId: id, text: reason))
+            s.image = try await parts.images.buildAndWait(
+                projectId: s.project.id, agentId: s.request.agentId, settings: s.config.image,
+                startBuild: startBuild,
+                progress: { progress(RunProgress(runId: id, text: $0)) })
+        case .fail(let message):
+            throw AviaryError(.imageMissing, message: message)
+        }
     }
 
     private func waitForImage(_ s: RunSession) async throws {
@@ -1215,13 +1250,15 @@ public actor RunCoordinator {
         // E92: once the state has moved, a run that kept its work is cleaned up when its
         // Changes are final, and measured. A run being deleted is neither. Review M3: the
         // finish does not wait for it.
-        if s.outputFolder != nil { startCleanups([s.id]) }
+        // Review 1 of W11-DAEMON-1, H1: every ended run releases its hold on a base version,
+        // so base retention follows every end; the Changes clean-up only a run with its work.
+        startCleanups([s.id], keptWork: s.outputFolder != nil)
     }
 
     /// Starts the end-of-run clean-up of `ids`, one after the other, in a tracked task (review
     /// M2, M3). The task checks for a cancel before each run. Nothing starts after
     /// `stopCleanups`.
-    private func startCleanups(_ ids: [RunID]) {
+    private func startCleanups(_ ids: [RunID], keptWork: Bool = true) {
         guard let cleanup = parts.cleanup, !ids.isEmpty, !cleanupsStopped else { return }
         let log = parts.log
         let key = nextCleanupTask
@@ -1229,7 +1266,10 @@ public actor RunCoordinator {
         cleanupTasks[key] = Task {
             for id in ids {
                 if Task.isCancelled { break }
-                for line in await cleanup.runEnded(run: id) { log(line) }
+                let lines =
+                    keptWork
+                    ? await cleanup.runEnded(run: id) : await cleanup.runEndedWithoutWork(run: id)
+                for line in lines { log(line) }
             }
             self.cleanupEnded(key)
         }

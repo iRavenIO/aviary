@@ -38,6 +38,28 @@ import Testing
         try render(model, name: "dashboard-ready", scheme: scheme, height: 1200)
     }
 
+    /// Ruling K2: the base image card while the app builds a missing base by itself.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func baseBuildingByItself(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(
+            service: .buildingByItself(ModelFixture.buildLines),
+            images: [ModelFixture.notBuiltBase])
+        #expect(model.baseState == .building)
+        try render(model, name: "dashboard-base-auto", scheme: scheme)
+        await model.shutdown()
+    }
+
+    /// Ruling K2: the base image card when the base is out of date.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func baseOutOfDate(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(
+            service: .refused("Less than 20 GB would be free after the build."),
+            images: [ModelFixture.outOfDateBase])
+        #expect(model.baseState == .outOfDate)
+        try render(model, name: "dashboard-base-outofdate", scheme: scheme)
+        await model.shutdown()
+    }
+
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func unreachable(scheme: ColorScheme) async throws {
         let model = try await ModelFixture.model(service: .unreachable)

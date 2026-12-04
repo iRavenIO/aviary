@@ -21,6 +21,47 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private var _refusal: AviaryError?
     private var _diskUse: [String: RunDiskUseReply] = [:]
     private var _diskUseCalls: [String] = []
+    private var _baseBuildCalls: [String] = []
+    private var _baseBuildReply: Result<BuildStartReply, AviaryError>?
+    private var _buildLog: [String: BuildLogChunk] = [:]
+    private var _baseBuilds: [BuildSummary] = []
+    private var _onBuildBase: (@Sendable () async -> Void)?
+    private var _onReadLog: (@Sendable (String, Int) -> Void)?
+    private var _buildLogByOffset: [String: [Int: BuildLogChunk]] = [:]
+
+    /// Runs inside `buildBase` before it answers: a test can hold the request there.
+    var onBuildBase: (@Sendable () async -> Void)? {
+        get { lock.withLock { _onBuildBase } }
+        set { lock.withLock { _onBuildBase = newValue } }
+    }
+    /// Runs inside `readBuildLog` with the build id and offset.
+    var onReadLog: (@Sendable (String, Int) -> Void)? {
+        get { lock.withLock { _onReadLog } }
+        set { lock.withLock { _onReadLog = newValue } }
+    }
+    /// The replies of `readBuildLog` by build id and offset, asked before `buildLog`.
+    var buildLogByOffset: [String: [Int: BuildLogChunk]] {
+        get { lock.withLock { _buildLogByOffset } }
+        set { lock.withLock { _buildLogByOffset = newValue } }
+    }
+
+    /// The reply of `buildBase`: a build, a refusal, or nil for a refusal of this fake.
+    var baseBuildReply: Result<BuildStartReply, AviaryError>? {
+        get { lock.withLock { _baseBuildReply } }
+        set { lock.withLock { _baseBuildReply = newValue } }
+    }
+    /// The agent ids `buildBase` was called with.
+    var baseBuildCalls: [String] { lock.withLock { _baseBuildCalls } }
+    /// The replies of `readBuildLog` by build id.
+    var buildLog: [String: BuildLogChunk] {
+        get { lock.withLock { _buildLog } }
+        set { lock.withLock { _buildLog = newValue } }
+    }
+    /// The reply of `baseBuilds`, before its `activeOnly` filter.
+    var baseBuilds: [BuildSummary] {
+        get { lock.withLock { _baseBuilds } }
+        set { lock.withLock { _baseBuilds = newValue } }
+    }
 
     /// The replies of `runDiskUse` by run id; a run not in it is refused.
     var diskUse: [String: RunDiskUseReply] {
@@ -112,6 +153,28 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
         }
         return reply
     }
+    func buildBase(agentId: String) async throws -> BuildStartReply {
+        lock.withLock { _baseBuildCalls.append(agentId) }
+        try check()
+        await onBuildBase?()
+        guard let reply = baseBuildReply else {
+            throw AviaryError(.internal, message: "No base build in this fake.")
+        }
+        return try reply.get()
+    }
+    func readBuildLog(buildId: String, offset: Int) async throws -> BuildLogChunk {
+        try check()
+        onReadLog?(buildId, offset)
+        if let chunk = buildLogByOffset[buildId]?[offset] { return chunk }
+        guard let chunk = buildLog[buildId] else {
+            throw AviaryError(.notFound, message: "No build with this id exists.")
+        }
+        return chunk
+    }
+    func baseBuilds(agentId: String, activeOnly: Bool) async throws -> [BuildSummary] {
+        try check()
+        return baseBuilds.filter { $0.agentId == agentId && (!activeOnly || !$0.hasEnded) }
+    }
     func resumeRun(_ run: RunSummary) async throws -> String {
         try check()
         if let refusal { throw refusal }
@@ -130,20 +193,11 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
 
 actor FakeSupervisor: DaemonSupervising {
     var startError: Error?
-    var buildError: Error?
-    var outcome = BaseBuildOutcome(exitStatus: 0, cancelled: false, daemonError: nil)
-    var outputLines: [String] = []
     var startCalls = 0
     var shutdownCalls = 0
-    var cancelCalls = 0
-    var onBuild: (@Sendable () async -> Void)?
     var order: [String] = []
 
     func setStartError(_ e: Error?) { startError = e }
-    func setBuildError(_ e: Error?) { buildError = e }
-    func setOutcome(_ o: BaseBuildOutcome) { outcome = o }
-    func setLines(_ l: [String]) { outputLines = l }
-    func setOnBuild(_ f: (@Sendable () async -> Void)?) { onBuild = f }
 
     func start() async throws {
         startCalls += 1
@@ -154,14 +208,6 @@ actor FakeSupervisor: DaemonSupervising {
         shutdownCalls += 1
         order.append("shutdown")
     }
-    func buildBase(lines: @escaping @Sendable (String) -> Void) async throws -> BaseBuildOutcome {
-        order.append("build")
-        if let buildError { throw buildError }
-        for line in outputLines { lines(line) }
-        await onBuild?()
-        return outcome
-    }
-    func cancelBuild() { cancelCalls += 1 }
 }
 
 func run(
@@ -329,66 +375,6 @@ func makeModel(
         #expect(model.activeRunCount == 0)
         #expect(model.actionError == nil)
         await model.shutdown()
-    }
-
-    @Test func buildBaseSetsBuildingAndReturnsToRunning() async {
-        let client = FakeClient()
-        let supervisor = FakeSupervisor()
-        await supervisor.setLines(["one", "two"])
-        let model = makeModel(supervisor, client)
-        await model.start()
-        let seen = Seen()
-        await supervisor.setOnBuild { await seen.set(await model.service) }
-        await model.buildBase()
-        #expect(await seen.value == .building)
-        #expect(model.service.isRunning)
-        #expect(model.buildLog == ["one", "two"])
-        #expect(model.lastBuild?.exitStatus == 0)
-        await model.shutdown()
-    }
-
-    @Test func buildLogKeepsLast500Lines() async {
-        let supervisor = FakeSupervisor()
-        await supervisor.setLines((1...730).map { "line \($0)" })
-        let model = makeModel(supervisor)
-        await model.start()
-        await model.buildBase()
-        #expect(model.buildLog.count == 500)
-        #expect(model.buildLog.first == "line 231")
-        #expect(model.buildLog.last == "line 730")
-        await model.shutdown()
-    }
-
-    @Test func buildRefusedWhileRunsActiveReturnsToRunning() async {
-        let supervisor = FakeSupervisor()
-        await supervisor.setBuildError(SupervisorError.runsActive(2))
-        let model = makeModel(supervisor)
-        await model.start()
-        await model.buildBase()
-        #expect(model.service.isRunning)
-        #expect(model.actionError?.contains("2") == true)
-        await model.shutdown()
-    }
-
-    @Test func buildThatCannotRestartDaemonIsUnreachable() async {
-        let client = FakeClient()
-        let supervisor = FakeSupervisor()
-        await supervisor.setOutcome(
-            BaseBuildOutcome(exitStatus: 1, cancelled: false, daemonError: "gone"))
-        let model = makeModel(supervisor, client)
-        await model.start()
-        client.fail = "down"
-        await model.buildBase()
-        #expect(model.service == .unreachable("gone"))
-        #expect(model.lastBuild?.exitStatus == 1)
-        await model.shutdown()
-    }
-
-    @Test func cancelBuildReachesSupervisor() async {
-        let supervisor = FakeSupervisor()
-        let model = makeModel(supervisor)
-        await model.cancelBuild()
-        #expect(await supervisor.cancelCalls == 1)
     }
 
     @Test func pollingRunsOnTheClockAndStopsOnShutdown() async {

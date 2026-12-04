@@ -197,18 +197,20 @@ enum LiveServeServices {
             let resolved = try resolver.resolve(loader.load(), projectFolder: folder)
             let hasImage = resolved.project?.document?.root["image"] != nil
             let image: EffectiveImage? = hasImage ? try EffectiveImage(resolved.config) : nil
+            let settings = ImageSettings(resolved.config.settings.images)
             return RunImageSettings(
-                image: image,
-                maxAgeDays: ImageSettings(resolved.config.settings.images).maxAgeDays)
+                image: image, maxAgeDays: settings.maxAgeDays,
+                autoRebuild: settings.autoRebuild)
         }
 
         // The image builds of ruling T14. A build a Queued run waits for (R13) goes through the
         // same registry, so client builds and run builds share one queue and join each other.
+        let failedBases = FailedBaseBuilds()
         let images = LiveImageBuilds(
             engine: LiveImageEngine(
                 loader: loader, resolver: resolver, records: records, resources: resources,
                 golden: golden, base: live.base, guest: guest, database: database),
-            database: database, folder: setup.folder)
+            database: database, folder: setup.folder, failedBases: failedBases)
         let build:
             @Sendable (String, String, Bool, @escaping @Sendable (String) -> Void)
                 async throws(AviaryError) -> Void = { projectId, agentId, start, progress in
@@ -216,6 +218,21 @@ enum LiveServeServices {
                     try await images.buildForRun(
                         projectId: projectId, agentId: agentId, progress: progress)
                 }
+        // Ruling K2: what the daemon would build now for a base line, and the base build a run
+        // start needs, through the same registry as `buildBase`.
+        let baseBuilder = live.base
+        let baseExpectation: @Sendable (String, String) -> BaseExpectation? = {
+            agentId, definition in
+            guard let agent = try? resources.definition(agentId) else { return nil }
+            return baseBuilder.expectation(agent: agent, baseDefinition: definition)
+        }
+        let runBase = LiveRunImages.RunBaseImages(
+            expectation: baseExpectation,
+            build: { agentId, definition, trigger, progress async throws(AviaryError) in
+                try await images.buildBaseForRun(
+                    agentId: agentId, baseDefinition: definition, trigger: trigger,
+                    progress: progress)
+            })
 
         let workspaces = LiveRunWorkspaces(
             data: setup.folder,
@@ -287,6 +304,11 @@ enum LiveServeServices {
             for line in await changes.cleanUpReadyRuns() { turnLog.write(line) }
             guard !Task.isCancelled else { return }
             for line in await changes.measureUnmeasuredRuns() { turnLog.write(line) }
+            guard !Task.isCancelled else { return }
+            // Review 1, H1: base versions a run held at the last build go once no run holds them.
+            for id in await baseBuilder.applyRetentionToAllLines() {
+                turnLog.write("Removed the base image version \(id), which no run uses.")
+            }
         }
         // E82: the runs' standby clocks hear of the gateway's records, follow the agent's turns
         // (review M1) and wait for a live change set.
@@ -322,7 +344,7 @@ enum LiveServeServices {
             }),
             images: LiveRunImages(
                 store: ImageStore(folder: setup.folder), database: database, guest: guest,
-                build: build),
+                build: build, base: runBase, failedBases: failedBases),
             workspaces: workspaces,
             vms: LiveRunVMHost(manager: live.manager),
             // Ruling T4: the terminal is recorded to `runs/<run-id>/terminal.cast`.
@@ -338,7 +360,8 @@ enum LiveServeServices {
             gateways: runGateways,
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) },
-            checkpoints: checkpoints, history: history, cleanup: changes)
+            checkpoints: checkpoints, history: history,
+            cleanup: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder))
 
         var standbyParts = parts
         standbyParts.standby = standby
@@ -415,8 +438,14 @@ enum LiveServeServices {
                     (try? resolver.resolve(loader.load(), projectFolder: nil))
                     .map { ImageSettings($0.config.settings.images).maxAgeDays }
                     ?? ImageSettings.defaultMaxAgeDays
+                // The base of the one agent and the one base definition of v1 (ruling K2).
+                let bases = [
+                    baseExpectation(ForegroundArguments.firstVersionAgent, EffectiveImage.linuxBase)
+                ].compactMap { $0 }
+                let imageStore = ImageStore(folder: setup.folder)
                 return try await ImageListing.read(
-                    database, maxAgeDays: maxAge, now: Date().epochMicroseconds)
+                    database, maxAgeDays: maxAge, now: Date().epochMicroseconds, bases: bases,
+                    hasDisk: { imageStore.hasDisk($0) })
             },
             images: images,
             credentials: StoredCredentials(store: credentials),
@@ -1663,6 +1692,28 @@ final class ServeWatches: Sendable {
         case .paused(let ids): "Free disk space is low. Paused: \(names(ids))."
         case .resumed(let ids): "Free disk space is back. Resumed: \(names(ids))."
         case .unreadable(let message): "The free disk space could not be read: \(message)"
+        }
+    }
+}
+
+/// The end-of-run clean-up, then base retention (review 1, H1): a base version that a run held
+/// while it waited for a build goes once that run has ended and no run or VM uses it.
+struct BaseRetentionAtRunEnd: RunCleaning {
+    let inner: any RunCleaning
+    let base: BaseImageBuilder
+
+    func runEnded(run: RunID) async -> [String] {
+        let lines = await inner.runEnded(run: run)
+        return lines + (await retention())
+    }
+
+    func runEndedWithoutWork(run: RunID) async -> [String] {
+        await inner.runEndedWithoutWork(run: run) + (await retention())
+    }
+
+    private func retention() async -> [String] {
+        await base.applyRetentionToAllLines().map {
+            "Removed the base image version \($0), which no run uses."
         }
     }
 }

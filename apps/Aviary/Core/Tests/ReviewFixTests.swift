@@ -24,24 +24,6 @@ final class SupervisorBox: @unchecked Sendable {
 
 @Suite("Faults the review of M6 found")
 struct ReviewFixTests {
-    @Test func aBuildIsRefusedWhenTheRunsAreUnknown() async throws {
-        let f = try Fixture()
-        defer { f.remove() }
-        let s = f.supervisor(active: { nil })
-        try await s.start()
-        await #expect(throws: SupervisorError.runsUnknown) { try await s.buildBase { _ in } }
-        #expect(f.runner.loaded)
-        #expect(!f.runner.calls.contains { $0.first == "START" })
-        #expect(!f.runner.calls.contains { $0.dropFirst().first == "bootout" })
-    }
-
-    @Test func aBuildNeedsNoRunCountWhenTheDaemonIsNotRegistered() async throws {
-        let f = try Fixture()
-        defer { f.remove() }
-        let outcome = try await f.supervisor(active: { nil }).buildBase { _ in }
-        #expect(outcome.exitStatus == 0 && outcome.daemonError == nil)
-    }
-
     @Test func aQuitDuringTheStartLeavesNoJob() async throws {
         let f = try Fixture()
         defer { f.remove() }

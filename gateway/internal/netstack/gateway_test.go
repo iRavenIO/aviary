@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -689,5 +691,77 @@ func TestGoneProxyChannelEndsTheRunOnce(t *testing.T) {
 	waitFor(t, "two hand-off records", func() bool { return len(r.recs.connections()) >= 2 })
 	if downs.Load() != 1 {
 		t.Errorf("ProxyDown called %d times, want 1", downs.Load())
+	}
+}
+
+// lockedBuffer is a log sink safe for the gateway's goroutines.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) lines(substr string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, line := range strings.Split(l.b.String(), "\n") {
+		if strings.Contains(line, substr) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// TestRefusedHandoffsAreLoggedWithALimit: review W11 L3. A stalled av-proxy
+// refuses every new stream, and the guest chooses how many; the Error line
+// is written for the first and then once per HandoffFailureLogEvery.
+func TestRefusedHandoffsAreLoggedWithALimit(t *testing.T) {
+	const refusals = netstack.HandoffFailureLogEvery + 1
+	errs := make([]error, refusals)
+	for i := range errs {
+		errs[i] = handoff.ErrSendFailed
+	}
+	logs := &lockedBuffer{}
+	n, err := netstack.New(netstack.Config{GuestMAC: netstacktest.GuestMAC, Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw, err := netstack.Install(n, netstack.GatewayConfig{
+		DNS: dnsgate.New(time.Now), Proxy: &fakeProxy{errs: errs}, Records: (&sink{}).add,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, guest := netstacktest.SocketPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- n.Serve(ctx, host) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+		gw.Close()
+		gw.Wait()
+	})
+	g := netstacktest.NewGuest(t, guest)
+	for i := 0; i < refusals; i++ {
+		refused(t, g, "203.0.113.10:443")
+	}
+	const msg = "cannot hand a stream to av-proxy"
+	waitFor(t, "the line of the 100th refusal", func() bool {
+		for _, l := range logs.lines(msg) {
+			if strings.Contains(l, fmt.Sprintf("refused=%d", netstack.HandoffFailureLogEvery)) {
+				return true
+			}
+		}
+		return false
+	})
+	if got := logs.lines(msg); len(got) != 2 || !strings.Contains(got[0], "refused=1 ") && !strings.HasSuffix(got[0], "refused=1") {
+		t.Fatalf("%d lines for %d refusals, want 2: %q", len(got), refusals, got)
 	}
 }

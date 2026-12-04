@@ -773,6 +773,13 @@ public actor VMManager {
     /// The VMs this manager runs now.
     public var runningVMs: [VMID] { entries.keys.sorted() }
 
+    /// Whether a VM of `memorySize` bytes would get its memory now, beside the running, warm and
+    /// build VMs, and how much of the budget is free. Read only: it reserves nothing. The size
+    /// is clamped as `start` clamps it.
+    public func memoryCheck(_ memorySize: UInt64) async -> MemoryCheck {
+        await budget.check(LinuxConfig.clampedMemorySize(memorySize))
+    }
+
     /// The VMs paused now, for any reason.
     public var pausedVMs: [VMID] { entries.values.filter(\.isPaused).map(\.id).sorted() }
 

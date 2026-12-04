@@ -1143,3 +1143,67 @@ session ran the tests and saw rendered images only. Known limits and open points
 - The independent review (`.build/w10-review-1.md`, not committed) covered the code before
   the fixes: 0 High, 3 Medium, 9 Low. The fixes had no second independent review; the
   managing session read the session kill change and the amendment only.
+
+## 21. Wave 11: model list, base image by itself, shell toggle at the bottom (4 December 2026)
+
+Plan: `docs/plans/m5-wave11-plan.md`. Install the preview first (`make install-preview`).
+Nothing of this wave ran in the real app, against the real `claude`, or in a VM.
+
+Model list (K1):
+
+1. Open a run and look at the Model picker in the right panel. Expected: the models of the
+   newest Claude Code on this Mac (16 with version 2.1.326, among them
+   `claude-mythos-5-2`), each with Claude Code's own name and its value. The caption names
+   the version, for example "From Claude Code 2.1.326 on this Mac".
+2. Choose `claude-mythos-5-2`, stop the run and start it again. Send one prompt. Expected:
+   either the answer comes from that model (the panel's Tokens section names it), or Claude
+   Code says the model is not available for this sign-in. Please report which. This is the
+   open question of roadmap ruling R4: the VM signs in with the `claude setup-token` token,
+   and it is not known whether that token may use the account's further models.
+3. In the VM's terminal type `/model`. Expected for now: Claude Code's built-in rows only
+   (five). This is not a fault of the proxy; a sign-in that carries the account is planned
+   for wave 14.
+
+Base image (K2):
+
+4. Open Images. Expected: the base image card says "Up to date", "Out of date", "Not
+   built" or "Building".
+5. After this install the base is out of date (the guest program changed in wave 10 or the
+   image is older). Expected: a build starts by itself, the card says "Building by itself:
+   the base image is out of date." and the log lines appear. It takes minutes.
+6. Start a run while no current base exists. Expected: the run waits for the base build and
+   then starts; it does not stop with a message to build the image first.
+7. With a run active, press "Rebuild Base Image". Expected: the build starts, or the page
+   says in plain words that memory or disk is not enough. The text "A run is active. Stop
+   it before building." is gone. The active run goes on with its image.
+8. After the build, look at the disk use on Images. Expected: the old base is removed once
+   no run uses it (at the latest after the background service starts again).
+
+Shell toggle (K3):
+
+9. Open a Running run, Terminal tab. Expected: a thin bar at the bottom with one toggle at
+   its right end, in the look of the side bar toggles. The old button after Pause is gone.
+10. Click it. Expected: the shell part opens with `bash 1`, as before. Click again: it
+    hides, the shells stay. On a run that is not Running the toggle is off.
+
+Handed streams (K4):
+
+11. In a run's VM, open many connections at once, for example
+    `for i in $(seq 1 40); do curl -sS -o /dev/null -w '%{http_code}\n' https://api.anthropic.com/ & done; wait`.
+    Expected: every line is an HTTP status, none is a connection error. Before this wave a
+    few in a hundred streams could arrive dead (the test of that part failed 19 of 300
+    times; after the change 0 of 1000).
+
+Not verified, and open points:
+
+- The change to the handed streams (K4) was tested in Go only, never between the real
+  av-netstack and av-proxy of a run.
+
+- The app does not read `images.autoRebuild`: it builds an out-of-date base by itself in
+  every case. The daemon respects the key at a run start. Planned with the settings of
+  wave 12.
+- The Cancel button of a base build is gone: the daemon has no cancel call for it.
+- The case of a build beside a running VM was tested with fakes and the real memory budget
+  type only, never with two real VMs.
+- The 404 of `GET /api/claude_code/settings` is Anthropic's answer for "no managed
+  settings" and is harmless; the gateway passed the request unchanged.

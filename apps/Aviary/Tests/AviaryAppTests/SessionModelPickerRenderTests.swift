@@ -115,11 +115,15 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
     func readModelList(scheme: ColorScheme) async throws {
         let answer =
             #"{"type":"control_response","response":{"subtype":"success","request_id":"r1","#
-            + #""response":{"models":[{"value":"default","displayName":"Default"},"#
+            + #""response":{"claude_code_version":"2.1.326","#
+            + #""models":[{"value":"default","displayName":"Default"},"#
             + #"{"value":"claude-mythos-5-2","displayName":"Mythos 5.2"},"#
             + #"{"value":"model-two","displayName":"Model two"}]}}}"#
         let catalog = Self.catalog(answer: answer, end: .exited(0))
-        #expect(await catalog.list().source == .claudeCode)
+        let list = await catalog.list()
+        #expect(list.source == .claudeCode)
+        #expect(
+            SessionSettingsText.modelListCaption(list) == "From Claude Code 2.1.326 on this Mac")
         try await render(
             model: "claude-mythos-5-2", name: "session-model-list-read", scheme: scheme,
             catalog: catalog)

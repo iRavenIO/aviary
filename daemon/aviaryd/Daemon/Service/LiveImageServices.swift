@@ -40,9 +40,12 @@ protocol ServeImageEngine: Sendable {
     /// Resolves and queues a build of a project's image. Returns once the build has its row.
     func launchProject(projectId: String, agentId: String) async throws(AviaryError)
         -> BuildLaunch
-    /// Queues a build of a base image. Returns once the build has its row.
-    func launchBase(agentId: String, baseDefinition: String) async throws(AviaryError)
-        -> BuildLaunch
+    /// Queues a build of a base image. Returns once the build has its row. `trigger` is who
+    /// began it: `manual` for a person's `buildBase`, which is refused when its VM does not fit
+    /// beside the running VMs; another trigger for a run start, whose build may wait for memory
+    /// (`BuildMemoryRule.forBaseBuild`).
+    func launchBase(agentId: String, baseDefinition: String, trigger: BuildTrigger)
+        async throws(AviaryError) -> BuildLaunch
     /// The image key of the project's current configuration, nil when it cannot be computed,
     /// and `images.maxAgeDays`.
     func statusInputs(root: String, agentId: String) async throws(AviaryError)
@@ -101,6 +104,9 @@ actor ServeBuildRegistry {
     private struct Askers {
         var clients = 0
         var runs = 0
+        /// Runs that asked and stopped before the build had an id. When nobody else is left
+        /// by then, the launched build is cancelled, as `runLeft` would.
+        var runsStopped = 0
 
         mutating func add(_ asker: Asker) {
             switch asker {
@@ -163,7 +169,7 @@ actor ServeBuildRegistry {
             lines[key] = nil
         case .starting(let task):
             startingAskers[key, default: Askers()].add(asker)
-            return (try await task.value.get(), true)
+            return (try await awaitLaunch(task, key: key, by: asker), true)
         case nil:
             break
         }
@@ -180,7 +186,63 @@ actor ServeBuildRegistry {
             return await self.settle(key, result)
         }
         lines[key] = .starting(task)
-        return (try await task.value.get(), false)
+        return (try await awaitLaunch(task, key: key, by: asker), false)
+    }
+
+    /// Waits for the launch `task`. A run's Stop (a cancel of its task) ends the wait at once
+    /// with `waitEnded` (review 1, L4): the launch goes on in its own task, and the run no
+    /// longer counts as waiting for the build. A client's wait is not cut: a client that goes
+    /// away leaves the build running.
+    private func awaitLaunch(
+        _ task: LaunchTask, key: String, by asker: Asker
+    ) async throws(AviaryError) -> BuildLaunch {
+        guard asker == .run else { return try await task.value.get() }
+        guard let result = await Self.untilCancelled(task) else {
+            await runStoppedWhileStarting(task, key: key)
+            throw Self.waitEnded
+        }
+        return try result.get()
+    }
+
+    /// A run that waited for the launch `task` stopped. While the build still starts, the run
+    /// is taken out of its askers; once it has an id, the run leaves it as a stopped run.
+    private func runStoppedWhileStarting(_ task: LaunchTask, key: String) async {
+        if case .starting(let current) = lines[key], current == task,
+            var askers = startingAskers[key]
+        {
+            askers.runs = max(0, askers.runs - 1)
+            askers.runsStopped += 1
+            startingAskers[key] = askers
+            return
+        }
+        // Settled already, so the value is there at once.
+        if case .success(.started(let build)) = await task.value {
+            runLeft(build.id, stopped: true)
+        }
+    }
+
+    /// The value of `task`, or nil as soon as the calling task is cancelled.
+    private static func untilCancelled<T: Sendable>(_ task: Task<T, Never>) async -> T? {
+        let resumed = Mutex<CheckedContinuation<T?, Never>?>(nil)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let wasCancelled = resumed.withLock { slot -> Bool in
+                    if Task.isCancelled { return true }
+                    slot = continuation
+                    return false
+                }
+                if wasCancelled {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                Task {
+                    let value = await task.value
+                    resumed.withLock { $0.take() }?.resume(returning: value)
+                }
+            }
+        } onCancel: {
+            resumed.withLock { $0.take() }?.resume(returning: nil)
+        }
     }
 
     private static func add(_ asker: Asker, to active: inout Active) {
@@ -202,7 +264,8 @@ actor ServeBuildRegistry {
         }
         var active = Active(
             key: key, build: build, clientsWaiting: askers.clients, runsWaiting: askers.runs)
-        if closed { active.cancel() }
+        let nobodyLeft = askers.runsStopped > 0 && askers.clients == 0 && askers.runs == 0
+        if closed || nobodyLeft { active.cancel() }
         builds[build.id] = active
         lines[key] = .active(build.id)
         Task {
@@ -221,6 +284,13 @@ actor ServeBuildRegistry {
 
     /// The build `id` while it is queued or running in this process.
     func active(_ id: BuildID) -> LaunchedBuild? { builds[id]?.build }
+
+    /// Whether build `id` is active here and being cancelled. Lets tests wait for that state
+    /// instead of guessing it with a sleep.
+    func isCancelling(_ id: BuildID) -> Bool { builds[id]?.cancelling ?? false }
+
+    /// How many runs wait for build `id` now; nil when it is not active here. For tests.
+    func runsWaiting(_ id: BuildID) -> Int? { builds[id]?.runsWaiting }
 
     /// A client's cancel of build `id`: it stops the build unless a run waits for it. A cancel
     /// while only clients follow stops it for all of them. A refused cancel means that client
@@ -294,13 +364,17 @@ struct LiveImageBuilds: ImageBuilding {
     /// The last stored log read, so a client that reads it piece by piece does not make the
     /// daemon decompress it for every piece.
     let storedLogs = StoredLogCache()
+    /// Review 1, M2: the automatic base builds that failed. A person's `buildBase` forgets the
+    /// line's failure, so run starts may build it again.
+    let failedBases: FailedBaseBuilds?
 
     init(
         registry: ServeBuildRegistry = ServeBuildRegistry(), engine: any ServeImageEngine,
         database: AviaryDatabase, folder: DataFolder,
         now: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
-        closeLimit: Duration = Self.closeWait
+        closeLimit: Duration = Self.closeWait, failedBases: FailedBaseBuilds? = nil
     ) {
+        self.failedBases = failedBases
         self.registry = registry
         self.closeLimit = closeLimit
         self.engine = engine
@@ -361,9 +435,11 @@ struct LiveImageBuilds: ImageBuilding {
             baseDefinition: definition, agentId: request.agentId, guest: .linux)
         let engine = engine
         let agentId = request.agentId
+        failedBases?.forget(agentId: agentId, baseDefinition: definition)
         return try await startOrJoin(line.registryKey) {
             () async throws(AviaryError) -> BuildLaunch in
-            try await engine.launchBase(agentId: agentId, baseDefinition: definition)
+            try await engine.launchBase(
+                agentId: agentId, baseDefinition: definition, trigger: .manual)
         }
     }
 
@@ -399,12 +475,38 @@ struct LiveImageBuilds: ImageBuilding {
     ) async throws(AviaryError) {
         let line = ImageLine.project(projectId: projectId, agentId: agentId, guest: .linux)
         let engine = engine
-        let (launch, _) = try await registry.startOrJoin(line.registryKey, by: .run) {
+        try await waitForRunBuild(line, what: "image", progress: progress) {
             () async throws(AviaryError) -> BuildLaunch in
             try await engine.launchProject(projectId: projectId, agentId: agentId)
         }
+    }
+
+    /// The base build a run start needs (ruling K2): the base is missing, or out of date with
+    /// `images.autoRebuild` on. Started or joined in the same registry as `buildBase`, so a
+    /// client's request and a run's join one build. Returns when the build has ended; throws
+    /// when it did not make a version.
+    /// `trigger` is recorded with the build; it is never `manual` here.
+    func buildBaseForRun(
+        agentId: String, baseDefinition: String, trigger: BuildTrigger,
+        progress: @escaping @Sendable (String) -> Void
+    ) async throws(AviaryError) {
+        let line = ImageLine.base(baseDefinition: baseDefinition, agentId: agentId, guest: .linux)
+        let engine = engine
+        try await waitForRunBuild(line, what: "base image", progress: progress) {
+            () async throws(AviaryError) -> BuildLaunch in
+            try await engine.launchBase(
+                agentId: agentId, baseDefinition: baseDefinition, trigger: trigger)
+        }
+    }
+
+    private func waitForRunBuild(
+        _ line: ImageLine, what: String, progress: @escaping @Sendable (String) -> Void,
+        launch: @escaping @Sendable () async throws(AviaryError) -> BuildLaunch
+    ) async throws(AviaryError) {
+        let (launch, _) = try await registry.startOrJoin(
+            line.registryKey, by: .run, launch: launch)
         guard case .started(let build) = launch else { return }
-        progress("The image build started.")
+        progress("The \(what) build started.")
         let registry = registry
         let stopped = Mutex(false)
         let result = await Self.wait(for: build) {
@@ -418,10 +520,10 @@ struct LiveImageBuilds: ImageBuilding {
         case .success(let report) where report.outcome == .failed || report.outcome == .cancelled:
             throw AviaryError(
                 .imageBuildFailed,
-                message: "The image build did not finish: "
+                message: "The \(what) build did not finish: "
                     + (report.message ?? report.outcome.rawValue) + ".")
         case .success:
-            progress("The image build ended.")
+            progress("The \(what) build ended.")
         }
     }
 
@@ -797,13 +899,15 @@ struct LiveImageEngine: ServeImageEngine {
         }
     }
 
-    func launchBase(agentId: String, baseDefinition: String) async throws(AviaryError)
-        -> BuildLaunch
+    func launchBase(agentId: String, baseDefinition: String, trigger: BuildTrigger)
+        async throws(AviaryError) -> BuildLaunch
     {
         let agent = try resources.definition(agentId)
         let config = try resolver.resolve(loader.load(), projectFolder: nil).config
         var request = ForegroundPlan.baseRequest(config, agent: agent)
         request.baseDefinition = baseDefinition
+        request.trigger = trigger
+        request.memory = BuildMemoryRule.forBaseBuild(trigger)
         let line = ImageLine.base(baseDefinition: baseDefinition, agentId: agentId, guest: .linux)
         let database = database
         let known: Set<String>

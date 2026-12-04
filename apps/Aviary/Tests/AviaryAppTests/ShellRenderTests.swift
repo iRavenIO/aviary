@@ -73,6 +73,19 @@ import Testing
         #expect(ShellSide.runList.toggleLabel(shown: false) == "Show the run list")
     }
 
+    /// Ruling K3: the shell terminals' toggle is the bottom side of the same component, its
+    /// symbol exists on this system and its help text stays "Shell terminals".
+    @Test func bottomSideIsTheShellToggle() {
+        #expect(ShellSide.bottom.symbol == "rectangle.bottomthird.inset.filled")
+        let symbol = NSImage(
+            systemSymbolName: ShellSide.bottom.symbol, accessibilityDescription: nil)
+        #expect(symbol != nil)
+        #expect(ShellSide.bottom.helpText(shown: false) == "Shell terminals")
+        #expect(ShellSide.bottom.helpText(shown: true) == "Shell terminals")
+        #expect(ShellSide.bottom.toggleLabel(shown: false) == "Show the shell terminals")
+        #expect(ShellSide.leading.helpText(shown: true) == "Hide the sidebar")
+    }
+
     /// Ruling H1: the run list opens and closes, starts shown, and the choice stays in the
     /// navigation state (as the right panel's does) across pages; the open run stays open.
     @Test func runListShownIsRemembered() async throws {

@@ -84,9 +84,10 @@ public enum SessionSettingsText {
         return out
     }
 
-    /// The options of the Model picker from a read list (plan ruling I1): Default, the list's
-    /// entries with their labels, the stored name as itself when the list does not hold it, and
-    /// "Other" last. The list's `default` never reaches here; Default stands for it.
+    /// The options of the Model picker from a read list (plan rulings I1 and K1): Default, the
+    /// list's entries with their labels and the agent's own value beside, the stored name as
+    /// itself when the list does not hold it, and "Other" last. The list's `default` never
+    /// reaches here; Default stands for it. The id is the agent's value, unchanged.
     public static func modelOptions(
         entries: [AgentModelEntry], current: String?
     ) -> [(id: String, title: String)] {
@@ -94,13 +95,21 @@ public enum SessionSettingsText {
         var seen: Set<String> = [""]
         for entry in entries where !entry.value.isEmpty && !seen.contains(entry.value) {
             seen.insert(entry.value)
-            out.append((entry.value, entry.label))
+            out.append((entry.value, modelEntryTitle(entry)))
         }
         if let current, !current.isEmpty, !seen.contains(current) {
             out.append((current, agentValue(current)))
         }
         out.append((otherModelId, otherChoice))
         return out
+    }
+
+    /// One entry as the picker shows it (plan ruling K1): its label with the agent's own value
+    /// beside it in brackets, or the value alone when the label is the value. The label is
+    /// already plain text and the value passed the name pattern.
+    public static func modelEntryTitle(_ entry: AgentModelEntry) -> String {
+        if entry.label.isEmpty || entry.label == entry.value { return entry.value }
+        return entry.label + " (" + entry.value + ")"
     }
 
     /// Whether a text is a model name by the daemon's own pattern (amendment C33): 1 to 64
@@ -137,6 +146,15 @@ public enum SessionSettingsText {
         case .claudeCode: modelListFromClaudeCode
         case .builtIn: modelListBuiltIn
         }
+    }
+
+    /// The caption under the pickers, naming the version the list came from when it is known
+    /// (plan ruling K1), such as "From Claude Code 2.1.326 on this Mac".
+    public static func modelListCaption(_ list: AgentModelList) -> String {
+        guard list.source == .claudeCode,
+            let version = list.version.flatMap(AgentModelCatalog.programVersion)
+        else { return modelListCaption(list.source) }
+        return "From Claude Code " + version + " on this Mac"
     }
 
     /// The tooltip of the caption: why the built-in list shows.

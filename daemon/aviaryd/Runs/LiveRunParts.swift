@@ -525,6 +525,36 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
 
 // MARK: Images
 
+/// Review 1, M2: the automatic base builds that failed, kept in memory until the daemon
+/// restarts. A run start does not build an out of date base again for an expectation whose
+/// build failed; it uses the base it has. A person's `buildBase` forgets the line's failure.
+public final class FailedBaseBuilds: Sendable {
+    private let failed = Mutex<Set<String>>([])
+
+    public init() {}
+
+    /// What identifies the build that failed: the line and what it was built for.
+    static func key(_ expected: BaseExpectation) -> String {
+        [
+            expected.agentId, expected.baseDefinition, expected.key ?? "",
+            expected.agentVersion, expected.guestVersion,
+        ].joined(separator: "|")
+    }
+
+    public func record(_ expected: BaseExpectation) {
+        _ = failed.withLock { $0.insert(Self.key(expected)) }
+    }
+
+    public func contains(_ expected: BaseExpectation) -> Bool {
+        failed.withLock { $0.contains(Self.key(expected)) }
+    }
+
+    public func forget(agentId: String, baseDefinition: String) {
+        let prefix = agentId + "|" + baseDefinition + "|"
+        failed.withLock { $0 = $0.filter { !$0.hasPrefix(prefix) } }
+    }
+}
+
 /// `ImageStore.bootChoice` behind `RunImageSource` (ruling R13).
 public struct LiveRunImages: RunImageSource {
     private let store: ImageStore
@@ -536,16 +566,43 @@ public struct LiveRunImages: RunImageSource {
     private let now: @Sendable () -> EpochMicroseconds
     private let sleep: @Sendable (Duration) async throws -> Void
     private let pollInterval: Duration
+    private let base: RunBaseImages?
+    private let failedBases: FailedBaseBuilds
+
+    /// The base image part of a run start (ruling K2): what the daemon would build now, and
+    /// the build of a base, both by agent id and base definition.
+    public struct RunBaseImages: Sendable {
+        public var expectation: @Sendable (String, String) -> BaseExpectation?
+        /// Builds the base: agent id, base definition, the trigger the build records, progress
+        /// sink. Returns when the build has ended; throws when it made no version.
+        public var build:
+            @Sendable (String, String, BuildTrigger, @escaping @Sendable (String) -> Void)
+                async throws(AviaryError) -> Void
+
+        public init(
+            expectation: @escaping @Sendable (String, String) -> BaseExpectation?,
+            build:
+                @escaping @Sendable (
+                    String, String, BuildTrigger, @escaping @Sendable (String) -> Void
+                ) async throws(AviaryError) -> Void
+        ) {
+            self.expectation = expectation
+            self.build = build
+        }
+    }
 
     /// - Parameters:
     ///   - build: builds the project's image: project id, agent id, whether to start a build,
     ///     and the progress sink. It returns when the build has ended.
+    ///   - base: builds a missing or out of date base before the run chooses its image. Nil
+    ///     keeps the earlier behaviour: a missing base fails the run.
     public init(
         store: ImageStore, database: AviaryDatabase, guest: GuestBinary,
         build:
             @escaping @Sendable (
                 String, String, Bool, @escaping @Sendable (String) -> Void
             ) async throws(AviaryError) -> Void,
+        base: RunBaseImages? = nil, failedBases: FailedBaseBuilds = FailedBaseBuilds(),
         now: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
@@ -556,6 +613,8 @@ public struct LiveRunImages: RunImageSource {
         self.database = database
         self.guest = guest
         self.build = build
+        self.base = base
+        self.failedBases = failedBases
         self.now = now
         self.sleep = sleep
         self.pollInterval = pollInterval
@@ -567,6 +626,66 @@ public struct LiveRunImages: RunImageSource {
         if let pin = values.pinnedVersion {
             return try await pinned(projectId: projectId, agentId: agentId, version: pin)
         }
+        switch try await baseNeed(agentId: agentId, settings: values) {
+        case .missing:
+            // Review 1, L5: a project image that can boot does not need its base now.
+            let plain = try await plainChoice(
+                projectId: projectId, agentId: agentId, settings: values)
+            if case .boot = plain { return plain }
+            return .wait(startBuild: true, reason: Self.buildingMissingBase)
+        case .outOfDate:
+            return .wait(startBuild: true, reason: Self.buildingOutOfDateBase)
+        case .none:
+            break
+        }
+        return try await plainChoice(projectId: projectId, agentId: agentId, settings: values)
+    }
+
+    /// The trigger a base build that a run start began records, so the build history tells it
+    /// from a person's (`manual`).
+    // Spec is silent: `BuildTrigger` has no case for a run start. A missing base records
+    // `base` (the base itself is what is needed); an out of date one records `guestUpdate`, the
+    // usual cause, since its key covers the guest binary, the agent version and the definition.
+    static func trigger(_ need: BaseNeed) -> BuildTrigger {
+        need == .missing ? .base : .guestUpdate
+    }
+
+    /// The reasons a Queued run shows while its base builds.
+    public static let buildingMissingBase = "building the base image, which is missing"
+    public static let buildingOutOfDateBase = "building the base image, which is out of date"
+
+    /// The base definition a run of `values` boots from or builds on.
+    private static func baseDefinition(_ values: RunImageSettings) -> String {
+        values.image?.base ?? EffectiveImage.linuxBase
+    }
+
+    /// What the run must do about the base. Always `none` without a base builder.
+    private func baseNeed(
+        agentId: String, settings values: RunImageSettings
+    ) async throws(AviaryError) -> BaseNeed {
+        guard let base else { return .none }
+        let definition = Self.baseDefinition(values)
+        let line = ImageLine.base(baseDefinition: definition, agentId: agentId, guest: .linux)
+        let versions: [Image]
+        do {
+            versions = try await database.read { try $0.images(in: line) }
+        } catch {
+            throw AviaryError(.internal, message: "The base image could not be read: \(error)")
+        }
+        let store = store
+        let expected = base.expectation(agentId, definition)
+        let need = BaseImageCheck.need(
+            versions: versions, expected: expected,
+            autoRebuild: values.autoRebuild, hasDisk: { store.hasDisk($0) })
+        // Review 1, M2: an out of date base whose automatic build failed is used as it is.
+        if need == .outOfDate, let expected, failedBases.contains(expected) { return .none }
+        return need
+    }
+
+    /// The choice of spec 8.6 with the base as it is.
+    private func plainChoice(
+        projectId: String, agentId: String, settings values: RunImageSettings
+    ) async throws(AviaryError) -> RunImageDecision {
         let choice = try await store.bootChoice(
             database: database, projectId: projectId, agentId: agentId, image: values.image,
             guest: guest, maxAgeDays: values.maxAgeDays, now: now())
@@ -613,15 +732,40 @@ public struct LiveRunImages: RunImageSource {
             warning: nil)
     }
 
+    public func isUsable(_ image: RunImage) async -> Bool {
+        let id = image.id.rawValue
+        let row: Image?
+        do {
+            row = try await database.read { try $0.image(id: id) }
+        } catch {
+            return true
+        }
+        guard let row, row.state != .deleting else { return false }
+        return store.hasDisk(row)
+    }
+
     public func buildAndWait(
         projectId: String, agentId: String, settings: RunImageSettings, startBuild: Bool,
         progress: @escaping @Sendable (String) -> Void
     ) async throws(AviaryError) -> RunImage {
         if startBuild {
-            try await build(projectId, agentId, true, progress)
+            let builtBase = try await buildBaseIfNeeded(
+                agentId: agentId, settings: settings, progress: progress)
+            if !builtBase {
+                try await build(projectId, agentId, true, progress)
+            } else if case .wait(startBuild: true, reason: _) = try await plainChoice(
+                projectId: projectId, agentId: agentId, settings: settings)
+            {
+                // The project's image is missing too: it is built on the new base.
+                try await build(projectId, agentId, true, progress)
+            }
         }
+        // The base is not judged again here: after one base build the run takes the base there
+        // is, so a key that never matches cannot start a build on every poll.
         while true {
-            switch try await choose(projectId: projectId, agentId: agentId, settings: settings) {
+            switch try await plainChoice(
+                projectId: projectId, agentId: agentId, settings: settings)
+            {
             case .boot(let image, _): return image
             case .fail(let message): throw AviaryError(.imageBuildFailed, message: message)
             case .wait:
@@ -632,6 +776,40 @@ public struct LiveRunImages: RunImageSource {
                 }
             }
         }
+    }
+
+    /// Builds the base when it is missing, or out of date with `images.autoRebuild` on, and
+    /// waits. True when a base build was asked for. A failed build of an out of date base is
+    /// not the run's failure: the run goes on with the version it has, and the progress says
+    /// so. A failed build of a missing base fails the run.
+    private func buildBaseIfNeeded(
+        agentId: String, settings values: RunImageSettings,
+        progress: @escaping @Sendable (String) -> Void
+    ) async throws(AviaryError) -> Bool {
+        guard let base else { return false }
+        let need = try await baseNeed(agentId: agentId, settings: values)
+        guard need != .none else { return false }
+        let definition = Self.baseDefinition(values)
+        do {
+            try await base.build(agentId, definition, Self.trigger(need), progress)
+        } catch {
+            // A cancel of the run is the run's end, not a reason to go on.
+            if Task.isCancelled { throw error }
+            // Review 1, M2: an out of date base is not built again for the same expectation
+            // until the daemon restarts or a person asks. A missing base may be tried again.
+            if need == .outOfDate, let expected = base.expectation(agentId, definition) {
+                failedBases.record(expected)
+            }
+            let usableNow = try await baseNeed(
+                agentId: agentId,
+                settings: RunImageSettings(
+                    image: values.image, maxAgeDays: values.maxAgeDays, autoRebuild: false))
+            guard usableNow == .none else { throw error }
+            progress(
+                "The base image build did not finish, so the run uses the base image it has: "
+                    + error.message)
+        }
+        return true
     }
 }
 

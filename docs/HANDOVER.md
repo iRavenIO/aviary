@@ -478,6 +478,19 @@ relays it, at most 8 a run, nothing of a shell is recorded. Guest protocol 3, XP
 out of date and are built again at the next start. Nothing of it was run in the real app or
 with a real VM; see section 20 of `docs/owner-test-plan.md`.
 
+Also on 4 December 2026, wave 11 (`docs/plans/m5-wave11-plan.md`, rulings K1 to K4), first
+wave of `docs/plans/roadmap-after-wave10.md` (waves 11 to 16, asked by the owner after his
+real run of wave 10). The Model picker asks every trusted `claude` on the Mac and keeps the
+list of the newest version, shown with the agent's own names. The daemon owns the base
+build: the image list says whether the base is missing, current, out of date or building;
+a run start builds a missing or out-of-date base and waits; the app builds through
+`buildBase`, also beside an active run, and by itself when the base is missing or out of
+date. XPC protocol 15, amendment C36. The shell toggle sits in a bottom bar of the Terminal
+tab. The gate found a real fault: a stream handed from av-netstack to av-proxy was
+sometimes dead on arrival, because macOS drops a Unix socket that is closed while in
+flight; the sender now keeps its copy until the receiver acknowledges it (K4). Nothing of
+it was run in the real app or with a real VM; see section 21 of `docs/owner-test-plan.md`.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

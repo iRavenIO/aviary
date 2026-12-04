@@ -192,11 +192,23 @@ final class FakeImages: RunImageSource, Sendable {
 
     func decide(_ decision: RunImageDecision) { state.withLock { $0 = decision } }
 
+    /// Decisions `choose` gives first, one per call, before `decide`'s.
+    let firstDecisions = Mutex<[RunImageDecision]>([])
+    /// The images `isUsable` says are gone.
+    let gone = Mutex<Set<String>>([])
+
+    func isUsable(_ image: RunImage) async -> Bool {
+        !gone.withLock { $0.contains(image.id.rawValue) }
+    }
+
     func choose(
         projectId: String, agentId: String, settings: RunImageSettings
     ) async throws(AviaryError) -> RunImageDecision {
         log.add("images.choose")
         chooseSettings.withLock { $0.append(settings) }
+        if let first = firstDecisions.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) {
+            return first
+        }
         return state.withLock { $0 }
     }
 

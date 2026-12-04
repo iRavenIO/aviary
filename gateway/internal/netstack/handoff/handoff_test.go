@@ -334,3 +334,369 @@ func FuzzUnmarshal(f *testing.F) {
 		}
 	})
 }
+
+// sendNothing stands in for the write: it reports the whole message sent,
+// sends nothing, and so leaves the descriptor held by the Sender.
+func sendNothing(b, oob []byte) (int, error) { return len(b), nil }
+
+func pendingCount(s *Sender) int {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	return len(s.pending)
+}
+
+func isBroken(s *Sender) bool {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	return s.broken
+}
+
+// waitBroken waits for the acknowledgement reader to mark the channel
+// broken; it polls the real state, with a deadline.
+func waitBroken(t *testing.T, s *Sender) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !isBroken(s) {
+		if time.Now().After(deadline) {
+			t.Fatal("the channel was not marked broken")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// waitEOF: c reads EOF, so no copy of its peer is left open.
+func waitEOF(t *testing.T, c net.Conn) {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if n, err := c.Read(make([]byte, 1)); n != 0 || !errors.Is(err, io.EOF) {
+		t.Fatalf("read %d, %v; want EOF", n, err)
+	}
+}
+
+func waitDone(t *testing.T, s *Sender) {
+	t.Helper()
+	select {
+	case <-s.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the acknowledgement reader did not end")
+	}
+}
+
+func openHeld(t *testing.T, s *Sender, n int) []net.Conn {
+	t.Helper()
+	out := make([]net.Conn, 0, n)
+	for i := 0; i < n; i++ {
+		c, err := s.Open(good)
+		if err != nil {
+			t.Fatalf("open %d: %v", i, err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		out = append(out, c)
+	}
+	return out
+}
+
+// TestAnAcknowledgementReleasesTheOldestDescriptor: each acknowledgement
+// closes exactly the oldest held descriptor, in send order.
+func TestAnAcknowledgementReleasesTheOldestDescriptor(t *testing.T) {
+	ns, px := pair(t, syscall.SOCK_STREAM)
+	s := NewSender(ns)
+	s.write = sendNothing
+	locals := openHeld(t, s, 3)
+	if _, err := px.Write([]byte{ackByte}); err != nil {
+		t.Fatal(err)
+	}
+	waitEOF(t, locals[0])
+	if got := pendingCount(s); got != 2 {
+		t.Fatalf("%d pending, want 2", got)
+	}
+	_ = locals[1].SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+	if _, err := locals[1].Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the second stream ended early: %v", err)
+	}
+	if isBroken(s) {
+		t.Fatal("a right acknowledgement broke the channel")
+	}
+}
+
+// TestAWrongAcknowledgementBreaksTheChannel: security. Any byte but ackByte
+// breaks the channel and closes every held descriptor.
+func TestAWrongAcknowledgementBreaksTheChannel(t *testing.T) {
+	for _, b := range []byte{0x00, ackByte + 1, 0xff} {
+		ns, px := pair(t, syscall.SOCK_STREAM)
+		s := NewSender(ns)
+		s.write = sendNothing
+		locals := openHeld(t, s, 3)
+		if _, err := px.Write([]byte{b}); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range locals {
+			waitEOF(t, c)
+		}
+		waitBroken(t, s)
+		if got := pendingCount(s); got != 0 {
+			t.Fatalf("byte %#x: %d still pending", b, got)
+		}
+		if _, err := s.Open(good); !errors.Is(err, ErrChannelDown) {
+			t.Fatalf("byte %#x: open after it: %v", b, err)
+		}
+		// Review L1: the channel is ended at once, so av-proxy's Receive
+		// returns instead of waiting for the next Open.
+		_ = px.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, _, err := Receive(px); !errors.Is(err, io.EOF) {
+			t.Fatalf("byte %#x: av-proxy's Receive gave %v, want EOF", b, err)
+		}
+		// The reader keeps draining, so av-proxy's writes never block.
+		_ = px.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if _, err := px.Write(make([]byte, 64<<10)); err != nil {
+			t.Fatalf("byte %#x: writes after the break: %v", b, err)
+		}
+	}
+}
+
+// TestAnAcknowledgementWithNothingPendingBreaksTheChannel: security.
+func TestAnAcknowledgementWithNothingPendingBreaksTheChannel(t *testing.T) {
+	t.Run("none sent", func(t *testing.T) {
+		ns, px := pair(t, syscall.SOCK_STREAM)
+		s := NewSender(ns)
+		if _, err := px.Write([]byte{ackByte}); err != nil {
+			t.Fatal(err)
+		}
+		waitBroken(t, s)
+		if _, err := s.Open(good); !errors.Is(err, ErrChannelDown) {
+			t.Fatalf("open after it: %v", err)
+		}
+	})
+	t.Run("one more than sent", func(t *testing.T) {
+		ns, px := pair(t, syscall.SOCK_STREAM)
+		s := NewSender(ns)
+		s.write = sendNothing
+		locals := openHeld(t, s, 2)
+		if _, err := px.Write([]byte{ackByte, ackByte, ackByte}); err != nil {
+			t.Fatal(err)
+		}
+		waitBroken(t, s)
+		for _, c := range locals {
+			waitEOF(t, c)
+		}
+		if _, err := s.Open(good); !errors.Is(err, ErrChannelDown) {
+			t.Fatalf("open after it: %v", err)
+		}
+	})
+}
+
+// TestTheChannelEndingClosesEveryHeldDescriptor: when av-proxy's end goes,
+// or av-netstack closes its own, every held descriptor is closed and the
+// acknowledgement reader ends.
+func TestTheChannelEndingClosesEveryHeldDescriptor(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		ns, px := pair(t, syscall.SOCK_STREAM)
+		before := openFDs(t)
+		s := NewSender(ns)
+		s.write = sendNothing
+		locals := openHeld(t, s, 5)
+		if own {
+			_ = ns.Close()
+		} else {
+			_ = px.Close()
+		}
+		for _, c := range locals {
+			waitEOF(t, c)
+		}
+		waitDone(t, s)
+		if got := pendingCount(s); got != 0 {
+			t.Fatalf("own end %v: %d still pending", own, got)
+		}
+		if _, err := s.Open(good); !errors.Is(err, ErrChannelDown) {
+			t.Fatalf("own end %v: open after it: %v", own, err)
+		}
+		for _, c := range locals {
+			_ = c.Close()
+		}
+		if after := openFDs(t); after >= before {
+			t.Errorf("own end %v: %d descriptors before, %d after", own, before, after)
+		}
+	}
+}
+
+// TestHeldDescriptorsAreBounded: at maxPending held descriptors Open refuses
+// that one stream with ErrSendFailed and the channel stays whole.
+func TestHeldDescriptorsAreBounded(t *testing.T) {
+	ns, px := pair(t, syscall.SOCK_STREAM)
+	s := NewSender(ns)
+	s.write = sendNothing
+	locals := openHeld(t, s, maxPending)
+	before := openFDs(t)
+	if c, err := s.Open(good); !errors.Is(err, ErrSendFailed) || c != nil {
+		t.Fatalf("open past the bound: %v", err)
+	}
+	if after := openFDs(t); after > before {
+		t.Errorf("%d descriptors leaked at the bound", after-before)
+	}
+	if isBroken(s) {
+		t.Fatal("the bound broke the channel")
+	}
+	if _, err := px.Write([]byte{ackByte}); err != nil {
+		t.Fatal(err)
+	}
+	waitEOF(t, locals[0])
+	openHeld(t, s, 1)
+	if _, err := s.Open(good); !errors.Is(err, ErrSendFailed) {
+		t.Fatalf("open past the bound again: %v", err)
+	}
+}
+
+// TestRefusedMessagesAreAcknowledged: security. A message read whole is
+// acknowledged even when it is refused, so av-netstack never holds its
+// descriptor for ever; a wrong length gets none (the channel is ended).
+func TestRefusedMessagesAreAcknowledged(t *testing.T) {
+	b, _ := good.Marshal()
+	cases := []struct {
+		name   string
+		length int
+		body   []byte
+		fds    func() []int
+		ack    bool
+	}{
+		{"no descriptor", len(b), b, func() []int { return nil }, true},
+		{"two descriptors", len(b), b, func() []int { return []int{streamFD(t), streamFD(t)} }, true},
+		{"bad header", len(b), append([]byte("XXXX"), b[4:]...), func() []int { return []int{streamFD(t)} }, true},
+		{"a pipe, not a socket", len(b), b, func() []int { return []int{pipeFD(t)} }, true},
+		{"zero length", 0, nil, func() []int { return []int{streamFD(t)} }, false},
+		{"length too large", MaxHeaderBytes + 1, nil, func() []int { return []int{streamFD(t)} }, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ns, px := pair(t, syscall.SOCK_STREAM)
+			raw(t, ns, tc.length, tc.body, tc.fds()...)
+			if _, f, err := Receive(px); err == nil || f != nil {
+				t.Fatalf("accepted: %v", err)
+			}
+			got := make([]byte, 2)
+			if tc.ack {
+				_ = ns.SetReadDeadline(time.Now().Add(5 * time.Second))
+				if _, err := io.ReadFull(ns, got[:1]); err != nil || got[0] != ackByte {
+					t.Fatalf("acknowledgement %#x, %v", got[0], err)
+				}
+			}
+			// Receive has returned, so any byte it wrote is there already.
+			_ = ns.SetReadDeadline(time.Now())
+			if n, err := ns.Read(got); n != 0 || !errors.Is(err, os.ErrDeadlineExceeded) {
+				t.Fatalf("%d more bytes, %v", n, err)
+			}
+		})
+	}
+}
+
+// TestTheProxyClosingAStreamIsSeen: once acknowledged, av-netstack holds no
+// copy of the remote end, so av-proxy's close reaches the local end as EOF.
+func TestTheProxyClosingAStreamIsSeen(t *testing.T) {
+	ns, px := pair(t, syscall.SOCK_STREAM)
+	s := NewSender(ns)
+	c, err := s.Open(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	_, f, err := Receive(px)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	waitEOF(t, c)
+}
+
+func pipeFD(t *testing.T) int {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = r.Close(); _ = w.Close() })
+	return int(r.Fd())
+}
+
+// rightsFD returns the one descriptor attached in oob.
+func rightsFD(t *testing.T, oob []byte) int {
+	t.Helper()
+	msgs, err := syscall.ParseSocketControlMessage(oob)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("control message: %v", err)
+	}
+	fds, err := syscall.ParseUnixRights(&msgs[0])
+	if err != nil || len(fds) != 1 {
+		t.Fatalf("rights: %v", err)
+	}
+	return fds[0]
+}
+
+// ackDuringWrite stands in for the write: it has av-proxy acknowledge the
+// message and waits until the Sender has taken that acknowledgement, all
+// while the write call is still running. It then checks the descriptor
+// being sent is still open and the same socket, since only the send may
+// close it now (review M1), and returns n and err.
+func ackDuringWrite(t *testing.T, s *Sender, px *net.UnixConn, n func([]byte) int, err error) func(b, oob []byte) (int, error) {
+	return func(b, oob []byte) (int, error) {
+		fd := rightsFD(t, oob)
+		var st0 syscall.Stat_t
+		if e := syscall.Fstat(fd, &st0); e != nil {
+			t.Errorf("the descriptor was closed before the write: %v", e)
+		}
+		if _, e := px.Write([]byte{ackByte}); e != nil {
+			t.Errorf("ack: %v", e)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for pendingCount(s) != 0 && !isBroken(s) {
+			if time.Now().After(deadline) {
+				t.Error("the acknowledgement was not taken")
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		var st syscall.Stat_t
+		if e := syscall.Fstat(fd, &st); e != nil || st.Ino != st0.Ino || st.Dev != st0.Dev {
+			t.Errorf("the descriptor was closed while its write ran: %v", e)
+		}
+		return n(b), err
+	}
+}
+
+// TestAnAcknowledgementBeforeTheWriteReturns: review M1. The send, not the
+// reader, closes the held copy, once, after the write returns.
+func TestAnAcknowledgementBeforeTheWriteReturns(t *testing.T) {
+	ns, px := pair(t, syscall.SOCK_STREAM)
+	s := NewSender(ns)
+	s.write = ackDuringWrite(t, s, px, func(b []byte) int { return len(b) }, nil)
+	before := openFDs(t)
+	c, err := s.Open(good)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	waitEOF(t, c) // the send closed the only copy of the remote end
+	_ = c.Close()
+	if isBroken(s) {
+		t.Fatal("an early acknowledgement broke the channel")
+	}
+	if after := openFDs(t); after > before {
+		t.Errorf("%d descriptors leaked", after-before)
+	}
+}
+
+// TestAnAcknowledgementForAMessageNeverSent: security, review M1. av-proxy
+// cannot have read a message whose write failed, so its acknowledgement
+// breaks the channel; the descriptor is closed exactly once.
+func TestAnAcknowledgementForAMessageNeverSent(t *testing.T) {
+	ns, px := pair(t, syscall.SOCK_STREAM)
+	s := NewSender(ns)
+	s.write = ackDuringWrite(t, s, px, func([]byte) int { return 0 }, syscall.ENOBUFS)
+	before := openFDs(t)
+	if c, err := s.Open(good); !errors.Is(err, ErrChannelDown) || c != nil {
+		t.Fatalf("open: %v, want ErrChannelDown", err)
+	}
+	if !isBroken(s) || pendingCount(s) != 0 {
+		t.Fatal("the channel is not broken")
+	}
+	if after := openFDs(t); after > before {
+		t.Errorf("%d descriptors leaked", after-before)
+	}
+}

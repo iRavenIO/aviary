@@ -7,6 +7,25 @@ public struct MemoryReservation: Sendable, Hashable {
     public let bytes: UInt64
 }
 
+/// What `MemoryBudget.check` found: whether a size fits now and how much is free.
+public struct MemoryCheck: Sendable, Equatable {
+    /// The bytes asked about.
+    public let bytes: UInt64
+    /// The bytes not held now.
+    public let freeBytes: UInt64
+    /// True when a reservation of `bytes` would be granted at once.
+    public let fits: Bool
+
+    public init(bytes: UInt64, freeBytes: UInt64, fits: Bool) {
+        self.bytes = bytes
+        self.freeBytes = freeBytes
+        self.fits = fits
+    }
+
+    /// `bytes` in GB, as the budget's messages write it ("4.0 GB").
+    public static func describe(_ bytes: UInt64) -> String { MemoryBudget.describe(bytes) }
+}
+
 /// The memory budget of spec 8.11: the allocated memory of running, warm and build VMs together
 /// stays within 75% of physical memory by default. Requests beyond it wait, first in, first
 /// out.
@@ -52,6 +71,13 @@ public actor MemoryBudget {
 
     /// The number of requests that wait.
     public var waitingCount: Int { waiters.count }
+
+    /// Whether `bytes` would be granted now, without waiting, and how many bytes are free. Read
+    /// only: it reserves nothing. A request never overtakes one that waits, so nothing fits
+    /// while another request waits.
+    public func check(_ bytes: UInt64) -> MemoryCheck {
+        MemoryCheck(bytes: bytes, freeBytes: availableBytes, fits: waiters.isEmpty && fits(bytes))
+    }
 
     /// Reserves `bytes`. Waits, first in, first out, while the budget cannot hold them; calls
     /// `onWait` once when the request has to wait, so the caller can say why it is queued.

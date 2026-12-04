@@ -290,7 +290,12 @@ struct DashboardPage: View {
     private var baseImageCard: some View {
         SectionCard("Base image") {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                if let status = baseImageStatus, let base = model.baseImage {
+                if let state = baseState {
+                    BaseStateLabel(
+                        state: state,
+                        version: model.baseImage.flatMap { $0.version > 0 ? "v\($0.version)" : nil }
+                    )
+                } else if let status = baseImageStatus, let base = model.baseImage {
                     ImageStatusBadge(status, version: base.version > 0 ? "v\(base.version)" : nil)
                 }
                 Text(baseImageSentence)
@@ -323,6 +328,13 @@ struct DashboardPage: View {
         return rows
     }
 
+    /// The base image's state of ruling K2, the same as the Images page shows. Nil while the
+    /// service is unreachable or when the daemon did not judge it.
+    private var baseState: BaseImageState? {
+        if case .unreachable = model.service { return nil }
+        return model.baseState
+    }
+
     private var baseImageStatus: ImageStatus? {
         if case .unreachable = model.service { return nil }
         if model.isBuilding { return .building }
@@ -342,7 +354,20 @@ struct DashboardPage: View {
             return "The state of the base image is not known while the service is unreachable."
         }
         guard let base = model.baseImage else {
+            if model.isBuilding { return "Building." }
             return "The base image state has not arrived yet."
+        }
+        if let state = baseState {
+            switch state {
+            case .current:
+                var parts = ["Up to date, version \(base.version)"]
+                if let size = base.sizeBytes { parts.append(Formatting.byteSize(size)) }
+                return parts.joined(separator: ", ")
+            case .outOfDate: return "Out of date, version \(base.version). A rebuild is advised."
+            case .missing: return "Not built. A run needs the base image."
+            case .building:
+                return model.automaticBuildReason.map(BaseBuildText.automatic) ?? "Building."
+            }
         }
         switch base.status {
         case .ready, .inUse:
@@ -359,6 +384,13 @@ struct DashboardPage: View {
     private var baseImageAction: String? {
         if case .unreachable = model.service { return nil }
         guard let base = model.baseImage else { return nil }
+        switch baseState {
+        case .missing: return "Build the base image on the Images page"
+        case .outOfDate: return "Rebuild the base image on the Images page"
+        case .building: return "Follow the build on the Images page"
+        case .current: return nil
+        case nil: break
+        }
         switch base.status {
         case .missing, .buildFailed: return "Build the base image on the Images page"
         case .outdated: return "Rebuild the base image on the Images page"

@@ -16,6 +16,13 @@ import (
 
 func (h *harness) mode() string { return string(h.srv.pol.Load().Mode) }
 
+// served is the number of streams the server has registered.
+func (h *harness) served() int {
+	h.srv.mu.Lock()
+	defer h.srv.mu.Unlock()
+	return len(h.srv.streams)
+}
+
 // switched sends set-mode and waits until the policy has the mode.
 func (h *harness) switched(mode string) {
 	h.t.Helper()
@@ -77,6 +84,14 @@ func TestSetModeClosesOpenConnectionsTheRulesDoNotAllow(t *testing.T) {
 	}
 	// a stream that has sent nothing yet is in doubt and goes too
 	idle, _ := h.dial("docs.example.com", 80)
+	// dial returns once the stream is accepted; serve registers it in its
+	// own goroutine. Only a registered stream is swept by the switch (a later
+	// one is judged by the new policy at its first exchange), so wait.
+	for deadline := time.Now().Add(5 * time.Second); h.served() < 3; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the idle stream was not registered")
+		}
+	}
 
 	h.switched(wire.ModeAllowlist)
 

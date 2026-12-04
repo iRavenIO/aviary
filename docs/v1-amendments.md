@@ -631,3 +631,15 @@ guest that said hello with protocol 3 or later; a guest on protocol 2 gets "This
 host still accepts the current guest protocol and the one before. Protocol 14. Reason: the owner
 asked for shell terminals in the run's VM next to the agent's terminal (rulings J1 and J2 of
 `docs/plans/m5-wave10-plan.md`).
+
+## C36. The base image's state, and its build by the daemon (4 December 2026)
+
+Protocol 15 (ruling K2 of `docs/plans/m5-wave11-plan.md`): `ImageSummary` gains an optional
+`baseState` (missing, current, outOfDate, building) for base rows, and `listImages` lists a
+base the daemon would build but has no version of as a missing row. A run start that finds
+the base missing or out of date starts the base build in the daemon and waits for it. The
+app builds the base through `buildBase`, also while a run is active; it no longer stops the
+daemon to build (this replaces the app part of ruling S8 of `docs/plans/m6-plan.md`). No
+schema key changes. Reason: in his real run of wave 10 the owner could not rebuild the base
+while a run was active, and asked for the image to build by itself when it is missing or
+out of date.

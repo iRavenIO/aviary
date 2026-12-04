@@ -262,6 +262,17 @@ struct RunTracePage: View {
     // MARK: The trace
 
     private var trace: some View {
+        VStack(spacing: 0) {
+            traceBody
+            // Ruling K3: the shell terminals' toggle in a thin row at the page's bottom, on the
+            // Terminal tab only.
+            if tab == .terminal {
+                ShellBottomBar(shells: shells, run: run)
+            }
+        }
+    }
+
+    private var traceBody: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             PillTabBar(
                 tabs: TraceTab.allCases.map {

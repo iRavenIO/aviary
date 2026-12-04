@@ -98,20 +98,6 @@ struct RunTerminalTab: View {
         }
     }
 
-    /// The toggle of the shell terminals' part (ruling J3), after Pause.
-    @ViewBuilder private var shellToggle: some View {
-        let shown = shells?.isShown(run.id) ?? false
-        IconButton(
-            symbol: shown ? "rectangle.split.1x2.fill" : "rectangle.split.1x2",
-            label: "Shell terminals"
-        ) {
-            shells?.toggle(runId: run.id, state: run.state)
-        }
-        .disabled(run.state != .running || shells?.hasClient != true)
-        .help("Shell terminals")
-        .accessibilityValue(shown && run.state == .running ? "Shown" : "Hidden")
-    }
-
     private var toolbar: some View {
         HStack(spacing: Tokens.Spacing.s) {
             IconButton(symbol: "play.fill", label: TerminalToolbar.playLabel(run.state)) {
@@ -131,7 +117,6 @@ struct RunTerminalTab: View {
             }
             .disabled(!TerminalToolbar.pauseEnabled(run.state) || !model.hasDaemon)
             .help(TerminalToolbar.pauseHelp)
-            shellToggle
             if let label = TerminalToolbar.stateLabel(run.state) {
                 Text(label)
                     .avStyle("body")

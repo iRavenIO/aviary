@@ -104,13 +104,10 @@ struct Fixture {
         runner = FakeRunner(loaded: loaded)
     }
 
-    func supervisor(
-        active: @escaping @Sendable () async -> Int? = { 0 },
-        hello: @escaping @Sendable () async -> Bool = { true }
-    ) -> DaemonSupervisor {
+    func supervisor(hello: @escaping @Sendable () async -> Bool = { true }) -> DaemonSupervisor {
         DaemonSupervisor(
             roots: roots, bundleContents: contents, uid: 501, runner: runner, hello: hello,
-            activeRuns: active, sleep: { _ in })
+            sleep: { _ in })
     }
 
     func remove() { try? FileManager.default.removeItem(at: base) }
@@ -183,62 +180,6 @@ struct SupervisorTests {
         }
     }
 
-    @Test func buildBaseIsRefusedWhileARunIsActive() async throws {
-        let f = try Fixture()
-        defer { f.remove() }
-        let s = f.supervisor(active: { 2 })
-        try await s.start()
-        await #expect(throws: SupervisorError.runsActive(2)) { try await s.buildBase { _ in } }
-        #expect(!f.runner.calls.contains { $0.first == "START" })
-        #expect(!f.runner.calls.contains { $0.dropFirst().first == "bootout" })
-    }
-
-    @Test func buildBaseRestartsTheDaemonAfterAFailingChild() async throws {
-        let f = try Fixture()
-        defer { f.remove() }
-        f.runner.childStatus = 3
-        f.runner.childLines = ["one", "two"]
-        let s = f.supervisor()
-        try await s.start()
-        let seen = LockedLines()
-        let outcome = try await s.buildBase { seen.add($0) }
-        #expect(outcome == BaseBuildOutcome(exitStatus: 3, cancelled: false, daemonError: nil))
-        #expect(seen.values == ["one", "two"])
-        let verbs = f.runner.calls.map { $0.first == "START" ? "START" : $0[1] }
-        #expect(
-            verbs == ["print", "bootstrap", "bootout", "print", "START", "print", "bootstrap"])
-        let start = try #require(f.runner.calls.first { $0.first == "START" })
-        #expect(
-            start == [
-                "START", f.contents.path + "/MacOS/aviaryd", "base", "build", "--agent",
-                "claude-code", "--root", f.roots.configRoot.path, "--data-root",
-                f.roots.dataRoot.path, "--app-contents", f.contents.path,
-            ])
-    }
-
-    @Test func buildBaseRestartsTheDaemonAfterACancel() async throws {
-        let f = try Fixture()
-        defer { f.remove() }
-        f.runner.childWaitsForCancel = true
-        let s = f.supervisor()
-        try await s.start()
-        let task = Task { try await s.buildBase { _ in } }
-        while f.runner.child == nil { try await Task.sleep(nanoseconds: 1_000_000) }
-        await s.cancelBuild()
-        let outcome = try await task.value
-        #expect(outcome.cancelled)
-        #expect(f.runner.child?.cancelled == true)
-        #expect(outcome.daemonError == nil)
-        #expect(f.runner.calls.last?.dropFirst().first == "bootstrap")
-    }
-}
-
-final class LockedLines: @unchecked Sendable {
-    private let lock = NSLock()
-    private var items: [String] = []
-    func add(_ line: String) { lock.withLock { items.append(line) } }
-    var values: [String] { lock.withLock { items } }
-
     @Test func shutdownBootsOutAndRefusesALaterStart() async throws {
         let f = try Fixture()
         defer { f.remove() }
@@ -247,22 +188,18 @@ final class LockedLines: @unchecked Sendable {
         try await s.shutdown()
         #expect(f.runner.loaded == false)
         await #expect(throws: SupervisorError.closed) { try await s.start() }
-        await #expect(throws: SupervisorError.closed) { _ = try await s.buildBase { _ in } }
         #expect(f.runner.calls.filter { $0.contains("bootstrap") }.count == 1)
     }
 
-    @Test func shutdownDuringABuildCancelsTheChildAndLeavesTheDaemonOut() async throws {
+    /// Ruling K2: the daemon builds the base image, so the supervisor starts no child process
+    /// and never boots the daemon out for a build.
+    @Test func theSupervisorStartsNoChildProcess() async throws {
         let f = try Fixture()
         defer { f.remove() }
-        f.runner.childWaitsForCancel = true
         let s = f.supervisor()
         try await s.start()
-        let build = Task { try await s.buildBase { _ in } }
-        while f.runner.child == nil { await Task.yield() }
+        try await s.restart()
         try await s.shutdown()
-        let outcome = try await build.value
-        #expect(outcome.cancelled && f.runner.child?.cancelled == true)
-        #expect(f.runner.loaded == false)
-        #expect(f.runner.calls.filter { $0.contains("bootstrap") }.count == 1)
+        #expect(!f.runner.calls.contains { $0.first == "START" })
     }
 }

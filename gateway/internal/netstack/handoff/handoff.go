@@ -8,6 +8,18 @@
 // big-endian length, then the header, sent in one call with exactly one
 // descriptor attached.
 //
+// For every message av-proxy has read whole, with its descriptor taken out
+// of the kernel, it writes back exactly one acknowledgement byte, ackByte
+// (0x06), on the same channel; also when it then refuses the message. A
+// message refused before it was read whole (a wrong length) gets no
+// acknowledgement: the channel has lost its boundaries and av-proxy ends it.
+// av-netstack keeps its copy of each handed descriptor until that
+// acknowledgement arrives (ruling K4): the macOS kernel sometimes drops a
+// Unix socket that its sender closed while it was still in flight, and the
+// stream then arrived dead. Acknowledgements are matched to messages in send
+// order. Any other byte, or an acknowledgement with nothing pending, breaks
+// the channel.
+//
 // The header is small and strict:
 //
 //	magic "AVNS" | version 1 | id, 8 bytes | IPv4 address, 4 bytes |
@@ -52,6 +64,22 @@ const (
 	maxID = 1<<53 - 1
 	// lengthBytes is the size of the length before each header.
 	lengthBytes = 2
+	// ackByte is the one acknowledgement value (ASCII ACK).
+	ackByte = 0x06
+	// maxPending bounds the descriptors a Sender holds unacknowledged. A
+	// working av-proxy acknowledges within microseconds, so 128 is far above
+	// what it leaves open, and a stalled av-proxy costs av-netstack at most
+	// 128 extra descriptors. At the bound Open fails at once with
+	// ErrSendFailed (that stream is refused, the channel stays whole).
+	//
+	// The bound is not the only limit: the write itself blocks, holding the
+	// send lock, when the channel's buffer is full (on macOS 8192 bytes, so
+	// roughly 30 to 370 messages by name length, which can come before the
+	// bound). Nothing in this package times that wait out. It lasts until
+	// av-proxy reads again or the channel ends (av-proxy gone: EPIPE, then
+	// ErrChannelDown). Meanwhile further Opens wait on the lock; the gateway
+	// bounds how many do (its pending-handshake limit) and drops new SYNs.
+	maxPending = 128
 )
 
 // Errors of this package. They never quote the bytes they refuse.
@@ -154,19 +182,112 @@ func Unmarshal(b []byte) (Header, error) {
 // refused with ErrChannelDown, only when av-proxy's end is gone (EPIPE,
 // ECONNRESET, ENOTCONN, a closed descriptor) or when part of a message was
 // written, since the stream then holds half a message.
+//
+// The Sender holds each handed descriptor until av-proxy acknowledges it
+// (see the package comment). One goroutine reads the acknowledgements; it
+// ends when the channel ends or is closed, and then every descriptor still
+// held is closed. A wrong acknowledgement also breaks the channel and closes
+// them all.
 type Sender struct {
-	mu     sync.Mutex
-	conn   *net.UnixConn
-	write  func(b, oob []byte) (int, error)
-	broken bool
+	// mu serialises sends, so messages and pending descriptors are in the
+	// same order.
+	mu    sync.Mutex
+	conn  *net.UnixConn
+	write func(b, oob []byte) (int, error)
+
+	// pmu guards broken and pending. It is never held across a blocking
+	// call, so the acknowledgement reader never waits on a send.
+	pmu     sync.Mutex
+	broken  bool
+	pending []*pendingFD
+	// done is closed when the acknowledgement reader has ended.
+	done chan struct{}
 }
 
-// NewSender returns a Sender on the channel to av-proxy.
+// pendingFD is one handed descriptor not yet acknowledged.
+type pendingFD struct {
+	fd int
+	// writing: the send that carries fd has not returned yet. Nothing but
+	// that send may close fd then; whoever takes the entry off the queue
+	// sets released instead, and the send closes fd when it returns.
+	writing  bool
+	released bool
+}
+
+// NewSender returns a Sender on the channel to av-proxy and starts reading
+// av-proxy's acknowledgements from it. Closing conn ends that reader.
 func NewSender(conn *net.UnixConn) *Sender {
-	return &Sender{conn: conn, write: func(b, oob []byte) (int, error) {
+	s := &Sender{conn: conn, done: make(chan struct{}), write: func(b, oob []byte) (int, error) {
 		n, _, err := conn.WriteMsgUnix(b, oob, nil)
 		return n, err
 	}}
+	go s.readAcks()
+	return s
+}
+
+// readAcks matches each acknowledgement byte to the oldest pending
+// descriptor and closes it. When the channel ends or breaks it closes all.
+func (s *Sender) readAcks() {
+	defer close(s.done)
+	buf := make([]byte, 64)
+	for {
+		n, err := s.conn.Read(buf)
+		s.pmu.Lock()
+		for _, b := range buf[:n] {
+			if s.broken {
+				break
+			}
+			s.ackLocked(b)
+		}
+		if err != nil {
+			s.breakLocked()
+			s.pmu.Unlock()
+			return
+		}
+		s.pmu.Unlock()
+	}
+}
+
+// ackLocked takes one acknowledgement byte; s.pmu is held.
+func (s *Sender) ackLocked(b byte) {
+	if b != ackByte || len(s.pending) == 0 {
+		s.breakLocked()
+		return
+	}
+	p := s.pending[0]
+	s.pending[0] = nil
+	s.pending = s.pending[1:]
+	s.releaseLocked(p)
+}
+
+// releaseLocked closes p's descriptor, or leaves that to its send if the
+// send has not returned; s.pmu is held.
+func (s *Sender) releaseLocked(p *pendingFD) {
+	if p.writing {
+		p.released = true
+		return
+	}
+	_ = syscall.Close(p.fd)
+}
+
+// breakLocked marks the channel broken, ends it towards av-proxy and
+// releases every pending descriptor; s.pmu is held.
+//
+// The Sender does not own the connection's lifetime (av-netstack's main
+// closes it), so it only shuts down its write side: av-proxy's Receive then
+// reads EOF at once instead of waiting for ever, and av-proxy ends. The
+// read side stays open so the reader keeps draining, and av-proxy's last
+// acknowledgement writes never block. av-netstack itself learns of the
+// break at its next Open (ErrChannelDown, then ProxyDown ends the run).
+func (s *Sender) breakLocked() {
+	if !s.broken {
+		_ = s.conn.CloseWrite()
+	}
+	s.broken = true
+	for _, p := range s.pending {
+		s.releaseLocked(p)
+	}
+	s.pending = nil
 }
 
 // Open makes a new stream for h, hands one end to av-proxy and returns the
@@ -183,9 +304,9 @@ func (s *Sender) Open(h Header) (net.Conn, error) {
 	syscall.CloseOnExec(fds[0])
 	syscall.CloseOnExec(fds[1])
 	local := os.NewFile(uintptr(fds[0]), "stream")
-	err = s.send(msg, fds[1])
-	_ = syscall.Close(fds[1])
-	if err != nil {
+	// send owns fds[1] from here: it closes it once av-proxy has it, or at
+	// once if the send failed.
+	if err := s.send(msg, fds[1]); err != nil {
 		_ = local.Close()
 		return nil, err
 	}
@@ -200,20 +321,65 @@ func (s *Sender) Open(h Header) (net.Conn, error) {
 func (s *Sender) send(header []byte, fd int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.broken {
+	p := &pendingFD{fd: fd, writing: true}
+	s.pmu.Lock()
+	switch {
+	case s.broken:
+		s.pmu.Unlock()
+		_ = syscall.Close(fd)
 		return ErrChannelDown
+	case len(s.pending) >= maxPending:
+		s.pmu.Unlock()
+		_ = syscall.Close(fd)
+		return ErrSendFailed
 	}
+	// Queued before the write: the acknowledgement can arrive before the
+	// write call returns.
+	s.pending = append(s.pending, p)
+	s.pmu.Unlock()
+
 	msg := binary.BigEndian.AppendUint16(make([]byte, 0, lengthBytes+len(header)), uint16(len(header)))
 	msg = append(msg, header...)
 	n, err := s.write(msg, syscall.UnixRights(fd))
-	switch {
-	case err == nil && n == len(msg):
+
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	p.writing = false
+	if err == nil && n == len(msg) {
+		if p.released {
+			// Acknowledged before the write returned, or the channel ended.
+			_ = syscall.Close(fd)
+		}
+		if s.broken {
+			// The message may have reached av-proxy whole; the run ends
+			// anyway, so the stream is refused here (review L4).
+			return ErrChannelDown
+		}
 		return nil
-	case n > 0 || channelGone(err):
-		s.broken = true
+	}
+	// Nothing whole was sent, so av-proxy never gets fd.
+	ackedUnsent := p.released && !s.broken
+	if !p.released {
+		s.removeLocked(p)
+	}
+	_ = syscall.Close(fd)
+	if n > 0 || channelGone(err) || ackedUnsent {
+		// ackedUnsent: av-proxy acknowledged a message it cannot have read.
+		s.breakLocked()
+	}
+	if s.broken {
 		return ErrChannelDown
-	default:
-		return ErrSendFailed
+	}
+	return ErrSendFailed
+}
+
+// removeLocked takes p off the queue; s.pmu is held.
+func (s *Sender) removeLocked(p *pendingFD) {
+	for i := len(s.pending) - 1; i >= 0; i-- {
+		if s.pending[i] == p {
+			s.pending = append(s.pending[:i], s.pending[i+1:]...)
+			return
+		}
 	}
 }
 
@@ -228,7 +394,9 @@ func channelGone(err error) bool {
 // Receive reads the next stream from the channel, for av-proxy. It returns
 // io.EOF when the channel ends between messages. On any other error the
 // channel has no reliable message boundary any more and the caller must stop
-// reading it. Every descriptor that arrived with a refused message is closed.
+// reading it, and close the channel, so av-netstack releases the descriptors
+// it still holds. Every descriptor that arrived with a refused message is
+// closed. Each message read whole is acknowledged with ackByte.
 func Receive(conn *net.UnixConn) (Header, *os.File, error) {
 	r := receiver{conn: conn}
 	defer r.closeAll()
@@ -243,6 +411,11 @@ func Receive(conn *net.UnixConn) (Header, *os.File, error) {
 	buf := make([]byte, size)
 	if err := r.read(buf, false); err != nil {
 		return Header{}, nil, err
+	}
+	// The whole message is read and its descriptors are ours: acknowledge
+	// it, so av-netstack lets go of its copy, before checking it.
+	if _, err := conn.Write([]byte{ackByte}); err != nil {
+		return Header{}, nil, fmt.Errorf("%w: acknowledgement: %v", ErrChannelDown, err)
 	}
 	if r.truncated || len(r.fds) != 1 {
 		return Header{}, nil, ErrDescriptor

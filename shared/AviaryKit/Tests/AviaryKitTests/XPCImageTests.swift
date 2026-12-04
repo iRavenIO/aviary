@@ -221,4 +221,20 @@ final class XPCImageTests: XCTestCase {
         XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("keptForRun"))
         XCTAssertNil(try XPCEnvelope.decode(BuildSummary.self, from: plain).keptForRun)
     }
+
+    /// Protocol 15 (ruling K2): the base state rides on an image row and is left out when nil.
+    func testBaseStateIsAdditive() throws {
+        for state in BaseImageState.allCases {
+            let row = ImageSummary(
+                kind: .base, agentId: "claude-code", version: 1, status: .ready, baseState: state)
+            let read = try XPCEnvelope.decode(
+                ImageSummary.self, from: try XPCEnvelope.encode(row))
+            XCTAssertEqual(read.baseState, state)
+        }
+        let plain = try XPCEnvelope.encode(
+            ImageSummary(kind: .project, agentId: "claude-code", version: 1, status: .ready))
+        XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("baseState"))
+        XCTAssertNil(try XPCEnvelope.decode(ImageSummary.self, from: plain).baseState)
+        XCTAssertEqual(ProtocolVersion.current, 15)
+    }
 }

@@ -67,7 +67,7 @@ struct SessionSettingsView: View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
             Text(
                 verbatim: SessionSettingsText.modelListKey + ": "
-                    + SessionSettingsText.modelListCaption(list.source)
+                    + SessionSettingsText.modelListCaption(list)
             )
             .avStyle("caption")
             .foregroundStyle(Color.av.textTertiary)

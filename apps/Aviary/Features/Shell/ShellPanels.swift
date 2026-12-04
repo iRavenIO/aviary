@@ -1,15 +1,20 @@
+import AviaryAppCore
 import AviaryDesignSystem
+import AviaryKit
 import Observation
 import SwiftUI
 
 /// The panels that open and close (ruling E68, finding F4, ruling H1): the window's sidebar on
 /// the left, and on the Runs page the run list and the right panel. All take their animation,
-/// icon and toggle from here, so they cannot drift apart.
+/// icon and toggle from here, so they cannot drift apart. The bottom side is the shell
+/// terminals' part of a run's Terminal tab (ruling K3).
 enum ShellSide: CaseIterable, Hashable {
     case leading
     /// The run list column of the Runs page (ruling H1).
     case runList
     case trailing
+    /// The shell terminals' part below the agent's terminal (ruling K3).
+    case bottom
 
     /// The same symbol, mirrored.
     var symbol: String {
@@ -17,6 +22,9 @@ enum ShellSide: CaseIterable, Hashable {
         case .leading: "sidebar.left"
         case .runList: "list.bullet.rectangle"
         case .trailing: "sidebar.right"
+        // There is no `sidebar.bottom`; this is the bottom variant of the inset rectangles,
+        // present since macOS 12.
+        case .bottom: "rectangle.bottomthird.inset.filled"
         }
     }
 
@@ -26,11 +34,17 @@ enum ShellSide: CaseIterable, Hashable {
         case .leading: "sidebar"
         case .runList: "run list"
         case .trailing: "right panel"
+        case .bottom: "shell terminals"
         }
     }
 
     func toggleLabel(shown: Bool) -> String {
         "\(shown ? "Hide" : "Show") the \(name)"
+    }
+
+    /// The toggle's help text. The shell terminals' toggle keeps its fixed text (ruling K3).
+    func helpText(shown: Bool) -> String {
+        self == .bottom ? "Shell terminals" : toggleLabel(shown: shown)
     }
 }
 
@@ -49,7 +63,7 @@ enum ShellPanelMetrics {
     static let animation: Animation = .default
 }
 
-/// The button that shows or hides one panel. One component for both sides. It is a bare icon,
+/// The button that shows or hides one panel. One component for all sides. It is a bare icon,
 /// with no border and no background (rulings E99 and E100).
 struct ShellPanelToggle: View {
     let side: ShellSide
@@ -69,7 +83,7 @@ struct ShellPanelToggle: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(side.toggleLabel(shown: isShown))
+        .help(side.helpText(shown: isShown))
         .accessibilityLabel(side.toggleLabel(shown: isShown))
     }
 }
@@ -103,6 +117,34 @@ struct ShellPanelBar: View {
     }
 }
 
+/// The thin row at the bottom of a run's Terminal tab (ruling K3): as high as the top row, with
+/// the shell terminals' toggle at the right end. The toggle works only while the run is
+/// Running; the part's state stays in `RunShells`.
+struct ShellBottomBar: View {
+    let shells: RunShells?
+    let run: RunSummary
+
+    private var enabled: Bool { run.state == .running && shells?.hasClient == true }
+
+    /// Shown only while the run is Running, as the part itself.
+    private var shown: Binding<Bool> {
+        Binding(
+            get: { run.state == .running && (shells?.isShown(run.id) ?? false) },
+            set: { _ in shells?.toggle(runId: run.id, state: run.state) })
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ShellPanelToggle(side: .bottom, isShown: shown)
+                .disabled(!enabled)
+        }
+        .padding(.horizontal, Tokens.Spacing.s)
+        .frame(height: ShellPanelMetrics.barHeight)
+        .background(Color.av.bgWindow)
+    }
+}
+
 extension View {
     /// Sets a column's width from the shared metrics. The sidebar uses the split view's column
     /// width; the run list and the right panel are fixed columns of the Runs page (ruling H1).
@@ -117,6 +159,9 @@ extension View {
                 frame(width: RunsLayout.sideColumnWidth)
             case .trailing:
                 frame(width: ShellPanelMetrics.idealWidth)
+            case .bottom:
+                // The shell terminals' part takes a share of the tab's height, not a width.
+                self
             }
         }
     }

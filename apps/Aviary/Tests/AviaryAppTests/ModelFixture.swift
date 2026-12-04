@@ -12,8 +12,14 @@ import Foundation
         case running
         /// The daemon does not answer.
         case unreachable
-        /// A base image build is going; the lines are its output so far.
+        /// A base image build started elsewhere (a run, another window) is going; the lines
+        /// are its output so far. The app joins it (ruling K2).
         case building([String])
+        /// The app started a base image build by itself; the lines are its output so far. The
+        /// base in `images` should be missing or out of date.
+        case buildingByItself([String])
+        /// The daemon refused the base image build with this sentence.
+        case refused(String)
     }
 
     /// A fixed clock: 2 December 2026, 10:00 UTC.
@@ -37,8 +43,19 @@ import Foundation
             home: home)
         let client = FixtureClient(runs: runs, images: images)
         var lines: [String] = []
-        if case .building(let given) = service { lines = given }
-        let supervisor = FixtureSupervisor(lines: lines)
+        switch service {
+        case .building(let given):
+            lines = given
+            client.setBuild(active: true, reply: nil, lines: given)
+        case .buildingByItself(let given):
+            lines = given
+            client.setBuild(active: false, reply: nil, lines: given)
+        case .refused(let sentence):
+            client.setBuild(active: false, reply: sentence, lines: [])
+        case .running, .unreachable:
+            break
+        }
+        let supervisor = FixtureSupervisor()
         let model = AppModel(
             supervisor: supervisor, client: client, roots: roots, home: home, appVersion: "0.1.0",
             diskFree: { freeDiskBytes }, fileExists: { _ in configFileExists },
@@ -51,11 +68,13 @@ import Foundation
         case .unreachable:
             client.fail()
             await model.refresh()
-        case .building:
-            Task { await model.buildBase() }
+        case .building, .buildingByItself:
             for _ in 0..<2000 where !(model.isBuilding && model.buildLog.count == lines.count) {
                 try await Task.sleep(nanoseconds: 1_000_000)
             }
+        case .refused:
+            await model.waitForBaseBuild()
+            if model.baseBuildError == nil { await model.buildBase() }
         }
         return model
     }
@@ -78,11 +97,27 @@ import Foundation
             cwd: "/Users/preview-fixture/Sites/aviary", profile: "standard"),
     ]
 
-    /// A base image that is ready.
+    /// A base image that is ready and up to date.
     static let readyBase = ImageSummary(
         kind: .base, agentId: "claude-code", version: 3, status: .ready,
         digest: "sha256:4f2a9c0d17e5b8a36c1d9e7f0a2b4c6d8e0f1a3b5c7d9e1f2a4b6c8d0e2f4a6b",
-        sizeBytes: 2_410_000_000, builtAt: ago(86400))
+        sizeBytes: 2_410_000_000, builtAt: ago(86400), baseState: .current)
+
+    /// A base image whose definition, guest binary or agent version changed (ruling K2).
+    static var outOfDateBase: ImageSummary {
+        var image = readyBase
+        image.baseState = .outOfDate
+        return image
+    }
+
+    /// A base image the daemon lists as not built (ruling K2).
+    static let notBuiltBase = ImageSummary(
+        kind: .base, agentId: "claude-code", version: 0, status: .missing, baseState: .missing)
+
+    /// Output lines of a base image build.
+    static let buildLines = [
+        "Downloading the Linux image", "Verifying the checksum", "Installing packages (12 of 40)",
+    ]
 
     /// A project image that is ready.
     static let projectImage = ImageSummary(
@@ -101,6 +136,13 @@ final class FixtureClient: DaemonClient, @unchecked Sendable {
     private var failing = false
     private var runs: [RunSummary]
     private let images: [ImageSummary]
+    private var activeBuild = false
+    private var refusal: String?
+    private var logLines: [String] = []
+
+    private static let build = BuildSummary(
+        id: "build_01HZX3K5M7N9P2Q4R6S8T0V2W4", kind: .base, agentId: "claude-code",
+        trigger: .manual, state: .running)
 
     init(runs: [RunSummary], images: [ImageSummary]) {
         self.runs = runs
@@ -144,25 +186,44 @@ final class FixtureClient: DaemonClient, @unchecked Sendable {
         lock.withLock { runs.removeAll { $0.id == runId } }
         return DeleteRunReply(runId: runId)
     }
+
+    /// Sets up the base build: `active` lists a running build, `reply` refuses a request with
+    /// this sentence, and the log holds `lines` and then never ends.
+    func setBuild(active: Bool, reply: String?, lines: [String]) {
+        lock.withLock {
+            activeBuild = active
+            refusal = reply
+            logLines = lines
+        }
+    }
+
+    func buildBase(agentId: String) async throws -> BuildStartReply {
+        try check()
+        if let refusal = lock.withLock({ refusal }) {
+            throw AviaryError(.capacity, message: refusal)
+        }
+        return BuildStartReply(build: Self.build, joined: false)
+    }
+
+    func readBuildLog(buildId: String, offset: Int) async throws -> BuildLogChunk {
+        try check()
+        let text = lock.withLock { logLines.map { $0 + "\n" }.joined() }
+        let bytes = offset == 0 ? Data(text.utf8) : Data()
+        return BuildLogChunk(
+            buildId: buildId, bytes: bytes, nextOffset: offset + bytes.count, ended: false)
+    }
+
+    func baseBuilds(agentId: String, activeOnly: Bool) async throws -> [BuildSummary] {
+        try check()
+        return lock.withLock { activeBuild } ? [Self.build] : []
+    }
 }
 
-/// A supervisor that starts nothing. Its build sends the given lines and then never ends, so
-/// the model stays in the building state for a render.
+/// A supervisor that starts nothing.
 actor FixtureSupervisor: DaemonSupervising {
-    private let lines: [String]
-
-    init(lines: [String]) { self.lines = lines }
+    /// `lines` is not used: the daemon builds the base image since ruling K2.
+    init(lines: [String] = []) {}
 
     func start() async throws {}
     func shutdown() async throws {}
-
-    func buildBase(lines send: @escaping @Sendable (String) -> Void) async throws
-        -> BaseBuildOutcome
-    {
-        for line in lines { send(line) }
-        try? await Task.sleep(nanoseconds: 3_600_000_000_000)
-        throw SupervisorError.closed
-    }
-
-    func cancelBuild() async {}
 }

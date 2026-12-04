@@ -97,4 +97,55 @@ import Testing
             maxAgeDays: 14, now: Self.builtAt + 15 * 86_400 * 1_000_000)
         #expect(rows.map(\.status) == [.outdated])
     }
+
+    // MARK: Ruling K2: the base state
+
+    static func expectation(key: String?) -> BaseExpectation {
+        BaseExpectation(
+            agentId: "claude-code", baseDefinition: "base", key: key, agentVersion: "1.0.0",
+            guestVersion: "0.1.0+aaaaaaaaaaaa")
+    }
+
+    @Test func aBaseTheDaemonWouldBuildButHasNoVersionIsAMissingRow() {
+        let rows = ImageListing.summaries(
+            images: [], builds: [], vms: [], maxAgeDays: 14, now: Self.now,
+            bases: [Self.expectation(key: "key")])
+        #expect(rows.count == 1)
+        #expect(rows.first?.kind == .base)
+        #expect(rows.first?.status == .missing)
+        #expect(rows.first?.baseState == .missing)
+    }
+
+    @Test func aBaseRowCarriesItsState() {
+        let base = ImageLine.base(baseDefinition: "base", agentId: "claude-code", guest: .linux)
+        let project = ImageLine.project(projectId: "demo", agentId: "claude-code", guest: .linux)
+        let images = [
+            Self.image("base_1", line: base, version: 1),
+            Self.image("img_1", line: project, version: 1),
+        ]
+        let current = ImageListing.summaries(
+            images: images, builds: [], vms: [], maxAgeDays: 14, now: Self.now,
+            bases: [Self.expectation(key: "key")])
+        #expect(current.first { $0.kind == .base }?.baseState == .current)
+        #expect(current.first { $0.kind == .project }?.baseState == nil)
+
+        let outOfDate = ImageListing.summaries(
+            images: images, builds: [], vms: [], maxAgeDays: 14, now: Self.now,
+            bases: [Self.expectation(key: "another key")])
+        #expect(outOfDate.first { $0.kind == .base }?.baseState == .outOfDate)
+
+        let noDisk = ImageListing.summaries(
+            images: images, builds: [], vms: [], maxAgeDays: 14, now: Self.now,
+            bases: [Self.expectation(key: "key")], hasDisk: { _ in false })
+        #expect(noDisk.first { $0.kind == .base }?.baseState == .missing)
+
+        let build = ImageBuild(
+            id: "build_1", kind: .base, agentId: "claude-code", baseDefinition: "base",
+            trigger: .manual, state: .running)
+        let building = ImageListing.summaries(
+            images: images, builds: [build], vms: [], maxAgeDays: 14, now: Self.now,
+            bases: [Self.expectation(key: "key")])
+        #expect(building.first { $0.kind == .base }?.baseState == .building)
+        #expect(building.filter { $0.kind == .base }.count == 1)
+    }
 }

@@ -179,6 +179,47 @@ import Testing
         _ = await w.coordinator.end(of: started.runId)
     }
 
+    /// Review 1 of W11-DAEMON-1, M1: the version chosen before the run had a row was deleted
+    /// in that gap. Once the row holds the run, the image is chosen once more and the run boots
+    /// the new choice.
+    @Test func aChosenImageThatWentIsChosenAgainOnce() async throws {
+        let w = World()
+        let old = RunImage(
+            id: .base(BaseImageID(generator: ULIDGenerator())), version: 1, digest: "sha256:01",
+            disk: URL(fileURLWithPath: "/nonexistent/old.raw"))
+        w.images.firstDecisions.withLock { $0 = [.boot(old, warning: nil)] }
+        w.images.gone.withLock { $0 = [old.id.rawValue] }
+        let started = try await w.startRunning()
+        let chosen = w.records.image(started.runId)
+        let chooses = w.images.chooseSettings.withLock { $0.count }
+        w.agentExits()
+        _ = await w.coordinator.end(of: started.runId)
+        #expect(chosen == FakeImages.image)
+        #expect(chooses == 2)
+    }
+
+    /// Negative: a chosen image that is still there is not chosen again.
+    @Test func aChosenImageThatStaysIsChosenOnce() async throws {
+        let w = World()
+        let started = try await w.startRunning()
+        let chooses = w.images.chooseSettings.withLock { $0.count }
+        w.agentExits()
+        _ = await w.coordinator.end(of: started.runId)
+        #expect(chooses == 1)
+    }
+
+    /// Negative: when the new choice fails too, the run fails with its sentence and boots
+    /// nothing.
+    @Test func aChosenImageThatWentWithNothingElseFailsTheRun() async throws {
+        let w = World()
+        w.images.firstDecisions.withLock { $0 = [.boot(FakeImages.image, warning: nil)] }
+        w.images.gone.withLock { $0 = [FakeImages.image.id.rawValue] }
+        w.images.decide(.fail("No base image is built."))
+        await #expect(throws: AviaryError.self) { try await w.startRunning() }
+        #expect(!w.log.has("vms.start"))
+        #expect(w.onlyRun?.state == .failed)
+    }
+
     @Test func missingImageRefusesTheRunBeforeItExists() async {
         let w = World()
         w.images.decide(.fail("No base image is built. Run aviary image build."))

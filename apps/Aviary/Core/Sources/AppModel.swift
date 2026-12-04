@@ -6,12 +6,8 @@ import Observation
 public protocol DaemonSupervising: Sendable {
     /// Registers the daemon and waits for `hello`.
     func start() async throws
-    /// Cancels a build, boots the daemon out and refuses any later start.
+    /// Boots the daemon out and refuses any later start.
     func shutdown() async throws
-    /// Builds the base image; each output line goes to `lines`.
-    func buildBase(lines: @escaping @Sendable (String) -> Void) async throws -> BaseBuildOutcome
-    /// Sends SIGTERM to the running build child.
-    func cancelBuild() async
 }
 
 extension DaemonSupervisor: DaemonSupervising {}
@@ -24,7 +20,9 @@ public enum ServiceState: Sendable, Equatable {
     case running(daemonVersion: String, protocolVersion: Int)
     /// The daemon does not answer; the text says why.
     case unreachable(String)
-    /// A base image build is going; the daemon is out meanwhile.
+    /// The daemon was out while the app built the base image (ruling S8). Since ruling K2 the
+    /// daemon builds the base itself and the app never sets this state; it stays because the
+    /// setup steps and the Dashboard's service card still name it.
     case building
 
     /// Whether the daemon answers.
@@ -60,11 +58,20 @@ public final class AppModel {
     public private(set) var runs: [RunSummary] = []
     /// The images from the last good poll.
     public private(set) var images: [ImageSummary] = []
-    /// The last 500 lines of the base image build.
+    /// The last 500 lines of the base image build the app follows.
     public private(set) var buildLog: [String] = []
-    /// What the last base build did, or nil before the first.
-    public private(set) var lastBuild: BaseBuildOutcome?
-    /// A sentence about the last action that failed (stop or build), or nil.
+    /// Whether the app follows a base image build that has not ended (ruling K2). It may have
+    /// been started by the button, by the app by itself, by a run or by another client.
+    public private(set) var isBuilding = false
+    /// The base image build the app follows or followed last, as the daemon last reported it.
+    public private(set) var baseBuild: BuildSummary?
+    /// While a build the app started by itself runs: the state that made it start, missing or
+    /// out of date. Nil otherwise.
+    public private(set) var automaticBuildReason: BaseImageState?
+    /// The daemon's sentence when it refused a base build (memory budget, disk rule) or when
+    /// the build could not be followed. Nil otherwise.
+    public private(set) var baseBuildError: String?
+    /// A sentence about the last action that failed (stop, label, delete, resume), or nil.
     public private(set) var actionError: String?
     /// The daemon's versions from the last `hello`.
     public private(set) var daemonInfo: DaemonInfo?
@@ -109,6 +116,15 @@ public final class AppModel {
     /// The shell terminals of the runs (ruling J3), kept while the app runs.
     @ObservationIgnored public let shells: RunShells
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var buildTask: Task<Void, Never>?
+    /// Set when a build the app started by itself failed or was refused: no other one starts
+    /// by itself until the app starts again or the person presses the button (ruling K2).
+    @ObservationIgnored private var automaticBuildFailed = false
+    /// Set when a build the app started by itself succeeded: no other one starts by itself
+    /// until the image list has said the base is up to date. Spec is silent: this keeps a
+    /// daemon that still reports the base out of date after a good build from being asked
+    /// again and again.
+    @ObservationIgnored private var automaticBuildWaitsForCurrent = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var started = false
 
@@ -197,11 +213,7 @@ public final class AppModel {
         let client = LiveDaemonClient(serviceName: ServiceName.debug(root: roots.configRoot.path))
         let supervisor = DaemonSupervisor(
             roots: roots, bundleContents: contents,
-            hello: { (try? await client.hello()) != nil },
-            activeRuns: {
-                guard let list = try? await client.listRuns() else { return nil }
-                return list.filter { Formatting.isActive($0.state) }.count
-            })
+            hello: { (try? await client.hello()) != nil })
         let data = roots.dataRoot
         return AppModel(
             supervisor: supervisor, client: client, roots: roots, home: home,
@@ -256,8 +268,16 @@ public final class AppModel {
     /// The project image lines.
     public var projectImages: [ImageSummary] { images.filter { $0.kind == .project } }
 
-    /// Whether a base build is going.
-    public var isBuilding: Bool { service == .building }
+    /// The base image's state as the pages show it (ruling K2): Building while the app follows
+    /// a build, else what the image list says. Nil when the daemon did not judge it.
+    public var baseState: BaseImageState? {
+        if isBuilding { return .building }
+        return baseImage?.baseState
+    }
+
+    /// The agent whose base image the pages build. Spec is silent: v1 has one agent, so the
+    /// base row's agent, else Claude Code.
+    var baseAgentId: String { baseImage?.agentId ?? "claude-code" }
 
     /// The time a run took, using the model's clock.
     public func duration(of run: RunSummary) -> String? {
@@ -292,6 +312,7 @@ public final class AppModel {
         closed = true
         pollTask?.cancel()
         pollTask = nil
+        buildTask?.cancel()
         guard let supervisor else { return }
         do {
             try await supervisor.shutdown()
@@ -343,7 +364,10 @@ public final class AppModel {
                     daemonVersion: info.daemonVersion, protocolVersion: info.protocolVersion)
             }
             runs = list
-            if let pictures { images = pictures }
+            if let pictures {
+                images = pictures
+                await checkBaseImage()
+            }
         } catch {
             guard canPoll else { return }
             service = .unreachable(Self.describe(error))
@@ -470,43 +494,134 @@ public final class AppModel {
         await refresh()
     }
 
-    /// Builds the base image (ruling S8): the daemon is out while the child runs and is
-    /// registered again after, also after a failure or a cancel.
+    // MARK: Base image (ruling K2)
+
+    /// The button: asks the daemon to build the base image and follows the build until it
+    /// ends. A build that already runs is joined. A run may be active meanwhile. The daemon's
+    /// refusal goes to `baseBuildError`. Pressing it clears an earlier failed automatic build.
     public func buildBase() async {
-        guard let supervisor, !closed, !isBuilding else { return }
-        actionError = nil
-        buildLog = []
-        lastBuild = nil
-        stopPolling()
-        service = .building
-        let (stream, continuation) = AsyncStream<String>.makeStream()
-        let reader = Task { @MainActor [weak self] in
-            for await line in stream { self?.append(line) }
-        }
-        var outcome: BaseBuildOutcome?
-        do {
-            outcome = try await supervisor.buildBase(lines: { continuation.yield($0) })
-        } catch {
-            actionError = Self.describe(error)
-        }
-        continuation.finish()
-        await reader.value
-        lastBuild = outcome
-        guard !closed else { return }
-        // `poll` asks `hello` again while the state is not running, so a restarted daemon is
-        // picked up with its new versions. A refused build (runs active) left the daemon up.
-        service = .starting
-        await poll(images: true)
-        if let text = outcome?.daemonError, !service.isRunning {
-            service = .unreachable(text)
-        }
-        startPolling()
+        guard canPoll, service.isRunning else { return }
+        automaticBuildFailed = false
+        automaticBuildWaitsForCurrent = false
+        if buildTask == nil { startBuild(automatic: nil) }
+        await waitForBaseBuild()
     }
 
-    /// Cancels the build with SIGTERM to its child.
-    public func cancelBuild() async {
-        await supervisor?.cancelBuild()
+    /// Waits until the base build the app follows, if any, has ended.
+    public func waitForBaseBuild() async {
+        await buildTask?.value
     }
+
+    /// After a fresh image list: follows a build that already runs (started by a run or by
+    /// another client), else starts one by itself when the base is missing or out of date.
+    ///
+    /// Spec is silent: the app has no call that reads `images.autoRebuild` (the daemon client
+    /// exposes no configuration read), so the app starts a build by itself for a missing and
+    /// for an out-of-date base. The disk rule and the memory budget are checked by the daemon,
+    /// whose refusal counts as a failed automatic build.
+    private func checkBaseImage() async {
+        guard buildTask == nil, canPoll, service.isRunning, let base = baseImage else { return }
+        if base.baseState == .current { automaticBuildWaitsForCurrent = false }
+        let agent = base.agentId
+        if let active = try? await client.baseBuilds(agentId: agent, activeOnly: true).first {
+            guard buildTask == nil, canPoll else { return }
+            follow(active, automatic: nil)
+            return
+        }
+        guard buildTask == nil, canPoll, !automaticBuildFailed, !automaticBuildWaitsForCurrent,
+            let state = baseImage?.baseState, state == .missing || state == .outOfDate
+        else { return }
+        startBuild(automatic: state)
+    }
+
+    /// Asks the daemon for a build and follows it in `buildTask`.
+    private func startBuild(automatic: BaseImageState?) {
+        let agent = baseAgentId
+        begin(automatic: automatic)
+        buildTask = Task { [weak self] in
+            guard let self else { return }
+            let reply: BuildStartReply
+            do {
+                reply = try await self.client.buildBase(agentId: agent)
+            } catch {
+                self.finish(error: Self.describe(error))
+                return
+            }
+            guard let build = reply.build else {
+                self.finish(
+                    error: reply.nothingBuilt ?? "The background service started no build.")
+                return
+            }
+            // A joined build was started by someone else.
+            if reply.joined { self.automaticBuildReason = nil }
+            await self.followLog(of: build)
+        }
+    }
+
+    /// Follows a build that already runs.
+    private func follow(_ build: BuildSummary, automatic: BaseImageState?) {
+        begin(automatic: automatic)
+        baseBuild = build
+        buildTask = Task { [weak self] in await self?.followLog(of: build) }
+    }
+
+    private func begin(automatic: BaseImageState?) {
+        buildLog = []
+        baseBuild = nil
+        baseBuildError = nil
+        automaticBuildReason = automatic
+        isBuilding = true
+    }
+
+    /// Reads the build's log from the start until it has ended, then its end state and a new
+    /// image list.
+    private func followLog(of build: BuildSummary) async {
+        baseBuild = build
+        var lines = BuildLogLines()
+        var offset = 0
+        while !Task.isCancelled, !closed {
+            let chunk: BuildLogChunk
+            do {
+                chunk = try await client.readBuildLog(buildId: build.id, offset: offset)
+            } catch {
+                guard !closed else { return }
+                finish(error: "The build log could not be read. \(Self.describe(error))")
+                return
+            }
+            for line in lines.add(chunk.bytes) { append(line) }
+            offset = chunk.nextOffset
+            if chunk.ended { break }
+            // Spec is silent: how often the log is read; once a second while nothing comes.
+            if chunk.bytes.isEmpty { await sleep(Self.buildLogPause) }
+        }
+        guard !Task.isCancelled, !closed else { return }
+        if let last = lines.finish() { append(last) }
+        let agent = build.agentId ?? baseAgentId
+        let listed = try? await client.baseBuilds(agentId: agent, activeOnly: false)
+        let ended = listed?.first { $0.id == build.id }
+        if let ended { baseBuild = ended }
+        let failed = ended.map { $0.state != .succeeded } ?? false
+        finish(error: nil, failed: failed)
+        await poll(images: true)
+    }
+
+    /// Ends the following of a build. A refusal, an error or a failed end of a build the app
+    /// started by itself stops further automatic builds.
+    private func finish(error: String?, failed: Bool = false) {
+        if automaticBuildReason != nil {
+            if error != nil || failed {
+                automaticBuildFailed = true
+            } else {
+                automaticBuildWaitsForCurrent = true
+            }
+        }
+        baseBuildError = error
+        automaticBuildReason = nil
+        isBuilding = false
+        buildTask = nil
+    }
+
+    static let buildLogPause: TimeInterval = 1
 
     private func append(_ line: String) {
         buildLog.append(line)
@@ -521,12 +636,6 @@ public final class AppModel {
             case .bootstrapFailed(let text): return "The background service did not start. \(text)"
             case .bootoutFailed(let text): return "The background service did not stop. \(text)"
             case .daemonDidNotAnswer: return "The background service did not answer in time."
-            case .runsActive(let count):
-                return "A base image build needs no active run. \(count) still running."
-            case .runsUnknown:
-                return "The background service did not say which runs are active, so the build "
-                    + "was not started. Try again."
-            case .buildInProgress: return "A base image build is already going."
             case .files(let text): return "Aviary could not prepare its folders. \(text)"
             case .closed: return "Aviary is closing."
             }

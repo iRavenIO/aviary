@@ -6,30 +6,63 @@ import Testing
 /// A program that gives fixed output in pieces and then ends as told. It never starts a
 /// process; it records what it was asked to start.
 final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
+    /// What one place gives: its output pieces and how it ends.
+    struct Reply: Sendable {
+        let chunks: [Data]
+        let end: ModelCatalogRunEnd
+        init(lines: [String], end: ModelCatalogRunEnd = .exited(0)) {
+            chunks = lines.map { Data(($0 + "\n").utf8) }
+            self.end = end
+        }
+        init(chunks: [Data], end: ModelCatalogRunEnd) {
+            self.chunks = chunks
+            self.end = end
+        }
+    }
+
     private let lock = NSLock()
-    private let chunks: [Data]
-    private let end: ModelCatalogRunEnd
+    private let byPath: [String: Reply]
+    private let reply: Reply
+    private let versions: [String: String]
     private(set) var launches: [ModelCatalogLaunch] = []
+    private(set) var versionLaunches: [ModelCatalogLaunch] = []
     private(set) var inputs: [Data] = []
     private(set) var timeLimits: [Duration] = []
     private(set) var folderExisted: [Bool] = []
     private(set) var piecesTaken = 0
 
-    init(_ chunks: [Data], end: ModelCatalogRunEnd = .exited(0)) {
-        self.chunks = chunks
-        self.end = end
+    /// `reply` answers every place not in `byPath`; `versions` is the output of the version
+    /// call by place (none: the call fails with no output).
+    init(
+        _ chunks: [Data], end: ModelCatalogRunEnd = .exited(0), byPath: [String: Reply] = [:],
+        versions: [String: String] = [:]
+    ) {
+        self.reply = Reply(chunks: chunks, end: end)
+        self.byPath = byPath
+        self.versions = versions
     }
 
-    convenience init(lines: [String], end: ModelCatalogRunEnd = .exited(0)) {
-        self.init(lines.map { Data(($0 + "\n").utf8) }, end: end)
+    convenience init(
+        lines: [String], end: ModelCatalogRunEnd = .exited(0), byPath: [String: Reply] = [:],
+        versions: [String: String] = [:]
+    ) {
+        self.init(
+            lines.map { Data(($0 + "\n").utf8) }, end: end, byPath: byPath, versions: versions)
     }
 
+    /// The `initialize` calls; version calls are counted apart.
     var calls: Int { lock.withLock { launches.count } }
+    var versionCalls: Int { lock.withLock { versionLaunches.count } }
 
     func run(
         _ launch: ModelCatalogLaunch, input: Data, timeLimit: Duration,
         output: @escaping @Sendable (Data) -> Bool
     ) async -> ModelCatalogRunEnd {
+        if launch.arguments == AgentModelCatalog.versionArguments {
+            lock.withLock { versionLaunches.append(launch) }
+            guard let text = versions[launch.executable.path] else { return .exited(1) }
+            return output(Data(text.utf8)) ? .stoppedByReader : .exited(0)
+        }
         var isFolder: ObjCBool = false
         let exists = FileManager.default.fileExists(
             atPath: launch.workingDirectory.path, isDirectory: &isFolder)
@@ -42,11 +75,28 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
             timeLimits.append(timeLimit)
             folderExisted.append(exists && isFolder.boolValue && empty)
         }
-        for chunk in chunks {
+        let reply = byPath[launch.executable.path] ?? self.reply
+        for chunk in reply.chunks {
             lock.withLock { piecesTaken += 1 }
-            if output(chunk) { return end == .timedOut ? .timedOut : .stoppedByReader }
+            if output(chunk) { return reply.end == .timedOut ? .timedOut : .stoppedByReader }
         }
-        return end
+        return reply.end
+    }
+}
+
+/// A program that never answers: it waits out the time limit it is given and records it.
+final class SlowCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
+    private let lock = NSLock()
+    private var given: [Duration] = []
+    var limits: [Duration] { lock.withLock { given } }
+
+    func run(
+        _ launch: ModelCatalogLaunch, input: Data, timeLimit: Duration,
+        output: @escaping @Sendable (Data) -> Bool
+    ) async -> ModelCatalogRunEnd {
+        lock.withLock { given.append(timeLimit) }
+        try? await Task.sleep(for: timeLimit)
+        return .timedOut
     }
 }
 
@@ -112,7 +162,9 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
                 + "\n")
         #expect(
             launch.environment == ["PATH": "/usr/bin", "LANG": "en", "CLAUDE_CONFIG_DIR": "/c"])
-        #expect(runner.timeLimits == [.seconds(20)])
+        // One overall limit: the call gets what is left of the 20 seconds.
+        #expect(runner.timeLimits.count == 1)
+        #expect(runner.timeLimits.allSatisfy { $0 <= .seconds(20) && $0 > .seconds(15) })
         // The working folder was an empty folder of its own and is gone afterwards.
         #expect(runner.folderExisted == [true])
         #expect(launch.workingDirectory.lastPathComponent.hasPrefix("aviary-model-list-"))
@@ -130,10 +182,179 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
             runner,
             installed: ["/nonexistent-aviary-test-home/.local/bin/claude", "/usr/local/bin/claude"]
         ).list()
+        // Ruling K1: every trusted place is asked, and only those.
         #expect(
-            runner.launches.map(\.executable.path) == [
-                "/nonexistent-aviary-test-home/.local/bin/claude"
+            Set(runner.launches.map(\.executable.path)) == [
+                "/nonexistent-aviary-test-home/.local/bin/claude", "/usr/local/bin/claude",
             ])
+        #expect(runner.calls == 2)
+    }
+
+    // MARK: Ruling K1: every place, the newest version
+
+    static let local = "/nonexistent-aviary-test-home/.local/bin/claude"
+    static let brew = "/opt/homebrew/bin/claude"
+    static let usr = "/usr/local/bin/claude"
+
+    static func answer(_ values: [String], version: String?) -> String {
+        let models = "[" + values.map { model($0, $0.uppercased()) }.joined(separator: ",") + "]"
+        let tail =
+            version.map { #","claude_code_version":"# + "\"\($0)\"" } ?? ""
+        return #"{"type":"control_response","response":{"subtype":"success","request_id":"r1","#
+            + #""response":{"models":"# + models + tail + "}}}"
+    }
+
+    @Test func theNewestVersionWinsOverALongerList() async {
+        let runner = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [Self.answer(["a", "b", "c"], version: "2.1.81")]),
+                Self.brew: .init(lines: [Self.answer(["x"], version: "2.1.326")]),
+            ])
+        let list = await catalog(runner, installed: [Self.local, Self.brew]).list()
+        #expect(list.source == .claudeCode)
+        #expect(list.version == "2.1.326")
+        #expect(list.entries.map(\.value) == ["x"])
+        #expect(runner.versionCalls == 0)
+        #expect(
+            SessionSettingsText.modelListCaption(list) == "From Claude Code 2.1.326 on this Mac")
+    }
+
+    @Test func versionsCompareByNumberNotByText() async {
+        let runner = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [Self.answer(["a"], version: "2.1.9")]),
+                Self.brew: .init(lines: [Self.answer(["b", "c"], version: "2.1.10")]),
+                Self.usr: .init(lines: [Self.answer(["d", "e", "f"], version: "2.1.10.0")]),
+            ])
+        let list = await catalog(runner, installed: [Self.local, Self.brew, Self.usr]).list()
+        // 2.1.10 and 2.1.10.0 are equal, so the longer list wins.
+        #expect(list.entries.map(\.value) == ["d", "e", "f"])
+        #expect(list.version == "2.1.10.0")
+    }
+
+    @Test func equalOrUnknownVersionsTakeTheLongerListThenTheEarlierPlace() async {
+        let equal = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [Self.answer(["a"], version: "2.0.0")]),
+                Self.brew: .init(lines: [Self.answer(["b", "c"], version: "2.0.0")]),
+            ])
+        #expect(
+            await catalog(equal, installed: [Self.local, Self.brew]).list().entries.map(\.value)
+                == ["b", "c"])
+        let unknown = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [Self.answer(["a", "b"], version: nil)]),
+                Self.brew: .init(lines: [Self.answer(["c"], version: "9.0.0")]),
+            ])
+        let list = await catalog(unknown, installed: [Self.local, Self.brew]).list()
+        #expect(list.entries.map(\.value) == ["a", "b"])
+        #expect(list.version == nil)
+        #expect(SessionSettingsText.modelListCaption(list) == "From Claude Code on this Mac")
+        let tie = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [Self.answer(["a"], version: "1.0")]),
+                Self.brew: .init(lines: [Self.answer(["b"], version: "1.0")]),
+            ])
+        #expect(
+            await catalog(tie, installed: [Self.local, Self.brew]).list().entries.map(\.value)
+                == ["a"])
+    }
+
+    @Test func anAnswerWithoutAVersionAsksTheVersionOnce() async {
+        let runner = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [Self.answer(["a", "b", "c"], version: nil)]),
+                Self.brew: .init(lines: [Self.answer(["x"], version: "2.1.326")]),
+            ],
+            versions: [Self.local: "2.1.81 (Claude Code)\nmore\n"])
+        let list = await catalog(runner, installed: [Self.local, Self.brew]).list()
+        #expect(list.version == "2.1.326")
+        #expect(list.entries.map(\.value) == ["x"])
+        #expect(runner.versionCalls == 1)
+        let launch = runner.versionLaunches[0]
+        #expect(launch.executable.path == Self.local)
+        #expect(launch.arguments == ["--version"])
+        #expect(launch.environment == ["PATH": "/usr/bin", "HOME": "/x"])
+        #expect(launch.workingDirectory.lastPathComponent.hasPrefix("aviary-model-list-"))
+        // The version from the call is used when it is the newest.
+        let alone = FakeCatalogRunner(
+            lines: [Self.answer(["a"], version: nil)], versions: [Self.brew: "3.0.1 (Claude Code)"])
+        #expect(await catalog(alone).list().version == "3.0.1")
+    }
+
+    @Test func missingSlowAndFailingPlacesAreSkipped() async {
+        let runner = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [], end: .timedOut),
+                Self.brew: .init(lines: ["not json"], end: .exited(1)),
+                Self.usr: .init(lines: [Self.answer(["z"], version: "1.2.3")]),
+            ])
+        let list = await catalog(runner, installed: [Self.local, Self.brew, Self.usr]).list()
+        #expect(list.entries.map(\.value) == ["z"])
+        #expect(list.version == "1.2.3")
+        // When none answers, the reason is the one of the first place asked.
+        let none = FakeCatalogRunner(
+            lines: [],
+            byPath: [
+                Self.local: .init(lines: [], end: .timedOut),
+                Self.brew: .init(lines: [], end: .couldNotStart),
+            ])
+        #expect(
+            await catalog(none, installed: [Self.local, Self.brew]).list().source
+                == .builtIn(.timedOut))
+    }
+
+    @Test func theWholeReadKeepsOneTimeLimit() async {
+        let runner = SlowCatalogRunner()
+        let catalog = AgentModelCatalog(
+            fallbackModels: Self.fallback, runner: runner, home: Self.home, environment: [:],
+            temporaryRoot: FileManager.default.temporaryDirectory, timeLimit: .milliseconds(600),
+            isExecutable: { [Self.local, Self.brew, Self.usr].contains($0.path) })
+        let started = ContinuousClock.now
+        let list = await catalog.list()
+        #expect(ContinuousClock.now - started < .seconds(3))
+        #expect(list.source == .builtIn(.timedOut))
+        #expect(runner.limits.count == 3)
+        #expect(runner.limits.allSatisfy { $0 <= .milliseconds(600) })
+    }
+
+    @Test func versionTextIsCheckedStrictly() {
+        #expect(AgentModelCatalog.programVersion("2.1.326 (Claude Code)") == "2.1.326")
+        #expect(AgentModelCatalog.programVersion("  2.1.81\n") == "2.1.81")
+        #expect(AgentModelCatalog.programVersion("1.0.0-beta") == "1.0.0")
+        for bad in [
+            "", "v2.1", "2..1", ".2", "2.", "1234567.1", "1.2.3.4.5.6.7", "2.1\u{202E}",
+            "\u{0662}.1", String(repeating: "1.", count: 20) + "1", "{\"x\":1}",
+        ] {
+            #expect(AgentModelCatalog.programVersion(bad) == nil, "\(bad)")
+        }
+        let line = Data(
+            Self.answer(["a"], version: "2.1.3\u{202E}<b>").utf8)
+        #expect(AgentModelCatalog.version(fromAnswer: line) == nil)
+        #expect(AgentModelCatalog.entries(fromAnswer: line)?.map(\.value) == ["a"])
+        let numeric = Data(
+            Self.answer(["a"], version: nil).replacingOccurrences(
+                of: #""models":"#, with: #""claude_code_version":5,"models":"#
+            ).utf8)
+        #expect(AgentModelCatalog.version(fromAnswer: numeric) == nil)
+        #expect(AgentModelCatalog.entries(fromAnswer: numeric)?.map(\.value) == ["a"])
+    }
+
+    @Test func theFirstLineReaderIsBounded() {
+        let reader = FirstLineReader(maxBytes: 8)
+        #expect(!reader.feed(Data("1.2".utf8)))
+        #expect(reader.feed(Data(".3 and much more".utf8)))
+        #expect(reader.line == "1.2.3 an")
+        let lines = FirstLineReader(maxBytes: 256)
+        #expect(lines.feed(Data("4.5\nrest".utf8)))
+        #expect(lines.line == "4.5")
     }
 
     @Test func noProgramGivesTheBuiltInListAndStartsNothing() async {
@@ -374,15 +595,46 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
 /// Review 1 of wave 9: the system runner ends the whole process group, never waits on the
 /// pipe's end, and the reader's other limits. Every program here is a small shell script in a
 /// temporary folder of the test's own; none is `claude` and none uses the network.
+///
+/// Ruling K1: no fixture may outlive its test. Every loop of a fixture is bounded (a stray one
+/// ends by itself within seconds), every script writes its own pid to `leader`, and every test
+/// calls `end(_:)` in a `defer`, which kills each recorded process still in the fixture's group,
+/// also when the test failed, and removes the folder.
 @Suite struct AgentModelCatalogReviewTests {
     private static func script(_ body: String) throws -> (URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
             "aviary-model-list-test-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let file = folder.appendingPathComponent("program.sh")
-        try ("#!/bin/sh\n" + body + "\n").write(to: file, atomically: true, encoding: .utf8)
+        try ("#!/bin/sh\necho $$ > leader\n" + body + "\n").write(
+            to: file, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
         return (folder, file)
+    }
+
+    /// A shell loop that sleeps one second at a time and ends by itself after `seconds`.
+    private static func boundedLoop(_ seconds: Int) -> String {
+        "i=0; while [ $i -lt \(seconds) ]; do sleep 1; i=$((i+1)); done"
+    }
+
+    /// Ends what a fixture left: the leader's group members it recorded and any other living
+    /// member of that group, then removes the folder. A pid is only killed while it is still
+    /// in the fixture's group, so a reused pid of another process is never touched.
+    private static func end(_ folder: URL) {
+        func read(_ name: String) -> pid_t? {
+            (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8))
+                .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        if let leader = read("leader"), leader > 1 {
+            var targets = SystemModelCatalogRunner.livingMembers(of: leader)
+            if let child = read("grandchild"), child > 1, child != leader,
+                getpgid(child) == leader
+            {
+                targets.append(child)
+            }
+            for pid in Set(targets) where getpgid(pid) == leader { kill(pid, SIGKILL) }
+        }
+        try? FileManager.default.removeItem(at: folder)
     }
 
     private static func launch(_ file: URL, _ folder: URL) -> ModelCatalogLaunch {
@@ -412,12 +664,12 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
     @Test func aGrandchildHoldingThePipeIsEndedAndNotWaitedFor() async throws {
         let (folder, file) = try Self.script(
             """
-            sh -c 'echo $$ > grandchild; exec sleep 30' &
+            sh -c 'echo $$ > grandchild; exec sleep 10' &
             sleep 0.3
             echo '{"type":"system"}'
             exit 3
             """)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { Self.end(folder) }
         let started = ContinuousClock.now
         let end = await SystemModelCatalogRunner(killGrace: .milliseconds(300)).run(
             Self.launch(file, folder), input: Data(), timeLimit: .seconds(20),
@@ -431,12 +683,12 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
     @Test func theGroupIsEndedWhenTheReaderHasEnough() async throws {
         let (folder, file) = try Self.script(
             """
-            sh -c 'echo $$ > grandchild; exec sleep 30' &
+            sh -c 'echo $$ > grandchild; exec sleep 10' &
             sleep 0.3
             echo answer
-            sleep 30
+            sleep 10
             """)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { Self.end(folder) }
         let started = ContinuousClock.now
         let end = await SystemModelCatalogRunner(killGrace: .milliseconds(300)).run(
             Self.launch(file, folder), input: Data(), timeLimit: .seconds(20),
@@ -449,26 +701,59 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
     /// Security negative test: a program and a grandchild that ignore SIGTERM and never answer
     /// are ended with SIGKILL after the grace.
     @Test func aProgramThatIgnoresTermIsKilledAtTheLimit() async throws {
+        // The script waits until the grandchild has written its pid, so the limit never
+        // comes while the grandchild is still being started.
         let (folder, file) = try Self.script(
             """
             trap '' TERM
-            sh -c 'trap "" TERM; echo $$ > grandchild; while :; do sleep 1; done' &
-            while :; do sleep 1; done
+            sh -c 'trap "" TERM; echo $$ > grandchild; \(Self.boundedLoop(15))' &
+            j=0; while [ ! -s grandchild ] && [ $j -lt 50 ]; do sleep 0.1; j=$((j+1)); done
+            \(Self.boundedLoop(15))
             """)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { Self.end(folder) }
         let started = ContinuousClock.now
         let end = await SystemModelCatalogRunner(killGrace: .milliseconds(300)).run(
-            Self.launch(file, folder), input: Data(), timeLimit: .milliseconds(700),
+            Self.launch(file, folder), input: Data(), timeLimit: .milliseconds(1500),
             output: { _ in false })
         #expect(end == .timedOut)
-        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(ContinuousClock.now - started < .seconds(6))
         #expect(await Self.isGone(try Self.pid(in: folder)))
+        #expect(SystemModelCatalogRunner.livingMembers(of: try Self.leader(in: folder)).isEmpty)
+    }
+
+    /// Ruling K1, the leak: a member that is in the middle of a fork when SIGKILL comes leaves
+    /// a child that never got it. The runner sends SIGKILL again until the group is empty, so
+    /// no member of a program that forks all the time outlives the call.
+    @Test func aProgramThatForksAllTheTimeLeavesNoMember() async throws {
+        let (folder, file) = try Self.script(
+            """
+            trap '' TERM
+            k=0
+            while [ $k -lt 400 ]; do
+              ( trap '' TERM; \(Self.boundedLoop(10)) ) &
+              k=$((k+1))
+            done
+            wait
+            """)
+        defer { Self.end(folder) }
+        let end = await SystemModelCatalogRunner(killGrace: .milliseconds(50)).run(
+            Self.launch(file, folder), input: Data(), timeLimit: .milliseconds(400),
+            output: { _ in false })
+        #expect(end == .timedOut)
+        let leader = try Self.leader(in: folder)
+        #expect(SystemModelCatalogRunner.livingMembers(of: leader).isEmpty)
+    }
+
+    /// The pid of the fixture's script, which leads its process group.
+    private static func leader(in folder: URL) throws -> pid_t {
+        let text = try String(contentsOf: folder.appendingPathComponent("leader"), encoding: .utf8)
+        return try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
     /// The program runs in the folder it is given, with only the environment it is given.
     @Test func theProgramGetsItsFolderAndEnvironment() async throws {
         let (folder, file) = try Self.script("pwd -P; env | sort")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { Self.end(folder) }
         let collected = Collected()
         let end = await SystemModelCatalogRunner().run(
             Self.launch(file, folder), input: Data(), timeLimit: .seconds(10),
@@ -487,7 +772,7 @@ final class FakeCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
     /// is skipped.
     @Test func aProgramOthersCanChangeIsNotTrusted() throws {
         let (folder, file) = try Self.script("exit 0")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { Self.end(folder) }
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
         #expect(AgentModelCatalog.isTrustedProgram(file))
         let link = folder.appendingPathComponent("claude")

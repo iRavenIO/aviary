@@ -42,11 +42,14 @@ struct LiveTrialTests {
         #expect(try await jobLoaded(label))
         #expect(FileManager.default.isExecutableFile(atPath: root + "/bin/aviary"))
 
+        // The app may have started a build by itself (ruling K2); `buildBase` joins it.
+        await model.waitForBaseBuild()
         if model.baseImage?.status != .ready {
             await model.buildBase()
             for line in model.buildLog.suffix(15) { print("build:", line) }
-            #expect(model.lastBuild?.exitStatus == 0, "error: \(model.actionError ?? "none")")
-            #expect(model.lastBuild?.daemonError == nil)
+            #expect(
+                model.baseBuild?.state == .succeeded,
+                "error: \(model.baseBuildError ?? "none")")
         }
         #expect(model.service.isRunning, "service after build: \(model.service)")
         #expect(model.baseImage?.status == .ready)

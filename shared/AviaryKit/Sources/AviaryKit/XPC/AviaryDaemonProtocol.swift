@@ -136,6 +136,8 @@ public protocol AviaryDaemonProtocol {
     // MARK: Images
 
     /// `listImages() -> [ImageSummary]`. Read only. Additive: the protocol version stays 1.
+    /// Protocol 15 (ruling K2): a base row carries `baseState`, and a base the daemon would
+    /// build but has no version of is listed as missing.
     func listImages(
         reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void
     )

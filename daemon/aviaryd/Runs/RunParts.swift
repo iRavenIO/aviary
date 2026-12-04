@@ -92,14 +92,18 @@ public struct RunImageSettings: Sendable, Equatable {
     public var maxAgeDays: Int
     /// The version the run asks for (spec 8.8 step 1, "the run's pin"), when it asks for one.
     public var pinnedVersion: Int?
+    /// `images.autoRebuild`: when false, an out of date base is used as it is (ruling K2). A
+    /// missing base is built either way.
+    public var autoRebuild: Bool
 
     public init(
         image: EffectiveImage? = nil, maxAgeDays: Int = ImageSettings.defaultMaxAgeDays,
-        pinnedVersion: Int? = nil
+        pinnedVersion: Int? = nil, autoRebuild: Bool = ImageSettings.defaultAutoRebuild
     ) {
         self.image = image
         self.maxAgeDays = maxAgeDays
         self.pinnedVersion = pinnedVersion
+        self.autoRebuild = autoRebuild
     }
 }
 
@@ -483,6 +487,14 @@ public protocol RunImageSource: Sendable {
         projectId: String, agentId: String, settings: RunImageSettings, startBuild: Bool,
         progress: @escaping @Sendable (String) -> Void
     ) async throws(AviaryError) -> RunImage
+    /// False when `image` is gone or being deleted, so a run that chose it must choose again
+    /// (review 1 of W11-DAEMON-1, M1). A version that cannot be read counts as usable: the VM's
+    /// clone then says what is wrong.
+    func isUsable(_ image: RunImage) async -> Bool
+}
+
+extension RunImageSource {
+    public func isUsable(_ image: RunImage) async -> Bool { true }
 }
 
 // MARK: Records
