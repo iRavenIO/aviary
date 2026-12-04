@@ -206,9 +206,10 @@ private final class SinkFixture: Sendable {
         await f.remove()
     }
 
-    /// E98: a turn whose end never comes (an interrupt, a failed request) closes after 5
-    /// minutes of full silence. Until then Pause by hand is refused; after it, it works.
-    @Test func aTurnWithNoEndClosesAfterFiveSilentMinutes() async throws {
+    /// E98: a turn whose end never comes (an interrupt, a failed request) never leads to
+    /// standby by itself: a long quiet request or tool looks the same, and nothing would wake
+    /// it. Pause by hand is refused for 5 minutes after the last model request, then works.
+    @Test func aTurnWithNoEndNeverStandsByButCanBePausedByHand() async throws {
         let standby = StandbyClocks()
         let (w, time) = world(standby)
         let f = try SinkFixture()
@@ -225,28 +226,42 @@ private final class SinkFixture: Sendable {
         } catch {
             #expect(error.message == "The agent is working. Pause when its turn ends.")
         }
-        // The turn closes at 5 minutes; the idle limit counts from there.
-        await pass(time, minutes: 1)
+        // Twenty silent minutes later the run is still awake.
+        for _ in 0..<20 {
+            await pass(time, minutes: 1)
+            _ = await until { time.sleeperCount == 1 }
+        }
         #expect(!w.log.has("vms.pauseStandby"))
-        await pass(time, minutes: 1)
-        #expect(await until { await w.coordinator.isStandby(id) })
+        #expect(!(await w.coordinator.isStandby(id)))
+        try await w.coordinator.pause(id)
+        #expect(await w.coordinator.isStandby(id))
         await finish(w, id)
         await f.remove()
     }
 
-    /// E98: once the silent turn has closed, Pause by hand works at once.
-    @Test func pauseByHandWorksAfterASilentTurnCloses() async throws {
+    /// E98: other traffic and output do not hold Pause back; only a model request does.
+    @Test func pauseByHandCountsFromTheLastModelRequest() async throws {
         let (w, time) = world()
         let started = try await w.startRunning()
         let clock = try #require(standbyClock(w, started.runId))
         _ = await until { time.sleeperCount == 1 }
         clock.turnBegan()
+        time.advance(by: .seconds(200))
+        // A second request moves the limit on.
+        clock.turnBegan()
         time.advance(by: .seconds(299))
+        // Output and other records do not.
+        clock.activity()
+        #expect(clock.isTurnBusy)
         #expect(clock.isTurnOpen)
         time.advance(by: .seconds(1))
-        #expect(!clock.isTurnOpen)
+        #expect(!clock.isTurnBusy)
+        // For the clock the turn is still open: it does not fire.
+        #expect(clock.isTurnOpen)
         try await w.coordinator.pause(started.runId)
         #expect(await w.coordinator.isStandby(started.runId))
+        // The Pause ended the turn.
+        #expect(!clock.isTurnOpen)
         await finish(w, started.runId)
     }
 

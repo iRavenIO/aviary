@@ -18,7 +18,9 @@ import Synchronization
 // clock: it begins with a line the person submits in a terminal or with a model request of the
 // main thread (the proxy's request events), and ends only with the answer that ends the turn
 // (`end_turn`, the signal that drives the live change set). A turn whose end is never seen
-// (an interrupt, a failed request) closes after `tentativeLimit` of full silence (E98).
+// (an interrupt, a failed request) stays open for the clock: the daemon cannot tell it from a
+// long quiet request or tool, and a run frozen in its work has nothing to wake it. Only a
+// Pause by hand may end such a turn, once no model request began for `tentativeLimit` (E98).
 
 /// One run's standby clock. It counts on an injectable clock and calls `fire` once when the run
 /// has been idle for `limit`. After it fired it stays quiet until `woke()`.
@@ -49,38 +51,35 @@ public final class StandbyClock: Sendable {
         var turn = Turn.closed
 
         /// A tentative turn older than `tentativeLimit` closes. Its end counts as activity, so
-        /// the idle time starts then.
-        ///
-        /// A firm turn closes after `tentativeLimit` with no activity at all (E98): a turn the
-        /// person interrupted, a request that failed or an answer that stopped for another
-        /// reason than `end_turn` never sends its end. An open request streams, so it is not
-        /// silent that long.
+        /// the idle time starts then. A firm turn never closes here (E98).
         mutating func expireTurn(now: Duration, tentativeLimit: Duration) {
+            guard case .tentative(let since) = turn, now - since >= tentativeLimit else { return }
+            turn = .closed
+            lastActivity = max(lastActivity, since + tentativeLimit)
+        }
+
+        /// True while a Pause by hand must wait (E98): a tentative turn, or a firm turn whose
+        /// last model request began less than `tentativeLimit` ago. Call after `expireTurn`.
+        func turnIsBusy(now: Duration, tentativeLimit: Duration) -> Bool {
             switch turn {
-            case .closed:
-                return
-            case .tentative(let since):
-                guard now - since >= tentativeLimit else { return }
-                turn = .closed
-                lastActivity = max(lastActivity, since + tentativeLimit)
-            case .firm:
-                guard now - lastActivity >= tentativeLimit else { return }
-                turn = .closed
-                lastActivity += tentativeLimit
+            case .closed: false
+            case .tentative: true
+            case .firm(let lastRequest): now - lastRequest < tentativeLimit
             }
         }
     }
 
     /// The agent's turn. A submitted line opens it tentatively: the line may never reach the
     /// model (a shell command, an empty line). A request of the agent's proxy makes it firm
-    /// until `end_turn`.
+    /// until `end_turn`. A firm turn remembers when its last model request began.
     private enum Turn {
         case closed
         case tentative(since: Duration)
-        case firm
+        case firm(lastRequest: Duration)
     }
 
-    /// How long a turn opened by a line waits for the agent's first request before it closes.
+    /// How long a turn opened by a line waits for the agent's first request before it closes,
+    /// and how long after a firm turn's last model request a Pause by hand is refused (E98).
     public static let tentativeLimit: Duration = .seconds(300)
 
     private enum Step {
@@ -173,11 +172,11 @@ public final class StandbyClock: Sendable {
     }
 
     /// The agent's turn began (review M1): the clock does not fire until it ends. A second call
-    /// changes nothing. On standby, `wake` is called.
+    /// only notes the time of the request. On standby, `wake` is called.
     public func turnBegan() {
         let now = clock.now()
         let standing = state.withLock { state -> Bool in
-            state.turn = .firm
+            state.turn = .firm(lastRequest: now)
             state.lastActivity = now
             return state.standing && !state.ending
         }
@@ -193,7 +192,8 @@ public final class StandbyClock: Sendable {
         }
     }
 
-    /// True from a turn's beginning until its end, or until a tentative turn closes.
+    /// True from a turn's beginning until its end, or until a tentative turn closes. The clock
+    /// does not fire while it is true. Reading it closes a tentative turn that is too old.
     public var isTurnOpen: Bool {
         let now = clock.now()
         return state.withLock { state in
@@ -203,14 +203,26 @@ public final class StandbyClock: Sendable {
         }
     }
 
+    /// True while a Pause by hand is refused (E98): the turn is open and a model request began
+    /// less than `tentativeLimit` ago, or a line was just submitted.
+    public var isTurnBusy: Bool {
+        let now = clock.now()
+        return state.withLock { state in
+            state.expireTurn(now: now, tentativeLimit: tentativeLimit)
+            return state.turnIsBusy(now: now, tentativeLimit: tentativeLimit)
+        }
+    }
+
     /// Marks the run as on standby without waiting, for a Pause by hand (E83). False when the
-    /// clock has ended, the run is on standby already or the agent's turn is in progress.
+    /// clock has ended, the run is on standby already or the agent's turn is busy. A firm turn
+    /// with no model request for `tentativeLimit` ends here: the person decided (E98).
     public func markStanding() -> Bool {
         let now = clock.now()
         return state.withLock { state in
             state.expireTurn(now: now, tentativeLimit: tentativeLimit)
-            guard case .closed = state.turn else { return false }
+            guard !state.turnIsBusy(now: now, tentativeLimit: tentativeLimit) else { return false }
             guard !state.ending, !state.standing else { return false }
+            state.turn = .closed
             state.standing = true
             return true
         }
@@ -256,15 +268,14 @@ public final class StandbyClock: Sendable {
         let now = clock.now()
         return state.withLock { state -> Step in
             if state.ending || Task.isCancelled { return .end }
-            // Standing, or blocked: look again after a full limit. The end of a block and a
-            // wake count as activity, so the run never goes on standby early.
             state.expireTurn(now: now, tentativeLimit: tentativeLimit)
             if case .tentative(let since) = state.turn {
                 return .wait(min(limit, since + tentativeLimit - now))
             }
-            if case .firm = state.turn {
-                return .wait(min(limit, state.lastActivity + tentativeLimit - now))
-            }
+            // A firm turn, standing, or blocked: look again after a full limit. The end of a
+            // turn, the end of a block and a wake count as activity, so the run never goes on
+            // standby early.
+            if case .firm = state.turn { return .wait(limit) }
             if state.standing || !state.blocks.isEmpty { return .wait(limit) }
             let idle = now - state.lastActivity
             guard idle >= limit else { return .wait(limit - idle) }

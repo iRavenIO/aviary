@@ -437,12 +437,12 @@ public actor RunCoordinator {
         }
         // A second Pause changes nothing.
         if s.onStandby { return }
-        if clock.isTurnOpen { throw Self.agentWorking(id) }
+        if clock.isTurnBusy { throw Self.agentWorking(id) }
         // A clock that fired but whose call has not come yet: this Pause does the work, and
         // the call finds it done.
         if !clock.isStanding {
             guard clock.markStanding() else {
-                throw clock.isTurnOpen ? Self.agentWorking(id) : Self.notPausable(id)
+                throw clock.isTurnBusy ? Self.agentWorking(id) : Self.notPausable(id)
             }
         }
         if let error = await enterStandby(s, vm: vm, byHand: true) { throw error }
