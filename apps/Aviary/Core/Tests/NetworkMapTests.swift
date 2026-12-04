@@ -126,7 +126,7 @@ import Testing
         await model.refresh()
         #expect(model.hasMap && model.rows.count == 4)
         model.placeFilter = "US"
-        #expect(model.rows.map(\.id) == [1, 3])
+        #expect(model.rows.map(\.id) == [3, 1])
         // The map still shows every country, so the person can pick another.
         #expect(model.map.dots.count == 2 && model.map.unlocated == 1)
         model.placeFilter = nil
@@ -238,7 +238,7 @@ import Testing
         await model.refresh()
         let city = model.map.dots.first { $0.name.hasPrefix("San Diego") }?.id
         model.placeFilter = city
-        #expect(model.rows.map(\.id) == [1, 3])
+        #expect(model.rows.map(\.id) == [3, 1])
         #expect(model.rows.first?.country == "US")
     }
 
@@ -284,7 +284,7 @@ import Testing
         #expect(model.map.unlocated == 4 && model.map.total == 7)
         // A click on a dot limits the rows by host name: the rows hold no real address.
         model.placeFilter = "US"
-        #expect(model.rows.map(\.id) == [1, 3])
+        #expect(model.rows.map(\.id) == [3, 1])
         model.placeFilter = "DE"
         #expect(model.rows.map(\.id) == [2])
         model.placeFilter = nil
@@ -355,7 +355,7 @@ import Testing
         #expect(model.map.total == 3 && !model.map.joinedByHost)
         // The events are one second apart: ids 1 and 2 are in the range, id 3 is not.
         model.timeRange = TraceTimeRange(start: 500_000, end: 2_500_000)
-        #expect(model.rows.map(\.id) == [1, 2])
+        #expect(model.rows.map(\.id) == [2, 1])
         #expect(model.map.joinedByHost)
         #expect(model.map.dots.first { $0.id == "US" }?.connections == 1)
         #expect(model.map.dots.first { $0.id == "US" }?.bytes == 100)
@@ -368,7 +368,7 @@ import Testing
         let times = TraceLanes.hostEventTimes(events: events, hosts: model.selectedPlaceHosts)
         #expect(times == [1_000_000, 3_000_000])
         model.timeRange = nil
-        #expect(model.rows.map(\.id) == [1, 3] && !model.map.joinedByHost)
+        #expect(model.rows.map(\.id) == [3, 1] && !model.map.joinedByHost)
     }
 
     @Test func aRangeWithoutDestinationsUsesTheEventsOwnAddresses() async {

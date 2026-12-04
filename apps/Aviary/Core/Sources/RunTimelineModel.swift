@@ -31,13 +31,14 @@ public enum TimelineItem: Identifiable, Equatable, Sendable {
 /// that arrived while the person had scrolled up (spec 5.5). It holds no view code.
 @MainActor @Observable
 public final class RunTimelineModel {
-    /// The rows that pass the filters, oldest first.
+    /// The rows that pass the filters, newest first by time then id (ruling L13).
     public private(set) var rows: [TimelineRowText] = []
-    /// The rows with a divider "Turn N" where the turn changes.
+    /// The rows with a divider "Turn N" above the newest row of each turn, so each turn reads
+    /// as one block in the newest-first order.
     public private(set) var items: [TimelineItem] = []
     /// Events that arrived after the person scrolled up and have not been seen.
     public private(set) var newEventCount = 0
-    /// Whether the view is at the bottom, where a live run follows the newest event.
+    /// Whether the view is at the top, where a live run follows the newest event.
     public private(set) var isFollowing = true
 
     /// Only these kinds; empty for every kind.
@@ -138,11 +139,11 @@ public final class RunTimelineModel {
         absorb()
     }
 
-    /// The view tells whether it is scrolled to the bottom. Arriving there clears the count.
+    /// The view tells whether it is scrolled to the top. Arriving there clears the count.
     public func setFollowing(_ following: Bool) {
         isFollowing = following
         if following {
-            seenId = rows.last?.id ?? seenId
+            seenId = rows.map(\.id).max() ?? seenId
             newEventCount = 0
         }
     }
@@ -187,7 +188,9 @@ public final class RunTimelineModel {
             }
         }
         cache = next
-        built = out
+        built = out.sorted {
+            EventRows.isNewer($0.startMicros, $0.id, than: $1.startMicros, $1.id)
+        }
         refilter()
     }
 
@@ -197,6 +200,7 @@ public final class RunTimelineModel {
         var kept: [TimelineRowText] = []
         var lines: [TimelineItem] = []
         var lastTurn: Int?
+        var labelled: Set<Int> = []
         for row in built {
             if row.isSide && !showSideCalls { continue }
             switch scope {
@@ -216,8 +220,12 @@ public final class RunTimelineModel {
             {
                 continue
             }
+            // Newest first: the divider stands above the newest row of a turn. A row that is
+            // not an agent step (a network row) stays where its time puts it: one that falls
+            // between two turns ends the newer turn's block, just above the older divider.
+            // A turn gets one divider only, even if a row of it is sorted out of its block.
             if row.isAgentStep && !row.isSide, let turn = row.turn, turn != lastTurn {
-                lines.append(.divider(turn: turn))
+                if labelled.insert(turn).inserted { lines.append(.divider(turn: turn)) }
                 lastTurn = turn
             }
             lines.append(.row(row))
@@ -226,15 +234,10 @@ public final class RunTimelineModel {
         rows = kept
         items = lines
         if isFollowing {
-            seenId = kept.last?.id ?? seenId
+            seenId = kept.map(\.id).max() ?? seenId
             newEventCount = 0
         } else {
-            var count = 0
-            for row in kept.reversed() {
-                if row.id <= seenId { break }
-                count += 1
-            }
-            newEventCount = count
+            newEventCount = EventRows.newCount(ids: kept.map(\.id), seenId: seenId)
         }
     }
 }

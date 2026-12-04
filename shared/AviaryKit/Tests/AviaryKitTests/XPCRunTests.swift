@@ -136,12 +136,52 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(r.payload, r.error)
     }
 
+    /// The `autoRebuild` of the fake's image list (protocol 16, ruling L8).
+    var autoRebuild = true
+
     func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let r = XPCEnvelope.reply(
-            Result<[ImageSummary], AviaryError>.success([
-                ImageSummary(kind: .base, agentId: "claude-code", version: 2, status: .ready)
-            ]))
+            Result<ImageListReply, AviaryError>.success(
+                ImageListReply(
+                    images: [
+                        ImageSummary(
+                            kind: .base, agentId: "claude-code", version: 2, status: .ready)
+                    ], autoRebuild: autoRebuild)))
         reply(r.payload, r.error)
+    }
+
+    func runSettings(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(RunSettingsRequest.self, from: request)
+        let result: Result<RunSettingsReply, AviaryError> =
+            decoded.map {
+                .success(
+                    RunSettingsReply(
+                        runId: $0.runId,
+                        rows: [
+                            RunSettingRow(
+                                key: RunSettingKey.vmCpus.rawValue, value: "4", level: .project,
+                                savable: true, projectValue: "6")
+                        ]))
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(SetProjectSettingRequest.self, from: request)
+        let result: Result<SetProjectSettingReply, AviaryError> =
+            decoded.map {
+                RunSettingKey(rawValue: $0.key)?.isSavable == true
+                    ? .success(
+                        SetProjectSettingReply(
+                            runId: $0.runId, key: $0.key, value: $0.value, values: $0.values))
+                    : .failure(
+                        AviaryError(
+                            .invalidState, message: "This setting cannot be saved for the project.")
+                    )
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
     }
 
     func getRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -425,7 +465,7 @@ final class XPCRunTests: XCTestCase {
             }
             XCTAssertEqual(daemon.shellSize.get(), [], "nothing was sent")
         }
-        XCTAssertEqual(ProtocolVersion.current, 15)
+        XCTAssertEqual(ProtocolVersion.current, 16)
     }
 
     /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.
@@ -450,7 +490,7 @@ final class XPCRunTests: XCTestCase {
             ImportFilesRequest(runId: "run-1", names: ["a", "b", "c"]), files: handles)
         XCTAssertEqual(reply.runId, "run-1")
         XCTAssertEqual(reply.paths, ["a=one", "b=two", "c=three"])
-        XCTAssertEqual(ProtocolVersion.current, 15)
+        XCTAssertEqual(ProtocolVersion.current, 16)
     }
 
     func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
@@ -552,7 +592,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 15)
+        XCTAssertEqual(ProtocolVersion.current, 16)
     }
 }
 

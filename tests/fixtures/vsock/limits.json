@@ -31,7 +31,7 @@
   "portEvents": 1022,
   "portShell": 1019,
   "portTerminal": 1021,
-  "protocolCurrent": 3,
+  "protocolCurrent": 4,
   "protocolNumberMax": 65535,
   "protocolNumberMin": 1,
   "relativePathBytes": 512,

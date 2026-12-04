@@ -179,7 +179,11 @@ extension ImageCommand {
         static let configuration = CommandConfiguration(
             abstract: "Print the project's image status, current version and digest.")
 
-        @Option(help: "The agent. Only claude-code in this version.")
+        @Option(
+            name: [.customShort("a"), .long],
+            help: ArgumentHelp(
+                "The agent whose image is shown. Only claude-code in this version.",
+                valueName: "id"))
         var agent: String = AgentOption.firstVersionAgent
 
         func perform(in context: CLIContext) async -> Int32 {
@@ -291,10 +295,15 @@ extension ImageCommand {
         static let configuration = CommandConfiguration(
             abstract: "Print or follow a build log.")
 
-        @Argument(help: "The build. Without it, the latest build of the project's image.")
+        @Argument(
+            help: ArgumentHelp(
+                "The id of the build. Default: the latest build of the project's image.",
+                valueName: "build"))
         var buildID: String?
 
-        @Flag(name: .shortAndLong, help: "Follow the log until the build ends.")
+        @Flag(
+            name: .shortAndLong,
+            help: "Follow the log until the build ends. Default: off, the log so far is printed.")
         var follow = false
 
         func perform(in context: CLIContext) async -> Int32 {

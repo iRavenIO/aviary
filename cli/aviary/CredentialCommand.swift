@@ -79,30 +79,50 @@ extension CredentialCommand {
                     --header x-api-key --host api.anthropic.com
                 """)
 
-        @Argument(help: "The slot name: lowercase letters, digits and hyphens.")
+        @Argument(
+            help: ArgumentHelp(
+                "The slot name: lowercase letters, digits and hyphens.", valueName: "slot"))
         var slot: String
 
         @Argument(parsing: .allUnrecognized, help: .hidden)
         var unrecognized: [String] = []
 
-        @Option(help: "A name to show for the slot. Default: the slot name.")
+        @Option(
+            help: ArgumentHelp(
+                "A name to show for the slot. Default: the slot name.", valueName: "text"))
         var label: String?
 
-        @Option(help: "How the secret reaches a request: header or basic. Default: header.")
+        @Option(
+            help: ArgumentHelp(
+                "How the secret reaches a request: header or basic. Default: header.",
+                valueName: "kind"))
         var kind: CredentialKindName = .header
 
-        @Option(help: "The header that carries the secret. Needed for kind header.")
+        @Option(
+            help: ArgumentHelp(
+                "The header that carries the secret, such as x-api-key. Needed for kind header. "
+                    + "Default: none.",
+                valueName: "name"))
         var header: String?
 
-        @Option(help: "The header value, with {secret} where the secret goes. Kind header only.")
+        @Option(
+            help: ArgumentHelp(
+                "The header value, with {secret} where the secret goes. Kind header only. "
+                    + "Default: the secret alone.",
+                valueName: "text"))
         var format: String?
 
         @Option(
             name: .customLong("host"),
-            help: "A host the secret may be sent to. Repeat the option for more hosts.")
+            help: ArgumentHelp(
+                "A host the secret may be sent to. Repeat the option for more hosts. Default: "
+                    + "none.",
+                valueName: "host"))
         var hosts: [String] = []
 
-        @Option(help: "The text the placeholder starts with. Default: avx_ph_.")
+        @Option(
+            help: ArgumentHelp(
+                "The text the placeholder starts with. Default: avx_ph_.", valueName: "text"))
         var placeholderPrefix: String?
 
         func perform(in context: CLIContext) async -> Int32 {
@@ -215,7 +235,7 @@ extension CredentialCommand {
         static let configuration = CommandConfiguration(
             abstract: "List the credential slots. A secret is never shown.")
 
-        @Flag(help: "Print the slots as JSON.")
+        @Flag(help: "Print the slots as JSON. Default: a table.")
         var json = false
 
         func perform(in context: CLIContext) async -> Int32 {
@@ -267,7 +287,7 @@ extension CredentialCommand {
         static let configuration = CommandConfiguration(
             abstract: "Remove a credential slot and its secret.")
 
-        @Argument(help: "The slot name.")
+        @Argument(help: ArgumentHelp("The slot name to remove.", valueName: "slot"))
         var slot: String
 
         func perform(in context: CLIContext) async -> Int32 {

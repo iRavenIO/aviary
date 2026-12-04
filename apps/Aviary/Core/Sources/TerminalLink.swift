@@ -1,43 +1,73 @@
+import AppKit
 import AviaryKit
 import Darwin
 import Foundation
 import Observation
 
-// The Terminal tab's side of the terminal channel (ruling E75).
+// The Terminal tab's side of the terminal channel (ruling E75, changed by L9 of wave 12).
 //
 // The guest's output is untrusted. `TerminalOutputGuard` removes every control string that could
-// reach beyond the terminal's own screen before SwiftTerm sees a byte: the clipboard (OSC 52),
-// links (OSC 8), titles (OSC 0, 1, 2), the directory and notification strings, and every other
-// OSC, DCS, APC, PM and SOS string. It also removes the window report requests (CSI ... t), so
-// the terminal never answers a title or size report for the guest. The view repeats the same
-// refusals in its delegate, as a second layer.
+// reach beyond the terminal's own screen before SwiftTerm sees a byte: links (OSC 8), titles
+// (OSC 0, 1, 2), the directory and notification strings, and every other OSC, DCS, APC, PM and
+// SOS string. It also removes the window report requests (CSI ... t), so the terminal never
+// answers a title or size report for the guest. The view repeats the same refusals in its
+// delegate, as a second layer.
+//
+// One exception (ruling L9): an OSC 52 *set* is still removed from the stream, but its text is
+// checked by `TerminalClipboard` and handed on. `TerminalClipboardGate` writes it to the Mac's
+// clipboard only shortly after a click in that terminal view that went to the program, once per
+// click. The OSC 52 query is removed and never answered.
 
 /// Removes the control strings of an untrusted byte stream. It keeps its state between calls, so
 /// a sequence split across two chunks is still found.
 public struct TerminalOutputGuard: Sendable {
     /// The longest control string that is swallowed. A longer one ends here: the rest shows as text.
     static let maxStringLength = 8192
-    /// The longest CSI sequence held back. Longer ones are not valid and pass as they are.
+    /// The longest CSI sequence held back. A longer one is dropped whole.
     static let maxCSILength = 64
+    /// The most digits read for an OSC's number.
+    static let maxOSCNumberLength = 4
 
     private enum State: Sendable {
         case ground
         case escape
+        /// After `ESC` and one or more intermediates (0x20 to 0x2F), held in `held`.
+        case escapeIntermediate
         case csi
+        /// A CSI that grew past `maxCSILength`: dropped, and swallowed up to its final byte.
+        case csiSwallow
+        /// After `ESC ]`: the OSC's number is read, to find OSC 52.
+        case oscNumber
         /// Inside OSC, DCS, APC, PM or SOS. `bellEnds` is true for OSC.
         case string(bellEnds: Bool)
         /// After an ESC inside a string.
         case stringEscape(bellEnds: Bool)
+        /// Inside an OSC 52, after `52;`: its body is kept for `TerminalClipboard`.
+        case clipboard
+        /// After an ESC inside an OSC 52.
+        case clipboardEscape
     }
 
     private var state = State.ground
     private var held: [UInt8] = []
     private var swallowed = 0
+    private var oscNumber: [UInt8] = []
+    /// The body of the OSC 52 being read. Never longer than `TerminalClipboard.maxBodyBytes`.
+    private var clipboardBody: [UInt8] = []
+    /// True when the OSC 52 being read grew past the limit: it is refused, its bytes are dropped.
+    private var clipboardOverflow = false
+    private var pendingClipboard: String?
 
     /// The count of control strings and requests removed so far.
     public private(set) var removed = 0
+    /// The count of OSC 52 strings refused: queries, bodies that are too long, not base64, not
+    /// UTF-8, empty, or cut off by CAN, SUB or another sequence.
+    public private(set) var clipboardRefused = 0
 
     public init() {}
+
+    /// The bytes of an OSC 52 body held now. For tests: it stays bounded.
+    var heldClipboardBytes: Int { clipboardBody.count }
 
     /// The bytes that may go on to the terminal.
     public mutating func filter(_ input: [UInt8]) -> [UInt8] {
@@ -45,6 +75,13 @@ public struct TerminalOutputGuard: Sendable {
         out.reserveCapacity(input.count)
         for byte in input { step(byte, into: &out) }
         return out
+    }
+
+    /// The text of the last OSC 52 set that passed the checks since the last call, once. Only the
+    /// newest one is kept.
+    public mutating func takeClipboardText() -> String? {
+        defer { pendingClipboard = nil }
+        return pendingClipboard
     }
 
     private mutating func step(_ byte: UInt8, into out: inout [UInt8]) {
@@ -57,8 +94,32 @@ public struct TerminalOutputGuard: Sendable {
             }
         case .escape:
             escape(byte, into: &out)
+        case .escapeIntermediate:
+            escapeIntermediate(byte, into: &out)
         case .csi:
             csi(byte, into: &out)
+        case .csiSwallow:
+            switch byte {
+            case 0x40...0x7E, 0x19, 0x1A, 0xA0...0xFF: state = .ground
+            case 0x1B: state = .escape
+            case 0x80...0x9F: c1(byte)
+            default: break
+            }
+        case .oscNumber:
+            if byte == 0x3B, oscNumber == [0x35, 0x32] {  // "52;"
+                oscNumber = []
+                clipboardBody = []
+                clipboardOverflow = false
+                state = .clipboard
+            } else if byte >= 0x30, byte <= 0x39, oscNumber.count < Self.maxOSCNumberLength {
+                oscNumber.append(byte)
+                swallowed += 1
+            } else {
+                // Any other OSC: swallowed as before, this byte included.
+                oscNumber = []
+                state = .string(bellEnds: true)
+                step(byte, into: &out)
+            }
         case .string(let bellEnds):
             if byte == 0x1B {
                 state = .stringEscape(bellEnds: bellEnds)
@@ -77,67 +138,409 @@ public struct TerminalOutputGuard: Sendable {
                 state = .escape
                 escape(byte, into: &out)
             }
+        case .clipboard:
+            clipboard(byte)
+        case .clipboardEscape:
+            if byte == 0x5C {
+                finishClipboard()
+            } else {
+                // Cut off by another sequence: refused, and the byte follows an ESC.
+                refuseClipboard()
+                state = .escape
+                escape(byte, into: &out)
+            }
         }
+    }
+
+    /// One byte of an OSC 52 body. BEL or ST ends it; CAN or SUB cancel it. A body past the limit
+    /// is dropped at once, so memory stays bounded, and the rest is swallowed up to its end.
+    private mutating func clipboard(_ byte: UInt8) {
+        switch byte {
+        case 0x1B:
+            state = .clipboardEscape
+        case 0x07:
+            finishClipboard()
+        case 0x18, 0x1A:
+            refuseClipboard()
+        default:
+            if clipboardOverflow { return }
+            if clipboardBody.count < TerminalClipboard.maxBodyBytes {
+                clipboardBody.append(byte)
+            } else {
+                clipboardOverflow = true
+                clipboardBody = []
+            }
+        }
+    }
+
+    private mutating func finishClipboard() {
+        if clipboardOverflow {
+            refuseClipboard()
+            return
+        }
+        switch TerminalClipboard.text(fromBody: clipboardBody) {
+        case .success(let text):
+            pendingClipboard = text
+            clipboardBody = []
+            endString()
+        case .failure:
+            refuseClipboard()
+        }
+    }
+
+    private mutating func refuseClipboard() {
+        clipboardRefused += 1
+        clipboardBody = []
+        clipboardOverflow = false
+        endString()
     }
 
     private mutating func endString() {
         state = .ground
         swallowed = 0
+        oscNumber = []
         removed += 1
     }
+
+    // The guard never lets SwiftTerm 1.11.2's parser leave its ground state on a byte the guard
+    // passed, except inside a whole escape or CSI sequence that the guard passes at once and
+    // that ends in ground. So SwiftTerm is in ground whenever the guard is, and every byte the
+    // guard passes in ground is shown as text or run as a C0 control there. An ESC is never
+    // passed on its own: it is held with its sequence, and dropped with it when the sequence
+    // goes wrong. A C1 byte (0x80 to 0x9F) or a byte from 0xA0 on inside a sequence, where
+    // SwiftTerm reads it as a control or an error, is never passed. `TerminalParserModel` in the
+    // tests holds SwiftTerm's table and checks this on random streams.
 
     private mutating func escape(_ byte: UInt8, into out: inout [UInt8]) {
         switch byte {
         case 0x5D:  // ]  OSC
-            state = .string(bellEnds: true)
+            state = .oscNumber
+            oscNumber = []
         case 0x50, 0x58, 0x5E, 0x5F:  // P X ^ _  DCS, SOS, PM, APC
             state = .string(bellEnds: false)
         case 0x5B:  // [  CSI
             state = .csi
             held = [0x1B, 0x5B]
-        case 0x1B:
-            // ESC ESC: the first is void, the second starts again.
-            out.append(0x1B)
-        case 0x18, 0x1A:
-            state = .ground
-        default:
+        case 0x20...0x2F:  // An intermediate: held until the final byte.
+            state = .escapeIntermediate
+            held = [0x1B, byte]
+        case 0x30...0x7E:  // A two-byte escape: SwiftTerm runs it and is in ground again.
             out.append(0x1B)
             out.append(byte)
             state = .ground
+        case 0x1B, 0x7F:
+            // ESC ESC: the first is void. DEL: SwiftTerm ignores it and stays in escape.
+            break
+        case 0x00...0x18, 0x1C...0x1F:
+            // SwiftTerm runs a C0 control inside an escape and stays there. The ESC is not
+            // passed yet, so the control runs alone, in ground.
+            out.append(byte)
+        case 0x80...0x9F:
+            c1(byte)
+        default:
+            // 0x19, 0x1A and bytes from 0xA0 on end the escape in SwiftTerm: both go.
+            state = .ground
+            removed += 1
+        }
+    }
+
+    private mutating func escapeIntermediate(_ byte: UInt8, into out: inout [UInt8]) {
+        switch byte {
+        case 0x30...0x7E:
+            out.append(contentsOf: held)
+            out.append(byte)
+            held = []
+            state = .ground
+        case 0x1B:
+            held = []
+            state = .escape
+        case 0x80...0x9F:
+            c1(byte)
+        case 0x19, 0x1A, 0xA0...0xFF:
+            held = []
+            state = .ground
+            removed += 1
+        default:
+            // Intermediates, C0 controls and DEL: SwiftTerm stays in the sequence.
+            held.append(byte)
+            if held.count > Self.maxCSILength {
+                held = []
+                state = .ground
+                removed += 1
+            }
         }
     }
 
     private mutating func csi(_ byte: UInt8, into out: inout [UInt8]) {
-        if byte == 0x1B {
-            // The sequence was cut off by a new one: pass what we hold and start again.
-            out.append(contentsOf: held)
-            held = []
-            state = .escape
-            return
-        }
-        held.append(byte)
-        if byte >= 0x40 && byte <= 0x7E {
+        switch byte {
+        case 0x40...0x7E:
             // The final byte. `t` is the window manipulation and report family.
             if byte == 0x74 {
                 removed += 1
             } else {
                 out.append(contentsOf: held)
+                out.append(byte)
             }
             held = []
             state = .ground
-        } else if byte == 0x18 || byte == 0x1A || held.count > Self.maxCSILength {
-            out.append(contentsOf: held)
+        case 0x1B:
+            // Cut off by a new sequence: the part held is dropped.
+            held = []
+            state = .escape
+        case 0x80...0x9F:
+            c1(byte)
+        case 0x19, 0x1A, 0xA0...0xFF:
             held = []
             state = .ground
+            removed += 1
+        default:
+            // Parameters, intermediates, C0 controls (CAN too) and DEL: SwiftTerm stays in
+            // the sequence, so they are held with it.
+            held.append(byte)
+            if held.count > Self.maxCSILength {
+                held = []
+                state = .csiSwallow
+                removed += 1
+            }
+        }
+    }
+
+    /// A C1 byte inside a sequence, where SwiftTerm reads it as a control. It is never passed,
+    /// and what was held is dropped. The introducers start the same swallowing as their 7-bit
+    /// forms (an 8-bit OSC 52 is swallowed, never handed on); the other C1 bytes are dropped.
+    private mutating func c1(_ byte: UInt8) {
+        held = []
+        switch byte {
+        case 0x9D:
+            state = .string(bellEnds: true)
+        case 0x90, 0x98, 0x9E, 0x9F:
+            state = .string(bellEnds: false)
+        case 0x9B:
+            state = .csi
+            held = [0x1B, 0x5B]
+        default:
+            state = .ground
+            removed += 1
         }
     }
 }
 
-/// The decisions of the view's delegate about what the guest may do on the Mac. Each answer is
-/// fixed: the guest's output never reaches the clipboard, a link, the window title or the
-/// working directory.
+/// The checks of an OSC 52 set from the guest (ruling L9). The body is `Pc;Pd`: `Pc` names
+/// selections and is ignored (the target is always the Mac's general clipboard), `Pd` is the
+/// text in base64. Everything here is pure, so tests drive it without a pasteboard.
+public enum TerminalClipboard {
+    /// The most text the guest may set, in bytes once decoded. A larger text is refused whole.
+    public static let maxDecodedBytes = 1 << 20
+    /// The longest selection parameter read. Spec is silent: xterm's names are a few letters.
+    static let maxSelectionBytes = 32
+    /// The longest base64 payload that can decode to `maxDecodedBytes`.
+    static let maxPayloadBytes = (maxDecodedBytes + 2) / 3 * 4
+    /// The longest OSC 52 body kept: selection, `;` and payload.
+    public static let maxBodyBytes = maxSelectionBytes + 1 + maxPayloadBytes
+
+    public enum Refusal: Error, Equatable, Sendable {
+        /// The `?` query: the guest may never read the clipboard.
+        case query
+        /// No `;`, or a selection parameter that is too long.
+        case malformed
+        case notBase64
+        case tooLarge
+        case notUTF8
+        /// Nothing left to write. Spec is silent: xterm clears the clipboard on an empty set;
+        /// here an empty set is refused, so the guest can never clear the Mac's clipboard.
+        case empty
+    }
+
+    /// The text an OSC 52 body sets, checked and cleaned, or why it is refused.
+    public static func text(fromBody body: [UInt8]) -> Result<String, Refusal> {
+        guard body.count <= maxBodyBytes, let split = body.firstIndex(of: 0x3B) else {
+            return .failure(body.count > maxBodyBytes ? .tooLarge : .malformed)
+        }
+        guard split <= maxSelectionBytes else { return .failure(.malformed) }
+        let payload = body[(split + 1)...]
+        if payload.contains(0x3F) { return .failure(.query) }  // "?"
+        if payload.isEmpty { return .failure(.empty) }
+        guard payload.count <= maxPayloadBytes else { return .failure(.tooLarge) }
+        guard let decoded = Data(base64Encoded: Data(payload)) else {
+            return .failure(.notBase64)
+        }
+        guard decoded.count <= maxDecodedBytes else { return .failure(.tooLarge) }
+        let bytes = [UInt8](decoded)
+        let text = String(decoding: bytes, as: UTF8.self)
+        // Decoding replaces a bad sequence, so a text that does not give back the same bytes
+        // was not valid UTF-8.
+        guard text.utf8.elementsEqual(bytes) else { return .failure(.notUTF8) }
+        let cleaned = clean(text)
+        guard !cleaned.isEmpty else { return .failure(.empty) }
+        return .success(cleaned)
+    }
+
+    /// `text` without control characters: C0 other than tab, line feed and carriage return,
+    /// DEL, C1, and format characters (category Cf) other than the zero-width joiner and
+    /// non-joiner. Escape sequences (CSI, and OSC, DCS, APC, PM and SOS strings, in their 7-bit
+    /// and 8-bit forms) are removed whole, so no part of them reaches the clipboard.
+    public static func clean(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        var scalars = text.unicodeScalars.makeIterator()
+        var pending: Unicode.Scalar? = nil
+        func next() -> Unicode.Scalar? {
+            if let scalar = pending {
+                pending = nil
+                return scalar
+            }
+            return scalars.next()
+        }
+        while let scalar = next() {
+            switch scalar.value {
+            case 0x1B:
+                guard let kind = next() else { break }
+                switch kind.value {
+                case 0x5B: pending = skipCSI(next)
+                case 0x5D, 0x50, 0x58, 0x5E, 0x5F: pending = skipString(next)
+                case 0x20...0x7E: break  // A two-character escape: both go.
+                default: pending = kind
+                }
+            case 0x9B:
+                pending = skipCSI(next)
+            case 0x9D, 0x90, 0x98, 0x9E, 0x9F:
+                pending = skipString(next)
+            case 0x09, 0x0A, 0x0D:
+                out.append(scalar)
+            case 0x00...0x1F, 0x7F...0x9F:
+                break
+            case 0x200C, 0x200D:
+                out.append(scalar)  // Joiners that Persian and other scripts need.
+            default:
+                // Format characters (bidi overrides, invisible marks) could hide what is pasted.
+                if scalar.properties.generalCategory != .format { out.append(scalar) }
+            }
+        }
+        return String(out)
+    }
+
+    /// Skips the parameters and the final character of a CSI. Returns a character that ended it
+    /// without being part of it, to be read again.
+    private static func skipCSI(_ next: () -> Unicode.Scalar?) -> Unicode.Scalar? {
+        while let scalar = next() {
+            switch scalar.value {
+            case 0x20...0x3F: continue
+            case 0x40...0x7E: return nil
+            default: return scalar
+            }
+        }
+        return nil
+    }
+
+    /// Skips a string up to BEL, ST (`ESC \` or 0x9C) or the end of the text.
+    private static func skipString(_ next: () -> Unicode.Scalar?) -> Unicode.Scalar? {
+        while let scalar = next() {
+            switch scalar.value {
+            case 0x07, 0x9C: return nil
+            case 0x1B:
+                guard let after = next() else { return nil }
+                if after.value == 0x5C { return nil }
+                return after
+            default: continue
+            }
+        }
+        return nil
+    }
+}
+
+/// Where a terminal writes the text the guest set. Tests use a private one, so they never touch
+/// the Mac's general pasteboard.
+@MainActor public protocol TerminalPasteboard: AnyObject {
+    /// Replaces the clipboard's content with `text`, as plain text only.
+    func writePlainText(_ text: String)
+    /// Grows by one at every change of the clipboard's content.
+    var changeCount: Int { get }
+}
+
+extension NSPasteboard: TerminalPasteboard {
+    public func writePlainText(_ text: String) {
+        clearContents()
+        setString(text, forType: .string)
+    }
+}
+
+/// The gate of one terminal view between an OSC 52 text and the Mac's clipboard (ruling L9). It
+/// opens on a click in that view that went to the program (`opens`) and writes at most one text
+/// per click, within `window` seconds of it, and only while the clipboard is as it was at the
+/// click. Keys, the Mac's own selection and its Copy never open it. A refused text is dropped
+/// without a word and counted.
+@MainActor public final class TerminalClipboardGate {
+    /// How long after a click the guest may set the clipboard, in seconds.
+    public static let window: TimeInterval = 1
+
+    public private(set) var written = 0
+    public private(set) var refused = 0
+    /// Called after a write with the count of characters written.
+    public var onWrite: ((Int) -> Void)?
+    private let pasteboard: any TerminalPasteboard
+    private let clock: () -> TimeInterval
+    private var lastGesture: TimeInterval?
+    private var changeCountAtGesture = 0
+
+    /// `clock` gives seconds on a clock that never goes back.
+    public init(
+        pasteboard: any TerminalPasteboard,
+        clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        self.pasteboard = pasteboard
+        self.clock = clock
+    }
+
+    /// Whether a mouse button released in the view opens the gate: only a left or middle button
+    /// whose click went to the program, so mouse reporting is on, with neither Option (the Mac's
+    /// own selection) nor Command held. The right button opens the view's menu.
+    public static func opens(
+        button: Int, programHasMouse: Bool, option: Bool, command: Bool
+    ) -> Bool {
+        (button == 0 || button == 2) && programHasMouse && !option && !command
+    }
+
+    /// A click that `opens` accepts was released in the view.
+    public func noteGesture() {
+        lastGesture = clock()
+        changeCountAtGesture = pasteboard.changeCount
+    }
+
+    /// Writes `text` when a click was recent enough and not used yet, and the clipboard did not
+    /// change since; returns whether it wrote. The text is checked again here, so a caller that
+    /// skipped `TerminalClipboard` still writes nothing unsafe.
+    @discardableResult
+    public func offer(_ text: String) -> Bool {
+        let now = clock()
+        guard let lastGesture, now >= lastGesture, now - lastGesture <= Self.window,
+            pasteboard.changeCount == changeCountAtGesture
+        else {
+            refused += 1
+            return false
+        }
+        let cleaned = TerminalClipboard.clean(text)
+        guard !cleaned.isEmpty, cleaned.utf8.count <= TerminalClipboard.maxDecodedBytes else {
+            refused += 1
+            return false
+        }
+        self.lastGesture = nil
+        pasteboard.writePlainText(cleaned)
+        written += 1
+        onWrite?(cleaned.count)
+        return true
+    }
+
+    /// The quiet note shown under the terminal after a write.
+    public static func note(characters: Int) -> String {
+        "The agent copied \(characters) character\(characters == 1 ? "" : "s")"
+    }
+}
+
+/// The decisions of the view's delegate about what the guest may do on the Mac. The guest's
+/// output never reaches a link, the window title or the working directory, and never reads the
+/// clipboard. It may set the clipboard only through OSC 52 under `TerminalClipboardGate`
+/// (ruling L9); SwiftTerm's own clipboard hook is never reached, as the guard removes the OSC.
 public enum TerminalGuestPolicy {
-    public static let allowsClipboardWrite = false
+    public static let allowsClipboardWrite = true
     public static let allowsClipboardRead = false
     public static let allowsOpeningLinks = false
     public static let allowsTitleChange = false
@@ -153,8 +556,12 @@ public final class TerminalLink: @unchecked Sendable {
     /// The bytes for the terminal screen, standard output and error alike, already guarded.
     /// It ends when the run ends, the socket closes or `close()` is called.
     public let output: AsyncStream<Data>
+    /// The texts of the guest's OSC 52 sets that passed `TerminalClipboard` (ruling L9), newest
+    /// only. They still need `TerminalClipboardGate` before they reach the Mac's clipboard.
+    public let clipboard: AsyncStream<String>
 
     private let continuation: AsyncStream<Data>.Continuation
+    private let clipboardContinuation: AsyncStream<String>.Continuation
     private let descriptor: Int32
     private let handle: FileHandle
     private let writeQueue = DispatchQueue(label: "com.iraven.aviary.terminal-link.write")
@@ -173,6 +580,10 @@ public final class TerminalLink: @unchecked Sendable {
             bufferingPolicy: .unbounded)
         self.output = stream
         self.continuation = continuation
+        let (texts, textContinuation) = AsyncStream<String>.makeStream(
+            bufferingPolicy: .bufferingNewest(1))
+        self.clipboard = texts
+        self.clipboardContinuation = textContinuation
         let thread = Thread { [self] in readLoop() }
         thread.name = "com.iraven.aviary.terminal-link.read"
         thread.start()
@@ -245,6 +656,9 @@ public final class TerminalLink: @unchecked Sendable {
                     case .data(let bytes), .stderr(let bytes):
                         let safe = guardian.filter(bytes)
                         if !safe.isEmpty { continuation.yield(Data(safe)) }
+                        if let text = guardian.takeClipboardText() {
+                            clipboardContinuation.yield(text)
+                        }
                     case .exit(let code, let signal):
                         lock.withLock { exit = (code, signal) }
                         break reading
@@ -258,6 +672,7 @@ public final class TerminalLink: @unchecked Sendable {
             }
         }
         continuation.finish()
+        clipboardContinuation.finish()
         lock.withLock { closed = true }
         // The last write on the queue ends before the descriptor goes.
         writeQueue.async { [handle] in try? handle.close() }
@@ -329,6 +744,26 @@ public enum TerminalToolbar {
     }
 }
 
+/// The quiet note under a terminal after the guest set the clipboard (ruling L9). It goes after
+/// `duration`.
+@MainActor @Observable public final class TerminalClipboardNote {
+    public static let duration: Duration = .seconds(3)
+    public private(set) var text: String?
+    @ObservationIgnored private var clearTask: Task<Void, Never>?
+
+    public init() {}
+
+    public func show(characters: Int) {
+        text = TerminalClipboardGate.note(characters: characters)
+        clearTask?.cancel()
+        clearTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.duration)
+            guard !Task.isCancelled else { return }
+            self?.text = nil
+        }
+    }
+}
+
 /// The state of one Terminal tab: attach, detach and stop.
 @MainActor @Observable public final class RunTerminalModel {
     public enum Phase: Equatable, Sendable {
@@ -359,7 +794,12 @@ public enum TerminalToolbar {
 
     /// Attaches and hands each chunk of guarded output to `onOutput`. Does nothing when a
     /// terminal is attached or being attached.
-    public func attach(onOutput: @escaping @MainActor (Data) -> Void) {
+    /// The texts the guest sets with OSC 52 go to `onClipboard` (ruling L9), which must pass them
+    /// through a `TerminalClipboardGate`; with no `onClipboard` they are dropped.
+    public func attach(
+        onOutput: @escaping @MainActor (Data) -> Void,
+        onClipboard: (@MainActor (String) -> Void)? = nil
+    ) {
         guard let client, attachTask == nil else { return }
         phase = .connecting
         let runId = runId
@@ -374,7 +814,12 @@ public enum TerminalToolbar {
                 self.phase = .attached
                 // The first resize makes the program redraw (ruling E76).
                 if let size = self.size { link.resize(cols: size.cols, rows: size.rows) }
+                // The clipboard stream ends with the link, so this task ends too.
+                let texts = Task { @MainActor in
+                    for await text in link.clipboard { onClipboard?(text) }
+                }
                 for await data in link.output { onOutput(data) }
+                texts.cancel()
                 guard !Task.isCancelled else { return }
                 self.finish(link)
             } catch {
@@ -433,5 +878,81 @@ public enum TerminalToolbar {
 
     private static func text(_ error: any Error) -> String {
         (error as? AviaryError)?.message ?? error.localizedDescription
+    }
+}
+
+/// What the scroll wheel does in a terminal (ruling L10), as iTerm2 and Terminal.app do it. Pure,
+/// so tests drive it without a window; the view feeds it the event and the terminal's modes.
+public enum TerminalScroll {
+    /// The highest column or row, counted from 0, that every mouse encoding can carry. The
+    /// X10 encoding has one byte for 32 + 1 + the position, so beyond this a report is skipped.
+    public static let maxReportPosition = 222
+
+    /// Whether a report at `col` and `row` can be sent in any encoding the program chose.
+    public static func reportable(col: Int, row: Int) -> Bool {
+        col >= 0 && row >= 0 && col <= maxReportPosition && row <= maxReportPosition
+    }
+
+    /// The xterm button values of the wheel in a mouse report.
+    public static let wheelUpButton = 64
+    public static let wheelDownButton = 65
+    /// The most lines one wheel event moves. Spec is silent: a fast flick is held to this.
+    public static let maxLinesPerEvent = 50
+
+    public enum Action: Equatable, Sendable {
+        /// Nothing yet: the movement is less than a line.
+        case none
+        /// Mouse reporting is on: send `count` wheel reports with these button flags.
+        case report(buttonFlags: Int, count: Int)
+        /// The alternate screen without mouse reporting: send these arrow keys.
+        case keys([UInt8])
+        /// Move the scrollback; positive is up, towards older lines.
+        case scrollback(lines: Int)
+    }
+
+    /// The modifier bits of a mouse report, as xterm adds them to the button value.
+    public struct Modifiers: OptionSet, Sendable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let shift = Modifiers(rawValue: 4)
+        public static let meta = Modifiers(rawValue: 8)
+        public static let control = Modifiers(rawValue: 16)
+    }
+
+    /// Whole lines from one event's vertical delta, positive up. A precise delta (a trackpad)
+    /// is in points and is divided by `lineHeight`; a wheel's delta is in lines. What is left of
+    /// a line stays in `remainder` for the next event.
+    public static func lines(
+        deltaY: Double, precise: Bool, lineHeight: Double, remainder: inout Double
+    ) -> Int {
+        guard deltaY.isFinite else { return 0 }
+        let step = precise ? deltaY / max(lineHeight, 1) : deltaY
+        // A change of direction drops what was left of the other way.
+        if remainder != 0, (remainder > 0) != (step > 0) { remainder = 0 }
+        remainder += step
+        let whole = remainder.rounded(.towardZero)
+        remainder -= whole
+        return Int(max(-Double(maxLinesPerEvent), min(Double(maxLinesPerEvent), whole)))
+    }
+
+    /// The action for `lines` (positive up) in a terminal with these modes. `mouseReporting` is
+    /// true when the program asked for mouse events and the view passes them on.
+    public static func action(
+        lines: Int, mouseReporting: Bool, alternateScreen: Bool, applicationCursor: Bool,
+        modifiers: Modifiers = [], sendsModifiers: Bool = true
+    ) -> Action {
+        guard lines != 0 else { return .none }
+        let count = min(abs(lines), maxLinesPerEvent)
+        if mouseReporting {
+            var flags = lines > 0 ? wheelUpButton : wheelDownButton
+            if sendsModifiers { flags |= modifiers.rawValue }
+            return .report(buttonFlags: flags, count: count)
+        }
+        if alternateScreen {
+            let final: UInt8 = lines > 0 ? 0x41 : 0x42  // A up, B down
+            let key: [UInt8] = applicationCursor ? [0x1B, 0x4F, final] : [0x1B, 0x5B, final]
+            return .keys(Array([[UInt8]](repeating: key, count: count).joined()))
+        }
+        return .scrollback(lines: lines > 0 ? count : -count)
     }
 }

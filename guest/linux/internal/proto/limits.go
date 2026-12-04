@@ -32,8 +32,9 @@ const (
 // a frame rule once a guest has shipped. The host accepts the current number
 // and the previous one. Protocol 2 adds flush and flushed (M4, plan ruling
 // H29). Protocol 3 adds the shell terminals of PortShell (plan ruling J1 of
-// M5 wave 10).
-const ProtocolNumber = 3
+// M5 wave 10). Protocol 4 adds the further folders, volumes in configureRun
+// (ruling L5 of M5 wave 12); the field is sent only when the list is not empty.
+const ProtocolNumber = 4
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

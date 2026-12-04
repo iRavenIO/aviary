@@ -70,12 +70,18 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
         #expect(g.removed == 0)
     }
 
-    @Test func clipboardWriteAndReadAreRemoved() {
+    /// Ruling L9: an OSC 52 set never reaches the screen, but its checked text is handed on;
+    /// the query is removed and never answered.
+    @Test func clipboardSetIsHandedOnAndQueryIsRemoved() {
         var g = TerminalOutputGuard()
         #expect(run(&g, "a\u{1B}]52;c;aGVsbG8=\u{07}b") == "ab")
+        #expect(g.takeClipboardText() == "hello")
         #expect(run(&g, "a\u{1B}]52;c;aGVsbG8=\u{1B}\\b") == "ab")
+        #expect(g.takeClipboardText() == "hello")
         #expect(run(&g, "a\u{1B}]52;c;?\u{07}b") == "ab")
+        #expect(g.takeClipboardText() == nil)
         #expect(g.removed == 3)
+        #expect(g.clipboardRefused == 1)
     }
 
     @Test func titlesLinksAndOtherStringsAreRemoved() {
@@ -108,6 +114,8 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
         var g = TerminalOutputGuard()
         // The OSC is cut off by a colour sequence, which must still pass.
         #expect(run(&g, "\u{1B}]52;c;QQ\u{1B}[31mred") == "\u{1B}[31mred")
+        #expect(g.takeClipboardText() == nil)
+        #expect(g.clipboardRefused == 1)
         // CAN ends a string.
         #expect(run(&g, "\u{1B}]0;x\u{18}ok") == "ok")
     }
@@ -115,16 +123,19 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
     @Test func anUnendedStringIsCutAtTheLimit() {
         var g = TerminalOutputGuard()
         let body = String(repeating: "A", count: TerminalOutputGuard.maxStringLength + 10)
-        let out = run(&g, "\u{1B}]52;c;" + body)
+        // OSC 52 has its own limit (ruling L9, `TerminalClipboardTests`); OSC 0 keeps this one.
+        let out = run(&g, "\u{1B}]0;" + body)
         // Never more than the limit is swallowed, and none of it reaches the screen as a string.
         #expect(out.count <= 20)
         #expect(!out.contains("\u{1B}"))
         #expect(run(&g, "after") == "after")
     }
 
-    @Test func aCutOffCSIPassesWhatItHeld() {
+    /// A CSI cut off by another is dropped: passing its part would leave SwiftTerm inside a
+    /// sequence the guard thinks has ended (finding M1 of the wave 12 review).
+    @Test func aCutOffCSIIsDropped() {
         var g = TerminalOutputGuard()
-        #expect(run(&g, "\u{1B}[3\u{1B}[0m") == "\u{1B}[3\u{1B}[0m")
+        #expect(run(&g, "\u{1B}[3\u{1B}[0m") == "\u{1B}[0m")
     }
 
     @Test func utf8TextPasses() {
@@ -134,8 +145,9 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
 }
 
 @Suite struct TerminalGuestPolicyTests {
+    /// Ruling L9: the guest may set the clipboard (through the gate), never read it.
     @Test func theGuestCannotTouchTheMac() {
-        #expect(!TerminalGuestPolicy.allowsClipboardWrite)
+        #expect(TerminalGuestPolicy.allowsClipboardWrite)
         #expect(!TerminalGuestPolicy.allowsClipboardRead)
         #expect(!TerminalGuestPolicy.allowsOpeningLinks)
         #expect(!TerminalGuestPolicy.allowsTitleChange)

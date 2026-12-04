@@ -556,9 +556,26 @@ public enum Tokens {
                 usedFor: "TOOL swimlane segment when the tool failed")
         ]
 
+    /// The world map of the Network tab (amendment C40, ruling L12). WCAG 1.4.11 asks 3:1 for
+    /// graphics: the 1 pt border reaches it against `bgCard` (3.46:1 dark, 3.35:1 light), the
+    /// dot against the land (3.23:1 dark, 4.80:1 light), and the blocked dot (`relaxed`)
+    /// against the land (5.83:1 dark, 3.26:1 light). The land fill is a calm area tone.
+    public static let mapColors: [ColorToken] = [
+        ColorToken(
+            name: "mapLand", dark: "#3A4058", light: "#C9C7D6",
+            usedFor: "Land fill of the Network tab's world map"),
+        ColorToken(
+            name: "mapBorder", dark: "#6A7394", light: "#86839A",
+            usedFor: "Land border of the world map, 1 pt"),
+        ColorToken(
+            name: "mapDot", dark: "#A27BF0", light: "#5B2FC2",
+            usedFor: "Destination dots on the world map"),
+    ]
+
     /// Every colour asset, in a stable order. `Colors.xcassets` is generated from this.
     public static var allColors: [ColorToken] {
         baseColors + stateColors + builtInAgentColors + customAgentColors + timelineColors
+            + mapColors
     }
 
     // 4.4 Typography.

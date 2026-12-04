@@ -63,6 +63,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     let credentials = Mutex(CredentialFake())
     /// The Changes methods' answers and record (`FakeDaemonChangeStubs.swift`).
     let changes = Mutex(ChangeFake())
+    /// The settings methods' answers and record (`FakeDaemonSettingsStubs.swift`).
+    let settings = Mutex(SettingsFake())
     private let listener: DaemonListener
 
     override init() {
@@ -133,6 +135,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
 
     func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
+    }
+
+    func runSettings(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerRunSettings(request: request, reply: reply)
+    }
+
+    func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerSetProjectSetting(request: request, reply: reply)
     }
 
     func importFiles(
@@ -259,7 +269,7 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(try! XPCEnvelope.encode([ImageSummary]()), nil)
+        reply(try! XPCEnvelope.encode(ImageListReply(images: [], autoRebuild: true)), nil)
     }
 
     func imageStatus(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

@@ -105,6 +105,7 @@ public enum BuiltInDefaults {
                             ("mode", .string(strict.filesystemMode.rawValue)),
                             ("direct", .map([("snapshot", .bool(true))])),
                             ("vmLocal", .seq(BuiltInLists.vmLocal.map { .string($0) })),
+                            ("volumes", .seq([])),
                         ])
                     ),
                     ("guest", .map([("user", .string(strict.guestUser.name))])),

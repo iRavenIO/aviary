@@ -1,0 +1,282 @@
+import AppKit
+import AviaryAppCore
+import AviaryDesignSystem
+import AviaryKit
+import SwiftUI
+
+/// The run's Settings tab (rulings L1 and L6 of the wave 12 plan of M5): the run's settings in
+/// groups, each with its value, the level it came from and, where it can be saved for the
+/// project, a control. A save holds from the next start or Resume.
+struct RunSettingsTab: View {
+    let model: RunSettingsModel
+    let choices: RunSettingChoices
+    /// The open panel of "Add folder…"; tests pass a fake.
+    let picker: any FolderPicking
+
+    init(
+        model: RunSettingsModel, choices: RunSettingChoices = RunSettingChoices(),
+        picker: any FolderPicking = OpenPanelFolderPicker()
+    ) {
+        self.model = model
+        self.choices = choices
+        self.picker = picker
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            Text(RunSettingsText.header)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            content
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task(id: model.runId) { await model.load() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let error = model.loadError, !model.isLoaded {
+            Text(verbatim: error)
+                .avStyle("body")
+                .foregroundStyle(Color.av.errorWord)
+        } else if !model.isLoaded {
+            Text(RunSettingsText.loading)
+                .avStyle("body")
+                .foregroundStyle(Color.av.textSecondary)
+        } else {
+            AvScroll {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
+                    ForEach(model.sections(choices: choices)) { section in
+                        sectionView(section)
+                    }
+                }
+                .padding(.bottom, Tokens.Spacing.l)
+            }
+        }
+    }
+
+    private func sectionView(_ section: RunSettingSection) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            Text(section.group.rawValue)
+                .avStyle("bodyStrong")
+                .foregroundStyle(Color.av.textPrimary)
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                if section.group == .folders { projectFolderRow }
+                ForEach(section.items) { item in itemView(item) }
+                if section.group == .folders {
+                    Text(RunSettingsText.foldersNote)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textTertiary)
+                }
+            }
+            .padding(Tokens.Spacing.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
+        }
+    }
+
+    private var projectFolderRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+            name(RunSettingsText.projectFolder)
+            Text(verbatim: RunSettingsText.middleCut(model.projectPath))
+                .font(Font.av(Tokens.textStyle("mono")))
+                .foregroundStyle(Color.av.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func itemView(_ item: RunSettingItem) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                name(item.title)
+                Text(verbatim: item.value)
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                LevelTag(text: item.level)
+                Spacer(minLength: Tokens.Spacing.s)
+                control(item)
+            }
+            if item.control == .folders { folderList }
+            if let saved = item.savedNext {
+                Text(verbatim: saved)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+            if let error = item.error {
+                Text(verbatim: error)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.errorWord)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func name(_ text: String) -> some View {
+        Text(text)
+            .avStyle("body")
+            .foregroundStyle(Color.av.textSecondary)
+            .frame(width: 120, alignment: .leading)
+    }
+
+    @ViewBuilder private func control(_ item: RunSettingItem) -> some View {
+        let busy = model.savingKey != nil
+        switch item.control {
+        case .readOnly:
+            EmptyView()
+        case .picker(let options, let selection):
+            Picker(item.title, selection: pick(item.key, selection)) {
+                ForEach(options) { option in
+                    Text(verbatim: option.title).tag(option.id)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .disabled(busy)
+            .accessibilityLabel(item.title)
+        case .stepper(let range, let unit, let value, let changed):
+            HStack(spacing: Tokens.Spacing.xs) {
+                Stepper(
+                    value: Binding(get: { value }, set: { model.setDraft(item.key, $0) }),
+                    in: range
+                ) {
+                    Text(verbatim: unit.map { "\(value) \($0)" } ?? "\(value)")
+                        .font(Font.av(Tokens.textStyle("mono")))
+                }
+                .fixedSize()
+                .accessibilityLabel(item.title)
+                Button(RunSettingsText.save) { Task { await model.saveDraft(item.key) } }
+                    .controlSize(.small)
+                    .disabled(busy || !changed)
+            }
+        case .folders:
+            Button(RunSettingsText.addFolder) {
+                Task { await model.addFolders(using: picker) }
+            }
+            .controlSize(.small)
+            .disabled(busy || model.projectFolders.count >= ProjectSettingLimits.maxVolumes)
+        }
+    }
+
+    /// A pick saves at once; the picker shows the saved value after the rows are read again.
+    private func pick(_ key: RunSettingKey, _ selection: String) -> Binding<String> {
+        Binding(
+            get: { selection },
+            set: { id in
+                guard id != selection else { return }
+                Task { await model.save(key, value: id.isEmpty ? nil : id) }
+            })
+    }
+
+    /// The project's further folders, one per line, each with Remove.
+    @ViewBuilder private var folderList: some View {
+        let folders = model.projectFolders
+        if folders.isEmpty {
+            Text(RunSettingsText.noFolders)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textTertiary)
+        } else {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                ForEach(folders, id: \.self) { path in
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Text(verbatim: RunSettingsText.middleCut(path))
+                            .font(Font.av(Tokens.textStyle("mono")))
+                            .foregroundStyle(Color.av.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: Tokens.Spacing.s)
+                        Button(RunSettingsText.removeFolder) {
+                            Task { await model.removeFolder(path) }
+                        }
+                        .controlSize(.small)
+                        .disabled(model.savingKey != nil)
+                        .accessibilityLabel("Remove \(path)")
+                    }
+                }
+            }
+            .padding(.leading, 120 + Tokens.Spacing.s)
+        }
+    }
+}
+
+/// The quiet tag of the level a value came from.
+private struct LevelTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .avStyle("caption")
+            .foregroundStyle(Color.av.textTertiary)
+            .padding(.horizontal, Tokens.Spacing.xs)
+            .overlay(Capsule().strokeBorder(Color.av.separator, lineWidth: 1))
+            .accessibilityLabel("From \(text)")
+    }
+}
+
+/// The open panel for folders: folders only, several at once. It answers the chosen paths; the
+/// daemon reads the folders.
+struct OpenPanelFolderPicker: FolderPicking {
+    func pickFolders() async -> [String] {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = false
+        panel.prompt = "Add"
+        panel.message = "Choose folders the run can read."
+        guard panel.runModal() == .OK else { return [] }
+        return panel.urls.map { $0.path(percentEncoded: false) }
+    }
+}
+
+/// The notice of a changed Mac copy (ruling L7), above the tab's content like the drop line.
+struct MacCopyNoticeLine: View {
+    let notice: MacCopyNotice
+    @State private var expanded: Bool
+
+    init(notice: MacCopyNotice, expanded: Bool = false) {
+        self.notice = notice
+        self._expanded = State(initialValue: expanded)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack(spacing: Tokens.Spacing.s) {
+                Text(verbatim: notice.line)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                if !notice.paths.isEmpty {
+                    Button(expanded ? MacCopyNotice.hideFiles : MacCopyNotice.showFiles) {
+                        expanded.toggle()
+                    }
+                    .buttonStyle(.plain)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.accent)
+                }
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(notice.paths.enumerated()), id: \.offset) { _, path in
+                        Text(verbatim: path)
+                            .font(Font.av(Tokens.textStyle("mono")))
+                            .foregroundStyle(Color.av.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    if let more = notice.moreLine {
+                        Text(verbatim: more)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                    }
+                }
+            }
+        }
+    }
+}

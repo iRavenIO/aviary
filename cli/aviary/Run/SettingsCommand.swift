@@ -1,0 +1,226 @@
+import ArgumentParser
+import AviaryKit
+import Foundation
+
+/// `aviary settings` (ruling L2): a run's settings, and the ones saved for its project. The
+/// daemon answers the rows and checks every save; the CLI shows its refusal as it is.
+///
+/// The commands take the verb first, as `aviary credential` does: `settings list <run>`,
+/// `settings set <run> <key> <value>...`, `settings unset <run> <key>`. `list` is the default,
+/// so `aviary settings <run>` lists.
+struct SettingsCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "settings",
+        abstract: "List a run's settings, and save or remove a setting for its project.",
+        discussion: """
+            Each row shows the key, the value the run started with, the level it came from \
+            (Default, Global, Agent, Project or This run) and whether it can be saved for the \
+            project. A saved setting is written to the project's file and holds from the next \
+            start or Resume, not for the running run.
+            A key can be written with or without "run.", such as vm.cpus or run.vm.cpus.
+            """,
+        subcommands: [List.self, Set.self, Unset.self],
+        defaultSubcommand: List.self)
+
+    /// The key as the daemon knows it: `run.` is added when the rest is a known key.
+    static func fullKey(_ key: String) -> String {
+        if !key.hasPrefix("run."), RunSettingKey(rawValue: "run." + key) != nil {
+            return "run." + key
+        }
+        return key
+    }
+
+    /// The level as the run page words it (ruling L1).
+    static func levelName(_ level: RunSettingLevel) -> String {
+        switch level {
+        case .default: "Default"
+        case .global: "Global"
+        case .agent: "Agent"
+        case .project: "Project"
+        case .run: "This run"
+        }
+    }
+
+    /// Connects to the daemon, or prints why it cannot and returns the status.
+    static func connect(
+        _ services: RunServices, context: CLIContext
+    ) async -> (DaemonConnection?, Int32) {
+        switch await services.launcher.connect() {
+        case .success(let made): return (made, ExitStatus.valid)
+        case .failure(let failure):
+            context.printError(
+                RunText.prefix + "the Aviary daemon is not available: "
+                    + SafeText.clean(failure.reason, keepNewlines: false))
+            return (nil, RunExit.unavailable)
+        }
+    }
+
+    /// Prints the daemon's refusal as it is, made safe for the terminal, and returns the status.
+    static func report(_ error: any Error, what: String, context: CLIContext) -> Int32 {
+        if let error = error as? AviaryError {
+            context.printError(RunText.prefix + SafeText.block(error.description, indent: "  "))
+            return RunExit.status(for: error)
+        }
+        context.printError(RunText.prefix + what)
+        return ExitStatus.failure
+    }
+
+    struct List: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "List a run's settings: key, value, level and whether it can be saved.")
+
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+        var runId: String
+
+        @Flag(
+            name: .long,
+            help: "Print the rows as JSON, with the project file's values too. Default: a table."
+        )
+        var json = false
+
+        func perform(in context: CLIContext) async -> Int32 {
+            await perform(in: context, services: .live(context: context))
+        }
+
+        func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+            let (made, status) = await SettingsCommand.connect(services, context: context)
+            guard let connection = made else { return status }
+            defer { connection.close() }
+            do {
+                let reply = try await connection.runSettings(RunSettingsRequest(runId: runId))
+                context.print(json ? Self.json(reply.rows) : Self.table(reply.rows))
+                return ExitStatus.valid
+            } catch {
+                return SettingsCommand.report(
+                    error, what: "the settings could not be read.", context: context)
+            }
+        }
+
+        /// One line per row. Every field is cleaned: the daemon's text is not trusted.
+        static func table(_ rows: [RunSettingRow]) -> String {
+            guard !rows.isEmpty else { return "No settings." }
+            func cell(_ text: String) -> String { SafeText.clean(text, keepNewlines: false) }
+            let lines = rows.map { row -> [String] in
+                let value = row.values.map { $0.joined(separator: ", ") } ?? row.value
+                return [
+                    cell(row.key), cell(value ?? "-"), SettingsCommand.levelName(row.level),
+                    row.savable ? "yes" : "no",
+                ]
+            }
+            let all = [["KEY", "VALUE", "LEVEL", "SAVABLE"]] + lines
+            let widths = (0..<4).map { column in all.map { $0[column].count }.max() ?? 0 }
+            return all.map { line in
+                zip(line, widths).enumerated().map { index, pair in
+                    index == 3
+                        ? pair.0 : pair.0.padding(toLength: pair.1, withPad: " ", startingAt: 0)
+                }.joined(separator: "  ")
+            }.joined(separator: "\n")
+        }
+
+        /// The rows as pretty JSON with sorted keys. JSON escapes every control character.
+        static func json(_ rows: [RunSettingRow]) -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            guard let data = try? encoder.encode(rows) else { return "[]" }
+            return String(decoding: data, as: UTF8.self)
+        }
+    }
+
+    struct Set: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Save a setting in the run's project file. It holds from the next start.",
+            discussion: """
+                A list key, run.filesystem.volumes, takes one or more folders; a relative \
+                folder starts at the current folder. Any other key takes one value. The daemon \
+                checks the key and the value before it changes the file.
+                """)
+
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+        var runId: String
+
+        @Argument(
+            help: ArgumentHelp(
+                "The key, such as vm.cpus, agent.model or filesystem.volumes. `aviary settings "
+                    + "list` shows which keys can be saved.",
+                valueName: "key"))
+        var key: String
+
+        @Argument(
+            help: ArgumentHelp(
+                "The value. A list key takes one or more values.", valueName: "value"))
+        var values: [String]
+
+        func perform(in context: CLIContext) async -> Int32 {
+            await perform(in: context, services: .live(context: context))
+        }
+
+        func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+            let full = SettingsCommand.fullKey(key)
+            let isList = RunSettingKey(rawValue: full)?.isList ?? false
+            if !isList, values.count != 1 {
+                context.printError(
+                    "aviary: " + SafeText.clean(full, keepNewlines: false) + " takes one value, "
+                        + "not \(values.count)")
+                return ExitStatus.usage
+            }
+            var request = SetProjectSettingRequest(runId: runId, key: full)
+            if isList {
+                request.values =
+                    full == RunSettingKey.filesystemVolumes.rawValue
+                    ? values.map { context.absolutePath($0) } : values
+            } else {
+                request.value = values[0]
+            }
+            let (made, status) = await SettingsCommand.connect(services, context: context)
+            guard let connection = made else { return status }
+            defer { connection.close() }
+            do {
+                let reply = try await connection.setProjectSetting(request)
+                let saved = reply.values.map { $0.joined(separator: ", ") } ?? reply.value ?? ""
+                context.print(
+                    "Saved " + SafeText.clean(reply.key, keepNewlines: false) + " = "
+                        + SafeText.clean(saved, keepNewlines: false)
+                        + " for the project. It holds from the next start or Resume.")
+                return ExitStatus.valid
+            } catch {
+                return SettingsCommand.report(
+                    error, what: "the setting could not be saved.", context: context)
+            }
+        }
+    }
+
+    struct Unset: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Remove a setting from the run's project file. It holds from the next start.")
+
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+        var runId: String
+
+        @Argument(
+            help: ArgumentHelp(
+                "The key, such as vm.cpus. The level below the project applies again.",
+                valueName: "key"))
+        var key: String
+
+        func perform(in context: CLIContext) async -> Int32 {
+            await perform(in: context, services: .live(context: context))
+        }
+
+        func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+            let request = SetProjectSettingRequest(runId: runId, key: SettingsCommand.fullKey(key))
+            let (made, status) = await SettingsCommand.connect(services, context: context)
+            guard let connection = made else { return status }
+            defer { connection.close() }
+            do {
+                let reply = try await connection.setProjectSetting(request)
+                context.print(
+                    "Removed " + SafeText.clean(reply.key, keepNewlines: false)
+                        + " from the project file. It holds from the next start or Resume.")
+                return ExitStatus.valid
+            } catch {
+                return SettingsCommand.report(
+                    error, what: "the setting could not be removed.", context: context)
+            }
+        }
+    }
+}

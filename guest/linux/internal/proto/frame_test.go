@@ -315,7 +315,7 @@ func TestPorts(t *testing.T) {
 	if PortShell != 1019 || PortShell >= FirstUnprivilegedPort {
 		t.Fatalf("shell port %d", PortShell)
 	}
-	if ProtocolNumber != 3 {
+	if ProtocolNumber != 4 {
 		t.Fatalf("protocol number %d", ProtocolNumber)
 	}
 }

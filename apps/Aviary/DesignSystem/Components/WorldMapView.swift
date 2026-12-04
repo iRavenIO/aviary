@@ -130,13 +130,15 @@ public struct WorldMapView: View {
                     }
                     path.closeSubpath()
                 }
-                context.fill(path, with: .color(Color.av.bgRaised), style: FillStyle(eoFill: true))
-                context.stroke(path, with: .color(Color.av.separator), lineWidth: 0.5)
+                // Map tokens of amendment C40 (ruling L12): the 1 pt border and the dot's
+                // full-colour stroke reach 3:1 against what is behind them in both modes.
+                context.fill(path, with: .color(Color.av.mapLand), style: FillStyle(eoFill: true))
+                context.stroke(path, with: .color(Color.av.mapBorder), lineWidth: 1)
                 for dot in dots {
                     let center = project(dot.longitude, dot.latitude, size)
                     let r = WorldMapGeometry.radius(weight: dot.weight)
                     let rect = CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
-                    let colour = dot.hasBlocked ? Color.av.relaxed : Color.av.accent
+                    let colour = dot.hasBlocked ? Color.av.relaxed : Color.av.mapDot
                     context.fill(Path(ellipseIn: rect), with: .color(colour.opacity(0.75)))
                     context.stroke(Path(ellipseIn: rect), with: .color(colour), lineWidth: 1)
                     if dot.id == selection {

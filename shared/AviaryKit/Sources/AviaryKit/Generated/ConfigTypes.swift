@@ -987,15 +987,21 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         public var mode: ConfigFilesystemMode?
         /// Replaces the list of section 9.4.
         public var vmLocal: [String]?
+        /// Further folders of the Mac, cloned into the run and read-only in the VM at the same
+        /// path. At most 8, each listed once; no folder may be or lie under another. The Run
+        /// level's list replaces the Project's list.
+        public var volumes: [String]?
 
         public init(
             direct: ConfigRun.Filesystem.Direct? = nil,
             mode: ConfigFilesystemMode? = nil,
-            vmLocal: [String]? = nil
+            vmLocal: [String]? = nil,
+            volumes: [String]? = nil
         ) {
             self.direct = direct
             self.mode = mode
             self.vmLocal = vmLocal
+            self.volumes = volumes
         }
 
         /// Schema: defs-v1.schema.json#/$defs/run/properties/filesystem/properties/direct.
@@ -1174,7 +1180,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.agent.effort",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -1188,7 +1194,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.agent.model",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -1330,6 +1336,13 @@ public enum ConfigKeyTable {
                 "__pycache__",
                 ".pytest_cache",
             ],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.filesystem.volumes",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: [],
             hint: nil
         ),
         ConfigKeyInfo(path: "run.guest", keyClass: .run, levels: [], defaultValue: nil, hint: nil),
@@ -1673,7 +1686,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.agent.effort",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -1687,7 +1700,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.agent.model",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -1829,6 +1842,13 @@ public enum ConfigKeyTable {
                 "__pycache__",
                 ".pytest_cache",
             ],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.filesystem.volumes",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: [],
             hint: nil
         ),
         ConfigKeyInfo(path: "run.guest", keyClass: .run, levels: [], defaultValue: nil, hint: nil),
@@ -2110,7 +2130,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "agents.*.run.agent.effort",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -2124,7 +2144,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "agents.*.run.agent.model",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -2266,6 +2286,13 @@ public enum ConfigKeyTable {
                 "__pycache__",
                 ".pytest_cache",
             ],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.filesystem.volumes",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: [],
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2605,7 +2632,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.agent.effort",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -2619,7 +2646,7 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.agent.model",
             keyClass: .run,
-            levels: [.agent, .project],
+            levels: [.agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -2761,6 +2788,13 @@ public enum ConfigKeyTable {
                 "__pycache__",
                 ".pytest_cache",
             ],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.filesystem.volumes",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: [],
             hint: nil
         ),
         ConfigKeyInfo(path: "run.guest", keyClass: .run, levels: [], defaultValue: nil, hint: nil),

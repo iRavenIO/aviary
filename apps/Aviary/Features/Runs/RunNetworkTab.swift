@@ -89,14 +89,15 @@ struct RunNetworkTab: View {
         } else if model.rows.isEmpty {
             message(emptyText)
         } else {
+            NetworkTable(
+                rows: model.rows.map(EventRowMapper.content), selection: $selection,
+                newCount: model.newEventCount, onFollowing: { model.setFollowing($0) })
+            // The oldest rows are at the bottom (ruling L13), so the note stands there.
             if model.droppedCount > 0 {
                 Text(EventTabText.dropped(model.droppedCount, noun: "requests"))
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textTertiary)
             }
-            NetworkTable(
-                rows: model.rows.map(EventRowMapper.content), selection: $selection,
-                newCount: model.newEventCount, onFollowing: { model.setFollowing($0) })
         }
     }
 

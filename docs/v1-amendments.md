@@ -643,3 +643,91 @@ daemon to build (this replaces the app part of ruling S8 of `docs/plans/m6-plan.
 schema key changes. Reason: in his real run of wave 10 the owner could not rebuild the base
 while a run was active, and asked for the image to build by itself when it is missing or
 out of date.
+
+## C37. Saved settings of a run's project, and model and effort for one run (4 December 2026)
+
+Protocol 16 (rulings L2, L3 and L8 of `docs/plans/m5-wave12-plan.md`).
+
+- `runSettings(runId)` answers the run's settings as rows: the key, the value or the list of
+  values, the level the value came from (default, global, agent, project, run), whether the
+  key can be saved for the project, and the value the project file holds.
+- `setProjectSetting(runId, key, value)` saves one key in the project's file. Only seven keys
+  are accepted: `run.agent.model`, `run.agent.effort`, `run.vm.profile`, `run.vm.cpus`,
+  `run.vm.memory`, `run.network.mode` and `run.filesystem.volumes`. Any other key is refused.
+  The value is checked against the schema and the meaning checks before the file is touched;
+  a value with a control character is refused. An empty value removes the key. The file is
+  edited as text, as C33 does. A save is recorded as a `project-setting-changed` event with
+  the key, never the value. A saved value holds from the next start or Resume.
+- `run.agent.model` and `run.agent.effort` gain level R: `StartRunRequest` carries an
+  optional model and effort that hold for that run only, under the same checks as C33.
+- `listImages` answers an object with the images and the value of `images.autoRebuild`; the
+  app starts a base build by itself only when it is true.
+
+Reason: the owner asked on 4 December 2026 for a Settings tab per run, settings per project,
+and every setting as a CLI flag.
+
+Added after the review of the settings calls (4 December 2026): a value with a Unicode
+format character (general category Cf, for example the bidi controls) is refused, except
+U+200C and U+200D. A model or effort in `StartRunRequest` that is not valid for the agent
+is refused at the request, not dropped at the start.
+
+## C38. Further folders of the Mac in a run's VM (4 December 2026)
+
+- New key `run.filesystem.volumes`: a list of at most 8 absolute Mac paths, levels P and R;
+  CLI `-v --volume`.
+- MC-2 is unchanged: the VM keeps its one share. Each folder is cloned into the run's share
+  under `volumes/<n>` with the workspace's clone walk and bound in the guest onto exactly
+  the Mac's path, read-only, `nosuid`, `nodev`. After the binds the guest binds
+  `/mnt/share/volumes` read-only onto itself, so the agent cannot write the copies through
+  the share. The share itself is mounted `nosuid`, `nodev`.
+- The workspace and all further folders share one copy limit, and the free-space rule of
+  ADR 0007 is checked before each copy.
+- Refused, with a message that names the folder and the reason: the forbidden roots A8 by
+  identity; a folder that is, lies in, or holds `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`,
+  `~/.config/gcloud`, `~/.docker` or `~/.claude`; a folder inside the project folder, one
+  that holds it, or two that overlap; a mount path under the guest's refused roots, which
+  for further folders also include `/opt`, `/tmp` and `/var`; a folder whose identity
+  cannot be checked.
+- `.git` and the exclusions of `run.security.exclude` are left out.
+- Guest protocol 4: the run message carries the mount list. A changed guest binary makes
+  the base image out of date, so it is built again by itself (C36).
+- Not built: writing back from a further folder (it needs a baseline and Apply per folder).
+
+Reason: the owner asked on 4 December 2026 for folders of the Mac in the VM at exactly the
+Mac's path.
+
+## C39. Notice of a changed Mac copy (4 December 2026)
+
+- While a run is active, also in standby, the daemon watches the Mac's project folder and
+  the run's further folders and compares changed files with the run's baseline: size and
+  time first, then content for files up to 1 MiB. `.git` and excluded paths are ignored. No
+  git is needed. Symbolic links out of the folder are not followed.
+- When something differs it records one `mac-copy-changed` event (source the host, trust
+  host) with the count and at most 20 paths, at most once per 2 seconds. Paths with control
+  or format characters are counted and not listed. A count of 0 says everything is back at
+  the baseline.
+- The notice changes nothing: it does not bring the change into the VM, and Apply's own
+  conflict check stays as it is.
+- Open: changes made before the watch starts are not seen.
+
+Reason: the owner asked on 4 December 2026 to be told when the code or a further folder
+changed on the Mac, with or without git.
+
+## C40. The agent's copy to the Mac's clipboard, and the map's colours (4 December 2026)
+
+- This changes ruling E75 (every OSC from the VM is removed). OSC 52 may now set the Mac's
+  clipboard from the agent's terminal and from a shell terminal, under these limits: set
+  only, a query is removed and never answered; valid base64 and UTF-8; at most 1 MiB
+  decoded; control characters removed except tab, line feed and carriage return; format
+  characters removed except U+200C and U+200D; plain text; only within 1 second after a
+  left or middle mouse button was released over the program with mouse reporting on and
+  without Option or Command; one write per such release; refused when the clipboard changed
+  since that release. The bytes never reach SwiftTerm; every other OSC is removed as
+  before. After a write the page shows "The agent copied N characters" for 3 seconds.
+- Reason: Claude Code selects text itself and copies through OSC 52; with E75 the owner's
+  selection said "copied" and nothing reached the Mac (his real run of 4 December 2026).
+  Risk kept: a program in the VM can put text on the clipboard right after a click in its
+  terminal; the note shows it.
+- The token tables 4.2 and 4.3 gain `mapLand`, `mapBorder` and `mapDot`, used by the world
+  map only, so that the land's border and the dots have at least 3:1 against what is
+  behind them in light and dark.

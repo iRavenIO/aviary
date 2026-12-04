@@ -24,6 +24,8 @@ struct RunShellPanel: View {
     let run: RunSummary
     /// True in render tests: each shell shows its kept text in place of a live terminal.
     let preview: Bool
+    /// The note after a shell's program set the clipboard (ruling L9).
+    @State private var clipboardNote = TerminalClipboardNote()
 
     private var list: [RunShells.Shell] { shells.shells(of: run.id) }
     private var selected: RunShells.Shell? {
@@ -102,8 +104,15 @@ struct RunShellPanel: View {
                 .padding(Tokens.Spacing.m)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            ShellTerminalScreen(shells: shells, shellId: shell.id)
-                .id(shell.id)
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                ShellTerminalScreen(shells: shells, shellId: shell.id, note: clipboardNote)
+                    .id(shell.id)
+                if let note = clipboardNote.text {
+                    Text(note)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
+            }
         }
     }
 }
@@ -273,18 +282,24 @@ struct ShellPartDivider: View {
 
 /// A shell's SwiftTerm view. It shows the output kept so far, then the new output, and sends
 /// the keys and the screen size. No file drop and no file paste here (ruling J3): those go to
-/// the agent's terminal.
+/// the agent's terminal. It shares the agent's view class, so Option-drag selects and the wheel
+/// scrolls the same way (rulings L9, L10). The shell's OSC 52 sets pass the same guard and the
+/// same kind of gate as the agent's terminal: one write per click that went to the program.
 private struct ShellTerminalScreen: NSViewRepresentable {
     let shells: RunShells
     let shellId: Int
+    let note: TerminalClipboardNote
 
     func makeCoordinator() -> Coordinator { Coordinator(shells: shells, shellId: shellId) }
 
-    func makeNSView(context: Context) -> TerminalView {
-        let view = TerminalView(frame: .zero)
+    func makeNSView(context: Context) -> FileTerminalView {
+        let view = FileTerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
         view.font = NSFont.monospacedSystemFont(ofSize: TerminalLook.fontSize, weight: .regular)
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
+        let gate = TerminalClipboardGate(pasteboard: NSPasteboard.general)
+        gate.onWrite = { [weak note] count in note?.show(characters: count) }
+        view.clipboardGate = gate
         let coordinator = context.coordinator
         Task { @MainActor [weak view] in
             guard let view else { return }
@@ -293,12 +308,14 @@ private struct ShellTerminalScreen: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: TerminalView, context: Context) {
+    func updateNSView(_ view: FileTerminalView, context: Context) {
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
     }
 
-    static func dismantleNSView(_ view: TerminalView, coordinator: Coordinator) {
+    static func dismantleNSView(_ view: FileTerminalView, coordinator: Coordinator) {
         view.terminalDelegate = nil
+        view.clipboardGate = nil
+        view.stopEvents()
         coordinator.disconnect()
     }
 
@@ -316,11 +333,12 @@ private struct ShellTerminalScreen: NSViewRepresentable {
             self.shellId = shellId
         }
 
-        func connect(_ view: TerminalView) {
+        func connect(_ view: FileTerminalView) {
             guard !dismantled, token == nil else { return }
-            token = shells.connectScreen(shellId) { [weak view] data in
-                view?.feed(byteArray: [UInt8](data)[...])
-            }
+            token = shells.connectScreen(
+                shellId,
+                onOutput: { [weak view] data in view?.feed(byteArray: [UInt8](data)[...]) },
+                onClipboard: { [weak view] text in view?.clipboardGate?.offer(text) })
         }
 
         func disconnect() {

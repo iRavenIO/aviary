@@ -20,7 +20,7 @@ import (
 // package run.
 type runHost struct{ mountErr error }
 
-func (h runHost) Mount(string, string, string) error           { return h.mountErr }
+func (h runHost) Mount(string, string, string, run.MountFlags) error           { return h.mountErr }
 func (runHost) Bind(string, string) error                      { return nil }
 func (runHost) MkdirAll(string, fs.FileMode) error             { return nil }
 func (runHost) MkdirOwned(string, fs.FileMode, int, int) error { return nil }

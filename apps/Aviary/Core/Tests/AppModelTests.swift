@@ -10,6 +10,7 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private let lock = NSLock()
     private var _runs: [RunSummary] = []
     private var _images: [ImageSummary] = []
+    private var _autoRebuild = true
     private var _fail: String?
     private var _helloCalls = 0
     private var _listRunsCalls = 0
@@ -115,6 +116,15 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     func listImages() async throws -> [ImageSummary] {
         try check()
         return images
+    }
+    /// The global `images.autoRebuild` the image list answers (ruling L8); true by default.
+    var autoRebuild: Bool {
+        get { lock.withLock { _autoRebuild } }
+        set { lock.withLock { _autoRebuild = newValue } }
+    }
+    func imageList() async throws -> ImageListReply {
+        try check()
+        return ImageListReply(images: images, autoRebuild: autoRebuild)
     }
     func stopRun(_ runId: String) async throws -> RunSummary {
         try check()

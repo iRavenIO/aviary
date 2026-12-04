@@ -20,6 +20,17 @@ import (
 // gives an error that wraps ErrSkipTarget. The result is checked with fstat to
 // be a folder.
 func openFolderBeneath(root, rel string, create bool) (*os.File, error) {
+	return openBeneath(root, rel, create, false)
+}
+
+// makeFoldersBeneath is openFolderBeneath that makes every missing component
+// of rel, not only the last, with mode 0755. A link at any component is still
+// an error that wraps ErrSkipTarget.
+func makeFoldersBeneath(root, rel string) (*os.File, error) {
+	return openBeneath(root, rel, true, true)
+}
+
+func openBeneath(root, rel string, create, createAll bool) (*os.File, error) {
 	comps := strings.Split(rel, "/")
 	for _, c := range comps {
 		if c == "" || c == "." || c == ".." {
@@ -32,7 +43,7 @@ func openFolderBeneath(root, rel string, create bool) (*os.File, error) {
 		return nil, fmt.Errorf("open %s: %w", root, err)
 	}
 	for i, c := range comps {
-		if create && i == len(comps)-1 {
+		if create && (createAll || i == len(comps)-1) {
 			if err := unix.Mkdirat(fd, c, 0o755); err != nil && !errors.Is(err, unix.EEXIST) {
 				_ = unix.Close(fd)
 				return nil, fmt.Errorf("make %s: %w", rel, err)

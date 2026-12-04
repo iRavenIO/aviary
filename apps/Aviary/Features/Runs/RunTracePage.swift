@@ -13,6 +13,8 @@ enum TraceTab: String, CaseIterable, Hashable {
     case changes = "Changes"
     /// The writes to the agent's memory, from its own tool calls.
     case memory = "Memory"
+    /// The run's settings, saved for the project (ruling L1 of the wave 12 plan).
+    case settings = "Settings"
 }
 
 /// The middle and right columns of trace mode (ruling E14): the trace with its switch, and the
@@ -34,6 +36,8 @@ struct RunTracePage: View {
     /// The range, the mode and the window of the lanes: one for all the pages of the run.
     @State private var traceModel: RunTraceModel
     @State private var memoryTab: MemoryTabModel?
+    /// The Settings tab (ruling L1); nil with no daemon.
+    @State private var settingsTab: RunSettingsModel?
     @State private var timeline: RunTimelineModel?
     @State private var network: RunNetworkModel?
     /// The one feed of the open run: every kind, shared by the three readers.
@@ -87,7 +91,10 @@ struct RunTracePage: View {
             terminalClient: changesClient as? any TerminalClient, onResume: onResume,
             fileDrop: (changesClient as? any FileImportClient).map {
                 RunFileDrop(runId: run.id, projectPath: run.cwd, client: $0)
-            }, shells: shells)
+            }, shells: shells,
+            settingsTab: (changesClient as? any RunSettingsClient).map {
+                RunSettingsModel(runId: run.id, projectPath: run.cwd, client: $0)
+            })
     }
 
     /// For tests: models that are already loaded.
@@ -100,8 +107,10 @@ struct RunTracePage: View {
         memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
-        fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
+        fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
+        settingsTab: RunSettingsModel? = nil
     ) {
+        self._settingsTab = State(initialValue: settingsTab)
         self.shells = shells
         self.onResume = onResume
         self._fileDrop = State(initialValue: fileDrop)
@@ -155,7 +164,7 @@ struct RunTracePage: View {
         .onDisappear { feed?.hide() }
         .onChange(of: runActive) { feed?.show(runActive: runActive) }
         .sheet(isPresented: detailShown) { detailSheet }
-        // Ruling I3: every tab takes a drop of files.
+        // Rulings I3 and L11: every tab takes a drop of files or a picture.
         .modifier(
             FileDropTarget(targeted: dropTargeted) { providers in
                 guard fileDrop != nil else { return false }
@@ -210,25 +219,11 @@ struct RunTracePage: View {
         }
     }
 
-    /// Reads the dropped file URLs in the order of the drop and hands them to the model.
+    /// Hands the dropped files, in the order of the drop, or else the dropped picture to the
+    /// model (ruling L11).
     private func take(_ providers: [NSItemProvider]) {
         guard let fileDrop else { return }
-        let running = run.state == .running
-        Task { @MainActor in
-            var urls: [URL] = []
-            for provider in providers {
-                if let url = await Self.url(from: provider) { urls.append(url) }
-            }
-            fileDrop.drop(urls, running: running)
-        }
-    }
-
-    private static func url(from provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                continuation.resume(returning: url)
-            }
-        }
+        fileDrop.drop(providers: providers, running: run.state == .running)
     }
 
     // MARK: The window of a row (ruling E28)
@@ -242,7 +237,7 @@ struct RunTracePage: View {
         switch tab {
         case .timeline: timeline?.rows.map(\.id) ?? []
         case .network: network?.rows.map(\.id) ?? []
-        case .terminal, .changes, .memory: []
+        case .terminal, .changes, .memory, .settings: []
         }
     }
 
@@ -280,6 +275,7 @@ struct RunTracePage: View {
                 },
                 selection: $tab)
             fileDropLine
+            macCopyNoticeLine
             tabContent
                 // Finding F6: a tab gets exactly the space below the tab bar, never more. A tab
                 // whose least size is larger is cut here, so the window, the run list and the
@@ -333,7 +329,24 @@ struct RunTracePage: View {
                 } else {
                     RunTabPlaceholder()
                 }
+            case .settings:
+                if let settingsTab {
+                    RunSettingsTab(
+                        model: settingsTab,
+                        choices: RunSettingChoices(
+                            models: settings?.policy?.agentModels ?? [],
+                            efforts: settings?.policy?.agentEffortLevels ?? []))
+                } else {
+                    RunTabPlaceholder()
+                }
             }
+        }
+    }
+
+    /// Ruling L7: the newest notice of a changed Mac copy; a notice with count 0 hides it.
+    @ViewBuilder private var macCopyNoticeLine: some View {
+        if let notice = MacCopyNotice.latest(in: feed?.events ?? []) {
+            MacCopyNoticeLine(notice: notice)
         }
     }
 
@@ -347,6 +360,7 @@ struct RunTracePage: View {
         if tab == .changes { return "plusminus.circle" }
         if tab == .memory { return "brain" }
         if tab == .terminal { return "terminal" }
+        if tab == .settings { return "slider.horizontal.3" }
         return Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 
@@ -375,7 +389,7 @@ struct RunTracePage: View {
     }
 }
 
-/// The page's drop target for files (ruling I3). A picture of the page (render tests,
+/// The page's drop target for files and pictures (rulings I3, L11). A picture of the page (render tests,
 /// `avStaticLayout`) has none, because a drop target draws only a placeholder there.
 private struct FileDropTarget: ViewModifier {
     let targeted: Binding<Bool>
@@ -386,7 +400,7 @@ private struct FileDropTarget: ViewModifier {
         if staticLayout {
             content
         } else {
-            content.onDrop(of: [.fileURL], isTargeted: targeted, perform: perform)
+            content.onDrop(of: [.fileURL, .image], isTargeted: targeted, perform: perform)
         }
     }
 }

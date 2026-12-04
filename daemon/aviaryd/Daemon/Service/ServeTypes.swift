@@ -163,6 +163,25 @@ protocol AllowRuleAdding: Sendable {
     /// Nil leaves a value, an empty string removes it.
     func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
         -> SetAgentModelReply
+    /// The rows of the run's Settings tab (rulings L1, L2).
+    func runSettings(run: Run) async throws(AviaryError) -> RunSettingsReply
+    /// Saves one key of `RunSettingKey.savable` in the run's project file (ruling L2). The
+    /// request is the client's, unchecked: the service checks every part of it.
+    func setProjectSetting(_ request: SetProjectSettingRequest, run: Run) async throws(AviaryError)
+        -> SetProjectSettingReply
+}
+
+extension AllowRuleAdding {
+    /// A service without settings answers that they are not available.
+    func runSettings(run: Run) async throws(AviaryError) -> RunSettingsReply {
+        throw UnavailableAllow.settingsError
+    }
+
+    func setProjectSetting(_ request: SetProjectSettingRequest, run: Run) async throws(AviaryError)
+        -> SetProjectSettingReply
+    {
+        throw UnavailableAllow.settingsError
+    }
 }
 
 /// Allow before it is wired: it answers that it is not available.
@@ -199,6 +218,11 @@ struct UnavailableAllow: AllowRuleAdding {
 
     static var error: AviaryError {
         AviaryError(.invalidState, message: "Allow is not available in this build of Aviary.")
+    }
+
+    static var settingsError: AviaryError {
+        AviaryError(
+            .invalidState, message: "Run settings are not available in this build of Aviary.")
     }
 }
 
@@ -317,8 +341,14 @@ struct ServeServices: Sendable {
             -> [String] = { _, _ in
                 throw AviaryError(.internal, message: "Giving files to a run is not available.")
             }
-    /// The rows of `listImages`. The default lists nothing.
-    var listImages: @Sendable () async throws(AviaryError) -> [ImageSummary] = { [] }
+    /// The image settings of the Global configuration, read once per `listImages` (ruling L8),
+    /// or nil when the configuration does not load. The default is the keys' own defaults.
+    var globalImageSettings: @Sendable () async -> ImageSettings? = { ImageSettings() }
+    /// The rows of `listImages`, with the age limit of `globalImageSettings`. The default lists
+    /// nothing.
+    var listImages: @Sendable (_ maxAgeDays: Int) async throws(AviaryError) -> [ImageSummary] = {
+        _ in []
+    }
     /// The image builds of ruling T14. The default answers "not available".
     var images: any ImageBuilding = UnavailableImageBuilds()
     /// The credential slots of ruling G14. The default answers "not available".

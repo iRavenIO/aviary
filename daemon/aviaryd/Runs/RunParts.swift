@@ -1,3 +1,4 @@
+import AviaryChanges
 import AviaryCredentials
 import AviaryGateway
 import AviaryImages
@@ -41,6 +42,8 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
     public var exclude: [String]
+    /// `run.filesystem.volumes`: further Mac folders, read-only in the VM (ruling L5).
+    public var volumes: [String]
     /// The image section, `images.maxAgeDays` and the run's pin, frozen with the rest (CF-11).
     public var image: RunImageSettings
     /// The stored `effectiveConfig`, `configOrigins` and `configHash` columns.
@@ -60,8 +63,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
         image: RunImageSettings = RunImageSettings(),
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
-        agentModel: String? = nil, agentEffort: String? = nil
+        agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = []
     ) {
+        self.volumes = volumes
         self.agentModel = agentModel
         self.agentEffort = agentEffort
         self.network = network
@@ -521,6 +525,8 @@ public protocol RunRecords: Sendable {
     func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError)
     /// True when a run of the same project and agent was created after `run` (review M3).
     func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool
+    /// Records the notice that the Mac's copy of the run's folders changed (ruling L7).
+    func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
 }
 
 extension RunRecords {
@@ -531,6 +537,9 @@ extension RunRecords {
     public func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {}
     /// Without a history nothing proves that `run` is the newest, so say there may be one.
     public func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool { true }
+    /// A store that keeps no history keeps no notice.
+    public func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
+    {}
 }
 
 /// A host lifecycle event of a run (E82), next to the moves between Running and Paused.
@@ -613,11 +622,17 @@ public struct RunWorkspaceOutcome: Sendable, Equatable {
     /// The warning about tracked files that match an excluded pattern (amendment A5, plan
     /// ruling T7), or nil. It holds only the printable form of each path.
     public var trackedExcludedWarning: String?
+    /// The further folders cloned into the share (ruling L5), for the run message.
+    public var volumes: [RunVolume]
+    /// The bytes the workspace build copied because the disk could not clone them, 0 when it
+    /// cloned. The further folders share the copy limit with it (review M2).
+    public var copiedBytes: Int64 = 0
 
     public init(
         vmLocalFolders: [String] = [], excludedCount: Int = 0, gitDataRemoved: Bool = false,
-        trackedExcludedWarning: String? = nil
+        trackedExcludedWarning: String? = nil, volumes: [RunVolume] = []
     ) {
+        self.volumes = volumes
         self.vmLocalFolders = vmLocalFolders
         self.excludedCount = excludedCount
         self.gitDataRemoved = gitDataRemoved
@@ -644,10 +659,57 @@ public protocol RunWorkspaces: Sendable {
     func discardRunFolder(_ run: RunID) async throws(AviaryError)
     /// The store of saved agent state (plan ruling T15), or nil when runs keep no state.
     var agentStates: AgentStateStore? { get }
+    /// Checks the further folders `paths` (ruling L5) before the VM boots: the rules of the
+    /// project folder, the guest's refused mount roots, and no overlap with the project folder
+    /// (`mountPath` in the guest) or each other. Throws `shareRefused` naming the folder.
+    func checkVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String
+    ) throws(AviaryError)
+    /// Checks the further folders again and clones them into `vms/<vm-id>/share/volumes/<n>`.
+    /// `copiedBytes` is what the workspace build copied: one copy limit covers both. On a
+    /// failure nothing of them is left behind.
+    func buildVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String, run: RunID, vm: VMID,
+        config: FrozenRunConfig, copiedBytes: Int64
+    ) async throws(AviaryError) -> [RunVolume]
+    /// Deletes `vms/<vm-id>/share/volumes/` of a stopped VM whose folder is kept (review L6).
+    /// A folder that is gone is fine.
+    func discardVolumes(vm: VMID) async throws(AviaryError)
+    /// The Mac folders of a run and their baseline copies, for the watcher of ruling L7: the
+    /// project folder with `runs/<run-id>/baseline`, each further folder with its clone.
+    func macCopyFolders(run: RunID, vm: VMID, projectPath: String, volumes: [RunVolume])
+        -> [MacCopyFolder]
 }
 
 extension RunWorkspaces {
     public var agentStates: AgentStateStore? { nil }
+
+    /// A store that can't share further folders refuses them; none is fine.
+    public func checkVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String
+    ) throws(AviaryError) {
+        if !paths.isEmpty { throw Self.noVolumes }
+    }
+
+    public func buildVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String, run: RunID, vm: VMID,
+        config: FrozenRunConfig, copiedBytes: Int64
+    ) async throws(AviaryError) -> [RunVolume] {
+        if !paths.isEmpty { throw Self.noVolumes }
+        return []
+    }
+
+    /// A store that can't share further folders has none to delete.
+    public func discardVolumes(vm: VMID) async throws(AviaryError) {}
+
+    /// A store that keeps no baseline gives the watcher nothing to compare.
+    public func macCopyFolders(run: RunID, vm: VMID, projectPath: String, volumes: [RunVolume])
+        -> [MacCopyFolder]
+    { [] }
+
+    private static var noVolumes: AviaryError {
+        AviaryError(.invalidState, message: "This build of Aviary can't share further folders.")
+    }
 }
 
 // MARK: VM and channels

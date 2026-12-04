@@ -432,12 +432,13 @@ enum LiveServeServices {
                         guard now == vm else { throw RunCoordinator.notRunningForFiles(id) }
                     })
             },
-            listImages: { () async throws(AviaryError) -> [ImageSummary] in
-                // The age limit is the global one; a list has no project.
-                let maxAge =
-                    (try? resolver.resolve(loader.load(), projectFolder: nil))
-                    .map { ImageSettings($0.config.settings.images).maxAgeDays }
-                    ?? ImageSettings.defaultMaxAgeDays
+            globalImageSettings: {
+                // The global values (ruling L8): a list and the app's base build have no
+                // project. Nil when the configuration does not load.
+                (try? resolver.resolve(loader.load(), projectFolder: nil))
+                    .map { ImageSettings($0.config.settings.images) }
+            },
+            listImages: { (maxAge: Int) async throws(AviaryError) -> [ImageSummary] in
                 // The base of the one agent and the one base definition of v1 (ruling K2).
                 let bases = [
                     baseExpectation(ForegroundArguments.firstVersionAgent, EffectiveImage.linuxBase)
@@ -585,7 +586,7 @@ struct LiveAllowRules: AllowRuleAdding {
     /// One at a time: an add and a remove each read the project file, change the gateway and
     /// write the file, so two of them at once would lose one edit (review L6). Copies of this
     /// value share the gate.
-    private let gate = AsyncGate()
+    let gate = AsyncGate()
 
     func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
         -> AllowRuleReply
@@ -974,7 +975,7 @@ struct LiveAllowRules: AllowRuleAdding {
             attrs: ["note": .string(note), "ruleId": .string(ruleId), "host": .string(host)])
     }
 
-    private func writeEvent(run: RunID, summary: String, attrs: [String: RecordJSON]) async {
+    func writeEvent(run: RunID, summary: String, attrs: [String: RecordJSON]) async {
         guard let database else { return }
         let event = Event(
             runId: run, id: 0, ts: Date().epochMicroseconds, kind: .system, source: .hostVM,
@@ -988,29 +989,70 @@ struct LiveAllowRules: AllowRuleAdding {
     }
 }
 
-/// Reads and sets one scalar key of `run.agent` in a project file's text: `skipPermissions`
-/// (amendment C18), `model` and `effort` (amendment C33), keeping every other line. A present
-/// line `key: value` is rewritten in place or, for a removal, taken out; a missing key is added
-/// under the deepest of `run` and `agent` that exists, or at the end of the file. Anything
-/// unusual (a flow mapping, a value of another type, a value on more than one line) is refused.
+/// Reads and sets one key `run.<section>.<key>` in a project file's text: `run.agent`'s
+/// `skipPermissions` (amendment C18), `model` and `effort` (amendment C33), and the keys of
+/// `setProjectSetting` (ruling L2), keeping every other line and comment. A present key is
+/// rewritten in place or, for a removal, taken out; a missing key is added under the deepest of
+/// `run` and `<section>` that exists, or at the end of the file. A scalar is written on the
+/// key's line; a list as a flow sequence on the key's line, and a block sequence's item lines
+/// are replaced. Anything unusual (a flow mapping, a value of another type, a value on more
+/// than one line, an anchor or alias) is refused. Every edit is parsed again before it is
+/// returned: the key must hold exactly the value, and nothing else in the file may differ.
 enum AgentPermissionFile {
-    /// A value to write. A string is written in double quotes; callers pass only values that
-    /// `AgentModelValue.isValid` accepts, so it holds no quote, backslash or line break.
+    /// A value to write. A string is written in double quotes with `\` and `"` escaped; one
+    /// with a control character or a YAML line break is refused.
     enum Scalar: Equatable {
         case bool(Bool)
         case string(String)
+        case int(Int)
+        case list([String])
 
-        var yaml: String {
+        var yaml: String? {
             switch self {
-            case .bool(let value): value ? "true" : "false"
-            case .string(let value): "\"" + value + "\""
+            case .bool(let value): return value ? "true" : "false"
+            case .int(let value): return String(value)
+            case .string(let value): return Self.quoted(value)
+            case .list(let items):
+                var parts: [String] = []
+                for item in items {
+                    guard let text = Self.quoted(item) else { return nil }
+                    parts.append(text)
+                }
+                return "[" + parts.joined(separator: ", ") + "]"
             }
+        }
+
+        /// A YAML double-quoted scalar, or nil for text that no single line can hold safely.
+        static func quoted(_ text: String) -> String? {
+            guard !ProjectSettingLimits.hasControl(text) else { return nil }
+            var out = "\""
+            for character in text {
+                switch character {
+                case "\\": out += "\\\\"
+                case "\"": out += "\\\""
+                default: out.append(character)
+                }
+            }
+            return out + "\""
         }
 
         func matches(_ node: ConfigNode?) -> Bool {
             switch self {
-            case .bool(let value): node?.bool == value
-            case .string(let value): node?.string == value
+            case .bool(let value): return node?.bool == value
+            case .string(let value): return node?.string == value
+            case .int(let value): return node?.int == value
+            case .list(let items):
+                guard let sequence = node?.sequence else { return false }
+                return sequence.map(\.string) == items.map { Optional($0) }
+            }
+        }
+
+        func fits(_ node: ConfigNode) -> Bool {
+            switch self {
+            case .bool: return node.bool != nil
+            case .string: return node.string != nil
+            case .int: return node.int != nil
+            case .list: return node.sequence != nil
             }
         }
     }
@@ -1019,16 +1061,22 @@ enum AgentPermissionFile {
         node("skipPermissions", in: text, url: url)?.bool
     }
 
-    /// The string value of `run.agent.<key>`, or nil when the key is missing or not a string.
-    static func string(_ key: String, in text: String, url: URL) -> String? {
-        node(key, in: text, url: url)?.string
+    /// The string value of `run.<section>.<key>`, or nil when the key is missing or not a
+    /// string.
+    static func string(_ key: String, section: String = "agent", in text: String, url: URL)
+        -> String?
+    {
+        node(key, section: section, in: text, url: url)?.string
     }
 
-    private static func node(_ key: String, in text: String, url: URL) -> ConfigNode? {
+    /// The node of `run.<section>.<key>`, or nil when the text does not parse or lacks it.
+    static func node(_ key: String, section: String = "agent", in text: String, url: URL)
+        -> ConfigNode?
+    {
         guard let root = try? YamsParser().parse(Data(text.utf8), fileURL: url).root else {
             return nil
         }
-        return root.node(at: KeyPath(keys: "run", "agent", key))
+        return root.node(at: KeyPath(keys: "run", section, key))
     }
 
     static func setting(skipPermissions value: Bool, in text: String, path file: String)
@@ -1037,12 +1085,22 @@ enum AgentPermissionFile {
         try setting("skipPermissions", to: .bool(value), in: text, path: file)
     }
 
-    /// The text with `run.agent.<key>` set to `value`, or removed when `value` is nil.
-    static func setting(_ key: String, to value: Scalar?, in text: String, path file: String)
-        throws(AviaryError) -> String
-    {
-        func refuse(_ reason: String) -> AviaryError { Self.refuse(reason, key: key) }
-        func layout() -> AviaryError { Self.layout(key: key) }
+    /// The text with `run.<section>.<key>` set to `value`, or removed when `value` is nil.
+    static func setting(
+        _ key: String, section: String = "agent", to value: Scalar?, in text: String,
+        path file: String
+    ) throws(AviaryError) -> String {
+        let keys = ["run", section, key]
+        let dotted = keys.joined(separator: ".")
+        func refuse(_ reason: String) -> AviaryError { Self.refuse(reason, key: dotted) }
+        func layout() -> AviaryError { Self.layout(key: dotted) }
+        let written: String?
+        if let value {
+            guard let yaml = value.yaml else { throw refuse("the value cannot be written safely") }
+            written = yaml
+        } else {
+            written = nil
+        }
         let url = URL(fileURLWithPath: file)
         // Characters that some YAML readers take for a line break and others do not, so the
         // lines Aviary counts may not be the lines the parser counts (review L6).
@@ -1066,57 +1124,101 @@ enum AgentPermissionFile {
 
         var found: [ConfigNode.Entry] = []
         var node: ConfigNode? = root
-        let keys = ["run", "agent", key]
         for name in keys {
             guard let entry = node?.entry(name) else { break }
             found.append(entry)
             node = entry.value
         }
-        try refuseAnchors(lines, found: found, key: key)
+        try refuseAnchors(lines, found: found, key: dotted)
         if found.count == 3 {
             let stored = found[2].value
             let fits: Bool
-            switch value {
-            case .bool: fits = stored.bool != nil
-            case .string: fits = stored.string != nil
-            case nil: fits = stored.bool != nil || stored.string != nil
+            if stored.isNull {
+                // `key:` with no value, `~` or `null` is replaced or removed (review L7).
+                fits = true
+            } else if let value {
+                fits = value.fits(stored)
+            } else {
+                fits =
+                    stored.bool != nil || stored.string != nil || stored.int != nil
+                    || stored.sequence != nil
             }
             guard fits else { throw layout() }
             let at = found[2].keyMark.line - 1
-            // The value is on the key's line, so one line holds all of it.
-            guard at >= 0, at < lines.count, stored.mark.line == found[2].keyMark.line else {
-                throw layout()
-            }
+            guard at >= 0, at < lines.count else { throw layout() }
             let line = lines[at]
             let indent = line.prefix(while: { $0 == " " })
             let rest = line.dropFirst(indent.count)
             guard rest.hasPrefix(key + ":") else { throw layout() }
-            let after = rest.dropFirst(key.count + 1).drop(while: { $0 == " " })
-            guard !after.isEmpty, !after.hasPrefix("#") else { throw layout() }
-            let tail = after.drop(while: { $0 != " " })
-            guard tail.allSatisfy({ $0 == " " }) || tail.drop(while: { $0 == " " }).hasPrefix("#")
-            else { throw layout() }
-            if let value {
-                lines[at] = indent + key + ": " + value.yaml + tail
+            let after = rest.dropFirst(key.count + 1)
+            // The item lines of a block sequence below the key, replaced with the key's line.
+            var itemLines: [Int] = []
+            let tail: Substring
+            if let items = stored.sequence, stored.mark.line != found[2].keyMark.line {
+                // Only a comment may follow the key on its line.
+                let trimmed = after.drop(while: { $0 == " " })
+                guard trimmed.isEmpty || trimmed.hasPrefix("#") else { throw layout() }
+                tail = trimmed.isEmpty ? "" : " " + trimmed
+                for item in items {
+                    let index = item.mark.line - 1
+                    guard index > at, index < lines.count, !itemLines.contains(index),
+                        lines[index].drop(while: { $0 == " " }).hasPrefix("-")
+                    else { throw layout() }
+                    itemLines.append(index)
+                }
+            } else if stored.isNull, case let body = after.drop(while: { $0 == " " }),
+                body.isEmpty || body.hasPrefix("#")
+            {
+                // `key:` with nothing after it but a comment, which stays.
+                tail = body.isEmpty ? "" : " " + body
             } else {
-                // A removal that empties `agent`, and then `run`, takes their lines too: the
-                // schema refuses an `agent:` or `run:` with nothing under it.
-                var drop = [at]
+                // The value is on the key's line, so one line holds all of it.
+                guard stored.mark.line == found[2].keyMark.line else { throw layout() }
+                let body = after.drop(while: { $0 == " " })
+                guard !body.isEmpty, !body.hasPrefix("#"), !body.hasPrefix("|"),
+                    !body.hasPrefix(">")
+                else { throw layout() }
+                guard let comment = commentStart(body) else { throw layout() }
+                // The spaces before a comment stay with it.
+                let valueEnd =
+                    body[..<comment].lastIndex(where: { $0 != " " }).map { body.index(after: $0) }
+                    ?? comment
+                tail = body[valueEnd...]
+            }
+            if let written {
+                lines[at] = indent + key + ": " + written + tail
+                for index in itemLines.sorted(by: >) { lines.remove(at: index) }
+            } else {
+                // A removal that empties the section, and then `run`, takes their lines too:
+                // the schema refuses a section or a `run:` with nothing under it. A comment at
+                // the end of such a line stays, on a line of its own (review L7).
+                var drop = [at] + itemLines
                 if found[1].value.entries?.count == 1 {
-                    drop.append(found[1].keyMark.line - 1)
-                    if found[0].value.entries?.count == 1 { drop.append(found[0].keyMark.line - 1) }
+                    var emptied = [found[1].keyMark.line - 1]
+                    if found[0].value.entries?.count == 1 {
+                        emptied.append(found[0].keyMark.line - 1)
+                    }
+                    for index in emptied {
+                        guard index >= 0, index < lines.count else { throw layout() }
+                        if let comment = trailingComment(lines[index]) {
+                            let indent = lines[index].prefix(while: { $0 == " " })
+                            lines[index] = String(indent) + comment
+                        } else {
+                            drop.append(index)
+                        }
+                    }
                 }
                 for index in drop.sorted(by: >) {
                     guard index >= 0, index < lines.count else { throw layout() }
                     lines.remove(at: index)
                 }
             }
-        } else if value == nil {
+        } else if written == nil {
             // Nothing to remove.
             return text
-        } else if found.isEmpty, let value {
-            lines += ["run:", "  agent:", "    \(key): \(value.yaml)"]
-        } else if let value {
+        } else if found.isEmpty, let written {
+            lines += ["run:", "  \(section):", "    \(key): \(written)"]
+        } else if let written {
             let entry = found[found.count - 1]
             let indent: Int
             if let first = entry.value.entries?.first {
@@ -1131,22 +1233,66 @@ enum AgentPermissionFile {
             for (depth, name) in missing.enumerated() {
                 let pad = String(repeating: " ", count: indent + 2 * depth)
                 added.append(
-                    depth == missing.count - 1 ? pad + name + ": " + value.yaml : pad + name + ":")
+                    depth == missing.count - 1 ? pad + name + ": " + written : pad + name + ":")
             }
             let keyLine = entry.keyMark.line - 1
             guard keyLine >= 0, keyLine < lines.count else { throw layout() }
             lines.insert(contentsOf: added, at: keyLine + 1)
         }
         let edited = lines.isEmpty ? "" : lines.joined(separator: separator) + separator
+        let path = KeyPath(keys: "run", section, key)
         guard let new = try? YamsParser().parse(Data(edited.utf8), fileURL: url).root,
-            value.map({ $0.matches(new.node(at: KeyPath(keys: "run", "agent", key))) })
-                ?? (new.node(at: KeyPath(keys: "run", "agent", key)) == nil),
-            without(root, key: key).isEqualIgnoringMarks(to: without(new, key: key))
+            value.map({ $0.matches(new.node(at: path)) }) ?? (new.node(at: path) == nil),
+            without(root, keys: keys).isEqualIgnoringMarks(to: without(new, keys: keys))
         else { throw layout() }
         return edited
     }
 
-    /// Refuses a YAML anchor or alias on the `run` line or anywhere in the `agent` block: an
+    /// Where a comment starts in `body`, the text after `key:` with its leading spaces gone:
+    /// the index of a `#` after a space outside quotes, or `endIndex` when there is none. Nil
+    /// when a quote is not closed on the line.
+    static func commentStart(_ body: Substring) -> Substring.Index? {
+        var single = false
+        var double = false
+        var escaped = false
+        var previous: Character = " "
+        var index = body.startIndex
+        while index < body.endIndex {
+            let character = body[index]
+            if double {
+                if escaped {
+                    escaped = false
+                } else if character == "\\" {
+                    escaped = true
+                } else if character == "\"" {
+                    double = false
+                }
+            } else if single {
+                // `''` inside single quotes is one quote: it closes and opens again.
+                if character == "'" { single = false }
+            } else if character == "\"" {
+                double = true
+            } else if character == "'" {
+                single = true
+            } else if character == "#", previous == " " || previous == "\t" {
+                return index
+            }
+            previous = character
+            index = body.index(after: index)
+        }
+        return single || double ? nil : body.endIndex
+    }
+
+    /// The comment at the end of a `name:` line with no value, or nil when it has none.
+    static func trailingComment(_ line: String) -> String? {
+        let content = line.drop(while: { $0 == " " })
+        guard let colon = content.firstIndex(of: ":") else { return nil }
+        let body = content[content.index(after: colon)...].drop(while: { $0 == " " })
+        guard body.hasPrefix("#") else { return nil }
+        return String(body)
+    }
+
+    /// Refuses a YAML anchor or alias on the `run` line or anywhere in the section's block: an
     /// alias there would stand for text Aviary does not see.
     private static func refuseAnchors(
         _ lines: [String], found: [ConfigNode.Entry], key: String
@@ -1154,9 +1300,9 @@ enum AgentPermissionFile {
         var scan: [Int] = []
         if let run = found.first { scan.append(run.keyMark.line - 1) }
         if found.count >= 2 {
-            let agent = found[1]
-            let start = agent.keyMark.line - 1
-            let indent = agent.keyMark.column - 1
+            let section = found[1]
+            let start = section.keyMark.line - 1
+            let indent = section.keyMark.column - 1
             var end = start
             var index = start + 1
             while index < lines.count {
@@ -1173,7 +1319,7 @@ enum AgentPermissionFile {
         }
         for index in scan where index >= 0 && index < lines.count {
             if hasAnchorOrAlias(lines[index]) {
-                throw refuse("run.agent uses a YAML anchor or alias", key: key)
+                throw refuse("the section uses a YAML anchor or alias", key: key)
             }
         }
     }
@@ -1195,9 +1341,9 @@ enum AgentPermissionFile {
         return false
     }
 
-    /// `root` without `run.agent.<key>`, and without `run.agent` and `run` when that leaves them
-    /// empty or null.
-    private static func without(_ root: ConfigNode, key: String) -> ConfigNode {
+    /// `root` without the key at `keys`, and without its section and `run` when that leaves
+    /// them empty or null.
+    private static func without(_ root: ConfigNode, keys: [String]) -> ConfigNode {
         func pruned(_ node: ConfigNode, _ keys: ArraySlice<String>) -> ConfigNode? {
             guard let key = keys.first else { return nil }
             guard let entries = node.entries else { return node }
@@ -1215,7 +1361,7 @@ enum AgentPermissionFile {
             }
             return ConfigNode(.mapping(kept), mark: node.mark)
         }
-        let result = pruned(root, ["run", "agent", key][...]) ?? root
+        let result = pruned(root, keys[...]) ?? root
         // An empty file is a null root; it equals a mapping with no entries.
         return result.isNull ? ConfigNode(.mapping([]), mark: result.mark) : result
     }
@@ -1223,16 +1369,16 @@ enum AgentPermissionFile {
     private static func refuse(_ reason: String, key: String) -> AviaryError {
         AviaryError(
             .invalidState,
-            message: "The project file was not changed, because \(reason). Set "
-                + "run.agent.\(key) in the file by hand.")
+            message: "The project file was not changed, because \(reason). Set \(key) in the "
+                + "file by hand.")
     }
 
     private static func layout(key: String) -> AviaryError {
         AviaryError(
             .invalidState,
             message:
-                "The project file has a layout Aviary cannot edit. Set run.agent.\(key) "
-                + "in the file by hand.")
+                "The project file has a layout Aviary cannot edit. Set \(key) in the file by hand."
+        )
     }
 }
 

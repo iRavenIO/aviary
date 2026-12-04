@@ -144,9 +144,11 @@ struct RunTimelineTab: View {
         trace.select(TraceLanes.turnRange(events: events, turn: turn))
     }
 
-    /// Scrolls to the row of an event, or to the nearest row after it when filters hide it.
+    /// Scrolls to the row of an event, or to the nearest row after it when filters hide it. The
+    /// rows are newest first (ruling L13), so the nearest after is the smallest id from `id` on.
     private func scroll(toEvent id: Int) {
-        let row = model.rows.first { $0.id >= id } ?? model.rows.last
+        let row =
+            model.rows.filter { $0.id >= id }.min { $0.id < $1.id } ?? model.rows.first
         guard let row else { return }
         scrollRequest = ScrollRequest(
             id: TimelineItem.rowKey(row.id), serial: (scrollRequest?.serial ?? 0) + 1)
@@ -224,13 +226,11 @@ struct RunTimelineTab: View {
         } else if model.rows.isEmpty {
             message(emptyText)
         } else {
-            if model.droppedCount > 0 {
-                Text(EventTabText.dropped(model.droppedCount, noun: "events"))
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textTertiary)
-            }
+            // Newest first (ruling L13): the list follows at the top, and the note of the
+            // dropped oldest events stands at the bottom, the oldest end.
+            let repeated = TimeRail.repeatedTimes(model.rows.map { (id: $0.id, time: $0.time) })
             FollowingList(
-                lastId: model.rows.last?.id, newCount: model.newEventCount,
+                newestId: model.rows.first?.id, newCount: model.newEventCount,
                 scrollRequest: scrollRequest, follows: trace.timeRange == nil,
                 onFollowing: { model.setFollowing($0) },
                 content: {
@@ -240,9 +240,17 @@ struct RunTimelineTab: View {
                             TurnDivider(turn: turn)
                         case .row(let row):
                             TimelineRow(
-                                content: EventRowMapper.content(row), onOpen: { onOpen(row.id) },
+                                content: EventRowMapper.content(row),
+                                showsTime: !repeated.contains(row.id),
+                                onOpen: { onOpen(row.id) },
                                 onSelectTurn: row.turn.map { turn in { selectTurn(turn) } })
                         }
+                    }
+                    if model.droppedCount > 0 {
+                        Text(EventTabText.dropped(model.droppedCount, noun: "events"))
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textTertiary)
+                            .padding(.vertical, Tokens.Spacing.s)
                     }
                 })
         }

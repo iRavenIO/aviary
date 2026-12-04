@@ -15,10 +15,12 @@ struct ConfigCommand: ParsableCommand {
 /// 30); a Release build always reads `~/.aviary`.
 struct RootOption: ParsableArguments {
     #if DEBUG
+        // Hidden, so the help and the reference (ruling L4) are the same in Debug and Release.
         @Option(
             name: .long,
             help: ArgumentHelp(
-                "Use this folder instead of ~/.aviary (Debug builds only).", valueName: "dir"))
+                "Use this folder instead of ~/.aviary (Debug builds only). Default: ~/.aviary.",
+                valueName: "dir", visibility: .hidden))
         var root: String?
     #endif
 
@@ -148,15 +150,23 @@ extension ConfigCommand {
             abstract: "Print the project's file, or the effective configuration for the "
                 + "current folder.")
 
-        @Option(help: "The agent. Only claude-code in this version.")
+        @Option(
+            name: [.customShort("a"), .long],
+            help: ArgumentHelp(
+                "The agent whose configuration is shown. Only claude-code in this version. "
+                    + "Default: claude-code.",
+                valueName: "id"))
         var agent: String?
 
-        @Flag(help: "Print the effective configuration for the current folder.")
+        @Flag(
+            help: ArgumentHelp(
+                "Print the effective configuration for the current folder, all levels merged. "
+                    + "Default: off, the project's file is printed."))
         var effective = false
 
         // Spec is silent on --origins without --effective; a file's own keys all come from that
         // file, so --origins shows the effective configuration with each key's origin.
-        @Flag(help: "Print each key's origin. Implies --effective.")
+        @Flag(help: "Print the level each key comes from. Implies --effective. Default: off.")
         var origins = false
 
         @OptionGroup var rootOption: RootOption
@@ -233,7 +243,10 @@ extension ConfigCommand {
         static let configuration = CommandConfiguration(
             abstract: "Validate a file, or every file under ~/.aviary, and print diagnostics.")
 
-        @Argument(help: "The file to validate. Without it, every configuration file.")
+        @Argument(
+            help: ArgumentHelp(
+                "The file to validate. Default: every configuration file under ~/.aviary.",
+                valueName: "file"))
         var file: String?
 
         @OptionGroup var rootOption: RootOption
@@ -305,10 +318,13 @@ extension ConfigCommand {
         static let configuration = CommandConfiguration(
             abstract: "Open the project's (or the named) file in $EDITOR, validating on exit.")
 
-        @Flag(help: "Edit the Global file.")
+        @Flag(help: "Edit the Global file instead of the project's. Default: off.")
         var global = false
 
-        @Option(help: "Edit an agent's file. Not available in this version.")
+        @Option(
+            help: ArgumentHelp(
+                "Edit the file of this agent. Not available in this version. Default: none.",
+                valueName: "id"))
         var agent: String?
 
         @OptionGroup var rootOption: RootOption

@@ -200,3 +200,130 @@ public struct NetworkDestination: Codable, Sendable, Equatable {
         self.blocked = blocked
     }
 }
+
+/// The notice that the Mac's copy of a run's folders changed after the run started (ruling L7,
+/// amendment C39). The daemon sends it as a `system` event of the run, on the event stream the
+/// app already reads with `events`; `attrs` holds the notice under the note `mac-copy-changed`.
+/// Protocol 16. It names at most `maxPaths` paths, each relative to its folder; `count` is the
+/// number of files that differ, which may be more.
+public struct MacCopyChange: Codable, Sendable, Equatable {
+    /// The `note` of the event's `attrs`.
+    public static let note = "mac-copy-changed"
+    /// The most paths one notice names.
+    public static let maxPaths = 20
+    /// The highest count a notice may carry. Spec is silent: ten times the scan limit of a
+    /// folder (200,000 entries) for the project folder and its further folders.
+    public static let maxCount = 2_000_000
+    /// The longest folder or relative path, in bytes.
+    public static let maxPathBytes = 1024
+
+    /// One changed file.
+    public struct Path: Codable, Sendable, Equatable {
+        /// The Mac folder the file is in: the project folder or a further folder, absolute.
+        public var folder: String
+        /// The file's path relative to `folder`, with `/` between its parts.
+        public var path: String
+
+        public init(folder: String, path: String) {
+            self.folder = folder
+            self.path = path
+        }
+
+        /// True when the folder is absolute and the path relative, with no empty, `.` or `..`
+        /// part, within the length and with no control character.
+        public var isValid: Bool {
+            guard folder.hasPrefix("/"), folder.utf8.count <= MacCopyChange.maxPathBytes,
+                !ProjectSettingLimits.hasControl(folder), !path.isEmpty,
+                path.utf8.count <= MacCopyChange.maxPathBytes,
+                !ProjectSettingLimits.hasControl(path), !path.hasPrefix("/")
+            else { return false }
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            return !parts.contains { $0.isEmpty || $0 == "." || $0 == ".." }
+        }
+    }
+
+    public var runId: String
+    /// How many files differ from the run's baseline, at least `paths.count`.
+    public var count: Int
+    /// At most `maxPaths` of them.
+    public var paths: [Path]
+
+    public init(runId: String, count: Int, paths: [Path]) {
+        self.runId = runId
+        self.count = count
+        self.paths = paths
+    }
+
+    /// A notice for `changed`, cut to its first `maxPaths` paths; `count` is all of them.
+    public init(runId: String, changed: [Path]) {
+        self.init(
+            runId: runId, count: min(changed.count, Self.maxCount),
+            paths: Array(changed.prefix(Self.maxPaths)))
+    }
+
+    /// The first rule the notice breaks, as an `invalidState` error; nil when it is sound. The
+    /// daemon checks before it sends and the client after it decodes.
+    public var violation: AviaryError? {
+        if RunID(rawValue: runId) == nil {
+            return AviaryError(.invalidState, message: "The notice names no valid run.")
+        }
+        if paths.count > Self.maxPaths {
+            return AviaryError(
+                .invalidState, message: "A notice may name at most \(Self.maxPaths) paths.")
+        }
+        if count < paths.count || count > Self.maxCount {
+            return AviaryError(.invalidState, message: "The notice's count is out of range.")
+        }
+        if !paths.allSatisfy(\.isValid) {
+            return AviaryError(.invalidState, message: "The notice holds a path that is not valid.")
+        }
+        return nil
+    }
+
+    /// The event's `attrs`: `note`, `count` and `paths` (objects with `folder` and `path`).
+    public var attrs: RecordJSON {
+        .object([
+            "note": .string(Self.note),
+            "count": .int(Int64(count)),
+            "paths": .array(
+                paths.map { .object(["folder": .string($0.folder), "path": .string($0.path)]) }),
+        ])
+    }
+
+    /// The `system` event that carries the notice; the store gives it its id.
+    public func event(at ts: EpochMicroseconds) -> Event? {
+        guard violation == nil, let id = RunID(rawValue: runId) else { return nil }
+        let summary =
+            "The Mac's copy changed after this run started: \(count) "
+            + (count == 1 ? "file" : "files")
+        return Event(
+            runId: id, id: 0, ts: ts, kind: .system, source: .hostVM, trust: .host,
+            summary: summary, status: .ok, attrs: attrs)
+    }
+
+    /// The notice an event carries, or nil when the event is no such notice or breaks a limit.
+    /// Only the daemon writes it: an event from another source (`av-proxy` may write system
+    /// events and chooses their `note`) or with another trust is never a notice (review L1).
+    public init?(event: Event) {
+        guard event.kind == .system, event.source == .hostVM, event.trust == .host,
+            case .object(let attrs)? = event.attrs,
+            case .string(Self.note)? = attrs["note"], case .int(let count)? = attrs["count"],
+            case .array(let items)? = attrs["paths"], items.count <= Self.maxPaths,
+            let count = Int(exactly: count)
+        else { return nil }
+        var paths: [Path] = []
+        for item in items {
+            guard case .object(let fields) = item, case .string(let folder)? = fields["folder"],
+                case .string(let path)? = fields["path"]
+            else { return nil }
+            paths.append(Path(folder: folder, path: path))
+        }
+        self.init(runId: event.runId.rawValue, count: count, paths: paths)
+        if violation != nil { return nil }
+    }
+
+    /// The notices of a page of events, oldest first.
+    public static func notices(in events: [Event]) -> [MacCopyChange] {
+        events.compactMap { MacCopyChange(event: $0) }
+    }
+}

@@ -9,12 +9,13 @@ import Testing
 @MainActor @Suite struct TimelineTraceTests {
     private static func step(
         _ id: Int, _ kind: EventKind, _ summary: String, turn: Int = 1, toolUseId: String? = nil,
-        status: EventStatus = .ok, extra: [String: RecordJSON] = [:]
+        status: EventStatus = .ok, extra: [String: RecordJSON] = [:], at seconds: Int = 0
     ) -> Event {
         var attrs: [String: RecordJSON] = ["turn": .int(Int64(turn))]
         for (key, value) in extra { attrs[key] = value }
         var event = EventFixtures.event(
-            id, kind: kind, summary: summary, status: status, trust: .agent, attrs: attrs)
+            id, kind: kind, summary: summary, status: status, trust: .agent, attrs: attrs,
+            at: seconds)
         event.toolUseId = toolUseId
         return event
     }
@@ -45,16 +46,16 @@ import Testing
         let model = await make([
             Self.step(1, .user, "Fix it"), Self.call(2, "a"), Self.result(3, "a"),
         ])
-        #expect(model.rows.map(\.id) == [1, 2])
-        let tool = model.rows[1]
+        #expect(model.rows.map(\.id) == [2, 1])
+        let tool = model.rows[0]
         #expect(tool.summary == "Bash {\"command\":\"ls\"} \u{2192} file1 file2")
         #expect(!tool.isRunning && !tool.isError && tool.isIndented)
     }
 
     @Test func aCallWithoutAResultRunsOnlyWhileTheRunIsActive() async {
         let events = [Self.step(1, .user, "Fix it"), Self.call(2, "a")]
-        #expect(await make(events).rows[1].isRunning)
-        #expect(await make(events, active: false).rows[1].isRunning == false)
+        #expect(await make(events).rows[0].isRunning)
+        #expect(await make(events, active: false).rows[0].isRunning == false)
     }
 
     @Test func anErrorResultMakesTheRowRed() async {
@@ -83,11 +84,41 @@ import Testing
             EventFixtures.net(5), Self.step(6, .assistant, "d", turn: 2),
         ])
         let ids = model.items.map(\.id)
+        // Newest first (ruling L13): each divider stands above the newest row of its turn.
         #expect(
             ids == [
-                "event-1", "turn-1", "event-2", "event-3", "turn-2", "event-4", "event-5",
-                "event-6",
+                "turn-2", "event-6", "event-5", "event-4", "turn-1", "event-3", "event-2",
+                "event-1",
             ])
+    }
+
+    /// A network row whose time falls between two turns ends the newer turn's block, just
+    /// above the older turn's divider.
+    @Test func aNetworkRowBetweenTwoTurnsSitsAboveTheOlderDivider() async {
+        var net = EventFixtures.net(9)
+        net.ts = EventFixtures.base + 25_000_000
+        let model = await make([
+            Self.step(1, .user, "a", turn: 1, at: 10),
+            Self.step(2, .assistant, "b", turn: 1, at: 20),
+            Self.step(3, .user, "c", turn: 2, at: 30),
+            Self.step(4, .assistant, "d", turn: 2, at: 40),
+            net,
+        ])
+        #expect(
+            model.items.map(\.id) == [
+                "turn-2", "event-4", "event-3", "event-9", "turn-1", "event-2", "event-1",
+            ])
+    }
+
+    /// A turn gets one divider only, even when a row of it is sorted into another turn.
+    @Test func aTurnHasOneDividerEvenWhenItsRowsInterleave() async {
+        let model = await make([
+            Self.step(1, .user, "a", turn: 1, at: 10), Self.step(2, .user, "b", turn: 2, at: 20),
+            Self.step(3, .assistant, "late", turn: 1, at: 30),
+        ])
+        let ids = model.items.map(\.id)
+        #expect(ids == ["turn-1", "event-3", "turn-2", "event-2", "event-1"])
+        #expect(Set(ids).count == ids.count)
     }
 
     @Test func sideCallsAreHiddenBehindTheToggle() async {
@@ -96,9 +127,9 @@ import Testing
             Self.step(2, .assistant, "title", extra: ["side": .int(1)]),
             Self.step(3, .assistant, "answer"),
         ])
-        #expect(model.rows.map(\.id) == [1, 3])
+        #expect(model.rows.map(\.id) == [3, 1])
         model.showSideCalls = true
-        #expect(model.rows.map(\.id) == [1, 2, 3])
+        #expect(model.rows.map(\.id) == [3, 2, 1])
     }
 
     @Test func scopesSplitAgentAndNetwork() async {
@@ -108,7 +139,7 @@ import Testing
         ])
         #expect(model.rows.count == 4)
         model.scope = .agent
-        #expect(model.rows.map(\.id) == [2, 4])
+        #expect(model.rows.map(\.id) == [4, 2])
         model.scope = .network
         #expect(model.rows.map(\.id) == [3])
         #expect(model.rows.allSatisfy { !$0.isAgentStep })
@@ -125,7 +156,7 @@ import Testing
             client: client, sharing: feed, runActive: true, timeZone: EventFixtures.utc)
         await feed.fetch()
         #expect(client.requestCount == 1)
-        #expect(timeline.rows.map(\.id) == [1, 2])
+        #expect(timeline.rows.map(\.id) == [2, 1])
         #expect(network.rows.map(\.id) == [2])
         // A shared model leaves the timer to the page.
         timeline.show()

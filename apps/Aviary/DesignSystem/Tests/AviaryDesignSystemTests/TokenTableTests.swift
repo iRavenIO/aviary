@@ -59,6 +59,13 @@ private let fixtureTimeline: [(stem: String, bg: String, text: String, lane: Str
     ("Alert", "#CF4344", "#FFFFFF", "#F14E4F"),
 ]
 
+/// The world map tokens. Amendment C40 (ruling L12) adds them to table 4.2.
+private let fixtureMap: [(name: String, dark: String, light: String)] = [
+    ("mapLand", "#3A4058", "#C9C7D6"),
+    ("mapBorder", "#6A7394", "#86839A"),
+    ("mapDot", "#A27BF0", "#5B2FC2"),
+]
+
 @Suite struct TokenTableTests {
     private func token(_ name: String) -> ColorToken? {
         Tokens.allColors.first { $0.name == name }
@@ -66,6 +73,14 @@ private let fixtureTimeline: [(stem: String, bg: String, text: String, lane: Str
 
     @Test func table42MatchesTheSpecification() {
         for row in fixture42 {
+            let t = token(row.name)
+            #expect(t?.dark == row.dark, "\(row.name) dark")
+            #expect(t?.light == row.light, "\(row.name) light")
+        }
+    }
+
+    @Test func mapTokensMatchAmendmentC40() {
+        for row in fixtureMap {
             let t = token(row.name)
             #expect(t?.dark == row.dark, "\(row.name) dark")
             #expect(t?.light == row.light, "\(row.name) light")
@@ -92,7 +107,7 @@ private let fixtureTimeline: [(stem: String, bg: String, text: String, lane: Str
         // Plus laneToolFailed and stateRunning, which have no row in the fixtures.
         let expected =
             fixture42.count + fixture43Single.count + 2 * fixtureTimeline.count
-            + fixtureTimeline.filter { $0.lane != nil }.count + 1 + 1
+            + fixtureTimeline.filter { $0.lane != nil }.count + 1 + 1 + fixtureMap.count
         #expect(names.count == expected)
     }
 

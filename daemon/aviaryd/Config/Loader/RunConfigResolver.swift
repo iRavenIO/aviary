@@ -171,6 +171,15 @@ public struct RunConfigResolver: Sendable {
         if !schemaFindings.isEmpty {
             return ConfigLoader.inFileOrder(schemaFindings)
         }
+        // The Run level's further folders replace the Project's (amendment C38), so the list in
+        // the whole may come from the Run level, which no file pass saw: check it here.
+        let volumesPath = KeyPath(keys: "run", "filesystem", "volumes")
+        if let volumes = tree.node(at: volumesPath) {
+            let findings = VolumeChecks.checkList(volumesPath, volumes)
+            if !findings.isEmpty {
+                return ConfigLoader.inFileOrder(findings)
+            }
+        }
         let gate =
             VersionGate.check(gateRoot(kind: .global, entries: globalPart, mark: tree.mark))
             + VersionGate.check(gateRoot(kind: .project, entries: imagePart, mark: tree.mark))

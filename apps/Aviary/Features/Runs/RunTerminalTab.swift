@@ -7,7 +7,8 @@ import SwiftUI
 
 /// The Terminal tab (rulings E75, E79): the run's terminal in a SwiftTerm view, with Play, Stop
 /// and Pause. The guest's output is untrusted: `TerminalLink` removes its control strings, and the
-/// delegate below refuses the clipboard, links, titles and the working directory again.
+/// delegate below refuses links, titles and the working directory again. The clipboard is set
+/// only through the view's `TerminalClipboardGate` (ruling L9).
 struct RunTerminalTab: View {
     let run: RunSummary
     /// For tests: a fixed text in place of the live terminal, which an image renderer cannot draw.
@@ -16,6 +17,8 @@ struct RunTerminalTab: View {
     /// A new value builds a new terminal view, so a second attach starts on an empty screen.
     @State private var generation = 0
     @State private var confirmingStop = false
+    /// The note after the agent set the clipboard; it takes the hint's place for a while.
+    @State private var clipboardNote = TerminalClipboardNote()
     /// Resumes the ended run (ruling E81); nil when the page cannot. The page opens the new run
     /// and shows a refusal.
     let onResume: (() -> Void)?
@@ -48,6 +51,11 @@ struct RunTerminalTab: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             toolbar
             terminals
+            if model.hasDaemon && preview == nil {
+                Text(clipboardNote.text ?? FileTerminalView.selectionHint)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+            }
             if let note = statusText {
                 Text(note)
                     .avStyle("caption")
@@ -139,7 +147,7 @@ struct RunTerminalTab: View {
                 .padding(Tokens.Spacing.m)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if model.hasDaemon {
-            TerminalScreen(model: model, run: run, fileDrop: fileDrop)
+            TerminalScreen(model: model, run: run, fileDrop: fileDrop, note: clipboardNote)
                 .id(TerminalToolbar.screenIdentity(generation: generation, state: run.state))
         } else {
             RunTabPlaceholder().padding(Tokens.Spacing.m)
@@ -165,6 +173,7 @@ private struct TerminalScreen: NSViewRepresentable {
     let model: RunTerminalModel
     let run: RunSummary
     let fileDrop: RunFileDrop?
+    let note: TerminalClipboardNote
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model, fileDrop: fileDrop) }
 
@@ -174,14 +183,21 @@ private struct TerminalScreen: NSViewRepresentable {
         view.font = NSFont.monospacedSystemFont(ofSize: TerminalLook.fontSize, weight: .regular)
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
         setPaste(on: view)
+        // The guest's OSC 52 sets reach the Mac's clipboard only through this view's gate
+        // (ruling L9).
+        let gate = TerminalClipboardGate(pasteboard: NSPasteboard.general)
+        gate.onWrite = { [weak note] count in note?.show(characters: count) }
+        view.clipboardGate = gate
         if TerminalToolbar.attachable(run.state) {
             let coordinator = context.coordinator
-            Task { @MainActor in
-                model.attach { [weak view] data in
-                    guard let view else { return }
-                    view.feed(byteArray: [UInt8](data)[...])
-                    coordinator.outputArrived(view)
-                }
+            Task { @MainActor [weak view] in
+                model.attach(
+                    onOutput: { [weak view] data in
+                        guard let view else { return }
+                        view.feed(byteArray: [UInt8](data)[...])
+                        coordinator.outputArrived(view)
+                    },
+                    onClipboard: { [weak view] text in view?.clipboardGate?.offer(text) })
             }
         }
         return view
@@ -196,18 +212,29 @@ private struct TerminalScreen: NSViewRepresentable {
     static func dismantleNSView(_ view: FileTerminalView, coordinator: Coordinator) {
         view.terminalDelegate = nil
         view.onPaste = nil
+        view.onDrop = nil
+        view.clipboardGate = nil
+        view.stopEvents()
         coordinator.disconnect()
     }
 
-    /// Paste of files or a picture goes into the run (ruling I3); text is left to the view.
+    /// Paste of files or a picture goes into the run (ruling I3); text is left to the view. A
+    /// drag of files, pictures or promised files onto the view goes the same way (ruling L11).
     private func setPaste(on view: FileTerminalView) {
         guard let fileDrop else {
             view.onPaste = nil
+            view.onDrop = nil
             return
         }
         let running = run.state == .running
         view.onPaste = { [weak fileDrop] board in
             fileDrop?.paste(from: board, running: running) ?? false
+        }
+        if view.onDrop == nil || view.dropRunning != running {
+            view.dropRunning = running
+            view.onDrop = { [weak fileDrop] board in
+                fileDrop?.dragged(board, running: running) ?? false
+            }
         }
     }
 
@@ -278,8 +305,9 @@ private struct TerminalScreen: NSViewRepresentable {
         // No sound from the guest either.
         func bell(source: TerminalView) {}
 
-        // OSC 52: the guest may not write the Mac's clipboard. This version has no read hook;
-        // the output filter removes OSC 52 queries.
+        // OSC 52 never reaches SwiftTerm: the output filter removes it, and a set goes through
+        // the view's `TerminalClipboardGate` (ruling L9). A second layer: this hook writes
+        // nothing.
         func clipboardCopy(source: TerminalView, content: Data) {}
 
         func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
@@ -288,10 +316,42 @@ private struct TerminalScreen: NSViewRepresentable {
     }
 }
 
-/// SwiftTerm's view with the paste of files and pictures (ruling I3). `onPaste` answers true when
-/// it took the pasteboard; else the view pastes text exactly as SwiftTerm does.
+/// SwiftTerm's view as Aviary uses it, for the agent's terminal and the shell terminals alike.
+///
+/// - Paste and drop of files and pictures (rulings I3, L11). `onPaste` answers true when it took
+///   the pasteboard; else the view pastes text exactly as SwiftTerm does. `onDrop` makes the view
+///   a drag destination for file URLs, PNG and TIFF data and promised files.
+/// - Option-drag makes a selection of the Mac's own while the program has mouse reporting on
+///   (ruling L9); Cmd+C and the right-click "Copy" copy it.
+/// - The scroll wheel follows `TerminalScroll` (ruling L10).
+/// - A click in the view that went to the program opens `clipboardGate` for one OSC 52 set
+///   (ruling L9); see `TerminalClipboardGate.opens`.
+///
+/// SwiftTerm's mouse, key and wheel handlers cannot be overridden outside its module, so the view
+/// watches those events with a local monitor while it is in a window, before SwiftTerm gets them.
 final class FileTerminalView: TerminalView {
     var onPaste: ((NSPasteboard) -> Bool)?
+    /// Takes a drag that ended on the view; nil when the view takes no drags.
+    var onDrop: ((NSPasteboard) -> Bool)? {
+        didSet {
+            if onDrop == nil {
+                unregisterDraggedTypes()
+            } else {
+                registerForDraggedTypes(RunFileDrop.draggedTypes)
+            }
+        }
+    }
+    /// The gate of this view for the guest's OSC 52 sets; nil writes nothing.
+    var clipboardGate: TerminalClipboardGate?
+    /// Whether `onDrop` was made for a Running run; a change makes it again.
+    var dropRunning = false
+
+    private var monitor: Any?
+    /// What is left of a line of a trackpad's scrolling.
+    private var scrollRemainder = 0.0
+
+    /// The one-line hint under a terminal (ruling L9).
+    static let selectionHint = "Hold Option to select text"
 
     override func paste(_ sender: Any) {
         if let onPaste, onPaste(NSPasteboard.general) { return }
@@ -310,6 +370,146 @@ final class FileTerminalView: TerminalView {
     /// The bracketed paste marks, `ESC [ 200 ~` and `ESC [ 201 ~`, as SwiftTerm sends them.
     private static let pasteStart: [UInt8] = [0x1B, 0x5B, 0x32, 0x30, 0x30, 0x7E]
     private static let pasteEnd: [UInt8] = [0x1B, 0x5B, 0x32, 0x30, 0x31, 0x7E]
+
+    // MARK: Events (rulings L9, L10)
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { stopEvents() } else { startEvents() }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { stopEvents() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    isolated deinit { stopEvents() }
+
+    /// Ends the event monitor. The view's owner calls it when the view goes.
+    func stopEvents() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func startEvents() {
+        guard monitor == nil else { return }
+        let mask: NSEvent.EventTypeMask = [
+            .leftMouseDown, .leftMouseUp, .otherMouseUp, .scrollWheel,
+        ]
+        monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            let used = MainActor.assumeIsolated { self?.uses(event) ?? false }
+            return used ? nil : event
+        }
+    }
+
+    /// Looks at an event before it is dispatched. Answers true when the view used it up.
+    private func uses(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window else { return false }
+        switch event.type {
+        case .leftMouseDown:
+            guard isUnder(event) else { return false }
+            if event.modifierFlags.contains(.option) {
+                // A selection of the Mac's own: SwiftTerm makes it when mouse reporting is
+                // off. It stays off while the selection is there, so streaming output does
+                // not clear it.
+                allowMouseReporting = false
+            } else if !allowMouseReporting {
+                allowMouseReporting = true
+                selectNone()
+            }
+            return false
+        case .leftMouseUp, .otherMouseUp:
+            let flags = event.modifierFlags
+            if isUnder(event),
+                TerminalClipboardGate.opens(
+                    button: event.buttonNumber,
+                    programHasMouse: allowMouseReporting && terminal.mouseMode != .off,
+                    option: flags.contains(.option), command: flags.contains(.command))
+            {
+                clipboardGate?.noteGesture()
+            }
+            return false
+        case .scrollWheel:
+            guard isUnder(event) else { return false }
+            scroll(event)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when the event's point lies on this view and nothing covers it there.
+    private func isUnder(_ event: NSEvent) -> Bool {
+        guard let content = window?.contentView else { return false }
+        let point = content.convert(event.locationInWindow, from: nil)
+        guard let hit = content.hitTest(point) else { return false }
+        return hit === self || hit.isDescendant(of: self)
+    }
+
+    private func scroll(_ event: NSEvent) {
+        let rows = max(terminal.rows, 1)
+        let cols = max(terminal.cols, 1)
+        let lineHeight = bounds.height / CGFloat(rows)
+        let lines = TerminalScroll.lines(
+            deltaY: Double(event.scrollingDeltaY), precise: event.hasPreciseScrollingDeltas,
+            lineHeight: Double(lineHeight), remainder: &scrollRemainder)
+        var modifiers: TerminalScroll.Modifiers = []
+        if event.modifierFlags.contains(.shift) { modifiers.insert(.shift) }
+        if event.modifierFlags.contains(.option) { modifiers.insert(.meta) }
+        if event.modifierFlags.contains(.control) { modifiers.insert(.control) }
+        let action = TerminalScroll.action(
+            lines: lines, mouseReporting: allowMouseReporting && terminal.mouseMode != .off,
+            alternateScreen: terminal.isCurrentBufferAlternate,
+            applicationCursor: terminal.applicationCursor, modifiers: modifiers,
+            sendsModifiers: terminal.mouseMode.sendsModifiers())
+        switch action {
+        case .none:
+            break
+        case .report(let flags, let count):
+            let point = convert(event.locationInWindow, from: nil)
+            let cellWidth = bounds.width / CGFloat(cols)
+            let col = min(max(Int(point.x / max(cellWidth, 1)), 0), cols - 1)
+            let row = min(max(Int((bounds.height - point.y) / max(lineHeight, 1)), 0), rows - 1)
+            // SwiftTerm traps on a position the program's encoding cannot carry: skip it.
+            guard TerminalScroll.reportable(col: col, row: row) else { break }
+            for _ in 0..<count { terminal.sendEvent(buttonFlags: flags, x: col, y: row) }
+        case .keys(let bytes):
+            send(data: bytes[...])
+        case .scrollback(let count):
+            if count > 0 { scrollUp(lines: count) } else { scrollDown(lines: -count) }
+        }
+    }
+
+    // MARK: Copy (ruling L9)
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        let copy = NSMenuItem(title: "Copy", action: #selector(copy(_:)), keyEquivalent: "")
+        copy.target = self
+        copy.isEnabled = selectionActive
+        menu.autoenablesItems = false
+        menu.addItem(copy)
+        let paste = NSMenuItem(title: "Paste", action: #selector(paste(_:)), keyEquivalent: "")
+        paste.target = self
+        menu.addItem(paste)
+        return menu
+    }
+
+    // MARK: Drop (ruling L11)
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard onDrop != nil, RunFileDrop.canTake(sender.draggingPasteboard) else { return [] }
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard let onDrop else { return false }
+        return onDrop(sender.draggingPasteboard)
+    }
 }
 
 /// The terminal's colours (finding F3): no background of its own, so the tab's background shows

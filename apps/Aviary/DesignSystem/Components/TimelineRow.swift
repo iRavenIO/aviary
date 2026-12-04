@@ -78,23 +78,86 @@ public struct AvScroll<Content: View>: View {
     }
 }
 
-/// One Timeline row (spec 5.5): 30 pt high, time in mono, the type badge, a one-line summary and
-/// the trust glyph at the right edge. A click opens the row's window (ruling E28).
+/// The time rail at the left of the Timeline and the Network table (ruling L13): the time in
+/// the monospaced caption style, then a thin vertical line through the list with a small mark
+/// per row. The time is left out when the row above shows the same second.
+public struct TimeRail: View {
+    /// The width of the rail, time and line together.
+    public static let width = 64.0
+    static let lineWidth = 10.0
+    static let markSize = 5.0
+
+    let time: String?
+
+    /// - Parameter time: nil when the row above has the same second.
+    public init(time: String?) { self.time = time }
+
+    public var body: some View {
+        HStack(spacing: 0) {
+            Text(verbatim: time ?? "")
+                .font(Font.av(Tokens.textStyle("caption")).monospaced())
+                .foregroundStyle(Color.av.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ZStack {
+                Rectangle().fill(Color.av.separator).frame(width: 1)
+                Circle()
+                    .fill(Color.av.textTertiary)
+                    .frame(width: Self.markSize, height: Self.markSize)
+            }
+            .frame(width: Self.lineWidth)
+            .frame(maxHeight: .infinity)
+            .accessibilityHidden(true)
+        }
+        .frame(width: Self.width)
+    }
+
+    /// The rail without a mark, for a line between rows such as a turn divider.
+    public static var line: some View {
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Rectangle().fill(Color.av.separator).frame(width: 1)
+                .frame(width: lineWidth)
+                .frame(maxHeight: .infinity)
+        }
+        .frame(width: width)
+        .accessibilityHidden(true)
+    }
+
+    /// The ids of the rows whose time is the same second as the row just above them, in the
+    /// order shown; their rail shows no time.
+    public static func repeatedTimes(_ rows: [(id: Int, time: String)]) -> Set<Int> {
+        var out: Set<Int> = []
+        var previous: String?
+        for row in rows {
+            if row.time == previous { out.insert(row.id) }
+            previous = row.time
+        }
+        return out
+    }
+}
+
+/// One Timeline row (spec 5.5): 30 pt high, the time rail, the type badge, a one-line summary
+/// and the trust glyph at the right edge. A click opens the row's window (ruling E28).
 public struct TimelineRow: View {
-    static let timeWidth = 64.0
+    static let timeWidth = TimeRail.width
     /// How far a tool row is moved in under its answer.
     static let indent = 20.0
 
     let content: TimelineRowContent
+    /// False when the row above shows the same second.
+    let showsTime: Bool
     let onOpen: () -> Void
     /// Selects the turn of the row on the lanes; also an accessibility action.
     let onSelectTurn: (() -> Void)?
 
     public init(
-        content: TimelineRowContent, onOpen: @escaping () -> Void = {},
+        content: TimelineRowContent, showsTime: Bool = true, onOpen: @escaping () -> Void = {},
         onSelectTurn: (() -> Void)? = nil
     ) {
         self.content = content
+        self.showsTime = showsTime
         self.onOpen = onOpen
         self.onSelectTurn = onSelectTurn
     }
@@ -121,10 +184,7 @@ public struct TimelineRow: View {
 
     private var line: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            Text(verbatim: content.time)
-                .font(Font.av(Tokens.textStyle("mono")))
-                .foregroundStyle(Color.av.textSecondary)
-                .frame(width: Self.timeWidth, alignment: .leading)
+            TimeRail(time: showsTime ? content.time : nil)
             TypeBadge(type, word: content.badgeWord)
                 .opacity(content.isQuiet ? 0.6 : 1)
                 .padding(.leading, content.isIndented ? Self.indent : 0)
@@ -172,12 +232,15 @@ public struct TurnDivider: View {
 
     public var body: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            Text(verbatim: "Turn \(turn)")
-                .font(Font.av(Tokens.textStyle("caption")))
-                .foregroundStyle(Color.av.textTertiary)
-            Rectangle().fill(Color.av.separator).frame(height: 1)
+            TimeRail.line
+            HStack(spacing: Tokens.Spacing.s) {
+                Text(verbatim: "Turn \(turn)")
+                    .font(Font.av(Tokens.textStyle("caption")))
+                    .foregroundStyle(Color.av.textTertiary)
+                Rectangle().fill(Color.av.separator).frame(height: 1)
+            }
+            .padding(.top, Tokens.Spacing.s)
         }
-        .padding(.top, Tokens.Spacing.s)
         .frame(height: Tokens.RowHeight.timeline)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Turn \(turn)")
@@ -218,6 +281,31 @@ public enum ScrollFollow {
         return current.content > previous.content && isAtBottom(previous)
             && current.offset >= previous.offset
     }
+
+    // Newest first (ruling L13): the Timeline and the Network table follow at the top.
+
+    public static func isAtTop(_ m: ScrollMetrics) -> Bool {
+        m.content <= m.viewport + slack || m.offset <= slack
+    }
+
+    /// Whether a list that follows at the top still follows after `current`. Rows inserted
+    /// above a list that was at the top can move the offset down by at most what the content
+    /// grew (the list keeps its reading place); that is not the person scrolling down.
+    public static func followsAtTop(from previous: ScrollMetrics, to current: ScrollMetrics)
+        -> Bool
+    {
+        if isAtTop(current) { return true }
+        let grew = current.content - previous.content
+        return grew > 0 && isAtTop(previous) && current.offset - previous.offset <= grew + slack
+    }
+
+    /// Whether the list must scroll back to the top after `current`: it follows, a new row
+    /// may move it, and it is no longer at the top.
+    public static func returnsToTop(
+        from previous: ScrollMetrics, to current: ScrollMetrics, follows: Bool
+    ) -> Bool {
+        follows && followsAtTop(from: previous, to: current) && !isAtTop(current)
+    }
 }
 
 /// A request to scroll a list to the row with this id. `serial` makes two requests for the same
@@ -232,30 +320,34 @@ public struct ScrollRequest: Equatable, Sendable {
     }
 }
 
-/// A lazy list of rows that follows the newest row while it is scrolled to the bottom, and shows
-/// the pill "N new events" when it is scrolled up.
+/// A lazy list of rows, newest first (ruling L13), that follows the newest row while it is
+/// scrolled to the top, and shows the pill "N new events" with an upward arrow when it is
+/// scrolled down. Rows that arrive while the person reads further down leave the reading place
+/// where it is: the list keeps the row at its top edge in place (`scrollPosition(id:)`).
 public struct FollowingList<Content: View>: View {
-    static var bottomId: String { "aviary.following.bottom" }
+    static var topId: String { "aviary.following.top" }
 
-    let lastId: Int?
+    let newestId: Int?
     let newCount: Int
     let noun: String
     let onFollowing: (Bool) -> Void
     let scrollRequest: ScrollRequest?
-    /// Whether a new row scrolls the list to the end. It does not while a range is selected.
+    /// Whether a new row scrolls the list to the top. It does not while a range is selected.
     let follows: Bool
     let content: Content
     @State private var following = true
+    /// The row at the top edge, kept in place when rows are inserted above it.
+    @State private var anchor: AnyHashable?
     @Environment(\.avStaticLayout) private var staticLayout
 
     public init(
-        lastId: Int?, newCount: Int, noun: String = "events",
+        newestId: Int?, newCount: Int, noun: String = "events",
         scrollRequest: ScrollRequest? = nil, follows: Bool = true,
         onFollowing: @escaping (Bool) -> Void, @ViewBuilder content: () -> Content
     ) {
         self.scrollRequest = scrollRequest
         self.follows = follows
-        self.lastId = lastId
+        self.newestId = newestId
         self.newCount = newCount
         self.noun = noun
         self.onFollowing = onFollowing
@@ -273,13 +365,16 @@ public struct FollowingList<Content: View>: View {
 
     private var live: some View {
         ScrollViewReader { proxy in
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: .top) {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        Color.clear.frame(height: 1).id(Self.topId)
                         content
-                        Color.clear.frame(height: 1).id(Self.bottomId)
                     }
+                    .scrollTargetLayout()
                 }
+                .defaultScrollAnchor(.top)
+                .scrollPosition(id: $anchor, anchor: .top)
                 .onScrollGeometryChange(
                     for: ScrollMetrics.self,
                     of: {
@@ -288,30 +383,34 @@ public struct FollowingList<Content: View>: View {
                             content: $0.contentSize.height)
                     },
                     action: { old, new in
-                        let next = ScrollFollow.follows(from: old, to: new)
-                        if next && new.content > old.content && !ScrollFollow.isAtBottom(new) {
-                            proxy.scrollTo(Self.bottomId, anchor: .bottom)
+                        if ScrollFollow.returnsToTop(from: old, to: new, follows: follows) {
+                            proxy.scrollTo(Self.topId, anchor: .top)
                         }
+                        let next =
+                            follows
+                            ? ScrollFollow.followsAtTop(from: old, to: new)
+                            : ScrollFollow.isAtTop(new)
                         if next != following {
                             following = next
                             onFollowing(next)
                         }
                     }
                 )
+                .onAppear { proxy.scrollTo(Self.topId, anchor: .top) }
                 .onChange(of: scrollRequest) {
                     if let id = scrollRequest?.id { proxy.scrollTo(id, anchor: .center) }
                 }
-                .onChange(of: lastId) {
-                    if following && follows { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                .onChange(of: newestId) {
+                    if following && follows { proxy.scrollTo(Self.topId, anchor: .top) }
                 }
                 if !following && newCount > 0 {
                     Button {
                         following = true
                         onFollowing(true)
-                        proxy.scrollTo(Self.bottomId, anchor: .bottom)
+                        proxy.scrollTo(Self.topId, anchor: .top)
                     } label: {
                         Label(
-                            FollowingList.pillText(newCount, noun: noun), systemImage: "arrow.down"
+                            FollowingList.pillText(newCount, noun: noun), systemImage: "arrow.up"
                         )
                         .font(Font.av(Tokens.textStyle("caption")))
                         .foregroundStyle(Color.av.textPrimary)
@@ -320,7 +419,7 @@ public struct FollowingList<Content: View>: View {
                         .background(Color.av.accent, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .padding(.bottom, Tokens.Spacing.s)
+                    .padding(.top, Tokens.Spacing.s)
                     .accessibilityLabel(FollowingList.pillText(newCount, noun: noun))
                     .accessibilityHint("Scrolls to the newest row")
                 }

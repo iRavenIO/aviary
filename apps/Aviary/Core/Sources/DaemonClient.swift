@@ -9,6 +9,9 @@ public protocol DaemonClient: Sendable {
     func listRuns() async throws -> [RunSummary]
     /// Lists the base image and the project images.
     func listImages() async throws -> [ImageSummary]
+    /// The image list with the global `images.autoRebuild` (protocol 16, ruling L8). The app
+    /// starts a base build by itself only when `autoRebuild` is true.
+    func imageList() async throws -> ImageListReply
     /// Stops one run and returns its new summary.
     func stopRun(_ runId: String) async throws -> RunSummary
     /// Puts a Running run on standby (rulings E82, E83). Any typing, resize or attach wakes it
@@ -41,6 +44,11 @@ public protocol DaemonClient: Sendable {
 }
 
 extension DaemonClient {
+    /// A client without the protocol 16 list: the images, and no automatic build.
+    public func imageList() async throws -> ImageListReply {
+        ImageListReply(images: try await listImages(), autoRebuild: false)
+    }
+
     /// A client that does not support labels refuses the call.
     public func setRunLabel(runId: String, title: String?, pinned: Bool?) async throws
         -> RunSummary
@@ -124,6 +132,10 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
 
     public func listImages() async throws -> [ImageSummary] {
         try await perform { try await $0.listImages() }
+    }
+
+    public func imageList() async throws -> ImageListReply {
+        try await perform { try await $0.imageList() }
     }
 
     public func stopRun(_ runId: String) async throws -> RunSummary {
@@ -365,6 +377,38 @@ extension LiveDaemonClient: EventsClient {
     public func networkCoverage(runId: String) async throws -> NetworkCoverage {
         try await perform { try await $0.networkCoverage(runId: runId) }
     }
+}
+
+/// The run's Settings tab (rulings L1, L2, protocol 16). Tests use a fake.
+public protocol RunSettingsClient: Sendable {
+    /// The rows of one run, in the order of `RunSettingKey.allCases`.
+    func runSettings(runId: String) async throws -> RunSettingsReply
+    /// Saves one key in the run's project file; it holds from the next start or Resume. A
+    /// scalar key takes `value`, `run.filesystem.volumes` takes `values`; nil or empty removes
+    /// the key. A refusal is an `AviaryError` whose message is the sentence to show.
+    @discardableResult
+    func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
+        async throws -> SetProjectSettingReply
+}
+
+extension LiveDaemonClient: RunSettingsClient {
+    public func runSettings(runId: String) async throws -> RunSettingsReply {
+        try await perform { try await $0.runSettings(RunSettingsRequest(runId: runId)) }
+    }
+
+    @discardableResult
+    public func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
+        async throws -> SetProjectSettingReply
+    {
+        let request = SetProjectSettingRequest(runId: runId, key: key, value: value, values: values)
+        return try await perform(retry: false) { try await $0.setProjectSetting(request) }
+    }
+}
+
+extension EventsPage {
+    /// The notices of a changed Mac copy in this page (ruling L7), oldest first. An event that
+    /// breaks the type's limits is left out.
+    public var macCopyChanges: [MacCopyChange] { MacCopyChange.notices(in: events) }
 }
 
 /// The blob call of the detail window (M5 ruling E27).

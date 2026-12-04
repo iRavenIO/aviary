@@ -144,6 +144,10 @@ public struct CloneWalk: Sendable {
     public var maxEntries: Int
     public var maxCopyBytes: Int64
     public var mode: Mode
+    /// Called once, at the first file that has to be copied, with the measured size of the
+    /// whole tree, after the copy limit passed. It may throw to refuse the copy. The further
+    /// folders use it for their shared limit and the free-space check (review M2).
+    public var beforeCopy: (@Sendable (Int64) throws -> Void)?
 
     public init(
         vmLocalNames: [String] = CloneWalk.defaultVMLocalNames,
@@ -313,6 +317,7 @@ public struct CloneWalk: Sendable {
                         "The project is \(size) and this volume can't clone files, so Aviary would have to copy it. Copies above \(limit) are not made. Move the data folder to the project's volume."
                 )
             }
+            try config.beforeCopy?(total)
         }
 
         private func measure(fd: Int32, depth: Int, total: inout Int64, count: inout Int) throws {

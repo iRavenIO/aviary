@@ -69,6 +69,7 @@ public enum MeaningPass {
         out += ImageChecks.check(file)
         out += UserChecks.check(file)
         out += NetworkChecks.check(file)
+        out += VolumeChecks.check(file)
         return out.sorted {
             ($0.line, $0.column, $0.keyPath) < ($1.line, $1.column, $1.keyPath)
         }

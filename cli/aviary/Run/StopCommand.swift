@@ -7,7 +7,8 @@ struct StopCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "stop", abstract: "Stop a run.")
 
-    @Argument(help: "The id of the run.") var runId: String
+    @Argument(help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"))
+    var runId: String
 
     /// An id is short printable text. Anything else is refused before the daemon sees it.
     static func isPlausible(_ id: String) -> Bool {

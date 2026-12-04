@@ -109,12 +109,19 @@ enum AgentForm {
         // Only words before `--` or `--prompt` are the command's own; after them they are the
         // agent's.
         let own = rest.prefix { $0 != "--" && $0 != "--prompt" }
-        if own.contains(where: { $0 == "--agent" || $0.hasPrefix("--agent=") }) {
+        if own.contains(where: {
+            $0 == "--agent" || $0.hasPrefix("--agent=") || namesShortAgent($0)
+        }) {
             return .refused(
                 "the agent is already named: \(first). Remove --agent, or use aviary \(command) "
                     + "--agent <id>.")
         }
         return .rewritten([command, "--agent", first] + rest)
+    }
+
+    /// True when `word` is `-a` (ruling L3), alone or in a group of short flags such as `-ia`.
+    private static func namesShortAgent(_ word: String) -> Bool {
+        word.hasPrefix("-") && !word.hasPrefix("--") && word.dropFirst().contains("a")
     }
 
     private static func shown(_ text: String) -> String {

@@ -242,7 +242,9 @@ import Testing
         #expect(result.output.contains("validate"))
         #expect(result.output.contains("--root") == false)
         let leaf = await sandbox.run(["config", "validate", "--help"])
-        #expect(leaf.output.contains("--root"))
+        // Ruling L4: --root is hidden, so the help and the reference are the same in Debug and
+        // Release builds.
+        #expect(leaf.output.contains("--root") == false)
     }
 
     // MARK: edit

@@ -34,6 +34,11 @@ public struct AviaryColors: Sendable {
     public var relaxed: Color { named("relaxed") }
     public var degraded: Color { named("degraded") }
 
+    // The world map (amendment C40)
+    public var mapLand: Color { named("mapLand") }
+    public var mapBorder: Color { named("mapBorder") }
+    public var mapDot: Color { named("mapDot") }
+
     // 4.3 states
     public var statePaused: Color { named("statePaused") }
     public var stateCompleted: Color { named("stateCompleted") }

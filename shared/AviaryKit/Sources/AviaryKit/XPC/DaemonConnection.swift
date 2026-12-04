@@ -185,6 +185,11 @@ public final class DaemonConnection: @unchecked Sendable {
     }
 
     public func listImages() async throws -> [ImageSummary] {
+        try await imageList().images
+    }
+
+    /// The lines of images and `images.autoRebuild` of the Global configuration (ruling L8).
+    public func imageList() async throws -> ImageListReply {
         try await call { proxy, call in
             proxy.listImages { payload, error in
                 call.finish(payload: payload, error: error)
@@ -427,6 +432,28 @@ public final class DaemonConnection: @unchecked Sendable {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in
             proxy.setAgentModel(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// The rows of a run's Settings tab (rulings L1, L2).
+    public func runSettings(_ request: RunSettingsRequest) async throws -> RunSettingsReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.runSettings(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Saves one key in the run's project file (ruling L2).
+    public func setProjectSetting(_ request: SetProjectSettingRequest) async throws
+        -> SetProjectSettingReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setProjectSetting(request: data) { payload, error in
                 call.finish(payload: payload, error: error)
             }
         }

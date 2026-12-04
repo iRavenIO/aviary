@@ -491,20 +491,21 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 3)
-        // Protocol 3 added the shell port (ruling J1); a guest of protocol 2 is the previous one
-        // and is still accepted, 1 and 4 are not (B13).
+        #expect(GuestProtocol.current == 4)
+        #expect(GuestProtocol.firstVolumesProtocol == 4)
+        // Protocol 4 added the further folders (ruling L5); a guest of protocol 3 is the
+        // previous one and is still accepted, 2 and 5 are not (B13).
+        #expect(GuestProtocol.accepts(4))
         #expect(GuestProtocol.accepts(3))
-        #expect(GuestProtocol.accepts(2))
-        #expect(!GuestProtocol.accepts(1))
-        #expect(!GuestProtocol.accepts(4))
+        #expect(!GuestProtocol.accepts(2))
+        #expect(!GuestProtocol.accepts(5))
+        try GuestProtocol.check(4)
         try GuestProtocol.check(3)
-        try GuestProtocol.check(2)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
-            try GuestProtocol.check(1)
+            try GuestProtocol.check(2)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(4)
+            try GuestProtocol.check(5)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(4, current: 5)

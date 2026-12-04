@@ -96,6 +96,12 @@ struct ImagesPage: View {
                 // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
                 if let state = model.baseState { BaseStateLabel(state: state) }
                 EmptyNote("No Linux base image yet. Aviary needs one to start runs.")
+                if model.showsAutoRebuildOff {
+                    // Ruling L8: the app starts no base build by itself when the key is off.
+                    Text(AppModel.autoRebuildOffText)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
                 buildControls(title: "Build Image")
             }
         }
@@ -119,6 +125,12 @@ struct ImagesPage: View {
                         .avStyle("body")
                         .foregroundStyle(Color.av.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if model.showsAutoRebuildOff {
+                    // Ruling L8: the app starts no base build by itself when the key is off.
+                    Text(AppModel.autoRebuildOffText)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
                 }
                 if let base = model.baseImage, base.version > 0 { imageTable(base) }
                 buildControls(title: baseButtonTitle)

@@ -173,6 +173,12 @@ final class FixtureClient: DaemonClient, @unchecked Sendable {
         return images
     }
 
+    /// Ruling L8: the fixture answers `images.autoRebuild` true, as the pages had it before.
+    func imageList() async throws -> ImageListReply {
+        try check()
+        return ImageListReply(images: images, autoRebuild: true)
+    }
+
     func stopRun(_ runId: String) async throws -> RunSummary {
         try check()
         guard let run = lock.withLock({ runs.first(where: { $0.id == runId }) }) else {

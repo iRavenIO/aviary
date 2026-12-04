@@ -394,4 +394,28 @@ public enum EventRows {
         if needle.isEmpty { return true }
         return haystack.contains { $0.range(of: needle, options: [.caseInsensitive]) != nil }
     }
+
+    // MARK: Newest first (ruling L13)
+
+    /// The order of the Timeline and the Network table: the newest row on top, by the row's
+    /// time and then by id. A network record is written when the exchange ends, so its id is
+    /// later than the rows written while it ran; the id alone would put it below a later row.
+    public static func isNewer(
+        _ ts: EpochMicroseconds, _ id: Int, than otherTs: EpochMicroseconds, _ otherId: Int
+    ) -> Bool {
+        ts != otherTs ? ts > otherTs : id > otherId
+    }
+
+    /// How many rows arrived after the person last saw the newest one. A late row can carry an
+    /// older time and land in the middle of the list, so the count goes by id, not by place.
+    public static func newCount(ids: some Sequence<Int>, seenId: Int) -> Int {
+        ids.reduce(0) { $0 + ($1 > seenId ? 1 : 0) }
+    }
+
+    /// The row that Previous (`step` -1, the row above, newer) or Next (`step` +1, the row
+    /// below, older) opens in the window of a row. `ids` are in the visible order.
+    public static func neighbour(of id: Int, in ids: [Int], step: Int) -> Int? {
+        guard let at = ids.firstIndex(of: id), ids.indices.contains(at + step) else { return nil }
+        return ids[at + step]
+    }
 }

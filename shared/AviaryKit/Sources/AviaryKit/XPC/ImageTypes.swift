@@ -250,3 +250,17 @@ public struct BuildLogChunk: Codable, Sendable, Equatable {
         self.ended = ended
     }
 }
+
+/// The reply of `listImages` from protocol 16 (ruling L8): the lines of images and the value of
+/// `images.autoRebuild` of the Global configuration, so the app starts a base build by itself
+/// only when it is true.
+public struct ImageListReply: Codable, Sendable, Equatable {
+    public var images: [ImageSummary]
+    /// `images.autoRebuild` of the Global configuration; its default is true.
+    public var autoRebuild: Bool
+
+    public init(images: [ImageSummary], autoRebuild: Bool) {
+        self.images = images
+        self.autoRebuild = autoRebuild
+    }
+}

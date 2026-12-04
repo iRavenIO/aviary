@@ -99,11 +99,12 @@ public final class ShareRoot: @unchecked Sendable {
     /// `O_NOFOLLOW`. The root is refused when it, or an ancestor, is a forbidden folder; when it
     /// contains one; when it is the root of a volume; or when a scan below it that follows no
     /// link finds a forbidden identity or a mount point (R9). The scan stops at `scanLimit`
-    /// entries and then refuses, and says so.
+    /// entries and then refuses, and says so. With `scan` false the scan is left out: for a
+    /// share folder of Aviary's own that was opened and scanned once already (review L3).
     public static func open(
         path: String, forbidden: ForbiddenFolders, kind: Kind = .project,
         scanLimit: Int = ShareRoot.defaultScanLimit,
-        maxDepth: Int = ShareRoot.maxScanDepth
+        maxDepth: Int = ShareRoot.maxScanDepth, scan shouldScan: Bool = true
     ) throws -> ShareRoot {
         let opened: (fd: Int32, identity: FileIdentity, resolved: String)
         do {
@@ -114,9 +115,11 @@ public final class ShareRoot: @unchecked Sendable {
         do {
             let known = Resolved(forbidden)
             try known.check(fd: opened.fd, kind: kind)
-            try scan(
-                rootFD: opened.fd, rootDevice: opened.identity.device, known: known,
-                limit: scanLimit, maxDepth: maxDepth)
+            if shouldScan {
+                try scan(
+                    rootFD: opened.fd, rootDevice: opened.identity.device, known: known,
+                    limit: scanLimit, maxDepth: maxDepth)
+            }
         } catch let refusal as Refusal {
             Darwin.close(opened.fd)
             throw refusal.error(path: path)

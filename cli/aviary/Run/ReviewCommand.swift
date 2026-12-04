@@ -59,7 +59,8 @@ struct ReviewCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "review", abstract: "Open the Review window of a run.")
 
-    @Argument(help: "The id of the run.") var runId: String
+    @Argument(help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"))
+    var runId: String
 
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))

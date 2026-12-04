@@ -72,7 +72,8 @@ public struct NetworkRowContent: Identifiable, Equatable, Sendable {
 /// The Network table (spec 5.8): Time, Protocol, Visibility, Method, Host, Path, Status, Sent,
 /// Received, Duration and Rule. There is no Process column (no sensor in this version), no Allow
 /// button and no bodies. Rows are lazy, so thousands stay smooth. The table is wider than the
-/// run pane, so it scrolls sideways.
+/// run pane, so it scrolls sideways. Rows come newest first and the Time column is the time
+/// rail (ruling L13).
 public struct NetworkTable: View {
     struct Column: Identifiable {
         let id: String
@@ -118,6 +119,7 @@ public struct NetworkTable: View {
     /// The narrowest the table gets before it scrolls sideways.
     static var minimumWidth: Double { widths(available: 0).reduce(0, +) + gaps }
 
+    /// Newest first, in the order the model gives.
     let rows: [NetworkRowContent]
     @Binding var selection: Int?
     let newCount: Int
@@ -134,6 +136,11 @@ public struct NetworkTable: View {
         self.onFollowing = onFollowing
     }
 
+    /// The rows whose rail shows no time: the row above has the same second.
+    private var repeated: Set<Int> {
+        TimeRail.repeatedTimes(rows.map { (id: $0.id, time: $0.time) })
+    }
+
     private var selected: NetworkRowContent? {
         selection.flatMap { id in rows.first { $0.id == id } }
     }
@@ -141,20 +148,21 @@ public struct NetworkTable: View {
     public var body: some View {
         let widths = Self.widths(available: available)
         let total = widths.reduce(0, +) + Self.gaps
+        let repeated = repeated
         return VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             AvScroll(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     header(widths)
                     Divider().overlay(Color.av.separator)
                     FollowingList(
-                        lastId: rows.last?.id, newCount: newCount, noun: "requests",
+                        newestId: rows.first?.id, newCount: newCount, noun: "requests",
                         onFollowing: onFollowing
                     ) {
                         ForEach(rows) { row in
                             Button {
                                 selection = selection == row.id ? nil : row.id
                             } label: {
-                                line(row, widths)
+                                line(row, widths, showsTime: !repeated.contains(row.id))
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(spoken(row))
@@ -195,20 +203,17 @@ public struct NetworkTable: View {
         .accessibilityHidden(true)
     }
 
-    private func line(_ row: NetworkRowContent, _ widths: [Double]) -> some View {
+    private func line(_ row: NetworkRowContent, _ widths: [Double], showsTime: Bool) -> some View {
         HStack(spacing: Tokens.Spacing.s) {
             ForEach(Array(Self.columns.enumerated()), id: \.element.id) { index, column in
                 let text = column.text(row)
-                Text(verbatim: text)
-                    .font(Font.av(Tokens.textStyle(Self.isMono(column.id) ? "mono" : "body")))
-                    .foregroundStyle(color(column.id, row))
-                    .lineLimit(1)
-                    .truncationMode(column.flex > 0 ? .middle : .tail)
-                    .frame(width: widths[index], alignment: column.alignment)
-                    .help(
-                        text.isEmpty && row.isMetadataOnly
-                            && (column.id == "Method" || column.id == "Path")
-                            ? "Metadata only: the request was not read" : text)
+                if column.id == "Time" {
+                    TimeRail(time: showsTime ? text : nil)
+                        .frame(width: widths[index], alignment: column.alignment)
+                        .help(text)
+                } else {
+                    cell(text, row, column, width: widths[index])
+                }
             }
         }
         .padding(.horizontal, Tokens.Spacing.s)
@@ -218,6 +223,21 @@ public struct NetworkTable: View {
             in: RoundedRectangle(cornerRadius: Tokens.Radius.badge)
         )
         .contentShape(Rectangle())
+    }
+
+    private func cell(_ text: String, _ row: NetworkRowContent, _ column: Column, width: Double)
+        -> some View
+    {
+        Text(verbatim: text)
+            .font(Font.av(Tokens.textStyle(Self.isMono(column.id) ? "mono" : "body")))
+            .foregroundStyle(color(column.id, row))
+            .lineLimit(1)
+            .truncationMode(column.flex > 0 ? .middle : .tail)
+            .frame(width: width, alignment: column.alignment)
+            .help(
+                text.isEmpty && row.isMetadataOnly
+                    && (column.id == "Method" || column.id == "Path")
+                    ? "Metadata only: the request was not read" : text)
     }
 
     static func isMono(_ column: String) -> Bool {

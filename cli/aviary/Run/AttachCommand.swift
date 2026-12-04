@@ -8,7 +8,8 @@ struct AttachCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "attach", abstract: "Attach this terminal to a running run.")
 
-    @Argument(help: "The id of the run.") var runId: String
+    @Argument(help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"))
+    var runId: String
     @Flag(name: .long, help: PasteImport.optionHelp)
     var noPasteFiles = false
 

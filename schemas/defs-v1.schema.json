@@ -114,6 +114,11 @@
       "pattern": "^(?!\\.{1,2}$)[^/]+$",
       "x-aviary-hint": "write a folder name without a slash"
     },
+    "volumePath": {
+      "type": "string",
+      "pattern": "^(?!.*[\\x00-\\x1F\\x7F])(?!.*/\\.{1,2}(/|$))(?!.*//)/[^/].*$",
+      "x-aviary-hint": "write an absolute Mac path such as /Users/me/shared, without . or .. parts"
+    },
     "filePattern": {
       "type": "string",
       "pattern": "^\\S(.*\\S)?$",
@@ -215,6 +220,20 @@
               ],
               "x-aviary-class": "run",
               "x-aviary-spec": "13.4"
+            },
+            "volumes": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/volumePath"
+              },
+              "default": [],
+              "x-aviary-note": "Further folders of the Mac, cloned into the run and read-only in the VM at the same path. At most 8, each listed once; no folder may be or lie under another. The Run level's list replaces the Project's list.",
+              "x-aviary-levels": [
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "amendment C38"
             }
           },
           "additionalProperties": false,
@@ -600,10 +619,11 @@
               "x-aviary-note": "The agent's model, passed through the agent definition's modelArgs. Letters, digits, '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.",
               "x-aviary-levels": [
                 "A",
-                "P"
+                "P",
+                "R"
               ],
               "x-aviary-class": "run",
-              "x-aviary-spec": "12.1, amendment C33"
+              "x-aviary-spec": "12.1, amendments C33 and C37"
             },
             "effort": {
               "type": "string",
@@ -611,10 +631,11 @@
               "x-aviary-note": "The agent's effort level, one of the agent definition's effortLevels; passed through its effortArgs.",
               "x-aviary-levels": [
                 "A",
-                "P"
+                "P",
+                "R"
               ],
               "x-aviary-class": "run",
-              "x-aviary-spec": "12.1, amendment C33"
+              "x-aviary-spec": "12.1, amendments C33 and C37"
             },
             "importSettings": {
               "type": "boolean",

@@ -16,7 +16,7 @@ public enum NetworkFilter: String, CaseIterable, Sendable, Identifiable {
 /// `blocked` (ruling E1), and the counts of the coverage strip. It holds no view code.
 @MainActor @Observable
 public final class RunNetworkModel {
-    /// The rows that pass the chip and the search, oldest first.
+    /// The rows that pass the chip and the search, newest first by time then id (ruling L13).
     public private(set) var rows: [NetworkRowText] = []
     public private(set) var coverage = NetworkCoverage()
     /// Where the connections of the run went, by country; empty with no map data.
@@ -140,7 +140,7 @@ public final class RunNetworkModel {
     public func setFollowing(_ following: Bool) {
         isFollowing = following
         if following {
-            seenId = rows.last?.id ?? seenId
+            seenId = rows.map(\.id).max() ?? seenId
             newEventCount = 0
         }
     }
@@ -186,7 +186,9 @@ public final class RunNetworkModel {
             }
         }
         cache = next
-        built = out
+        built = out.sorted {
+            EventRows.isNewer($0.startMicros, $0.id, than: $1.startMicros, $1.id)
+        }
         // With the daemon's destinations the map does not change as events come in.
         if coverage.destinations == nil { rebuildMap() }
         refilter()
@@ -261,15 +263,10 @@ public final class RunNetworkModel {
         }
         rows = out
         if isFollowing {
-            seenId = out.last?.id ?? seenId
+            seenId = out.map(\.id).max() ?? seenId
             newEventCount = 0
         } else {
-            var count = 0
-            for row in out.reversed() {
-                if row.id <= seenId { break }
-                count += 1
-            }
-            newEventCount = count
+            newEventCount = EventRows.newCount(ids: out.map(\.id), seenId: seenId)
         }
     }
 }

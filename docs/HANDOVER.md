@@ -491,6 +491,24 @@ sometimes dead on arrival, because macOS drops a Unix socket that is closed whil
 flight; the sender now keeps its copy until the receiver acknowledges it (K4). Nothing of
 it was run in the real app or with a real VM; see section 21 of `docs/owner-test-plan.md`.
 
+Also on 4 December 2026, wave 12 (`docs/plans/m5-wave12-plan.md`, rulings L1 to L13). The
+run page has a Settings tab: the run's settings in groups, each with its value and its
+level, saved for the project through two calls (`runSettings`, `setProjectSetting`; XPC
+protocol 16, amendment C37). The CLI has short and long flags, `--cpus`, `--memory`,
+`--volume`, `--model`, `--effort`, the `settings` command and `aviary reference`
+(`docs/cli-reference.md`, checked by lint). Further folders of the Mac (`run.filesystem.volumes`,
+at most 8) are cloned into the run's share and bound read-only at exactly the Mac's path
+(guest protocol 4, amendment C38); the guest binary changed, so the images are built again.
+The daemon watches the Mac's copy while a run is active and the run page shows a notice
+(amendment C39). The owner's real run of waves 9 and 10 showed five faults, fixed here: the
+agent may set the Mac's clipboard through OSC 52 only right after a mouse release that went
+to it, and Option-drag selects locally (amendment C40, which changes ruling E75); the wheel
+scrolls; the terminal view takes dropped files and pictures; the map has its own tokens;
+Timeline and Network show the newest row on top with a time rail. Nothing of it was run in
+the real app or with a real VM; see section 22 of `docs/owner-test-plan.md`.
+`docs/plans/context-plan.md` is a plan only and waits for the owner's five answers (its
+section 9); do not build it before.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

@@ -24,8 +24,18 @@ public enum GuestProtocol {
     /// a guest has shipped. Protocol 2 adds `flush` and `flushed` (M4, plan ruling H29). A
     /// guest of protocol 1 is still accepted (B13); it refuses `flush` as unknown. Protocol 3
     /// adds the shell terminals on port 1019 (ruling J1); a guest of protocol 2 is still
-    /// accepted and has none.
-    public static let current = 3
+    /// accepted and has none. Protocol 4 adds the further folders (`volumes` in
+    /// `configureRun`, ruling L5 of M5 wave 12); a guest of protocol 3 is still accepted for a
+    /// run without them, and the field is sent only when the list is not empty.
+    public static let current = 4
+
+    /// The first protocol with further folders (ruling L5).
+    public static let firstVolumesProtocol = 4
+
+    /// The words for a guest older than further folders.
+    public static let noVolumesMessage =
+        "This run's image is older than further folders (run.filesystem.volumes). Start the "
+        + "run again to rebuild it, or remove the further folders."
 
     /// The first protocol with shell terminals (ruling J1).
     public static let firstShellProtocol = 3
@@ -526,6 +536,68 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// Home folders whose state is restored before the agent starts and saved after it ends:
     /// each `~/` and a clean relative path (spec 14.3 "folders to persist").
     public var persist: [String]
+    /// The further folders (ruling L5), bound read-only in the guest. On the wire only when
+    /// not empty (guest protocol 4).
+    public var volumes: [RunVolume]
+
+    /// At most this many further folders (ruling L5).
+    public static let maxVolumes = 8
+    /// The share's folder that holds the further folders: `volumes/<n>`, n from 1.
+    public static let volumesFolder = "volumes"
+
+    /// Places the guest never mounts a folder on, at, below or above (mirror of
+    /// `refusedMountRoots` in `guest/linux/internal/proto/run.go`). The guest user's home is
+    /// refused too.
+    public static let refusedMountRoots = [
+        "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys",
+        "/usr", "/var/lib/aviary", "/mnt/share",
+    ]
+    /// Refused for a further folder only, on top of `refusedMountRoots` (mirror of
+    /// `VolumeRefusedMountRoots` in `guest/linux/internal/proto/run.go`): `/opt` holds the
+    /// guest's Node, `/tmp` is the guest's own, and `/var` holds `/var/run`, a link to `/run`.
+    /// The workspace's own rule does not use this list.
+    public static let volumeRefusedMountRoots = ["/opt", "/tmp", "/var"]
+
+    /// The sub-folder of the share of the further folder at `index` (from 0).
+    public static func volumeSubpath(_ index: Int) -> String {
+        "\(volumesFolder)/\(index + 1)"
+    }
+
+    /// The components of `path` once cleaned as Go's `path.Clean` does: no empty part, no
+    /// `.`, and `..` takes off the part before it (never above the root).
+    public static func cleanComponents(_ path: String) -> [Substring] {
+        var out: [Substring] = []
+        for part in path.split(separator: "/", omittingEmptySubsequences: true) {
+            if part == "." { continue }
+            if part == ".." {
+                if !out.isEmpty { out.removeLast() }
+                continue
+            }
+            out.append(part)
+        }
+        return out
+    }
+
+    /// True when `a` and `b` are equal or one lies below the other, by whole components of
+    /// the cleaned paths.
+    public static func overlaps(_ a: String, _ b: String) -> Bool {
+        let x = cleanComponents(a)
+        let y = cleanComponents(b)
+        let n = min(x.count, y.count)
+        return Array(x.prefix(n)) == Array(y.prefix(n))
+    }
+
+    /// Why the guest would refuse `path` as the mount path of a further folder, or nil. The
+    /// same rule as `MountPathRefusal` of the guest: not `/`, and no overlap with a refused
+    /// root, a root refused for further folders, or `home`, by cleaned components.
+    public static func mountPathRefusal(_ path: String, home: String) -> String? {
+        if cleanComponents(path).isEmpty { return "is the root folder" }
+        for root in [home] + refusedMountRoots + volumeRefusedMountRoots
+        where overlaps(path, root) {
+            return "overlaps \(root), which the VM keeps for itself"
+        }
+        return nil
+    }
 
     public init(
         runId: String, filesystemMode: RunFilesystemMode = .isolated,
@@ -533,8 +605,9 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         workspaceSubpath: String = ConfigureRun.workspaceSubpathValue,
         guestUser: RunGuestUser, workingFolder: String, environment: [String: String],
         argv: [String], caCertificate: String, vmLocalFolders: [String],
-        homeFiles: [RunHomeFile], persist: [String] = []
+        homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = []
     ) {
+        self.volumes = volumes
         self.runId = runId
         self.filesystemMode = filesystemMode
         self.shareTag = shareTag
@@ -548,6 +621,19 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         self.vmLocalFolders = vmLocalFolders
         self.homeFiles = homeFiles
         self.persist = persist
+    }
+}
+
+/// One further folder of `configureRun` (ruling L5): the share's sub-folder that holds the
+/// copy and the guest path it is bound onto, read-only. The path equals the Mac's path.
+public struct RunVolume: Sendable, Equatable, Hashable {
+    /// `volumes/<n>`, n from 1 in the order of the list.
+    public var subpath: String
+    public var mountPath: String
+
+    public init(subpath: String, mountPath: String) {
+        self.subpath = subpath
+        self.mountPath = mountPath
     }
 }
 
@@ -913,13 +999,19 @@ extension HostControlMessage: GuestWireMessage {
             _ = try WireFields(members, type, keys: [])
             message = .poweroff
         case "configureRun":
-            let f = try WireFields(
-                members, type,
-                keys: [
-                    "runId", "filesystemMode", "shareTag", "mountPath", "workspaceSubpath",
-                    "guestUser", "workingFolder", "environment", "argv", "caCertificate",
-                    "vmLocalFolders", "homeFiles", "persist",
-                ])
+            // Protocol 4: `volumes` is present only when the list is not empty.
+            var keys: Set<String> = [
+                "runId", "filesystemMode", "shareTag", "mountPath", "workspaceSubpath",
+                "guestUser", "workingFolder", "environment", "argv", "caCertificate",
+                "vmLocalFolders", "homeFiles", "persist",
+            ]
+            let hasVolumes = members["volumes"] != nil
+            if hasVolumes { keys.insert("volumes") }
+            let f = try WireFields(members, type, keys: keys)
+            let volumes = hasVolumes ? try f.volumes("volumes", limit: ConfigureRun.maxVolumes) : []
+            if hasVolumes && volumes.isEmpty {
+                throw GuestWireError.message(type, "\"volumes\" is present but empty")
+            }
             let user = try f.object("guestUser", keys: ["name", "uid", "gid", "home"])
             message = .configureRun(
                 ConfigureRun(
@@ -939,7 +1031,8 @@ extension HostControlMessage: GuestWireMessage {
                     vmLocalFolders: try f.strings(
                         "vmLocalFolders", limit: GuestLimits.vmLocalFolders),
                     homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
-                    persist: try f.strings("persist", limit: BulkLimits.persistEntries)))
+                    persist: try f.strings("persist", limit: BulkLimits.persistEntries),
+                    volumes: volumes))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -996,6 +1089,15 @@ extension HostControlMessage: GuestWireMessage {
             members["caCertificate"] = .string(run.caCertificate)
             members["vmLocalFolders"] = .array(run.vmLocalFolders.map { .string($0) })
             members["persist"] = .array(run.persist.map { .string($0) })
+            if !run.volumes.isEmpty {
+                members["volumes"] = .array(
+                    run.volumes.map {
+                        .object([
+                            "subpath": .string($0.subpath),
+                            "mountPath": .string($0.mountPath),
+                        ])
+                    })
+            }
             members["homeFiles"] = .array(
                 run.homeFiles.map {
                     .object([
@@ -1526,6 +1628,15 @@ struct WireFields {
         return result
     }
 
+    func volumes(_ key: String, limit: Int) throws(AviaryError) -> [RunVolume] {
+        var result: [RunVolume] = []
+        for f in try objects(key, limit: limit, keys: ["subpath", "mountPath"]) {
+            result.append(
+                RunVolume(subpath: try f.string("subpath"), mountPath: try f.string("mountPath")))
+        }
+        return result
+    }
+
     func homeFiles(_ key: String, limit: Int) throws(AviaryError) -> [RunHomeFile] {
         var result: [RunHomeFile] = []
         for f in try objects(key, limit: limit, keys: ["path", "mode", "data"]) {
@@ -1719,6 +1830,36 @@ struct WireCheck {
             throw GuestWireError.message(context, "\"homeFiles\" names a path twice")
         }
         try persist(run.persist)
+        try volumes(run)
+    }
+
+    /// The `volumes` of `configureRun` (ruling L5): at most `ConfigureRun.maxVolumes`; entry
+    /// n (from 1) has the sub-folder `volumes/<n>`; each mount path is clean and absolute, is
+    /// not the workspace's mount path nor above or below it, overlaps no other entry, and
+    /// passes the guest's own mount path rule.
+    func volumes(_ run: ConfigureRun) throws(AviaryError) {
+        try count(run.volumes.count, "volumes", ConfigureRun.maxVolumes)
+        for (index, volume) in run.volumes.enumerated() {
+            guard volume.subpath == ConfigureRun.volumeSubpath(index) else {
+                throw GuestWireError.message(
+                    context,
+                    "\"volumes\" entry \(index + 1) has the sub-folder "
+                        + "\(WireJSON.quoted(volume.subpath)), not "
+                        + "\"\(ConfigureRun.volumeSubpath(index))\"")
+            }
+            try string(volume.mountPath, "volumes", .cleanAbsolutePath, GuestLimits.pathBytes)
+            if let why = ConfigureRun.mountPathRefusal(volume.mountPath, home: run.guestUser.home) {
+                throw GuestWireError.message(context, "a \"volumes\" mount path \(why)")
+            }
+            guard !ConfigureRun.overlaps(volume.mountPath, run.mountPath) else {
+                throw GuestWireError.message(
+                    context, "a \"volumes\" mount path overlaps the workspace's mount path")
+            }
+            for other in run.volumes[..<index]
+            where ConfigureRun.overlaps(volume.mountPath, other.mountPath) {
+                throw GuestWireError.message(context, "two \"volumes\" mount paths overlap")
+            }
+        }
     }
 
     /// The `persist` entries of `configureRun`, checked by `PersistEntry.check`.

@@ -29,8 +29,8 @@ const VMLocalDepth = 3
 // Host is what the setup of a run VM needs from the kernel and the file
 // system. The real one is in host_linux.go; tests use a fake.
 type Host interface {
-	// Mount mounts a file system.
-	Mount(source, target, fstype string) error
+	// Mount mounts a file system with the flags.
+	Mount(source, target, fstype string, flags MountFlags) error
 	// Bind bind-mounts the folder source onto the folder target.
 	Bind(source, target string) error
 	// MkdirAll makes a folder and its parents, root-owned, with the mode.
@@ -44,6 +44,31 @@ type Host interface {
 	// that does not exist is false with no error.
 	IsDir(p string) (bool, error)
 }
+
+// MountFlags are the mount flags a Host passes on (MS_NOSUID, MS_NODEV).
+type MountFlags struct {
+	NoSuid bool
+	NoDev  bool
+}
+
+// String is the flags as findmnt shows them.
+func (f MountFlags) String() string {
+	var out []string
+	if f.NoSuid {
+		out = append(out, "nosuid")
+	}
+	if f.NoDev {
+		out = append(out, "nodev")
+	}
+	return strings.Join(out, ",")
+}
+
+// ShareFlags are the share's mount flags. The share holds files of the Mac
+// that the VM sees as root:root with the Mac's modes, so a setuid bit or a
+// device node from there is never honoured (review M3). A plain bind of the
+// share, the workspace's, takes these flags from it. Nothing in the guest or
+// the image needs a setuid file or a device node from the share.
+var ShareFlags = MountFlags{NoSuid: true, NoDev: true}
 
 // ErrSkipTarget is wrapped in the error of a VM-local target that is not a
 // plain folder, or is absent: it is skipped and the run goes on.
@@ -60,17 +85,32 @@ type LocalBinder interface {
 	BindLocal(root, rel string, create bool, local string, uid, gid int) error
 }
 
-// refusedMountRoots are places a project may not be mounted on, at or below,
-// nor above. The host chooses the mount path; the guest does not let it hide
-// the system.
-var refusedMountRoots = []string{
-	"/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr",
-	"/var/lib/aviary", ShareMount,
+// VolumeBinder is the part of a Host that binds a further folder read-only
+// (ruling L5). A Host that lacks it cannot bind further folders.
+type VolumeBinder interface {
+	// MakeMountPoint makes the folder p and its parents, root-owned, without
+	// following a link at any component. A link on the way is an error.
+	MakeMountPoint(p string) error
+	// BindReadOnly bind-mounts the folder source onto the folder target, then
+	// remounts the bind read-only with nosuid and nodev. When the remount
+	// fails, the bind is taken off again before the error is returned. The
+	// bind is not recursive: a mount below source is not carried over.
+	BindReadOnly(source, target string) error
+	// Unmount takes off the mount at target.
+	Unmount(target string) error
 }
 
-// checkMountPath refuses a mount path that would cover the system, the share,
-// the guest's own state or the agent's home.
+// refusedMountRoots are places a folder may not be mounted on, at or below,
+// nor above. The host chooses the mount path; the guest does not let it hide
+// the system. The list is proto.RefusedMountRoots, which the message checks
+// use too.
+var refusedMountRoots = proto.RefusedMountRoots
+
+// checkMountPath refuses a workspace mount path that would cover the system,
+// the share, the guest's own state or the agent's home. A further folder has
+// a stricter rule, proto.MountPathRefusal.
 func checkMountPath(p, home string) error {
+	p = path.Clean(p)
 	if p == "/" {
 		return errors.New("the mount path is the root folder")
 	}
@@ -82,9 +122,76 @@ func checkMountPath(p, home string) error {
 	return nil
 }
 
-// within reports whether p is root or below it, by whole components.
+// bindVolumes binds each further folder of the share read-only onto its
+// mount path, in order (ruling L5). The mount point is made as the
+// workspace's is. On a failure the volumes bound so far are taken off again,
+// so none is left half done, and the error names the folder.
+func bindVolumes(h Host, m proto.ConfigureRun) error {
+	if len(m.Volumes) == 0 {
+		return nil
+	}
+	vb, ok := h.(VolumeBinder)
+	if !ok {
+		return errors.New("this guest cannot bind further folders")
+	}
+	// The message was checked already; these are checked again here, where
+	// the mounts are made, so no mount ever covers the system.
+	for i, v := range m.Volumes {
+		if v.Subpath != proto.VolumeSubpath(i) {
+			return fmt.Errorf("the further folder %s has the sub-folder %q", v.MountPath, v.Subpath)
+		}
+		if why := proto.MountPathRefusal(v.MountPath, m.GuestUser.Home); why != "" {
+			return fmt.Errorf("the further folder %s %s", v.MountPath, why)
+		}
+		if proto.Overlaps(v.MountPath, m.MountPath) {
+			return fmt.Errorf("the further folder %s overlaps the project path %s", v.MountPath, m.MountPath)
+		}
+		for _, o := range m.Volumes[:i] {
+			if proto.Overlaps(v.MountPath, o.MountPath) {
+				return fmt.Errorf("the further folders %s and %s overlap", o.MountPath, v.MountPath)
+			}
+		}
+	}
+	var bound []string
+	undo := func() {
+		for i := len(bound) - 1; i >= 0; i-- {
+			_ = vb.Unmount(bound[i])
+		}
+	}
+	for _, v := range m.Volumes {
+		source := path.Join(ShareMount, v.Subpath)
+		isDir, err := h.IsDir(source)
+		if err != nil || !isDir {
+			undo()
+			return fmt.Errorf("the further folder %s is not a folder in the share (%s)", v.MountPath, source)
+		}
+		if err := vb.MakeMountPoint(v.MountPath); err != nil {
+			undo()
+			return fmt.Errorf("make %s: %w", v.MountPath, err)
+		}
+		if err := vb.BindReadOnly(source, v.MountPath); err != nil {
+			undo()
+			return fmt.Errorf("bind the further folder %s read-only: %w", v.MountPath, err)
+		}
+		bound = append(bound, v.MountPath)
+	}
+	// The share's volumes folder is bound read-only onto itself, last, so the
+	// agent cannot change a clone through /mnt/share either (review M1). The
+	// binds above are at the Mac's paths, outside the share, so no mount lies
+	// below this one and its read-only flag covers the whole folder.
+	volumes := path.Join(ShareMount, proto.VolumesFolder)
+	if err := vb.BindReadOnly(volumes, volumes); err != nil {
+		undo()
+		return fmt.Errorf("make %s read-only: %w", volumes, err)
+	}
+	return nil
+}
+
+// within reports whether p is root or below it, by whole components of the
+// cleaned paths.
 func within(p, root string) bool {
-	return p == root || strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
+	p, root = path.Clean(p), path.Clean(root)
+	return p == root || root == "/" || strings.HasPrefix(p, strings.TrimSuffix(root, "/")+"/")
 }
 
 // localTarget is one folder to bind an empty VM-local folder over: its path
@@ -173,7 +280,7 @@ func configure(h Host, m proto.ConfigureRun, log func(string, ...any)) error {
 	if err := h.MkdirAll(ShareMount, 0o755); err != nil {
 		return fmt.Errorf("make %s: %w", ShareMount, err)
 	}
-	if err := h.Mount(m.ShareTag, ShareMount, VirtiofsType); err != nil {
+	if err := h.Mount(m.ShareTag, ShareMount, VirtiofsType, ShareFlags); err != nil {
 		return fmt.Errorf("mount the share: %w", err)
 	}
 	workspace := path.Join(ShareMount, m.WorkspaceSubpath)
@@ -188,6 +295,9 @@ func configure(h Host, m proto.ConfigureRun, log func(string, ...any)) error {
 	}
 	if err := h.Bind(workspace, m.MountPath); err != nil {
 		return fmt.Errorf("bind the workspace onto %s: %w", m.MountPath, err)
+	}
+	if err := bindVolumes(h, m); err != nil {
+		return err
 	}
 	if len(targets) == 0 {
 		return nil

@@ -1,3 +1,4 @@
+import AviaryChanges
 import AviaryGateway
 import AviaryKit
 import AviaryTelemetry
@@ -41,6 +42,9 @@ public struct RunCoordinatorParts: Sendable {
     /// The standby clocks of the running runs, shared with the gateway's records and the live
     /// change sets (E82).
     public var standby = StandbyClocks()
+    /// The watcher of the Mac's copy of each active run's folders (ruling L7). Nil: none. It
+    /// starts only for a run whose workspaces name folders (`RunWorkspaces.macCopyFolders`).
+    public var macCopy: (any RunMacCopyWatching)? = LiveMacCopyWatchers()
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -100,6 +104,19 @@ extension RunHistoryWatching {
     public func removeHistory(run: RunID) async {}
 }
 
+/// The watcher of the Mac's copy of a run's folders (ruling L7), as the coordinator calls it.
+/// `LiveMacCopyWatchers` meets it. It never fails a run: a watcher that can't start returns a
+/// note. It runs from the end of the workspace build to the run's end, standby included.
+public protocol RunMacCopyWatching: Sendable {
+    /// Starts watching `folders`; `send` gets each notice. Returns a note when it can't.
+    func startWatching(
+        run: RunID, folders: [MacCopyFolder], exclude: [String], vmLocalNames: [String],
+        send: @escaping @Sendable (MacCopyChange) -> Void
+    ) -> String?
+    /// Stops the watcher; no notice is sent once this returns. Safe to repeat.
+    func stopWatching(run: RunID)
+}
+
 /// The clean-up of a run once it has ended (rulings E88 to E92), as the coordinator calls it.
 /// `ChangeService` of AviaryChanges meets it. No call throws.
 public protocol RunCleaning: Sendable {
@@ -157,6 +174,8 @@ public actor RunCoordinator {
     private var reportOrder: [RunID] = []
     /// The runs recorded Paused now (ADR 0007, plan ruling T5).
     private var pausedRuns: Set<RunID> = []
+    /// The notices of each run's Mac copy watcher, written one after the other (ruling L7).
+    private var macCopyNotices: [RunID: AsyncStream<MacCopyChange>.Continuation] = [:]
     /// The VMs paused now, for any reason, as the VM manager last said.
     private var pausedVMs: Set<VMID> = []
     /// The number of the VM manager's pause snapshot applied last (W6-D8 review M2).
@@ -785,7 +804,12 @@ public actor RunCoordinator {
                     moveFailed = true
                 }
             }
-            if !moveFailed { try? await parts.workspaces.discardVMFolder(vm) }
+            if !moveFailed {
+                try? await parts.workspaces.discardVMFolder(vm)
+            } else {
+                // Review L6: the kept folder does not keep the clones of the further folders.
+                try? await parts.workspaces.discardVolumes(vm: vm)
+            }
         }
         if !kept {
             try? await parts.workspaces.discardRunFolder(run.id)
@@ -869,6 +893,11 @@ public actor RunCoordinator {
         let project = try parts.workspaces.openProject(path: s.project.path)
         s.projectShare = project
         try project.verify()
+        // Ruling L5: a further folder that is refused stops the start before the VM boots.
+        if !s.config.volumes.isEmpty {
+            try parts.workspaces.checkVolumes(
+                s.config.volumes, project: project, mountPath: s.project.path)
+        }
         try check(s)
 
         // The secrets are read now, just before the VM and its gateway start. The coordinator
@@ -901,8 +930,13 @@ public actor RunCoordinator {
             s.caCertificate = pem
         }
 
-        let workspace = try await parts.workspaces.buildWorkspace(
+        var workspace = try await parts.workspaces.buildWorkspace(
             project: project, run: s.id, vm: vm.id, config: s.config)
+        if !s.config.volumes.isEmpty {
+            workspace.volumes = try await parts.workspaces.buildVolumes(
+                s.config.volumes, project: project, mountPath: s.project.path, run: s.id,
+                vm: vm.id, config: s.config, copiedBytes: workspace.copiedBytes)
+        }
         s.workspace = workspace
         // E70: the share holds the workspace now. A watcher that can't start costs the run only
         // its history.
@@ -911,6 +945,7 @@ public actor RunCoordinator {
         {
             self.note(s, note)
         }
+        startMacCopyWatch(s, vm: vm.id, volumes: workspace.volumes)
         try check(s)
 
         startPump(s, channels: vm.channels)
@@ -937,6 +972,12 @@ public actor RunCoordinator {
         // The terminal must be attached before the agent starts (task 10).
         await vm.channels.attachTerminal(terminal.relay)
 
+        // Ruling L5: a guest older than further folders can't bind them (protocol 4).
+        if !workspace.volumes.isEmpty,
+            (guestProtocols[s.id] ?? 0) < GuestProtocol.firstVolumesProtocol
+        {
+            throw AviaryError(.invalidState, message: GuestProtocol.noVolumesMessage)
+        }
         setTimer(s, .readyTimeout, after: parts.timings.readyWait)
         try await vm.channels.send(.configureRun(configureRun(s, workspace)))
         try await awaitReady(s)
@@ -1146,6 +1187,7 @@ public actor RunCoordinator {
         closeShells(s.id)
         // E70: the history stops with the run, before the VM does.
         await parts.history?.stopWatching(run: s.id)
+        stopMacCopyWatch(s.id)
 
         var vmMayRun = false
         if let vm = s.vm, !s.vmStopped {
@@ -1184,6 +1226,9 @@ public actor RunCoordinator {
         let workLeftInVM = s.reachedRunning && s.workspace != nil && s.outputFolder == nil
         if let vm = s.vm, !vmMayRun, !workLeftInVM {
             try? await parts.workspaces.discardVMFolder(vm.id)
+        } else if let vm = s.vm, !vmMayRun, !s.config.volumes.isEmpty {
+            // Review L6: the kept folder does not keep the clones of the further folders.
+            try? await parts.workspaces.discardVolumes(vm: vm.id)
         }
         if s.outputFolder == nil {
             // B-10: the recorder's task may still be about to create `terminal.cast`. The
@@ -1367,6 +1412,52 @@ public actor RunCoordinator {
     /// client 128 plus the signal number, and the run records the same number.
     static func exitCode(_ code: Int, _ signal: Int) -> Int {
         signal > 0 ? 128 + signal : code
+    }
+
+    // MARK: The Mac's copy (ruling L7)
+
+    /// Starts the watcher of the Mac's project folder and further folders, once their baseline
+    /// copies exist. It runs through standby too: the Mac's folders can change while the VM
+    /// is paused, and the notice is then ready when the person comes back. A watcher that
+    /// can't start costs the run only the notice.
+    private func startMacCopyWatch(_ s: RunSession, vm: VMID, volumes: [RunVolume]) {
+        guard let watching = parts.macCopy else { return }
+        let folders = parts.workspaces.macCopyFolders(
+            run: s.id, vm: vm, projectPath: s.project.path, volumes: volumes)
+        guard !folders.isEmpty else { return }
+        let (notices, continuation) = AsyncStream<MacCopyChange>.makeStream(
+            bufferingPolicy: .bufferingNewest(4))
+        let records = parts.records
+        let log = parts.log
+        let id = s.id
+        // One task writes the notices in order, so a later notice never lands before an
+        // earlier one.
+        Task {
+            for await notice in notices {
+                do throws(AviaryError) {
+                    try await records.recordMacCopyChange(id, notice)
+                } catch {
+                    log(
+                        "Run \(id.rawValue): the notice of a changed Mac copy was not written: "
+                            + error.message)
+                }
+            }
+        }
+        if let note = watching.startWatching(
+            run: id, folders: folders, exclude: s.config.exclude,
+            vmLocalNames: s.config.vmLocalNames, send: { continuation.yield($0) })
+        {
+            continuation.finish()
+            self.note(s, note)
+            return
+        }
+        macCopyNotices[id] = continuation
+    }
+
+    /// Stops the watcher at every end of the run, a failed start too.
+    private func stopMacCopyWatch(_ id: RunID) {
+        parts.macCopy?.stopWatching(run: id)
+        macCopyNotices.removeValue(forKey: id)?.finish()
     }
 
     // MARK: The gateway
@@ -1637,7 +1728,7 @@ public actor RunCoordinator {
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
                 + s.modelArgs + s.resumeArgs + s.config.agentArguments + s.request.arguments,
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
-            persist: keepsState(s) ? s.launch.persist : [])
+            persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes)
     }
 
     private func startAgent(_ s: RunSession) -> StartAgent {

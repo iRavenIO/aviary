@@ -1,3 +1,4 @@
+import AviaryChanges
 import AviaryImages
 import AviaryKit
 import AviaryTelemetry
@@ -44,6 +45,14 @@ final class FakeRecords: RunRecords, Sendable {
     func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {
         hostEvents.withLock { $0.append(event.name) }
         log.add("records.host.\(event.name)")
+    }
+
+    /// The notices of a changed Mac copy, in order (ruling L7).
+    let macCopyChanges = Mutex<[MacCopyChange]>([])
+
+    func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError) {
+        macCopyChanges.withLock { $0.append(change) }
+        log.add("records.macCopy")
     }
 
     func run(_ id: RunID) -> Run? { state.withLock { $0.runs[id] } }
@@ -289,6 +298,13 @@ final class FakeChannels: RunGuestChannels, Sendable {
 
     static let hello = GuestHello(
         protocolNumber: 1, guestVersion: "test", os: "Linux", bootTime: 0, imageId: "")
+    /// The protocol number this guest's hello carries (ruling L5 checks it for volumes).
+    let helloProtocol = Mutex(1)
+    private var helloNow: GuestHello {
+        GuestHello(
+            protocolNumber: helloProtocol.withLock { $0 }, guestVersion: "test", os: "Linux",
+            bootTime: 0, imageId: "")
+    }
 
     init(log: CallLog, script: GuestScript) {
         self.log = log
@@ -308,7 +324,7 @@ final class FakeChannels: RunGuestChannels, Sendable {
             defer { state.waiters = [:] }
             return Array(state.waiters.values)
         }
-        for waiter in waiting { waiter.resume(returning: .success(Self.hello)) }
+        for waiter in waiting { waiter.resume(returning: .success(helloNow)) }
     }
 
     /// What `GuestChannels.close()` does: the waiters fail and the inbound stream ends.
@@ -333,7 +349,7 @@ final class FakeChannels: RunGuestChannels, Sendable {
         let result: Result<GuestHello, AviaryError> = await withTaskCancellationHandler {
             await withCheckedContinuation { waiter in
                 let now: Result<GuestHello, AviaryError>? = state.withLock { state in
-                    if state.helloSaid { return .success(Self.hello) }
+                    if state.helloSaid { return .success(self.helloNow) }
                     if state.closed || state.cancelled.contains(id) {
                         return .failure(
                             AviaryError(.invalidState, message: "The guest channels are closed."))
@@ -728,6 +744,49 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
         return outcome.withLock { $0 }
     }
 
+    /// Ruling L7: the folders the Mac copy watcher gets; empty starts no watcher.
+    let macCopy = Mutex<[MacCopyFolder]>([])
+    let macCopyAsked = Mutex(0)
+
+    func macCopyFolders(run: RunID, vm: VMID, projectPath: String, volumes: [RunVolume])
+        -> [MacCopyFolder]
+    {
+        // Not in the call log: the order tests of other suites list every call.
+        macCopyAsked.withLock { $0 += 1 }
+        return macCopy.withLock { $0 }
+    }
+
+    /// Ruling L5: the refusal the next volume check gives, and the one of the volume build.
+    let failCheckVolumes = Mutex<AviaryError?>(nil)
+    let failBuildVolumes = Mutex<AviaryError?>(nil)
+    /// The `copiedBytes` of the last volume build (review M2).
+    let volumesCopiedBytes = Mutex<Int64?>(nil)
+
+    func checkVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String
+    ) throws(AviaryError) {
+        log.add("workspaces.checkVolumes")
+        if let error = failCheckVolumes.withLock({ $0 }) { throw error }
+    }
+
+    func buildVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String, run: RunID, vm: VMID,
+        config: FrozenRunConfig, copiedBytes: Int64
+    ) async throws(AviaryError) -> [RunVolume] {
+        log.add("workspaces.buildVolumes")
+        volumesCopiedBytes.withLock { $0 = copiedBytes }
+        if let error = failBuildVolumes.withLock({ $0 }) { throw error }
+        let share = root.appendingPathComponent("vms/\(vm.rawValue)/share/volumes")
+        for index in paths.indices {
+            try? FileManager.default.createDirectory(
+                at: share.appendingPathComponent(String(index + 1)),
+                withIntermediateDirectories: true)
+        }
+        return paths.indices.map {
+            RunVolume(subpath: ConfigureRun.volumeSubpath($0), mountPath: paths[$0])
+        }
+    }
+
     func finishWorkspace(run: RunID, vm: VMID) async throws(AviaryError) -> URL {
         log.add("workspaces.finish")
         if let error = failFinish.withLock({ $0 }) { throw error }
@@ -750,6 +809,12 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
     func movedWorkspace(run: RunID) -> URL? {
         let target = root.appendingPathComponent("runs/\(run.rawValue)/workspace")
         return FileManager.default.fileExists(atPath: target.path) ? target : nil
+    }
+
+    func discardVolumes(vm: VMID) async throws(AviaryError) {
+        log.add("workspaces.discardVolumes")
+        try? FileManager.default.removeItem(
+            at: root.appendingPathComponent("vms/\(vm.rawValue)/share/volumes"))
     }
 
     func discardVMFolder(_ vm: VMID) async throws(AviaryError) {
@@ -832,5 +897,40 @@ extension FakeChannels: ShellOpening {
         _ = setsockopt(pair[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         shellGuests.withLock { $0.append(pair[1]) }
         return FileDescriptorConnection(adopting: pair[0])
+    }
+}
+
+// MARK: The Mac copy watcher (ruling L7)
+
+final class FakeMacCopy: RunMacCopyWatching, Sendable {
+    struct Start: Sendable {
+        var run: RunID
+        var folders: [MacCopyFolder]
+        var exclude: [String]
+        var send: @Sendable (MacCopyChange) -> Void
+    }
+    private let log: CallLog
+    let starts = Mutex<[Start]>([])
+    let stops = Mutex<[RunID]>([])
+    /// The note `startWatching` returns; nil starts.
+    let failStart = Mutex<String?>(nil)
+
+    init(log: CallLog) { self.log = log }
+
+    func startWatching(
+        run: RunID, folders: [MacCopyFolder], exclude: [String], vmLocalNames: [String],
+        send: @escaping @Sendable (MacCopyChange) -> Void
+    ) -> String? {
+        log.add("macCopy.start")
+        if let note = failStart.withLock({ $0 }) { return note }
+        starts.withLock {
+            $0.append(Start(run: run, folders: folders, exclude: exclude, send: send))
+        }
+        return nil
+    }
+
+    func stopWatching(run: RunID) {
+        log.add("macCopy.stop")
+        stops.withLock { $0.append(run) }
     }
 }

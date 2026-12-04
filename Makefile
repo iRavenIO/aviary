@@ -12,7 +12,7 @@ XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration
 # The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
 APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
 
-.PHONY: geo-data build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-gate m4-integration
+.PHONY: geo-data build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-gate m4-integration cli-reference cli-reference-check
 
 build: build-go build-swift app
 
@@ -42,7 +42,7 @@ build-swift:
 test-swift:
 	swift test
 
-lint: lint-swift lint-go
+lint: lint-swift lint-go cli-reference-check
 
 lint-swift:
 	swift format lint --strict --recursive $(SWIFT_DIRS) Package.swift
@@ -51,6 +51,26 @@ lint-go:
 	@set -e; for m in $(GO_MODULES); do \
 		echo "golangci-lint $$m"; (cd $$m && golangci-lint run); \
 	done
+
+# The CLI reference (ruling L4): `aviary reference` walks the command tree and prints every
+# command's help. `cli-reference` writes it to docs/cli-reference.md; `cli-reference-check`
+# fails when that file is not what the command prints.
+CLI_REFERENCE := docs/cli-reference.md
+CLI_REFERENCE_SCRATCH := .build/cli-reference/cli-reference.md
+
+cli-reference:
+	swift build --product aviary
+	@mkdir -p $(dir $(CLI_REFERENCE_SCRATCH))
+	"$$(swift build --show-bin-path)/aviary" reference > $(CLI_REFERENCE_SCRATCH)
+	cp $(CLI_REFERENCE_SCRATCH) $(CLI_REFERENCE)
+
+cli-reference-check:
+	swift build --product aviary
+	@mkdir -p $(dir $(CLI_REFERENCE_SCRATCH))
+	"$$(swift build --show-bin-path)/aviary" reference > $(CLI_REFERENCE_SCRATCH)
+	@diff -u $(CLI_REFERENCE) $(CLI_REFERENCE_SCRATCH) || { \
+		echo "cli-reference: $(CLI_REFERENCE) is out of date; run make cli-reference" >&2; exit 1; }
+	@echo "cli-reference: $(CLI_REFERENCE) is up to date"
 
 # VM scenarios (plan R2). `make test` never boots a VM. The runner needs the virtualization
 # entitlement, so it is signed ad hoc with the daemon's entitlements.

@@ -15,8 +15,11 @@ import Testing
         _ connector: TestConnector, _ recorder: Recorder,
         protocolNumber: Int = GuestProtocol.current
     ) async throws -> (GuestChannels, GuestEnd) {
+        // An older guest is accepted by a host one protocol ahead of it (B13).
         let channels = GuestChannels(
-            connector: connector, settings: Fixture.fastSettings(),
+            connector: connector,
+            settings: Fixture.fastSettings(
+                protocolCurrent: min(GuestProtocol.current, protocolNumber + 1)),
             clock: SuspendingTelemetryClock(),
             handlers: recorder.handlers, kind: .run)
         await channels.start()

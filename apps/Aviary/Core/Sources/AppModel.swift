@@ -71,6 +71,9 @@ public final class AppModel {
     /// The daemon's sentence when it refused a base build (memory budget, disk rule) or when
     /// the build could not be followed. Nil otherwise.
     public private(set) var baseBuildError: String?
+    /// The global `images.autoRebuild` from the last image list (ruling L8 of the wave 12 plan
+    /// of M5). False until the first answer, so the app never builds by itself before it knows.
+    public private(set) var autoRebuild = false
     /// A sentence about the last action that failed (stop, label, delete, resume), or nil.
     public private(set) var actionError: String?
     /// The daemon's versions from the last `hello`.
@@ -356,7 +359,7 @@ public final class AppModel {
             var info: DaemonInfo?
             if !service.isRunning { info = try await client.hello() }
             let list = try await client.listRuns()
-            let pictures = withImages ? try await client.listImages() : nil
+            let pictures = withImages ? try await client.imageList() : nil
             guard canPoll else { return }
             if let info {
                 daemonInfo = info
@@ -365,7 +368,8 @@ public final class AppModel {
             }
             runs = list
             if let pictures {
-                images = pictures
+                images = pictures.images
+                autoRebuild = pictures.autoRebuild
                 await checkBaseImage()
             }
         } catch {
@@ -507,6 +511,17 @@ public final class AppModel {
         await waitForBaseBuild()
     }
 
+    /// The page text while the base is missing or out of date and the app does not build it
+    /// by itself (ruling L8).
+    public static let autoRebuildOffText = "Automatic rebuild is off (images.autoRebuild)."
+
+    /// True when the page shows `autoRebuildOffText`: the base needs a build, none runs, and
+    /// `images.autoRebuild` is false.
+    public var showsAutoRebuildOff: Bool {
+        guard !autoRebuild, !isBuilding, let state = baseImage?.baseState else { return false }
+        return state == .missing || state == .outOfDate
+    }
+
     /// Waits until the base build the app follows, if any, has ended.
     public func waitForBaseBuild() async {
         await buildTask?.value
@@ -515,10 +530,10 @@ public final class AppModel {
     /// After a fresh image list: follows a build that already runs (started by a run or by
     /// another client), else starts one by itself when the base is missing or out of date.
     ///
-    /// Spec is silent: the app has no call that reads `images.autoRebuild` (the daemon client
-    /// exposes no configuration read), so the app starts a build by itself for a missing and
-    /// for an out-of-date base. The disk rule and the memory budget are checked by the daemon,
-    /// whose refusal counts as a failed automatic build.
+    /// Ruling L8: the app starts a build by itself only when the image list answered
+    /// `autoRebuild` true; a build that already runs is followed either way. The disk rule and
+    /// the memory budget are checked by the daemon, whose refusal counts as a failed automatic
+    /// build.
     private func checkBaseImage() async {
         guard buildTask == nil, canPoll, service.isRunning, let base = baseImage else { return }
         if base.baseState == .current { automaticBuildWaitsForCurrent = false }
@@ -528,7 +543,8 @@ public final class AppModel {
             follow(active, automatic: nil)
             return
         }
-        guard buildTask == nil, canPoll, !automaticBuildFailed, !automaticBuildWaitsForCurrent,
+        guard buildTask == nil, canPoll, autoRebuild, !automaticBuildFailed,
+            !automaticBuildWaitsForCurrent,
             let state = baseImage?.baseState, state == .missing || state == .outOfDate
         else { return }
         startBuild(automatic: state)

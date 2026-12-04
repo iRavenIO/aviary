@@ -281,6 +281,7 @@ import Testing
         refused("run.filesystem.direct.snapshot", false),
         refused("run.filesystem.mode", "direct"),
         run("run.filesystem.vmLocal", [".venv"]),
+        run("run.filesystem.volumes", ["/Users/someone/shared"]),
         refused("run.guest.user", "root"),
         run("run.image.version", 3, .run),
         run("run.network.allow", [["id": "npm", "host": "registry.npmjs.org"]]),

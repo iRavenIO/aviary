@@ -26,35 +26,144 @@ struct RunCommand: ContextCommand {
     /// The sentence of ruling R2.
     static let notInThisVersion = "not in this version of Aviary"
 
-    @Option(name: .long, help: "The agent to run. `aviary <agent> run` names it first.")
+    // Ruling L3: the often used options have a short name. `-p` is kept for `--port` (wave
+    // 13), so `--prompt` has none.
+    @Option(
+        name: [.customShort("a"), .long],
+        help: ArgumentHelp(
+            "The agent to run, by its id. `aviary <agent> run` names it "
+                + "first.",
+            valueName: "id"))
     var agent: String = AgentCatalog.defaultAgent
-    @Option(name: .long, help: "The profile to run with.") var profile: String?
-    @Option(name: .long, help: "The file system mode: isolated.") var fs: String?
-    @Option(name: .long, help: "The guest user (not in this version).") var user: String?
-    @Option(name: .long, help: "The network mode: allowlist or open.") var net: String?
-    @Option(name: .long, help: "A host to allow, as host or host:port. Repeatable.")
+    @Option(
+        name: [.customShort("P"), .long],
+        help: ArgumentHelp(
+            "The security profile: strict, open-network, direct or full-access. Default: from "
+                + "the configuration files.",
+            valueName: "name"))
+    var profile: String?
+    @Option(
+        name: .long,
+        help: ArgumentHelp(
+            "The file system mode: isolated or direct. Only isolated in this version. Default: "
+                + "from the configuration files.",
+            valueName: "mode"))
+    var fs: String?
+    @Option(
+        name: .long,
+        help: ArgumentHelp(
+            "The user the agent runs as in the VM. Not in this version.", valueName: "user"))
+    var user: String?
+    @Option(
+        name: [.customShort("n"), .long],
+        help: ArgumentHelp(
+            "The network mode: allowlist or open. Default: from the configuration files.",
+            valueName: "mode"))
+    var net: String?
+    @Option(
+        name: [.customShort("A"), .long],
+        help: ArgumentHelp(
+            "A host the run may reach, as host or host:port. Repeat it for more hosts. Default: "
+                + "the hosts of the configuration files.",
+            valueName: "host"))
     var allow: [String] = []
-    @Option(name: .long, help: "How changes are applied: manual.") var apply: String?
-    @Option(name: .long, help: "The VM profile to use.") var vm: String?
-    @Option(name: .long, help: "The image version (not in this version).") var image: String?
-    @Flag(name: .long, help: "Wait for the image build instead of failing.") var waitImage = false
-    @Flag(name: .long, help: "Do not print the banner.") var noBanner = false
+    @Option(
+        name: .long,
+        help: ArgumentHelp(
+            "How changes reach the Mac: manual or automatic. Only manual in this version. "
+                + "Default: manual.",
+            valueName: "mode"))
+    var apply: String?
+    @Option(
+        name: [.customShort("V"), .long],
+        help: ArgumentHelp(
+            "The VM profile, by name, such as small, standard or large. Default: from the "
+                + "configuration files.",
+            valueName: "name"))
+    var vm: String?
+    @Option(
+        name: [.customShort("c"), .long],
+        help: ArgumentHelp(
+            "The number of CPUs of the VM, a whole number from 1 to \(Self.maxCpus). It "
+                + "overrides the VM profile. Default: the VM profile's number.",
+            valueName: "count"))
+    var cpus: String?
+    @Option(
+        name: [.customShort("m"), .long],
+        help: ArgumentHelp(
+            "The memory of the VM, a whole number and MB or GB, such as 8GB or \"512 MB\". It "
+                + "overrides the VM profile. Default: the VM profile's memory.",
+            valueName: "size"))
+    var memory: String?
+    @Option(
+        name: [.customShort("v"), .customLong("volume")],
+        help: ArgumentHelp(
+            "A further Mac folder to show in the VM at the same path, read-only. A relative "
+                + "path starts at the current folder; ~ is your home folder. Repeat it for more "
+                + "folders, at most \(ProjectSettingLimits.maxVolumes). Given once or more, it "
+                + "replaces the project's list for this run. Default: the folders of the "
+                + "configuration files.",
+            valueName: "path"))
+    var volumes: [String] = []
+    @Option(
+        name: [.customShort("M"), .long],
+        help: ArgumentHelp(
+            "The agent's model, for this run only: no file is changed. Letters, digits and "
+                + ". - _ [ ], at most 64 characters. Default: from the configuration files, else "
+                + "the agent's own.",
+            valueName: "name"))
+    var model: String?
+    @Option(
+        name: [.customShort("e"), .long],
+        help: ArgumentHelp(
+            "The agent's effort level, for this run only: no file is changed. One of the "
+                + "agent's levels, such as low, medium or high. Default: from the configuration "
+                + "files, else the agent's own.",
+            valueName: "level"))
+    var effort: String?
+    @Option(
+        name: .long,
+        help: ArgumentHelp(
+            "The image version to use. Not in this version.", valueName: "version"))
+    var image: String?
     @Flag(
         name: .long,
-        help: "Do not restore the agent's saved state, and do not save it when the run ends.")
+        help: ArgumentHelp(
+            "Wait while the image is built, instead of failing. Default: off, so a missing "
+                + "image fails the start."))
+    var waitImage = false
+    @Flag(name: .long, help: "Do not print the banner. Default: the banner is printed.")
+    var noBanner = false
+    @Flag(
+        name: .long,
+        help: ArgumentHelp(
+            "Do not restore the agent's saved state, and do not save it when the run ends. "
+                + "Default: the state is restored and saved."))
     var noSavedState = false
-    @Flag(name: [.short, .long], help: "Attach the terminal, as the run starts.")
+    @Flag(
+        name: [.customShort("i"), .long],
+        help: ArgumentHelp(
+            "Attach this terminal as the run starts. Default: at a terminal the run goes on "
+                + "in the background; from a script or a pipe it is attached."))
     var interactive = false
     @Flag(name: .long, help: PasteImport.optionHelp)
     var noPasteFiles = false
-    @Argument(parsing: .postTerminator, help: "The agent's arguments, after `--`.")
+    @Argument(
+        parsing: .postTerminator,
+        help: ArgumentHelp(
+            "The agent's own arguments, after `--`. Default: none.", valueName: "agent-arguments"
+        ))
     var arguments: [String] = []
     @Option(
         name: .long, parsing: .remaining,
         help: ArgumentHelp(
-            "The first prompt. Must be the last flag; takes all the words after it.",
+            "The first prompt. Must be the last option; takes all the words after it. It has no "
+                + "short name. Default: none.",
             valueName: "words"))
     var prompt: [String] = []
+
+    /// The most CPUs a start request may ask for; the daemon refuses more.
+    static let maxCpus = 256
 
     /// The arguments the agent gets: those after `--`, or the prompt as one last argument.
     var agentArguments: [String] {
@@ -108,7 +217,65 @@ struct RunCommand: ContextCommand {
         if let net, NetworkMode(rawValue: net) == nil {
             return "--net must be allowlist or open, not \(shown(net))"
         }
+        if let cpus, Self.cpuCount(cpus) == nil {
+            return "--cpus must be a whole number from 1 to \(Self.maxCpus), not \(shown(cpus))"
+        }
+        if let memory, !Self.isMemoryForm(memory) {
+            return "--memory must be a whole number and MB or GB, such as 8GB or \"512 MB\", not "
+                + shown(memory)
+        }
+        if let model, !Self.isAgentValue(model) {
+            return "--model must be letters, digits and . - _ [ ], at most 64 characters, and "
+                + "not start with a dash, not \(shown(model))"
+        }
+        if let effort, !Self.isAgentValue(effort) {
+            return "--effort must be letters, digits and . - _ [ ], at most 64 characters, and "
+                + "not start with a dash, not \(shown(effort))"
+        }
+        if volumes.count > ProjectSettingLimits.maxVolumes {
+            return "--volume can be given at most \(ProjectSettingLimits.maxVolumes) times, not "
+                + "\(volumes.count)"
+        }
         return nil
+    }
+
+    /// Why a `--volume` folder is refused, or `nil` when every one has a usable form. The paths
+    /// are made absolute in `context` first; the daemon checks the folders themselves.
+    func volumeRefusal(in context: CLIContext) -> String? {
+        for (given, path) in zip(volumes, volumePaths(in: context)) {
+            if given.isEmpty || !ProjectSettingLimits.isVolumeForm(path) {
+                return "--volume \(shown(given)) is not a usable folder path: it must not be "
+                    + "empty or /, hold a control character or be longer than "
+                    + "\(ProjectSettingLimits.maxPathBytes) bytes"
+            }
+        }
+        return nil
+    }
+
+    /// The `--volume` paths made absolute: `~` is the home folder, a relative path starts at the
+    /// current folder.
+    func volumePaths(in context: CLIContext) -> [String] {
+        volumes.map { context.absolutePath($0) }
+    }
+
+    /// The number of `--cpus`, or nil when it is not a whole number from 1 to `maxCpus`.
+    static func cpuCount(_ text: String) -> Int? {
+        guard text.wholeMatch(of: #/[0-9]{1,4}/#) != nil, let count = Int(text),
+            (1...maxCpus).contains(count)
+        else { return nil }
+        return count
+    }
+
+    /// The form of a size in the schema (`$defs/size`): `^[1-9][0-9]* ?(MB|GB)$`. Spec is
+    /// silent on a longest size; the daemon refuses more than 32 bytes, so the CLI does too.
+    static func isMemoryForm(_ text: String) -> Bool {
+        text.utf8.count <= 32 && text.wholeMatch(of: #/[1-9][0-9]* ?(MB|GB)/#) != nil
+    }
+
+    /// The form of `agent.model` and `agent.effort` in the schema:
+    /// `^[A-Za-z0-9._\[\]][A-Za-z0-9._\[\]-]{0,63}$`.
+    static func isAgentValue(_ text: String) -> Bool {
+        text.wholeMatch(of: #/[A-Za-z0-9._\[\]][A-Za-z0-9._\[\]\-]{0,63}/#) != nil
     }
 
     private func shown(_ text: String) -> String {
@@ -120,7 +287,9 @@ struct RunCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: RunServices) async -> Int32 {
-        if let message = refusal(known: AgentCatalog.load(context).ids) {
+        if let message = refusal(known: AgentCatalog.load(context).ids)
+            ?? volumeRefusal(in: context)
+        {
             context.printError("aviary: " + message)
             return ExitStatus.usage
         }
@@ -405,6 +574,11 @@ struct RunCommand: ContextCommand {
         request.allow = allow.isEmpty ? nil : allow
         request.changeApply = apply == nil ? nil : .manual
         request.vmProfile = vm
+        request.cpus = cpus.flatMap(Self.cpuCount)
+        request.memory = memory
+        request.volumes = volumes.isEmpty ? nil : volumePaths(in: context)
+        request.model = model
+        request.effort = effort
         request.waitForImage = waitImage ? true : nil
         request.noSavedState = noSavedState ? true : nil
         return request

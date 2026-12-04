@@ -71,6 +71,17 @@ public struct StoredRunRecords: RunRecords {
         }
     }
 
+    /// Ruling L7: the notice is a `system` event of source `host.vm`, trust `host`. A notice that
+    /// breaks a limit of `MacCopyChange` is refused, never cut.
+    public func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
+    {
+        guard change.runId == id.rawValue, let event = change.event(at: now()) else {
+            throw change.violation
+                ?? AviaryError(.invalidState, message: "The notice names another run.")
+        }
+        try await write { try $0.appendEvent(event) }
+    }
+
     public func setImage(_ id: RunID, image: RunImage) async throws(AviaryError) {
         try await write {
             try $0.setRunImage(
@@ -236,12 +247,14 @@ public struct LiveRunWorkspaces: RunWorkspaces {
                 try RunProjectIdentity.write(
                     FolderIdentity(device: UInt64(root.device), inode: UInt64(root.inode)),
                     data: data, run: run)
-                return RunWorkspaceOutcome(
+                var result = RunWorkspaceOutcome(
                     vmLocalFolders: Self.vmLocalFolders(
                         names: config.vmLocalNames, skipped: outcome.baseline.skippedVMLocal),
                     excludedCount: outcome.excluded.count,
                     gitDataRemoved: outcome.git.gitData == .removed,
                     trackedExcludedWarning: outcome.trackedExcluded.warning)
+                result.copiedBytes = outcome.baseline.copied ? outcome.baseline.bytes : 0
+                return result
             }.value
         }
     }
@@ -272,6 +285,52 @@ public struct LiveRunWorkspaces: RunWorkspaces {
         return out
     }
 
+    /// Ruling L5: the further folders are opened and checked, then closed again.
+    public func checkVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String
+    ) throws(AviaryError) {
+        guard !paths.isEmpty else { return }
+        guard let live = project as? LiveProjectShare else {
+            throw AviaryError(.internal, message: "The project root was not opened by Aviary.")
+        }
+        let builder = VolumeBuilder(data: data, forbidden: forbidden)
+        let roots = try Self.mapped {
+            try builder.open(paths, project: live.root, projectMountPath: mountPath)
+        }
+        for root in roots { root.close() }
+    }
+
+    /// Ruling L5: checks the further folders again and clones them into the share.
+    public func buildVolumes(
+        _ paths: [String], project: any RunProjectShare, mountPath: String, run: RunID, vm: VMID,
+        config: FrozenRunConfig, copiedBytes: Int64
+    ) async throws(AviaryError) -> [RunVolume] {
+        guard !paths.isEmpty else { return [] }
+        guard let live = project as? LiveProjectShare else {
+            throw AviaryError(.internal, message: "The project root was not opened by Aviary.")
+        }
+        let data = self.data
+        let forbidden = self.forbidden
+        let root = live.root
+        return try await Self.mappedAsync {
+            try await Task.detached {
+                let folder = try data.shareFolder(vm)
+                // Review L3: the share holds the workspace that was just built from the scanned
+                // project, so it is not scanned again; its identity checks still run.
+                let share = try ShareRoot.open(
+                    path: folder.path, forbidden: forbidden, kind: .workspace, scan: false)
+                defer { share.close() }
+                return try VolumeBuilder(
+                    data: data, forbidden: forbidden, exclude: config.exclude,
+                    minimumFreeBytes: FreeSpace.runMinimumBytes
+                )
+                .build(
+                    paths, project: root, projectMountPath: mountPath, share: share, run: run,
+                    copiedBytes: copiedBytes)
+            }.value
+        }
+    }
+
     public func movedWorkspace(run: RunID) -> URL? {
         Self.isRealFolder(data.workspace(run)) ? data.workspace(run) : nil
     }
@@ -291,6 +350,32 @@ public struct LiveRunWorkspaces: RunWorkspaces {
                 try WorkspaceBuilder(data: data).finish(run: run, vm: vm)
             }.value
         }
+    }
+
+    public func discardVolumes(vm: VMID) async throws(AviaryError) {
+        let data = self.data
+        try Self.mapped {
+            let folder = try data.shareFolder(vm).appendingPathComponent(
+                ConfigureRun.volumesFolder)
+            try DiskOps.deleteFolder(at: folder)
+        }
+    }
+
+    /// Ruling L7: the project's baseline is `runs/<run-id>/baseline`; a further folder's is its
+    /// clone `vms/<vm-id>/share/volumes/<n>`, which the VM sees read-only. Empty when the share
+    /// folder has no valid path.
+    public func macCopyFolders(run: RunID, vm: VMID, projectPath: String, volumes: [RunVolume])
+        -> [MacCopyFolder]
+    {
+        guard let share = try? data.shareFolder(vm) else { return [] }
+        var folders = [MacCopyFolder(mac: projectPath, baseline: data.baseline(run))]
+        for volume in volumes {
+            folders.append(
+                MacCopyFolder(
+                    mac: volume.mountPath,
+                    baseline: share.appendingPathComponent(volume.subpath, isDirectory: true)))
+        }
+        return folders
     }
 
     public func discardVMFolder(_ vm: VMID) async throws(AviaryError) {
@@ -354,6 +439,44 @@ public struct LiveRunWorkspaces: RunWorkspaces {
 extension GuestChannels: RunGuestChannels {}
 
 /// The VM manager of task 6, for run VMs.
+/// The watchers of the Mac's copy of the active runs (ruling L7), one per run.
+public final class LiveMacCopyWatchers: RunMacCopyWatching, Sendable {
+    private let watchers = Mutex<[RunID: MacCopyWatcher]>([:])
+    private let timer: any MacCopyTimer
+    private let watchFileSystem: Bool
+
+    /// `watchFileSystem: false` is for tests that feed events by hand.
+    public init(timer: any MacCopyTimer = SystemMacCopyTimer(), watchFileSystem: Bool = true) {
+        self.timer = timer
+        self.watchFileSystem = watchFileSystem
+    }
+
+    public func startWatching(
+        run: RunID, folders: [MacCopyFolder], exclude: [String], vmLocalNames: [String],
+        send: @escaping @Sendable (MacCopyChange) -> Void
+    ) -> String? {
+        let watcher = MacCopyWatcher(
+            runId: run, folders: folders, exclusions: Exclusions(extraPatterns: exclude),
+            vmLocalNames: vmLocalNames, timer: timer, sink: send)
+        do {
+            try watcher.start(watchFileSystem: watchFileSystem)
+        } catch {
+            let reason = (error as? AviaryError)?.message ?? "\(error)"
+            return "Changes to the Mac's copy of the run's folders are not watched: \(reason)"
+        }
+        let old = watchers.withLock { $0.updateValue(watcher, forKey: run) }
+        old?.stop()
+        return nil
+    }
+
+    public func stopWatching(run: RunID) {
+        watchers.withLock { $0.removeValue(forKey: run) }?.stop()
+    }
+
+    /// The runs being watched now.
+    public var watchedRuns: Set<RunID> { watchers.withLock { Set($0.keys) } }
+}
+
 public struct LiveRunVMHost: RunVMHost {
     private let manager: VMManager
 
@@ -874,7 +997,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             effectiveConfig: try Self.record(config.canonicalJSON),
             configOrigins: try Self.record(config.originsJSON), configHash: config.configHash,
             network: run.network ?? ConfigRun.Network(),
-            agentModel: run.agent?.model, agentEffort: run.agent?.effort)
+            agentModel: run.agent?.model, agentEffort: run.agent?.effort,
+            volumes: run.filesystem?.volumes ?? [])
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`
@@ -930,7 +1054,21 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                 ("profile", request.profile.map { node(.string($0)) }),
                 section(
                     "filesystem",
-                    [("mode", request.filesystemMode.map { node(.string($0.rawValue)) })]),
+                    [
+                        ("mode", request.filesystemMode.map { node(.string($0.rawValue)) }),
+                        // Ruling L5: the Run level's list replaces the Project's.
+                        (
+                            "volumes",
+                            request.volumes.map { node(.sequence($0.map { node(.string($0)) })) }
+                        ),
+                    ]),
+                // Ruling L3, amendment C37: the model and effort of this run only.
+                section(
+                    "agent",
+                    [
+                        ("model", request.model.map { node(.string($0)) }),
+                        ("effort", request.effort.map { node(.string($0)) }),
+                    ]),
                 section("guest", [("user", request.guestUser.map { node(.string($0.name)) })]),
                 section(
                     "network",

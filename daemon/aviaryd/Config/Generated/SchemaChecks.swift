@@ -1097,7 +1097,7 @@ enum SchemaChecks {
                 guard c.permits(entry, child, [.agent, .project, .run]) else { continue }
                 checkDefsRunAgentArgs(&c, entry.value, child, nil)
             case "effort":
-                guard c.permits(entry, child, [.agent, .project]) else { continue }
+                guard c.permits(entry, child, [.agent, .project, .run]) else { continue }
                 c.string(
                     entry.value, child, pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
                     hint: nil)
@@ -1105,7 +1105,7 @@ enum SchemaChecks {
                 guard c.permits(entry, child, [.agent, .project]) else { continue }
                 c.boolean(entry.value, child, hint: nil)
             case "model":
-                guard c.permits(entry, child, [.agent, .project]) else { continue }
+                guard c.permits(entry, child, [.agent, .project, .run]) else { continue }
                 c.string(
                     entry.value, child, pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
                     hint: nil)
@@ -1249,6 +1249,9 @@ enum SchemaChecks {
             case "vmLocal":
                 guard c.permits(entry, child, [.global, .project]) else { continue }
                 checkDefsRunFilesystemVmLocal(&c, entry.value, child, nil)
+            case "volumes":
+                guard c.permits(entry, child, [.project, .run]) else { continue }
+                checkDefsRunFilesystemVolumes(&c, entry.value, child, nil)
             default:
                 c.unknownKey(entry, child, known: Self.keysDefsRunFilesystem)
             }
@@ -1256,7 +1259,7 @@ enum SchemaChecks {
     }
 
     /// The keys of the object `checkDefsRunFilesystem` checks.
-    static let keysDefsRunFilesystem: [String] = ["direct", "mode", "vmLocal"]
+    static let keysDefsRunFilesystem: [String] = ["direct", "mode", "vmLocal", "volumes"]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///
@@ -1291,6 +1294,21 @@ enum SchemaChecks {
             c.string(
                 item, path.appending(index: index), pattern: "^(?!\\.{1,2}$)[^/]+$",
                 hint: "write a folder name without a slash")
+        }
+    }
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/filesystem/properties/volumes.
+    static func checkDefsRunFilesystemVolumes(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index),
+                pattern: "^(?!.*[\\x00-\\x1F\\x7F])(?!.*/\\.{1,2}(/|$))(?!.*//)/[^/].*$",
+                hint: "write an absolute Mac path such as /Users/me/shared, without . or .. parts")
         }
     }
 

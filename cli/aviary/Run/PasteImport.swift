@@ -37,7 +37,8 @@ struct PasteImport: Sendable {
         discussion:
             "A paste that is only paths of readable files on the Mac (not hidden, not under "
             + "~/Library, not a link) copies those files into the run's inbox and sends their "
-            + "paths in the VM. This option, or AVIARY_NO_PASTE_FILES=1, turns that off.")
+            + "paths in the VM. This option, or AVIARY_NO_PASTE_FILES=1, turns that off. "
+            + "Default: pasted files are copied.")
 
     /// Whether pasted files are taken: on unless the option or the variable turns it off.
     static func isOn(option noPasteFiles: Bool, environment: [String: String]) -> Bool {

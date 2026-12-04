@@ -39,6 +39,13 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// it and refuses a run that cannot be resumed. Nil starts a fresh run. A daemon that does
     /// not know the field ignores it.
     public var resumeOf: String?
+    /// `run.filesystem.volumes` for this run (ruling L5): absolute Mac paths, at most 8. It
+    /// replaces the project's list. Nil leaves the list of the files. Protocol 16.
+    public var volumes: [String]?
+    /// `run.agent.model` for this run only (ruling L3, amendment C37). Nil leaves the files'.
+    public var model: String?
+    /// `run.agent.effort` for this run only (ruling L3, amendment C37). Nil leaves the files'.
+    public var effort: String?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -49,8 +56,12 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         guestUser: GuestUser? = nil, networkMode: NetworkMode? = nil, allow: [String]? = nil,
         changeApply: ChangeApplyMode? = nil, vmProfile: String? = nil, cpus: Int? = nil,
         memory: String? = nil, imageVersion: Int? = nil, waitForImage: Bool? = nil,
-        noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil
+        noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil,
+        volumes: [String]? = nil, model: String? = nil, effort: String? = nil
     ) {
+        self.volumes = volumes
+        self.model = model
+        self.effort = effort
         self.agentId = agentId
         self.projectRoot = projectRoot
         self.workingFolder = workingFolder

@@ -272,6 +272,29 @@ import Testing
         client.peers[0].end()
     }
 
+    @Test func aShellsClipboardSetGoesOnlyToTheConnectedScreensHandler() async throws {
+        let client = FakeShellClient()
+        let shells = RunShells(client: client)
+        shells.addShell(runId: "run_1")
+        #expect(await eventually { client.peers.count == 1 })
+        let id = shells.shells(of: "run_1")[0].id
+        let set = "\u{1B}]52;c;\(Data("copied".utf8).base64EncodedString())\u{07}"
+        var seen = Data()
+        var texts: [String] = []
+        let token = try #require(
+            shells.connectScreen(
+                id, onOutput: { seen.append($0) }, onClipboard: { texts.append($0) }))
+        try client.peers[0].tell(.data(Array((set + "$ ").utf8)))
+        #expect(await eventually { texts == ["copied"] })
+        #expect(await eventually { String(decoding: seen, as: UTF8.self) == "$ " })
+        shells.disconnectScreen(id, token: token)
+        try client.peers[0].tell(.data(Array((set + "# ").utf8)))
+        #expect(await eventually { shells.screenText(of: id).hasSuffix("# ") })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(texts == ["copied"])
+        client.peers[0].end()
+    }
+
     @Test func aScreenMadeAgainGetsTheOutputSoFar() async throws {
         let client = FakeShellClient()
         let shells = RunShells(client: client)

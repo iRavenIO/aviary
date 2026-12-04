@@ -1,0 +1,561 @@
+# Aviary command reference
+
+This file is made by `make cli-reference` from the help of the `aviary` command (`aviary reference`). Do not edit it by hand. `aviary <command> --help` prints the same text for one command.
+
+## aviary
+
+```text
+OVERVIEW: The Aviary command. Start a run with `aviary <agent> run`, for example `aviary
+claude-code run`; `aviary run` uses the default agent.
+
+Start a run: aviary <agent> run [options] -- [agent arguments]
+For example: aviary claude-code run
+The older form, aviary run [--agent <agent>], does the same with the default agent.
+
+USAGE: aviary <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  config                  Show, validate, edit and locate the configuration files.
+  image                   Show, build and list the project's images and read their build logs.
+  shims                   Install, check or remove the command shims and the shell startup block.
+  run                     Start a run in the background; with -i, attach the terminal.
+  ps                      List the active runs.
+  stop                    Stop a run.
+  attach                  Attach this terminal to a running run.
+  credential              Store, list and remove the credentials the gateway adds to requests.
+  review                  Open the Review window of a run.
+  settings                List a run's settings, and save or remove a setting for its project.
+  reference               Print the reference of every command, or of one, as Markdown.
+
+  See 'aviary help <subcommand>' for detailed help.
+```
+
+## aviary config
+
+```text
+OVERVIEW: Show, validate, edit and locate the configuration files.
+
+USAGE: aviary config <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  show                    Print the project's file, or the effective configuration for the current
+                          folder.
+  validate                Validate a file, or every file under ~/.aviary, and print diagnostics.
+  edit                    Open the project's (or the named) file in $EDITOR, validating on exit.
+  path                    Print the project's configuration file path.
+
+  See 'aviary help config <subcommand>' for detailed help.
+```
+
+## aviary config show
+
+```text
+OVERVIEW: Print the project's file, or the effective configuration for the current folder.
+
+USAGE: aviary config show [--agent <id>] [--effective] [--origins]
+
+OPTIONS:
+  -a, --agent <id>        The agent whose configuration is shown. Only claude-code in this version.
+                          Default: claude-code.
+  --effective             Print the effective configuration for the current folder, all levels
+                          merged. Default: off, the project's file is printed.
+  --origins               Print the level each key comes from. Implies --effective. Default: off.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary config validate
+
+```text
+OVERVIEW: Validate a file, or every file under ~/.aviary, and print diagnostics.
+
+USAGE: aviary config validate [<file>]
+
+ARGUMENTS:
+  <file>                  The file to validate. Default: every configuration file under ~/.aviary.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary config edit
+
+```text
+OVERVIEW: Open the project's (or the named) file in $EDITOR, validating on exit.
+
+USAGE: aviary config edit [--global] [--agent <id>]
+
+OPTIONS:
+  --global                Edit the Global file instead of the project's. Default: off.
+  --agent <id>            Edit the file of this agent. Not available in this version. Default: none.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary config path
+
+```text
+OVERVIEW: Print the project's configuration file path.
+
+USAGE: aviary config path
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image
+
+```text
+OVERVIEW: Show, build and list the project's images and read their build logs.
+
+USAGE: aviary image <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  status                  Print the project's image status, current version and digest.
+  build                   Start a build of the project's image and follow its log.
+  logs                    Print or follow a build log.
+  list                    List base images and the project's image versions.
+
+  See 'aviary help image <subcommand>' for detailed help.
+```
+
+## aviary image status
+
+```text
+OVERVIEW: Print the project's image status, current version and digest.
+
+USAGE: aviary image status [--agent <id>]
+
+OPTIONS:
+  -a, --agent <id>        The agent whose image is shown. Only claude-code in this version.
+                          (default: claude-code)
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image build
+
+```text
+OVERVIEW: Start a build of the project's image and follow its log.
+
+USAGE: aviary image build [--agent <id>]
+
+OPTIONS:
+  -a, --agent <id>        The agent whose image is built. Only claude-code in this version.
+                          (default: claude-code)
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image logs
+
+```text
+OVERVIEW: Print or follow a build log.
+
+USAGE: aviary image logs [<build>] [--follow]
+
+ARGUMENTS:
+  <build>                 The id of the build. Default: the latest build of the project's image.
+
+OPTIONS:
+  -f, --follow            Follow the log until the build ends. Default: off, the log so far is
+                          printed.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image list
+
+```text
+OVERVIEW: List base images and the project's image versions.
+
+USAGE: aviary image list
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary shims
+
+```text
+OVERVIEW: Install, check or remove the command shims and the shell startup block.
+
+USAGE: aviary shims <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  install                 Show the exact changes; with --yes, write them.
+  check                   Ask a login shell which claude it finds.
+  remove                  Remove the block from the startup files and delete the shims.
+
+  See 'aviary help shims <subcommand>' for detailed help.
+```
+
+## aviary shims install
+
+```text
+OVERVIEW: Show the exact changes; with --yes, write them.
+
+USAGE: aviary shims install [--shell <shell>] [--command <path>] [--yes]
+
+OPTIONS:
+  --shell <shell>         The shell: zsh, bash or fish. Default: the one $SHELL names.
+  --command <path>        The path of the aviary command the shims run. Default: this command.
+  --yes                   Write the changes. Default: off, only the plan is shown.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary shims check
+
+```text
+OVERVIEW: Ask a login shell which claude it finds.
+
+USAGE: aviary shims check [--shell-path <path>]
+
+OPTIONS:
+  --shell-path <path>     The path of the shell program to ask. Default: $SHELL.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary shims remove
+
+```text
+OVERVIEW: Remove the block from the startup files and delete the shims.
+
+USAGE: aviary shims remove [--shell <shell>] [--yes]
+
+OPTIONS:
+  --shell <shell>         Only this shell's file: zsh, bash or fish. Default: all three.
+  --yes                   Do the removal. Default: off, only say what would happen.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary run
+
+```text
+OVERVIEW: Start a run in the background; with -i, attach the terminal.
+
+By default the run goes on in the background: the command prints the run id and `aviary attach
+<id>`, then exits 0. Use -i to attach the terminal as the run starts.
+--prompt must be the last flag. It takes all the words after it, joins them with spaces and gives
+them to the agent as its last argument. It cannot be used with agent arguments after `--`.
+
+USAGE: aviary run [<options>] -- [<agent-arguments> ...]
+
+ARGUMENTS:
+  <agent-arguments>       The agent's own arguments, after `--`. Default: none.
+
+OPTIONS:
+  -a, --agent <id>        The agent to run, by its id. `aviary <agent> run` names it first.
+                          (default: claude-code)
+  -P, --profile <name>    The security profile: strict, open-network, direct or full-access.
+                          Default: from the configuration files.
+  --fs <mode>             The file system mode: isolated or direct. Only isolated in this version.
+                          Default: from the configuration files.
+  --user <user>           The user the agent runs as in the VM. Not in this version.
+  -n, --net <mode>        The network mode: allowlist or open. Default: from the configuration
+                          files.
+  -A, --allow <host>      A host the run may reach, as host or host:port. Repeat it for more hosts.
+                          Default: the hosts of the configuration files.
+  --apply <mode>          How changes reach the Mac: manual or automatic. Only manual in this
+                          version. Default: manual.
+  -V, --vm <name>         The VM profile, by name, such as small, standard or large. Default: from
+                          the configuration files.
+  -c, --cpus <count>      The number of CPUs of the VM, a whole number from 1 to 256. It overrides
+                          the VM profile. Default: the VM profile's number.
+  -m, --memory <size>     The memory of the VM, a whole number and MB or GB, such as 8GB or "512
+                          MB". It overrides the VM profile. Default: the VM profile's memory.
+  -v, --volume <path>     A further Mac folder to show in the VM at the same path, read-only. A
+                          relative path starts at the current folder; ~ is your home folder. Repeat
+                          it for more folders, at most 8. Given once or more, it replaces the
+                          project's list for this run. Default: the folders of the configuration
+                          files.
+  -M, --model <name>      The agent's model, for this run only: no file is changed. Letters, digits
+                          and . - _ [ ], at most 64 characters. Default: from the configuration
+                          files, else the agent's own.
+  -e, --effort <level>    The agent's effort level, for this run only: no file is changed. One of
+                          the agent's levels, such as low, medium or high. Default: from the
+                          configuration files, else the agent's own.
+  --image <version>       The image version to use. Not in this version.
+  --wait-image            Wait while the image is built, instead of failing. Default: off, so a
+                          missing image fails the start.
+  --no-banner             Do not print the banner. Default: the banner is printed.
+  --no-saved-state        Do not restore the agent's saved state, and do not save it when the run
+                          ends. Default: the state is restored and saved.
+  -i, --interactive       Attach this terminal as the run starts. Default: at a terminal the run
+                          goes on in the background; from a script or a pipe it is attached.
+  --no-paste-files        Send pasted file paths as text: do not copy the files into the run.
+        A paste that is only paths of readable files on the Mac (not hidden, not under ~/Library,
+        not a link) copies those files into the run's inbox and sends their paths in the VM. This
+        option, or AVIARY_NO_PASTE_FILES=1, turns that off. Default: pasted files are copied.
+  --prompt <words>        The first prompt. Must be the last option; takes all the words after it.
+                          It has no short name. Default: none.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary ps
+
+```text
+OVERVIEW: List the active runs.
+
+USAGE: aviary ps
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary stop
+
+```text
+OVERVIEW: Stop a run.
+
+USAGE: aviary stop <run>
+
+ARGUMENTS:
+  <run>                   The id of the run, as `aviary ps` shows it.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary attach
+
+```text
+OVERVIEW: Attach this terminal to a running run.
+
+USAGE: aviary attach <run> [--no-paste-files]
+
+ARGUMENTS:
+  <run>                   The id of the run, as `aviary ps` shows it.
+
+OPTIONS:
+  --no-paste-files        Send pasted file paths as text: do not copy the files into the run.
+        A paste that is only paths of readable files on the Mac (not hidden, not under ~/Library,
+        not a link) copies those files into the run's inbox and sends their paths in the VM. This
+        option, or AVIARY_NO_PASTE_FILES=1, turns that off. Default: pasted files are copied.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary credential
+
+```text
+OVERVIEW: Store, list and remove the credentials the gateway adds to requests.
+
+A credential is a secret kept in the Keychain. The agent never sees it: it sees a placeholder, and
+the gateway swaps in the secret for the hosts you name.
+
+"set" reads the secret from a prompt that does not echo, or from standard input when it is not a
+terminal. It never takes the secret from an argument, a file path or the environment.
+
+USAGE: aviary credential <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  set                     Store or replace the secret of a credential slot.
+  list                    List the credential slots. A secret is never shown.
+  remove                  Remove a credential slot and its secret.
+
+  See 'aviary help credential <subcommand>' for detailed help.
+```
+
+## aviary credential set
+
+```text
+OVERVIEW: Store or replace the secret of a credential slot.
+
+The secret is read from a prompt with no echo, or from one line of standard input when it is not a
+terminal. Example:
+
+  printf '%s\n' "$KEY" | aviary credential set anthropic \
+    --header x-api-key --host api.anthropic.com
+
+USAGE: aviary credential set <slot> [--label <text>] [--kind <kind>] [--header <name>] [--format <text>] [--host <host> ...] [--placeholder-prefix <text>]
+
+ARGUMENTS:
+  <slot>                  The slot name: lowercase letters, digits and hyphens.
+
+OPTIONS:
+  --label <text>          A name to show for the slot. Default: the slot name.
+  --kind <kind>           How the secret reaches a request: header or basic. Default: header.
+                          (values: header, basic; default: header)
+  --header <name>         The header that carries the secret, such as x-api-key. Needed for kind
+                          header. Default: none.
+  --format <text>         The header value, with {secret} where the secret goes. Kind header only.
+                          Default: the secret alone.
+  --host <host>           A host the secret may be sent to. Repeat the option for more hosts.
+                          Default: none.
+  --placeholder-prefix <text>
+                          The text the placeholder starts with. Default: avx_ph_.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary credential list
+
+```text
+OVERVIEW: List the credential slots. A secret is never shown.
+
+USAGE: aviary credential list [--json]
+
+OPTIONS:
+  --json                  Print the slots as JSON. Default: a table.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary credential remove
+
+```text
+OVERVIEW: Remove a credential slot and its secret.
+
+USAGE: aviary credential remove <slot>
+
+ARGUMENTS:
+  <slot>                  The slot name to remove.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary review
+
+```text
+OVERVIEW: Open the Review window of a run.
+
+USAGE: aviary review <run>
+
+ARGUMENTS:
+  <run>                   The id of the run, as `aviary ps` shows it.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary settings
+
+```text
+OVERVIEW: List a run's settings, and save or remove a setting for its project.
+
+Each row shows the key, the value the run started with, the level it came from (Default, Global,
+Agent, Project or This run) and whether it can be saved for the project. A saved setting is written
+to the project's file and holds from the next start or Resume, not for the running run.
+A key can be written with or without "run.", such as vm.cpus or run.vm.cpus.
+
+USAGE: aviary settings <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  list (default)          List a run's settings: key, value, level and whether it can be saved.
+  set                     Save a setting in the run's project file. It holds from the next start.
+  unset                   Remove a setting from the run's project file. It holds from the next
+                          start.
+
+  See 'aviary help settings <subcommand>' for detailed help.
+```
+
+## aviary settings list
+
+```text
+OVERVIEW: List a run's settings: key, value, level and whether it can be saved.
+
+USAGE: aviary settings list <run> [--json]
+
+ARGUMENTS:
+  <run>                   The id of the run.
+
+OPTIONS:
+  --json                  Print the rows as JSON, with the project file's values too. Default: a
+                          table.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary settings set
+
+```text
+OVERVIEW: Save a setting in the run's project file. It holds from the next start.
+
+A list key, run.filesystem.volumes, takes one or more folders; a relative folder starts at the
+current folder. Any other key takes one value. The daemon checks the key and the value before it
+changes the file.
+
+USAGE: aviary settings set <run> <key> <value> ...
+
+ARGUMENTS:
+  <run>                   The id of the run.
+  <key>                   The key, such as vm.cpus, agent.model or filesystem.volumes. `aviary
+                          settings list` shows which keys can be saved.
+  <value>                 The value. A list key takes one or more values.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary settings unset
+
+```text
+OVERVIEW: Remove a setting from the run's project file. It holds from the next start.
+
+USAGE: aviary settings unset <run> <key>
+
+ARGUMENTS:
+  <run>                   The id of the run.
+  <key>                   The key, such as vm.cpus. The level below the project applies again.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary reference
+
+```text
+OVERVIEW: Print the reference of every command, or of one, as Markdown.
+
+The reference holds each command's usage, its help and every option, the same text as --help. `make
+cli-reference` writes it to docs/cli-reference.md.
+
+USAGE: aviary reference [<command> ...]
+
+ARGUMENTS:
+  <command>               The command, such as run or config show. It prints that command and the
+                          commands below it. Default: every command.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```

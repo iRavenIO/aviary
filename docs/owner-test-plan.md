@@ -1207,3 +1207,75 @@ Not verified, and open points:
   type only, never with two real VMs.
 - The 404 of `GET /api/claude_code/settings` is Anthropic's answer for "no managed
   settings" and is harmless; the gateway passed the request unchanged.
+
+## 22. Wave 12: Settings tab, CLI flags and reference, further folders, changed-copy notice, and the faults of the real run (4 December 2026)
+
+Install the new preview first. The base image is built again by itself at the first run
+(the guest binary changed); wait for it.
+
+Faults of the real run of 4 December:
+
+1. Copy. In the agent's terminal select text with the mouse as Claude Code offers it.
+   Expected: the note "The agent copied N characters" shows under the terminal and Cmd+V in
+   another app pastes that text. Then hold Option and drag: a selection of the Mac's own
+   shows; Cmd+C or right-click, Copy, copies it.
+2. Scroll. Turn the wheel in the agent's terminal while Claude Code shows a long answer.
+   Expected: the view moves. In a shell terminal run `seq 1 500` and scroll back.
+3. Drop. Drag a picture file from Finder onto the agent's terminal; then a picture out of
+   Preview or a browser; then a screenshot thumbnail. Expected each time: a path under the
+   run's inbox is typed at the agent's prompt, and the agent can read the file.
+4. Map. Open the Network tab in light and in dark mode. Expected: the land's outline and
+   the dots are plain to see.
+5. Lists. Open Timeline and Network of a live run. Expected: the newest row is on top, the
+   times stand in a rail at the left and never go backwards on the way down. Scroll down
+   and wait: the rows you read do not move, and a pill with an up arrow counts the new
+   rows; at the top, new rows appear on top.
+
+Settings tab and further folders:
+
+6. Open the run's Settings tab (after Memory). Expected: groups Agent, Virtual machine,
+   Network, Folders, Image; each row shows its value and where it came from.
+7. Change CPUs, then stop and start the run. Expected: the row says Project and the VM has
+   that many CPUs (`nproc` in a shell terminal).
+8. Folders, "Add folder…": choose a folder outside the project. Start a new run. Expected:
+   in a shell terminal the folder is at exactly the Mac's path, its files are there, and
+   `touch <that path>/x` fails (read-only). `touch /mnt/share/volumes/0/x` fails too.
+9. Add `~/.ssh` or a folder inside the project. Expected: a refusal in plain words that
+   names the folder; nothing is saved.
+10. With a run active, edit a file of the project on the Mac. Expected within a few
+    seconds: "The Mac's copy changed after this run started: 1 files" with the path. Undo
+    the edit: the notice goes.
+
+CLI:
+
+11. `aviary run --help`. Expected: every option with a long name, the short forms
+    `-a -P -n -A -V -c -m -v -M -e -i`, values and defaults.
+12. `aviary reference` and `aviary reference run`. Expected: the whole reference, the same
+    text as `docs/cli-reference.md`.
+13. `aviary run -c 4 -m 8G -v ~/Documents/some-folder -M <model> -e high`. Expected: the
+    run starts with those values; the Settings tab shows them as "This run".
+14. `aviary settings <run>`, `aviary settings set <run> run.vm.cpus 6`,
+    `aviary settings unset <run> run.vm.cpus`.
+
+Not verified, and open points:
+
+- Nothing of this wave ran in the real app or a real VM: the guest's mounts (read-only
+  binds, `nosuid`, `nodev`) were tested with fakes only, never on a Linux kernel.
+- The terminal's mouse, drag and menu handling was built without a window; steps 1 to 3
+  are its first real test. Why the drop of 4 December did nothing was not proven; both
+  likely causes are covered.
+- Claude Code may copy on a key press in some mode; the clipboard rule (C40) accepts only
+  a copy right after a mouse release. If "copied" shows and nothing arrives, say which
+  keys were used.
+- Live scrolling of the reversed lists has no automatic test (step 5).
+- The import log line goes to the system log (category `api`), not to `aviaryd.log`.
+- Changes on the Mac made before the watch starts are not seen (C39).
+- A further folder is read-only; writing back is not built.
+- The help text of `--allow` does not say whether it adds to the configured hosts or
+  replaces them.
+- `docs/plans/context-plan.md` waits for the owner's five answers (its section 9).
+- The folder picker's window was never opened by a test. The CPU and memory steppers have
+  their own Save button; their bounds (1 to the Mac's cores, 1 GB to the Mac's memory) are
+  the builder's choice. The render pictures draw the steppers as a placeholder.
+- With `images.autoRebuild` off, the Images page says "Automatic rebuild is off
+  (images.autoRebuild)." and starts no base build by itself; not tried in the real app.

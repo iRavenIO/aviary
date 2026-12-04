@@ -109,6 +109,23 @@ import Testing
         }
     }
 
+    /// Ruling L12 (amendment C40): the map's graphics reach 3:1 (WCAG 1.4.11) in both modes.
+    /// The land border against the card behind the map, and both kinds of dot against the land.
+    @Test func mapGraphicsReachThreeToOne() {
+        let pairs = [("mapBorder", "bgCard"), ("mapDot", "mapLand"), ("relaxed", "mapLand")]
+        for appearance in ["dark", "light"] {
+            for (fgName, bgName) in pairs {
+                guard let fg = color(fgName, appearance), let bg = color(bgName, appearance)
+                else {
+                    Issue.record("unknown token \(fgName) or \(bgName)")
+                    continue
+                }
+                let ratio = HexColor.contrast(fg, bg)
+                #expect(ratio >= 3, "\(appearance): \(fgName) on \(bgName) is \(ratio)")
+            }
+        }
+    }
+
     @Test func contrastMathMatchesKnownValues() {
         #expect(abs(HexColor.contrast(HexColor("#000000"), HexColor("#FFFFFF")) - 21) < 0.001)
         #expect(abs(HexColor.contrast(HexColor("#777777"), HexColor("#FFFFFF")) - 4.48) < 0.01)

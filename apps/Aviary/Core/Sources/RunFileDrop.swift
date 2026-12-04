@@ -2,6 +2,7 @@ import AppKit
 import AviaryKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 
 /// Files dropped on the open run's page, or pasted in its Terminal tab, go into the run's VM
 /// (ruling I3). The daemon copies them into the run's inbox (ruling I2); a file that lies in the
@@ -135,6 +136,110 @@ import Observation
             task = Task { await takeImage(data, running: running) }
             return true
         }
+    }
+
+    /// A drag that ends on the terminal view (ruling L11): files and pictures as a paste, else
+    /// promised files, received into a private folder first. Returns false when the drag holds
+    /// nothing the run takes.
+    public func dragged(_ pasteboard: NSPasteboard, running: Bool) -> Bool {
+        if paste(from: pasteboard, running: running) { return true }
+        let receivers = Self.promises(on: pasteboard)
+        guard !receivers.isEmpty else { return false }
+        // The receivers are only read again on the promise's own queue.
+        let box = PromiseBox(receivers: receivers)
+        task = Task {
+            await takePromised(running: running) { folder in
+                await Self.receive(box.receivers, into: folder)
+            }
+        }
+        return true
+    }
+
+    /// True when a drag over the terminal holds something the run takes: file URLs, a picture
+    /// with no text, or promised files. It looks at the types only, so a large picture is not
+    /// read on every move of the drag; the content is read on the drop.
+    public static func canTake(_ pasteboard: NSPasteboard) -> Bool {
+        if pasteboard.canReadObject(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        {
+            return true
+        }
+        if pasteboard.availableType(from: [.string]) == nil,
+            pasteboard.availableType(from: [.png, .tiff]) != nil
+        {
+            return true
+        }
+        let promised = NSFilePromiseReceiver.readableDraggedTypes.map {
+            NSPasteboard.PasteboardType($0)
+        }
+        return pasteboard.availableType(from: promised) != nil
+    }
+
+    /// The pasteboard types the terminal view takes in a drag.
+    public static var draggedTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL, .png, .tiff]
+            + NSFilePromiseReceiver.readableDraggedTypes.map {
+                NSPasteboard.PasteboardType($0)
+            }
+    }
+
+    /// A drop of item providers on the page (ruling L11): the file URLs among them, in their
+    /// order; with none, the first picture. Runs in the background; `settle` waits for it.
+    public func drop(providers: [NSItemProvider], running: Bool) {
+        task = Task { await take(providers: providers, running: running) }
+    }
+
+    /// Takes the file URLs of `providers`, or with none the first picture among them.
+    public func take(providers: [NSItemProvider], running: Bool) async {
+        var urls: [URL] = []
+        for provider in providers
+        where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            if let url = await Self.url(from: provider) { urls.append(url) }
+        }
+        if !urls.isEmpty { return await take(urls, running: running) }
+        for provider in providers {
+            if let data = await Self.imageData(from: provider) {
+                return await takeImage(data, running: running)
+            }
+        }
+    }
+
+    /// Receives promised files into a new private folder (mode 0700) under the temporary root,
+    /// takes them into the run and removes the folder again, whatever happened. `receive` writes
+    /// the files into the folder it is given and answers their URLs.
+    /// One deadline, `timeout`, covers the whole drop: when it comes first no file is taken,
+    /// the folder is removed, and files that arrive later are removed with it again.
+    public func takePromised(
+        running: Bool, timeout: Duration = .seconds(promiseTimeout),
+        receive: @escaping @Sendable (URL) async -> [URL]
+    ) async {
+        guard !busy else { return fail(Self.stillCopying) }
+        guard running else { return fail(Self.notRunning) }
+        busy = true
+        defer { busy = false }
+        let folder = temporaryRoot.appendingPathComponent(
+            "aviary-drop-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(
+                at: folder, withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700])
+        } catch {
+            return fail("The dropped files could not be received.")
+        }
+        let urls = await Self.receive(within: timeout, into: folder, receive)
+        // Only files the promise wrote into the private folder are taken.
+        let root = folder.resolvingSymlinksInPath().path
+        let inside = urls.filter { url in
+            url.isFileURL
+                && url.standardizedFileURL.deletingLastPathComponent()
+                    .resolvingSymlinksInPath().path == root
+        }
+        if inside.isEmpty {
+            fail("The dropped files could not be received.")
+        } else {
+            await takeWhileBusy(inside, running: running)
+        }
+        await Task.detached { try? FileManager.default.removeItem(at: folder) }.value
     }
 
     /// Waits for the last drop or paste to end.
@@ -281,6 +386,142 @@ import Observation
     }
 
     // MARK: Inside
+
+    /// The longest wait for the files of one promise. Spec is silent: a promise that never
+    /// delivers ends the drop after this many seconds.
+    public nonisolated static let promiseTimeout: TimeInterval = 60
+
+    nonisolated static func promises(on pasteboard: NSPasteboard) -> [NSFilePromiseReceiver] {
+        (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self])
+            as? [NSFilePromiseReceiver])
+            ?? []
+    }
+
+    /// Asks each promise to write its files into `folder` and answers the URLs it wrote. Files
+    /// that failed are left out.
+    private nonisolated static func receive(_ receivers: [NSFilePromiseReceiver], into folder: URL)
+        async -> [URL]
+    {
+        var all: [URL] = []
+        for receiver in receivers {
+            let expected = max(1, receiver.fileTypes.count)
+            let collector = PromiseCollector(expected: expected)
+            let queue = OperationQueue()
+            queue.maxConcurrentOperationCount = 1
+            let urls = await withCheckedContinuation { (done: CheckedContinuation<[URL], Never>) in
+                collector.onDone = { done.resume(returning: $0) }
+                receiver.receivePromisedFiles(
+                    atDestination: folder, options: [:], operationQueue: queue
+                ) { url, error in
+                    collector.add(error == nil ? url : nil)
+                }
+                DispatchQueue.global().asyncAfter(deadline: .now() + promiseTimeout) {
+                    collector.finish()
+                }
+            }
+            all.append(contentsOf: urls)
+        }
+        return all
+    }
+
+    /// Runs `receive` against `timeout`; the first to end answers. A `receive` that ends late
+    /// removes the folder again, so no late file stays behind.
+    private nonisolated static func receive(
+        within timeout: Duration, into folder: URL,
+        _ receive: @escaping @Sendable (URL) async -> [URL]
+    ) async -> [URL] {
+        let race = PromiseRace()
+        var timer: Task<Void, Never>?
+        let urls = await withCheckedContinuation { (done: CheckedContinuation<[URL], Never>) in
+            race.onDone = { done.resume(returning: $0) }
+            Task.detached {
+                let urls = await receive(folder)
+                if !race.answer(urls) { try? FileManager.default.removeItem(at: folder) }
+            }
+            timer = Task.detached {
+                try? await Task.sleep(for: timeout)
+                race.answer([])
+            }
+        }
+        timer?.cancel()
+        return urls
+    }
+
+    /// Answers once, for the first of the promise and the deadline.
+    private final class PromiseRace: @unchecked Sendable {
+        private let lock = NSLock()
+        private var answered = false
+        var onDone: (([URL]) -> Void)?
+
+        /// Answers `urls` unless an answer was given; returns whether this one was first.
+        @discardableResult
+        func answer(_ urls: [URL]) -> Bool {
+            let first = lock.withLock {
+                defer { answered = true }
+                return !answered
+            }
+            if first { onDone?(urls) }
+            return first
+        }
+    }
+
+    private struct PromiseBox: @unchecked Sendable {
+        let receivers: [NSFilePromiseReceiver]
+    }
+
+    /// Collects the files of one promise until all came or the time is over; answers once.
+    private final class PromiseCollector: @unchecked Sendable {
+        private let lock = NSLock()
+        private let expected: Int
+        private var seen = 0
+        private var urls: [URL] = []
+        private var answered = false
+        var onDone: (([URL]) -> Void)?
+
+        init(expected: Int) { self.expected = expected }
+
+        func add(_ url: URL?) {
+            let answer: [URL]? = lock.withLock {
+                seen += 1
+                if let url { urls.append(url) }
+                return seen >= expected ? take() : nil
+            }
+            if let answer { onDone?(answer) }
+        }
+
+        func finish() {
+            if let answer = lock.withLock({ take() }) { onDone?(answer) }
+        }
+
+        /// Call with the lock held.
+        private func take() -> [URL]? {
+            guard !answered else { return nil }
+            answered = true
+            return urls
+        }
+    }
+
+    private static func url(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                continuation.resume(returning: url?.isFileURL == true ? url : nil)
+            }
+        }
+    }
+
+    /// The picture of `provider` as PNG, TIFF or any other image type, or nil.
+    private static func imageData(from provider: NSItemProvider) async -> Data? {
+        for type in [UTType.png, .tiff, .image]
+        where provider.hasItemConformingToTypeIdentifier(type.identifier) {
+            let data = await withCheckedContinuation { continuation in
+                _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) {
+                    data, _ in continuation.resume(returning: data)
+                }
+            }
+            if let data { return data }
+        }
+        return nil
+    }
 
     private enum Item: Sendable {
         /// A file of the project: its own path is typed.

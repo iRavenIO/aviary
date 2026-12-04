@@ -2,6 +2,8 @@ package proto
 
 import (
 	"encoding/base64"
+	"fmt"
+	"path"
 	"slices"
 	"strings"
 )
@@ -105,6 +107,72 @@ type ConfigureRun struct {
 	// Persist lists the folders and files of the agent's saved state (spec
 	// 12.1, plan ruling T15): paths below the guest home, written "~/...".
 	Persist []string
+	// Volumes are the further folders (ruling L5 of M5 wave 12), bound
+	// read-only. On the wire only when not empty (protocol 4).
+	Volumes []Volume
+}
+
+// Volume is one further folder of ConfigureRun: the share's sub-folder that
+// holds the copy, volumes/<n> with n from 1, and the guest path it is bound
+// onto, read-only.
+type Volume struct {
+	Subpath   string
+	MountPath string
+}
+
+// MaxVolumes is the most further folders a run has (ruling L5).
+const MaxVolumes = 8
+
+// VolumesFolder is the share's folder that holds the further folders.
+const VolumesFolder = "volumes"
+
+// VolumeSubpath is the share's sub-folder of the further folder at index,
+// counted from 0.
+func VolumeSubpath(index int) string {
+	return fmt.Sprintf("%s/%d", VolumesFolder, index+1)
+}
+
+// RefusedMountRoots are places a folder may not be mounted on, at or below,
+// nor above. The host chooses the mount paths; the guest does not let them
+// hide the system. Mirrored in ControlMessage.swift. The workspace's mount
+// path is checked against this list.
+var RefusedMountRoots = []string{
+	"/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr",
+	"/var/lib/aviary", "/mnt/share",
+}
+
+// VolumeRefusedMountRoots are refused for a further folder only, on top of
+// RefusedMountRoots: /opt holds the guest's Node, /tmp is the guest's own, and
+// /var holds /var/run, a link to /run. The workspace's rule stays as it was.
+// Mirrored in ControlMessage.swift.
+var VolumeRefusedMountRoots = []string{"/opt", "/tmp", "/var"}
+
+// Overlaps reports whether a and b are equal or one lies below the other, by
+// whole components of the cleaned paths.
+func Overlaps(a, b string) bool {
+	a, b = path.Clean(a), path.Clean(b)
+	return within(a, b) || within(b, a)
+}
+
+func within(p, root string) bool {
+	return p == root || root == "/" || strings.HasPrefix(p, root+"/")
+}
+
+// MountPathRefusal says why the mount path of a further folder is refused, or
+// "" when it is not: the root folder, or an overlap with a refused root, a
+// root refused for further folders, or the user's home. Compared by cleaned
+// path components.
+func MountPathRefusal(p, home string) string {
+	if path.Clean(p) == "/" {
+		return "is the root folder"
+	}
+	roots := append([]string{home}, RefusedMountRoots...)
+	for _, r := range append(roots, VolumeRefusedMountRoots...) {
+		if Overlaps(p, r) {
+			return "overlaps " + r
+		}
+	}
+	return ""
 }
 
 // StartAgent starts the agent with these terminal settings.
@@ -186,7 +254,7 @@ func (m ConfigureRun) members() map[string]value {
 			"data": stringValue(base64.StdEncoding.EncodeToString(f.Data)),
 		}))
 	}
-	return map[string]value{
+	out := map[string]value{
 		"runId":            stringValue(m.RunID),
 		"filesystemMode":   stringValue(m.FilesystemMode),
 		"shareTag":         stringValue(m.ShareTag),
@@ -206,6 +274,17 @@ func (m ConfigureRun) members() map[string]value {
 		"homeFiles":      arrayValue(files),
 		"persist":        stringsValue(m.Persist),
 	}
+	if len(m.Volumes) > 0 {
+		list := make([]value, 0, len(m.Volumes))
+		for _, v := range m.Volumes {
+			list = append(list, objectValue(map[string]value{
+				"subpath":   stringValue(v.Subpath),
+				"mountPath": stringValue(v.MountPath),
+			}))
+		}
+		out["volumes"] = arrayValue(list)
+	}
+	return out
 }
 
 func (m StartAgent) members() map[string]value {
@@ -310,7 +389,41 @@ func (m ConfigureRun) Validate() error {
 	if err := m.validateHomeFiles(c); err != nil {
 		return err
 	}
-	return ValidatePersist(c.context, m.Persist)
+	if err := ValidatePersist(c.context, m.Persist); err != nil {
+		return err
+	}
+	return m.validateVolumes(c)
+}
+
+// validateVolumes checks the further folders: at most MaxVolumes; entry n
+// (from 1) has the sub-folder volumes/<n>; each mount path is clean and
+// absolute, passes MountPathRefusal, and overlaps neither the workspace's
+// mount path nor another entry.
+func (m ConfigureRun) validateVolumes(c check) error {
+	if err := c.count(len(m.Volumes), "volumes", MaxVolumes); err != nil {
+		return err
+	}
+	for i, v := range m.Volumes {
+		if v.Subpath != VolumeSubpath(i) {
+			return refuse(c.context, `"volumes" entry %d has the sub-folder %s, not %s`,
+				i+1, quoted(v.Subpath), quoted(VolumeSubpath(i)))
+		}
+		if err := c.str(v.MountPath, "volumes", cleanAbsolutePath, PathBytes, false); err != nil {
+			return err
+		}
+		if why := MountPathRefusal(v.MountPath, m.GuestUser.Home); why != "" {
+			return refuse(c.context, `a "volumes" mount path %s`, why)
+		}
+		if Overlaps(v.MountPath, m.MountPath) {
+			return refuse(c.context, `a "volumes" mount path overlaps the workspace's mount path`)
+		}
+		for _, o := range m.Volumes[:i] {
+			if Overlaps(v.MountPath, o.MountPath) {
+				return refuse(c.context, `two "volumes" mount paths overlap`)
+			}
+		}
+	}
+	return nil
 }
 
 func (m ConfigureRun) validateHomeFiles(c check) error {
@@ -417,9 +530,15 @@ func (c check) choice(v, field string, options ...string) error {
 // Decoding.
 
 func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, error) {
-	f := newFields(members, typ, "runId", "filesystemMode", "shareTag", "mountPath",
+	keys := []string{"runId", "filesystemMode", "shareTag", "mountPath",
 		"workspaceSubpath", "guestUser", "workingFolder", "environment", "argv",
-		"caCertificate", "vmLocalFolders", "homeFiles", "persist")
+		"caCertificate", "vmLocalFolders", "homeFiles", "persist"}
+	// Protocol 4: volumes is present only when the list is not empty.
+	_, hasVolumes := members["volumes"]
+	if hasVolumes {
+		keys = append(keys, "volumes")
+	}
+	f := newFields(members, typ, keys...)
 	var m ConfigureRun
 	m.RunID = f.string("runId")
 	m.FilesystemMode = f.string("filesystemMode")
@@ -441,7 +560,24 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	m.VMLocalFolders = f.strings("vmLocalFolders", VMLocalFolders)
 	m.HomeFiles = f.homeFiles("homeFiles", HomeFiles)
 	m.Persist = f.strings("persist", PersistEntries)
+	if hasVolumes {
+		m.Volumes = f.volumes("volumes", MaxVolumes)
+		if f.err == nil && len(m.Volumes) == 0 {
+			f.err = refuse(typ, `"volumes" is present but empty`)
+		}
+	}
 	return m, f.err
+}
+
+func (f *fields) volumes(key string, limit int) []Volume {
+	out := []Volume{}
+	f.objects(key, limit, []string{"subpath", "mountPath"}, func(g *fields) {
+		out = append(out, Volume{Subpath: g.string("subpath"), MountPath: g.string("mountPath")})
+	})
+	if f.err != nil {
+		return nil
+	}
+	return out
 }
 
 func decodeStartAgent(members map[string]value, typ string) (StartAgent, error) {

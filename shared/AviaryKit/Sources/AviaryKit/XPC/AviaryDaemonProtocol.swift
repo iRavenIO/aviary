@@ -135,9 +135,10 @@ public protocol AviaryDaemonProtocol {
 
     // MARK: Images
 
-    /// `listImages() -> [ImageSummary]`. Read only. Additive: the protocol version stays 1.
-    /// Protocol 15 (ruling K2): a base row carries `baseState`, and a base the daemon would
-    /// build but has no version of is listed as missing.
+    /// `listImages() -> ImageListReply`. Read only. Before protocol 16 the reply was a bare
+    /// array of `ImageSummary`. Protocol 15 (ruling K2): a base row carries `baseState`, and a base the daemon would
+    /// build but has no version of is listed as missing. Protocol 16 (ruling L8): the reply is an
+    /// object that also carries `images.autoRebuild` of the Global configuration.
     func listImages(
         reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void
     )
@@ -247,6 +248,22 @@ public protocol AviaryDaemonProtocol {
     /// effort level for the project; they hold from the next start or Resume of a run, never for
     /// a running agent (amendment C33). Protocol 12.
     func setAgentModel(
+        request: Data,
+        reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void
+    )
+
+    /// `runSettings(RunSettingsRequest) -> RunSettingsReply`: the rows of the run's Settings tab,
+    /// each with its value, the level it came from and whether it can be saved for the project
+    /// (rulings L1, L2, amendment C37). Read only. Protocol 16.
+    func runSettings(
+        request: Data,
+        reply: @escaping @Sendable (_ settings: Data?, _ error: Data?) -> Void
+    )
+
+    /// `setProjectSetting(SetProjectSettingRequest) -> SetProjectSettingReply`: saves one key of
+    /// a fixed list in the run's project file; it holds from the next start or Resume, never for
+    /// a running run (ruling L2, amendment C37). Protocol 16.
+    func setProjectSetting(
         request: Data,
         reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void
     )

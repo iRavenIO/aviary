@@ -64,6 +64,9 @@ import Observation
         var replay: [UInt8] = []
         var chunks = 0
         var sink: ((Data) -> Void)?
+        /// Takes the guest's checked OSC 52 texts; it must pass them through a
+        /// `TerminalClipboardGate` (ruling L9). Texts with no screen connected are dropped.
+        var clipboardSink: ((String) -> Void)?
         var token: UUID?
     }
 
@@ -164,7 +167,11 @@ import Observation
                 if let now = self.parts[runId]?.size, now != size {
                     link.resize(cols: now.columns, rows: now.rows)
                 }
+                let clipboard = Task { @MainActor [weak self] in
+                    for await text in link.clipboard { self?.screens[id]?.clipboardSink?(text) }
+                }
                 for await data in link.output { self.received(data, for: id) }
+                clipboard.cancel()
                 guard !Task.isCancelled else { return }
                 self.finished(id, link: link)
             } catch {
@@ -300,12 +307,18 @@ import Observation
     // MARK: The screen
 
     /// Connects a screen to a shell: it gets the output kept so far, then the new output. A
-    /// later screen replaces the earlier one. Returns the token for `disconnectScreen`.
-    public func connectScreen(_ id: Int, onOutput: @escaping (Data) -> Void) -> UUID? {
+    /// later screen replaces the earlier one. Returns the token for `disconnectScreen`. The
+    /// guest's OSC 52 texts go to `onClipboard`, which must pass them through a
+    /// `TerminalClipboardGate` (ruling L9).
+    public func connectScreen(
+        _ id: Int, onOutput: @escaping (Data) -> Void,
+        onClipboard: ((String) -> Void)? = nil
+    ) -> UUID? {
         guard let screen = screens[id] else { return nil }
         let token = UUID()
         screen.token = token
         screen.sink = onOutput
+        screen.clipboardSink = onClipboard
         if !screen.replay.isEmpty { onOutput(Data(screen.replay)) }
         return token
     }
@@ -313,6 +326,7 @@ import Observation
     public func disconnectScreen(_ id: Int, token: UUID) {
         guard let screen = screens[id], screen.token == token else { return }
         screen.sink = nil
+        screen.clipboardSink = nil
         screen.token = nil
     }
 

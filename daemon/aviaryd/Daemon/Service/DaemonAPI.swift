@@ -1,6 +1,7 @@
 import AviaryConfig
 import AviaryCredentials
 import AviaryGateway
+import AviaryImages
 import AviaryKit
 import AviaryRuns
 import Foundation
@@ -358,8 +359,15 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
 
     func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
-        respond(reply) { () async throws(AviaryError) -> [ImageSummary] in
-            try await services.listImages()
+        respond(reply) { () async throws(AviaryError) -> ImageListReply in
+            // Ruling L8: the app starts a base build by itself only when this is true. A
+            // configuration that does not load answers false (review L6): a base build is a
+            // download and a long job, and the person may have turned it off in that file.
+            let settings = await services.globalImageSettings()
+            return ImageListReply(
+                images: try await services.listImages(
+                    settings?.maxAgeDays ?? ImageSettings.defaultMaxAgeDays),
+                autoRebuild: settings?.autoRebuild ?? false)
         }
     }
 
@@ -713,11 +721,48 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Run settings (rulings L1, L2, amendment C37). Protocol 16.
+
+    func runSettings(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> RunSettingsReply in
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(RunSettingsRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let run = try await services.reader.get(id) else {
+                throw Self.notFound(id.rawValue)
+            }
+            return try await services.allow.runSettings(run: run)
+        }
+    }
+
+    /// The service checks the key and the value; here only the size and the run. No message
+    /// quotes the request's key or value: only a key of the fixed list is ever named.
+    func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> SetProjectSettingReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(SetProjectSettingRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard let run = try await services.reader.get(id) else {
+                throw AviaryError(.notFound, message: "The run does not exist.")
+            }
+            return try await services.allow.setProjectSetting(parsed, run: run)
+        }
+    }
+
     func importFiles(
         request: Data, files: [FileHandle], reply: @escaping @Sendable (Data?, Data?) -> Void
     ) {
         // Review finding 11: too many handles are closed at once, before any task starts.
         guard files.count <= FileImportLimits.maxFiles else {
+            Self.logImport(runId: nil, files: files, outcome: AviaryError.Code.capacity.rawValue)
             for handle in files { try? handle.close() }
             respond(reply) { () async throws(AviaryError) -> ImportFilesReply in
                 throw AviaryError(
@@ -732,33 +777,68 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         respond(reply) { () async throws(AviaryError) -> ImportFilesReply in
             // The daemon's copies of the descriptors go whatever the outcome.
             defer { for file in handed { try? file.handle.close() } }
-            guard !state.isStopping else { throw AviaryError.daemonStopping }
-            guard request.count <= Limit.allowRequestBytes else {
-                throw Self.tooLarge("The request")
-            }
-            let parsed = try XPCEnvelope.decode(ImportFilesRequest.self, from: request)
-            let id = try Self.runID(parsed.runId)
-            guard parsed.names.count == handed.count else {
-                throw AviaryError(
-                    .invalidState, message: "Each file needs exactly one name.")
-            }
-            guard parsed.names.allSatisfy({ $0.utf8.count <= FileImportLimits.maxGivenNameBytes })
-            else {
-                throw Self.tooLarge("A file name")
-            }
-            let named = zip(parsed.names, handed).map {
-                RunFileInbox.File(name: $0.0, handle: $0.1.handle)
-            }
+            // Ruling L11: one log line per call, written before the handles close.
+            var runId: String?
+            var outcome = "ok"
+            defer { Self.logImport(runId: runId, files: files, outcome: outcome) }
             do throws(AviaryError) {
-                let paths = try await services.importFiles(id, named)
-                return ImportFilesReply(runId: id.rawValue, paths: paths)
-            } catch  where error.code == .notFound {
-                // A run the coordinator no longer holds but the database knows has ended.
-                if try await services.reader.get(id) != nil {
-                    throw RunCoordinator.notRunningForFiles(id)
-                }
+                return try await Self.importParsed(
+                    request: request, handed: handed, services: services, state: state,
+                    runId: &runId)
+            } catch {
+                outcome = error.code.rawValue
                 throw error
             }
+        }
+    }
+
+    /// One line per `importFiles` call (ruling L11): the run, the number of files, their bytes
+    /// and the outcome. No file name is written.
+    private static func logImport(runId: String?, files: [FileHandle], outcome: String) {
+        var bytes: Int64 = 0
+        for handle in files {
+            var info = stat()
+            if fstat(handle.fileDescriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG {
+                bytes += Int64(info.st_size)
+            }
+        }
+        let line =
+            "importFiles run \(runId ?? "none") files \(files.count) bytes \(bytes) "
+            + "outcome \(outcome)"
+        logger.notice("\(line, privacy: .public)")
+    }
+
+    private static func importParsed(
+        request: Data, handed: [RunFileInbox.File], services: ServeServices, state: ServeState,
+        runId: inout String?
+    ) async throws(AviaryError) -> ImportFilesReply {
+        guard !state.isStopping else { throw AviaryError.daemonStopping }
+        guard request.count <= Limit.allowRequestBytes else {
+            throw Self.tooLarge("The request")
+        }
+        let parsed = try XPCEnvelope.decode(ImportFilesRequest.self, from: request)
+        let id = try Self.runID(parsed.runId)
+        runId = id.rawValue
+        guard parsed.names.count == handed.count else {
+            throw AviaryError(
+                .invalidState, message: "Each file needs exactly one name.")
+        }
+        guard parsed.names.allSatisfy({ $0.utf8.count <= FileImportLimits.maxGivenNameBytes })
+        else {
+            throw Self.tooLarge("A file name")
+        }
+        let named = zip(parsed.names, handed).map {
+            RunFileInbox.File(name: $0.0, handle: $0.1.handle)
+        }
+        do throws(AviaryError) {
+            let paths = try await services.importFiles(id, named)
+            return ImportFilesReply(runId: id.rawValue, paths: paths)
+        } catch  where error.code == .notFound {
+            // A run the coordinator no longer holds but the database knows has ended.
+            if try await services.reader.get(id) != nil {
+                throw RunCoordinator.notRunningForFiles(id)
+            }
+            throw error
         }
     }
 
@@ -1057,6 +1137,28 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         if let memory = request.memory, memory.utf8.count > 32 { throw refuse("the memory") }
         for text in [request.profile, request.vmProfile] {
             if let text, text.utf8.count > Limit.nameBytes { throw refuse("a profile name") }
+        }
+        // Rulings L3, L5: the run-level folders, model and effort. Their form is checked here;
+        // the schema and the meaning checks of the resolver check the rest.
+        if let volumes = request.volumes {
+            guard volumes.count <= ProjectSettingLimits.maxVolumes else {
+                throw refuse(
+                    "too many further folders (the most is \(ProjectSettingLimits.maxVolumes))")
+            }
+            guard volumes.allSatisfy(ProjectSettingLimits.isVolumeForm) else {
+                throw refuse("a further folder is not an absolute path of the Mac")
+            }
+        }
+        // Review L3: the same form rule as a saved model or effort (amendment C33), so a bad
+        // value refuses the start instead of falling back in silence. The message names the
+        // field, never the value.
+        for (name, text) in [("the model", request.model), ("the effort level", request.effort)] {
+            if let text,
+                text.utf8.count > ProjectSettingLimits.maxAgentValueBytes
+                    || !AgentModelValue.isValid(text)
+            {
+                throw refuse(name)
+            }
         }
         // R2: a chosen image is not in M2a, whoever asks.
         if request.imageVersion != nil {

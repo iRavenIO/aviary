@@ -110,9 +110,9 @@ import Testing
 
     @Test func theRowsFollowTheRange() async {
         let model = await make(Self.run + [Self.event(7, .net, seconds: 11, turn: 2)])
-        #expect(model.rows.map(\.id) == [1, 3, 5, 7])
+        #expect(model.rows.map(\.id) == [7, 5, 3, 1])
         model.timeRange = TraceTimeRange(start: 10_000_000, end: 14_000_000)
-        #expect(model.rows.map(\.id) == [5, 7])
+        #expect(model.rows.map(\.id) == [7, 5])
         #expect(model.hasFilter)
         // A tool call that runs into the range counts.
         model.timeRange = TraceTimeRange(start: 7_000_000, end: 9_000_000)

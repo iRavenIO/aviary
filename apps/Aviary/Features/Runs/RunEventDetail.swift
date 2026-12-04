@@ -85,11 +85,12 @@ struct RunEventDetail: View {
         }
     }
 
+    /// `ids` are in the visible order, newest first (ruling L13): Previous is the row above
+    /// (newer), Next the row below (older).
     private func neighbour(_ step: Int) -> (() -> Void)? {
-        guard let at = ids.firstIndex(of: eventId), ids.indices.contains(at + step) else {
+        guard let target = EventRows.neighbour(of: eventId, in: ids, step: step) else {
             return nil
         }
-        let target = ids[at + step]
         return { onSelect(target) }
     }
 

@@ -12,13 +12,21 @@ struct ShimsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Show the exact changes; with --yes, write them.")
 
-        @Option(name: .long, help: "The shell: zsh, bash or fish (default: from $SHELL).")
+        @Option(
+            name: .long,
+            help: ArgumentHelp(
+                "The shell: zsh, bash or fish. Default: the one $SHELL names.",
+                valueName: "shell"))
         var shell: String?
 
-        @Option(name: .long, help: "The aviary command the shims run (default: this one).")
+        @Option(
+            name: .long,
+            help: ArgumentHelp(
+                "The path of the aviary command the shims run. Default: this command.",
+                valueName: "path"))
         var command: String?
 
-        @Flag(name: .long, help: "Write the changes. Without it, only the plan is shown.")
+        @Flag(name: .long, help: "Write the changes. Default: off, only the plan is shown.")
         var yes = false
 
         func perform(in context: CLIContext) async -> Int32 {
@@ -53,7 +61,10 @@ struct ShimsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Ask a login shell which claude it finds.")
 
-        @Option(name: .long, help: "The shell program to ask (default: $SHELL).")
+        @Option(
+            name: .long,
+            help: ArgumentHelp(
+                "The path of the shell program to ask. Default: $SHELL.", valueName: "path"))
         var shellPath: String?
 
         func perform(in context: CLIContext) async -> Int32 {
@@ -80,10 +91,14 @@ struct ShimsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Remove the block from the startup files and delete the shims.")
 
-        @Option(name: .long, help: "Only this shell's file (default: all three).")
+        @Option(
+            name: .long,
+            help: ArgumentHelp(
+                "Only this shell's file: zsh, bash or fish. Default: all three.",
+                valueName: "shell"))
         var shell: String?
 
-        @Flag(name: .long, help: "Do it. Without it, only say what would happen.")
+        @Flag(name: .long, help: "Do the removal. Default: off, only say what would happen.")
         var yes = false
 
         func perform(in context: CLIContext) async -> Int32 {

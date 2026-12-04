@@ -33,8 +33,8 @@ func (h *fakeHost) record(format string, args ...any) {
 	h.calls = append(h.calls, fmt.Sprintf(format, args...))
 }
 
-func (h *fakeHost) Mount(source, target, fstype string) error {
-	h.record("mount %s %s %s", source, target, fstype)
+func (h *fakeHost) Mount(source, target, fstype string, flags MountFlags) error {
+	h.record("mount %s %s %s %s", source, target, fstype, flags)
 	return h.mountErr
 }
 
@@ -143,7 +143,7 @@ func TestConfigureMountsTheShareAndBindsTheProject(t *testing.T) {
 	}
 	want := []string{
 		"mkdirall /mnt/share 0755",
-		"mount share /mnt/share virtiofs",
+		"mount share /mnt/share virtiofs nosuid,nodev",
 		"mkdirall /Users/dev/proj 0755",
 		"bind /mnt/share/workspace /Users/dev/proj",
 	}

@@ -32,7 +32,7 @@ import Testing
         await model.refresh()
         #expect(client.requests[0].kinds == [.net, .dns, .blocked])
         #expect(client.requests[0].tail == 2000)
-        #expect(model.rows.map(\.id) == [2, 3, 4, 5])
+        #expect(model.rows.map(\.id) == [5, 4, 3, 2])
     }
 
     @Test func chipsFilterTheRows() async {
@@ -41,7 +41,7 @@ import Testing
         let model = make(client)
         await model.refresh()
         model.filter = .inspected
-        #expect(model.rows.map(\.id) == [2, 5])
+        #expect(model.rows.map(\.id) == [5, 2])
         model.filter = .metadataOnly
         #expect(model.rows.map(\.id) == [3])
         model.filter = .blocked
@@ -89,7 +89,7 @@ import Testing
         client.add([EventFixtures.net(6)])
         await gate.release()
         await eventually { model.rows.count == 5 }
-        #expect(model.rows.last?.id == 6)
+        #expect(model.rows.first?.id == 6)
         #expect(client.requests.last?.afterId == 5)
         // Only every fourth poll reads the coverage.
         #expect(client.coverageCalls == 1)
@@ -123,7 +123,7 @@ import Testing
         model.filter = .blocked
         #expect(model.rows.map(\.id) == [4])
         model.filter = .all
-        #expect(model.rows.last?.isError == true)
+        #expect(model.rows.first?.isError == true)
     }
 
     @Test func coverageIsReadOnceMoreWhenTheRunEnds() async {
@@ -151,5 +151,37 @@ import Testing
         model.show()
         await eventually { model.coverage.connections == 4 }
         #expect(model.coverage.connections == 4)
+    }
+
+    // MARK: Newest first (ruling L13)
+
+    /// The net event (id 2, 27 s, ending at 40 s) is older than the tool event (id 1, 35 s);
+    /// the table goes by time, newest on top, and a later net row goes above it.
+    @Test func rowsGoByTimeNewestFirstNotById() async {
+        let client = FakeEventsClient()
+        client.add(RunTimelineModelTests.toolThenLateNet)
+        var later = EventFixtures.net(3, host: "later.example")
+        later.ts = EventFixtures.base + 36_000_000
+        client.add([later])
+        let model = make(client)
+        await model.refresh()
+        #expect(model.rows.map(\.id) == [3, 2])
+        #expect(model.rows.map(\.time) == ["10:16:06", "10:15:57"])
+    }
+
+    @Test func newCountCountsALateRowWithAnOlderTime() async {
+        let client = FakeEventsClient()
+        var first = EventFixtures.net(1)
+        first.ts = EventFixtures.base + 35_000_000
+        client.add([first])
+        let model = make(client)
+        await model.refresh()
+        model.setFollowing(false)
+        var late = EventFixtures.net(2)
+        late.ts = EventFixtures.base + 27_000_000
+        client.add([late])
+        await model.refresh()
+        #expect(model.rows.map(\.id) == [1, 2])
+        #expect(model.newEventCount == 1)
     }
 }
