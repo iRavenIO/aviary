@@ -516,6 +516,11 @@ round, W6-D8-FIX, closed all of them.
   runs cannot fix carry no hint.
 - **E97** The run list keeps the word "Paused" (a run may be paused for sleep or low disk too); the Terminal
   tab says "Standby" and "Type to wake it."
+- **E98** (review of 4 December 2026) A turn whose end is never seen closes after 5 minutes with no input,
+  no output and no gateway record. Reason: a turn the person interrupts, a request that fails and an answer
+  that stops for another reason than `end_turn` send no turn end, so under E95 the run stayed awake and
+  Pause was refused until a later turn ended. An open request streams, so it is not silent that long. This
+  replaces the sentence of E95 "With no turn end seen there is no standby."
 
 ## 5. Not in this wave
 

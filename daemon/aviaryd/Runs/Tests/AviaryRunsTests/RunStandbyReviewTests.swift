@@ -188,7 +188,15 @@ private final class SinkFixture: Sendable {
         try await gate.beforeFrame(.data([0x0D]))
         await pass(time, minutes: 2)
         f.sink.receive(vm: vm, record: proxyEvent(origin: "request"))
-        await pass(time, minutes: 8)
+        // Past the line's own 5 minutes, with the agent's records coming in.
+        for _ in 0..<3 {
+            await pass(time, minutes: 3)
+            f.sink.receive(
+                vm: vm,
+                record: proxyEvent(
+                    kind: "context", origin: "response", attrs: ["stopReason": .string("tool_use")])
+            )
+        }
         #expect(!w.log.has("vms.pauseStandby"))
         f.sink.receive(
             vm: vm, record: proxyEvent(kind: "context", origin: "response", attrs: endTurn))
@@ -196,6 +204,50 @@ private final class SinkFixture: Sendable {
         #expect(await until { await w.coordinator.isStandby(started.runId) })
         await finish(w, started.runId)
         await f.remove()
+    }
+
+    /// E98: a turn whose end never comes (an interrupt, a failed request) closes after 5
+    /// minutes of full silence. Until then Pause by hand is refused; after it, it works.
+    @Test func aTurnWithNoEndClosesAfterFiveSilentMinutes() async throws {
+        let standby = StandbyClocks()
+        let (w, time) = world(standby)
+        let f = try SinkFixture()
+        standby.listen(to: f.sink)
+        let started = try await w.startRunning()
+        let id = started.runId
+        let vm = try #require(w.vms.firstVM)
+        f.sink.receive(vm: vm, record: proxyEvent(origin: "request"))
+        await pass(time, minutes: 4)
+        #expect(!w.log.has("vms.pauseStandby"))
+        do {
+            try await w.coordinator.pause(id)
+            Issue.record("a run in its turn was paused")
+        } catch {
+            #expect(error.message == "The agent is working. Pause when its turn ends.")
+        }
+        // The turn closes at 5 minutes; the idle limit counts from there.
+        await pass(time, minutes: 1)
+        #expect(!w.log.has("vms.pauseStandby"))
+        await pass(time, minutes: 1)
+        #expect(await until { await w.coordinator.isStandby(id) })
+        await finish(w, id)
+        await f.remove()
+    }
+
+    /// E98: once the silent turn has closed, Pause by hand works at once.
+    @Test func pauseByHandWorksAfterASilentTurnCloses() async throws {
+        let (w, time) = world()
+        let started = try await w.startRunning()
+        let clock = try #require(standbyClock(w, started.runId))
+        _ = await until { time.sleeperCount == 1 }
+        clock.turnBegan()
+        time.advance(by: .seconds(299))
+        #expect(clock.isTurnOpen)
+        time.advance(by: .seconds(1))
+        #expect(!clock.isTurnOpen)
+        try await w.coordinator.pause(started.runId)
+        #expect(await w.coordinator.isStandby(started.runId))
+        await finish(w, started.runId)
     }
 
     /// Negative test: Pause by hand during a tentative turn is refused like a firm one.

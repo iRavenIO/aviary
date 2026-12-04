@@ -17,8 +17,8 @@ import Synchronization
 // Standby must never cut a model request (W6-D8 review M1). So the agent's turn blocks the
 // clock: it begins with a line the person submits in a terminal or with a model request of the
 // main thread (the proxy's request events), and ends only with the answer that ends the turn
-// (`end_turn`, the signal that drives the live change set). Fail safe: a turn whose end is
-// never seen keeps the run awake.
+// (`end_turn`, the signal that drives the live change set). A turn whose end is never seen
+// (an interrupt, a failed request) closes after `tentativeLimit` of full silence (E98).
 
 /// One run's standby clock. It counts on an injectable clock and calls `fire` once when the run
 /// has been idle for `limit`. After it fired it stays quiet until `woke()`.
@@ -50,10 +50,24 @@ public final class StandbyClock: Sendable {
 
         /// A tentative turn older than `tentativeLimit` closes. Its end counts as activity, so
         /// the idle time starts then.
+        ///
+        /// A firm turn closes after `tentativeLimit` with no activity at all (E98): a turn the
+        /// person interrupted, a request that failed or an answer that stopped for another
+        /// reason than `end_turn` never sends its end. An open request streams, so it is not
+        /// silent that long.
         mutating func expireTurn(now: Duration, tentativeLimit: Duration) {
-            guard case .tentative(let since) = turn, now - since >= tentativeLimit else { return }
-            turn = .closed
-            lastActivity = max(lastActivity, since + tentativeLimit)
+            switch turn {
+            case .closed:
+                return
+            case .tentative(let since):
+                guard now - since >= tentativeLimit else { return }
+                turn = .closed
+                lastActivity = max(lastActivity, since + tentativeLimit)
+            case .firm:
+                guard now - lastActivity >= tentativeLimit else { return }
+                turn = .closed
+                lastActivity += tentativeLimit
+            }
         }
     }
 
@@ -248,7 +262,9 @@ public final class StandbyClock: Sendable {
             if case .tentative(let since) = state.turn {
                 return .wait(min(limit, since + tentativeLimit - now))
             }
-            if case .firm = state.turn { return .wait(limit) }
+            if case .firm = state.turn {
+                return .wait(min(limit, state.lastActivity + tentativeLimit - now))
+            }
             if state.standing || !state.blocks.isEmpty { return .wait(limit) }
             let idle = now - state.lastActivity
             guard idle >= limit else { return .wait(limit - idle) }
