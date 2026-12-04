@@ -11,24 +11,13 @@ struct SessionSettingsView: View {
 
     var body: some View {
         if let policy = model.policy {
-            SessionSettingsPanel(
-                rows: SessionSettingsText.lines(policy).map {
-                    KeyValueRow(key: $0.key, value: $0.value)
-                },
-                notes: notes(policy), pickers: pickers(policy),
-                rules: SessionSettingsText.mergedRules(policy.rules).map {
-                    SettingsRule(
-                        ids: $0.ids, title: $0.title, detail: $0.detail,
-                        hasCredential: $0.hasCredential, addedDuringRun: $0.addedDuringRun,
-                        removable: $0.removable)
-                },
-                canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
-                hostInput: $model.hostInput,
-                onAllow: { Task { await model.addHost() } },
-                onRemove: { ids in Task { await model.remove(ruleIds: ids) } },
-                openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
-                onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil
-            )
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                panel(policy)
+                if let list = model.modelList { modelListRow(list) }
+            }
+            // Plan ruling I1: the list is read when the picker first shows; the catalog asks
+            // the agent once per start of the app.
+            .task(id: model.usesModelCatalog) { await model.loadModelList() }
             .confirmationDialog(
                 "Switch the network mode?", isPresented: confirming, titleVisibility: .visible
             ) {
@@ -48,6 +37,49 @@ struct SessionSettingsView: View {
             Text(verbatim: error)
                 .avStyle("caption")
                 .foregroundStyle(Color.av.errorWord)
+        }
+    }
+
+    private func panel(_ policy: RunPolicyReply) -> some View {
+        SessionSettingsPanel(
+            rows: SessionSettingsText.lines(policy).map {
+                KeyValueRow(key: $0.key, value: $0.value)
+            },
+            notes: notes(policy), pickers: pickers(policy),
+            rules: SessionSettingsText.mergedRules(policy.rules).map {
+                SettingsRule(
+                    ids: $0.ids, title: $0.title, detail: $0.detail,
+                    hasCredential: $0.hasCredential, addedDuringRun: $0.addedDuringRun,
+                    removable: $0.removable)
+            },
+            canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
+            hostInput: $model.hostInput,
+            onAllow: { Task { await model.addHost() } },
+            onRemove: { ids in Task { await model.remove(ruleIds: ids) } },
+            openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
+            onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil
+        )
+    }
+
+    /// Where the Model picker's list came from, with the reason in a tooltip, and Refresh,
+    /// which asks the agent again (plan ruling I1).
+    private func modelListRow(_ list: AgentModelList) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+            Text(
+                verbatim: SessionSettingsText.modelListKey + ": "
+                    + SessionSettingsText.modelListCaption(list.source)
+            )
+            .avStyle("caption")
+            .foregroundStyle(Color.av.textTertiary)
+            .help(SessionSettingsText.modelListReason(list.source))
+            .accessibilityHint(SessionSettingsText.modelListReason(list.source))
+            Spacer(minLength: Tokens.Spacing.xs)
+            Button(SessionSettingsText.modelListRefresh) {
+                Task { await model.loadModelList(refresh: true) }
+            }
+            .controlSize(.small)
+            .disabled(model.isReadingModelList)
+            .accessibilityLabel("Refresh the model list")
         }
     }
 
@@ -109,9 +141,9 @@ struct SessionSettingsView: View {
                     }
                 })
         }
-        if let models = policy.agentModels {
+        if policy.agentModels != nil {
             out[SessionSettingsText.modelKey] = SettingsPicker(
-                options: SessionSettingsText.modelOptions(list: models, current: policy.agentModel),
+                options: model.modelOptions,
                 selection: model.modelSelection,
                 onPick: { id in Task { await model.pickModel(id) } })
         }

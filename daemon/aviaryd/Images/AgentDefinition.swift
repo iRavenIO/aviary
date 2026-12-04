@@ -72,6 +72,12 @@ public struct AgentDefinition: Sendable, Equatable {
         /// The effort levels the agent accepts; only these are ever passed. Empty exactly when
         /// `effortArgs` is nil.
         public let effortLevels: [String]
+        /// Where the app reads the agent's own model list (plan ruling I1). The one allowed value
+        /// is `modelListClaudeCodeInitialize`. Nil when the app offers `models` only.
+        public let modelList: String?
+
+        /// The one value `modelList` may hold: the `initialize` control request of Claude Code.
+        public static let modelListClaudeCodeInitialize = "claude-code-initialize"
 
         /// The text in `resumeArgs` that the session id replaces.
         public static let sessionPlaceholder = "{session}"
@@ -83,15 +89,16 @@ public struct AgentDefinition: Sendable, Equatable {
         /// The keys of the object.
         public static let knownKeys: Set<String> = [
             "argv", "skipPermissionsArgs", "rootEnv", "resumeArgs", "continueArgs", "modelArgs",
-            "models", "effortArgs", "effortLevels",
+            "models", "effortArgs", "effortLevels", "modelList",
         ]
 
         public init(
             argv: [String], skipPermissionsArgs: [String] = [], rootEnv: [String: String] = [:],
             resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
             modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
-            effortLevels: [String] = []
+            effortLevels: [String] = [], modelList: String? = nil
         ) {
+            self.modelList = modelList
             self.modelArgs = modelArgs
             self.models = models
             self.effortArgs = effortArgs
@@ -302,10 +309,23 @@ public struct AgentDefinition: Sendable, Equatable {
             throw invalid(
                 "\"launch.effortArgs\" and a non-empty \"launch.effortLevels\" go together")
         }
+        // Plan ruling I1: the reader is named by one fixed value, and only an agent that takes a
+        // model has one.
+        var modelList: String?
+        if let raw = block["modelList"] {
+            guard let text = raw as? String, text == Launch.modelListClaudeCodeInitialize else {
+                throw invalid(
+                    "\"launch.modelList\" must be \"\(Launch.modelListClaudeCodeInitialize)\"")
+            }
+            guard modelArgs != nil else {
+                throw invalid("\"launch.modelList\" needs \"launch.modelArgs\"")
+            }
+            modelList = text
+        }
         return Launch(
             argv: argv, skipPermissionsArgs: skip, rootEnv: env, resumeArgs: resume,
             continueArgs: continued, modelArgs: modelArgs, models: models, effortArgs: effortArgs,
-            effortLevels: levels)
+            effortLevels: levels, modelList: modelList)
     }
 
     /// Reads `modelArgs` or `effortArgs`: no empty element, and `placeholder` exactly once as a

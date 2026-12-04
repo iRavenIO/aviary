@@ -1024,3 +1024,68 @@ the rendered images of the pages, not a real window. Known limits:
   configuration. If the owner meant those too, that is a further step and needs his word.
 - The Dashboard's recent runs carry no token total and no model: the run list does not
   carry them.
+
+## 19. Wave 9: files into a run by drop and paste, the model list from Claude Code (4 December 2026)
+
+Install the preview first: `make install-preview`. The daemon and the app must both be the
+new build (protocol 13).
+
+1. Open a run that is Running, tab Terminal. Drag a file from Finder (one from outside the
+   project, for example from Desktop) onto the page. Expected: a highlight while the file is
+   over the page, a line "Copying 1 files..." for a moment, then a path
+   `/mnt/share/inbox/1-<name>` appears at the agent's prompt, not yet sent. Press Return
+   and ask the agent to read the file. Expected: it can.
+2. Drop the same way while another tab (Timeline) is open. Expected: the page switches to
+   Terminal and the path is typed.
+3. Drop a file that lies inside the run's working folder. Expected: its own Mac path is
+   typed and nothing is copied.
+4. Copy a file in Finder (Command-C) and paste in the Terminal tab. Expected: as step 1.
+   Copy a part of the screen to the clipboard (Control-Shift-Command-4) and paste. Expected:
+   `/mnt/share/inbox/<n>-pasted-image.png`. Copy text and paste. Expected: the text, as
+   before.
+5. Drop a folder, and drop 21 files. Expected: one line that says why it was refused; nothing
+   typed. Drop on a run that has ended. Expected: "The run is not running."
+6. In Terminal or iTerm: `aviary attach <run>`, then drag a file from Finder into the
+   window. Expected: the guest path `/mnt/share/inbox/<n>-<name>` is typed in place of the
+   Mac path. Drag a file from a hidden folder (for example from `~/.ssh`) or from
+   `~/Library`. Expected: the Mac path stays as it is and nothing is copied. With
+   `aviary attach --no-paste-files <run>` no path is ever replaced.
+7. End the run and delete it. Expected: its inbox is gone with the VM's folder.
+8. Open the panel's settings of a project that uses Claude Code. Expected: the Model picker
+   holds the models of the Claude Code on this Mac (on 4 December 2026: 16 entries, with
+   the Mythos models), "Other" last, and under the panel the line "Model list: From Claude
+   Code on this Mac". "Refresh" reads it again. With no `claude` in `~/.local/bin`,
+   `/opt/homebrew/bin` or `/usr/local/bin` the line says "Built-in list" and the tooltip
+   says why.
+9. Choose a Mythos model in the picker, start a run and send a prompt. Expected: not known,
+   see below.
+
+Not verified by anyone: all of this section in the real app, with a real VM, a real drag, a
+real pasteboard and a real terminal program. The managing session ran the tests and saw
+rendered images only. Known limits and open points:
+
+- Why the VM's own `/model` list is short: Claude Code builds the long list from the
+  account (a catalogue it keeps per account in `~/.claude/cache/model-catalog/`). The VM
+  logs in with the token of `claude setup-token`, which carries no account, so Claude Code
+  there shows its five built-in entries. Shown on the Mac with an empty configuration
+  folder and only that kind of token: five entries. Not found out: whether the provider
+  lets that token use each model the picker now lists (step 9). If a model is refused, the
+  run's terminal says so; the cure would be a login in the VM that carries the account,
+  which is a further step and needs the owner's word.
+- The model list is read by starting the person's own `claude` once per start of the app
+  (no model call, at most 20 seconds). It was never run against the real program by the
+  tests. A helper that `claude` starts and that leaves its process group cannot be ended.
+- In a terminal the CLI cannot tell a dropped file from pasted text: a pasted text that is
+  only the path of an existing, readable, not hidden file outside `~/Library` copies that
+  file into the VM at paste time, before Return. `--no-paste-files` or
+  `AVIARY_NO_PASTE_FILES=1` turns this off. Nothing in the raw terminal says that a file
+  was copied.
+- "Inside the project" is judged by the run's working folder, because the run's record
+  carries no project root. A project file outside the working folder is copied.
+- A copy the daemon has begun is not stopped when the hand-over is cancelled in the CLI;
+  the file stays in the inbox until the run ends.
+- No test covers: a run on standby, the daemon stopping during a copy, "no free name left"
+  in the inbox, the run id of the live XPC call in the CLI.
+- The independent reviews (`.build/w9-review-1.md`, `.build/w9-review-2.md`, not committed)
+  covered the code before the fixes. The managing session read the main fixes itself; they
+  had no second independent review.

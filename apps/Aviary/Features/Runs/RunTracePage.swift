@@ -2,6 +2,7 @@ import AviaryAppCore
 import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The tabs of the trace. Changes holds what the Review page holds for this run (ruling E38).
 enum TraceTab: String, CaseIterable, Hashable {
@@ -49,6 +50,8 @@ struct RunTracePage: View {
     private let terminalPreview: String?
     /// Resumes the ended run from the Terminal tab's Play (ruling E81); nil when it cannot.
     private let onResume: (() -> Void)?
+    /// Files dropped on the page or pasted in the terminal (ruling I3); nil with no daemon.
+    @State private var fileDrop: RunFileDrop?
     /// The Runs page's right panel (ruling H1); nil outside the Runs page.
     @Environment(RightPanelSlot.self) private var rightPanel: RightPanelSlot?
     /// Marks this page's content in the right panel.
@@ -79,7 +82,10 @@ struct RunTracePage: View {
                 runId: run.id, client: changesClient, didChange: onChangesDecision),
             memoryTab: MemoryTabModel(runId: run.id, loader: loader),
             history: changesClient as? any FileHistoryClient,
-            terminalClient: changesClient as? any TerminalClient, onResume: onResume)
+            terminalClient: changesClient as? any TerminalClient, onResume: onResume,
+            fileDrop: (changesClient as? any FileImportClient).map {
+                RunFileDrop(runId: run.id, projectPath: run.cwd, client: $0)
+            })
     }
 
     /// For tests: models that are already loaded.
@@ -91,9 +97,11 @@ struct RunTracePage: View {
         changesToReview: Int = 0, changesTab: RunChangesTabModel? = nil,
         memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
-        terminalPreview: String? = nil, onResume: (() -> Void)? = nil
+        terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
+        fileDrop: RunFileDrop? = nil
     ) {
         self.onResume = onResume
+        self._fileDrop = State(initialValue: fileDrop)
         self.history = history
         self.terminalClient = terminalClient
         self.terminalPreview = terminalPreview
@@ -144,6 +152,80 @@ struct RunTracePage: View {
         .onDisappear { feed?.hide() }
         .onChange(of: runActive) { feed?.show(runActive: runActive) }
         .sheet(isPresented: detailShown) { detailSheet }
+        // Ruling I3: every tab takes a drop of files.
+        .modifier(
+            FileDropTarget(targeted: dropTargeted) { providers in
+                guard fileDrop != nil else { return false }
+                take(providers)
+                return true
+            }
+        )
+        .overlay { dropHighlight }
+        // Files taken while no terminal was attached: the Terminal tab types them.
+        .onChange(of: fileDrop?.pendingText != nil) { _, waiting in
+            if waiting { tab = .terminal }
+        }
+        // Waiting text belongs to this run while it is Running and the page is open.
+        .onChange(of: run.state) { _, state in
+            if state != .running { fileDrop?.dropPending() }
+        }
+        .onDisappear { fileDrop?.dropPending() }
+    }
+
+    // MARK: Files into the run (ruling I3)
+
+    private var dropTargeted: Binding<Bool> {
+        Binding(
+            get: { fileDrop?.isTargeted ?? false },
+            set: { fileDrop?.isTargeted = $0 })
+    }
+
+    @ViewBuilder private var dropHighlight: some View {
+        if fileDrop?.isTargeted == true {
+            RoundedRectangle(cornerRadius: Tokens.Radius.card)
+                .strokeBorder(Color.av.accent, lineWidth: 2)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// The line under the tab bar: copying, a refusal, or text that waits for the terminal.
+    @ViewBuilder private var fileDropLine: some View {
+        if let fileDrop {
+            if let line = fileDrop.phase.line {
+                let failed = if case .failed = fileDrop.phase { true } else { false }
+                Text(line)
+                    .avStyle("caption")
+                    .foregroundStyle(failed ? Color.av.errorWord : Color.av.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else if fileDrop.pendingText != nil {
+                Text("The paths are typed when the terminal is attached.")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    /// Reads the dropped file URLs in the order of the drop and hands them to the model.
+    private func take(_ providers: [NSItemProvider]) {
+        guard let fileDrop else { return }
+        let running = run.state == .running
+        Task { @MainActor in
+            var urls: [URL] = []
+            for provider in providers {
+                if let url = await Self.url(from: provider) { urls.append(url) }
+            }
+            fileDrop.drop(urls, running: running)
+        }
+    }
+
+    private static func url(from provider: NSItemProvider) async -> URL? {
+        await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                continuation.resume(returning: url)
+            }
+        }
     }
 
     // MARK: The window of a row (ruling E28)
@@ -183,6 +265,7 @@ struct RunTracePage: View {
                     PillTab(id: $0, title: title(for: $0), symbol: symbol(for: $0))
                 },
                 selection: $tab)
+            fileDropLine
             tabContent
                 // Finding F6: a tab gets exactly the space below the tab bar, never more. A tab
                 // whose least size is larger is cut here, so the window, the run list and the
@@ -202,7 +285,7 @@ struct RunTracePage: View {
             case .terminal:
                 RunTerminalTab(
                     run: run, client: terminalClient, preview: terminalPreview,
-                    onResume: onResume)
+                    onResume: onResume, fileDrop: fileDrop)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(
@@ -275,6 +358,22 @@ struct RunTracePage: View {
     private struct SettingsKey: Hashable {
         let count: Int
         let active: Bool
+    }
+}
+
+/// The page's drop target for files (ruling I3). A picture of the page (render tests,
+/// `avStaticLayout`) has none, because a drop target draws only a placeholder there.
+private struct FileDropTarget: ViewModifier {
+    let targeted: Binding<Bool>
+    let perform: ([NSItemProvider]) -> Bool
+    @Environment(\.avStaticLayout) private var staticLayout
+
+    func body(content: Content) -> some View {
+        if staticLayout {
+            content
+        } else {
+            content.onDrop(of: [.fileURL], isTargeted: targeted, perform: perform)
+        }
     }
 }
 

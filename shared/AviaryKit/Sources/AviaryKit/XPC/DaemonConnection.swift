@@ -406,6 +406,19 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Copies the files behind `files` into the inbox of a Running run (ruling I2). `files[i]`
+    /// goes with `request.names[i]`. The handles stay the caller's to close.
+    public func importFiles(_ request: ImportFilesRequest, files: [FileHandle]) async throws
+        -> ImportFilesReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.importFiles(request: data, files: files) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func removeRule(_ request: RemoveRuleRequest) async throws -> RemoveRuleReply {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in

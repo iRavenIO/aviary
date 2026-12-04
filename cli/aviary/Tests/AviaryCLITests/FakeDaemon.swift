@@ -135,6 +135,12 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(nil, unsupported())
     }
 
+    func importFiles(
+        request: Data, files: [FileHandle], reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        reply(nil, unsupported())
+    }
+
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

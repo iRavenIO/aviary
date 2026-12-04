@@ -120,6 +120,19 @@ final class TerminalSession: @unchecked Sendable {
     static let heldInputWait: Int32 = 50
     /// When the scanner began to hold its current start of a sequence (monotonic nanoseconds).
     private var heldSince: UInt64?
+    /// Files pasted as paths go into the run (ruling I4). Nil: pastes pass as they are.
+    private let pasteImport: PasteImport?
+    /// Finds pastes in the input; only when stdin is a terminal and `pasteImport` is set.
+    private var pasteFilter: PasteFilter?
+    /// When the filter began to hold the text of the current paste (monotonic nanoseconds).
+    private var pasteHeldSince: UInt64?
+    /// What the filter gave that waits behind a paste whose files are being handed over.
+    private var queued: [PasteFilter.Event] = []
+    /// The paste whose files are being handed over: its text and the slot of the answer. While
+    /// it is set, the input read is kept in `queued`, so it keeps its order.
+    private var pendingPaste: (text: [UInt8], slot: PasteImportSlot, work: Task<Void, Never>)?
+    /// The byte on the wake pipe that says a paste's answer came. Not a `SessionSignal`.
+    static let pasteWake: UInt8 = 0x40
 
     static func millisecondsSince(_ start: UInt64) -> Int32 {
         let now = DispatchTime.now().uptimeNanoseconds
@@ -130,9 +143,10 @@ final class TerminalSession: @unchecked Sendable {
     init(
         daemon: Int32, standard: StandardDescriptors = .process, filterOn: Bool,
         signals: SessionSignalSource = SystemSignalSource(), exitWait: TimeInterval = 2,
-        guest: Bool = false
+        guest: Bool = false, pasteImport: PasteImport? = nil
     ) {
         self.guest = guest
+        self.pasteImport = pasteImport
         self.daemon = daemon
         self.standard = standard
         self.filterOn = filterOn
@@ -162,10 +176,12 @@ final class TerminalSession: @unchecked Sendable {
         if stdinIsTerminal {
             enterRawMode()
             detachKey = DetachKeyScanner()
+            if pasteImport != nil { pasteFilter = PasteFilter() }
         }
 
         defer {
             signals.stop()
+            pendingPaste?.slot.disconnect()
             restoreTerminal()
             _ = Darwin.signal(SIGPIPE, oldPipe)
             close(wake.read)
@@ -202,6 +218,7 @@ final class TerminalSession: @unchecked Sendable {
     /// Leaves while the agent still runs: resets the terminal's modes when stdout is a terminal,
     /// then restores the terminal's settings.
     private func leave(_ result: TerminalSessionResult) -> TerminalSessionResult {
+        flushPaste()
         if isatty(standard.output) == 1 { write(Self.modeReset, output: true) }
         restoreTerminal()
         return result
@@ -237,7 +254,8 @@ final class TerminalSession: @unchecked Sendable {
                 pollfd(fd: daemon, events: Int16(POLLIN), revents: 0),
                 pollfd(fd: wake.read, events: Int16(POLLIN), revents: 0),
                 pollfd(
-                    fd: inputOpen ? standard.input : -1, events: Int16(POLLIN), revents: 0),
+                    fd: inputOpen ? standard.input : -1,
+                    events: Int16(POLLIN), revents: 0),
             ]
             var timeout: Int32 = -1
             if let deadline {
@@ -251,6 +269,10 @@ final class TerminalSession: @unchecked Sendable {
                 let left = Int32(max(0, Self.heldInputWait - Self.millisecondsSince(heldSince)))
                 timeout = timeout < 0 ? left : min(timeout, left)
             }
+            if pasteFilter?.isHolding == true, let pasteHeldSince, let pasteImport {
+                let left = max(0, pasteImport.heldWait - Self.millisecondsSince(pasteHeldSince))
+                timeout = timeout < 0 ? left : min(timeout, left)
+            }
             let ready = poll(&fds, nfds_t(fds.count), timeout)
             if ready < 0 {
                 if errno == EINTR { continue }
@@ -262,8 +284,16 @@ final class TerminalSession: @unchecked Sendable {
                 Self.millisecondsSince(heldSince) >= Self.heldInputWait
             {
                 // No more input came in time: the held start of a sequence was not the key.
-                if let held = detachKey?.flush() { sendData(held) }
+                if let held = detachKey?.flush() { forward(held) }
                 self.heldSince = nil
+            }
+            if pasteFilter?.isHolding == true, let pasteHeldSince, let pasteImport,
+                Self.millisecondsSince(pasteHeldSince) >= pasteImport.heldWait
+            {
+                // The end of the paste did not come in time: its text and the rest of it pass.
+                if let held = pasteFilter?.giveUp() { queued.append(.pass(held)) }
+                self.pasteHeldSince = nil
+                drain(importing: true)
             }
             if ready == 0 { continue }
 
@@ -273,9 +303,16 @@ final class TerminalSession: @unchecked Sendable {
                     let count = Darwin.read(wake.read, &byte, 1)
                     if count < 0 && errno == EINTR { continue }
                     if count <= 0 { break }
+                    if byte == Self.pasteWake {
+                        pasteAnswered()
+                        continue
+                    }
                     guard let signal = SessionSignal(rawValue: byte) else { continue }
                     switch signal {
-                    case .interrupt: send(.signal(.int))
+                    case .interrupt:
+                        cancelPaste()
+                        drain(importing: true)
+                        send(.signal(.int))
                     case .windowChange: sendResize()
                     case .terminate, .hangUp:
                         if guest { return leave(.detached(signal)) }
@@ -283,7 +320,7 @@ final class TerminalSession: @unchecked Sendable {
                             pending = signal
                             // The agent was told to stop: the session now waits for its exit,
                             // and the detach key no longer leaves (Low 3).
-                            if let held = detachKey?.flush() { sendData(held) }
+                            if let held = detachKey?.flush() { forward(held) }
                             detachKey = nil
                             heldSince = nil
                             send(signal == .terminate ? .signal(.term) : .signal(.hup))
@@ -301,7 +338,7 @@ final class TerminalSession: @unchecked Sendable {
                     let wasHolding = detachKey?.isHolding == true
                     switch detachKey?.feed(bytes) ?? .pass(bytes) {
                     case .pass(let out):
-                        sendData(out)
+                        forward(out)
                         // A start held anew is timed from now; one still held keeps its time.
                         if detachKey?.isHolding != true {
                             heldSince = nil
@@ -311,11 +348,14 @@ final class TerminalSession: @unchecked Sendable {
                     case .detach(let before):
                         // Only this terminal leaves: no frame for the key, no signal, no end of
                         // input. The CLI then closes its own leg and the run goes on (E77).
-                        sendData(before)
+                        forward(before, importing: false)
+                        cancelPaste()
+                        flushPaste()
                         return leave(.detachKey)
                     }
                 } else {
-                    if let held = detachKey?.flush() { sendData(held) }
+                    if let held = detachKey?.flush() { forward(held, importing: false) }
+                    flushPaste()
                     heldSince = nil
                     inputOpen = false
                     if guest { return leave(.detached(nil)) }
@@ -346,6 +386,153 @@ final class TerminalSession: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    // MARK: Pasted files (ruling I4)
+
+    /// The most input kept behind a paste whose files are being handed over. Beyond it the
+    /// hand-over is given up and the paste goes as it was.
+    static let maxQueuedBytes = 64 * 1024
+
+    /// Ctrl-C as a terminal sends it: the byte, and the enhanced keyboard forms (kitty,
+    /// modifyOtherKeys), as `DetachKeyScanner` knows them for Ctrl-].
+    static let interruptForms: [[UInt8]] = [
+        [0x03], Array("\u{1B}[99;5u".utf8), Array("\u{1B}[99;5:1u".utf8),
+        Array("\u{1B}[27;5;99~".utf8),
+    ]
+
+    static func holdsInterrupt(_ bytes: [UInt8]) -> Bool {
+        interruptForms.contains { form in
+            bytes.count >= form.count
+                && (0...(bytes.count - form.count)).contains {
+                    bytes[$0..<($0 + form.count)].elementsEqual(form)
+                }
+        }
+    }
+
+    /// Passes the person's input on, through the paste filter when it is on. `importing` false
+    /// sends every paste as it is (the session is leaving or the input ended). While a paste's
+    /// files are handed over, input is kept in order behind it; Ctrl-C cancels the hand-over.
+    private func forward(_ bytes: [UInt8], importing: Bool = true) {
+        guard var filter = pasteFilter else {
+            sendData(bytes)
+            return
+        }
+        let events = filter.feed(bytes)
+        pasteFilter = filter
+        if !filter.isHolding {
+            pasteHeldSince = nil
+        } else if pasteHeldSince == nil || events.contains(where: \.isPaste) {
+            // A read that ended one paste and began the next times the next from now.
+            pasteHeldSince = DispatchTime.now().uptimeNanoseconds
+        }
+        if pendingPaste != nil {
+            let typed = events.flatMap { event -> [UInt8] in
+                if case .pass(let b) = event { return b }
+                return []
+            }
+            if Self.holdsInterrupt(typed) { cancelPaste() }
+        }
+        queued += events
+        if pendingPaste != nil, queuedBytes > Self.maxQueuedBytes { abandonPaste() }
+        drain(importing: importing)
+    }
+
+    private var queuedBytes: Int {
+        queued.reduce(0) { total, event in
+            switch event {
+            case .pass(let b), .paste(let b): total + b.count
+            }
+        }
+    }
+
+    /// Sends a held paste text as it is and everything queued, with no hand-over. A paste whose
+    /// files are being handed over goes first, as it was.
+    private func flushPaste() {
+        abandonPaste()
+        if let held = pasteFilter?.giveUp(), !held.isEmpty { queued.append(.pass(held)) }
+        pasteHeldSince = nil
+        drain(importing: false)
+    }
+
+    /// Gives up the hand-over and sends the paste as it was, so the agent's terminal is not
+    /// left inside a paste (review 2, finding 8).
+    private func abandonPaste() {
+        guard let pending = pendingPaste else { return }
+        pending.slot.cancel()
+        pending.work.cancel()
+        pendingPaste = nil
+        sendData(pending.text + PasteFilter.pasteEnd)
+    }
+
+    /// Cancels the hand-over on Ctrl-C or the detach key: the paste's text is dropped and only
+    /// its end mark is sent, so the agent's terminal leaves the paste.
+    private func cancelPaste() {
+        guard let pending = pendingPaste else { return }
+        pending.slot.cancel()
+        pending.work.cancel()
+        pendingPaste = nil
+        sendData(PasteFilter.pasteEnd)
+    }
+
+    /// Sends what was queued, in order, up to a paste whose files are handed over.
+    private func drain(importing: Bool) {
+        while pendingPaste == nil, !queued.isEmpty {
+            switch queued.removeFirst() {
+            case .pass(let bytes):
+                sendData(bytes)
+            case .paste(let text):
+                if importing { startPaste(text) } else { sendData(text + PasteFilter.pasteEnd) }
+            }
+        }
+    }
+
+    /// Looks at the text of one paste. Unless it reads as paths, it is sent as it is at once;
+    /// otherwise the files are checked and handed over off this thread, under the time limit,
+    /// and the answer comes back through the wake pipe.
+    private func startPaste(_ text: [UInt8]) {
+        guard let pasteImport, let paths = PastePaths.parse(text, home: pasteImport.home) else {
+            sendData(text + PasteFilter.pasteEnd)
+            return
+        }
+        let slot = PasteImportSlot(wake: wake.write)
+        let wakeByte = Self.pasteWake
+        let limit = UInt64(max(0, pasteImport.timeout) * 1_000_000_000)
+        let work = Task.detached {
+            let outcome = await pasteImport.resolve(paths)
+            slot.deliver(outcome, wakeByte: wakeByte)
+        }
+        Task.detached {
+            try? await Task.sleep(nanoseconds: limit)
+            // The work is cancelled too: if it has not reached the daemon yet, it never does.
+            work.cancel()
+            slot.deliver(.failed("the run did not take the files in time"), wakeByte: wakeByte)
+        }
+        pendingPaste = (text, slot, work)
+    }
+
+    /// The answer for the pending paste came: send its replacement or its text, then the rest.
+    private func pasteAnswered() {
+        guard let pending = pendingPaste, let outcome = pending.slot.take() else { return }
+        pendingPaste = nil
+        switch outcome {
+        case .replaced(let bytes, let files):
+            sendData(bytes + PasteFilter.pasteEnd)
+            note("aviary: \(files) pasted file\(files == 1 ? "" : "s") handed to the run")
+        case .unchanged:
+            sendData(pending.text + PasteFilter.pasteEnd)
+        case .failed(let why):
+            sendData(pending.text + PasteFilter.pasteEnd)
+            note("aviary: the pasted files did not go into the run: " + why)
+        }
+        drain(importing: true)
+    }
+
+    /// One line on stderr, only when that cannot break the raw terminal the agent draws on:
+    /// stderr is not a terminal. Otherwise nothing is written (ruling on review 2, point 1).
+    private func note(_ line: String) {
+        guard isatty(standard.error) == 0 else { return }
+        write(Array((SafeText.clean(line, keepNewlines: false) + "\n").utf8), output: false)
     }
 
     private func decode(_ input: inout ArraySlice<UInt8>) throws -> TerminalFrame? {

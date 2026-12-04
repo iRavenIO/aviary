@@ -678,6 +678,55 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func importFiles(
+        request: Data, files: [FileHandle], reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        // Review finding 11: too many handles are closed at once, before any task starts.
+        guard files.count <= FileImportLimits.maxFiles else {
+            for handle in files { try? handle.close() }
+            respond(reply) { () async throws(AviaryError) -> ImportFilesReply in
+                throw AviaryError(
+                    .capacity,
+                    message: "At most \(FileImportLimits.maxFiles) files can be given at once.")
+            }
+            return
+        }
+        let services = services
+        let state = state
+        let handed = files.map { RunFileInbox.File(name: "", handle: $0) }
+        respond(reply) { () async throws(AviaryError) -> ImportFilesReply in
+            // The daemon's copies of the descriptors go whatever the outcome.
+            defer { for file in handed { try? file.handle.close() } }
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.allowRequestBytes else {
+                throw Self.tooLarge("The request")
+            }
+            let parsed = try XPCEnvelope.decode(ImportFilesRequest.self, from: request)
+            let id = try Self.runID(parsed.runId)
+            guard parsed.names.count == handed.count else {
+                throw AviaryError(
+                    .invalidState, message: "Each file needs exactly one name.")
+            }
+            guard parsed.names.allSatisfy({ $0.utf8.count <= FileImportLimits.maxGivenNameBytes })
+            else {
+                throw Self.tooLarge("A file name")
+            }
+            let named = zip(parsed.names, handed).map {
+                RunFileInbox.File(name: $0.0, handle: $0.1.handle)
+            }
+            do throws(AviaryError) {
+                let paths = try await services.importFiles(id, named)
+                return ImportFilesReply(runId: id.rawValue, paths: paths)
+            } catch  where error.code == .notFound {
+                // A run the coordinator no longer holds but the database knows has ended.
+                if try await services.reader.get(id) != nil {
+                    throw RunCoordinator.notRunningForFiles(id)
+                }
+                throw error
+            }
+        }
+    }
+
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

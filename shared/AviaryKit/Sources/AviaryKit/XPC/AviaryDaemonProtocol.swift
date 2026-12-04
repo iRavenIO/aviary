@@ -234,6 +234,18 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void
     )
 
+    /// `importFiles(ImportFilesRequest, files) -> ImportFilesReply`: copies files into the inbox
+    /// of a Running run, `vms/<vm-id>/share/inbox/`, which the guest sees as
+    /// `/mnt/share/inbox/` (ruling I2, amendment C34). `files` are open file handles, one for
+    /// each name of the request and in the same order; the daemon never takes a path. Only
+    /// regular files, at most 20 a call, 100 MB a file and 1 GB in the inbox. The reply holds
+    /// the guest paths in the order of the files. Protocol 13.
+    func importFiles(
+        request: Data,
+        files: [FileHandle],
+        reply: @escaping @Sendable (_ imported: Data?, _ error: Data?) -> Void
+    )
+
     /// `removeRule(RemoveRuleRequest) -> RemoveRuleReply`: takes a rule that was added during a
     /// live run out of its gateway and out of the project's file (amendment C16).
     func removeRule(
@@ -611,6 +623,47 @@ public struct SetAgentModelReply: Codable, Sendable, Equatable {
         self.model = model
         self.effort = effort
     }
+}
+
+/// `importFiles`: the run and the given names of the files handed over with the call (ruling
+/// I2). `names[i]` belongs to the i-th file handle. Only the last part of a name is used, and
+/// the daemon reduces it to a safe one; the name never chooses a place.
+public struct ImportFilesRequest: Codable, Sendable, Equatable {
+    public var runId: String
+    public var names: [String]
+
+    public init(runId: String, names: [String]) {
+        self.runId = runId
+        self.names = names
+    }
+}
+
+/// The reply of `importFiles`: the guest path of each file, in the order of the request.
+public struct ImportFilesReply: Codable, Sendable, Equatable {
+    public var runId: String
+    public var paths: [String]
+
+    public init(runId: String, paths: [String]) {
+        self.runId = runId
+        self.paths = paths
+    }
+}
+
+/// The limits of `importFiles` (ruling I2). Both ends use them: the client to refuse early, the
+/// daemon to enforce.
+public enum FileImportLimits {
+    /// The most files one call takes.
+    public static let maxFiles = 20
+    /// The largest file: 100 MB.
+    public static let maxFileBytes: Int64 = 100 * 1_000_000
+    /// The most the inbox holds, the new files included: 1 GB.
+    public static let maxInboxBytes: Int64 = 1_000_000_000
+    /// The longest name kept, after it was reduced.
+    public static let maxNameCharacters = 100
+    /// The longest given name the request may carry, in bytes.
+    public static let maxGivenNameBytes = 4096
+    /// The folder the guest sees the inbox at.
+    public static let guestFolder = "/mnt/share/inbox"
 }
 
 /// `removeRule`: one rule that was added during a live run.

@@ -14,6 +14,13 @@ public enum XPCInterface {
             for: #selector(AviaryDaemonProtocol.startRun(request:progress:reply:)),
             argumentIndex: 1,
             ofReply: false)
+        // `importFiles` takes an array of file handles (index 1, ruling I2). Nothing else may
+        // be decoded there.
+        interface.setClasses(
+            NSSet(array: [NSArray.self, FileHandle.self]) as? Set<AnyHashable> ?? [],
+            for: #selector(AviaryDaemonProtocol.importFiles(request:files:reply:)),
+            argumentIndex: 1,
+            ofReply: false)
         return interface
     }
 }

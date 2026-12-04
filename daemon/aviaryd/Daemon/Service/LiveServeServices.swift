@@ -388,6 +388,27 @@ enum LiveServeServices {
                         ?? AviaryError(.internal, message: "The run label could not be saved.")
                 }
             },
+            importFiles: { (id: RunID, files: [RunFileInbox.File]) async throws(AviaryError) in
+                let vm = try await coordinator.inboxVM(id)
+                let share: URL
+                do {
+                    share = try setup.folder.shareFolder(vm)
+                } catch {
+                    throw AviaryError(.internal, message: "The run's share is not there.")
+                }
+                let inbox = RunFileInbox(
+                    share: share,
+                    freeBytes: { () throws(AviaryError) -> UInt64 in
+                        try FreeSpace.freeBytes(at: setup.folder.root)
+                    })
+                // Review finding 5: the run must still be Running on the same VM after the copy.
+                return try await inbox.importFilesDetached(
+                    files,
+                    stillRunning: { () async throws(AviaryError) in
+                        let now = try await coordinator.inboxVM(id)
+                        guard now == vm else { throw RunCoordinator.notRunningForFiles(id) }
+                    })
+            },
             listImages: { () async throws(AviaryError) -> [ImageSummary] in
                 // The age limit is the global one; a list has no project.
                 let maxAge =

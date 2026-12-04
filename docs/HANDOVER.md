@@ -458,6 +458,16 @@ is more transparent; the pages use the whole width and the Dashboard shows more;
 split; Settings can delete all ended runs. No protocol or schema change. Nothing of it was
 run in the real app; see section 18 of `docs/owner-test-plan.md`.
 
+Also on 4 December 2026, wave 9 (`docs/plans/m5-wave9-plan.md`, rulings I1 to I4): a file
+dropped on the open run's page or pasted in the Terminal tab is copied by the daemon into
+the run's inbox (`vms/<vm>/share/inbox/`, in the guest `/mnt/share/inbox/`) and its guest
+path is typed into the terminal; `aviary run` and `aviary attach` do the same for a pasted
+path of a file, with fixed refusals and `--no-paste-files`; the Model picker takes its list
+from the Claude Code on the Mac (`initialize`, no model call), with the built-in list as the
+fallback. Protocol 13, amendment C34. The VM's own `/model` list is short because the VM
+logs in with a token that carries no account. Nothing of it was run in the real app or with
+a real VM; see section 19 of `docs/owner-test-plan.md`.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

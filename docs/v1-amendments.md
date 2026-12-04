@@ -571,3 +571,32 @@ when it is saved and again at every start and Resume; a value that fails is not 
 the run says so. A change holds from the next start or Resume; a running agent is not touched.
 XPC `setAgentModel`, protocol 12. Reason: the owner asked on 4 December 2026 to change model
 and effort from the app.
+
+## C34. Files given to a Running run (4 December 2026)
+
+A new XPC call `importFiles` takes open file handles and their names for a Running run and
+copies the files into `vms/<vm-id>/share/inbox/`, which the guest sees as `/mnt/share/inbox/`.
+It answers with the guest paths, `/mnt/share/inbox/<n>-<name>`, where `<n>` is a counter and
+`<name>` is the last part of the given name reduced to ASCII letters, digits, `.`, `-` and `_`,
+with no leading `.` or `-`, at most 100 characters, and `file` when nothing is left. Only
+regular files are taken: no folder, link, device or pipe. At most 20 files a call, 100 MB a
+file and 1 GB in the inbox; the copy may not bring the Mac's free space below the 2 GB at which
+ADR 0007 pauses running VMs. Each file is created exclusively, without following a link, with
+mode 0644, from the descriptor of the inbox folder, which is opened without following a link;
+nothing outside `share/inbox` is written. The copy reads from the handle in a bounded loop, so
+a file that grows while it is copied stops at the limit. A call that fails removes every file
+it made. The inbox goes with the VM's folder at the end of the run, so before the run can be
+deleted. Spike 2 showed that the guest's user can read every file of the share whatever its
+owner and mode (`docs/spikes/s2-file-door.md`, check 1), so the guest and its image do not
+change. Protocol 13. Reason: the owner asked on 4 December 2026 that a dropped or pasted file
+reach the agent in the VM (ruling I2 of `docs/plans/m5-wave9-plan.md`).
+
+Added after the independent review (4 December 2026): the daemon runs one import at a time,
+so parallel calls cannot pass the inbox total or the free-space floor together. The size of
+the inbox is summed without overflow and the count of its entries is bounded, because the
+guest can write there (sparse files of any stated size). Each copy stops at the size seen at
+its check. After the copy the daemon checks that the run is still Running on the same VM; if
+not, it removes the call's files. A call with more than 20 handles or an over-long request is
+refused before any work. The CLI hands over pasted paths only under the rules of ruling I4:
+no hidden part, nothing under `~/Library`, no link, and not at all with `--no-paste-files` or
+`AVIARY_NO_PASTE_FILES=1`.

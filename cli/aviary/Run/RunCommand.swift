@@ -45,6 +45,8 @@ struct RunCommand: ContextCommand {
     var noSavedState = false
     @Flag(name: [.short, .long], help: "Attach the terminal, as the run starts.")
     var interactive = false
+    @Flag(name: .long, help: PasteImport.optionHelp)
+    var noPasteFiles = false
     @Argument(parsing: .postTerminator, help: "The agent's arguments, after `--`.")
     var arguments: [String] = []
     @Option(
@@ -182,9 +184,14 @@ struct RunCommand: ContextCommand {
             context.printError(RunText.prefix + "the daemon sent no terminal.")
             return ExitStatus.failure
         }
+        let paste =
+            PasteImport.isOn(option: noPasteFiles, environment: context.environment)
+            ? PasteImport.live(
+                connection: connection, runId: started.reply.runId, home: context.homeDirectory,
+                projectFolder: request.projectRoot) : nil
         return await Self.attach(
             terminal, runId: started.reply.runId, filterOn: Self.filterOn(started.reply),
-            connection: connection, context: context, services: services)
+            connection: connection, context: context, services: services, pasteImport: paste)
     }
 
     /// True the first time it is called with `flag`.
@@ -210,7 +217,8 @@ struct RunCommand: ContextCommand {
     /// is asked for the run's final state, so a run the user stopped exits 130 (R15, M2).
     static func attach(
         _ terminal: FileHandle, runId: String, filterOn: Bool, connection: DaemonConnection,
-        context: CLIContext, services: RunServices, guest: Bool = false
+        context: CLIContext, services: RunServices, guest: Bool = false,
+        pasteImport: PasteImport? = nil
     ) async -> Int32 {
         let begin = services.clock()
         // F2: the session takes the detach key only when stdin is a terminal; say so once.
@@ -220,7 +228,7 @@ struct RunCommand: ContextCommand {
         let session = TerminalSession(
             daemon: terminal.fileDescriptor, standard: services.standard, filterOn: filterOn,
             signals: services.signals(), exitWait: services.exitWait,
-            guest: guest)
+            guest: guest, pasteImport: pasteImport)
         let outcome = await Task.detached { Result { try session.run() } }.value
         try? terminal.close()
         let elapsed = RunText.duration(services.clock().timeIntervalSince(begin))

@@ -383,3 +383,81 @@ extension LiveDaemonClient: RunPolicyClient {
         return try await perform(retry: false) { try await $0.setAgentModel(request) }
     }
 }
+
+// MARK: Files into a run (ruling I2)
+
+/// Hands files on the Mac to a Running run (ruling I2, amendment C34). Tests use a fake.
+public protocol FileImportClient: Sendable {
+    /// Copies the regular files at `files` into the inbox of the Running run `runId` and returns
+    /// their paths in the guest, in the order of `files`. A folder, a link, a device, more than
+    /// 20 files or a file over 100 MB is refused before anything is sent.
+    func importFiles(runId: String, files: [URL]) async throws -> [String]
+}
+
+extension LiveDaemonClient: FileImportClient {
+    public func importFiles(runId: String, files: [URL]) async throws -> [String] {
+        let handles = try FileImportSource.open(files)
+        defer { for handle in handles { try? handle.close() } }
+        let request = ImportFilesRequest(runId: runId, names: files.map(\.lastPathComponent))
+        // Not sent again after a failure: a second try would copy the files twice.
+        let reply = try await perform(retry: false) {
+            try await $0.importFiles(request, files: handles)
+        }
+        return reply.paths
+    }
+}
+
+/// Opens the files of an import on the Mac (ruling I2): read only, without following a link,
+/// and only a regular file. The daemon checks the same again on the handle it gets.
+public enum FileImportSource {
+    public static func open(_ urls: [URL]) throws -> [FileHandle] {
+        guard !urls.isEmpty else {
+            throw AviaryError(.invalidState, message: "No file was given.")
+        }
+        guard urls.count <= FileImportLimits.maxFiles else {
+            throw AviaryError(
+                .capacity,
+                message: "At most \(FileImportLimits.maxFiles) files can be given at once.")
+        }
+        var handles: [FileHandle] = []
+        do {
+            for url in urls {
+                handles.append(try openOne(url))
+            }
+        } catch {
+            for handle in handles { try? handle.close() }
+            throw error
+        }
+        return handles
+    }
+
+    private static func openOne(_ url: URL) throws -> FileHandle {
+        let name = url.lastPathComponent
+        // O_NONBLOCK: a pipe in place of a file must not hold the app.
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ELOOP {
+                throw AviaryError(
+                    .invalidState, message: "\(name) is a link. Only a regular file can be given.")
+            }
+            throw AviaryError(
+                .invalidState,
+                message: "\(name) could not be opened: \(String(cString: strerror(errno))).")
+        }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            Darwin.close(fd)
+            throw AviaryError(
+                .invalidState,
+                message: "\(name) is not a regular file. A folder, a link or a device cannot "
+                    + "be given to a run.")
+        }
+        guard Int64(info.st_size) <= FileImportLimits.maxFileBytes else {
+            Darwin.close(fd)
+            throw AviaryError(
+                .capacity,
+                message: "\(name) is larger than \(FileImportLimits.maxFileBytes / 1_000_000) MB.")
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+}

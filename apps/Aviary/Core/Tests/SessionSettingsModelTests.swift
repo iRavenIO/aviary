@@ -657,3 +657,133 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         #expect(client.agentModelCalls.count == 1)
     }
 }
+
+/// Plan ruling I1: the Model picker's list from the agent on this Mac.
+@MainActor @Suite struct SessionModelListTests {
+    private static func policy(model: String? = nil, models: [String]? = ["opus", "sonnet"])
+        -> RunPolicyReply
+    {
+        RunPolicyReply(
+            live: true, profile: "standard", networkMode: .allowlist, rules: [],
+            credentialSlots: [], filesystemMode: .isolated, changeApplyMode: .manual,
+            agentPermissionMode: .ask, networkModeChangeable: true, agentModel: model,
+            agentEffort: nil, agentModels: models, agentEffortLevels: nil)
+    }
+
+    private static func catalog(_ runner: FakeCatalogRunner, installed: Bool = true)
+        -> AgentModelCatalog
+    {
+        AgentModelCatalog(
+            fallbackModels: ["opus", "sonnet"], runner: runner,
+            home: URL(fileURLWithPath: "/nonexistent-aviary-test-home"), environment: [:],
+            temporaryRoot: FileManager.default.temporaryDirectory,
+            isExecutable: { installed && $0.path == "/usr/local/bin/claude" })
+    }
+
+    private static let answer = AgentModelCatalogTests.answer(
+        "[" + AgentModelCatalogTests.model("default", "Default") + ","
+            + AgentModelCatalogTests.model("claude-mythos-5-2", "Mythos 5.2") + ","
+            + AgentModelCatalogTests.model("opus", "Opus") + "]")
+
+    private func make(
+        _ policy: RunPolicyReply, runner: FakeCatalogRunner, installed: Bool = true
+    ) async -> SessionSettingsModel {
+        let model = SessionSettingsModel(
+            client: FakePolicyClient(policy), runId: "r",
+            catalog: Self.catalog(runner, installed: installed))
+        await model.load()
+        return model
+    }
+
+    @Test func theFallbackShowsUntilTheListIsReadThenTheReadList() async {
+        let runner = FakeCatalogRunner(lines: [Self.answer])
+        let model = await make(Self.policy(), runner: runner)
+        #expect(model.usesModelCatalog)
+        #expect(model.modelList?.source == .builtIn(.asking))
+        #expect(model.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+        #expect(runner.calls == 0)
+        await model.loadModelList()
+        #expect(model.modelList?.source == .claudeCode)
+        #expect(model.modelOptions.map(\.id) == ["", "claude-mythos-5-2", "opus", "*other"])
+        #expect(model.modelOptions.map(\.title) == ["Default", "Mythos 5.2", "Opus", "Other"])
+        #expect(
+            SessionSettingsText.modelListCaption(model.modelList!.source)
+                == "From Claude Code on this Mac")
+        // Shown again: not asked again. Refresh asks again.
+        await model.loadModelList()
+        #expect(runner.calls == 1)
+        await model.loadModelList(refresh: true)
+        #expect(runner.calls == 2)
+    }
+
+    @Test func aStoredNameOutsideTheReadListShowsAsItselfBeforeOther() async {
+        let model = await make(
+            Self.policy(model: "claude-old-1"), runner: FakeCatalogRunner(lines: [Self.answer]))
+        await model.loadModelList()
+        #expect(
+            model.modelOptions.map(\.id) == [
+                "", "claude-mythos-5-2", "opus", "claude-old-1", "*other",
+            ])
+    }
+
+    @Test func pickingAReadEntrySendsItsValue() async {
+        let client = FakePolicyClient(Self.policy())
+        let model = SessionSettingsModel(
+            client: client, runId: "r",
+            catalog: Self.catalog(FakeCatalogRunner(lines: [Self.answer])))
+        await model.load()
+        await model.loadModelList()
+        await model.pickModel("claude-mythos-5-2")
+        #expect(client.agentModelCalls.map(\.model) == ["claude-mythos-5-2"])
+        await model.pickModel("")
+        #expect(client.agentModelCalls.map(\.model) == ["claude-mythos-5-2", ""])
+    }
+
+    @Test func eachFailureNamesItsReason() async {
+        let notInstalled = await make(
+            Self.policy(), runner: FakeCatalogRunner(lines: []), installed: false)
+        await notInstalled.loadModelList()
+        #expect(notInstalled.modelList?.source == .builtIn(.notInstalled))
+        #expect(notInstalled.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+        let slow = await make(
+            Self.policy(), runner: FakeCatalogRunner(lines: [], end: .timedOut))
+        await slow.loadModelList()
+        #expect(slow.modelList?.source == .builtIn(.timedOut))
+        for source in [
+            AgentModelListSource.builtIn(.notInstalled), .builtIn(.timedOut),
+            .builtIn(.unreadable), .builtIn(.failed), .builtIn(.asking),
+        ] {
+            #expect(SessionSettingsText.modelListCaption(source) == "Built-in list")
+            #expect(!SessionSettingsText.modelListReason(source).isEmpty)
+        }
+        #expect(
+            SessionSettingsText.modelListReason(.builtIn(.notInstalled)).contains("not installed"))
+        #expect(SessionSettingsText.modelListReason(.builtIn(.timedOut)).contains("20 seconds"))
+        #expect(
+            SessionSettingsText.modelListReason(.builtIn(.unreadable)).contains("could not be read")
+        )
+    }
+
+    /// An agent whose definition names no reader keeps the daemon's list and starts nothing.
+    @Test func anotherAgentKeepsItsOwnList() async {
+        let runner = FakeCatalogRunner(lines: [Self.answer])
+        let model = await make(Self.policy(models: ["gpt-x"]), runner: runner)
+        #expect(!model.usesModelCatalog && model.modelList == nil)
+        await model.loadModelList()
+        #expect(runner.calls == 0)
+        #expect(model.modelOptions.map(\.id) == ["", "gpt-x", "*other"])
+        let none = SessionSettingsModel(
+            client: FakePolicyClient(Self.policy()), runId: "r", catalog: nil)
+        await none.load()
+        await none.loadModelList()
+        #expect(none.modelList == nil)
+        #expect(none.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+    }
+
+    @Test func theNameCheckIsTheOneOfTheOtherField() {
+        #expect(SessionSettingsText.isModelName("claude-opus-4-1[1m]"))
+        for bad in [" opus", "opus ", "a b", "a/b", "-a", String(repeating: "a", count: 65), ""] {
+            #expect(!SessionSettingsText.isModelName(bad), "\(bad)")
+        }
+    }
+}

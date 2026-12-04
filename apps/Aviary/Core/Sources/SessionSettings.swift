@@ -84,6 +84,79 @@ public enum SessionSettingsText {
         return out
     }
 
+    /// The options of the Model picker from a read list (plan ruling I1): Default, the list's
+    /// entries with their labels, the stored name as itself when the list does not hold it, and
+    /// "Other" last. The list's `default` never reaches here; Default stands for it.
+    public static func modelOptions(
+        entries: [AgentModelEntry], current: String?
+    ) -> [(id: String, title: String)] {
+        var out: [(id: String, title: String)] = [("", defaultChoice)]
+        var seen: Set<String> = [""]
+        for entry in entries where !entry.value.isEmpty && !seen.contains(entry.value) {
+            seen.insert(entry.value)
+            out.append((entry.value, entry.label))
+        }
+        if let current, !current.isEmpty, !seen.contains(current) {
+            out.append((current, agentValue(current)))
+        }
+        out.append((otherModelId, otherChoice))
+        return out
+    }
+
+    /// Whether a text is a model name by the daemon's own pattern (amendment C33): 1 to 64
+    /// ASCII letters, digits, `.`, `-`, `_`, `[` or `]`, not starting with `-`. Nothing is
+    /// trimmed.
+    public static func isModelName(_ name: String) -> Bool {
+        // Byte by byte, as the daemon checks: a comparison of characters would let a sign such
+        // as U+212A (Kelvin) pass as `K`.
+        let bytes = Array(name.utf8)
+        guard !bytes.isEmpty, bytes.count <= 64, bytes[0] != UInt8(ascii: "-") else {
+            return false
+        }
+        return bytes.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"),
+                UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "."), UInt8(ascii: "-"),
+                UInt8(ascii: "_"), UInt8(ascii: "["), UInt8(ascii: "]"):
+                true
+            default: false
+            }
+        }
+    }
+
+    // MARK: Where the model list came from (plan ruling I1)
+
+    public static let modelListKey = "Model list"
+    public static let modelListFromClaudeCode = "From Claude Code on this Mac"
+    public static let modelListBuiltIn = "Built-in list"
+    public static let modelListRefresh = "Refresh"
+
+    /// The caption under the pickers.
+    public static func modelListCaption(_ source: AgentModelListSource) -> String {
+        switch source {
+        case .claudeCode: modelListFromClaudeCode
+        case .builtIn: modelListBuiltIn
+        }
+    }
+
+    /// The tooltip of the caption: why the built-in list shows.
+    public static func modelListReason(_ source: AgentModelListSource) -> String {
+        switch source {
+        case .claudeCode:
+            "The models Claude Code on this Mac offers for your login."
+        case .builtIn(.asking):
+            "Asking Claude Code on this Mac for its models."
+        case .builtIn(.notInstalled):
+            "Claude Code is not installed on this Mac."
+        case .builtIn(.timedOut):
+            "Claude Code on this Mac did not answer within 20 seconds."
+        case .builtIn(.unreadable):
+            "The answer of Claude Code on this Mac could not be read."
+        case .builtIn(.failed):
+            "Claude Code on this Mac could not be asked."
+        }
+    }
+
     /// A readable label for a model name of the list. The definition keeps plain names (no
     /// schema change), so the label is made here: `opus` gives "Opus", `claude-opus-5-5` gives
     /// "Opus 5.5". Any other name shows as itself.
@@ -254,10 +327,57 @@ public final class SessionSettingsModel {
     @ObservationIgnored private let client: any RunPolicyClient
     @ObservationIgnored public let runId: String
     @ObservationIgnored private var loading = false
+    @ObservationIgnored private let catalog: AgentModelCatalog?
 
-    public init(client: any RunPolicyClient, runId: String) {
+    /// `catalog` reads the Model picker's list from the agent on this Mac (plan ruling I1); nil
+    /// keeps the daemon's list.
+    public init(
+        client: any RunPolicyClient, runId: String,
+        catalog: AgentModelCatalog? = AgentModelCatalog.shared
+    ) {
         self.client = client
         self.runId = runId
+        self.catalog = catalog
+    }
+
+    /// The list read from the agent, once it has answered; nil before.
+    public private(set) var readModelList: AgentModelList?
+    /// Whether the list is being read now.
+    public private(set) var isReadingModelList = false
+
+    /// Whether the Model picker's list comes from the catalog: the run's agent is the one whose
+    /// definition names the reader. Spec is silent: the policy reply names no agent, so the agent
+    /// is known by its definition's own `models` list, which the daemon sends.
+    public var usesModelCatalog: Bool {
+        guard let catalog, let models = policy?.agentModels else { return false }
+        return models == catalog.fallbackModels
+    }
+
+    /// The list the Model picker shows now, and where it came from: the read list once it is
+    /// there, the definition's own list meanwhile. Nil when the catalog does not apply.
+    public var modelList: AgentModelList? {
+        guard usesModelCatalog, let catalog else { return nil }
+        return readModelList ?? catalog.fallback(.asking)
+    }
+
+    /// The Model picker's options.
+    public var modelOptions: [(id: String, title: String)] {
+        if let modelList {
+            return SessionSettingsText.modelOptions(
+                entries: modelList.entries, current: policy?.agentModel)
+        }
+        return SessionSettingsText.modelOptions(
+            list: policy?.agentModels ?? [], current: policy?.agentModel)
+    }
+
+    /// Asks the catalog for the list. The catalog asks the agent once per start of the app and
+    /// again when `refresh` is true; a second call while one is running does nothing.
+    public func loadModelList(refresh: Bool = false) async {
+        guard usesModelCatalog, let catalog, !isReadingModelList else { return }
+        if !refresh, readModelList != nil { return }
+        isReadingModelList = true
+        defer { isReadingModelList = false }
+        readModelList = await catalog.list(refresh: refresh)
     }
 
     /// Controls show only while the daemon says the numbers come from a live run.
@@ -459,9 +579,7 @@ public final class SessionSettingsModel {
     public static func check(modelName raw: String) -> HostCheck {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return .invalid(SessionSettingsText.otherModelEmpty) }
-        let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_[]")
-        guard name.utf8.count <= 64, !name.hasPrefix("-"),
-            name.allSatisfy({ allowed.contains($0) })
+        guard SessionSettingsText.isModelName(name)
         else { return .invalid(SessionSettingsText.otherModelInvalid) }
         return .valid(name)
     }

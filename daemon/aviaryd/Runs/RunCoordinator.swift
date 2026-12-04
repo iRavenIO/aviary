@@ -315,6 +315,28 @@ public actor RunCoordinator {
         return try attachable(id).relay.attach()
     }
 
+    /// The VM of a Running run whose Stop has not begun, for files given to it (ruling I2). A
+    /// run on standby counts: its share is written on the Mac and needs no wake. A run that is
+    /// not Running is refused with `invalidState`, one that is not known with `notFound`.
+    public func inboxVM(_ id: RunID) throws(AviaryError) -> VMID {
+        guard let session = sessions[id] else {
+            if reports[id] != nil { throw Self.notRunningForFiles(id) }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard session.phase == .running, !stoppingRuns.contains(id), let vm = session.vm?.id
+        else {
+            throw Self.notRunningForFiles(id)
+        }
+        return vm
+    }
+
+    public static func notRunningForFiles(_ id: RunID) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The run \(id.rawValue) is not Running. Files can only be given to a "
+                + "Running run.")
+    }
+
     /// The terminal of run `id`, when a terminal may attach to it now.
     @discardableResult
     private func attachable(_ id: RunID) throws(AviaryError) -> RunTerminal {

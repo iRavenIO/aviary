@@ -19,14 +19,17 @@ struct RunTerminalTab: View {
     /// Resumes the ended run (ruling E81); nil when the page cannot. The page opens the new run
     /// and shows a refusal.
     let onResume: (() -> Void)?
+    /// Files dropped or pasted into the run (ruling I3); nil with no daemon.
+    let fileDrop: RunFileDrop?
 
     init(
         run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
-        onResume: (() -> Void)? = nil
+        onResume: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil
     ) {
         self.run = run
         self.preview = preview
         self.onResume = onResume
+        self.fileDrop = fileDrop
         self._model = State(initialValue: RunTerminalModel(runId: run.id, client: client))
     }
 
@@ -102,7 +105,7 @@ struct RunTerminalTab: View {
                 .padding(Tokens.Spacing.m)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if model.hasDaemon {
-            TerminalScreen(model: model, run: run)
+            TerminalScreen(model: model, run: run, fileDrop: fileDrop)
                 .id(TerminalToolbar.screenIdentity(generation: generation, state: run.state))
         } else {
             RunTabPlaceholder().padding(Tokens.Spacing.m)
@@ -127,18 +130,23 @@ struct RunTerminalTab: View {
 private struct TerminalScreen: NSViewRepresentable {
     let model: RunTerminalModel
     let run: RunSummary
+    let fileDrop: RunFileDrop?
 
-    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
+    func makeCoordinator() -> Coordinator { Coordinator(model: model, fileDrop: fileDrop) }
 
-    func makeNSView(context: Context) -> TerminalView {
-        let view = TerminalView(frame: .zero)
+    func makeNSView(context: Context) -> FileTerminalView {
+        let view = FileTerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
         view.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
+        setPaste(on: view)
         if TerminalToolbar.attachable(run.state) {
+            let coordinator = context.coordinator
             Task { @MainActor in
                 model.attach { [weak view] data in
-                    view?.feed(byteArray: [UInt8](data)[...])
+                    guard let view else { return }
+                    view.feed(byteArray: [UInt8](data)[...])
+                    coordinator.outputArrived(view)
                 }
             }
         }
@@ -146,22 +154,67 @@ private struct TerminalScreen: NSViewRepresentable {
     }
 
     /// A change of the appearance sets the colours again.
-    func updateNSView(_ view: TerminalView, context: Context) {
+    func updateNSView(_ view: FileTerminalView, context: Context) {
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
+        setPaste(on: view)
     }
 
-    static func dismantleNSView(_ view: TerminalView, coordinator: Coordinator) {
+    static func dismantleNSView(_ view: FileTerminalView, coordinator: Coordinator) {
         view.terminalDelegate = nil
+        view.onPaste = nil
+        coordinator.disconnect()
+    }
+
+    /// Paste of files or a picture goes into the run (ruling I3); text is left to the view.
+    private func setPaste(on view: FileTerminalView) {
+        guard let fileDrop else {
+            view.onPaste = nil
+            return
+        }
+        let running = run.state == .running
+        view.onPaste = { [weak fileDrop] board in
+            fileDrop?.paste(from: board, running: running) ?? false
+        }
     }
 
     /// The view's delegate. Everything the guest could ask of the Mac is refused here.
     @MainActor final class Coordinator: NSObject, @preconcurrency TerminalViewDelegate {
         private let model: RunTerminalModel
+        private let fileDrop: RunFileDrop?
+        /// The token of this terminal's typer in `fileDrop`; nil before the first output.
+        private var typerToken: UUID?
+        private var connecting = false
+        /// Set when the view goes; a typer is never connected after that (review finding 10).
+        private var dismantled = false
 
         /// The appearance the colours were last set for; a new one sets them again.
         private var appliedScheme: ColorScheme?
 
-        init(model: RunTerminalModel) { self.model = model }
+        init(model: RunTerminalModel, fileDrop: RunFileDrop?) {
+            self.model = model
+            self.fileDrop = fileDrop
+        }
+
+        /// The first output of the attached terminal: the program is there, so the file paths
+        /// may be typed. A short wait lets the program's redraw set its paste mode first.
+        func outputArrived(_ view: FileTerminalView) {
+            guard let fileDrop, typerToken == nil, !connecting, !dismantled else { return }
+            connecting = true
+            let runId = model.runId
+            Task { @MainActor [weak self, weak view] in
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard let self, !self.dismantled, view != nil else { return }
+                self.typerToken = fileDrop.connect(runId: runId) { [weak view] text in
+                    view?.typePaste(text)
+                }
+            }
+        }
+
+        func disconnect() {
+            dismantled = true
+            if let typerToken { fileDrop?.disconnect(typerToken) }
+            typerToken = nil
+        }
 
         func applyLook(to view: TerminalView, scheme: ColorScheme) {
             guard appliedScheme != scheme else { return }
@@ -199,6 +252,30 @@ private struct TerminalScreen: NSViewRepresentable {
 
         func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
     }
+}
+
+/// SwiftTerm's view with the paste of files and pictures (ruling I3). `onPaste` answers true when
+/// it took the pasteboard; else the view pastes text exactly as SwiftTerm does.
+final class FileTerminalView: TerminalView {
+    var onPaste: ((NSPasteboard) -> Bool)?
+
+    override func paste(_ sender: Any) {
+        if let onPaste, onPaste(NSPasteboard.general) { return }
+        super.paste(sender)
+    }
+
+    /// Types `text` as one pasted text, the way SwiftTerm sends a paste: in bracketed paste
+    /// marks when the program turned that mode on.
+    func typePaste(_ text: String) {
+        let bracketed = terminal.bracketedPasteMode
+        if bracketed { send(data: Self.pasteStart[...]) }
+        send(txt: text)
+        if bracketed { send(data: Self.pasteEnd[...]) }
+    }
+
+    /// The bracketed paste marks, `ESC [ 200 ~` and `ESC [ 201 ~`, as SwiftTerm sends them.
+    private static let pasteStart: [UInt8] = [0x1B, 0x5B, 0x32, 0x30, 0x30, 0x7E]
+    private static let pasteEnd: [UInt8] = [0x1B, 0x5B, 0x32, 0x30, 0x31, 0x7E]
 }
 
 /// The terminal's colours (finding F3): no background of its own, so the tab's background shows

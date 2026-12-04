@@ -43,6 +43,24 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(r.payload, pair?.client, r.error)
     }
 
+    /// Answers with `<name>=<the file's bytes>` for each file, so a test sees that every handle
+    /// crossed in order.
+    func importFiles(
+        request: Data, files: [FileHandle], reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let decoded = try? XPCEnvelope.decode(ImportFilesRequest.self, from: request)
+        var paths: [String] = []
+        for (name, file) in zip(decoded?.names ?? [], files) {
+            let bytes = (try? file.readToEnd()) ?? Data()
+            paths.append(name + "=" + String(decoding: bytes, as: UTF8.self))
+            try? file.close()
+        }
+        let r = XPCEnvelope.reply(
+            Result<ImportFilesReply, AviaryError>.success(
+                ImportFilesReply(runId: decoded?.runId ?? "", paths: paths)))
+        reply(r.payload, r.error)
+    }
+
     func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         if hang { return }
         guard runId == "run-1" else {
@@ -355,6 +373,31 @@ final class XPCRunTests: XCTestCase {
         }
     }
 
+    /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.
+    func testImportFilesCarriesEveryHandleInOrder() async throws {
+        let daemon = FakeDaemon()
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("xpc-import-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var handles: [FileHandle] = []
+        for (index, text) in ["one", "two", "three"].enumerated() {
+            let url = folder.appendingPathComponent("f\(index)")
+            try Data(text.utf8).write(to: url)
+            handles.append(try FileHandle(forReadingFrom: url))
+        }
+        let reply = try await connection.importFiles(
+            ImportFilesRequest(runId: "run-1", names: ["a", "b", "c"]), files: handles)
+        XCTAssertEqual(reply.runId, "run-1")
+        XCTAssertEqual(reply.paths, ["a=one", "b=two", "c=three"])
+        XCTAssertEqual(ProtocolVersion.current, 13)
+    }
+
     func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
         let daemon = FakeDaemon()
         let (listener, connection) = try make(daemon)
@@ -454,7 +497,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 12)
+        XCTAssertEqual(ProtocolVersion.current, 13)
     }
 }
 

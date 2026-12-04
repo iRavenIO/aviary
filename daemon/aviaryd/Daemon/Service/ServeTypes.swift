@@ -300,6 +300,13 @@ struct ServeServices: Sendable {
             -> Void = { _, _, _ in
                 throw AviaryError(.internal, message: "Run labels are not available.")
             }
+    /// Copies files into the inbox of a Running run and returns their guest paths (ruling I2).
+    /// The default answers "not available".
+    var importFiles:
+        @Sendable (_ run: RunID, _ files: [RunFileInbox.File]) async throws(AviaryError)
+            -> [String] = { _, _ in
+                throw AviaryError(.internal, message: "Giving files to a run is not available.")
+            }
     /// The rows of `listImages`. The default lists nothing.
     var listImages: @Sendable () async throws(AviaryError) -> [ImageSummary] = { [] }
     /// The image builds of ruling T14. The default answers "not available".

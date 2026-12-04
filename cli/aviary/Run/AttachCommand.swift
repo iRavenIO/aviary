@@ -9,6 +9,8 @@ struct AttachCommand: ContextCommand {
         commandName: "attach", abstract: "Attach this terminal to a running run.")
 
     @Argument(help: "The id of the run.") var runId: String
+    @Flag(name: .long, help: PasteImport.optionHelp)
+    var noPasteFiles = false
 
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))
@@ -44,6 +46,10 @@ struct AttachCommand: ContextCommand {
         // on, which is the safe default of `RunCommand.filterOn`.
         return await RunCommand.attach(
             terminal, runId: runId, filterOn: true, connection: connection,
-            context: context, services: services, guest: true)
+            context: context, services: services, guest: true,
+            pasteImport: PasteImport.isOn(option: noPasteFiles, environment: context.environment)
+                ? .live(
+                    connection: connection, runId: runId, home: context.homeDirectory,
+                    projectFolder: nil) : nil)
     }
 }
