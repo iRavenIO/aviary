@@ -491,17 +491,20 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 2)
-        // Protocol 2 added flush and flushed; a guest of protocol 1 is the previous one and is
-        // still accepted, 0 and 3 are not (B13).
+        #expect(GuestProtocol.current == 3)
+        // Protocol 3 added the shell port (ruling J1); a guest of protocol 2 is the previous one
+        // and is still accepted, 1 and 4 are not (B13).
+        #expect(GuestProtocol.accepts(3))
         #expect(GuestProtocol.accepts(2))
-        #expect(GuestProtocol.accepts(1))
-        #expect(!GuestProtocol.accepts(0))
-        #expect(!GuestProtocol.accepts(3))
+        #expect(!GuestProtocol.accepts(1))
+        #expect(!GuestProtocol.accepts(4))
+        try GuestProtocol.check(3)
         try GuestProtocol.check(2)
-        try GuestProtocol.check(1)
+        #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
+            try GuestProtocol.check(1)
+        }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(3)
+            try GuestProtocol.check(4)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(4, current: 5)
@@ -519,6 +522,8 @@ import Testing
         #expect(GuestPort.terminal.rawValue == 1021)
         #expect(GuestPort.events.rawValue == 1022)
         #expect(GuestPort.bulk.rawValue == 1023)
+        #expect(GuestPort.shell.rawValue == 1019)
+        // Amendment A1: every guest port, the shell port of ruling J1 included, is below 1024.
         #expect(GuestPort.allCases.allSatisfy { $0.rawValue < GuestPort.firstUnprivilegedPort })
     }
 
@@ -654,6 +659,7 @@ import Testing
             "portTerminal": Int(GuestPort.terminal.rawValue),
             "portEvents": Int(GuestPort.events.rawValue),
             "portBulk": Int(GuestPort.bulk.rawValue),
+            "portShell": Int(GuestPort.shell.rawValue),
         ]
         #expect(limits == swift)
         #expect(GuestLimits.stepIndex.lowerBound == 0)
@@ -763,7 +769,10 @@ enum GuestFixtures {
 
     static func decode(_ frame: Frame, _ testCase: Case) throws -> Message {
         switch (testCase.channel, testCase.direction) {
-        case ("control", "guestToHost"): .guest(try GuestControlMessage.decode(frame: frame))
+        // The shared wire fixtures keep a hello of protocol 1, which the Go guest's tests read
+        // too; which numbers the host accepts is tested in `protocolNumbers`.
+        case ("control", "guestToHost"):
+            .guest(try GuestControlMessage.decode(frame: frame, protocolCurrent: 2))
         case ("control", "hostToGuest"): .host(try HostControlMessage.decode(frame: frame))
         case ("events", "guestToHost"): .event(try GuestEventMessage.decode(frame: frame))
         case ("events", "hostToGuest"): .ack(try EventAcknowledgement.decode(frame: frame))

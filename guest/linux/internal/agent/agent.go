@@ -263,7 +263,7 @@ func ManifestFrom(m manifest.Manifest) proto.Manifest {
 func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) error {
 	for port := range listeners {
 		switch port {
-		case proto.PortControl, proto.PortEvents, proto.PortTerminal, proto.PortBulk:
+		case proto.PortControl, proto.PortEvents, proto.PortTerminal, proto.PortBulk, proto.PortShell:
 		default:
 			return fmt.Errorf("agent: %d is not a guest port", port)
 		}
@@ -328,6 +328,8 @@ func channelName(port uint32) string {
 		return "terminal"
 	case proto.PortBulk:
 		return "bulk"
+	case proto.PortShell:
+		return "shell"
 	}
 	return fmt.Sprint(port)
 }
@@ -355,7 +357,14 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 			_ = c.Close()
 			continue
 		}
-		if !a.take(port, c) {
+		if port == proto.PortShell {
+			// The shell port takes many connections at once; the run limits
+			// them (ruling J1).
+			if !a.track(c) {
+				_ = c.Close()
+				continue
+			}
+		} else if !a.take(port, c) {
 			a.logf("%s channel: refused a second host connection", channelName(port))
 			_ = c.Close()
 			continue
@@ -363,7 +372,11 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 		conns.Add(1)
 		go func() {
 			defer conns.Done()
-			defer a.release(port, c)
+			if port == proto.PortShell {
+				defer a.untrack(c)
+			} else {
+				defer a.release(port, c)
+			}
 			a.handle(ctx, port, c)
 		}()
 	}
@@ -404,6 +417,26 @@ func (a *Agent) take(port uint32, c net.Conn) bool {
 	return true
 }
 
+// track records a connection of the shell port, which has no slot, so Serve
+// closes it at the end. False once Serve is closing.
+func (a *Agent) track(c net.Conn) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closing {
+		return false
+	}
+	a.conns[c] = struct{}{}
+	return true
+}
+
+// untrack closes a connection of the shell port and forgets it.
+func (a *Agent) untrack(c net.Conn) {
+	_ = c.Close()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.conns, c)
+}
+
 // release closes c and frees the slot, in that order: a new connection is
 // taken only after the old one has closed (A1).
 func (a *Agent) release(port uint32, c net.Conn) {
@@ -426,6 +459,14 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 			return
 		}
 		a.cfg.Run.Terminal(ctx, c)
+	case proto.PortShell:
+		// Before configureRun the runner itself refuses with a sentence
+		// (ruling J1); a build VM has no run and no shell.
+		if a.cfg.Run == nil || a.currentKind() == kindBuild {
+			a.logf("shell channel: this VM has no run; connection closed")
+			return
+		}
+		a.cfg.Run.Shell(ctx, c)
 	case proto.PortBulk:
 		if a.cfg.Run == nil || a.currentKind() != kindRun {
 			a.logf("bulk channel: this VM has no run; connection closed")

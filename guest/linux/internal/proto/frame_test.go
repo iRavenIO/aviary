@@ -311,7 +311,11 @@ func TestPorts(t *testing.T) {
 			t.Fatalf("port %d is not privileged", p)
 		}
 	}
-	if ProtocolNumber != 2 {
+	// The shell port (ruling J1) is privileged too.
+	if PortShell != 1019 || PortShell >= FirstUnprivilegedPort {
+		t.Fatalf("shell port %d", PortShell)
+	}
+	if ProtocolNumber != 3 {
 		t.Fatalf("protocol number %d", ProtocolNumber)
 	}
 }

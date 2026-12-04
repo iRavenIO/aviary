@@ -188,7 +188,7 @@ final class TestConnector: GuestConnector {
         guard listening else {
             throw AviaryError(.invalidState, message: "Nothing listens on \(port.rawValue).")
         }
-        let (host, guest) = makeSocketPair(terminal: port == .terminal)
+        let (host, guest) = makeSocketPair(terminal: port == .terminal || port == .shell)
         state.withLock { state in
             state.connections[port, default: 0] += 1
             state.open[port, default: 0] += 1

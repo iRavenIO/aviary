@@ -81,7 +81,7 @@ func TestUseVsockServesTheHostOnly(t *testing.T) {
 
 	mu.Lock()
 	for _, p := range bound {
-		if p < proto.PortControl || p > proto.PortBulk {
+		if p < proto.PortShell || p > proto.PortBulk {
 			t.Fatalf("bound port %d", p)
 		}
 	}
@@ -143,7 +143,7 @@ func TestUseVsockRefusesAPortThatIsNotAChannel(t *testing.T) {
 	useVsock(func(port uint32) (net.Listener, error) {
 		return vsockListener{agenttest.NewListener(port)}, nil
 	})
-	for _, port := range []uint32{1019, 1024, 1027} {
+	for _, port := range []uint32{1018, 1024, 1027} {
 		if l, err := listen(port); err == nil {
 			_ = l.Close()
 			t.Fatalf("port %d was opened", port)

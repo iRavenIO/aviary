@@ -12,7 +12,7 @@ final class RunStandbyTypesTests: XCTestCase {
     }
 
     func testTheProtocolIsEleven() {
-        XCTAssertEqual(ProtocolVersion.current, 13)
+        XCTAssertEqual(ProtocolVersion.current, 14)
     }
 
     func testStandbyRoundTrips() throws {

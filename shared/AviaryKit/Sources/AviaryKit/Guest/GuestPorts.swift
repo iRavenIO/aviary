@@ -12,6 +12,10 @@ public enum GuestPort: UInt32, Sendable, CaseIterable, Hashable {
     case events = 1022
     /// Files, both ways.
     case bulk = 1023
+    /// Shell terminals (ruling J1, protocol 3): each host connection is one shell, with the
+    /// frames of the terminal channel. Below 1024 as amendment A1 requires. The host connects to
+    /// it only for a guest that said it speaks protocol 3 or later.
+    case shell = 1019
 
     /// The first port an unprivileged guest process may bind. Every guest port is below it.
     public static let firstUnprivilegedPort: UInt32 = 1024

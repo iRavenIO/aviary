@@ -1,6 +1,6 @@
 // Package vsock is the guest's vsock transport (amendment A1, plan task 26).
 //
-// aviary-guest listens on the four channel ports, all below 1024, which
+// aviary-guest listens on the five channel ports, all below 1024, which
 // only root can bind in the guest. aviaryd connects in from the host. The
 // agent (internal/agent) takes one host connection per port at a time and
 // refuses every peer that IsHost does not accept.
@@ -19,9 +19,9 @@ import (
 const HostCID uint32 = mdvsock.Host
 
 // ChannelPorts returns the guest ports a listener may open (A1, plan
-// ruling Q3): control, terminal, events and bulk.
+// ruling Q3): control, terminal, events and bulk, then shell (ruling J1).
 func ChannelPorts() []uint32 {
-	return []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk}
+	return []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell}
 }
 
 // IsHost accepts the address of a vsock peer on the host's CID and nothing
@@ -54,7 +54,7 @@ func Listener(bind Bind) func(port uint32) (net.Listener, error) {
 	return func(port uint32) (net.Listener, error) {
 		if !isChannelPort(port) {
 			return nil, fmt.Errorf("vsock: port %d is not a guest channel port (%d to %d)",
-				port, proto.PortControl, proto.PortBulk)
+				port, proto.PortShell, proto.PortBulk)
 		}
 		return bind(port)
 	}

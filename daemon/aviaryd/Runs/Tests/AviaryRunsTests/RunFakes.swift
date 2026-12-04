@@ -270,6 +270,10 @@ final class FakeChannels: RunGuestChannels, Sendable {
     private let script: GuestScript
     /// Makes `send` of this message type throw.
     let failSend = Mutex<String?>(nil)
+    /// The guest protocol `openShell` answers as (ruling J2); below 3 it refuses.
+    let shellProtocol = Mutex(GuestProtocol.current)
+    /// The guest's ends of the shells opened, in order. The test closes them.
+    let shellGuests = Mutex<[Int32]>([])
 
     static let hello = GuestHello(
         protocolNumber: 1, guestVersion: "test", os: "Linux", bootTime: 0, imageId: "")
@@ -795,5 +799,26 @@ final class FakeRelays: RunRelayFactory, Sendable {
         let relay = FakeRelay(log: log)
         made.withLock { $0 = relay }
         return RunTerminal(relay: relay, client: FileHandle.nullDevice)
+    }
+}
+
+// MARK: Shells (ruling J2)
+
+extension FakeChannels: ShellOpening {
+    /// A socket pair per shell; the guest's end is kept for the test. The protocol and size
+    /// checks of `GuestChannels.openShell` are tested in the telemetry tests.
+    func openShell(rows: Int, columns: Int) async throws(AviaryError) -> any GuestConnection {
+        log.add("channels.openShell")
+        guard shellProtocol.withLock({ $0 }) >= GuestProtocol.firstShellProtocol else {
+            throw AviaryError(.invalidState, message: GuestProtocol.noShellsMessage)
+        }
+        var pair: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+            throw AviaryError(.internal, message: "socketpair failed")
+        }
+        var on: Int32 = 1
+        _ = setsockopt(pair[1], SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        shellGuests.withLock { $0.append(pair[1]) }
+        return FileDescriptorConnection(adopting: pair[0])
     }
 }

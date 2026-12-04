@@ -106,6 +106,8 @@ public final class AppModel {
     @ObservationIgnored public let changesClient: (any ChangesClient)?
     /// The change chips of the Runs list (test UX-4).
     public let changes: RunChangesModel
+    /// The shell terminals of the runs (ruling J3), kept while the app runs.
+    @ObservationIgnored public let shells: RunShells
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var started = false
@@ -142,6 +144,7 @@ public final class AppModel {
         self.client = client
         self.changesClient = changesClient
         self.changes = RunChangesModel(client: changesClient)
+        self.shells = RunShells(client: changesClient as? any ShellClient)
         self.appVersion = appVersion
         self.diskFree = diskFree
         self.fileExists = fileExists

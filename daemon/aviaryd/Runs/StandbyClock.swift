@@ -36,6 +36,8 @@ public final class StandbyClock: Sendable {
         case checkpoint
         /// A live change set is being made.
         case changeSet
+        /// A shell terminal is open (ruling J2). A Pause by hand still puts the run on standby.
+        case shell
     }
 
     private struct State {

@@ -40,11 +40,13 @@ import Testing
     // MARK: Ports (amendment A1)
 
     @Test func everyGuestPortIsPrivileged() {
+        // Ruling J1 adds the shell port 1019, below 1024 like the others.
         let ports = GuestPort.allCases.map(\.rawValue)
-        #expect(Set(ports).count == 4)
+        #expect(Set(ports).count == 5)
         #expect(ports.allSatisfy { $0 < GuestPort.firstUnprivilegedPort })
         #expect(GuestPort.firstUnprivilegedPort == 1024)
-        #expect(Set(ports) == [1020, 1021, 1022, 1023])
+        #expect(Set(ports) == [1019, 1020, 1021, 1022, 1023])
+        #expect(GuestProtocol.firstShellProtocol == 3)
     }
 
     // MARK: R22-1

@@ -134,7 +134,7 @@ func newFixture(t *testing.T, edit func(*Config)) *fixture {
 	}
 	f.agent = a
 	ls := map[uint32]net.Listener{}
-	for _, port := range []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk} {
+	for _, port := range []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell} {
 		l := agenttest.NewListener(port)
 		f.listeners[port] = l
 		ls[port] = l

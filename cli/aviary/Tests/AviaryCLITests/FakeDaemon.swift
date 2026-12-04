@@ -184,6 +184,16 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
     }
 
+    func openShell(
+        runId: String, rows: Int, columns: Int,
+        reply: @escaping @Sendable (FileHandle?, Data?) -> Void
+    ) {
+        let r = XPCEnvelope.reply(
+            Result<RunSummary, AviaryError>.failure(
+                AviaryError(.invalidState, message: "no shells in the fake")))
+        reply(nil, r.error)
+    }
+
     func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
         let snapshot = state.withLock { state -> State in
             state.attached.append(runId)

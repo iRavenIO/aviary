@@ -177,6 +177,8 @@ public actor RunCoordinator {
     private var cleanupsStopped = false
     /// The protocol number of each run's guest, from its `hello` (H33: protocol 1 has no flush).
     private var guestProtocols: [RunID: Int] = [:]
+    /// The shell terminals of each run (ruling J2), from its first shell to its end.
+    private var shellSlotsByRun: [RunID: ShellSlots<ShellRelay>] = [:]
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
     /// `resultLine`.
     private static let reportLimit = 256
@@ -328,6 +330,105 @@ public actor RunCoordinator {
             throw Self.notRunningForFiles(id)
         }
         return vm
+    }
+
+    // MARK: Shell terminals (rulings J1, J2)
+
+    /// Opens one shell terminal in the VM of a Running run and returns the client's end of its
+    /// socket. A run on standby is woken first. Nothing of a shell is recorded. While a shell
+    /// is open the run does not go on standby by itself; the run's end closes every shell. A
+    /// run that is not Running, or whose Stop or end has begun, is refused with `invalidState`,
+    /// one that is not known with `notFound`, a size outside `ShellLimits.dimension` with
+    /// `invalidState` and a run with `ShellLimits.perRun` shells with `capacity`.
+    public func openShell(
+        _ id: RunID, rows: Int, columns: Int
+    ) async throws(AviaryError) -> FileHandle {
+        guard ShellLimits.dimension.contains(rows), ShellLimits.dimension.contains(columns) else {
+            throw AviaryError(.invalidState, message: ShellLimits.sizeMessage)
+        }
+        let s = try shellSession(id)
+        let slots = shellSlots(of: s)
+        // The slot is taken before any wait, so opens at the same time never pass the limit.
+        let slot = try slots.take()
+        do throws(AviaryError) {
+            try await wakeFromStandby(id, cause: .attach)
+            guard try shellSession(id) === s, let channels = s.vm?.channels else {
+                throw Self.notRunningForShells(id)
+            }
+            guard let opener = channels as? any ShellOpening else {
+                throw AviaryError(
+                    .invalidState, message: "This run's VM cannot open shell terminals.")
+            }
+            let connection = try await opener.openShell(rows: rows, columns: columns)
+            // The run may have begun to end during the open.
+            guard (try? shellSession(id)) === s, shellSlotsByRun[id] === slots else {
+                connection.close()
+                throw Self.notRunningForShells(id)
+            }
+            let clock = s.standby
+            let (relay, client) = try ShellRelay.open(
+                guest: connection,
+                beforeInput: { [weak self] () async throws(AviaryError) in
+                    clock?.activity()
+                    if clock?.isStanding == true {
+                        try await self?.wakeFromStandby(id, cause: .input)
+                    }
+                },
+                closed: { slots.giveBack(slot) })
+            guard slots.fill(slot, with: relay) else {
+                relay.close()
+                throw Self.notRunningForShells(id)
+            }
+            return client
+        } catch {
+            slots.giveBack(slot)
+            throw error
+        }
+    }
+
+    /// The shells open in run `id` now, those being opened included. For tests and the log.
+    public func shellCount(_ id: RunID) -> Int {
+        shellSlotsByRun[id]?.count ?? 0
+    }
+
+    /// The session of run `id`, when a shell may open in it now.
+    private func shellSession(_ id: RunID) throws(AviaryError) -> RunSession {
+        guard let session = sessions[id] else {
+            if reports[id] != nil { throw Self.notRunningForShells(id) }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard session.phase == .running, !stoppingRuns.contains(id), !endWorkRuns.contains(id),
+            session.vm != nil
+        else {
+            throw Self.notRunningForShells(id)
+        }
+        return session
+    }
+
+    /// The shell slots of a run, made at its first shell. An open shell blocks the run's
+    /// standby clock until it closes.
+    private func shellSlots(of s: RunSession) -> ShellSlots<ShellRelay> {
+        if let slots = shellSlotsByRun[s.id] { return slots }
+        let clock = s.standby
+        let slots = ShellSlots<ShellRelay>(
+            closeItem: { $0.close() },
+            changed: { taken in
+                if taken { clock?.begin(.shell) } else { clock?.end(.shell) }
+            })
+        shellSlotsByRun[s.id] = slots
+        return slots
+    }
+
+    /// The run is ending: every shell closes and none opens again.
+    private func closeShells(_ id: RunID) {
+        shellSlotsByRun.removeValue(forKey: id)?.closeAll()
+    }
+
+    public static func notRunningForShells(_ id: RunID) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message: "The run \(id.rawValue) is not Running. Shell terminals open only in a "
+                + "Running run.")
     }
 
     public static func notRunningForFiles(_ id: RunID) -> AviaryError {
@@ -710,6 +811,8 @@ public actor RunCoordinator {
         // The cleanup runs in a task of its own, so a cancel of the run's task cannot cut it.
         let outcome = finish
         endWorkRuns.insert(s.id)
+        // Ruling J1: the shells end before the save and the flush.
+        closeShells(s.id)
         // E82: an ending run never goes on standby, and the save of the agent's state and the
         // checkpoint need its VM awake. Review L2: a VM that stays on standby is not asked
         // for the state.
@@ -1005,6 +1108,7 @@ public actor RunCoordinator {
         s.timer?.cancel()
         s.pump?.cancel()
         s.terminal?.relay.close()
+        closeShells(s.id)
         // E70: the history stops with the run, before the VM does.
         await parts.history?.stopWatching(run: s.id)
 

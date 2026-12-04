@@ -536,6 +536,8 @@ public actor GuestChannels {
     private var bulk: BulkTransfer?
     /// Numbers the transfers, so a call that waited does not act on a later transfer.
     private var bulkGeneration = 0
+    /// The shell connections on port 1019 (ruling J2), at most `ShellLimits.perRun`.
+    private let shells = GuestShellConnections()
 
     public init(
         connector: any GuestConnector,
@@ -570,6 +572,7 @@ public actor GuestChannels {
         guard !closed else { return }
         closed = true
         endBulk()
+        shells.closeAll()
         for connection in connections.values { connection.close() }
         for task in tasks { task.cancel() }
         ackTask?.cancel()
@@ -680,6 +683,58 @@ public actor GuestChannels {
                 ?? AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
         }
         try await connection.write(bytes)
+    }
+
+    // MARK: Shell terminals (rulings J1, J2)
+
+    /// The shell connections open now, those being opened included.
+    public var shellCount: Int { shells.count }
+
+    /// Opens one shell: a new connection on port 1019 with the resize as its first frame. The
+    /// caller owns the connection and relays it (`ShellRelay`); its `close()` frees the slot.
+    /// `close()` of the channels closes every shell. Nothing of a shell is recorded. A run VM
+    /// whose guest said hello with protocol 3 or later only.
+    public func openShell(rows: Int, columns: Int) async throws(AviaryError) -> any GuestConnection
+    {
+        guard kind == .run else {
+            throw AviaryError(.invalidState, message: "A build VM has no shell terminals.")
+        }
+        guard ShellLimits.dimension.contains(rows), ShellLimits.dimension.contains(columns) else {
+            throw AviaryError(.invalidState, message: ShellLimits.sizeMessage)
+        }
+        let first = try TerminalFrame.resize(rows: rows, columns: columns)
+            .frame(direction: .toGuest).encoded()
+        if let error = unavailable() { throw error }
+        guard helloOnControl, connections[.control] != nil, let hello = lastHello else {
+            throw AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
+        }
+        // A guest of protocol 2 does not listen on port 1019: the host never connects there
+        // for such a guest.
+        guard hello.protocolNumber >= GuestProtocol.firstShellProtocol else {
+            throw AviaryError(.invalidState, message: GuestProtocol.noShellsMessage)
+        }
+        let slot = try shells.take()
+        let connection: any GuestConnection
+        do {
+            connection = try await connector.connect(to: .shell)
+        } catch {
+            shells.slots.giveBack(slot)
+            throw AviaryError(
+                .invalidState, message: "The shell terminal could not be opened: \(error.message)")
+        }
+        guard !closed, let tracked = shells.admit(slot, connection) else {
+            connection.close()
+            shells.slots.giveBack(slot)
+            throw AviaryError(.invalidState, message: "The guest channels are closed.")
+        }
+        do {
+            try await tracked.write(first)
+        } catch {
+            tracked.close()
+            throw AviaryError(
+                .invalidState, message: "The shell terminal could not be opened: \(error.message)")
+        }
+        return tracked
     }
 
     // MARK: Bulk transfers (plan ruling T15)
@@ -1012,6 +1067,9 @@ public actor GuestChannels {
             // The bulk channel is never read here: `readBulk` reads it during a save the host
             // asked for, and nothing else does.
             throw Self.refusal(port, "a bulk frame outside a transfer the host asked for")
+        case .shell:
+            // A shell's connection is read by its own `ShellRelay`, never here.
+            throw Self.refusal(port, "a shell frame outside a shell the host opened")
         }
     }
 

@@ -468,6 +468,16 @@ fallback. Protocol 13, amendment C34. The VM's own `/model` list is short becaus
 logs in with a token that carries no account. Nothing of it was run in the real app or with
 a real VM; see section 19 of `docs/owner-test-plan.md`.
 
+Also on 4 December 2026, wave 10 (`docs/plans/m5-wave10-plan.md`, rulings J1 to J4): the
+Terminal tab has a fourth button, "Shell terminals", that opens a part below the agent's
+terminal with shell terminals in the run's VM, each in its own tab (`bash 1`, `bash 2`, a
+"+", a close mark, rename by double click or the context menu). The guest listens on vsock
+port 1019 (one connection, one `/bin/bash -l` as the agent's user), the daemon's `openShell`
+relays it, at most 8 a run, nothing of a shell is recorded. Guest protocol 3, XPC protocol
+14, amendment C35. The guest binary changed, so the base image and every project image are
+out of date and are built again at the next start. Nothing of it was run in the real app or
+with a real VM; see section 20 of `docs/owner-test-plan.md`.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

@@ -22,8 +22,17 @@ import Foundation
 public enum GuestProtocol {
     /// The number this build speaks. Raise it on any change of a message or a frame rule once
     /// a guest has shipped. Protocol 2 adds `flush` and `flushed` (M4, plan ruling H29). A
-    /// guest of protocol 1 is still accepted (B13); it refuses `flush` as unknown.
-    public static let current = 2
+    /// guest of protocol 1 is still accepted (B13); it refuses `flush` as unknown. Protocol 3
+    /// adds the shell terminals on port 1019 (ruling J1); a guest of protocol 2 is still
+    /// accepted and has none.
+    public static let current = 3
+
+    /// The first protocol with shell terminals (ruling J1).
+    public static let firstShellProtocol = 3
+
+    /// The words of ruling J2 for a guest older than shell terminals.
+    public static let noShellsMessage =
+        "This run's image is older than shell terminals. Start the run again to rebuild it."
 
     /// The message for a guest older than the previous protocol.
     public static let olderGuestMessage =

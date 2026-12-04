@@ -384,6 +384,27 @@ extension LiveDaemonClient: RunPolicyClient {
     }
 }
 
+// MARK: Shell terminals (ruling J2)
+
+/// Opens shell terminals in a Running run's VM (rulings J2, J3, amendment C35). Tests use a
+/// fake.
+public protocol ShellClient: Sendable {
+    /// One new shell in the VM of the Running run `runId`, at `rows` by `columns` (each 1 to
+    /// 1000). The link carries `TerminalFrame`s as the agent's terminal does; closing it ends
+    /// the shell. At most 8 shells a run.
+    func openShell(runId: String, rows: Int, columns: Int) async throws -> TerminalLink
+}
+
+extension LiveDaemonClient: ShellClient {
+    public func openShell(runId: String, rows: Int, columns: Int) async throws -> TerminalLink {
+        // Not sent again after a failure: a second try would open a second shell.
+        let handle = try await perform(retry: false) {
+            try await $0.openShell(runId, rows: rows, columns: columns)
+        }
+        return TerminalLink(handle: handle)
+    }
+}
+
 // MARK: Files into a run (ruling I2)
 
 /// Hands files on the Mac to a Running run (ruling I2, amendment C34). Tests use a fake.

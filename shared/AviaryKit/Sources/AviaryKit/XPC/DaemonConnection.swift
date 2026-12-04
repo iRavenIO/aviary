@@ -115,6 +115,32 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// One shell terminal in the VM of a Running run (rulings J1, J2): the client's end of its
+    /// socket, carrying `TerminalFrame`s. Rows and columns outside `ShellLimits.dimension` are
+    /// refused here, before any call.
+    public func openShell(_ runId: String, rows: Int, columns: Int) async throws -> FileHandle {
+        guard ShellLimits.dimension.contains(rows), ShellLimits.dimension.contains(columns) else {
+            throw AviaryError(.invalidState, message: ShellLimits.sizeMessage)
+        }
+        return try await call { proxy, call in
+            proxy.openShell(runId: runId, rows: rows, columns: columns) { shell, error in
+                if let error {
+                    do {
+                        throw try XPCEnvelope.decode(AviaryError.self, from: error)
+                    } catch {
+                        call.fail(error)
+                    }
+                    return
+                }
+                guard let shell else {
+                    call.fail(AviaryError(.internal, message: "The daemon sent no shell."))
+                    return
+                }
+                call.succeed(shell)
+            }
+        }
+    }
+
     public func stopRun(_ runId: String) async throws -> RunSummary {
         try await call { proxy, call in
             proxy.stopRun(runId: runId) { payload, error in

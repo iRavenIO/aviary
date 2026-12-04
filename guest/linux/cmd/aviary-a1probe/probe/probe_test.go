@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -105,7 +106,7 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// guestAgent starts the real agent on the four channel ports with the
+// guestAgent starts the real agent on the five channel ports with the
 // given peer check and returns its listeners and its console.
 func guestAgent(t *testing.T, isHost func(net.Addr) bool) (map[uint32]*agenttest.Listener, *lockedBuffer) {
 	t.Helper()
@@ -202,21 +203,21 @@ func TestASecureGuestRefusesEveryAttempt(t *testing.T) {
 	if r.Exit() != ExitRefused {
 		t.Fatalf("exit %d\n%s", r.Exit(), out.String())
 	}
-	if n := len(r.Attempts); n != 32 {
+	if n := len(r.Attempts); n != 36 {
 		t.Fatalf("%d attempts\n%s", n, out.String())
 	}
-	if r.Count(Refused) != 32 {
+	if r.Count(Refused) != 36 {
 		t.Fatalf("not all refused\n%s", out.String())
 	}
 	lines := attemptLines(out.String())
-	if len(lines) != 32 {
+	if len(lines) != 36 {
 		t.Fatalf("%d attempt lines\n%s", len(lines), out.String())
 	}
 	all := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if !strings.HasPrefix(all[0], "identity uid=65534 cap_net_bind_service=no") {
 		t.Fatalf("first line %q", all[0])
 	}
-	if last := all[len(all)-1]; last != "summary refused=32 open=0 inconclusive=0 exit=0" {
+	if last := all[len(all)-1]; last != "summary refused=36 open=0 inconclusive=0 exit=0" {
 		t.Fatalf("last line %q", last)
 	}
 	if !strings.Contains(out.String(), "note: the guest agent's port 1023 took a connection through cid=3") {
@@ -480,7 +481,7 @@ func TestADialThatHangsTimesOut(t *testing.T) {
 	if !strings.Contains(out.String(), "note: nothing took a connection on cid=3 port=1023 within 50ms") {
 		t.Fatalf("no wait note\n%s", out.String())
 	}
-	// 24 dials and the wait, each bounded.
+	// 27 dials and the wait, each bounded.
 	if d := time.Since(start); d > 5*time.Second {
 		t.Fatalf("took %s", d)
 	}
@@ -612,13 +613,12 @@ func TestParseCapEff(t *testing.T) {
 
 func TestThePortsOfTheProbe(t *testing.T) {
 	ch := ChannelPorts()
-	if len(ch) != 4 || ch[0] != 1020 || ch[3] != 1023 {
-		t.Fatalf("channel ports %v", ch)
+	want := []uint32{1020, 1021, 1022, 1023, 1019}
+	if !reflect.DeepEqual(ch, want) {
+		t.Fatalf("channel ports %v, want %v", ch, want)
 	}
-	for i, p := range vsock.ChannelPorts() {
-		if ch[i] != p {
-			t.Fatalf("the probe's ports %v differ from the guest's %v", ch, vsock.ChannelPorts())
-		}
+	if !reflect.DeepEqual(ch, vsock.ChannelPorts()) {
+		t.Fatalf("the probe's ports %v differ from the guest's %v", ch, vsock.ChannelPorts())
 	}
 	old := OldPorts()
 	if len(old) != 4 || old[0] != 1024 || old[3] != 1027 {

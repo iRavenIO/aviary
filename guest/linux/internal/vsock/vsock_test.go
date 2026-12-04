@@ -26,7 +26,7 @@ func TestIsHostAcceptsTheHostCIDOnly(t *testing.T) {
 		{0xFFFFFFFF, false}, // VMADDR_CID_ANY
 	}
 	for _, c := range cases {
-		for _, port := range []uint32{0, 1020, 1024, 50000, 0xFFFFFFFF} {
+		for _, port := range []uint32{0, 1019, 1020, 1024, 50000, 0xFFFFFFFF} {
 			addr := &mdvsock.Addr{ContextID: c.cid, Port: port}
 			if got := IsHost(addr); got != c.want {
 				t.Errorf("IsHost(%v) = %v, want %v", addr, got, c.want)
@@ -57,8 +57,8 @@ func TestHostCIDIsTwo(t *testing.T) {
 	}
 }
 
-func TestChannelPortsAreTheFourPrivilegedPorts(t *testing.T) {
-	want := []uint32{1020, 1021, 1022, 1023}
+func TestChannelPortsAreTheFivePrivilegedPorts(t *testing.T) {
+	want := []uint32{1020, 1021, 1022, 1023, 1019}
 	got := ChannelPorts()
 	if len(got) != len(want) {
 		t.Fatalf("ports %v", got)
@@ -93,7 +93,7 @@ func TestListenerOpensTheChannelPorts(t *testing.T) {
 		}
 		_ = l.Close()
 	}
-	if len(bound) != 4 {
+	if len(bound) != 5 {
 		t.Fatalf("bound %v", bound)
 	}
 }
@@ -104,10 +104,18 @@ func TestListenerRefusesOtherPorts(t *testing.T) {
 		called = true
 		return agenttest.NewListener(port), nil
 	})
-	for _, port := range []uint32{0, 22, 1019, 1024, 1025, 1026, 1027, 50000, 0xFFFFFFFF} {
+	for _, port := range []uint32{0, 22, 1018, 1024, 1025, 1026, 1027, 50000, 0xFFFFFFFF} {
 		if l, err := listen(port); err == nil {
 			_ = l.Close()
 			t.Errorf("port %d was opened", port)
+		}
+	}
+	// Security (A1): no unprivileged port opens, whatever its number; an
+	// unprivileged guest process could bind it first.
+	for port := uint32(proto.FirstUnprivilegedPort); port < 70_000; port++ {
+		if l, err := listen(port); err == nil {
+			_ = l.Close()
+			t.Fatalf("unprivileged port %d was opened", port)
 		}
 	}
 	if called {

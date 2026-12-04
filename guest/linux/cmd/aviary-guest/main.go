@@ -40,7 +40,7 @@ var (
 )
 
 // ports are the guest ports served, all below 1024 (A1, plan ruling Q3).
-var ports = []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk}
+var ports = []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell}
 
 // prepare readies the system before the channels open. Tests replace it.
 var prepare = prepareSystem

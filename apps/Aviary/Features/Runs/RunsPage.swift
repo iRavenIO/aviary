@@ -79,6 +79,8 @@ struct RunsPage: View {
         .background(Color.av.bgWindow)
         // Asks the daemon about the change sets of ended runs when the list changes (test UX-4).
         .task(id: model.runs) { await model.changes.refresh(runs: model.runs) }
+        // A run that ended closes its shell terminals (ruling J3).
+        .onChange(of: model.runs) { model.shells.sync(runs: model.runs) }
         .alert(
             "Stop this run?", isPresented: stopAlertShown, presenting: stopping
         ) { run in
@@ -147,7 +149,7 @@ struct RunsPage: View {
                     },
                     loader: model.changesClient as? any EventBlobLoading,
                     policyClient: model.changesClient as? any RunPolicyClient,
-                    onResume: { resume(run) })
+                    onResume: { resume(run) }, shells: model.shells)
             }
         }
         .id(run.id)

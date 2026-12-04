@@ -75,6 +75,9 @@ func (r *Runner) Flush(m proto.Flush) (proto.Flushed, error) {
 	if st < stateConfigured {
 		return proto.Flushed{}, fmt.Errorf("%w: no run is configured", ErrRefused)
 	}
+	// No shell runs while the run's processes are frozen, and none starts
+	// after (ruling J1).
+	r.endShells()
 	ops := r.cfg.Flush
 	if ops == nil {
 		return proto.Flushed{Token: m.Token}, nil

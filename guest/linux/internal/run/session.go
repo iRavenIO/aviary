@@ -34,7 +34,7 @@ func (p ProcSessions) KillSession(sid int) error {
 			return first
 		}
 		for _, pid := range pids {
-			if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH && first == nil {
+			if err := signalMember(p.Dir, pid, sid, syscall.SIGKILL); err != nil && err != syscall.ESRCH && first == nil {
 				first = err
 			}
 		}

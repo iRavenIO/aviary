@@ -21,15 +21,18 @@ struct RunTerminalTab: View {
     let onResume: (() -> Void)?
     /// Files dropped or pasted into the run (ruling I3); nil with no daemon.
     let fileDrop: RunFileDrop?
+    /// The shell terminals below the agent's (ruling J3); nil with no daemon.
+    let shells: RunShells?
 
     init(
         run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
-        onResume: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil
+        onResume: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
     ) {
         self.run = run
         self.preview = preview
         self.onResume = onResume
         self.fileDrop = fileDrop
+        self.shells = shells
         self._model = State(initialValue: RunTerminalModel(runId: run.id, client: client))
     }
 
@@ -44,10 +47,7 @@ struct RunTerminalTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             toolbar
-            screen
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity))
-                .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.iconButton))
+            terminals
             if let note = statusText {
                 Text(note)
                     .avStyle("caption")
@@ -62,6 +62,54 @@ struct RunTerminalTab: View {
             Text(AppModel.stopConfirmation)
         }
         .onDisappear { model.detach() }
+        // A run that ended closes its shell terminals (ruling J3).
+        .onChange(of: run.state) { shells?.update(runId: run.id, state: run.state) }
+    }
+
+    /// The shell terminals' part shows for a Running run whose part the person opened.
+    private var shellPartShown: Bool {
+        guard let shells else { return false }
+        return run.state == .running && shells.isShown(run.id)
+    }
+
+    /// The agent's terminal, and below it the shell terminals' part when it is open (ruling
+    /// J3). The agent's terminal keeps its place in the view tree, so opening the part never
+    /// makes it again.
+    private var terminals: some View {
+        GeometryReader { geometry in
+            let total = geometry.size.height
+            let available = max(0, total - ShellTerminalMetrics.dividerHeight)
+            let partHeight =
+                shellPartShown
+                ? available * (shells?.share(of: run.id) ?? RunShells.defaultShare)
+                : 0
+            VStack(spacing: 0) {
+                screen
+                    .frame(maxWidth: .infinity)
+                    .frame(height: shellPartShown ? available - partHeight : total)
+                    .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity))
+                    .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.iconButton))
+                if shellPartShown, let shells {
+                    ShellPartDivider(shells: shells, runId: run.id, available: available)
+                    RunShellPanel(shells: shells, run: run, preview: preview != nil)
+                        .frame(height: partHeight)
+                }
+            }
+        }
+    }
+
+    /// The toggle of the shell terminals' part (ruling J3), after Pause.
+    @ViewBuilder private var shellToggle: some View {
+        let shown = shells?.isShown(run.id) ?? false
+        IconButton(
+            symbol: shown ? "rectangle.split.1x2.fill" : "rectangle.split.1x2",
+            label: "Shell terminals"
+        ) {
+            shells?.toggle(runId: run.id, state: run.state)
+        }
+        .disabled(run.state != .running || shells?.hasClient != true)
+        .help("Shell terminals")
+        .accessibilityValue(shown && run.state == .running ? "Shown" : "Hidden")
     }
 
     private var toolbar: some View {
@@ -83,6 +131,7 @@ struct RunTerminalTab: View {
             }
             .disabled(!TerminalToolbar.pauseEnabled(run.state) || !model.hasDaemon)
             .help(TerminalToolbar.pauseHelp)
+            shellToggle
             if let label = TerminalToolbar.stateLabel(run.state) {
                 Text(label)
                     .avStyle("body")
@@ -100,7 +149,7 @@ struct RunTerminalTab: View {
     @ViewBuilder private var screen: some View {
         if let preview {
             Text(preview)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(size: TerminalLook.fontSize, design: .monospaced))
                 .foregroundStyle(Color.av.textPrimary)
                 .padding(Tokens.Spacing.m)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -137,7 +186,7 @@ private struct TerminalScreen: NSViewRepresentable {
     func makeNSView(context: Context) -> FileTerminalView {
         let view = FileTerminalView(frame: .zero)
         view.terminalDelegate = context.coordinator
-        view.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        view.font = NSFont.monospacedSystemFont(ofSize: TerminalLook.fontSize, weight: .regular)
         context.coordinator.applyLook(to: view, scheme: context.environment.colorScheme)
         setPaste(on: view)
         if TerminalToolbar.attachable(run.state) {
@@ -285,6 +334,8 @@ final class FileTerminalView: TerminalView {
     /// fully opaque (1.0); at 0.7 the window shows through a little, and the text keeps at
     /// least 4.5:1 against the blend on `bgWindow` in both appearances.
     static let backgroundOpacity = 0.7
+    /// The size of the terminals' monospaced font, the agent's and the shells' alike.
+    static let fontSize: CGFloat = 12
 
     struct Colors: Equatable {
         let foreground: NSColor

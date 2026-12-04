@@ -1089,3 +1089,57 @@ rendered images only. Known limits and open points:
 - The independent reviews (`.build/w9-review-1.md`, `.build/w9-review-2.md`, not committed)
   covered the code before the fixes. The managing session read the main fixes itself; they
   had no second independent review.
+
+## 20. Wave 10: shell terminals in the run's VM (4 December 2026)
+
+Install the preview first (`make install-preview`). The guest program changed, so the base
+image and each project image are built again at the next start of a run (some minutes, once).
+A run that was started before the install keeps its old image: its shell button answers "This
+run's image is older than shell terminals. Start the run again to rebuild it."
+
+1. Start a run and open its Terminal tab. Expected: a fourth button after Pause, with the
+   help text "Shell terminals". For a run that is not Running the button is off.
+2. Click it. Expected: a part opens below the agent's terminal with one tab, `bash 1`, and
+   a prompt of the VM's user in the run's working folder. Type `whoami`, `pwd` and `ls`.
+3. Click "+". Expected: `bash 2`. Open eight tabs; a ninth shows the sentence "At most 8
+   shells can be open at once. Close one and try again." in its tab.
+4. Double click a tab, type a name, press Return. Expected: the new name. Escape, or a click
+   elsewhere, keeps the old name. "Rename" in the tab's context menu does the same.
+5. Close `bash 2` with its mark and click "+". Expected: the new tab is `bash 2` again (the
+   smallest free number).
+6. Drag the line between the two terminals. Expected: it moves between a fifth and four
+   fifths of the height. Resize the window; both terminals follow.
+7. In a shell run `cat` on a large file, or `yes | head -n 2000000`. Expected: the output
+   runs to the end and the shell stays open.
+8. In a shell type `exit`. Expected: the tab stays and shows "Shell ended." until closed.
+9. Hide the part with the button and show it again; open another run and come back.
+   Expected: the tabs, their names and their content are still there.
+10. In a shell install something small (for example `pip install --user cowsay`). Expected:
+    it works or is refused under the same network rules as the agent; the Network tab shows
+    the requests.
+11. Leave a shell open and wait longer than the standby time. Expected: the run does not go
+    to standby by itself. Pause by hand still works; a key in a shell wakes the run.
+12. Stop the run. Expected: all its tabs go, and the button is off.
+13. Look at the run's recording and Timeline. Expected: nothing typed or shown in a shell is
+    there.
+
+Not verified by anyone: all of this section in the real app with a real VM. The managing
+session ran the tests and saw rendered images only. Known limits and open points:
+
+- Nothing of the guest's shell code ran on Linux. The Go tests ran on the Mac with a fake
+  process starter; the tests that need a real pty, the session kill through a pidfd and the
+  file descriptor check were compiled for Linux only. Step 2 is the first real run.
+- The session kill of the guest (`guest/linux/internal/run/session.go`) changed for the
+  shells; the end of the agent's own run uses the same code. Watch that Stop still ends a
+  run cleanly.
+- A shell is not private from the agent: same user, same VM. The agent can see and signal
+  the shell's processes. Do not type a secret into a shell.
+- The first plan put the shell on vsock port 1024, which an unprivileged guest process can
+  bind. It is 1019 now (amendment A1). The A1 probe covers it; the probe was not run in a VM.
+- The app tells the guest's refusal sentence from shell output by its form (one short plain
+  sentence, then the close), because the link joins the two kinds of output.
+- Shell terminals are not in the CLI, take no file drop and do not survive a restart of the
+  app (ruling J4). After a restart of the app the shells of a run are gone.
+- The independent review (`.build/w10-review-1.md`, not committed) covered the code before
+  the fixes: 0 High, 3 Medium, 9 Low. The fixes had no second independent review; the
+  managing session read the session kill change and the amendment only.

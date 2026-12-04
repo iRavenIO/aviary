@@ -18,6 +18,8 @@ protocol RunControlling: Sendable {
     ) async throws(AviaryError) -> RunLaunch
     /// Attaches one more terminal to a Running run and returns the client's end (ruling T3).
     func attach(_ id: RunID) async throws(AviaryError) -> FileHandle
+    /// Opens one shell terminal in a Running run's VM and returns the client's end (ruling J2).
+    func openShell(_ id: RunID, rows: Int, columns: Int) async throws(AviaryError) -> FileHandle
     /// Stops a run as Interrupted and returns when it has ended.
     func stop(_ id: RunID) async throws(AviaryError)
     /// E83: puts a Running run on standby at once.
@@ -37,6 +39,14 @@ extension RunControlling {
     }
 
     func isStandby(_ id: RunID) async -> Bool { false }
+
+    /// A run control with no shells refuses one.
+    func openShell(
+        _ id: RunID, rows: Int, columns: Int
+    ) async throws(AviaryError) -> FileHandle {
+        throw AviaryError(
+            .invalidState, message: "The run \(id.rawValue) cannot open shell terminals.")
+    }
 }
 
 extension RunCoordinator: RunControlling {}

@@ -52,6 +52,8 @@ struct RunTracePage: View {
     private let onResume: (() -> Void)?
     /// Files dropped on the page or pasted in the terminal (ruling I3); nil with no daemon.
     @State private var fileDrop: RunFileDrop?
+    /// The shell terminals of the Terminal tab (ruling J3); nil with no daemon.
+    private let shells: RunShells?
     /// The Runs page's right panel (ruling H1); nil outside the Runs page.
     @Environment(RightPanelSlot.self) private var rightPanel: RightPanelSlot?
     /// Marks this page's content in the right panel.
@@ -62,7 +64,7 @@ struct RunTracePage: View {
         tab: Binding<TraceTab>, changesToReview: Int = 0, changesClient: (any ChangesClient)? = nil,
         onChangesDecision: (@MainActor () -> Void)? = nil,
         loader: (any EventBlobLoading)? = nil, policyClient: (any RunPolicyClient)? = nil,
-        onResume: (() -> Void)? = nil
+        onResume: (() -> Void)? = nil, shells: RunShells? = nil
     ) {
         let active = Formatting.isActive(run.state)
         let feed = client.map { EventFeed(client: $0, runId: run.id) }
@@ -85,7 +87,7 @@ struct RunTracePage: View {
             terminalClient: changesClient as? any TerminalClient, onResume: onResume,
             fileDrop: (changesClient as? any FileImportClient).map {
                 RunFileDrop(runId: run.id, projectPath: run.cwd, client: $0)
-            })
+            }, shells: shells)
     }
 
     /// For tests: models that are already loaded.
@@ -98,8 +100,9 @@ struct RunTracePage: View {
         memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
-        fileDrop: RunFileDrop? = nil
+        fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
     ) {
+        self.shells = shells
         self.onResume = onResume
         self._fileDrop = State(initialValue: fileDrop)
         self.history = history
@@ -285,7 +288,7 @@ struct RunTracePage: View {
             case .terminal:
                 RunTerminalTab(
                     run: run, client: terminalClient, preview: terminalPreview,
-                    onResume: onResume, fileDrop: fileDrop)
+                    onResume: onResume, fileDrop: fileDrop, shells: shells)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(

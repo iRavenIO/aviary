@@ -8,7 +8,8 @@ import Foundation
 /// of 14.1 are added when their milestone needs them (the milestones are those of
 /// `docs/v1-amendments.md`):
 ///
-/// - Runs (`previewRun`, `startRun`, `attachRun`, `stopRun`, `pauseRun`, `resumeRun`): M2
+/// - Runs (`previewRun`, `startRun`, `attachRun`, `stopRun`, `pauseRun`, `resumeRun`): M2;
+///   `openShell` in M5 wave 10 (amendment C35)
 /// - Reading (`listRuns`, `getRun`, `events`, `subscribe`, `metrics`, `connections`, `exchanges`,
 ///   `logs`, `fileTree`, `fileDiff`): M2 to M5
 /// - Changes (`changeSets`, `changeSet`, `apply`, `discard`, `undo`, `directChanges`): M3
@@ -83,6 +84,20 @@ public protocol AviaryDaemonProtocol {
     func attachRun(
         runId: String,
         reply: @escaping @Sendable (_ terminal: FileHandle?, _ error: Data?) -> Void
+    )
+
+    /// `openShell(runId, rows, columns) -> FileHandle` (rulings J1, J2, amendment C35): one
+    /// shell terminal in the VM of a Running run. The handle carries `TerminalFrame`s as the
+    /// one of `attachRun` does; the guest starts `/bin/bash -l` at the given size. A run on
+    /// standby is woken first. Not recorded. At most `ShellLimits.perRun` shells a run; rows
+    /// and columns in `ShellLimits.dimension`. A run that is not Running is refused with
+    /// `invalidState`, one at its limit with `capacity`. The reply is `(shell, error)`; exactly
+    /// one is non-nil. Protocol 14.
+    func openShell(
+        runId: String,
+        rows: Int,
+        columns: Int,
+        reply: @escaping @Sendable (_ shell: FileHandle?, _ error: Data?) -> Void
     )
 
     /// `stopRun(runId) -> RunSummary`.
@@ -664,6 +679,17 @@ public enum FileImportLimits {
     public static let maxGivenNameBytes = 4096
     /// The folder the guest sees the inbox at.
     public static let guestFolder = "/mnt/share/inbox"
+}
+
+/// The limits of `openShell` (rulings J1, J2). Both ends use them: the client to refuse early,
+/// the daemon to enforce.
+public enum ShellLimits {
+    /// The rows and the columns a shell may have, at the open and in every later resize.
+    public static let dimension: ClosedRange<Int> = 1...1000
+    /// The most shells one run may have open at once.
+    public static let perRun = 8
+    /// The refusal of a size outside `dimension`.
+    public static let sizeMessage = "A shell terminal needs 1 to 1000 rows and 1 to 1000 columns."
 }
 
 /// `removeRule`: one rule that was added during a live run.

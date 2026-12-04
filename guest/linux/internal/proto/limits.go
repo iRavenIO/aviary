@@ -17,6 +17,10 @@ const (
 	PortEvents uint32 = 1022
 	// PortBulk carries files, both ways.
 	PortBulk uint32 = 1023
+	// PortShell carries shell terminals, one shell a connection (plan
+	// ruling J1 of M5 wave 10). Its frames are those of PortTerminal. It is
+	// below 1024 like the others, so only root can bind it (A1).
+	PortShell uint32 = 1019
 
 	// FirstUnprivilegedPort is the first port an unprivileged guest process
 	// may bind. Every guest port is below it.
@@ -27,8 +31,9 @@ const (
 // B13). The guest sends it in hello. Raise it on any change of a message or
 // a frame rule once a guest has shipped. The host accepts the current number
 // and the previous one. Protocol 2 adds flush and flushed (M4, plan ruling
-// H29).
-const ProtocolNumber = 2
+// H29). Protocol 3 adds the shell terminals of PortShell (plan ruling J1 of
+// M5 wave 10).
+const ProtocolNumber = 3
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

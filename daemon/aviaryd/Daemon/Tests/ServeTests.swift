@@ -165,6 +165,14 @@ final class FakeRuns: RunControlling {
         return FileHandle(fileDescriptor: pair[0], closeOnDealloc: false)
     }
 
+    /// The shells asked for (ruling J2): run, rows, columns.
+    let shellsAsked = Shared<[String]>([])
+
+    func openShell(_ id: RunID, rows: Int, columns: Int) async throws(AviaryError) -> FileHandle {
+        shellsAsked.withLock { $0.append("\(id.rawValue) \(rows)x\(columns)") }
+        return try await attach(id)
+    }
+
     func recover() async throws(AviaryError) -> [RunID] {
         recoverCalls.withLock { $0 += 1 }
         order.withLock { $0.append("recover") }

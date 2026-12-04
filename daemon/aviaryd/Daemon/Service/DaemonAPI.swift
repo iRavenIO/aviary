@@ -242,6 +242,41 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func openShell(
+        runId: String, rows: Int, columns: Int,
+        reply: @escaping @Sendable (FileHandle?, Data?) -> Void
+    ) {
+        let services = services
+        let state = state
+        Task {
+            let shell: FileHandle
+            do throws(AviaryError) {
+                guard !state.isStopping else { throw AviaryError.daemonStopping }
+                let id = try Self.runID(runId)
+                guard ShellLimits.dimension.contains(rows), ShellLimits.dimension.contains(columns)
+                else {
+                    throw AviaryError(.invalidState, message: ShellLimits.sizeMessage)
+                }
+                do throws(AviaryError) {
+                    shell = try await services.runs.openShell(id, rows: rows, columns: columns)
+                } catch  where error.code == .notFound {
+                    // A run the coordinator no longer holds but the database knows has ended.
+                    if try await services.reader.get(id) != nil {
+                        throw RunCoordinator.notRunningForShells(id)
+                    }
+                    throw error
+                }
+            } catch {
+                reply(nil, XPCEnvelope.reply(Result<RunSummary, AviaryError>.failure(error)).error)
+                return
+            }
+            reply(shell, nil)
+            // As for `attachRun`: the system holds its own copy now, and the daemon's must go
+            // so the relay sees the client close.
+            Self.closeDaemonCopy(of: shell)
+        }
+    }
+
     func stopRun(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> RunSummary in

@@ -90,6 +90,11 @@ type Config struct {
 	HeldOutput int
 	DrainWait  time.Duration
 	ExitWait   time.Duration
+	// ShellFirstFrameWait, ShellHangupWait and ShellWriteWait override the
+	// shell constants (shell.go); zero keeps them.
+	ShellFirstFrameWait time.Duration
+	ShellHangupWait     time.Duration
+	ShellWriteWait      time.Duration
 }
 
 type state int
@@ -115,6 +120,13 @@ type Runner struct {
 	master  *os.File
 	input   *intake       // made when the run is configured
 	waiting chan struct{} // closed when the agent has been collected
+	// agentTerm is TERM of startAgent, for the shells.
+	agentTerm string
+	// agentDone is set once the agent was collected or failed to start: no
+	// new shell from then on (ruling J1).
+	agentDone bool
+
+	shells shellSet
 }
 
 // New returns a Runner. Host, Terminals and a default for every other field
@@ -150,6 +162,15 @@ func New(cfg Config) *Runner {
 	}
 	if cfg.ExitWait <= 0 {
 		cfg.ExitWait = ExitWait
+	}
+	if cfg.ShellFirstFrameWait <= 0 {
+		cfg.ShellFirstFrameWait = ShellFirstFrameWait
+	}
+	if cfg.ShellHangupWait <= 0 {
+		cfg.ShellHangupWait = ShellHangupWait
+	}
+	if cfg.ShellWriteWait <= 0 {
+		cfg.ShellWriteWait = ShellWriteWait
 	}
 	return &Runner{cfg: cfg, hub: newHub(cfg.HeldOutput, cfg.Log)}
 }
@@ -224,12 +245,16 @@ func (r *Runner) Start(m proto.StartAgent) error {
 
 	err := m.Validate()
 	if err == nil {
+		r.mu.Lock()
+		r.agentTerm = m.Term
+		r.mu.Unlock()
 		err = r.start(conf, m)
 	}
 	if err != nil {
 		// No agent will read what was queued.
 		r.mu.Lock()
 		in := r.input
+		r.agentDone = true
 		r.mu.Unlock()
 		in.close()
 	}
@@ -422,6 +447,7 @@ func (r *Runner) finish(proc Process, readers []*os.File, stdinW *os.File, in *i
 	r.mu.Lock()
 	pgid := r.pgid
 	r.pgid = 0 // the group id may be reused from here on: no more signals
+	r.agentDone = true
 	r.mu.Unlock()
 	// A process of the agent that outlives it would hold the output open and
 	// keep the run alive. The run is over when its first process ends.
@@ -520,8 +546,10 @@ func (r *Runner) signal(sig syscall.Signal, all bool) error {
 	return first
 }
 
-// Stop kills the agent's groups, for poweroff. It does not wait.
+// Stop kills the agent's groups and ends every shell, for poweroff. It does
+// not wait for the agent; it waits a bounded time for the shells.
 func (r *Runner) Stop() {
+	r.endShells()
 	r.mu.Lock()
 	pgid := r.pgid
 	r.mu.Unlock()

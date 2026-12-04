@@ -455,6 +455,7 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"portTerminal":          int64(PortTerminal),
 		"portEvents":            int64(PortEvents),
 		"portBulk":              int64(PortBulk),
+		"portShell":             int64(PortShell),
 	}
 	if !reflect.DeepEqual(limits, goSide) {
 		t.Errorf("limits.json %v\nGo side     %v", limits, goSide)

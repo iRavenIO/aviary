@@ -600,3 +600,34 @@ not, it removes the call's files. A call with more than 20 handles or an over-lo
 refused before any work. The CLI hands over pasted paths only under the rules of ruling I4:
 no hidden part, nothing under `~/Library`, no link, and not at all with `--no-paste-files` or
 `AVIARY_NO_PASTE_FILES=1`.
+
+## C35. Shell terminals in a Running run (4 December 2026)
+
+A new XPC call `openShell` takes a run id, rows and columns, and answers with a socket that
+carries `TerminalFrame`s, as `attachRun` does. Rows and columns must each be 1 to 1000; the
+client, the service and the coordinator each refuse anything else. Only a Running run gets a
+shell: a run that is Queued, Starting, Ending or ended is refused, and a run on standby is woken
+first. The daemon opens one new guest connection on vsock port 1019 per shell and sends a resize
+as its first frame. It relays one frame at a time both ways, so nothing grows: while the app
+has not taken a frame, the daemon reads nothing more from the guest and the guest is held back,
+so fast output such as `cat` of a large file keeps its shell. A shell whose app has taken
+nothing for 30 seconds while output waits is closed. Toward the guest, a guest that does not read
+holds the app back. Output the guest sent before it closed, such as its sentence when it refuses
+a shell, and the exit frame reach the app before its socket closes. The
+daemon parses every frame from the guest with the terminal decoder (at most 64 KiB a frame, only
+the types the guest may send) and encodes it again for the app; an over-long, unknown or
+wrong-direction frame, or any frame after the exit frame, closes that shell only. A later resize
+from the app is clamped to 1 to 1000. At most 8 shells a run, counted before the guest is asked,
+so opens at the same time cannot pass it. Closing the app's socket closes the guest connection at
+once, also while a write to the guest waits, and the reverse; the end of the run closes every
+shell and frees the count. Nothing of a shell's input or output is recorded: nothing of it goes
+to `terminal.cast`, the events or the trace. While a shell is open the run does not go to standby
+by itself; Pause by hand still works, and opening a shell or input to a shell wakes the run. Such
+a wake is recorded as a `wake` host event, as any wake from standby is. A shell is not private
+from the agent: it runs as the agent's user in the same VM, so the agent can see and signal the
+shell's processes and read what the shell writes to disk. The guest protocol goes from 2 to 3. Port 1019 is below 1024, as amendment A1 requires of
+every guest port, so only root can bind it in the guest. The host connects to it only for a
+guest that said hello with protocol 3 or later; a guest on protocol 2 gets "This run's image is older than shell terminals. Start the run again to rebuild it." The
+host still accepts the current guest protocol and the one before. Protocol 14. Reason: the owner
+asked for shell terminals in the run's VM next to the agent's terminal (rulings J1 and J2 of
+`docs/plans/m5-wave10-plan.md`).

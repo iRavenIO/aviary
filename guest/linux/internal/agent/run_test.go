@@ -3,7 +3,9 @@ package agent
 import (
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -311,4 +313,72 @@ func TestRestoreStateAnswers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// shellRefusal reads the one stderr frame of a refused shell connection and
+// the close after it.
+func shellRefusal(t *testing.T, c net.Conn) string {
+	t.Helper()
+	_ = c.SetReadDeadline(time.Now().Add(wait))
+	r := proto.NewTerminalReader(c)
+	fr, err := r.ReadFrame()
+	if err != nil {
+		t.Fatalf("no refusal frame: %v", err)
+	}
+	m, err := proto.DecodeTerminalFrame(fr, proto.FromGuest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := m.(proto.TerminalStderr)
+	if !ok {
+		t.Fatalf("got %#v, want a stderr frame", m)
+	}
+	if _, err := r.ReadFrame(); !errors.Is(err, io.EOF) {
+		t.Fatalf("after the refusal: %v, want the close", err)
+	}
+	return string(e.Bytes)
+}
+
+// The shell port goes to the runner, which refuses with a sentence before
+// configureRun, and takes more than one connection at once.
+func TestShellPortRouting(t *testing.T) {
+	f := newFixture(t, withRun(nil))
+	if got := shellRefusal(t, f.dial(proto.PortShell, agenttest.HostCID)); got != run.ShellRefusedNotReady {
+		t.Fatalf("refusal %q", got)
+	}
+	h := f.connect(true)
+	h.hello()
+	h.send(runMessage(t, "/bin/true"))
+	if _, ok := h.next().(proto.Ready); !ok {
+		t.Fatal("no ready")
+	}
+	// Two connections wait for their first frame at the same time: neither
+	// is closed, unlike a second connection on the other ports.
+	a := f.dial(proto.PortShell, agenttest.HostCID)
+	b := f.dial(proto.PortShell, agenttest.HostCID)
+	for _, c := range []net.Conn{a, b} {
+		_ = c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		var ne net.Error
+		if _, err := c.Read(make([]byte, 1)); !errors.As(err, &ne) || !ne.Timeout() {
+			t.Fatalf("read %v, want a timeout: the connection is held", err)
+		}
+	}
+}
+
+// Security: a build VM has no shell; the shell port closes at once.
+func TestBuildVMClosesTheShellPort(t *testing.T) {
+	f := newFixture(t, withRun(nil))
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.ConfigureBuild{BuildID: "b1", Environment: map[string]string{}, CACertificate: ""})
+	if _, ok := h.next().(proto.Ready); !ok {
+		t.Fatal("no ready")
+	}
+	endedBeforeAnyByte(t, f.dial(proto.PortShell, agenttest.HostCID))
+}
+
+// Security: a peer that is not the host never reaches the runner.
+func TestShellPortRefusesAPeerThatIsNotTheHost(t *testing.T) {
+	f := newFixture(t, withRun(nil))
+	endedBeforeAnyByte(t, f.dial(proto.PortShell, agenttest.HostCID+1))
 }

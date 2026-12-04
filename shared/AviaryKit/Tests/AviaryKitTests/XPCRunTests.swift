@@ -9,6 +9,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     var hang = false
     var terminalPair: (client: FileHandle, daemon: FileHandle)?
     let lastRequest = LockedBox<StartRunRequest?>(nil)
+    let shellPeer = LockedBox<FileHandle?>(nil)
+    let shellSize = LockedBox<[Int]>([])
 
     static let summary = RunSummary(
         id: "run-1", projectId: "p-abc123", agentId: "claude-code", state: .running,
@@ -59,6 +61,27 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             Result<ImportFilesReply, AviaryError>.success(
                 ImportFilesReply(runId: decoded?.runId ?? "", paths: paths)))
         reply(r.payload, r.error)
+    }
+
+    func openShell(
+        runId: String, rows: Int, columns: Int,
+        reply: @escaping @Sendable (FileHandle?, Data?) -> Void
+    ) {
+        guard runId == "run-1" else {
+            let r = XPCEnvelope.reply(
+                Result<RunSummary, AviaryError>.failure(
+                    AviaryError(.invalidState, message: "not running")))
+            reply(nil, r.error)
+            return
+        }
+        var fds: [Int32] = [0, 0]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
+            reply(nil, nil)
+            return
+        }
+        shellPeer.set(FileHandle(fileDescriptor: fds[1], closeOnDealloc: true))
+        shellSize.set([rows, columns])
+        reply(FileHandle(fileDescriptor: fds[0], closeOnDealloc: true), nil)
     }
 
     func attachRun(runId: String, reply: @escaping @Sendable (FileHandle?, Data?) -> Void) {
@@ -373,6 +396,38 @@ final class XPCRunTests: XCTestCase {
         }
     }
 
+    /// Ruling J2, protocol 14: openShell carries a socket and its refusal; a size outside 1 to
+    /// 1000 is refused before anything is sent.
+    func testOpenShellCarriesTheSocketAndRefusesABadSizeLocally() async throws {
+        let daemon = FakeDaemon()
+        let (listener, connection) = try make(daemon)
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let shell = try await connection.openShell("run-1", rows: 24, columns: 80)
+        XCTAssertEqual(daemon.shellSize.get(), [24, 80])
+        try shell.write(contentsOf: Data("ls".utf8))
+        XCTAssertEqual(try daemon.shellPeer.get()?.read(upToCount: 2), Data("ls".utf8))
+        do {
+            _ = try await connection.openShell("run-2", rows: 24, columns: 80)
+            XCTFail("expected invalidState")
+        } catch {
+            XCTAssertEqual((error as? AviaryError)?.code, .invalidState)
+        }
+        for (rows, columns) in [(0, 80), (24, 0), (1001, 80), (24, 1001), (-1, -1)] {
+            daemon.shellSize.set([])
+            do {
+                _ = try await connection.openShell("run-1", rows: rows, columns: columns)
+                XCTFail("expected a refusal for \(rows)x\(columns)")
+            } catch {
+                XCTAssertEqual((error as? AviaryError)?.message, ShellLimits.sizeMessage)
+            }
+            XCTAssertEqual(daemon.shellSize.get(), [], "nothing was sent")
+        }
+        XCTAssertEqual(ProtocolVersion.current, 14)
+    }
+
     /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.
     func testImportFilesCarriesEveryHandleInOrder() async throws {
         let daemon = FakeDaemon()
@@ -395,7 +450,7 @@ final class XPCRunTests: XCTestCase {
             ImportFilesRequest(runId: "run-1", names: ["a", "b", "c"]), files: handles)
         XCTAssertEqual(reply.runId, "run-1")
         XCTAssertEqual(reply.paths, ["a=one", "b=two", "c=three"])
-        XCTAssertEqual(ProtocolVersion.current, 13)
+        XCTAssertEqual(ProtocolVersion.current, 14)
     }
 
     func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
@@ -497,7 +552,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 13)
+        XCTAssertEqual(ProtocolVersion.current, 14)
     }
 }
 
