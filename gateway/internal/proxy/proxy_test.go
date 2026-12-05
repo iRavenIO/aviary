@@ -724,3 +724,28 @@ func (a *recordingAnswer) refuse(status int, text string) (int64, error) {
 func (a *recordingAnswer) relay(*httpcanon.Response, net.Conn, *bufio.Reader) (int64, error) {
 	return 0, nil
 }
+
+// Task R1: av-proxy takes no set-credential frame, before or after start. The
+// run fails and the secret shows in no log line or error.
+func TestSetCredentialRefused(t *testing.T) {
+	const rotated = "ROTATEDMARK-4b8e21"
+	for _, started := range []bool{false, true} {
+		var start *wire.Start
+		if started {
+			start = &wire.Start{Mode: wire.ModeOpen}
+		}
+		h := newHarness(t, start)
+		h.send(wire.SetCredential{Slot: "api", Secret: wire.NewSecret([]byte(rotated))})
+		err := h.wait()
+		want := ErrStartFirst
+		if started {
+			want = ErrControlFrame
+		}
+		if !errors.Is(err, want) {
+			t.Fatalf("started %v: Run: %v", started, err)
+		}
+		if strings.Contains(err.Error(), rotated) || strings.Contains(string(h.logs.bytes()), rotated) {
+			t.Fatal("the secret of a set-credential frame leaked")
+		}
+	}
+}

@@ -158,9 +158,12 @@ func newCerts(t *testing.T) *certs {
 
 // upstream is a fake server reached over in-memory pipes only.
 type upstream struct {
-	mu       sync.Mutex
-	cert     *tls.Certificate // nil serves plain HTTP
-	answer   func(req *http.Request, body []byte) string
+	mu     sync.Mutex
+	cert   *tls.Certificate // nil serves plain HTTP
+	answer func(req *http.Request, body []byte) string
+	// write, when set, writes the answer itself, so a test can stream it in
+	// parts.
+	write    func(w io.Writer, req *http.Request)
 	received bytes.Buffer
 	dials    []string
 	wg       sync.WaitGroup
@@ -243,6 +246,10 @@ func (u *upstream) serve(c net.Conn) {
 	}
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
+		return
+	}
+	if u.write != nil {
+		u.write(c, req)
 		return
 	}
 	answer := "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"

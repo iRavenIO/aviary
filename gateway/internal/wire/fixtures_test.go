@@ -92,6 +92,7 @@ func samples(t testing.TB) []Message {
 		RemoveRule{ID: "extra"},
 		SetMode{Mode: ModeAllowlist, AgentRules: []Rule{sampleRule()}},
 		SetMode{Mode: ModeOpen},
+		SetCredential{Slot: "anthropic", Secret: NewSecret([]byte(marker))},
 		Stop{},
 		Stop{Reason: "run ended"},
 		BlockRanges{Part: 1, Parts: 1, Total: 2, Ranges: []BlockRange{

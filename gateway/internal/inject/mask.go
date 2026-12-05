@@ -105,6 +105,13 @@ type mask struct {
 	forms []maskForm
 	// keep is the longest form less one: the most bytes a body may hold back.
 	keep int
+	// s, basic and gen let a mask in use take the secrets of a set-credential
+	// that came after it was built (task R1): when s.secretGen differs from
+	// gen, the forms are built again. Bytes already sent stay as they were.
+	// A mask is used by one goroutine at a time. s is nil in some tests.
+	s     *Server
+	basic [2]string
+	gen   uint64
 }
 
 type maskForm struct {
@@ -140,25 +147,53 @@ func b64(e *base64.Encoding) func(string) string {
 	return func(v string) string { return e.EncodeToString([]byte(v)) }
 }
 
+// maskFor builds the mask of one answer: the current and every past secret
+// of each slot. The caller holds s.secretMu for reading, or no
+// set-credential can run (tests).
 func (s *Server) maskFor(sw *swap) *mask {
-	m := &mask{}
-	for _, sl := range s.slots {
-		if len(sl.secret) == 0 {
-			continue
-		}
-		for _, enc := range encoders {
-			m.add(enc(string(sl.secret)), enc(sl.placeholder))
+	m := &mask{s: s}
+	if sw != nil {
+		m.basic = sw.basicPlain
+	}
+	m.build()
+	return m
+}
+
+// build adds the forms of every secret the slots hold now. It never takes a
+// form away: an answer in flight stays masked for the secret its request
+// carried, even after the cap of MaxPastSecrets dropped it from the slot.
+// The caller holds m.s.secretMu for reading.
+func (m *mask) build() {
+	m.gen = m.s.secretGen.Load()
+	for _, sl := range m.s.slots {
+		for _, sec := range append([][]byte{sl.secret}, sl.past...) {
+			if len(sec) == 0 {
+				continue
+			}
+			for _, enc := range encoders {
+				m.add(enc(string(sec)), enc(sl.placeholder))
+			}
 		}
 	}
-	if sw != nil && sw.basicPlain[0] != "" {
+	if m.basic[0] != "" {
 		for _, enc := range base64Encoders {
-			m.add(enc(sw.basicPlain[0]), enc(sw.basicPlain[1]))
+			m.add(enc(m.basic[0]), enc(m.basic[1]))
 		}
 	}
 	// Longest first, so a header replaces a whole form before a shorter
 	// form that is a part of it (unpadded base64 in padded base64).
 	slices.SortStableFunc(m.forms, func(a, b maskForm) int { return len(b.secret) - len(a.secret) })
-	return m
+}
+
+// refresh builds the forms again when a set-credential came after the last
+// build, so an answer in flight is masked for the new secret too.
+func (m *mask) refresh() {
+	if m.s == nil || m.s.secretGen.Load() == m.gen {
+		return
+	}
+	m.s.secretMu.RLock()
+	defer m.s.secretMu.RUnlock()
+	m.build()
 }
 
 // add adds one form, once.
@@ -285,6 +320,7 @@ func (m *mask) held(b []byte) int {
 // text masks a header value or the reason phrase: whole forms become the
 // placeholder in the same form, and a cut-off start of a form becomes '*'.
 func (m *mask) text(v string) string {
+	m.refresh()
 	for _, f := range m.forms {
 		v = strings.ReplaceAll(v, string(f.secret), f.header)
 	}
@@ -343,6 +379,7 @@ func (mr *maskReader) Read(p []byte) (int, error) {
 		}
 		mr.pending = append(mr.pending, mr.buf[:n]...)
 		clear(mr.buf[:n])
+		mr.m.refresh()
 		if err != nil {
 			continue
 		}
@@ -382,6 +419,7 @@ type frameMasker struct {
 }
 
 func (fm *frameMasker) frame(p []byte) {
+	fm.m.refresh()
 	if len(p) == 0 || len(fm.m.forms) == 0 {
 		return
 	}

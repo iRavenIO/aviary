@@ -304,6 +304,7 @@ func readStart(r *wire.Reader) (wire.Start, error) {
 	}
 	s, ok := m.(wire.Start)
 	if !ok {
+		wire.WipeMessage(m)
 		return wire.Start{}, fmt.Errorf("the first control message is %s, not start", m.Type())
 	}
 	return s, nil
@@ -331,6 +332,9 @@ func controlLoop(r *wire.Reader) error {
 			// taken and ignored.
 			continue
 		}
+		// A frame that holds a secret (injector-config, set-credential) is
+		// not for av-netstack: wipe it before the run ends.
+		wire.WipeMessage(m)
 		return fmt.Errorf("unexpected control message %s", m.Type())
 	}
 }

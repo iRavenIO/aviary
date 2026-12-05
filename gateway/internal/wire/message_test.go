@@ -239,3 +239,72 @@ func TestCACertificateChannelAndCAKeyGone(t *testing.T) {
 		assertNoSecret(t, "ca-key error", err.Error())
 	}
 }
+
+func TestSetCredential(t *testing.T) {
+	// Round trip, with the secret intact, and the exact wire form.
+	payload, err := Encode(SetCredential{Slot: "anthropic", Secret: NewSecret([]byte(marker))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"version":1,"type":"set-credential","body":{"slot":"anthropic","secret":"` + marker + `"}}`
+	if string(payload) != want {
+		t.Fatalf("wire form %s", payload)
+	}
+	m, err := DecodeControl(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := m.(SetCredential)
+	if sc.Slot != "anthropic" || string(sc.Secret.Reveal()) != marker {
+		t.Fatal("set-credential changed on the wire")
+	}
+	sc.Wipe()
+	if bytes.Contains(sc.Secret.Reveal(), []byte(marker)) {
+		t.Fatal("Wipe left the secret")
+	}
+	WipeMessage(m)
+
+	// A control message only.
+	if _, err := DecodeRecord(frameOf("set-credential", `{"slot":"a","secret":"x"}`)); !errors.Is(err, ErrWrongChannel) {
+		t.Fatalf("set-credential on the record channel: %v", err)
+	}
+	if ChannelOf(TypeSetCredential) != ControlChannel {
+		t.Fatal("set-credential is not a control message")
+	}
+
+	// The limits of a credential entry of injector-config.
+	if _, err := DecodeControl(frameOf("set-credential", `{"slot":"a","secret":"`+strings.Repeat("x", MaxCredentialBytes)+`"}`)); err != nil {
+		t.Fatalf("a secret of the maximum length refused: %v", err)
+	}
+	bad := map[string]string{
+		"empty secret":     `{"slot":"a","secret":""}`,
+		"long secret":      `{"slot":"a","secret":"` + strings.Repeat("x", MaxCredentialBytes+1) + `"}`,
+		"control byte":     `{"slot":"a","secret":"ab\u0001"}`,
+		"new line":         `{"slot":"a","secret":"ab\n"}`,
+		"non ASCII":        `{"slot":"a","secret":"café"}`,
+		"missing secret":   `{"slot":"a"}`,
+		"missing slot":     `{"secret":"x"}`,
+		"empty slot":       `{"slot":"","secret":"x"}`,
+		"bad slot":         `{"slot":"A B","secret":"x"}`,
+		"long slot":        `{"slot":"` + strings.Repeat("a", MaxIdentifierBytes+1) + `","secret":"x"}`,
+		"extra field":      `{"slot":"a","secret":"x","placeholder":"avx_ph_a_0123456789abcdef"}`,
+		"secret not text":  `{"slot":"a","secret":1}`,
+		"null secret":      `{"slot":"a","secret":null}`,
+		"duplicate secret": `{"slot":"a","secret":"x","secret":"y"}`,
+	}
+	for name, body := range bad {
+		if _, err := DecodeControl(frameOf("set-credential", body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	for _, m := range []SetCredential{
+		{Slot: "a"},
+		{Slot: "a", Secret: NewSecret([]byte(strings.Repeat("x", MaxCredentialBytes+1)))},
+		{Slot: "a", Secret: NewSecret([]byte("a\x7f"))},
+		{Slot: "", Secret: NewSecret([]byte("x"))},
+	} {
+		if _, err := Encode(m); err == nil {
+			t.Errorf("encoded a bad set-credential (slot %q, %d bytes)", m.Slot, m.Secret.Len())
+		}
+	}
+}

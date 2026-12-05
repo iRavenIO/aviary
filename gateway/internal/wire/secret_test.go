@@ -36,9 +36,10 @@ func assertNoSecret(t *testing.T, where, out string) {
 
 func secretHolders(t *testing.T) []any {
 	inj := InjectorConfig{Credentials: []Credential{sampleCredential()}}
+	sc := SetCredential{Slot: "anthropic", Secret: NewSecret([]byte(marker))}
 	return []any{
 		NewSecret([]byte(marker)), sampleCredential(), inj, &inj,
-		[]Message{inj}, map[string]any{"m": inj},
+		[]Message{inj}, map[string]any{"m": inj}, sc, &sc, []Message{sc},
 	}
 }
 
@@ -117,6 +118,12 @@ func TestErrorTextsCarryNoSecret(t *testing.T) {
 		[]byte(`{"version":1,"type":"stop","body":{"reason":"` + marker + `\u0000"}}`),
 		[]byte(`{"version":1,"type":"stop","body":{"reason":"` + marker + `"}} ` + marker),
 		[]byte(marker),
+		frameOf("set-credential", `{"slot":"a","secret":"`+marker+`\r\n"}`),
+		frameOf("set-credential", `{"slot":"a","secret":"`+strings.Repeat(marker, MaxCredentialBytes/len(marker)+1)+`"}`),
+		frameOf("set-credential", `{"slot":"`+marker+`","secret":"`+marker+`"}`),
+		frameOf("set-credential", `{"slot":"a","secret":"`+marker+`","`+marker+`":1}`),
+		frameOf("set-credential", `{"slot":"a","secret":["`+marker+`"]}`),
+		frameOf("set-credential", `{"slot":"a","secret":"`+marker+`","secret":"`+marker+`"}`),
 	}
 	for i, f := range frames {
 		_, errC := DecodeControl(f)
@@ -133,6 +140,8 @@ func TestErrorTextsCarryNoSecret(t *testing.T) {
 	for _, m := range []Message{
 		InjectorConfig{Credentials: []Credential{{Slot: "a", Kind: "header", Header: "x-api-key", Placeholder: "avx_ph_a_0123456789abcdef", Secret: NewSecret([]byte(marker + "\n"))}}},
 		CACertificate{Certificate: marker},
+		SetCredential{Slot: "a", Secret: NewSecret([]byte(marker + "\n"))},
+		SetCredential{Slot: "a b", Secret: NewSecret([]byte(marker))},
 	} {
 		_, err := Encode(m)
 		if err == nil {

@@ -1163,3 +1163,23 @@ of another program is narrow by design: one item, one field, at the start of a r
 
 Not exercised: the real Keychain. Whether the read without a prompt works on an item that
 Claude Code made is for the owner's test (test plan, section 29).
+
+### C54. The control frame `set-credential` (spec 10.7; C53)
+
+Found: the token of a linked sign-in (C53) lives a few hours, and the injector takes its
+credentials once, in `injector-config`. A long run would lose its sign-in.
+
+Change: after the start the daemon may send `av-injector` the control frame
+`{"version":1,"type":"set-credential","body":{"slot":"<name>","secret":"<value>"}}`. It
+replaces the secret of one slot. The slot must be one that `injector-config` named, and the
+secret passes the checks of a secret there; a refused frame fails the run. Hosts, header
+form and rules of the slot do not change. `av-proxy` and `av-netstack` refuse the frame.
+The injector keeps the last 16 replaced secrets of a run and masks them in answers too, so
+an answer that echoes an old secret after a swap does not reach the VM. All of them are
+wiped at the end of the run. The daemon reads the linked item again five minutes before the
+token ends and sends the frame when the item holds a newer token.
+
+Reason: one narrow frame keeps the rule that a second `injector-config` is an error.
+
+Known limits, as before this change: the copies of a secret in a request and in the
+decoder's string are not wiped by the program.

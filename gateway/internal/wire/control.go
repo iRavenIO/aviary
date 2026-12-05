@@ -335,20 +335,29 @@ func (c Credential) validate(f string) error {
 	if len(c.Placeholder) < MinPlaceholderBytes || strings.ContainsAny(c.Placeholder, " :") {
 		return invalid(f+".placeholder", "shorter than %d bytes, or holds a space or colon", MinPlaceholderBytes)
 	}
-	if c.Secret.Len() == 0 {
-		return invalid(f+".secret", "empty")
+	if err := checkSecret(f+".secret", c.Secret); err != nil {
+		return err
 	}
-	if c.Secret.Len() > MaxCredentialBytes {
-		return invalid(f+".secret", "longer than %d bytes", MaxCredentialBytes)
+	if c.Secret.Len() > 0 && string(c.Secret.Reveal()) == c.Placeholder {
+		return invalid(f+".secret", "equals the placeholder")
+	}
+	return nil
+}
+
+// checkSecret applies the checks of a credential secret: not empty, at most
+// MaxCredentialBytes, printable ASCII. The error never quotes the value.
+func checkSecret(f string, s Secret) error {
+	if s.Len() == 0 {
+		return invalid(f, "empty")
+	}
+	if s.Len() > MaxCredentialBytes {
+		return invalid(f, "longer than %d bytes", MaxCredentialBytes)
 	}
 	// A secret goes into a header: a control character there would split
 	// the request. A colon would split a basic auth pair only in the user
 	// part, so it is allowed in the password.
-	if !asciiPrintable(string(c.Secret.Reveal())) {
-		return invalid(f+".secret", "a byte outside printable ASCII")
-	}
-	if c.Secret.Len() > 0 && string(c.Secret.Reveal()) == c.Placeholder {
-		return invalid(f+".secret", "equals the placeholder")
+	if !asciiPrintable(string(s.Reveal())) {
+		return invalid(f, "a byte outside printable ASCII")
 	}
 	return nil
 }
@@ -435,4 +444,65 @@ func decodeInjectorConfig(body []byte) (Message, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// SetCredential replaces the secret of one credential slot of the run, after
+// the start (premium plan A4, task R1): a linked sign-in token expires during
+// a run. Slot and Secret have the form and the limits of one entry of
+// InjectorConfig. The slot must be one the injector-config frame named; the
+// injector checks that and that the secret is not the slot's placeholder,
+// which the frame does not carry. Nothing else of the slot changes.
+type SetCredential struct {
+	Slot   string
+	Secret Secret
+}
+
+type setCredentialWire struct {
+	Slot   string `json:"slot"`
+	Secret string `json:"secret"`
+}
+
+// Type returns TypeSetCredential.
+func (SetCredential) Type() Type { return TypeSetCredential }
+
+// Validate checks the message with the checks of a credential entry of
+// InjectorConfig.
+func (m SetCredential) Validate() error {
+	if err := checkIdentifier("slot", m.Slot, true); err != nil {
+		return err
+	}
+	return checkSecret("secret", m.Secret)
+}
+
+// Wipe overwrites the secret of the message.
+func (m SetCredential) Wipe() { m.Secret.Wipe() }
+
+func (m SetCredential) wireBody() any {
+	return setCredentialWire{Slot: m.Slot, Secret: string(m.Secret.Reveal())}
+}
+
+func decodeSetCredential(body []byte) (Message, error) {
+	var w setCredentialWire
+	if err := decodeStrict(body, &w); err != nil {
+		return nil, err
+	}
+	m := SetCredential{Slot: w.Slot, Secret: Secret{b: []byte(w.Secret)}}
+	if err := m.Validate(); err != nil {
+		m.Wipe()
+		return nil, err
+	}
+	return m, nil
+}
+
+// Wiper is a message that holds a secret.
+type Wiper interface {
+	Wipe()
+}
+
+// WipeMessage wipes the secrets of m, if it holds any. A helper calls it on
+// every message it refuses or does not take.
+func WipeMessage(m Message) {
+	if w, ok := m.(Wiper); ok {
+		w.Wipe()
+	}
 }

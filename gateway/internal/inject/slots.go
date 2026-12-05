@@ -31,6 +31,10 @@ type slot struct {
 	prefix      string
 	placeholder string
 	secret      []byte
+	// past holds the secrets set-credential replaced in this run, oldest
+	// first, so an answer that echoes one is still masked (task R1). It is
+	// guarded by Server.secretMu and wiped at the end of the run.
+	past [][]byte
 }
 
 // Fixed reasons. They go into answers to av-proxy, records and log lines.
@@ -93,6 +97,7 @@ type swap struct {
 //     than the slot's is a foreign credential (spec 7.8, survey G22).
 //
 // A request on a credential rule with no credential field gets no secret.
+// The caller holds s.secretMu for reading.
 func (s *Server) checkCredentials(st *state, req *httpcanon.Request, d policy.Decision) verdict {
 	var sl *slot
 	if d.Credential != "" {

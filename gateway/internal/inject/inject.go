@@ -18,6 +18,7 @@
 package inject
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -63,6 +64,9 @@ const (
 	IdleTimeout = 10 * time.Minute
 	// StopGrace bounds the wait for open exchanges to end after a stop.
 	StopGrace = 5 * time.Second
+	// MaxPastSecrets bounds the replaced secrets a slot keeps for the mask
+	// (task R1).
+	MaxPastSecrets = 16
 )
 
 // Errors that end Run. None of them carries a byte of a frame.
@@ -140,7 +144,9 @@ type Server struct {
 	ids     atomic.Uint64
 
 	// slots, guard and fw are set once, before st is first stored, and only
-	// read after that.
+	// read after that. The secret of a slot is the exception: set-credential
+	// replaces it during the run, so it is read and written only under
+	// secretMu.
 	slots   map[string]*slot
 	needles [][]byte
 	guard   *netcheck.Guard
@@ -149,6 +155,13 @@ type Server struct {
 	// guard and fw.
 	bypass []string
 	st     atomic.Pointer[state]
+	// secretMu guards the secret and past fields of every slot (task R1). A
+	// request holds the read lock while it copies the secret into its swap
+	// and its mask, so the two always see the same secret. secretGen counts
+	// the swaps; it changes only under the write lock, and a mask in use
+	// takes the new secrets when it sees a new count.
+	secretMu  sync.RWMutex
+	secretGen atomic.Uint64
 
 	// nat64 holds the network's NAT64 prefixes, learned for the firewall
 	// until nat64Until (review 2, M-1).
@@ -304,6 +317,14 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 				s.log.Error("set-mode refused", "reason", err.Error())
 				return fmt.Errorf("%w: set-mode: %w", ErrControlFrame, err)
 			}
+		case wire.SetCredential:
+			err := s.setCredential(v)
+			v.Wipe()
+			if err != nil {
+				s.log.Error("set-credential refused", "slot", v.Slot, "reason", err.Error())
+				return fmt.Errorf("%w: set-credential: %w", ErrControlFrame, err)
+			}
+			s.log.Info("credential replaced", "slot", v.Slot)
 		case wire.Stop:
 			return nil
 		case wire.InjectorConfig:
@@ -331,10 +352,55 @@ func controlError(err error) error {
 	return fmt.Errorf("%w: %w", ErrControlFrame, err)
 }
 
-func wipeMessage(m wire.Message) {
-	if v, ok := m.(wire.InjectorConfig); ok {
-		v.Wipe()
+func wipeMessage(m wire.Message) { wire.WipeMessage(m) }
+
+// setCredential replaces the secret of one slot of the injector-config frame
+// (task R1). The new secret is copied; the caller wipes the frame's own. The
+// slot's kind, header, prefix, placeholder and host stay. A request decided
+// before the swap keeps the secret it copied; one after it gets the new one.
+// The old secret moves to the slot's past secrets, which every answer is
+// still masked for, and is wiped at the end of the run. An error means the
+// frame is refused and nothing changed; its text never holds the secret.
+func (s *Server) setCredential(m wire.SetCredential) error {
+	sl := s.slots[m.Slot]
+	if sl == nil {
+		return errors.New("the injector-config frame named no such slot")
 	}
+	// The wire checked the length and the bytes, as for injector-config;
+	// the placeholder check of a config entry needs the slot.
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	if string(m.Secret.Reveal()) == sl.placeholder {
+		return errors.New("secret equals the placeholder")
+	}
+	next := slices.Clone(m.Secret.Reveal())
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
+	old := sl.secret
+	sl.secret = next
+	// No duplicates: the current secret is not kept as a past one, and a
+	// past one is kept once.
+	sl.past = slices.DeleteFunc(sl.past, func(p []byte) bool {
+		if bytes.Equal(p, next) {
+			clear(p)
+			return true
+		}
+		return false
+	})
+	if bytes.Equal(old, next) || slices.ContainsFunc(sl.past, func(p []byte) bool { return bytes.Equal(p, old) }) {
+		clear(old)
+	} else {
+		sl.past = append(sl.past, old)
+	}
+	// The list holds at most MaxPastSecrets: the oldest is wiped and dropped,
+	// so an answer that echoes it is no longer masked.
+	for len(sl.past) > MaxPastSecrets {
+		clear(sl.past[0])
+		sl.past = append(sl.past[:0:0], sl.past[1:]...)
+	}
+	s.secretGen.Add(1)
+	return nil
 }
 
 // configure takes the slots and the allowPrivate ranges of the config
@@ -674,8 +740,13 @@ func (s *Server) wipe() {
 	if s.st.Load() == nil {
 		return
 	}
+	s.secretMu.Lock()
+	defer s.secretMu.Unlock()
 	for _, sl := range s.slots {
 		clear(sl.secret)
+		for _, p := range sl.past {
+			clear(p)
+		}
 	}
 }
 

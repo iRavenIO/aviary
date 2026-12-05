@@ -1,17 +1,22 @@
 package inject
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"gitlab.com/koushamad/aviary/gateway/internal/netcheck"
+	"gitlab.com/koushamad/aviary/gateway/internal/proxy"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
@@ -504,4 +509,393 @@ func TestStreamsLost(t *testing.T) {
 	if err := e.wait(); !errors.Is(err, ErrStreamsLost) {
 		t.Fatalf("err %v", err)
 	}
+}
+
+// rotatedMarker is the secret a set-credential frame brings (task R1).
+const rotatedMarker = "ROTATEDMARK-4b8e21"
+
+// echoEnv serves answers that echo the authorization header the upstream got,
+// so a test sees what was sent and that the answer is masked.
+func echoEnv(t *testing.T) *env {
+	t.Helper()
+	c := newCerts(t)
+	up := &upstream{cert: &c.good, answer: func(r *http.Request, _ []byte) string {
+		v := r.Header.Get("Authorization")
+		return "HTTP/1.1 200 OK\r\nx-echo: " + v + "\r\ncontent-length: 2\r\n\r\nok"
+	}}
+	return newEnv(t, up, envOptions{roots: c.roots})
+}
+
+// replaced waits until n set-credential frames were applied.
+func (e *env) replaced(n int) {
+	e.t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); strings.Count(string(e.logs.Bytes()), "credential replaced") < n; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			e.t.Fatalf("set-credential not applied; logs %s", e.logs.Bytes())
+		}
+	}
+}
+
+// noRotated asserts that the new secret is in no log line, record, answer or
+// error.
+func (e *env) noRotated(runErr error) {
+	e.t.Helper()
+	if bytes.Contains(e.logs.Bytes(), []byte(rotatedMarker)) || bytes.Contains(e.records.Bytes(), []byte(rotatedMarker)) {
+		e.t.Fatal("the new secret is in a log line or a record")
+	}
+	if runErr != nil && strings.Contains(runErr.Error(), rotatedMarker) {
+		e.t.Fatal("the new secret is in the error of Run")
+	}
+	for _, a := range e.answers {
+		if bytes.Contains(a, []byte(rotatedMarker)) {
+			e.t.Fatal("the new secret is in an answer to av-proxy")
+		}
+	}
+}
+
+func TestSetCredentialSwapsTheSecret(t *testing.T) {
+	e := echoEnv(t)
+	e.start(wire.ModeAllowlist)
+	before := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), apiGet)
+	if status(t, before) != 200 {
+		t.Fatalf("request before the swap: %q", before)
+	}
+	e.srv.secretMu.RLock()
+	old := e.srv.slots[apiSlot].secret
+	e.srv.secretMu.RUnlock()
+	gotBefore := e.up.got()
+
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker))})
+	e.replaced(1)
+	// The old secret is kept for the mask until the end of the run.
+	if string(old) != secretMarker {
+		t.Fatal("the old secret was changed during the run")
+	}
+	after := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), apiGet)
+	if status(t, after) != 200 {
+		t.Fatalf("request after the swap: %q", after)
+	}
+	// The answer echoes the new secret and is masked with the placeholder.
+	if !strings.Contains(after, "x-echo: "+apiPrefix+apiPlaceholder) {
+		t.Fatalf("answer not masked: %q", after)
+	}
+	// Other slots, hosts and rules are as they were.
+	git := "GET /r HTTP/1.1\r\nhost: " + gitHost + "\r\nauthorization: " + gitBasic("kim", gitPlaceholder) + "\r\n\r\n"
+	if status(t, e.do(header("https", gitHost, 443, ruleGit, gitSlot), git)) != 200 {
+		t.Fatal("the git slot broke")
+	}
+	if out := e.do(header("https", plainHost, 443, ruleOpen, ""), "GET / HTTP/1.1\r\nhost: "+plainHost+"\r\nauthorization: "+apiPrefix+apiPlaceholder+"\r\n\r\n"); status(t, out) == 200 {
+		t.Fatal("the placeholder went to a host the slot does not name")
+	}
+	if e.srv.st.Load().slotHost[apiSlot] != apiHost || e.srv.slots[apiSlot].prefix != apiPrefix || e.srv.slots[apiSlot].header != "authorization" {
+		t.Fatal("the slot changed beyond its secret")
+	}
+	err := e.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.noRotated(err)
+	if !bytes.Equal(old, make([]byte, len(old))) {
+		t.Fatal("the old secret was not wiped at the end of the run")
+	}
+	got := e.up.got()
+	if !strings.Contains(gotBefore, "authorization: "+apiPrefix+secretMarker+"\r\n") {
+		t.Fatalf("the request before the swap did not carry the old secret: %q", gotBefore)
+	}
+	afterSwap := got[len(gotBefore):]
+	if !strings.Contains(afterSwap, "authorization: "+apiPrefix+rotatedMarker+"\r\n") {
+		t.Fatalf("the request after the swap did not carry the new secret: %q", afterSwap)
+	}
+	if strings.Contains(afterSwap, secretMarker+"\r\n") {
+		t.Fatal("the old secret was sent after the swap")
+	}
+	if !strings.Contains(string(e.logs.Bytes()), "slot="+apiSlot) {
+		t.Fatalf("the log line does not name the slot: %s", e.logs.Bytes())
+	}
+}
+
+// Requests in flight while the secret changes: each answer is masked with the
+// secret its own request carried, and -race sees no data race.
+func TestSetCredentialWhileRequestsRun(t *testing.T) {
+	e := echoEnv(t)
+	e.start(wire.ModeAllowlist)
+	head, err := header("https", apiHost, 443, ruleAPI, apiSlot).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workers, each, swaps = 4, 10, 20
+	answers := make(chan string, workers*each)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < each; i++ {
+				client, server := net.Pipe()
+				e.src.ch <- server
+				go func() { _, _ = client.Write(append(append([]byte(nil), head...), apiGet...)) }()
+				_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
+				out, _ := io.ReadAll(client)
+				_ = client.Close()
+				answers <- string(out)
+			}
+		}()
+	}
+	for i := 0; i < swaps; i++ {
+		e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker + "-" + itoa(i)))})
+	}
+	e.replaced(swaps)
+	wg.Wait()
+	close(answers)
+	for out := range answers {
+		if status(t, out) != 200 || !strings.Contains(out, "x-echo: "+apiPrefix+apiPlaceholder) {
+			t.Fatalf("answer: %q", out)
+		}
+		e.answers = append(e.answers, []byte(out))
+	}
+	err = e.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.noRotated(err)
+}
+
+// Security negative tests: a set-credential that names an unknown slot, that
+// carries a bad secret, or that comes before the start fails the run, and the
+// secret shows nowhere.
+func TestSetCredentialRefused(t *testing.T) {
+	frame := func(body string) []byte {
+		return []byte(`{"version":1,"type":"set-credential","body":` + body + `}`)
+	}
+	afterStart := map[string]struct {
+		raw  []byte
+		msg  wire.Message
+		slot string
+	}{
+		"unknown slot":       {msg: wire.SetCredential{Slot: "nosuchslot", Secret: wire.NewSecret([]byte(rotatedMarker))}, slot: "nosuchslot"},
+		"secret placeholder": {msg: wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(apiPlaceholder))}, slot: apiSlot},
+		"empty secret":       {raw: frame(`{"slot":"api","secret":""}`)},
+		"over-long secret":   {raw: frame(`{"slot":"api","secret":"` + strings.Repeat(rotatedMarker, wire.MaxCredentialBytes/len(rotatedMarker)+1) + `"}`)},
+		"control byte":       {raw: frame(`{"slot":"api","secret":"` + rotatedMarker + `\r\nx-evil: 1"}`)},
+	}
+	for name, c := range afterStart {
+		e := echoEnv(t)
+		e.start(wire.ModeAllowlist)
+		if c.msg != nil {
+			e.send(c.msg)
+		} else {
+			go func() { _ = e.cw.WriteFrame(c.raw) }()
+		}
+		err := e.wait()
+		if !errors.Is(err, ErrControlFrame) {
+			t.Fatalf("%s: err %v", name, err)
+		}
+		e.noRotated(err)
+		if c.slot != "" && !strings.Contains(string(e.logs.Bytes()), "set-credential refused") {
+			t.Fatalf("%s: no log line; logs %s", name, e.logs.Bytes())
+		}
+		if c.slot != "" && !strings.Contains(string(e.logs.Bytes()), "slot="+c.slot) {
+			t.Fatalf("%s: the log line does not name the slot", name)
+		}
+		if strings.Contains(string(e.logs.Bytes()), "credential replaced") {
+			t.Fatalf("%s: a refused secret was taken", name)
+		}
+	}
+
+	// Before the start: refused as any frame out of order.
+	e := newEnv(t, nil, envOptions{})
+	e.send(testConfig())
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker))})
+	err := e.wait()
+	if !errors.Is(err, ErrStartSecond) {
+		t.Fatalf("before start: err %v", err)
+	}
+	e.noRotated(err)
+	// Before the config.
+	e = newEnv(t, nil, envOptions{})
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker))})
+	err = e.wait()
+	if !errors.Is(err, ErrConfigFirst) {
+		t.Fatalf("before config: err %v", err)
+	}
+	e.noRotated(err)
+}
+
+// open sends one stream and returns the client end, for a test that reads the
+// answer in parts. The caller closes it.
+func (e *env) open(head proxy.InjectorHeader, raw string) net.Conn {
+	e.t.Helper()
+	b, err := head.Marshal()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	client, server := net.Pipe()
+	e.src.ch <- server
+	go func() { _, _ = client.Write(append(b, raw...)) }()
+	_ = client.SetReadDeadline(time.Now().Add(10 * time.Second))
+	return client
+}
+
+// readAll reads the rest of an answer from open and keeps it for checkNoSecret.
+func (e *env) readAll(c net.Conn, prefix []byte) string {
+	e.t.Helper()
+	rest, _ := io.ReadAll(c)
+	_ = c.Close()
+	out := append(append([]byte(nil), prefix...), rest...)
+	e.answers = append(e.answers, out)
+	return string(out)
+}
+
+func noMarker(t *testing.T, where, out string, markers ...string) {
+	t.Helper()
+	for _, m := range append(markers, secretMarker, rotatedMarker) {
+		if strings.Contains(out, m) {
+			t.Fatalf("%s: a secret reached the client: %q", where, out)
+		}
+	}
+}
+
+// (a) The upstream holds its answer until a swap is applied, then echoes the
+// old and the new secret. Neither reaches the client.
+func TestSetCredentialAnswerHeldOverTheSwap(t *testing.T) {
+	arrived, swapped := make(chan struct{}), make(chan struct{})
+	c := newCerts(t)
+	body := "old=" + secretMarker + " new=" + rotatedMarker
+	up := &upstream{cert: &c.good, answer: func(*http.Request, []byte) string {
+		close(arrived)
+		<-swapped
+		return "HTTP/1.1 200 " + rotatedMarker + "\r\nx-old: " + secretMarker + "\r\nx-new: " + rotatedMarker +
+			"\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
+	}}
+	e := newEnv(t, up, envOptions{roots: c.roots})
+	e.start(wire.ModeAllowlist)
+	conn := e.open(header("https", apiHost, 443, ruleAPI, apiSlot), apiGet)
+	<-arrived
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker))})
+	e.replaced(1)
+	close(swapped)
+	out := e.readAll(conn, nil)
+	if status(t, out) != 200 || !strings.Contains(out, "x-new: "+apiPlaceholder) || !strings.Contains(out, "x-old: "+apiPlaceholder) {
+		t.Fatalf("answer: %q", out)
+	}
+	noMarker(t, "held answer", out)
+	err := e.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.noRotated(err)
+}
+
+// (b) A streamed answer that began before the swap and echoes the old and the
+// new secret after it is masked.
+func TestSetCredentialStreamedAnswerOverTheSwap(t *testing.T) {
+	swapped := make(chan struct{})
+	c := newCerts(t)
+	first := "first part\n"
+	second := "old=" + secretMarker + " new=" + rotatedMarker + "\n"
+	up := &upstream{cert: &c.good, write: func(w io.Writer, _ *http.Request) {
+		_, _ = io.WriteString(w, "HTTP/1.1 200 OK\r\ncontent-length: "+itoa(len(first)+len(second))+"\r\n\r\n"+first)
+		<-swapped
+		_, _ = io.WriteString(w, second)
+	}}
+	e := newEnv(t, up, envOptions{roots: c.roots})
+	e.start(wire.ModeAllowlist)
+	conn := e.open(header("https", apiHost, 443, ruleAPI, apiSlot), apiGet)
+	// Read until the first part has reached the client: the answer began.
+	var seen []byte
+	buf := make([]byte, 4096)
+	for !bytes.Contains(seen, []byte(first)) {
+		n, err := conn.Read(buf)
+		if err != nil {
+			t.Fatalf("first part: %v (%q)", err, seen)
+		}
+		seen = append(seen, buf[:n]...)
+	}
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker))})
+	e.replaced(1)
+	close(swapped)
+	out := e.readAll(conn, seen)
+	if !strings.Contains(out, "old="+strings.Repeat("*", len(secretMarker))) || !strings.Contains(out, "new="+strings.Repeat("*", len(rotatedMarker))) {
+		t.Fatalf("answer not masked: %q", out)
+	}
+	noMarker(t, "streamed answer", out)
+	err := e.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.noRotated(err)
+}
+
+// (c) An answer to a request after the swap that echoes the old secret is
+// masked.
+func TestSetCredentialOldSecretMaskedAfterTheSwap(t *testing.T) {
+	c := newCerts(t)
+	body := "old=" + secretMarker
+	up := &upstream{cert: &c.good, answer: func(*http.Request, []byte) string {
+		return "HTTP/1.1 200 OK\r\nx-old: " + apiPrefix + secretMarker + "\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
+	}}
+	e := newEnv(t, up, envOptions{roots: c.roots})
+	e.start(wire.ModeAllowlist)
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotatedMarker))})
+	e.replaced(1)
+	out := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), apiGet)
+	if status(t, out) != 200 || !strings.Contains(out, "x-old: "+apiPrefix+apiPlaceholder) || !strings.Contains(out, "old="+strings.Repeat("*", len(secretMarker))) {
+		t.Fatalf("answer: %q", out)
+	}
+	noMarker(t, "answer after the swap", out)
+	err := e.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.noRotated(err)
+}
+
+// (d) The cap: after 17 swaps the slot keeps the 16 newest past secrets, an
+// answer that echoes any of them is masked, and the oldest is wiped.
+func TestSetCredentialPastSecretsCap(t *testing.T) {
+	const swaps = MaxPastSecrets + 1
+	rotated := func(i int) string { return rotatedMarker + "-" + itoa(i) }
+	c := newCerts(t)
+	var body strings.Builder
+	for i := 0; i < swaps; i++ {
+		body.WriteString(rotated(i) + "\n")
+	}
+	up := &upstream{cert: &c.good, answer: func(*http.Request, []byte) string {
+		return "HTTP/1.1 200 OK\r\ncontent-length: " + itoa(body.Len()) + "\r\n\r\n" + body.String()
+	}}
+	e := newEnv(t, up, envOptions{roots: c.roots})
+	e.start(wire.ModeAllowlist)
+	e.srv.secretMu.RLock()
+	first := e.srv.slots[apiSlot].secret
+	e.srv.secretMu.RUnlock()
+	for i := 0; i < swaps; i++ {
+		e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotated(i)))})
+	}
+	e.replaced(swaps)
+	// A swap to a secret the slot holds already stores no duplicate.
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotated(swaps - 1)))})
+	e.send(wire.SetCredential{Slot: apiSlot, Secret: wire.NewSecret([]byte(rotated(swaps - 1)))})
+	e.replaced(swaps + 2)
+	e.srv.secretMu.RLock()
+	past := make([]string, 0, len(e.srv.slots[apiSlot].past))
+	for _, p := range e.srv.slots[apiSlot].past {
+		past = append(past, string(p))
+	}
+	e.srv.secretMu.RUnlock()
+	if len(past) != MaxPastSecrets || past[0] != rotated(0) || past[len(past)-1] != rotated(swaps-2) {
+		t.Fatalf("past secrets: %d", len(past))
+	}
+	if !bytes.Equal(first, make([]byte, len(first))) {
+		t.Fatal("the dropped oldest secret was not wiped")
+	}
+	out := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), apiGet)
+	if status(t, out) != 200 || strings.Count(out, strings.Repeat("*", len(rotated(0)))) != swaps {
+		t.Fatalf("answer: %q", out)
+	}
+	noMarker(t, "cap", out)
+	err := e.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.noRotated(err)
 }

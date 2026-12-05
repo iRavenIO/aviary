@@ -96,7 +96,15 @@ func (s *Server) serve(c net.Conn) {
 	ex.rec.RuleID = d.RuleID
 	ex.slot = d.Credential
 
+	// The swap and the mask copy the secret under one read lock, so a
+	// set-credential between them cannot leave an answer unmasked (task R1).
+	s.secretMu.RLock()
 	v := s.checkCredentials(st, req, d)
+	var mk *mask
+	if v.status == 0 {
+		mk = s.maskFor(v.swap)
+	}
+	s.secretMu.RUnlock()
 	if v.status != 0 {
 		ex.refuse(v.status, v.reason)
 		if v.alert != "" {
@@ -127,7 +135,7 @@ func (s *Server) serve(c net.Conn) {
 	if d.MaxRequestBytes != policy.NoLimit && req.ContentLength == httpcanon.UnknownLength {
 		req.Body = &limitReader{r: req.Body, left: d.MaxRequestBytes}
 	}
-	ex.forward(req, s.maskFor(v.swap), v.swap != nil)
+	ex.forward(req, mk, v.swap != nil)
 }
 
 // compressed reports whether an answer carries a content-encoding other than

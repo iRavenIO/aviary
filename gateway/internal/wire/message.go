@@ -27,6 +27,9 @@ const (
 	TypeRemoveRule Type = "remove-rule"
 	// TypeSetMode switches the network mode of the run (amendment C17).
 	TypeSetMode Type = "set-mode"
+	// TypeSetCredential replaces the secret of one credential slot of
+	// av-injector during the run (premium plan A4, task R1).
+	TypeSetCredential Type = "set-credential"
 	// TypeStop asks the helper to finish and exit.
 	TypeStop Type = "stop"
 )
@@ -99,6 +102,7 @@ var registry = map[Type]entry{
 	TypeAllowRule:      {ControlChannel, decodePlain[AllowRule]},
 	TypeRemoveRule:     {ControlChannel, decodePlain[RemoveRule]},
 	TypeSetMode:        {ControlChannel, decodePlain[SetMode]},
+	TypeSetCredential:  {ControlChannel, decodeSetCredential},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
 	TypeBlockRanges:    {ControlChannel, decodePlain[BlockRanges]},
 	TypeConnection:     {RecordChannel, decodePlain[Connection]},

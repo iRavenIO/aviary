@@ -366,11 +366,9 @@ func controlError(err error) error {
 	return fmt.Errorf("%w: %w", ErrControlFrame, err)
 }
 
-func wipeMessage(m wire.Message) {
-	if v, ok := m.(wire.InjectorConfig); ok {
-		v.Wipe()
-	}
-}
+// wipeMessage wipes a frame that holds a secret (injector-config,
+// set-credential); av-proxy takes neither.
+func wipeMessage(m wire.Message) { wire.WipeMessage(m) }
 
 func policyFromStart(m wire.Start) (*policy.Policy, error) {
 	p := &policy.Policy{Mode: policy.Mode(m.Mode)}

@@ -543,3 +543,23 @@ func TestGoneProxyChannelEndsTheRun(t *testing.T) {
 		t.Errorf("no reason in the log: %s", s.stderr.String())
 	}
 }
+
+// Task R1: av-netstack takes no set-credential frame, before or after start.
+// The run ends with an error and the secret shows in no log line.
+func TestSetCredentialEndsTheRun(t *testing.T) {
+	const rotated = "ROTATEDMARK-4b8e21"
+	for _, afterStart := range []bool{false, true} {
+		s := startNetstack(t)
+		if afterStart {
+			s.send(t, startMessage())
+			s.waitReady(t)
+		}
+		s.send(t, wire.SetCredential{Slot: "api", Secret: wire.NewSecret([]byte(rotated))})
+		if code := s.wait(t); code != 1 {
+			t.Fatalf("after start %v: exit code %d, want 1", afterStart, code)
+		}
+		if strings.Contains(s.stderr.String(), rotated) {
+			t.Fatal("the secret of a set-credential frame is in the log")
+		}
+	}
+}
