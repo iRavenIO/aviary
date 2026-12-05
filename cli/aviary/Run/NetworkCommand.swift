@@ -1,0 +1,164 @@
+import ArgumentParser
+import AviaryKit
+import Foundation
+
+/// `aviary network` (premium plan, task C6): the hosts the runs of all agents reached, from the
+/// network events of `allEvents` (`networkOnly`), most requests first.
+struct NetworkCommand: ContextCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "network", abstract: "List the hosts the runs of all agents reached.")
+
+    /// Events per call.
+    static let pageSize = AllEventsRequest.defaultLimit
+    /// The most calls one listing makes.
+    static let maxPages = 10
+    /// The most events one listing reads: ten pages.
+    static let maxEvents = pageSize * maxPages
+    /// The longest host kept, as the app keeps it (`EventRows.hostLimit`).
+    static let hostLimit = 255
+
+    @OptionGroup var filters: AllAgentsFilters
+
+    @Flag(help: "Only the hosts with at least one blocked request.")
+    var blocked = false
+
+    @Option(
+        parsing: .unconditional,
+        help: ArgumentHelp(
+            "The most network events to read, 1 to 2000 (default 2000).", valueName: "n"))
+    var limit: String?
+
+    func perform(in context: CLIContext) async -> Int32 {
+        await perform(in: context, services: .live(context: context))
+    }
+
+    func perform(in context: CLIContext, services: ListServices) async -> Int32 {
+        var request: AllEventsRequest
+        switch filters.request(now: services.now()) {
+        case .success(let made): request = made
+        case .failure(let refusal): return ListSupport.refuse(refusal, context: context)
+        }
+        let wanted: Int
+        switch ListSupport.limit(limit, default: Self.maxEvents, max: Self.maxEvents) {
+        case .success(let value): wanted = value
+        case .failure(let refusal): return ListSupport.refuse(refusal, context: context)
+        }
+        request.networkOnly = true
+        let connection: DaemonConnection
+        switch await ListSupport.connect(services.launcher, context: context) {
+        case .success(let made): connection = made
+        case .failure(let failure): return failure.status
+        }
+        defer { connection.close() }
+        var items: [AllEventsItem] = []
+        var cut = false
+        do {
+            for _ in 0..<Self.maxPages {
+                request.limit = min(Self.pageSize, wanted - items.count)
+                let page = try await connection.allEvents(request)
+                items += page.items.prefix(wanted - items.count)
+                // Older events are left unread when the last page read still had a next one.
+                cut = page.nextCursor != nil && !page.items.isEmpty
+                guard cut, items.count < wanted else { break }
+                request.cursor = page.nextCursor
+            }
+        } catch {
+            return ListSupport.report(
+                error, what: "the network events could not be read.", context: context)
+        }
+        var rows = Self.hostRows(items)
+        if blocked { rows = rows.filter { $0.blocked > 0 } }
+        if filters.json {
+            do {
+                context.print(
+                    try ListSupport.json(NetworkJSON(hosts: rows, events: items.count, cut: cut)))
+            } catch {
+                context.printError(RunText.prefix + "the hosts could not be written as JSON.")
+                return ExitStatus.failure
+            }
+        } else {
+            context.print(Self.text(rows, timeZone: services.timeZone))
+            if cut {
+                context.print(
+                    "Only the newest \(items.count) network events were read; older ones are "
+                        + "not counted. Narrow --since, --agent or --project to see them.")
+            }
+        }
+        return ExitStatus.valid
+    }
+
+    /// One host: its requests over the events read.
+    struct HostRow: Encodable, Equatable {
+        var host: String
+        var requests: Int
+        var blocked: Int
+        var agents: [String]
+        var lastTs: EpochMicroseconds
+    }
+
+    /// The hosts of `items`, most requests first, then by host.
+    // This mirrors the app's `AllNetworkModel.hostRows` (apps/Aviary/Core/Sources/
+    // AllNetworkModel.swift) and `NetworkMapModel.isConnection`: only `net` and `blocked` events
+    // are requests, a `dns` event is a lookup and adds nothing; an event is blocked when its kind
+    // or its status is `blocked`; the host is the `host` attribute, else the `address`, else
+    // "Unknown host", grouped without regard to case. The app sorts by the newest request; the
+    // CLI sorts by requests, as the task asks.
+    static func hostRows(_ items: [AllEventsItem]) -> [HostRow] {
+        var sums: [String: HostRow] = [:]
+        var agents: [String: Set<String>] = [:]
+        for item in items where item.event.kind == .net || item.event.kind == .blocked {
+            var host = String(attribute(item.event, "host").prefix(hostLimit))
+            if host.isEmpty { host = String(attribute(item.event, "address").prefix(hostLimit)) }
+            if host.isEmpty { host = "Unknown host" }
+            let key = host.lowercased()
+            var sum =
+                sums[key] ?? HostRow(host: host, requests: 0, blocked: 0, agents: [], lastTs: .min)
+            sum.requests += 1
+            if item.event.kind == .blocked || item.event.status == .blocked { sum.blocked += 1 }
+            sum.lastTs = max(sum.lastTs, item.event.ts)
+            sums[key] = sum
+            agents[key, default: []].insert(item.agentId)
+        }
+        return sums.map { key, sum in
+            var row = sum
+            row.agents = (agents[key] ?? []).sorted()
+            return row
+        }
+        .sorted { a, b in
+            a.requests != b.requests
+                ? a.requests > b.requests : a.host.lowercased() < b.host.lowercased()
+        }
+    }
+
+    /// A text attribute of the event, as the app reads it: a string, or a whole number.
+    private static func attribute(_ event: Event, _ key: String) -> String {
+        guard case .object(let object)? = event.attrs else { return "" }
+        switch object[key] {
+        case .string(let text)?: return text
+        case .int(let number)?: return String(number)
+        default: return ""
+        }
+    }
+
+    /// The host table. Hosts and agent ids come from the runs and are cleaned.
+    static func text(_ rows: [HostRow], timeZone: TimeZone) -> String {
+        guard !rows.isEmpty else { return "No network requests." }
+        let lines = rows.map { row -> [String] in
+            [
+                ListSupport.cell(row.host, limit: 60), String(row.requests), String(row.blocked),
+                ListSupport.timeText(row.lastTs, timeZone: timeZone),
+                ListSupport.cell(row.agents.joined(separator: ", "), limit: 80),
+            ]
+        }
+        return ListSupport.table([["HOST", "REQUESTS", "BLOCKED", "LAST", "AGENTS"]] + lines)
+    }
+}
+
+/// The JSON form of `aviary network`: the raw values, escaped by the encoder.
+struct NetworkJSON: Encodable {
+    var hosts: [NetworkCommand.HostRow]
+    /// The network events read.
+    var events: Int
+    /// True when older events were left unread.
+    var cut: Bool
+}

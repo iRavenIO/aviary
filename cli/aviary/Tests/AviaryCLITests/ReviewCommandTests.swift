@@ -45,7 +45,9 @@ extension RunWorld {
     @Test func parsesTheRunIdAndNothingElse() throws {
         let command = try AviaryCommand.parseAsRoot(["review", "run_1"])
         #expect((command as? ReviewCommand)?.runId == "run_1")
-        #expect(throws: (any Error).self) { try AviaryCommand.parseAsRoot(["review"]) }
+        // With no run the command lists the runs with changes (premium plan, task C6).
+        let bare = try AviaryCommand.parseAsRoot(["review"]) as? ReviewCommand
+        #expect(bare?.runId == nil && bare?.list == false)
         #expect(throws: (any Error).self) {
             try AviaryCommand.parseAsRoot(["review", "run_1", "--apply"])
         }

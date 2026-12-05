@@ -27,12 +27,14 @@ SUBCOMMANDS:
   stop                    Stop a run.
   attach                  Attach this terminal to a running run.
   credential              Store, list and remove the credentials the gateway adds to requests.
-  review                  Open the Review window of a run.
+  review                  Open the Review window of a run, or list the runs with changes.
   settings                List a run's settings, and save or remove a setting for its project.
   context                 Show how full a run's context is, its parts, its MCP servers and
                           suggestions.
   sign-in                 List the ways to sign in to an agent, and store the secret of one.
   reference               Print the reference of every command, or of one, as Markdown.
+  activity                List the events of all runs, newest first.
+  network                 List the hosts the runs of all agents reached.
 
   See 'aviary help <subcommand>' for detailed help.
 ```
@@ -494,14 +496,15 @@ OPTIONS:
 ## aviary review
 
 ```text
-OVERVIEW: Open the Review window of a run.
+OVERVIEW: Open the Review window of a run, or list the runs with changes.
 
-USAGE: aviary review <run>
+USAGE: aviary review [<run>] [--list]
 
 ARGUMENTS:
   <run>                   The id of the run, as `aviary ps` shows it.
 
 OPTIONS:
+  --list                  List the finished runs that have changes, newest first.
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -706,6 +709,41 @@ ARGUMENTS:
                           commands below it. Default: every command.
 
 OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary activity
+
+```text
+OVERVIEW: List the events of all runs, newest first.
+
+USAGE: aviary activity [--agent <id>] [--project <id>] [--since <duration>] [--json] [--limit <n>]
+
+OPTIONS:
+  --agent <id>            Only the runs of this agent.
+  --project <id>          Only the runs of this project.
+  --since <duration>      Only events of this recent time: a number and m, h or d, as 1h, 24h or 7d.
+  --json                  Print JSON in place of the table.
+  --limit <n>             The most events to list, 1 to 500 (default 50).
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary network
+
+```text
+OVERVIEW: List the hosts the runs of all agents reached.
+
+USAGE: aviary network [--agent <id>] [--project <id>] [--since <duration>] [--json] [--blocked] [--limit <n>]
+
+OPTIONS:
+  --agent <id>            Only the runs of this agent.
+  --project <id>          Only the runs of this project.
+  --since <duration>      Only events of this recent time: a number and m, h or d, as 1h, 24h or 7d.
+  --json                  Print JSON in place of the table.
+  --blocked               Only the hosts with at least one blocked request.
+  --limit <n>             The most network events to read, 1 to 2000 (default 2000).
   --version               Show the version.
   -h, --help              Show help information.
 ```

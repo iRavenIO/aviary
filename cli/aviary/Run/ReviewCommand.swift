@@ -54,13 +54,18 @@ enum ReviewURL {
 }
 
 /// `aviary review <run-id>` (spec 14.2, ruling H28): print one line with the counts and ask the
-/// app to open the Review window. It applies nothing from the terminal.
+/// app to open the Review window. It applies nothing from the terminal. With no run, or with
+/// `--list`, it lists the finished runs that have changes (premium plan, task C6).
 struct ReviewCommand: ContextCommand {
     static let configuration = CommandConfiguration(
-        commandName: "review", abstract: "Open the Review window of a run.")
+        commandName: "review",
+        abstract: "Open the Review window of a run, or list the runs with changes.")
 
     @Argument(help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"))
-    var runId: String
+    var runId: String?
+
+    @Flag(help: "List the finished runs that have changes, newest first.")
+    var list = false
 
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))
@@ -86,6 +91,13 @@ struct ReviewCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: ReviewServices) async -> Int32 {
+        guard let runId, !list else {
+            if runId != nil {
+                context.printError("aviary: --list takes no run id")
+                return ExitStatus.usage
+            }
+            return await Self.performList(in: context, launcher: services.launcher)
+        }
         guard StopCommand.isPlausible(runId), let url = ReviewURL.make(runId: runId) else {
             context.printError("aviary: that is not a run id")
             return ExitStatus.usage

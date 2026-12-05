@@ -69,6 +69,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     let settings = Mutex(SettingsFake())
     /// The `events` answers and record (`FakeDaemonContextStubs.swift`).
     let eventsFake = Mutex(EventsFake())
+    /// The `allEvents` answers and record (`FakeDaemonAllEventsStubs.swift`).
+    let allEventsFake = Mutex(AllEventsFake())
     private let listener: DaemonListener
 
     override init() {
@@ -196,7 +198,7 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func allEvents(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerAllEvents(request: request, reply: reply)
     }
 
     func startRun(
