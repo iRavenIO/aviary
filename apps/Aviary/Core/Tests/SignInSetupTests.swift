@@ -233,9 +233,94 @@ final class FreshHost: SignInHostCommand, @unchecked Sendable {
     }
 }
 
+/// A sink that keeps the token without wiping it, runs `during` inside the call and returns
+/// `result`.
+@MainActor final class ScriptedSink: SignInTokenSink {
+    var stored: [Data] = []
+    var result: String?
+    var during: (@MainActor () async -> Void)?
+    func storeToken(_ token: inout Data, for way: SignInWay) async -> String? {
+        stored.append(token)
+        await during?()
+        return result
+    }
+}
+
+/// What a sink saw of the model during its call.
+@MainActor final class SignInSeen {
+    var states: [SignInSetupState] = []
+    var texts: [String] = []
+}
+
 /// Collects what the view would draw.
 @MainActor final class Drawn {
     var bytes = Data()
+}
+
+/// A sleeper the test resumes by hand, so no test waits on the clock. A cancelled sleep throws.
+final class ManualSleeper: @unchecked Sendable {
+    private struct Waiter {
+        let id: Int
+        let duration: Duration
+        let continuation: CheckedContinuation<Void, Error>
+    }
+    private let lock = NSLock()
+    private var waiters: [Waiter] = []
+    private var count = 0
+    /// How many sleeps began, cancelled ones included.
+    var started: Int { lock.withLock { count } }
+    var waiting: [Duration] { lock.withLock { waiters.map(\.duration) } }
+
+    var sleep: SignInSleeper { { [self] duration in try await self.wait(duration) } }
+
+    private func wait(_ duration: Duration) async throws {
+        let id = lock.withLock {
+            count += 1
+            return count
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation {
+                (continuation: CheckedContinuation<Void, Error>) in
+                let cancelled: Bool = lock.withLock {
+                    if Task.isCancelled { return true }
+                    waiters.append(Waiter(id: id, duration: duration, continuation: continuation))
+                    return false
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let found: Waiter? = lock.withLock {
+                guard let index = waiters.firstIndex(where: { $0.id == id }) else { return nil }
+                return waiters.remove(at: index)
+            }
+            found?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Ends every sleep of `duration` that is waiting now.
+    func fire(_ duration: Duration) {
+        let ready: [Waiter] = lock.withLock {
+            let ready = waiters.filter { $0.duration == duration }
+            waiters.removeAll { $0.duration == duration }
+            return ready
+        }
+        for waiter in ready { waiter.continuation.resume() }
+    }
+}
+
+/// Holds callers until `release()`; after it, `wait()` returns at once.
+actor AsyncGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func release() {
+        isOpen = true
+        for waiter in waiters { waiter.resume() }
+        waiters = []
+    }
 }
 
 @MainActor
@@ -253,71 +338,169 @@ struct SignInSetupModelTests {
         }
     }
 
-    @Test func foundThenStoredUnderTheWaysSlotAndCleared() async throws {
+    /// Yields until the run left `running` and `storing`, then waits for its store call.
+    private func finish(_ model: SignInSetupModel) async {
+        await settle(model) { model.state != .running && model.state != .storing }
+        await model.waitForStoreForTests()
+    }
+
+    @Test func aTokenIsStoredWhenTheCommandExitsWithZero() async throws {
         let creds = FakeCredentialsClient()
         let sink = CredentialsModel(client: creds)
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
+        let sleeper = ManualSleeper()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: sleeper.sleep)
         let drawn = Drawn()
         model.onOutput = { drawn.bytes.append($0) }
         model.start(way: hostWay)
         #expect(host.argv == ["claude", "setup-token"])
         host.process.emit("\u{1B}[32mLogin ok\u{1B}[0m\r\nToken: \(sample)\r\n")
-        await settle(model) { model.state == .found(length: sample.utf8.count) }
-        #expect(model.state == .found(length: sample.utf8.count))
-        #expect(String(decoding: drawn.bytes, as: UTF8.self).contains("Login ok"))
-
-        await model.store()
+        host.process.end(exit: 0)
+        await finish(model)
         #expect(model.state == .stored)
+        #expect(String(decoding: drawn.bytes, as: UTF8.self).contains("Login ok"))
         let sent = try #require(creds.sets.first)
+        #expect(creds.sets.count == 1)
         #expect(sent.request.slot == "anthropic-subscription")
         #expect(sent.request.header == "authorization")
         #expect(sent.request.format == "Bearer {secret}")
         #expect(sent.request.hosts == ["api.anthropic.com"])
         #expect(String(decoding: sent.secret, as: UTF8.self) == sample)
+        // The command is ended and nothing of the token is left in the model.
         #expect(host.process.terminated >= 1)
+        #expect(!model.holdsTokenForTests)
+        #expect(model.readerStorageForTests() == nil)
         #expect(!"\(model)".contains(body))
         #expect(!String(reflecting: model).contains(body))
-        // A second store has nothing left to store.
-        await model.store()
-        #expect(creds.sets.count == 1)
     }
 
-    @Test func tokenFoundAtTheEndOfOutputIsOffered() async {
-        let sink = CredentialsModel(client: FakeCredentialsClient())
+    @Test func aShortTokenThenALongerOneStoresTheLonger() async {
+        let sink = ScriptedSink()
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
         model.start(way: hostWay)
-        host.process.emit(sample)
-        host.process.end()
-        await settle(model) { model.state != .running }
-        #expect(model.state == .found(length: sample.utf8.count))
+        let short = prefix + String(body.prefix(22))
+        host.process.emit("Example: \(short)\n")
+        host.process.emit("Token: \(sample)\n")
+        host.process.end(exit: 0)
+        await finish(model)
+        #expect(model.state == .stored)
+        #expect(sink.stored == [Data(sample.utf8)])
     }
 
-    @Test func endWithoutATokenSaysSo() async {
-        let sink = CredentialsModel(client: FakeCredentialsClient())
+    @Test func outputInsideTheQuietTimeDelaysTheStore() async {
+        let sink = ScriptedSink()
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
+        let sleeper = ManualSleeper()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: sleeper.sleep)
         model.start(way: hostWay)
-        host.process.emit("nothing here\n")
-        host.process.end(exit: 3)
-        await settle(model) { model.state != .running }
-        #expect(model.state == .ended(exitCode: 3))
+        host.process.emit("Token: \(sample)\n")
+        await settle(model) { sleeper.waiting == [SignInSetupModel.quietTime] }
+        #expect(model.state == .running)
+        // More output inside the quiet time: the first wait is cancelled, a new one begins.
+        host.process.emit("Store this token safely.\n")
+        await settle(model) { sleeper.started == 2 && sleeper.waiting.count == 1 }
+        #expect(sleeper.waiting == [SignInSetupModel.quietTime])
+        #expect(model.state == .running)
+        #expect(sink.stored.isEmpty)
+        // Quiet now: the token is stored while the command still runs, then the command ends.
+        sleeper.fire(SignInSetupModel.quietTime)
+        await finish(model)
+        #expect(model.state == .stored)
+        #expect(sink.stored == [Data(sample.utf8)])
+        #expect(host.process.terminated >= 1)
     }
 
-    @Test func cancelEndsTheProcessAndClears() async {
+    @Test func anExitWithAnotherStatusAndATokenStoresNothingAndWipes() async {
+        let sink = ScriptedSink()
+        let host = FakeHost()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
+        model.start(way: hostWay)
+        host.process.emit("Token: \(sample)\n")
+        host.process.end(exit: 1)
+        await finish(model)
+        #expect(model.state == .endedWithoutStoring(exitCode: 1))
+        #expect(sink.stored.isEmpty)
+        #expect(!model.holdsTokenForTests)
+        #expect(model.readerStorageForTests()?.allSatisfy { $0 == 0 } ?? true)
+    }
+
+    @Test func anEndWithoutATokenStoresNothing() async {
         let creds = FakeCredentialsClient()
         let sink = CredentialsModel(client: creds)
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
         model.start(way: hostWay)
-        host.process.emit("\(sample)\n")
-        await settle(model) { model.state != .running }
+        // A run that starts like a token but is too short is not a token.
+        host.process.emit("nothing here \(prefix)short\n")
+        host.process.end(exit: 0)
+        await finish(model)
+        #expect(model.state == .ended(exitCode: 0))
+        #expect(creds.sets.isEmpty)
+        #expect(!model.holdsTokenForTests)
+        #expect(model.wipedLengthsForTests.isEmpty)
+    }
+
+    @Test func aTokenAfterCancelIsNeverStored() async {
+        let creds = FakeCredentialsClient()
+        let sink = CredentialsModel(client: creds)
+        let host = FakeHost()
+        let sleeper = ManualSleeper()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: sleeper.sleep)
+        model.start(way: hostWay)
         model.cancel()
         #expect(model.state == .idle)
         #expect(host.process.terminated >= 1)
-        await model.store()
+        host.process.emit("\(sample)\n")
+        host.process.end(exit: 0)
+        for _ in 0..<2_000 { await Task.yield() }
+        sleeper.fire(SignInSetupModel.quietTime)
+        await model.waitForStoreForTests()
+        #expect(model.state == .idle)
         #expect(creds.sets.isEmpty)
+        #expect(!model.holdsTokenForTests)
+    }
+
+    @Test func aCancelDuringStoringLetsTheCallEndAndLeavesNoToken() async {
+        let sink = ScriptedSink()
+        let host = FakeHost()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
+        let seen = SignInSeen()
+        sink.during = {
+            seen.states.append(model.state)
+            seen.texts += ["\(model)", String(reflecting: model), "\(model.state)"]
+            model.cancel()
+            seen.states.append(model.state)
+        }
+        model.start(way: hostWay)
+        host.process.emit("\(sample)\n")
+        host.process.end(exit: 0)
+        await finish(model)
+        // Cancel does not change the state; the call that began tells how it ended.
+        #expect(seen.states == [.storing, .storing])
+        #expect(seen.texts.allSatisfy { !$0.contains(body) })
+        #expect(model.state == .stored)
+        #expect(!model.holdsTokenForTests)
+        #expect(model.readerStorageForTests() == nil)
+        // The sink did not wipe its copy; the model wiped the one it handed over.
+        #expect(model.wipedLengthsForTests == [sample.utf8.count])
+        #expect(host.process.terminated >= 1)
+    }
+
+    @Test func aFailedStoreWipesTheTokenAndShowsTheSentence() async {
+        let sink = ScriptedSink()
+        sink.result = "The token could not be stored."
+        let host = FakeHost()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
+        model.start(way: hostWay)
+        host.process.emit("\(sample)\n")
+        host.process.end(exit: 0)
+        await finish(model)
+        #expect(model.state == .failed("The token could not be stored."))
+        #expect(sink.stored.count == 1)
+        #expect(model.wipedLengthsForTests == [sample.utf8.count])
+        #expect(!model.holdsTokenForTests)
+        #expect(model.readerStorageForTests() == nil)
     }
 
     @Test func aFailedStoreShowsASentenceWithoutTheToken() async {
@@ -325,11 +508,11 @@ struct SignInSetupModelTests {
         creds.failSet = AviaryError(.internal, message: "Could not store \(sample) now.")
         let sink = CredentialsModel(client: creds)
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
         model.start(way: hostWay)
         host.process.emit("\(sample)\n")
-        await settle(model) { model.state != .running }
-        await model.store()
+        host.process.end(exit: 0)
+        await finish(model)
         guard case .failed(let text) = model.state else {
             Issue.record("state \(model.state)")
             return
@@ -354,44 +537,49 @@ struct SignInSetupModelTests {
         #expect(model.state == .failed("The sign-in command is not valid."))
     }
 
-    @Test func aTokenPrintedAgainDuringStoreIsNotKept() async throws {
-        let creds = FakeCredentialsClient()
-        let sink = CredentialsModel(client: creds)
+    @Test func aSecondTokenInTheOutputIsNotStoredTwice() async {
+        let sink = ScriptedSink()
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
-        model.start(way: hostWay)
-        host.process.emit("\(sample)\n")
-        await settle(model) { model.state != .running }
-        #expect(model.state == .found(length: sample.utf8.count))
+        let sleeper = ManualSleeper()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: sleeper.sleep)
+        let other = prefix + String(body.reversed())
         let process = host.process
-        creds.duringSet = {
-            process.emit("\(sample)\n")
+        // The token is printed again, and another one, while the store call is open.
+        sink.during = {
+            process.emit("\(sample)\n\(other)\n")
             for _ in 0..<2_000 { await Task.yield() }
         }
-        await model.store()
-        #expect(model.state == .stored)
-        #expect(!model.holdsTokenForTests)
-        #expect(model.readerStorageForTests()?.allSatisfy { $0 == 0 } ?? true)
-        // Output after Store never brings the token back.
+        model.start(way: hostWay)
         host.process.emit("\(sample)\n")
-        for _ in 0..<2_000 { await Task.yield() }
+        await settle(model) { !sleeper.waiting.isEmpty }
+        sleeper.fire(SignInSetupModel.quietTime)
+        await finish(model)
         #expect(model.state == .stored)
+        #expect(sink.stored == [Data(sample.utf8)])
         #expect(!model.holdsTokenForTests)
-        await model.store()
-        #expect(creds.sets.count == 1)
+        // Output after the store never brings the token back nor stores again.
+        host.process.emit("\(sample)\n")
+        host.process.end(exit: 0)
+        for _ in 0..<2_000 { await Task.yield() }
+        sleeper.fire(SignInSetupModel.quietTime)
+        await model.waitForStoreForTests()
+        #expect(model.state == .stored)
+        #expect(sink.stored.count == 1)
+        #expect(!model.holdsTokenForTests)
     }
 
     @Test func aStoreThatEndsAfterANewStartLeavesTheNewRunAlone() async {
         let creds = FakeCredentialsClient()
         let sink = CredentialsModel(client: creds)
         let host = FreshHost()
-        let model = SignInSetupModel(host: host, sink: sink)
-        model.start(way: hostWay)
-        host.processes[0].emit("\(sample)\n")
-        await settle(model) { model.state != .running }
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
         let again = hostWay
         creds.duringSet = { await MainActor.run { model.start(way: again) } }
-        await model.store()
+        model.start(way: hostWay)
+        host.processes[0].emit("\(sample)\n")
+        host.processes[0].end(exit: 0)
+        await settle(model) { creds.sets.count == 1 }
+        await model.waitForStoreForTests()
         #expect(creds.sets.count == 1)
         #expect(model.state == .running)
         #expect(model.readerStorageForTests() != nil)
@@ -399,30 +587,105 @@ struct SignInSetupModelTests {
         #expect(host.processes[1].terminated == 0)
     }
 
+    @Test func leavingTheTerminalDuringTheStoreKeepsTheResult() async {
+        let sink = ScriptedSink()
+        let host = FakeHost()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
+        sink.during = { model.cancelIfRunning() }
+        model.start(way: hostWay)
+        host.process.emit("\(sample)\n")
+        host.process.end(exit: 0)
+        await finish(model)
+        #expect(model.state == .stored)
+        // While the command runs, leaving the terminal ends it.
+        let second = FakeHost()
+        let other = SignInSetupModel(host: second, sink: sink)
+        other.start(way: hostWay)
+        other.cancelIfRunning()
+        #expect(other.state == .idle)
+        #expect(second.process.terminated >= 1)
+    }
+
     @Test func theModelWipesItsOwnCopies() async {
         let sink = KeepingSink()
         let host = FakeHost()
-        let model = SignInSetupModel(host: host, sink: sink)
+        let model = SignInSetupModel(host: host, sink: sink, sleep: ManualSleeper().sleep)
         model.start(way: hostWay)
         host.process.emit("\(sample)\n")
-        await settle(model) { model.state != .running }
-        #expect(model.readerStorageForTests()?.contains(UInt8(ascii: "A")) == true)
-        await model.store()
+        host.process.end(exit: 0)
+        await finish(model)
         #expect(sink.stored == [Data(sample.utf8)])
         // The token it handed over, after the sink returned without wiping it.
-        #expect(model.wipedLengthsForTests.contains(sample.utf8.count))
-        #expect(model.readerStorageForTests()?.allSatisfy { $0 == 0 } == true)
+        #expect(model.wipedLengthsForTests == [sample.utf8.count])
+        #expect(!model.holdsTokenForTests)
+    }
 
-        // Cancel wipes the found token and the reader.
-        let otherHost = FakeHost()
-        let third = SignInSetupModel(host: otherHost, sink: sink)
-        third.start(way: hostWay)
-        otherHost.process.emit("\(sample)\n")
-        await settle(third) { third.state != .running }
-        #expect(third.holdsTokenForTests)
-        third.cancel()
-        #expect(!third.holdsTokenForTests)
-        #expect(third.wipedLengthsForTests == [sample.utf8.count])
+    @Test func aMissingSinkEndsTheCommandAndWipes() async {
+        let host = FakeHost()
+        let sleeper = ManualSleeper()
+        var sink: ScriptedSink? = ScriptedSink()
+        let model = SignInSetupModel(host: host, sink: sink!, sleep: sleeper.sleep)
+        sink = nil
+        model.start(way: hostWay)
+        host.process.emit("\(sample)\n")
+        await settle(model) { !sleeper.waiting.isEmpty }
+        sleeper.fire(SignInSetupModel.quietTime)
+        await finish(model)
+        #expect(model.state == .failed("The sign-in could not be stored. Try again."))
+        #expect(host.process.terminated >= 1)
+        #expect(model.readerStorageForTests() == nil)
+        #expect(!model.holdsTokenForTests)
+        #expect(model.wipedLengthsForTests == [sample.utf8.count])
+    }
+
+    @Test func aStoreWithoutAnAnswerFailsAfterTheLimit() async {
+        let sink = ScriptedSink()
+        let gate = AsyncGate()
+        sink.during = { await gate.wait() }
+        let host = FakeHost()
+        let sleeper = ManualSleeper()
+        let model = SignInSetupModel(host: host, sink: sink, sleep: sleeper.sleep)
+        model.start(way: hostWay)
+        host.process.emit("\(sample)\n")
+        host.process.end(exit: 0)
+        await settle(model) { sleeper.waiting.contains(SignInSetupModel.storeTimeout) }
+        #expect(model.state == .storing)
+        sleeper.fire(SignInSetupModel.storeTimeout)
+        await settle(model) { model.state != .storing }
+        #expect(model.state == .failed(SignInSetupModel.timeoutSentence))
+        #expect(host.process.terminated >= 1)
+        // The late answer does not change the state, and the copy is wiped when it comes.
+        await gate.release()
+        await model.waitForStoreForTests()
+        #expect(model.state == .failed(SignInSetupModel.timeoutSentence))
+        #expect(model.wipedLengthsForTests == [sample.utf8.count])
+        #expect(!model.holdsTokenForTests)
+    }
+
+    @Test func aFoundTokenWaitsForABusyCredentialCall() async {
+        let creds = FakeCredentialsClient()
+        let gate = AsyncGate()
+        creds.duringSet = { await gate.wait() }
+        let credentials = CredentialsModel(client: creds)
+        credentials.openWay(way("api-key"))
+        credentials.secret = "typed-secret-0123456789"
+        let save = Task { await credentials.save() }
+        await settle(SignInSetupModel(host: FakeHost(), sink: credentials)) {
+            credentials.isBusy
+        }
+        let target = hostWay
+        let store = Task { @MainActor in
+            var token = Data(sample.utf8)
+            return await credentials.storeToken(&token, for: target)
+        }
+        for _ in 0..<2_000 { await Task.yield() }
+        await gate.release()
+        await save.value
+        let failure = await store.value
+        #expect(failure == nil)
+        #expect(creds.sets.count == 2)
+        #expect(creds.sets.last?.request.slot == "anthropic-subscription")
+        #expect(String(decoding: creds.sets.last?.secret ?? Data(), as: UTF8.self) == sample)
     }
 
     @Test func theTerminalIsNeverNarrowerThan200Columns() {
@@ -541,14 +804,16 @@ struct SignInWaysModelTests {
         let titles = reply([.empty, .empty])
         let open = SetupModel.steps(
             service: .running(daemonVersion: "1", protocolVersion: 1), baseImage: nil,
-            credentials: [], commandLinked: false, commandText: nil, ways: titles)[2]
+            credentials: [], commandLinked: false, commandText: nil, ways: titles
+        ).first { $0.id == .credential }!
         #expect(!open.done)
         #expect(open.sentence == "Set up Title subscription or Title api-key in Settings.")
         #expect(!open.sentence.contains("anthropic"))
         let done = SetupModel.steps(
             service: .running(daemonVersion: "1", protocolVersion: 1), baseImage: nil,
             credentials: [], commandLinked: false, commandText: nil,
-            ways: reply([.stored, .empty], current: "subscription"))[2]
+            ways: reply([.stored, .empty], current: "subscription")
+        ).first { $0.id == .credential }!
         #expect(done.done)
         #expect(done.sentence == "You can sign in with Title subscription.")
         #expect(done.action == .none)
@@ -565,7 +830,7 @@ struct SignInWaysModelTests {
         #expect(setup.ways == nil)
         await setup.refresh()
         #expect(setup.ways?.current == "subscription")
-        #expect(setup.steps[2].done)
+        #expect(setup.steps.first { $0.id == .credential }!.done)
     }
 }
 

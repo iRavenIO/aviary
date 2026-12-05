@@ -16,13 +16,30 @@ import Testing
             hasSecret: secret, createdAt: 0)
     }
 
+    private let claude = SetupAgent(id: "claude-code", title: "Claude Code")
+    private let other = SetupAgent(id: "other-agent", title: "Other Agent")
+
+    /// The rows after the agent step, with an agent chosen, so the older tests keep their rows.
     private func steps(
         service: ServiceState = .running(daemonVersion: "1", protocolVersion: 1),
         base: ImageSummary? = nil, creds: [CredentialSummary]? = nil, linked: Bool = false,
         text: String? = "cmd", failed: Bool = false
     ) -> [SetupStep] {
+        Array(
+            allSteps(
+                service: service, base: base, creds: creds, linked: linked, text: text,
+                failed: failed, agent: claude
+            ).dropFirst())
+    }
+
+    private func allSteps(
+        service: ServiceState = .running(daemonVersion: "1", protocolVersion: 1),
+        base: ImageSummary? = nil, creds: [CredentialSummary]? = nil, linked: Bool = false,
+        text: String? = "cmd", failed: Bool = false, agent: SetupAgent?
+    ) -> [SetupStep] {
         SetupModel.steps(
-            service: service, baseImage: base, credentials: creds, commandLinked: linked,
+            agent: agent, service: service, baseImage: base, credentials: creds,
+            commandLinked: linked,
             commandText: text, credentialCheckFailed: failed)
     }
 
@@ -74,7 +91,7 @@ import Testing
 
     @Test func nothingDoneOnANewMac() {
         let rows = steps(base: nil)
-        #expect(rows.map(\.id) == SetupStepID.allCases)
+        #expect(rows.map(\.id) == Array(SetupStepID.allCases.dropFirst()))
         #expect(rows.map(\.done) == [true, false, false, false])
         #expect(rows[1].action == .openImages)
         #expect(rows[2].action == .openCredentials)
@@ -168,13 +185,103 @@ import Testing
                     slot: "anthropic-api-key", header: "x-api-key", format: "{secret}",
                     hosts: ["api.anthropic.com"], state: .empty)
             ])
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
         let setup = SetupModel(
             app: makeModel(), client: creds, wrapper: nil,
-            link: URL(fileURLWithPath: "/nonexistent/aviary"))
+            link: URL(fileURLWithPath: "/nonexistent/aviary"), agents: [claude],
+            defaults: defaults)
         let made = setup.makeCredentialsModel()
         #expect(made.isAvailable)
         #expect(made.agentId == SetupModel.agentId)
         await made.refresh()
         #expect(made.ways.map(\.id) == ["api-key"])
+    }
+
+    @Test func theAgentStepComesFirstAndBlocksTheImageAndCredentialSteps() {
+        let rows = allSteps(agent: nil)
+        #expect(rows.map(\.id) == [.agent, .service, .baseImage, .credential, .command])
+        #expect(rows[0].title == "Choose your agent")
+        #expect(rows[0].sentence == "Aviary builds the base image for this agent.")
+        #expect(!rows[0].done)
+        #expect(rows[0].action == .chooseAgent)
+        #expect(rows.map(\.blocked) == [false, false, true, true, false])
+        #expect(SetupModel.chooseFirstSentence == "Choose your agent first.")
+        #expect(open(rows))
+        let chosen = allSteps(agent: claude)
+        #expect(chosen[0].done)
+        #expect(chosen[0].action == .none)
+        #expect(chosen.allSatisfy { !$0.blocked })
+    }
+
+    @MainActor private func isolatedDefaults() -> (UserDefaults, String) {
+        let name = "aviary.test.setup.\(UUID().uuidString)"
+        return (UserDefaults(suiteName: name)!, name)
+    }
+
+    @MainActor private func setup(agents: [SetupAgent], defaults: UserDefaults) -> SetupModel {
+        SetupModel(
+            app: makeModel(), client: nil, wrapper: nil,
+            link: URL(fileURLWithPath: "/nonexistent/aviary"), agents: agents,
+            defaults: defaults)
+    }
+
+    @MainActor @Test func oneAgentIsPreselectedAndTheChoiceIsStoredAndReadBack() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let first = setup(agents: [claude], defaults: defaults)
+        #expect(first.chosenAgentId == nil)
+        #expect(first.selectedAgentId == "claude-code")
+        #expect(first.steps[0].id == .agent)
+        #expect(!first.steps[0].done)
+        #expect(first.steps[2].blocked && first.steps[3].blocked)
+        first.useSelectedAgent()
+        #expect(first.chosenAgentId == "claude-code")
+        #expect(defaults.string(forKey: SetupModel.chosenAgentKey) == "claude-code")
+        #expect(first.steps[0].done)
+        #expect(first.steps.allSatisfy { !$0.blocked })
+        // A new model reads it back.
+        let again = setup(agents: [claude], defaults: defaults)
+        #expect(again.chosenAgentId == "claude-code")
+        #expect(again.steps[0].done)
+    }
+
+    @MainActor @Test func twoAgentsChooseTheSelectedOneAndItReachesTheCredentialModel() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let model = setup(agents: [claude, other], defaults: defaults)
+        #expect(model.selectedAgentId == "claude-code")
+        #expect(model.activeAgentId == "claude-code")
+        model.selectedAgentId = "other-agent"
+        #expect(model.chosenAgentId == nil)  // picking in the list is not yet a choice
+        model.useSelectedAgent()
+        #expect(model.chosenAgentId == "other-agent")
+        #expect(model.activeAgentId == "other-agent")
+        #expect(model.makeCredentialsModel().agentId == "other-agent")
+        #expect(
+            setup(agents: [claude, other], defaults: defaults).selectedAgentId == "other-agent")
+    }
+
+    @MainActor @Test func aStoredChoiceForAnUnknownAgentCountsAsNoChoice() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set("gone", forKey: SetupModel.chosenAgentKey)
+        let model = setup(agents: [claude], defaults: defaults)
+        #expect(model.chosenAgentId == nil)
+        #expect(!model.steps[0].done)
+    }
+
+    @Test func builtInAgentsReadIdAndNameFromDefinitionFiles() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aviary-setup-agents-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data(#"{"id":"b-agent","name":"B Agent"}"#.utf8)
+            .write(to: folder.appendingPathComponent("b.json"))
+        try Data(#"{"id":"a-agent","name":"A Agent"}"#.utf8)
+            .write(to: folder.appendingPathComponent("a.json"))
+        try Data("not json".utf8).write(to: folder.appendingPathComponent("c.json"))
+        #expect(SetupModel.builtInAgents(folder: folder).map(\.id) == ["a-agent", "b-agent"])
+        #expect(SetupModel.builtInAgents(folder: nil).map(\.id) == ["claude-code"])
     }
 }

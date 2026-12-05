@@ -153,8 +153,9 @@ import Testing
     }
 
     @Test func sidebarGroups() {
-        #expect(SidebarPage.real.map(\.title) == ["Dashboard", "Runs", "Images", "Settings"])
-        #expect(SidebarPage.comingSoon.map(\.title) == ["Review", "Timeline", "Gateway"])
-        #expect(SidebarPage.allCases.count == 7)
+        #expect(
+            SidebarPage.allCases.map(\.title) == [
+                "Dashboard", "Runs", "Review", "Images", "Settings",
+            ])
     }
 }

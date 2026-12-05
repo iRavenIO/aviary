@@ -29,6 +29,8 @@ public final class CredentialsModel: SignInTokenSink {
     /// One sentence, or nil.
     public private(set) var errorText: String?
     public private(set) var isBusy = false
+    /// Calls that wait for the running one to end (premium plan A3: a found token waits).
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private let client: (any CredentialsClient)?
     @ObservationIgnored private let waysClient: (any SignInWaysClient)?
 
@@ -118,7 +120,7 @@ public final class CredentialsModel: SignInTokenSink {
         isBusy = true
         defer {
             Self.wipe(&bytes)
-            isBusy = false
+            setIdle()
         }
         do {
             _ = try await client.setCredential(request, secret: bytes)
@@ -134,9 +136,10 @@ public final class CredentialsModel: SignInTokenSink {
     public func storeToken(_ token: inout Data, for way: SignInWay) async -> String? {
         defer { Self.wipe(&token) }
         guard let client else { return "The Aviary service is not available." }
-        guard !isBusy else { return "Wait for the running call to finish." }
+        // A found token is not thrown away because another call is open: it waits for that call.
+        await waitUntilIdle()
         isBusy = true
-        defer { isBusy = false }
+        defer { setIdle() }
         do {
             _ = try await client.setCredential(Self.request(for: way), secret: token)
             errorText = nil
@@ -148,6 +151,21 @@ public final class CredentialsModel: SignInTokenSink {
             errorText = text
             return text
         }
+    }
+
+    /// Returns once no call is running. Several waiters take turns: each one checks again.
+    private func waitUntilIdle() async {
+        while isBusy {
+            await withCheckedContinuation { idleWaiters.append($0) }
+        }
+    }
+
+    /// Ends the running call and wakes the calls that wait for it.
+    private func setIdle() {
+        isBusy = false
+        let waiting = idleWaiters
+        idleWaiters = []
+        for waiter in waiting { waiter.resume() }
     }
 
     /// Asks once. The view shows the question while `pendingRemoval` is set.
@@ -178,7 +196,7 @@ public final class CredentialsModel: SignInTokenSink {
         pendingRemoval = nil
         pendingRemovalWay = nil
         isBusy = true
-        defer { isBusy = false }
+        defer { setIdle() }
         do {
             _ = try await client.removeCredential(slot)
             errorText = nil

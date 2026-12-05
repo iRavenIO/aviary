@@ -19,13 +19,17 @@ struct SignInServices: Sendable {
     /// Runs `argv` with the person's own standard input, output and error, waits for it and
     /// returns how it ended. Reads nothing from the program.
     var runProgram: @Sendable (_ argv: [String]) -> HostProgramOutcome
+    /// Shows the rows as an arrow-key menu and returns the person's choice, or nil when the
+    /// terminal cannot be put in raw mode (the typed prompt is used then).
+    var choose: @Sendable (_ rows: [String]) -> ChoiceMenuResult?
 
     static func live(context: CLIContext) -> SignInServices {
         let environment = context.environment
         return SignInServices(
             credential: .live(context: context),
             atTerminal: { isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0 },
-            runProgram: { HostProgram.run($0, path: environment["PATH"]) })
+            runProgram: { HostProgram.run($0, path: environment["PATH"]) },
+            choose: { ChoiceMenu.run(titles: $0, environment: environment) })
     }
 }
 
@@ -136,18 +140,30 @@ struct SignInCommand: ContextCommand {
             }
             chosen = found
         } else {
-            Self.show(reply, in: context)
-            guard services.atTerminal() else { return ExitStatus.valid }
-            context.writeError("Which way? Number or id: ")
-            guard let answer = context.readLine()?.trimmingCharacters(in: .whitespaces),
-                !answer.isEmpty
-            else { return usage("no way was chosen; nothing was stored.", context) }
-            if let number = Int(answer), (1...reply.ways.count).contains(number) {
-                chosen = reply.ways[number - 1]
-            } else if let found = reply.ways.first(where: { $0.id == answer }) {
-                chosen = found
-            } else {
-                return unknown(answer, in: reply.ways, context)
+            guard services.atTerminal() else {
+                Self.show(reply, in: context)
+                return ExitStatus.valid
+            }
+            let rows = reply.ways.map { Self.row($0, current: reply.current) }
+            switch services.choose(rows) {
+            case .picked(let index) where reply.ways.indices.contains(index):
+                chosen = reply.ways[index]
+            case .picked, .left:
+                return usage("no way was chosen; nothing was stored.", context)
+            case nil:
+                // Raw mode is not possible: the list and the typed prompt of old.
+                Self.show(reply, in: context)
+                context.writeError("Which way? Number or id: ")
+                guard let answer = context.readLine()?.trimmingCharacters(in: .whitespaces),
+                    !answer.isEmpty
+                else { return usage("no way was chosen; nothing was stored.", context) }
+                if let number = Int(answer), (1...reply.ways.count).contains(number) {
+                    chosen = reply.ways[number - 1]
+                } else if let found = reply.ways.first(where: { $0.id == answer }) {
+                    chosen = found
+                } else {
+                    return unknown(answer, in: reply.ways, context)
+                }
             }
         }
         return await store(chosen, connection: connection, in: context, services: services)
@@ -211,6 +227,12 @@ struct SignInCommand: ContextCommand {
         case .storedInOldSlot: return "stored in the old slot \(ImageText.safe(way.credential))"
         case .empty: return "not stored"
         }
+    }
+
+    /// One menu row: the title, the state and the mark of the default way.
+    static func row(_ way: SignInWay, current: String?) -> String {
+        ImageText.safe(way.title) + " (" + stateWords(way) + ")"
+            + (way.id == current ? ", default" : "")
     }
 
     private static func show(_ reply: SignInWaysReply, in context: CLIContext) {

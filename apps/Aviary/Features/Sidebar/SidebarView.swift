@@ -1,24 +1,17 @@
 import AviaryDesignSystem
 import SwiftUI
 
-/// The pages of the preview (ruling S1): four real pages and three "Coming soon" pages. The
-/// Projects page stays in the tree and returns in part b.
+/// The pages of the sidebar, top to bottom (premium plan G2): Dashboard, Runs, Review, Images,
+/// Settings. All are real pages.
 enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     case dashboard = "Dashboard"
     case runs = "Runs"
+    case review = "Review"
     case images = "Images"
     case settings = "Settings"
-    case review = "Review"
-    case timeline = "Timeline"
-    case gateway = "Gateway"
 
     var id: String { rawValue }
     var title: String { rawValue }
-
-    static let real: [SidebarPage] = [.dashboard, .runs, .images, .settings]
-    static let comingSoon: [SidebarPage] = [.review, .timeline, .gateway]
-
-    var isComingSoon: Bool { Self.comingSoon.contains(self) }
 
     /// Symbol from the table of spec 4.7 where it has the item. Spec is silent for the others.
     var symbol: String {
@@ -28,14 +21,11 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .dashboard: return "square.grid.2x2"
         case .images: return "shippingbox"
         case .review: return "checkmark.circle"
-        case .timeline: return "list.bullet"
-        case .gateway: return "network"
         }
     }
 }
 
-/// Spec 5.1, top to bottom: the app icon (32 pt) and "Aviary" in brand style, then the real
-/// pages, then the COMING SOON group (ruling S1). The Runs item shows the count of active runs
+/// Spec 5.1, top to bottom: the app icon (32 pt) and "Aviary" in brand style, then the pages. The Runs item shows the count of active runs
 /// and hides it at zero. ACTIVE and RECENT lists of spec 5.1 are not in the preview.
 struct SidebarView: View {
     @Binding var selection: SidebarPage
@@ -53,21 +43,11 @@ struct SidebarView: View {
             .padding(.horizontal, Tokens.Spacing.s)
 
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(SidebarPage.real) { page in
+                ForEach(SidebarPage.allCases) { page in
                     PrivateSidebarRow(
                         page: page, isSelected: selection == page,
                         badge: page == .runs ? activeRunCount : 0
                     ) {
-                        selection = page
-                    }
-                }
-            }
-
-            SidebarSectionHeader(title: "COMING SOON")
-                .padding(.bottom, -Tokens.Spacing.s)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(SidebarPage.comingSoon) { page in
-                    PrivateSidebarRow(page: page, isSelected: selection == page, badge: 0) {
                         selection = page
                     }
                 }
@@ -78,18 +58,6 @@ struct SidebarView: View {
         .padding(Tokens.Spacing.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgSidebar)
-    }
-}
-
-private struct SidebarSectionHeader: View {
-    let title: String
-
-    var body: some View {
-        Text(title)
-            .avStyle("section")
-            .foregroundStyle(Color.av.textTertiary)
-            .padding(.horizontal, Tokens.Spacing.s)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

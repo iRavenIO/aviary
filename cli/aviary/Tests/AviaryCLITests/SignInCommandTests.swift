@@ -10,14 +10,21 @@ final class Ran: Sendable {
     let argvs = Mutex<[[String]]>([])
 }
 
+/// The menu rows the fake picker was shown.
+final class Rows: Sendable {
+    let lists = Mutex<[[String]]>([])
+}
+
 extension RunWorld {
     /// Runs `aviary sign-in <arguments>` with fakes: `input` is what the secret reader gives,
-    /// `answers` are the lines typed at the choice prompt, `program` is what the host command
+    /// `menu` is what the fake picker returns (nil: raw mode is not possible, so `answers` are
+    /// the lines typed at the old prompt), `program` is what the host command
     /// does, and `ran` collects every argv it was asked to run.
     func signIn(
         _ arguments: [String], input: Result<Data, SecretInputError> = .success(Data()),
         answers: [String] = [], atTerminal: Bool = true,
-        program: HostProgramOutcome = .exited(0), ran: Ran = Ran()
+        program: HostProgramOutcome = .exited(0), ran: Ran = Ran(),
+        menu: ChoiceMenuResult? = nil, rows: Rows = Rows()
     ) async throws -> Int32 {
         let command = try #require(
             try AviaryCommand.parseAsRoot(["sign-in"] + arguments) as? SignInCommand)
@@ -32,6 +39,10 @@ extension RunWorld {
             runProgram: { argv in
                 ran.argvs.withLock { $0.append(argv) }
                 return program
+            },
+            choose: { shown in
+                rows.lists.withLock { $0.append(shown) }
+                return menu
             })
         return await command.perform(in: context, services: services)
     }

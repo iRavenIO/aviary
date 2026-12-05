@@ -5,13 +5,16 @@ import AviaryKit
 import SwiftTerm
 import SwiftUI
 
-/// The terminal of a sign-in setup command (ruling N9), with one line under it for the state of
-/// the run. The model reads the token from the command's output; this view only draws that
-/// output. It never shows the token anywhere but in the terminal's own drawing, never copies it
-/// to the pasteboard, and ends the command when it goes away.
+/// The terminal of a sign-in setup command (ruling N9), with one line and one "Cancel" button
+/// under it (premium plan A3: no other button while the command runs). The model reads the token
+/// from the command's output and stores it at once; this view only draws that output. It never
+/// shows the token anywhere but in the terminal's own drawing, never copies it to the pasteboard,
+/// and ends the command when it goes away while the command still runs.
 struct SignInTerminal: View {
     let model: SignInSetupModel
     let way: SignInWay
+    /// Closes the terminal; called after "Cancel" ended the command.
+    let onCancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
@@ -23,35 +26,21 @@ struct SignInTerminal: View {
             }
             .background(
                 Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity),
-                in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
-            statusLine
-        }
-        .onDisappear { model.cancel() }
-    }
-
-    @ViewBuilder private var statusLine: some View {
-        switch model.state {
-        case .idle:
-            EmptyView()
-        case .running:
-            line("Follow the steps in the terminal.")
-        case .found(let length):
+                in: RoundedRectangle(cornerRadius: Tokens.Radius.card)
+            )
+            .accessibilityLabel("Terminal of \(way.title)")
             HStack(spacing: Tokens.Spacing.s) {
-                line("A token was found (\(length) characters).")
-                Button("Store") { Task { await model.store() } }
-                Button("Cancel") { model.cancel() }
+                Text("Follow the steps in the terminal.").avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                Button("Cancel") {
+                    model.cancel()
+                    onCancel()
+                }
+                .accessibilityLabel("Cancel the sign-in")
             }
-        case .stored:
-            line("The token is stored.")
-        case .ended:
-            line("No token was read. Paste it in the field.")
-        case .failed(let text):
-            line(text)
         }
-    }
-
-    private func line(_ text: String) -> some View {
-        Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+        // A token found a moment before keeps its store call: only a running command is ended.
+        .onDisappear { model.cancelIfRunning() }
     }
 }
 
@@ -94,10 +83,15 @@ private struct SignInTerminalScreen: NSViewRepresentable {
         TerminalLook.apply(to: view, scheme: context.environment.colorScheme)
     }
 
+    /// The terminal goes away after `stored`, `failed`, an end or a cancel. Its screen may hold
+    /// the token, so the cells are overwritten and the buffers dropped before the view is freed:
+    /// erase the screen and the scrollback, then reset the terminal to new, empty buffers.
     static func dismantleNSView(_ view: TerminalView, coordinator: Coordinator) {
         view.terminalDelegate = nil
         coordinator.model.onOutput = nil
-        coordinator.model.cancel()
+        coordinator.model.cancelIfRunning()
+        view.feed(text: "\u{1B}[2J\u{1B}[3J")
+        view.getTerminal().resetToInitialState()
     }
 
     /// The view's delegate. Everything the command could ask of the Mac is refused here.

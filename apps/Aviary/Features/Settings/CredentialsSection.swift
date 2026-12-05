@@ -34,11 +34,14 @@ struct CredentialsSection: View {
 }
 
 /// The rows of the agent's sign-in ways, in the definition's order. Settings and the Setup window
-/// both show them.
+/// both show them. Premium plan A3: one flow per way. "Sign in" runs the way's command in a
+/// terminal with one "Cancel" button; the token it prints is stored at once, the terminal closes
+/// and the row reads "Signed in with" the way, with one "Sign out" button. The paste field is
+/// behind the link "Paste a token instead" and is never open together with the terminal.
 struct SignInWayRows: View {
     let model: CredentialsModel
     let signIn: SignInSetupModel
-    /// The id of the way whose setup command is open in a terminal, or nil.
+    /// The id of the way whose sign-in (terminal, store call or result) is shown, or nil.
     @State private var terminalWayId: String?
     /// A new value builds a new terminal, so a second run starts on an empty screen.
     @State private var runCount = 0
@@ -53,13 +56,45 @@ struct SignInWayRows: View {
                 ForEach(model.ways, id: \.id) { way in
                     row(way)
                 }
-                if let text = model.errorText {
+                // A failed sign-in shows its sentence in its row; it is not repeated here.
+                if let text = model.errorText,
+                    terminalWayId == nil || signIn.state != .failed(text)
+                {
                     Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
                 }
             }
         }
-        .onChange(of: model.way?.id) { _, _ in closeTerminal() }
+        // Opening a paste form closes the terminal.
+        .onChange(of: model.way?.id) { _, next in
+            if next != nil { closeTerminal() }
+        }
         .onDisappear { closeTerminal() }
+    }
+
+    // MARK: State
+
+    private func isCommand(_ way: SignInWay) -> Bool { SignInSetupModel.canRun(way) }
+
+    /// The terminal is open or its token is being stored.
+    private func signInActive(_ way: SignInWay) -> Bool {
+        guard terminalWayId == way.id else { return false }
+        switch signIn.state {
+        case .idle, .running, .storing: return true
+        case .stored, .ended, .endedWithoutStoring, .failed: return false
+        }
+    }
+
+    /// The run ended without a token or failed: its row offers "Try again".
+    private func signInEndedWithoutSuccess(_ way: SignInWay) -> Bool {
+        guard terminalWayId == way.id else { return false }
+        switch signIn.state {
+        case .ended, .endedWithoutStoring, .failed: return true
+        case .idle, .running, .storing, .stored: return false
+        }
+    }
+
+    private func stateLine(_ way: SignInWay) -> String {
+        way.state == .stored ? "Signed in with \(way.title)." : CredentialsModel.stateText(way)
     }
 
     // MARK: Pieces
@@ -78,57 +113,104 @@ struct SignInWayRows: View {
                     if let hint = way.hint {
                         Text(hint).avStyle("caption").foregroundStyle(Color.av.textSecondary)
                     }
-                    Text(CredentialsModel.stateText(way)).avStyle("caption")
+                    Text(stateLine(way)).avStyle("caption")
                         .foregroundStyle(Color.av.textSecondary)
                 }
                 Spacer(minLength: Tokens.Spacing.m)
                 actions(way)
             }
             .frame(minHeight: Tokens.RowHeight.tableRow)
-            if model.way?.id == way.id { form(way) }
+            if terminalWayId == way.id { signInArea(way) }
+            if model.way?.id == way.id {
+                form(way)
+            } else if isCommand(way), way.state != .stored, !signInActive(way) {
+                Button("Paste a token instead") { openPaste(way) }
+                    .buttonStyle(.link)
+                    .disabled(model.isBusy)
+                    .accessibilityLabel("Paste a token for \(way.title) instead")
+            }
         }
     }
 
     @ViewBuilder private func actions(_ way: SignInWay) -> some View {
         if model.pendingRemovalWay?.id == way.id {
-            Text(
-                way.state == .storedInOldSlot
-                    ? "Remove the secret in the old slot \(way.credential)?" : "Remove it?"
-            )
-            .avStyle("caption").foregroundStyle(Color.av.textSecondary)
-            Button("Remove") { Task { await model.confirmRemove() } }
-            Button("Cancel") { model.cancelRemove() }
-        } else {
-            Button(model.way?.id == way.id ? "Close" : (way.state == .empty ? "Set" : "Change")) {
-                model.openWay(model.way?.id == way.id ? nil : way)
+            if way.state == .stored {
+                note("Sign out of \(way.title)?")
+                Button("Sign out") { Task { await model.confirmRemove() } }
+                    .accessibilityLabel("Confirm the sign-out of \(way.title)")
+            } else {
+                note("Remove the secret in the old slot \(way.credential)?")
+                Button("Remove") { Task { await model.confirmRemove() } }
             }
-            .disabled(model.isBusy)
-            if way.state != .empty {
+            Button("Cancel") { model.cancelRemove() }
+        } else if signInActive(way) || model.way?.id == way.id {
+            // The terminal has its one "Cancel" button, the paste form its "Save" and "Cancel".
+            EmptyView()
+        } else if way.state == .stored {
+            Button("Sign out") { model.askRemove(way: way) }
+                .disabled(model.isBusy)
+                .accessibilityLabel("Sign out of \(way.title)")
+        } else {
+            if !signInEndedWithoutSuccess(way) {
+                if case .hostCommand(let argv, _) = way.setup {
+                    Button("Sign in") { startSignIn(way) }
+                        .disabled(model.isBusy)
+                        .help("Runs \(argv.joined(separator: " ")) in a terminal here.")
+                        .accessibilityLabel("Sign in with \(way.title)")
+                } else {
+                    Button(way.state == .empty ? "Set" : "Change") { model.openWay(way) }
+                        .disabled(model.isBusy)
+                }
+            }
+            if way.state == .storedInOldSlot {
                 Button("Remove") { model.askRemove(way: way) }
                     .disabled(model.isBusy)
             }
         }
     }
 
+    /// The terminal while the command runs, then the store call, then its result.
+    @ViewBuilder private func signInArea(_ way: SignInWay) -> some View {
+        switch signIn.state {
+        case .idle, .running:
+            SignInTerminal(model: signIn, way: way, onCancel: { terminalWayId = nil })
+                .id(runCount)
+        case .storing:
+            HStack(spacing: Tokens.Spacing.s) {
+                ProgressView().controlSize(.small)
+                note("Storing the sign-in.")
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Storing the sign-in")
+        case .stored:
+            // The row's own line says so once the list is refreshed.
+            if way.state != .stored { note("Signed in with \(way.title).") }
+        case .ended:
+            retry(way, "No token was read.")
+        case .endedWithoutStoring(let code):
+            retry(way, "The command ended with status \(code). No token was stored.")
+        case .failed(let text):
+            retry(way, text)
+        }
+    }
+
+    private func retry(_ way: SignInWay, _ text: String) -> some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            note(text)
+            Button("Try again") { startSignIn(way) }
+                .disabled(model.isBusy)
+                .accessibilityLabel("Try the sign-in with \(way.title) again")
+        }
+    }
+
     @ViewBuilder private func form(_ way: SignInWay) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            if case .hostCommand(let argv, _) = way.setup {
-                note("Run the command here, or run it in a terminal and paste the token below.")
-                Button("Run \(argv.joined(separator: " "))") {
-                    runCount += 1
-                    terminalWayId = way.id
-                }
-                .disabled(model.isBusy)
-                if terminalWayId == way.id {
-                    SignInTerminal(model: signIn, way: way).id(runCount)
-                }
-            } else {
-                note("Paste the secret.")
-            }
+            note(isCommand(way) ? "Paste the token the command printed." : "Paste the secret.")
             @Bindable var bound = model
             SecureField("Secret", text: $bound.secret)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: PageLayout.columnMinWidth)
+                .accessibilityLabel("Secret for \(way.title)")
             HStack(spacing: Tokens.Spacing.s) {
                 Button("Save") { Task { await model.save() } }
                     .disabled(model.isBusy)
@@ -136,6 +218,20 @@ struct SignInWayRows: View {
                     .disabled(model.isBusy)
             }
         }
+    }
+
+    /// Opens the terminal of `way`: the paste form closes and an earlier run is ended first.
+    private func startSignIn(_ way: SignInWay) {
+        model.openWay(nil)
+        signIn.cancel()
+        runCount += 1
+        terminalWayId = way.id
+    }
+
+    /// Opens the paste form of `way`; the terminal closes (the change of `model.way` does it).
+    private func openPaste(_ way: SignInWay) {
+        closeTerminal()
+        model.openWay(way)
     }
 
     private func closeTerminal() {

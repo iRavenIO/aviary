@@ -101,7 +101,6 @@ struct RootView: View {
                     case .images: ImagesPage(model: model)
                     case .settings: SettingsPage(model: model)
                     case .review: ReviewPage(model: model)
-                    case .timeline, .gateway: ComingSoonPage(page: navigation.page)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

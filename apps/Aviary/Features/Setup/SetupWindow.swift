@@ -11,7 +11,7 @@ enum SetupWindowID {
     static let scene = "setup"
 }
 
-/// The Setup window (plan M6b, ruling P6): four rows, each with a state mark, one sentence and
+/// The Setup window (plan M6b, ruling P6): rows, each with a state mark, one sentence and
 /// the one action that completes it.
 struct SetupWindow: View {
     let model: SetupModel
@@ -48,6 +48,14 @@ struct SetupWindow: View {
         .task { await credentials.refresh() }
         // A typed token is not kept when the window closes.
         .onDisappear { credentials.discardForm() }
+        // The credential step shows the ways of the chosen agent.
+        .onChange(of: model.chosenAgentId) {
+            credentials.discardForm()
+            let made = model.makeCredentialsModel()
+            credentials = made
+            signIn = SignInSetupModel(host: LiveSignInHostCommand(), sink: made)
+            Task { await made.refresh() }
+        }
     }
 
     private var content: some View {
@@ -76,10 +84,17 @@ struct SetupWindow: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 Text(step.title).avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
                 Text(step.sentence).avStyle("caption").foregroundStyle(Color.av.textSecondary)
-                if step.id == .credential {
+                if step.id == .agent {
+                    agentChoice(step)
+                } else if step.id == .credential {
                     SignInWayRows(model: credentials, signIn: signIn)
+                        .disabled(step.blocked)
                 } else {
-                    action(step.action)
+                    action(step.action).disabled(step.blocked)
+                }
+                if step.blocked {
+                    Text(SetupModel.chooseFirstSentence)
+                        .avStyle("caption").foregroundStyle(Color.av.textSecondary)
                 }
             }
             Spacer(minLength: 0)
@@ -89,11 +104,30 @@ struct SetupWindow: View {
         .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
     }
 
+    /// The agent list with one selected, and the button that keeps the choice.
+    @ViewBuilder private func agentChoice(_ step: SetupStep) -> some View {
+        @Bindable var bound = model
+        let selected = model.agents.first { $0.id == model.selectedAgentId }
+        if model.agents.count > 1 {
+            Picker("Agent", selection: $bound.selectedAgentId) {
+                ForEach(model.agents) { Text($0.title).tag($0.id) }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        } else if let only = model.agents.first {
+            Text(only.title).avStyle("body").foregroundStyle(Color.av.textPrimary)
+        }
+        if let selected, !step.done || model.chosenAgentId != selected.id {
+            Button("Use \(selected.title)") { model.useSelectedAgent() }
+        }
+    }
+
     @ViewBuilder private func action(_ action: SetupAction) -> some View {
         switch action {
         case .none: EmptyView()
         case .openImages: Button("Open Images") { show(.images) }
         case .openCredentials: Button("Open Settings") { show(.settings) }
+        case .chooseAgent: EmptyView()
         case .command(let text):
             HStack {
                 Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)

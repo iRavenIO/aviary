@@ -2,8 +2,9 @@ import AviaryKit
 import Foundation
 import Observation
 
-/// The four steps of the Setup window (plan M6b, ruling P6).
+/// The steps of the Setup window (plan M6b, ruling P6; the agent step first, premium plan G6).
 public enum SetupStepID: String, Sendable, CaseIterable, Equatable {
+    case agent
     case service
     case baseImage
     case credential
@@ -18,6 +19,8 @@ public enum SetupAction: Sendable, Equatable {
     case openImages
     /// Open Settings, where the Credentials section is.
     case openCredentials
+    /// Pick the agent; the window shows the list and the "Use <agent>" button.
+    case chooseAgent
     /// A shell command to copy and run.
     case command(String)
 }
@@ -32,6 +35,19 @@ public struct SetupStep: Sendable, Equatable, Identifiable {
     /// True when the step could not be checked (a failed call). It is not done, and it does not
     /// open Setup by itself at launch.
     public var couldNotCheck = false
+    /// True when the step cannot start yet because no agent is chosen. The window disables its
+    /// buttons and shows `SetupModel.chooseFirstSentence`.
+    public var blocked = false
+}
+
+/// An agent the person can pick in Setup: the `id` and `name` of a definition.
+public struct SetupAgent: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
 }
 
 /// The steps a new Mac needs before the first run (ruling P6). `steps(...)` is pure over its
@@ -42,6 +58,20 @@ public struct SetupStep: Sendable, Equatable, Identifiable {
 public final class SetupModel {
     /// The agent whose sign-in ways the credential step checks.
     nonisolated public static let agentId = "claude-code"
+
+    /// The UserDefaults key of the chosen agent's id. Spec is silent: the app has no setting
+    /// for a default agent of new runs and the daemon has no call for one, so the choice
+    /// lives in the app's own preferences.
+    nonisolated public static let chosenAgentKey = "aviary.setup.agent"
+    /// The one line shown on the steps that wait for the choice.
+    nonisolated public static let chooseFirstSentence = "Choose your agent first."
+
+    /// The agents Setup lists. Never empty.
+    public let agents: [SetupAgent]
+    /// The agent the person chose, or nil before a choice.
+    public private(set) var chosenAgentId: String?
+    /// The agent the list shows as selected: the choice, else the first agent.
+    public var selectedAgentId: String
 
     /// Whether `~/.local/bin/aviary` resolves to the wrapper, from the last `refresh`.
     public private(set) var commandLinked = false
@@ -63,13 +93,25 @@ public final class SetupModel {
     @ObservationIgnored private let waysClient: (any SignInWaysClient)?
     @ObservationIgnored private let wrapper: URL?
     @ObservationIgnored private let link: URL
+    @ObservationIgnored private let defaults: UserDefaults
 
     /// - Parameters:
     ///   - app: the model that knows the service and the images.
     ///   - client: the credential calls, or nil when the app has no daemon to ask.
     ///   - wrapper: the wrapper script's path, or nil when the roots were refused.
     ///   - link: the place of the command link, `~/.local/bin/aviary`.
-    public init(app: AppModel, client: (any CredentialsClient)?, wrapper: URL?, link: URL) {
+    ///   - agents: the agents to list; the built-in definitions by default.
+    ///   - defaults: where the choice is kept.
+    public init(
+        app: AppModel, client: (any CredentialsClient)?, wrapper: URL?, link: URL,
+        agents: [SetupAgent] = SetupModel.builtInAgents(), defaults: UserDefaults = .standard
+    ) {
+        self.agents = agents.isEmpty ? Self.fallbackAgents : agents
+        self.defaults = defaults
+        let kept = defaults.string(forKey: Self.chosenAgentKey)
+        let known = self.agents.contains { $0.id == kept } ? kept : nil
+        self.chosenAgentId = known
+        self.selectedAgentId = known ?? self.agents[0].id
         self.app = app
         self.client = client
         self.waysClient = client as? any SignInWaysClient
@@ -77,9 +119,21 @@ public final class SetupModel {
         self.link = link
     }
 
+    /// The agent steps after the choice work for: the choice, else the built-in default.
+    public var activeAgentId: String { chosenAgentId ?? Self.agentId }
+
+    /// Keeps the selected agent as the choice.
+    public func useSelectedAgent() {
+        guard agents.contains(where: { $0.id == selectedAgentId }) else { return }
+        chosenAgentId = selectedAgentId
+        defaults.set(selectedAgentId, forKey: Self.chosenAgentKey)
+        ways = nil
+    }
+
     /// The steps now.
     public var steps: [SetupStep] {
         Self.steps(
+            agent: agents.first { $0.id == chosenAgentId },
             service: app.service, baseImage: app.baseImage, credentials: credentials,
             commandLinked: commandLinked, commandText: linkCommand,
             credentialCheckFailed: credentialCheckFailed, ways: ways)
@@ -88,7 +142,7 @@ public final class SetupModel {
     /// The credential model of the Setup window's credential step: the same client and agent as
     /// the step's own check.
     public func makeCredentialsModel() -> CredentialsModel {
-        CredentialsModel(client: client, agentId: Self.agentId)
+        CredentialsModel(client: client, agentId: activeAgentId)
     }
 
     /// Whether every step is done.
@@ -107,7 +161,7 @@ public final class SetupModel {
         do {
             credentials = try await client.listCredentials()
             if let waysClient {
-                ways = try await waysClient.signInWays(SignInWaysRequest(agentId: Self.agentId))
+                ways = try await waysClient.signInWays(SignInWaysRequest(agentId: activeAgentId))
             }
             credentialCheckFailed = false
         } catch {
@@ -127,9 +181,10 @@ public final class SetupModel {
 
     // MARK: Pure parts
 
-    /// The four rows for the given inputs.
+    /// The rows for the given inputs. `agent` is the chosen agent, nil before a choice.
     nonisolated public static func steps(
-        service: ServiceState, baseImage: ImageSummary?, credentials: [CredentialSummary]?,
+        agent: SetupAgent? = nil, service: ServiceState, baseImage: ImageSummary?,
+        credentials: [CredentialSummary]?,
         commandLinked: Bool, commandText: String?, credentialCheckFailed: Bool = false,
         ways: SignInWaysReply? = nil
     ) -> [SetupStep] {
@@ -180,20 +235,52 @@ public final class SetupModel {
                 ? "The command wrapper is not available."
                 : "Run this in a terminal to put aviary in ~/.local/bin."
 
+        let blocked = agent == nil
         return [
+            SetupStep(
+                id: .agent, title: "Choose your agent", done: agent != nil,
+                sentence: "Aviary builds the base image for this agent.",
+                action: agent == nil ? .chooseAgent : .none),
             SetupStep(
                 id: .service, title: "Service", done: serviceDone, sentence: serviceSentence,
                 action: .none),
             SetupStep(
                 id: .baseImage, title: "Base image", done: imageDone, sentence: imageSentence,
-                action: imageDone ? .none : .openImages),
+                action: imageDone ? .none : .openImages,
+                blocked: blocked),
             SetupStep(
                 id: .credential, title: "Credential", done: stored, sentence: credentialSentence,
-                action: stored ? .none : .openCredentials, couldNotCheck: unchecked),
+                action: stored ? .none : .openCredentials, couldNotCheck: unchecked,
+                blocked: blocked),
             SetupStep(
                 id: .command, title: "Command", done: commandLinked, sentence: commandSentence,
                 action: commandLinked || commandText == nil ? .none : .command(commandText ?? "")),
         ]
+    }
+
+    nonisolated private static let fallbackAgents = [SetupAgent(id: agentId, title: "Claude Code")]
+
+    /// The agents of the definitions in the app's bundle (`Contents/Resources/agents`), by file
+    /// name; the Claude Code entry when the folder cannot be read.
+    nonisolated public static func builtInAgents(
+        folder: URL? = Bundle.main.resourceURL?.appendingPathComponent("agents")
+    ) -> [SetupAgent] {
+        guard let folder,
+            let files = try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: nil)
+        else { return fallbackAgents }
+        let found: [SetupAgent] =
+            files
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { file in
+                guard let data = try? Data(contentsOf: file),
+                    let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                    let id = top["id"] as? String, let name = top["name"] as? String
+                else { return nil }
+                return SetupAgent(id: id, title: name)
+            }
+        return found.isEmpty ? fallbackAgents : found
     }
 
     /// "A", "A or B", "A, B or C".

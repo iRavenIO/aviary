@@ -47,11 +47,25 @@ before its phase starts.
   is taken only if it is maintained, small, and adds no network or build step. Colour and
   motion only at a terminal, plain text when piped, `NO_COLOR` respected.
 - **G5 Sign-in from this Mac.** A third way for Claude Code: "Use the Claude Code sign-in of
-  this Mac". Aviary reads Claude Code's own Keychain item after the person presses the
-  button; macOS asks once. It is the person's real credential, so: only on his action, never
-  shown, stored in Aviary's slot like any other. Risk recorded: that token is refreshed by
-  Claude Code on the Mac; whether a copy stays valid is checked in A before the way ships. If
-  it does not, the way is left out and the reason is written here.
+  this Mac". Checked on 5 December 2026 with the owner's leave (shape only, no value shown):
+  Claude Code keeps one Keychain item, service `Claude Code-credentials`, a JSON object whose
+  `claudeAiOauth` holds `accessToken` (prefix `sk-ant-oat01-`), `refreshToken`, `expiresAt`
+  and `scopes`. The access token lives for hours, not months (0.8 hours were left at the
+  check), and Claude Code renews it and rewrites the item. So a copy taken once stops
+  working the same day. The way is therefore a link, not a copy:
+  - Aviary stores no secret for this way, only the fact that the way is chosen.
+  - The daemon reads `accessToken` and `expiresAt` from the item when a run starts and again
+    when the token it holds is within five minutes of its end or the upstream answers 401.
+    It holds the token in memory only.
+  - Aviary never reads or uses `refreshToken`: using it would change Claude Code's own
+    sign-in on the Mac.
+  - An expired token that Claude Code has not renewed: the run says "Open Claude Code on this
+    Mac once, then try again", and the way's row says the same.
+  - The VM still holds only the placeholder (MC-4 holds).
+  - Open, for the owner's test: how often macOS asks for leave to read the item, since Claude
+    Code rewrites it. If it asks at every renewal the way is not usable and is left out.
+  This is an amendment (a credential kind without a stored secret), boundary builders and an
+  independent review.
 - **G6 Images per agent.** A base image belongs to one agent. Setup asks "Which agent do you
   use?" before it builds anything. A run of an agent with no base image builds that one.
 - **G7 Golden images.** A golden image belongs to a project path and an agent. It is made
@@ -88,7 +102,7 @@ gate, new render images where the app changed, the test plan section, and a repo
 | A1 | `aviary sign-in` hangs after "Running: claude setup-token": find the cause (the child's terminal), fix, test with a fake command that needs a terminal |
 | A2 | CLI choices by arrow keys with a highlighted row (the first part of the terminal module of D). Enter picks, Esc leaves; numbers still work; no terminal: the plain list of today |
 | A3 | App sign-in: one flow. "Sign in" runs the command; when a token is found it is stored at once, the terminal closes, and the row reads "Signed in with Claude subscription" with "Sign out". "Paste a token instead" is a link that opens the one field. No second pair of buttons |
-| A4 | The way "Use the Claude Code sign-in of this Mac" (G5), in the definition, the app and the CLI; first the check of G5's risk |
+| A4 | The way "Use the Claude Code sign-in of this Mac" (G5) as a link to Claude Code's Keychain item: A4a the amendment and the daemon's reader with its refresh rule, A4b the way in the definition, the app and the CLI, A4c review and the owner's test of the macOS prompt |
 | A5 | Setup asks for the agent first (G6, the question only; one agent today, so the choice is shown and stored). Gateway and the "Coming soon" group leave the sidebar |
 
 ### Phase B: the look (9 tasks, 600,000 to 800,000 tokens)

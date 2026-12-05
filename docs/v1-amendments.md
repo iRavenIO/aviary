@@ -1089,3 +1089,32 @@ to B7 of `docs/plans/context-stage4-plan.md`. It opens two values that C45 kept 
 Reason: the owner granted the `apply` level with the limits of section 10, part B, and asked
 for the local model as a provider. A model's output is untrusted, so it only orders what the
 rules already gave, and only the rules can change a run.
+
+## C51. The faults of the owner's first test: sign-in, choices, Setup, sidebar (5 December 2026)
+
+Changes spec 5.1 (the sidebar), ruling S1 of the preview, ruling P6 of M6b (the Setup steps)
+and C48 (sign-in per agent). Plan: `docs/plans/premium-plan.md`, phase A.
+
+- `aviary sign-in` runs the host command of a way in the terminal's foreground process
+  group, with only descriptors 0 to 2. A command that draws in the terminal is no longer
+  stopped.
+- At a terminal, `aviary sign-in` shows the ways as a list: the arrow keys move, Enter
+  chooses, Esc leaves, a number chooses at once. Not at a terminal it prints the list as
+  before. `--way <id>` stays.
+- Sign-in in the app is one flow. The command runs in the terminal view with one "Cancel"
+  button. A token is stored without a second press when the command ends with status 0, or
+  when a token was read and no output came for 1.5 seconds; the longest token of that run is
+  taken. An end with another status stores nothing. Then the terminal closes, its screen is
+  erased, and the row reads "Signed in with <way>" with "Sign out". The store call has a
+  limit of 30 seconds. "Paste a token instead" opens the one field; it is never shown
+  together with the terminal.
+- Setup has a first step "Choose your agent". The image step and the credential step cannot
+  start before it. The choice is kept in the app's preferences (`aviary.setup.agent`); a
+  setting for the default agent of new runs comes with the second agent.
+- The sidebar holds Dashboard, Runs, Review, Images and Settings. The group "COMING SOON"
+  and the pages Gateway and Timeline leave it. The gateway itself does not change; its page
+  had nothing to show. A page over all agents returns in phase C of the plan.
+
+Reason: the owner's first test of the stage 4 build. The person's confirm before a token is
+stored is replaced by the rule above, after an independent review: the command and the token
+prefix come from the agent's definition, and a cut or an example token must not be stored.
