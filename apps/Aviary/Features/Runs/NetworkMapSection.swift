@@ -55,12 +55,52 @@ enum NetworkMapText {
 /// The map at the top of the Network tab: one dot per country, a line about the selected one, the
 /// count of connections that could not be placed, and the two captions. A click on a dot limits
 /// the table to that country; "Show all" clears it. The section is one card, with Preen's map
-/// (ruling G11) inside; the map moves only while the run is live.
+/// (ruling G11) inside; the map moves only while the run is live. While live, a place sends a
+/// ring when a request to it newer than any seen before appears in the rows.
 struct NetworkMapSection: View {
     let model: RunNetworkModel
     var live = false
     @State private var viewport = MapViewport()
     @State private var size = CGSize(width: 600, height: WorldMapView.height)
+    /// Per place, the start (microseconds) of its newest request at the last look; nil before
+    /// the first look.
+    @State private var seen: [String: Double]?
+    /// Per place, when its current ring started.
+    @State private var rings: [String: Date] = [:]
+
+    /// What changes when a request is added to the rows: newest first, so a new request is at
+    /// the top or at least changes the count.
+    private struct RowsMark: Equatable {
+        let count: Int
+        let first: Int?
+    }
+
+    /// Per place of the map, the start of its newest request in the rows: a row belongs to a
+    /// place by its resolved place, or by its host name when the map was built from the
+    /// daemon's destinations.
+    static func newestRequests(rows: [NetworkRowText], dots: [MapDot]) -> [String: Double] {
+        var byHost: [String: String] = [:]
+        var codes = Set<String>()
+        for dot in dots {
+            codes.insert(dot.code)
+            for host in dot.hostNames where byHost[host] == nil { byHost[host] = dot.code }
+        }
+        var out: [String: Double] = [:]
+        for row in rows {
+            let code =
+                row.place.flatMap { codes.contains($0) ? $0 : nil }
+                ?? byHost[row.host.lowercased()]
+            guard let code else { continue }
+            out[code] = max(out[code] ?? -.infinity, Double(row.startMicros))
+        }
+        return out
+    }
+
+    private func lookAtRows() {
+        let newest = Self.newestRequests(rows: model.rows, dots: model.map.dots)
+        rings = WorldMapMotion.ringStarts(seen: seen, newest: newest, rings: rings, now: Date())
+        seen = newest
+    }
 
     var body: some View {
         let summary = model.map
@@ -73,7 +113,9 @@ struct NetworkMapSection: View {
                     WorldMapDot(
                         id: cluster.id, longitude: cluster.longitude, latitude: cluster.latitude,
                         weight: cluster.weight, hasBlocked: cluster.blocked > 0,
-                        label: cluster.summary)
+                        label: cluster.summary,
+                        lastRequestAt: live
+                            ? cluster.dots.compactMap { rings[$0.code] }.max() : nil)
                 },
                 selection: model.placeFilter,
                 project: { [viewport] lon, lat, size in
@@ -95,6 +137,10 @@ struct NetworkMapSection: View {
                 $0.size
             } action: {
                 size = $0
+            }
+            .onAppear { lookAtRows() }
+            .onChange(of: RowsMark(count: model.rows.count, first: model.rows.first?.id)) {
+                lookAtRows()
             }
             HStack(spacing: Tokens.Spacing.s) {
                 Button {

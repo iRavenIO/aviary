@@ -11,10 +11,13 @@ public struct WorldMapDot: Identifiable, Equatable, Sendable {
     public let hasBlocked: Bool
     /// What VoiceOver says for the dot.
     public let label: String
+    /// When the newest request to the place was seen: a live map sends a ring from then. Nil
+    /// for none; the point then only breathes.
+    public let lastRequestAt: Date?
 
     public init(
         id: String, longitude: Double, latitude: Double, weight: Double, hasBlocked: Bool,
-        label: String
+        label: String, lastRequestAt: Date? = nil
     ) {
         self.id = id
         self.longitude = longitude
@@ -22,6 +25,7 @@ public struct WorldMapDot: Identifiable, Equatable, Sendable {
         self.weight = weight
         self.hasBlocked = hasBlocked
         self.label = label
+        self.lastRequestAt = lastRequestAt
     }
 }
 
@@ -84,9 +88,8 @@ public enum WorldMapGeometry {
 }
 
 /// The motion of Preen's map (ruling G11), as pure functions of a dot's id and the time: each
-/// point breathes like a lamp on two slow sines of its own, and sends a soft ring at most every
-/// 4 seconds. Aviary's map has no time per request, so a live map rings each place in turn, at
-/// a period of 4 to 8 seconds from its id, instead of at each new request as Preen does.
+/// point breathes like a lamp on two slow sines of its own, and sends a soft ring when a new
+/// request to its place is seen, at most one every 4 seconds.
 public enum WorldMapMotion {
     /// The map redraws at most this often while it moves.
     public static let frameInterval: TimeInterval = 1.0 / 30
@@ -135,31 +138,50 @@ public enum WorldMapMotion {
         radius * (0.45 + 0.55 * min(1, max(0, breath)))
     }
 
-    /// The ring of a place at `at`: its radius and opacity, or nil between two rings. The
-    /// period (4 to 8 seconds), the start and the life (1.4 to 2.2 seconds) come from the key.
-    public static func ring(key: String, radius: Double, at: Date) -> (
+    /// How long the ring of a place lives: 1.4 to 2.2 seconds, from the key's hash.
+    public static func ringLife(key: String) -> TimeInterval {
+        ringDurations.lowerBound
+            + (ringDurations.upperBound - ringDurations.lowerBound) * part(stableHash(key), 24)
+    }
+
+    /// The ring of a place at `at`, for a ring that started at `since` (when the newest request
+    /// to the place was seen): its radius grows from `radius` to three times it and its opacity
+    /// falls from `ringStartOpacity` to 0 over the ring's life. Nil with no start, before the
+    /// start, from the end of the life on, or for a point of no size.
+    public static func ring(since: Date?, radius: Double, at: Date, key: String) -> (
         radius: Double, opacity: Double
     )? {
-        guard radius > 0 else { return nil }
-        let h = stableHash(key)
-        let period = ringEvery * (1 + part(h, 8))
-        let life =
-            ringDurations.lowerBound
-            + (ringDurations.upperBound - ringDurations.lowerBound) * part(h, 24)
-        let shift = period * part(h, 40)
-        let t = (at.timeIntervalSinceReferenceDate + shift).truncatingRemainder(dividingBy: period)
-        let age = t < 0 ? t + period : t
-        guard age <= life else { return nil }
+        guard let since, radius > 0 else { return nil }
+        let life = ringLife(key: key)
+        let age = at.timeIntervalSince(since)
+        guard age >= 0, age < life else { return nil }
         let progress = age / life
         return (
             radius + (radius * ringGrowth - radius) * progress, ringStartOpacity * (1 - progress)
         )
     }
+
+    /// The ring starts after a look at the places' newest requests. `newest` holds, per place,
+    /// the time of its newest request; `seen` the same from the last look, nil on the first look
+    /// (requests from before the map was shown send no ring). A place whose newest request is
+    /// newer than at the last look starts a ring at `now`, unless its last ring started less
+    /// than `ringEvery` seconds ago. Starts older than `ringEvery` seconds are let go.
+    public static func ringStarts(
+        seen: [String: Double]?, newest: [String: Double], rings: [String: Date], now: Date
+    ) -> [String: Date] {
+        var out = rings.filter { now.timeIntervalSince($0.value) < ringEvery }
+        guard let seen else { return out }
+        for (key, time) in newest where time > (seen[key] ?? -.infinity) {
+            if let last = out[key], now.timeIntervalSince(last) < ringEvery { continue }
+            out[key] = now
+        }
+        return out
+    }
 }
 
 /// Preen's world map (ruling G11), drawn from Aviary's outline: the land in a soft ink, and at
 /// each place a point that is brightest at its centre with a soft glow. While the map is live
-/// the points breathe and send soft rings; with Reduce Motion, in a still picture or when not
+/// the points breathe and a place sends a soft ring from its dot's `lastRequestAt`; with Reduce Motion, in a still picture or when not
 /// live it stands still. A blocked place takes the warning colour. A click on a point calls
 /// `onSelect` with its id; the selected point has a ring. Pointing at a point shows its line.
 /// Points can be reached with VoiceOver, as a list of buttons.
@@ -313,7 +335,10 @@ public struct WorldMapView: View {
             let tint = dot.hasBlocked ? Color.av.relaxed : Color.av.mapDot
             let breath = moving ? WorldMapMotion.breath(key: dot.id, at: now) : 1
             spot(context, at: center, radius: r, breath: breath, tint: tint)
-            if moving, let ring = WorldMapMotion.ring(key: dot.id, radius: r, at: now) {
+            if moving,
+                let ring = WorldMapMotion.ring(
+                    since: dot.lastRequestAt, radius: r, at: now, key: dot.id)
+            {
                 let rr = ring.radius
                 let circle = Path(
                     ellipseIn: CGRect(
