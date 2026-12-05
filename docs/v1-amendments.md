@@ -1183,3 +1183,37 @@ Reason: one narrow frame keeps the rule that a second `injector-config` is an er
 
 Known limits, as before this change: the copies of a secret in a request and in the
 decoder's string are not wiped by the program.
+
+### C55. The look of the app: the frame of the design refresh (spec 4.1 to 4.5, 5.1; C40)
+
+Found: the owner asked for a modern, premium look in the family of Preen (premium plan,
+rulings G1 to G12). The specification fixes several values of the old look.
+
+Change, as `docs/plans/design-refresh-plan.md` describes it:
+
+- Radius (4.3): card 16 (was 10), pills and tab pills a full capsule (was 8), rows and
+  fields 10, badge 5 as before.
+- Type (4.4): new styles `pageTitle` (26, semibold, rounded) and `pageSubtitle` (13,
+  secondary); `metric` is rounded bold. The other styles stay.
+- Colour (4.1, 4.2): new colours `glow`, `edge`, `sidebarTint`, `rowHover`, `selection` and
+  12 category tints. A tint names a category, never a status. The status colours stay. The
+  kinds of the context meter take category tints.
+- Spacing (4.5): content padding 24 (was 20), card gap 16 (was 12). Row heights stay.
+- Motion: 0.18 s for hover and selection, 0.3 s for rise-in; none with Reduce Motion.
+- Sidebar (5.1): pages in groups with a small header (WORK, ENVIRONMENT; phase C adds ALL
+  AGENTS), a coloured tile per row, Settings pinned at the bottom. Closed, the sidebar is a
+  rail of tiles, 48 pt wide.
+- Controls: buttons are pills with a busy state, toggles are capsules, every field and
+  picker has a border, an action ends with one line in the tone of its result.
+- Session panel: model, context use and effort on top; effort as a bar from green to red
+  with blue in the middle; the other settings in closed groups.
+- Map (C40): the 1 pt border of the land is gone; places are glowing points that breathe
+  while the run is live, with a label on hover.
+
+What stays: the content of the Timeline, Trace and diff rows, the row heights, the status
+colours, every text of an action and every accessibility label.
+
+Reason: one frame for both apps; the content stays the product.
+
+Not exercised: the live window (materials, hover, motion, Reduce Motion, focus rings) and
+VoiceOver. They are in the owner's test plan.

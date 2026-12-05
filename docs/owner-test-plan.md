@@ -1714,3 +1714,33 @@ Steps 29.13 to 29.17: the real Keychain was never read in a test. Open questions
 real run: whether macOS asks at all for an item that Claude Code made, whether the read
 without a prompt works after "Always Allow", and whether Claude Code writes a new token to
 the item while a run is open.
+
+## 30. Premium plan, phase B: the new look (5 December 2026)
+
+Use the build of section 29. Look at each page in light and in dark mode.
+
+| Step | Do | Expected |
+|---|---|---|
+| 30.1 | Look at the sidebar | Groups WORK and ENVIRONMENT, a coloured tile per row, Settings at the bottom. The Runs row shows the count of active runs |
+| 30.2 | Close the sidebar with the chip in the top row | A rail of tiles stays, 48 pt wide. A click on a tile changes the page |
+| 30.3 | Dashboard and Images | Stat tiles with a coloured tile, rows that light up on hover, pill buttons. "Build" shows a spinner while the image builds and one line at the end |
+| 30.4 | Settings and Setup | Capsule toggles, every field with a border, credential rows as cards with a chip "Stored", "Old slot" or "Not set". After a save, a link and a removal one green line says what happened. With an empty field "Save" gives a neutral line, not a red one |
+| 30.5 | Settings, Data, clear the ended runs | One line with the result in the tone of the result |
+| 30.6 | Runs, the list | Runs as row cards. The search field and the filters have a border |
+| 30.7 | Runs, the Terminal tab | One framed card: Play, Stop and Pause in its top bar, the state line at the bottom, the shell tabs as chips in the lower part. The terminal fits the card |
+| 30.8 | Runs, the session panel on the right | On top: the model, the context window as a bar with "N of M tokens", the effort as a bar from green to red with blue in the middle. The groups Run, Network and Agent are closed and open with a click |
+| 30.9 | Change the effort in its picker | The bar shows the new level. "Default" shows grey steps |
+| 30.10 | Runs, the Network tab, a live run that makes requests | The map of Preen: glowing points that breathe, a ring from a place when a request goes there, the host's line on hover. The list under it is as before |
+| 30.11 | Turn on Reduce Motion in System Settings and look again | The map and the hover effects stand still |
+| 30.12 | Runs, the Context tab | A segmented bar with a legend; suggestions and files as row cards |
+| 30.13 | Review: open a change set, press "Apply" | File rows as row cards, the diff in one card. "Apply" shows a spinner and takes no second click. "Discard" is red and asks first |
+| 30.14 | Runs, the Changes, Memory and background task views | Row cards, pill buttons, an empty state with a title and one sentence |
+| 30.15 | Move through a page with Tab and with VoiceOver | Every control has a visible focus ring and reads its name. A busy button still reads its name |
+
+Not verified: every step above in the live window. The look was checked in render images
+and in unit tests of the components only. Render images cannot draw a spinner or a text
+field, so busy buttons and fields were not seen. Materials, hover, motion, Reduce Motion,
+focus rings, menus and VoiceOver were not exercised.
+
+Not built: the cost mark of a model (2x, 10x). The agent's definition holds no prices and
+the agent's API gives none; the mark shows only when prices are there.
