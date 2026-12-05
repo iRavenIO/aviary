@@ -622,19 +622,33 @@ Two defects of older stages were found and fixed with stage 4:
   writers stop when their reader has ended. Rule for the next session: never wait for a gate
   without looking at it; a suite that runs longer than two minutes is hung.
 
-The owner decided on 5 December 2026: he tests the current build first. The design refresh
-(`docs/plans/design-refresh-plan.md`) comes next, before waves 15 and 16, and only after his
-answer; points 1, 2 and 4 of its section 5 are open.
+The owner tested the preview on 5 December 2026 and gave nine points, then a second look
+with seven. All of them are in `docs/plans/premium-plan.md` (phases A to F, rulings G1 to
+G12). That plan replaces `docs/plans/design-refresh-plan.md` as the next work; its phase B
+is the refresh. The rules for it are in `.claude/rules/project.md`: build every phase without
+waiting, usage mark 80%, the owner tests once at the end, the full gate runs once after
+phases A to C and once after D to F, chat replies under about 120 words.
+
+State of the premium plan (keep this list current):
+
+- Phase A, faults: A1 to A3, A5, A6 done. The "Please run /login" fault was the request
+  schema (amendment C52). A4a done (amendment C53, the link to the Claude Code sign-in in
+  the Keychain). Open in A: the refresh of the linked token during a run (a gateway frame
+  `set-credential`, then the daemon's timer), A4b (the way in the app and the CLI), and A7
+  (the 403 of remote managed settings, waits for the rule `anthropic-account`, B13).
+- Phases B to F: not started.
+- No full gate has run since the premium plan began. Section 29 of the test plan holds the
+  owner's steps for phase A.
 
 Next steps, in order:
 
-1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 56% at the end
-   of stage 4).
-2. Wait for the owner's test of the installed preview (`make install-preview`, then
-   `docs/owner-test-plan.md`). Fix what he reports.
-3. The design refresh, stages D1 to D6, once he says so.
-4. Waves 15 and 16 of `docs/plans/roadmap-after-wave10.md`. L7 and L8 fit wave 15 or 16
-   where they touch the same files.
+1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 80% for the premium plan).
+   The per-model window of the strongest model was at 81% on 5 December; builders were
+   moved to the next model so that the work does not stop there.
+2. Finish phase A, then B and C, then one full gate (`zsh .build/w6-gate.sh <name>`) and new
+   render images.
+3. Phases D, E and F, then the second full gate.
+4. Waves 15 and 16 of `docs/plans/roadmap-after-wave10.md` after the premium plan.
 
 Measured for stage 4: 6 agents, about 579,000 tokens and 52 minutes of agent time, 318 tool
 calls; one gate (hung, see above) and the Telemetry fix by the managing session.

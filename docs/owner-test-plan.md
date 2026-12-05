@@ -1699,9 +1699,18 @@ Install the new build first: `make install-preview`.
 | 29.10 | Remove the app's preference and open Setup: `defaults delete com.iraven.aviary.preview aviary.setup.agent` (the bundle id of your install), then Aviary, Setup | The first step is "Choose your agent". The image step and the credential step say "Choose your agent first." until you press "Use Claude Code" |
 | 29.11 | Look at the sidebar | Dashboard, Runs, Review, Images, Settings. No "COMING SOON", no Gateway, no Timeline |
 | 29.12 | Quit Aviary, `make install-preview`, start a run without `--net open` (profile `strict`), type a prompt | Claude Code answers. No "Please run /login", no `field context_management (unknown field)` (amendment C52) |
+| 29.13 | Open Claude Code on this Mac once so its sign-in is fresh. Then Aviary, Settings, the agent's sign-in: on "Claude Code on this Mac" press "Use this sign-in" | macOS may ask once to let Aviary read the item "Claude Code-credentials"; choose "Always Allow". The way becomes the current one. No field to paste a token |
+| 29.14 | Start a run and type a prompt | Claude Code answers. No macOS prompt at the start of the run |
+| 29.15 | In a terminal: `aviary sign-in`, choose "Claude Code on this Mac" | No question for a token. The line "Aviary now uses the Claude Code sign-in of this Mac. It reads it at each run start and keeps no copy." |
+| 29.16 | If you chose "Deny" or "Allow" (once) in 29.13, start a run | The run does not start and says "macOS did not let Aviary read the Claude Code sign-in. Choose the way again in Settings or with aviary sign-in." |
+| 29.17 | Keep a run open for longer than the life of the token (several hours) and type a prompt | Claude Code still answers (the token is read again before it ends). If Claude Code on the Mac was not opened in that time, a line in the Timeline asks to open it once |
 
 Not verified: every step above in the real app and a real terminal. The picker's key reading
 was tested as a state machine, not at a real terminal. `claude setup-token` was not run. The
 bundle id in step 29.10 was not checked against the installed preview. Step 29.12: the
 schema was tested with built bodies, not with a real request of Claude Code; another new
 field would be refused the same way, and the message names it.
+Steps 29.13 to 29.17: the real Keychain was never read in a test. Open questions for the
+real run: whether macOS asks at all for an item that Claude Code made, whether the read
+without a prompt works after "Always Allow", and whether Claude Code writes a new token to
+the item while a run is open.
