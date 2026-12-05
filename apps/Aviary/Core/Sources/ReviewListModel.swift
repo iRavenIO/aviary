@@ -5,7 +5,8 @@ import Observation
 /// The state of a change set as the Review page words it.
 // Spec is silent: the plan names "pending, applied, undone, discarded", but the daemon's change
 // set has no undone state (an Undo returns rows to pending, ruling H24), and a part-applied set
-// has its own state. So the page shows the four states the daemon reports.
+// has its own state. So the page shows the four states the daemon reports. Premium plan C4 words
+// a pending set "Open", as a merge request is.
 public enum ReviewListState: String, Sendable, Equatable, CaseIterable {
     case pending, partial, applied, discarded
 
@@ -20,69 +21,121 @@ public enum ReviewListState: String, Sendable, Equatable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .pending: "Pending"
+        case .pending: "Open"
         case .partial: "Partly applied"
         case .applied: "Applied"
         case .discarded: "Discarded"
         }
     }
+
+    /// A set that still waits for a decision.
+    public var isOpen: Bool { self == .pending || self == .partial }
 }
 
-/// One row of the Review page: a run and its newest change set.
+/// One row of the Review page, a merge request: a run and its newest change set.
 public struct ReviewListItem: Equatable, Sendable, Identifiable {
     public var run: RunSummary
     public var changeSetId: String
-    /// The number of changes in the set.
+    /// The number of rows in the set: one per changed file.
     public var changeCount: Int
     public var state: ReviewListState
+    /// Lines added and removed, when the daemon counted them; nil when the set lacks them.
+    public var addedLines: Int?
+    public var removedLines: Int?
 
     public var id: String { run.id }
+    public var runId: String { run.id }
+    public var agentId: String { run.agentId }
     public var projectName: String { run.projectId }
+    /// The name the person gave the run, if any.
+    public var title: String? { run.title }
+    public var fileCount: Int { changeCount }
     /// When the run ended, else when it started.
     public var endedAt: Date? {
         (run.endedAt ?? run.startedAt).map(Formatting.date(from:))
     }
 
-    public init(run: RunSummary, changeSetId: String, changeCount: Int, state: ReviewListState) {
+    public init(
+        run: RunSummary, changeSetId: String, changeCount: Int, state: ReviewListState,
+        addedLines: Int? = nil, removedLines: Int? = nil
+    ) {
         self.run = run
         self.changeSetId = changeSetId
         self.changeCount = changeCount
         self.state = state
+        self.addedLines = addedLines
+        self.removedLines = removedLines
     }
 
-    /// "1 change" or "N changes".
-    public var countText: String { changeCount == 1 ? "1 change" : "\(changeCount) changes" }
+    /// "1 file" or "N files".
+    public var countText: String { changeCount == 1 ? "1 file" : "\(changeCount) files" }
+
+    /// "+12 -3", or nil when the set has no line counts.
+    public var linesText: String? {
+        guard addedLines != nil || removedLines != nil else { return nil }
+        return "+\(addedLines ?? 0) -\(removedLines ?? 0)"
+    }
 }
 
-/// The runs that have a change set, newest first. It asks the daemon through the change calls it
-/// already has and holds no view code.
+/// The rows of one project on the Review page.
+public struct ReviewListGroup: Equatable, Sendable, Identifiable {
+    public var project: String
+    public var items: [ReviewListItem]
+    public var id: String { project }
+    public var openCount: Int { items.filter { $0.state.isOpen }.count }
+}
+
+/// The runs that have a change set, as merge requests grouped by project. It asks the daemon
+/// through the change calls it already has and holds no view code.
 @MainActor @Observable
 public final class ReviewListModel {
+    /// The newest runs asked about on a refresh.
+    public nonisolated static let maxRuns = 100
+    /// At most this many `changeSets` calls run at once.
+    public nonisolated static let maxConcurrentCalls = 4
+
     public private(set) var items: [ReviewListItem]
     /// True after the first `refresh` has finished.
     public private(set) var loaded: Bool
+    /// One line when calls failed on the last refresh, else nil.
+    public private(set) var errorLine: String?
     @ObservationIgnored private let client: (any ChangesClient)?
+    @ObservationIgnored private var generation = 0
 
     public init(
         client: (any ChangesClient)?, items: [ReviewListItem] = [], loaded: Bool = false
     ) {
         self.client = client
-        self.items = items
+        self.items = Self.ordered(items)
         self.loaded = loaded
     }
 
-    /// Asks about every run that has ended. A run whose call fails keeps the row it had; the page
-    /// must not break because one call does.
+    /// The rows grouped by project: projects with open rows first, then the project with the
+    /// newest row, then by name. Inside a group open rows come first, then the newest.
+    public var groups: [ReviewListGroup] { Self.grouped(items) }
+
+    /// Asks about the newest ended runs. A run whose call fails keeps the row it had; the page
+    /// must not break because one call does. A refresh started later wins over this one.
     public func refresh(runs: [RunSummary]) async {
         guard let client else {
             loaded = true
             return
         }
+        generation &+= 1
+        let mine = generation
+        let ended = runs.filter { !Formatting.isActive($0.state) }
+            .sorted {
+                Self.time($0) != Self.time($1) ? Self.time($0) > Self.time($1) : $0.id < $1.id
+            }
+            .prefix(Self.maxRuns)
+        let answers = await Self.ask(client, Array(ended))
+        guard mine == generation else { return }
         let before = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var found: [ReviewListItem] = []
-        for run in runs where !Formatting.isActive(run.state) {
-            do {
-                let sets = try await client.changeSets(runId: run.id)
+        var failed = 0
+        for run in ended {
+            switch answers[run.id] {
+            case .some(.success(let sets)):
                 guard
                     let latest = sets.max(by: { $0.changeSet.createdAt < $1.changeSet.createdAt }),
                     latest.total > 0
@@ -90,21 +143,78 @@ public final class ReviewListModel {
                 found.append(
                     ReviewListItem(
                         run: run, changeSetId: latest.changeSet.id, changeCount: latest.total,
-                        state: ReviewListState(latest.changeSet.state)))
-            } catch {
+                        state: ReviewListState(latest.changeSet.state),
+                        addedLines: latest.changeSet.stats?.addedLines,
+                        removedLines: latest.changeSet.stats?.removedLines))
+            case .some(.failure), .none:
+                failed += 1
                 if let old = before[run.id] { found.append(old) }
             }
         }
-        items = Self.newestFirst(found)
+        items = Self.ordered(found)
+        errorLine =
+            failed == 0
+            ? nil
+            : "Could not read the changes of \(failed == 1 ? "1 run" : "\(failed) runs")."
         loaded = true
     }
 
-    /// Newest end time first; a tie is broken by run id so the order is stable.
-    static func newestFirst(_ items: [ReviewListItem]) -> [ReviewListItem] {
+    private enum Answer: Sendable {
+        case success([ChangeSetSummary])
+        case failure
+    }
+
+    /// One call per run, at most `maxConcurrentCalls` at a time.
+    private nonisolated static func ask(
+        _ client: any ChangesClient, _ runs: [RunSummary]
+    ) async -> [String: Answer] {
+        await withTaskGroup(of: (String, Answer).self) { group in
+            var answers: [String: Answer] = [:]
+            var next = 0
+            func start() {
+                let id = runs[next].id
+                next += 1
+                group.addTask {
+                    do { return (id, .success(try await client.changeSets(runId: id))) } catch {
+                        return (id, .failure)
+                    }
+                }
+            }
+            while next < runs.count && next < maxConcurrentCalls { start() }
+            while let (id, answer) = await group.next() {
+                answers[id] = answer
+                if next < runs.count { start() }
+            }
+            return answers
+        }
+    }
+
+    private static func time(_ run: RunSummary) -> EpochMicroseconds {
+        run.endedAt ?? run.startedAt ?? 0
+    }
+
+    /// Open rows first, then the newest end time; a tie is broken by run id so the order is
+    /// stable.
+    static func ordered(_ items: [ReviewListItem]) -> [ReviewListItem] {
         items.sorted { a, b in
-            let ta = a.run.endedAt ?? a.run.startedAt ?? 0
-            let tb = b.run.endedAt ?? b.run.startedAt ?? 0
+            if a.state.isOpen != b.state.isOpen { return a.state.isOpen }
+            let ta = time(a.run)
+            let tb = time(b.run)
             return ta != tb ? ta > tb : a.id < b.id
+        }
+    }
+
+    static func grouped(_ items: [ReviewListItem]) -> [ReviewListGroup] {
+        var byProject: [String: [ReviewListItem]] = [:]
+        for item in items { byProject[item.projectName, default: []].append(item) }
+        let groups = byProject.map { ReviewListGroup(project: $0.key, items: ordered($0.value)) }
+        return groups.sorted { a, b in
+            let aOpen = a.openCount > 0
+            let bOpen = b.openCount > 0
+            if aOpen != bOpen { return aOpen }
+            let ta = a.items.map { time($0.run) }.max() ?? 0
+            let tb = b.items.map { time($0.run) }.max() ?? 0
+            return ta != tb ? ta > tb : a.project < b.project
         }
     }
 }

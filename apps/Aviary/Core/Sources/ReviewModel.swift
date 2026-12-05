@@ -60,6 +60,9 @@ public final class ReviewModel {
     public private(set) var isLoaded = false
     public private(set) var isBusy = false
     public private(set) var errorText: String?
+    /// Paths the person marked "Viewed" (premium plan C5). Kept for the model's life only. It is
+    /// a reading aid: it has no effect on the selection or on what Apply sends.
+    public private(set) var viewed: Set<String> = []
 
     @ObservationIgnored private let client: any ChangesClient
     @ObservationIgnored private let timeZone: TimeZone
@@ -298,6 +301,31 @@ public final class ReviewModel {
     public var applyTitle: String {
         selection.count == 1 ? "Apply 1 file" : "Apply \(selection.count) files"
     }
+
+    /// The main button of the merge request view: "Approve and apply 3 files".
+    public var approveTitle: String {
+        "Approve and apply " + (selection.count == 1 ? "1 file" : "\(selection.count) files")
+    }
+
+    // MARK: Viewed
+
+    public func isViewed(_ path: String) -> Bool { viewed.contains(path) }
+
+    /// Marks a row viewed or not. A path that is not a row of the set is ignored. Showing a
+    /// file does not mark it.
+    public func setViewed(_ path: String, _ isViewed: Bool) {
+        guard row(path) != nil else { return }
+        if isViewed { viewed.insert(path) } else { viewed.remove(path) }
+    }
+
+    /// The rows marked viewed.
+    public var viewedCount: Int { rows.filter { viewed.contains($0.change.path) }.count }
+
+    /// "2 of 5 viewed".
+    public var viewedText: String { "\(viewedCount) of \(rows.count) viewed" }
+
+    /// The file tree of some rows, for the list at the left.
+    public func fileTree(_ rows: [ChangeRow]) -> [ReviewTreeEntry] { ReviewFileTree.entries(rows) }
 
     /// The request `apply` sends: the ticked paths in path order, and the choices for the ticked
     /// conflicting rows.

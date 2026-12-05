@@ -3,9 +3,9 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Review page of the sidebar (ruling G4): the numbers first, then the runs that have a change
-/// set, newest first, in one card. A row opens the Review window of that run, as the chip of the
-/// Runs page does.
+/// The Review page of the sidebar (ruling G4, premium plan C4): the numbers first, then the runs
+/// that have a change set as merge requests, one card per project, open ones first. A row opens
+/// the Review window of that run, as the chip of the Runs page does.
 struct ReviewPage: View {
     let model: AppModel
     @State private var list: ReviewListModel
@@ -63,9 +63,15 @@ struct ReviewPage: View {
                 .pageCard()
             } else {
                 StatTileRow(tiles)
-                SectionCard("Runs with changes") {
+            }
+            if let line = list.errorLine {
+                ResultLine(text: line, tone: .failure)
+            }
+            // One card per project, projects with open merge requests first (premium plan C4).
+            ForEach(list.groups) { group in
+                SectionCard(group.project) {
                     VStack(spacing: Tokens.Spacing.xs) {
-                        ForEach(list.items, id: \.id) { item in row(item) }
+                        ForEach(group.items, id: \.id) { item in row(item) }
                     }
                 }
             }
@@ -74,7 +80,7 @@ struct ReviewPage: View {
     }
 
     static let subtitle =
-        "The changes runs made to a copy of your project. Open one to apply or discard it."
+        "The changes of each finished run, as merge requests. Open one to review, approve and apply it."
 
     /// The numbers first (ruling G4): runs whose set still waits, the changes in them, and sets decided.
     private var tiles: [StatTileItem] {
@@ -85,7 +91,7 @@ struct ReviewPage: View {
             StatTileItem(
                 "Runs waiting", value: "\(waiting.count)",
                 tone: waiting.isEmpty ? nil : Color.av.accentChart),
-            StatTileItem("Changes waiting", value: "\(changes)"),
+            StatTileItem("Files waiting", value: "\(changes)"),
             StatTileItem("Decided", value: "\(decided)"),
         ]
     }
@@ -98,30 +104,57 @@ struct ReviewPage: View {
             openWindow(id: ReviewWindowID.scene, value: item.run.id)
         } label: {
             HStack(spacing: Tokens.Spacing.m) {
+                AgentBadge(
+                    RunsRowMapper.agentName(item.agentId),
+                    colour: RunsRowMapper.agentColor(item.agentId))
                 VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                    Text(item.projectName)
+                    Text(verbatim: Self.heading(item))
                         .avStyle("bodyStrong")
                         .foregroundStyle(Color.av.textPrimary)
-                    Text(endedText(item))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text(verbatim: endedText(item))
                         .avStyle("caption")
                         .foregroundStyle(Color.av.textSecondary)
                 }
                 Spacer(minLength: Tokens.Spacing.m)
-                Text(item.countText)
+                Text(verbatim: item.countText)
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
-                HStack(spacing: Tokens.Spacing.xs) {
-                    if let symbol = status(item).symbol { Image(systemName: symbol) }
-                    Text(item.state.title)
+                if let lines = item.linesText {
+                    Text(verbatim: lines)
+                        .avStyle("mono")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .monospacedDigit()
                 }
-                .avStyle("caption")
-                .foregroundStyle(status(item).usesAccent ? Color.av.accent : Color.av.textSecondary)
+                stateChip(item)
             }
             .rowCardFrame()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
-            "\(item.projectName), \(item.countText), \(item.state.title). Open the review.")
+            "\(RunsRowMapper.agentName(item.agentId)), \(Self.heading(item)), "
+                + "\(item.countText)\(item.linesText.map { ", \($0) lines" } ?? ""), "
+                + "\(item.state.title). Open the review.")
+    }
+
+    /// The run's own name when it has one, else its project.
+    static func heading(_ item: ReviewListItem) -> String {
+        if let title = item.title, !title.isEmpty { return title }
+        return item.projectName
+    }
+
+    private func stateChip(_ item: ReviewListItem) -> some View {
+        HStack(spacing: Tokens.Spacing.xs) {
+            if let symbol = status(item).symbol { Image(systemName: symbol) }
+            Text(verbatim: item.state.title)
+        }
+        .avStyle("caption")
+        .foregroundStyle(status(item).usesAccent ? Color.av.accent : Color.av.textSecondary)
+        .padding(.horizontal, Tokens.Spacing.s)
+        .padding(.vertical, Tokens.Spacing.xs)
+        .background(Color.av.bgRaised, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.av.separator, lineWidth: PageLayout.cardBorder))
     }
 
     private func status(_ item: ReviewListItem) -> AviaryDesignSystem.ChangeStatus {

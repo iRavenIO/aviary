@@ -257,41 +257,10 @@ struct ReviewView: View {
 
     private var fileList: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Tokens.Spacing.xs, pinnedViews: []) {
-                if !model.isLoaded {
-                    LoadingStateView(sentence: "Reading the changed files.")
-                        .padding(Tokens.Spacing.m)
-                } else if model.rows.isEmpty && model.errorText == nil {
-                    EmptyStateView(
-                        symbol: "doc.text.magnifyingglass", tint: .violet,
-                        title: "Changed files", message: "No changes in this run.")
-                }
-                ForEach(model.groups, id: \.group) { entry in
-                    groupView(entry.group, entry.rows)
-                }
-            }
-            .padding(Tokens.Spacing.s)
+            ReviewFileList(model: model)
+                .padding(Tokens.Spacing.s)
         }
         .accessibilityLabel("Changed files")
-    }
-
-    @ViewBuilder
-    private func groupView(_ group: ReviewGroup, _ rows: [ChangeRow]) -> some View {
-        if group == .ignored {
-            DisclosureGroup("\(group.title) (\(rows.count))") {
-                ForEach(rows, id: \.change.path) { ReviewRowView(model: model, row: $0) }
-            }
-            .avStyle("caption")
-            .foregroundStyle(Color.av.textSecondary)
-            .padding(.top, Tokens.Spacing.s)
-        } else {
-            Text(group.title)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-                .padding(.top, Tokens.Spacing.s)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(rows, id: \.change.path) { ReviewRowView(model: model, row: $0) }
-        }
     }
 
     // MARK: Bottom bar
@@ -313,7 +282,7 @@ struct ReviewView: View {
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Decide later")
             if !model.isLive {
-                Button(model.applyTitle) {
+                Button(model.approveTitle) {
                     Task {
                         applying = true
                         await model.apply()
@@ -330,10 +299,87 @@ struct ReviewView: View {
     }
 }
 
-/// One row of the list: tick box, letter, path, flags (spec 5.12).
+/// The changed files as a tree with their tick, "Viewed" and the "N of M viewed" line (premium
+/// plan C5). Apart from the scroll view, so a render test can draw it.
+struct ReviewFileList: View {
+    @Bindable var model: ReviewModel
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: Tokens.Spacing.xs, pinnedViews: []) {
+            if !model.isLoaded {
+                LoadingStateView(sentence: "Reading the changed files.")
+                    .padding(Tokens.Spacing.m)
+            } else if model.rows.isEmpty && model.errorText == nil {
+                EmptyStateView(
+                    symbol: "doc.text.magnifyingglass", tint: .violet,
+                    title: "Changed files", message: "No changes in this run.")
+            }
+            if model.isLoaded && !model.rows.isEmpty {
+                Text(verbatim: model.viewedText)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .accessibilityLabel("Files viewed: \(model.viewedText)")
+            }
+            ForEach(model.groups, id: \.group) { entry in
+                groupView(entry.group, entry.rows)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func groupView(_ group: ReviewGroup, _ rows: [ChangeRow]) -> some View {
+        if group == .ignored {
+            DisclosureGroup("\(group.title) (\(rows.count))") {
+                tree(rows)
+            }
+            .avStyle("caption")
+            .foregroundStyle(Color.av.textSecondary)
+            .padding(.top, Tokens.Spacing.s)
+        } else {
+            Text(group.title)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .padding(.top, Tokens.Spacing.s)
+                .accessibilityAddTraits(.isHeader)
+            tree(rows)
+        }
+    }
+
+    /// The rows of a group as a file tree (premium plan C5): folder lines, then file rows. A path
+    /// is text from the guest; the tree only splits it for display.
+    private func tree(_ rows: [ChangeRow]) -> some View {
+        let byPath = Dictionary(rows.map { ($0.change.path, $0) }, uniquingKeysWith: { a, _ in a })
+        return ForEach(model.fileTree(rows)) { entry in
+            if entry.kind == .folder {
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Image(systemName: "folder")
+                        .accessibilityHidden(true)
+                    Text(verbatim: entry.name)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .padding(.leading, Self.indent(entry.depth))
+                .padding(.top, Tokens.Spacing.xs)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Folder \(entry.name)")
+            } else if let path = entry.path, let row = byPath[path] {
+                ReviewRowView(model: model, row: row, name: entry.name)
+                    .padding(.leading, Self.indent(entry.depth))
+            }
+        }
+    }
+
+    static func indent(_ depth: Int) -> CGFloat { CGFloat(min(depth, 8)) * Tokens.Spacing.m }
+}
+
+/// One row of the list: tick box, letter, name, flags, "Viewed" (spec 5.12, premium plan C5).
 struct ReviewRowView: View {
     @Bindable var model: ReviewModel
     let row: ChangeRow
+    /// The text shown: the file's name in the tree. Nil shows the whole display path.
+    var name: String?
 
     var body: some View {
         let path = row.change.path
@@ -366,12 +412,13 @@ struct ReviewRowView: View {
                     .foregroundStyle(Color.av.textSecondary)
                     .frame(width: 14)
                     .accessibilityLabel(kindWord)
-                Text(verbatim: row.displayPath)
+                Text(verbatim: name ?? row.displayPath)
                     .avStyle("body")
                     .foregroundStyle(Color.av.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .help(row.displayPath)
                 if let turn = ReviewModel.turnText(row) {
                     Text(verbatim: turn)
                         .avStyle("caption")
@@ -385,6 +432,7 @@ struct ReviewRowView: View {
                         .help(ReviewModel.tooltip(flag))
                         .accessibilityLabel(ReviewModel.tooltip(flag))
                 }
+                viewedMark(path)
             }
             if model.conflictPaths.contains(path) && ReviewModel.isPending(row) {
                 ReviewConflictChoices(model: model, row: row)
@@ -394,6 +442,25 @@ struct ReviewRowView: View {
         .onTapGesture { Task { await model.show(path) } }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Show diff") { Task { await model.show(path) } }
+    }
+
+    /// A small check button. It marks the file as read; it never ticks or unticks it.
+    private func viewedMark(_ path: String) -> some View {
+        let viewed = model.isViewed(path)
+        return Button {
+            model.setViewed(path, !viewed)
+        } label: {
+            HStack(spacing: Tokens.Spacing.xs) {
+                Image(systemName: viewed ? "checkmark.square.fill" : "square")
+                Text("Viewed")
+            }
+            .avStyle("caption")
+            .foregroundStyle(viewed ? Color.av.accent : Color.av.textTertiary)
+        }
+        .buttonStyle(.plain)
+        .help(viewed ? "Mark as not viewed" : "Mark as viewed")
+        .accessibilityLabel("Viewed \(row.displayPath)")
+        .accessibilityAddTraits(viewed ? .isSelected : [])
     }
 
     private var kindWord: String {
