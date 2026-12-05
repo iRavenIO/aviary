@@ -173,9 +173,9 @@ struct RunSettingsTab: View {
         case .readOnly, .list:
             EmptyView()
         case .picker(let options, let selection):
-            Picker(item.title, selection: pick(item.key, selection)) {
+            Picker(item.title, selection: pick(item.key, selection, options)) {
                 ForEach(options) { option in
-                    Text(verbatim: option.title).tag(option.id)
+                    Text(verbatim: option.title).tag(option.id).disabled(!option.available)
                 }
             }
             .labelsHidden()
@@ -208,11 +208,16 @@ struct RunSettingsTab: View {
     }
 
     /// A pick saves at once; the picker shows the saved value after the rows are read again.
-    private func pick(_ key: RunSettingKey, _ selection: String) -> Binding<String> {
+    /// A value the daemon marks unavailable is never saved.
+    private func pick(_ key: RunSettingKey, _ selection: String, _ options: [RunSettingOption])
+        -> Binding<String>
+    {
         Binding(
             get: { selection },
             set: { id in
-                guard id != selection else { return }
+                guard id != selection,
+                    options.first(where: { $0.id == id })?.available ?? true
+                else { return }
                 Task { await model.save(key, value: id.isEmpty ? nil : id) }
             })
     }

@@ -524,6 +524,25 @@ gave a standing go-ahead for all four stages (`.claude/rules/project.md`). Order
 here: stage 1 of the context plan, stage 2, wave 14, stage 3, stage 4, then waves 15 and
 16. A stage's state is written here when it ends or when the usage mark stops the work.
 
+Stage 1 of the context plan, built on 5 December 2026. XPC protocol 19, storage schema 7,
+guest protocol 5, amendments C44 and C45. What exists: the keys `run.context.size`,
+`warnAt`, `actAt`, `atAct` (only `notify`) and `auto.context`, `auto.provider` (only `off`,
+`suggest` and `rules`; the daemon refuses the rest until they are built); the context size
+as a launch argument from the agent definition's `context` block; the `context` event with
+the request class and the MCP servers by name, count and bytes; the Context tab of a run
+(Now, Over time, Parts, MCP servers, Settings, Suggestions, Compact now, Clear, Export);
+`aviary context <run>`, `aviary context <run> export` and `--context-size`; the suggestion
+rules as one function in AviaryKit (`ContextAdvice`), used by the app, the CLI and the
+daemon; the `advisor` event with its own lane; the suggestion record kept by the daemon
+(`<data>/advice/<runId>.json`, deleted with the run). Reviews: `CTX-DAEMON-1`,
+`CTX-ADVICE-1` and the pair `CTX-APP-2` and `CTX-CLI-2` each had one independent review
+and one fix round. Left from stage 1: `aviary context <run> compact` (the CLI has no call
+that tells it the turn ended), a Compact button in the side bar, Compact and Clear for an
+agent definition the person wrote (the commands come from the bundled definitions only).
+Nothing of it was run in the real app or with a real VM; see section 24 of
+`docs/owner-test-plan.md`. Next: stage 2 (MCP allowlist, compact or pause at the act
+mark), then wave 14.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.

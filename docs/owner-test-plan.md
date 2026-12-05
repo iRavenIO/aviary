@@ -1356,3 +1356,72 @@ Not verified, and open points:
   written) one bypassed connection gives two rows in the Network tab.
 - The fixes that followed the third review were checked by tests and mutation checks and
   read by the managing session, not by a further independent review.
+
+## 24. Context plan, stage 1: the Context tab, sizes, suggestions, the record (5 December 2026)
+
+Install the new preview first. The daemon moves its database to schema 7 at the first
+start. Nothing in this section was run in the real app or with a real VM.
+
+The size:
+
+1. In a run's Settings tab, group Context, set the size to a value inside the shown range.
+   Stop and start the run. Expected: the run's first event and the Context tab show that
+   size, and Claude Code in the VM compacts near it.
+2. `aviary run --context-size <n> ...`. Expected: the same. A value outside the range is
+   refused in plain words before the VM starts.
+3. `aviary settings set <run> context.warnAt 60` and `context.actAt 85`. Expected: saved;
+   `actAt` below `warnAt` is refused.
+
+The Context tab:
+
+4. Start a run and give the agent a task that reads many files. Expected: "Now" shows the
+   tokens of the newest request against the size, "Over time" draws one point per request,
+   "Parts" splits the request (system, tool definitions, MCP, messages, tool results), and
+   "MCP servers" lists each server by name with its count and bytes.
+5. Let the agent pass the warn mark. Expected: a notice in the tab, and with
+   `auto.context` at `suggest` a row under Suggestions.
+6. While the agent works, look at Compact now, Clear and the Apply of a "compact"
+   suggestion. Expected: all three are off, with the reason. When the turn has ended they
+   are on.
+7. Press Compact now after the turn. Expected: `/compact` appears in the agent's terminal
+   and runs; the tab shows a compaction.
+8. Press Clear. Expected: a question first; after Yes `/clear` is typed.
+9. Press Apply on a suggestion that sets the size. Expected: the Settings value changes,
+   the row says "Applied.", and the Timeline has an Advisor row. Press Dismiss on another:
+   the row goes and the Timeline has a row.
+10. Press Export. Expected: a file with one JSON line per suggestion (ids and numbers, no
+    text of the task), mode 0600.
+
+The CLI:
+
+11. `aviary context <run>`. Expected: the numbers of the tab, and the suggestions when the
+    level is `suggest`. `--json` holds the keys `adviceLevel` and `suggestions`.
+12. `aviary context <run> export -o advice.jsonl`. Expected: a new file, mode 0600. A
+    second call with the same path is refused. An unknown run says "No such run.".
+
+Settings that must be refused for now:
+
+13. `aviary settings set <run> auto.context apply`, `auto.provider local-model`,
+    `context.atAct compact` and `pause`. Expected: each refused in plain words; nothing
+    is saved.
+
+Not verified, and known limits:
+
+- Whether the header `x-claude-code-request-class` reaches the gateway from the real
+  Claude Code, and so whether the class of a request is ever other than "main".
+- `--autocompact` with the real Claude Code in the VM at a size the person set.
+- Compact and Clear typed into a real terminal; the daemon taking the app's and the CLI's
+  "shown" reports end to end.
+- A side request after the end of a turn keeps Compact and Clear off until the next turn
+  (the check fails closed, see `docs/plans/context-plan.md`, "Stage 1 state").
+- A small request that drops under half of the one before can hide the warn mark until a
+  larger request comes.
+- Not built: `aviary context <run> compact`, a Compact button in the side bar, Compact
+  and Clear for an agent definition the person wrote, suggestions at the `apply` level.
+- The Advisor lane of the trace was not drawn by a render test.
+- The gateway test `TestRefusedHandoffsAreLoggedWithALimit` failed once in the gate under
+  load ("a TCP connection was made") and passed alone. Its list of refusals was as long as
+  its count of dials; the list is longer now. The cause (the guest sends a SYN again under
+  load) is a reading of the test, not a proven fact.
+- The fixes that followed the reviews were checked by tests and read by the managing
+  session, not by a further independent review.

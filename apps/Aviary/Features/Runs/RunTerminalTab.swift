@@ -26,11 +26,15 @@ struct RunTerminalTab: View {
     let fileDrop: RunFileDrop?
     /// The shell terminals below the agent's (ruling J3); nil with no daemon.
     let shells: RunShells?
+    /// The agent's own commands from the Context tab (ruling X6); nil when none can be typed.
+    let typing: RunAgentTyping?
 
     init(
         run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
-        onResume: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
+        onResume: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
+        typing: RunAgentTyping? = nil
     ) {
+        self.typing = typing
         self.run = run
         self.preview = preview
         self.onResume = onResume
@@ -147,8 +151,10 @@ struct RunTerminalTab: View {
                 .padding(Tokens.Spacing.m)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if model.hasDaemon {
-            TerminalScreen(model: model, run: run, fileDrop: fileDrop, note: clipboardNote)
-                .id(TerminalToolbar.screenIdentity(generation: generation, state: run.state))
+            TerminalScreen(
+                model: model, run: run, fileDrop: fileDrop, note: clipboardNote, typing: typing
+            )
+            .id(TerminalToolbar.screenIdentity(generation: generation, state: run.state))
         } else {
             RunTabPlaceholder().padding(Tokens.Spacing.m)
         }
@@ -174,8 +180,11 @@ private struct TerminalScreen: NSViewRepresentable {
     let run: RunSummary
     let fileDrop: RunFileDrop?
     let note: TerminalClipboardNote
+    let typing: RunAgentTyping?
 
-    func makeCoordinator() -> Coordinator { Coordinator(model: model, fileDrop: fileDrop) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(model: model, fileDrop: fileDrop, typing: typing)
+    }
 
     func makeNSView(context: Context) -> FileTerminalView {
         let view = FileTerminalView(frame: .zero)
@@ -242,8 +251,11 @@ private struct TerminalScreen: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, @preconcurrency TerminalViewDelegate {
         private let model: RunTerminalModel
         private let fileDrop: RunFileDrop?
+        private let typing: RunAgentTyping?
         /// The token of this terminal's typer in `fileDrop`; nil before the first output.
         private var typerToken: UUID?
+        /// The token of this terminal's command sender in `typing`.
+        private var commandToken: UUID?
         private var connecting = false
         /// Set when the view goes; a typer is never connected after that (review finding 10).
         private var dismantled = false
@@ -251,22 +263,36 @@ private struct TerminalScreen: NSViewRepresentable {
         /// The appearance the colours were last set for; a new one sets them again.
         private var appliedScheme: ColorScheme?
 
-        init(model: RunTerminalModel, fileDrop: RunFileDrop?) {
+        init(model: RunTerminalModel, fileDrop: RunFileDrop?, typing: RunAgentTyping?) {
             self.model = model
             self.fileDrop = fileDrop
+            self.typing = typing
         }
 
         /// The first output of the attached terminal: the program is there, so the file paths
         /// may be typed. A short wait lets the program's redraw set its paste mode first.
         func outputArrived(_ view: FileTerminalView) {
-            guard let fileDrop, typerToken == nil, !connecting, !dismantled else { return }
+            guard fileDrop != nil || typing != nil, typerToken == nil, commandToken == nil,
+                !connecting, !dismantled
+            else { return }
             connecting = true
             let runId = model.runId
+            let fileDrop = fileDrop
+            let typing = typing
             Task { @MainActor [weak self, weak view] in
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 guard let self, !self.dismantled, view != nil else { return }
-                self.typerToken = fileDrop.connect(runId: runId) { [weak view] text in
+                self.typerToken = fileDrop?.connect(runId: runId) { [weak view] text in
                     view?.typePaste(text)
+                }
+                // A command of the agent (ruling X6): its text as keys, then Enter on its own,
+                // so the agent's prompt takes it as typed and not as a paste.
+                self.commandToken = typing?.connect(runId: runId) { [weak view] command in
+                    view?.send(txt: command)
+                    Task { @MainActor [weak view] in
+                        try? await Task.sleep(nanoseconds: 150_000_000)
+                        view?.send(txt: "\r")
+                    }
                 }
             }
         }
@@ -274,7 +300,9 @@ private struct TerminalScreen: NSViewRepresentable {
         func disconnect() {
             dismantled = true
             if let typerToken { fileDrop?.disconnect(typerToken) }
+            if let commandToken { typing?.disconnect(commandToken) }
             typerToken = nil
+            commandToken = nil
         }
 
         func applyLook(to view: TerminalView, scheme: ColorScheme) {

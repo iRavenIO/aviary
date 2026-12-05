@@ -93,6 +93,8 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
     case ports = "Ports"
     case folders = "Folders"
     case image = "Image"
+    /// The `auto.*` keys (amendment C45, plan section 10 B).
+    case advice = "Advice"
 
     public var id: String { rawValue }
 
@@ -107,10 +109,9 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
         case .ports: .ports
         case .filesystemMode, .filesystemVolumes: .folders
         case .image: .image
-        // Protocol 18 (amendment C45): shown with the agent until CTX-APP-1 gives them a place.
-        case .contextSize, .contextWarnAt, .contextActAt, .contextAtAct, .autoContext,
-            .autoMemory, .autoModel, .autoProvider:
-            .agent
+        // Protocol 18 (amendment C45): shown with the agent; the Context tab edits them.
+        case .contextSize, .contextWarnAt, .contextActAt, .contextAtAct: .agent
+        case .autoContext, .autoMemory, .autoModel, .autoProvider: .advice
         }
     }
 }
@@ -118,10 +119,14 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
 public struct RunSettingOption: Equatable, Sendable, Identifiable {
     public let id: String
     public let title: String
+    /// False for a value the daemon marks unavailable: shown, disabled, with the reason in
+    /// the title.
+    public let available: Bool
 
-    public init(id: String, title: String) {
+    public init(id: String, title: String, available: Bool = true) {
         self.id = id
         self.title = title
+        self.available = available
     }
 }
 
@@ -656,6 +661,20 @@ public final class RunSettingsModel {
             return .list(.countries)
         case .ports:
             return .list(.ports)
+        case .autoContext, .autoMemory, .autoModel, .autoProvider:
+            guard
+                case .choice(let options, let selection) = ContextSettingRows.control(
+                    key: key, row: row)
+            else { return .readOnly }
+            return .picker(
+                options: options.map {
+                    RunSettingOption(
+                        id: $0.id,
+                        title: $0.available
+                            ? $0.title : "\($0.title) (\(ContextTabText.unavailableShort))",
+                        available: $0.available)
+                },
+                selection: selection)
         default:
             return .readOnly
         }

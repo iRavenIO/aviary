@@ -63,9 +63,11 @@ struct RunSessionPanel: View {
     /// Now part does (`ContextSeries`; CTX-0 result of the context plan): a subagent's request
     /// no longer moves it, and the full mark is where the agent compacts when the run knows it.
     /// The fixed overhead shows under it (ruling X3).
+    /// The split follows the newest main request too, so a subagent's request does not change it.
     private func contextPart(_ use: SessionUse) -> some View {
-        let split = use.contextSplit
         let series = ContextSeries(events: feed?.events ?? [])
+        let newest = series.newestMainEvent.map { SessionUse(events: [$0]) } ?? use
+        let split = newest.contextSplit
         return VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             ContextMeter(
                 fraction: series.fraction, detail: meterDetail(series),
@@ -74,7 +76,7 @@ struct RunSessionPanel: View {
                 ContextOverheadLine(overhead: overhead)
             }
             if !split.isEmpty {
-                ContextSplitView(rows: split, free: use.contextFree)
+                ContextSplitView(rows: split, free: newest.contextFree)
             }
         }
     }

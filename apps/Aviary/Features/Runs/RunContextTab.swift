@@ -1,3 +1,4 @@
+import AppKit
 import AviaryAppCore
 import AviaryDesignSystem
 import AviaryKit
@@ -13,7 +14,21 @@ struct RunContextTab: View {
     let loaded: Bool
     /// The run's settings; nil with no daemon.
     let settings: RunSettingsModel?
+    /// The run's state; nil in a preview with no run.
+    var runState: AviaryKit.RunState? = nil
+    /// The agent's own compact and clear commands (ruling X6).
+    var commands: ContextAgentCommands = .none
+    /// The suggestions of the run; nil with no daemon.
+    var advice: ContextSuggestionsModel? = nil
+    /// Types the agent's commands into its terminal; nil when nothing can be typed.
+    var typing: RunAgentTyping? = nil
+    /// Called after a command was handed to `typing`, so the page shows the Terminal tab.
+    var onCommand: (() -> Void)? = nil
+    /// The whole run's events for the suggestion rules (review M3); nil in a preview.
+    var ruleEvents: ContextRuleEvents? = nil
 
+    @State private var confirmClear = false
+    @State private var exportNote: String?
     @State private var sizeDrafts: [RunSettingKey: String] = [:]
     @State private var percentDrafts: [RunSettingKey: Int] = [:]
 
@@ -31,7 +46,7 @@ struct RunContextTab: View {
                     overTimePart(series)
                     partsPart(series)
                 }
-                suggestionsPart
+                suggestionsPart(series)
                 settingsPart
             }
             .padding(.bottom, Tokens.Spacing.l)
@@ -105,8 +120,18 @@ struct RunContextTab: View {
             ContextSeriesChart(series: series)
                 .frame(height: ContextSeriesChart.height)
             caption(ContextTabText.summary(series), color: Color.av.textSecondary)
+            caption(ContextTabText.trend(series), color: Color.av.textSecondary)
             if !series.subagentPoints.isEmpty { caption(ContextTabText.subagentNote) }
             ContextChartLegend()
+            Text(ContextTabText.overheadChart)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+            if series.overheadPoints.isEmpty {
+                caption(ContextTabText.overheadChartEmpty)
+            } else {
+                ContextOverheadChart(series: series)
+                    .frame(height: ContextOverheadChart.height)
+            }
         }
     }
 
@@ -182,14 +207,220 @@ struct RunContextTab: View {
         .accessibilityValue(ContextTabText.server(server))
     }
 
-    // MARK: Suggestions (ruling X10): an empty place
+    // MARK: Suggestions (ruling X10) and the agent's commands (ruling X6)
 
-    /// The place of the Suggestions and of the actions "Compact now" and "Clear". Another task
-    /// (CTX-APP-2) fills it; it holds no button now.
-    private var suggestionsPart: some View {
+    private func suggestionsPart(_ series: ContextSeries) -> some View {
         section(ContextTabText.suggestions) {
-            ContextSuggestionsPlace()
-            ContextActionsPlace()
+            suggestionList(series)
+            commandRow(series)
+            exportRow
+        }
+    }
+
+    @ViewBuilder private func suggestionList(_ series: ContextSeries) -> some View {
+        if let settings, settings.isLoaded, let runState {
+            let level = ContextAdviceInputs.level(rows: settings.rows)
+            if ContextAdviceInputs.showsSuggestions(level) {
+                if let ruleEvents, ruleEvents.loadFailed, ruleEvents.events.isEmpty {
+                    caption(ContextSuggestionText.readFailed, color: Color.av.degraded)
+                } else {
+                    let found = suggestions(series, settings: settings, runState: runState)
+                    let rows = advice?.rows(found) ?? found.map { ContextSuggestionText.row($0) }
+                    let compact = compactState(series)
+                    if rows.isEmpty {
+                        caption(ContextSuggestionText.none, color: Color.av.textSecondary)
+                    } else {
+                        ForEach(rows) { row in
+                            suggestionRow(row, settings: settings, compact: compact)
+                        }
+                    }
+                    Color.clear.frame(height: 0)
+                        .task(id: found.map(\.id.rawValue)) { await advice?.show(found) }
+                    if let note = advice?.reportNote { caption(note, color: Color.av.degraded) }
+                    if let note = advice?.actionNote {
+                        caption(note, color: Color.av.textSecondary)
+                    }
+                }
+            } else {
+                caption(ContextSuggestionText.off, color: Color.av.textSecondary)
+            }
+        } else {
+            caption(ContextSuggestionText.noSettings, color: Color.av.textSecondary)
+        }
+    }
+
+    /// Review M3: the rules read the whole run when the page gives `ruleEvents`; a preview
+    /// with no daemon reads the events it was given.
+    private func suggestions(
+        _ series: ContextSeries, settings: RunSettingsModel, runState: AviaryKit.RunState
+    ) -> [ContextSuggestion] {
+        if let ruleEvents {
+            guard ruleEvents.hasLoaded else { return [] }
+            return ruleEvents.suggestions(
+                settings: ContextAdviceInputs.settings(
+                    rows: settings.rows, compactAt: ruleEvents.compactAt, runState: runState))
+        }
+        return ContextAdvice.suggestions(
+            events: events,
+            settings: ContextAdviceInputs.settings(
+                rows: settings.rows, compactAt: series.compactAt, runState: runState))
+    }
+
+    private func suggestionRow(
+        _ row: ContextSuggestionRow, settings: RunSettingsModel, compact: ContextCommandButton
+    ) -> some View {
+        let applyState = ContextCommandButton.apply(row.suggestion.action, compact: compact)
+        let chosen = advice?.choiceSent.contains(row.id) ?? false
+        return VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            Text(verbatim: row.measured)
+                .avStyle("body")
+                .foregroundStyle(Color.av.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: row.proposal)
+                .avStyle("body")
+                .foregroundStyle(Color.av.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Tokens.Spacing.s) {
+                if row.applied {
+                    caption(ContextSuggestionText.applied, color: Color.av.textSecondary)
+                } else {
+                    // Review H1: a `compactNow` Apply has the gate of "Compact now".
+                    if let title = row.applyTitle, applyState != .hidden {
+                        Button(title) {
+                            Task {
+                                await advice?.apply(row.suggestion) { action in
+                                    await perform(action, settings: settings)
+                                }
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(
+                            advice == nil || settings.savingKey != nil || applyState != .enabled
+                        )
+                        .accessibilityLabel("\(ContextSuggestionText.apply): \(title)")
+                    }
+                    if !chosen {
+                        Button(ContextSuggestionText.dismiss) {
+                            Task { await advice?.dismiss(row.suggestion) }
+                        }
+                        .controlSize(.small)
+                        .disabled(advice == nil)
+                        .accessibilityLabel("\(ContextSuggestionText.dismiss): \(row.proposal)")
+                    }
+                }
+            }
+            if !row.applied, row.applyTitle != nil, case .disabled(let reason) = applyState {
+                caption(reason, color: Color.av.textSecondary)
+            }
+        }
+        .padding(.vertical, Tokens.Spacing.xs)
+    }
+
+    /// The action of an accepted suggestion; true when it succeeded (review L1).
+    private func perform(_ action: ContextAdviceAction, settings: RunSettingsModel) async -> Bool {
+        switch action {
+        case .setContextSize(let size):
+            await settings.save(.contextSize, value: String(size))
+            if let error = settings.rowErrors[.contextSize] {
+                advice?.actionNote = error
+                return false
+            }
+            advice?.actionNote = ContextSuggestionText.sizeSaved(size)
+            return true
+        case .compactNow:
+            guard let command = commands.compact, type(command) else {
+                advice?.actionNote = ContextCommandText.notTyped
+                return false
+            }
+            advice?.actionNote = nil
+            return true
+        }
+    }
+
+    /// Hands the command to `typing`, which checks the gate again (review M1).
+    @discardableResult
+    private func type(_ command: String) -> Bool {
+        guard let typing, typing.request(command) else { return false }
+        onCommand?()
+        return true
+    }
+
+    private func compactState(_ series: ContextSeries) -> ContextCommandButton {
+        ContextCommandButton.state(
+            command: commands.compact, runState: runState ?? .completed,
+            turnEnded: ContextTurn.ended(events: events),
+            hasRequest: series.newestMain != nil, canType: typing != nil)
+    }
+
+    @ViewBuilder private func commandRow(_ series: ContextSeries) -> some View {
+        let compact = compactState(series)
+        let clear = ContextCommandButton.state(
+            command: commands.clear, runState: runState ?? .completed,
+            turnEnded: ContextTurn.ended(events: events),
+            hasRequest: series.newestMain != nil, canType: typing != nil)
+        if compact != .hidden || clear != .hidden {
+            HStack(spacing: Tokens.Spacing.s) {
+                if let command = commands.compact, compact != .hidden {
+                    Button(ContextCommandText.compact) { type(command) }
+                        .controlSize(.small)
+                        .disabled(compact != .enabled)
+                        .help(ContextCommandText.compactHelp(command))
+                }
+                if let command = commands.clear, clear != .hidden {
+                    Button(ContextCommandText.clear) { confirmClear = true }
+                        .controlSize(.small)
+                        .disabled(clear != .enabled)
+                        .confirmationDialog(
+                            ContextCommandText.clearTitle, isPresented: $confirmClear
+                        ) {
+                            // The gate is asked again at the confirmation (review M1).
+                            Button(ContextCommandText.clear, role: .destructive) {
+                                type(command)
+                            }
+                        } message: {
+                            Text(verbatim: ContextCommandText.clearMessage(command))
+                        }
+                }
+            }
+            if case .disabled(let reason) = compact {
+                caption(reason, color: Color.av.textSecondary)
+            } else if case .disabled(let reason) = clear {
+                caption(reason, color: Color.av.textSecondary)
+            }
+            if let typed = typing?.lastTyped { caption(typed, color: Color.av.textSecondary) }
+        }
+    }
+
+    @ViewBuilder private var exportRow: some View {
+        if let advice {
+            HStack(spacing: Tokens.Spacing.s) {
+                Button(ContextSuggestionText.exportTitle) {
+                    Task { await export(advice) }
+                }
+                .controlSize(.small)
+                .disabled(!advice.hasDaemon)
+                if let exportNote { caption(exportNote, color: Color.av.textSecondary) }
+            }
+        }
+    }
+
+    /// Asks the daemon for the record, then the person for a place; writes only there.
+    private func export(_ advice: ContextSuggestionsModel) async {
+        let runId = advice.runId
+        switch await advice.exportRecords() {
+        case .empty: exportNote = ContextSuggestionText.exportEmpty
+        case .failed(let reason): exportNote = reason
+        case .text(let text):
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = ContextAdviceExport.fileName(runId: runId)
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            do {
+                try ContextAdviceExport.write(text, to: url)
+                exportNote = ContextSuggestionText.exportSaved(url.lastPathComponent)
+            } catch {
+                exportNote = ContextSuggestionText.exportFailed
+            }
         }
     }
 
@@ -322,23 +553,6 @@ struct RunContextTab: View {
     }
 }
 
-/// The empty place of the Suggestions (ruling X10). CTX-APP-2 fills it.
-struct ContextSuggestionsPlace: View {
-    var body: some View {
-        Text(ContextTabText.suggestionsPlaceholder)
-            .avStyle("caption")
-            .foregroundStyle(Color.av.textTertiary)
-    }
-}
-
-/// The empty place of the actions "Compact now" and "Clear" (ruling X6). CTX-APP-2 fills it;
-/// it holds no button now.
-struct ContextActionsPlace: View {
-    var body: some View { EmptyView() }
-}
-
-/// The meter of the Now part: the newest main request against the full mark, with the warn and
-/// act marks as ticks. It turns amber at the warn mark and red at the act mark (ruling X8).
 struct ContextNowMeter: View {
     let series: ContextSeries
 
@@ -555,5 +769,38 @@ struct ContextChartLegend: View {
                 .foregroundStyle(Color.av.textTertiary)
                 .lineLimit(1)
         }
+    }
+}
+
+/// The fixed overhead share of each main request (ruling X4): bars from 0 to 100%, on the same
+/// x as the chart above.
+struct ContextOverheadChart: View {
+    let series: ContextSeries
+
+    static let height: CGFloat = 48
+
+    var body: some View {
+        Canvas { context, size in
+            let count = max(1, series.requests.count - 1)
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .color(Color.av.bgRaised.opacity(0.4)))
+            var half = Path()
+            half.move(to: CGPoint(x: 0, y: size.height / 2))
+            half.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+            context.stroke(
+                half, with: .color(Color.av.textTertiary),
+                style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            var bars = Path()
+            for point in series.overheadPoints {
+                let x = size.width * Double(point.index) / Double(count)
+                let h = max(1, size.height * min(1, max(0, point.share)))
+                bars.addRect(CGRect(x: x - 1.5, y: size.height - h, width: 3, height: h))
+            }
+            context.fill(bars, with: .color(Color.av.accentChart))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ContextTabText.overheadChart)
+        .accessibilityValue(ContextTabText.overheadChartLabel(series))
     }
 }

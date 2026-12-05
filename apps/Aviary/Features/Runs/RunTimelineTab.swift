@@ -135,7 +135,8 @@ struct RunTimelineTab: View {
                     trace.select(range)
                 }
             },
-            onSelectTurn: { selectTurn($0) }, onShowAll: { trace.clearRange() })
+            onSelectTurn: { selectTurn($0) }, onShowAll: { trace.clearRange() },
+            advisorResults: AdvisorLane.results(events: events))
     }
 
     /// Selects the time one turn took. The same call serves the menu and the row's action, so the
@@ -299,6 +300,8 @@ struct TraceLanesHeader: View {
     let onDrag: (Double, Double) -> Void
     let onSelectTurn: (Int) -> Void
     let onShowAll: () -> Void
+    /// The result of each Advisor step, by event id; the lane shows only when it has marks.
+    var advisorResults: [Int: AdviceResult] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
@@ -362,7 +365,7 @@ struct TraceLanesHeader: View {
                 selection: range.flatMap { layout.places(of: $0) },
                 onDragSelect: { onDrag($0.lowerBound, $0.upperBound) },
                 axisLabels: ticks.map { SwimlaneAxisLabel(fraction: $0.fraction, text: $0.label) },
-                extraLanes: Self.extraLanes(layout),
+                extraLanes: Self.extraLanes(layout, advisor: advisorResults),
                 turnLines: layout.turnLines.map { SwimlaneVLine(x: $0.x, label: $0.label) },
                 breaks: layout.breaks.map { SwimlaneVLine(x: $0.x, label: $0.label) },
                 highlights: highlights)
@@ -402,7 +405,9 @@ struct TraceLanesHeader: View {
 
     /// The Files and Memory lanes, always drawn (ruling E65). Each file operation has its own
     /// glyph and colour.
-    static func extraLanes(_ layout: TraceLayout) -> [SwimlaneLaneSpec] {
+    static func extraLanes(_ layout: TraceLayout, advisor: [Int: AdviceResult] = [:])
+        -> [SwimlaneLaneSpec]
+    {
         func lane(_ kind: TraceLaneKind, _ name: String, _ style: SwimlaneLaneSpec.Style)
             -> SwimlaneLaneSpec
         {
@@ -417,7 +422,26 @@ struct TraceLanesHeader: View {
             }
             return SwimlaneLaneSpec(name: name, style: style, items: items, markStyles: styles)
         }
-        return [lane(.files, "Files", .files), lane(.memory, "Memory", .memory)]
+        var lanes = [lane(.files, "Files", .files), lane(.memory, "Memory", .memory)]
+        // The Advisor lane, only for a run with steps: a glyph per result, in its own colour.
+        let steps = layout.marks(in: .advisor)
+        if !steps.isEmpty {
+            var styles: [Int: SwimlaneMarkStyle] = [:]
+            for mark in steps {
+                let result = advisor[mark.id] ?? .shown
+                styles[mark.id] = SwimlaneMarkStyle(
+                    symbol: AdvisorLane.symbol(result), color: Color.av.laneAdvisor)
+            }
+            lanes.append(
+                SwimlaneLaneSpec(
+                    name: AdvisorLane.name, style: .memory,
+                    items: steps.map {
+                        SwimlaneItem(
+                            id: $0.id, type: SwimlaneItem.type(named: "TOOL"), start: $0.start,
+                            end: $0.end)
+                    }, markStyles: styles))
+        }
+        return lanes
     }
 
     /// The glyph and colour token of a file operation.
@@ -460,9 +484,29 @@ struct TraceLanesHeader: View {
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textTertiary)
             }
+            ForEach(advisorKey, id: \.self) { result in
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Image(systemName: AdvisorLane.symbol(result))
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Color.av.laneAdvisor)
+                    Text(AdvisorLane.word(result))
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textTertiary)
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Key: read, create, write, edit, delete")
+        .accessibilityLabel(
+            advisorKey.isEmpty
+                ? "Key: read, create, write, edit, delete"
+                : "Key: read, create, write, edit, delete. "
+                    + AdvisorLane.label(advisorKey))
+    }
+
+    /// The results the Advisor lane shows now, in a fixed order.
+    private var advisorKey: [AdviceResult] {
+        let shown = Set(layout.marks(in: .advisor).compactMap { advisorResults[$0.id] })
+        return AdviceResult.allCases.filter(shown.contains)
     }
 
     static func hasFileActivity(_ layout: TraceLayout) -> Bool {

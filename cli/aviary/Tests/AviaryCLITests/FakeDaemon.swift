@@ -25,6 +25,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         /// `hello` and `getRun` that never answer.
         var silentHello = false
         var silentGetRun = false
+        /// Run ids `getRun` answers with `notFound`.
+        var unknownRuns: Set<String> = []
         /// What `getRun` says about the output folder, and what `startRun` says about the filter.
         var outputFolder: String?
         var notes: [String] = []
@@ -124,11 +126,11 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerReportAdviceStep(request: request, reply: reply)
     }
 
     func adviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerAdviceRecords(request: request, reply: reply)
     }
 
     func runPolicy(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -268,6 +270,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             )
         }
         if silent { return }
+        if state.withLock({ $0.unknownRuns.contains(runId) }) {
+            reply(nil, try! XPCEnvelope.encode(AviaryError(.notFound, message: "No such run.")))
+            return
+        }
         guard let known else {
             reply(nil, unsupported())
             return

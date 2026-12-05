@@ -59,8 +59,9 @@ struct ContextReading: Sendable, Equatable {
     /// agent's own word, so no request is left out).
     var passedWarn = false
     var passedAct = false
-    /// Compactions seen: a request of class `compaction`, or a drop of more than half between
-    /// two main requests with no compaction request between them.
+    /// Compactions seen, by the shared rule `ContextAdvice.compactionCount` (the requests of
+    /// class `compaction`, or the drops of a main request to under half of the one before,
+    /// whichever count is higher), so the app, the CLI and the records cannot differ.
     var compactions = 0
     /// Empty when the newest main request carried no valid split (older runs).
     var parts: [Part] = []
@@ -95,8 +96,6 @@ struct ContextReading: Sendable, Equatable {
         self.warnAt = warnAt
         self.actAt = actAt
         var newestMain: Event?
-        var lastMainTokens: Int64?
-        var compactionSinceMain = false
         var marked: [(tokens: Int64, window: Int64?)] = []
         for event in events.sorted(by: { $0.id < $1.id }) {
             if event.kind == .lifecycle, event.trust == .host, compactAt == nil,
@@ -118,21 +117,11 @@ struct ContextReading: Sendable, Equatable {
             case nil, .main?:
                 mainRequests += 1
                 newestMain = event
-                if let used {
-                    // More than half: used * 2 < last, written so it cannot overflow.
-                    if let last = lastMainTokens, !compactionSinceMain, used < last - used {
-                        compactions += 1
-                    }
-                    lastMainTokens = used
-                    compactionSinceMain = false
-                }
-            case .compaction?:
-                compactions += 1
-                compactionSinceMain = true
             default:
                 break
             }
         }
+        compactions = ContextAdvice.compactionCount(events: events)
         // Every class counts against the marks; the full mark is the run's compaction size,
         // else the request's own window.
         for (used, window) in marked {

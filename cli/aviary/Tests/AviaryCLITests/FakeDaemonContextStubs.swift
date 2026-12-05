@@ -6,6 +6,14 @@ struct EventsFake {
     /// The events of each run id. A run id that is not here is unknown (`notFound`).
     var events: [String: [Event]] = [:]
     var asked: [EventsRequest] = []
+    /// The run state each page reports.
+    var runState: RunState = .running
+    /// The `reportAdviceStep` requests, and the error each answers with when set.
+    var reported: [ReportAdviceStepRequest] = []
+    var reportError: AviaryError?
+    /// The JSON lines of each run id for `adviceRecords`; a run id not here is unknown.
+    var records: [String: String] = [:]
+    var recordsAsked: [AdviceRecordsRequest] = []
 }
 
 extension FakeDaemon {
@@ -26,7 +34,34 @@ extension FakeDaemon {
         let page = Array(after.prefix(decoded.limit))
         let answer = EventsPage(
             events: page, lastId: page.last?.id ?? decoded.afterId,
-            hasMore: after.count > page.count, state: .running)
+            hasMore: after.count > page.count,
+            state: eventsFake.withLock { $0.runState })
         reply(try! XPCEnvelope.encode(answer), nil)
+    }
+
+    func answerReportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(ReportAdviceStepRequest.self, from: request)
+        let error = eventsFake.withLock { fake -> AviaryError? in
+            fake.reported.append(decoded)
+            return fake.reportError
+        }
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        reply(try! XPCEnvelope.encode(ReportAdviceStepReply(recorded: true)), nil)
+    }
+
+    func answerAdviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(AdviceRecordsRequest.self, from: request)
+        let found = eventsFake.withLock { fake -> String? in
+            fake.recordsAsked.append(decoded)
+            return decoded.runId.flatMap { fake.records[$0] }
+        }
+        guard let found else {
+            reply(nil, try! XPCEnvelope.encode(AviaryError(.notFound, message: "No such run.")))
+            return
+        }
+        reply(try! XPCEnvelope.encode(AdviceRecordsReply(jsonLines: found)), nil)
     }
 }

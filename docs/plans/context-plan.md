@@ -443,3 +443,22 @@ Rules for `apply`:
 
 Each finished and tested task is committed and pushed. No tag. A report to the owner at
 the end of each stage: what changed, what was and was not exercised, what is left.
+
+### Stage 1 state (5 December 2026)
+
+Built: CTX-0, CTX-CFG-1, CTX-DAEMON-1, CTX-APP-1, CTX-APP-2, CTX-CLI-1, CTX-CLI-2 (the
+suggestions and the export in the CLI), CTX-REC-1, CTX-TRACE-1, CTX-AUTO-1.
+
+Left, with the reason:
+
+| Part | Ruling | Why it is left |
+|---|---|---|
+| `aviary context <run> compact` | X9 | No daemon call tells the CLI that the agent's turn has ended, and X6 allows typing only then. It needs a daemon call that types into the agent terminal after its own check. |
+| A Compact button in the side bar | X6 | The Context tab has it; the side bar shows the numbers only. |
+| Compact and Clear for an agent definition the person wrote | R1 | The command text comes from the bundled definitions only, so no text from a file the VM or a project can reach is ever typed. |
+| Suggestions in the app at `auto.context = apply` | section 10 B | `apply` is refused by the daemon until stage 4 (ADV-2). |
+
+Decision on the turn check (review of CTX-APP-2, finding M2): the app takes the turn as
+ended only when the newest main request stopped with `end_turn` and nothing of any class
+came after it. It fails closed, because C44 forbids a reader to ignore an event for its
+class. Cost: a side request after the turn keeps Compact and Clear off until the next turn.

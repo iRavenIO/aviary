@@ -295,15 +295,13 @@ import Testing
         try fx.folder("many")
         let root = try fx.open()
         let names = FolderNames()
-        let clock = ContinuousClock()
-        let start = clock.now
         for index in 0..<5_000 {
             try root.atomicWrite(
                 path("many/f\(index)"), from: .bytes([UInt8(index & 0xFF)]), mode: 0o644,
                 replacing: false, names: names)
         }
-        let elapsed = clock.now - start
-        #expect(elapsed < .seconds(10), "\(elapsed)")
+        // The count of listings is the check, not the time taken: a time limit fails under
+        // load. One listing for 5,000 writes shows the cache is used.
         #expect(names.listings == 1)
         #expect(fx.names("many").count == 5_000)
     }

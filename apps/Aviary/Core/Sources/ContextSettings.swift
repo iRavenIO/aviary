@@ -41,7 +41,7 @@ public struct ContextSettingItem: Equatable, Sendable, Identifiable {
 extension RunSettingsModel {
     /// The keys of the Context tab's Settings part, in order (plan section 3).
     public static let contextKeys: [RunSettingKey] = [
-        .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
+        .contextSize, .contextWarnAt, .contextActAt, .contextAtAct, .autoContext,
     ]
 
     /// The context settings, for the rows the daemon sent; a key without a row is left out.
@@ -88,8 +88,14 @@ public enum ContextSettingRows {
             let value = current.flatMap { Int($0) } ?? range.lowerBound
             return .percent(
                 range: range, current: min(max(value, range.lowerBound), range.upperBound))
-        case .contextAtAct:
-            let choices = row.limits?.choices ?? ProjectSettingLimits.contextAtActValues
+        case .contextAtAct, .autoContext, .autoMemory, .autoModel, .autoProvider:
+            let fallback =
+                switch key {
+                case .contextAtAct: ProjectSettingLimits.contextAtActValues
+                case .autoProvider: ProjectSettingLimits.autoProviderValues
+                default: ProjectSettingLimits.autoLevelValues
+                }
+            let choices = row.limits?.choices ?? fallback
             let unavailable = Set(row.limits?.unavailable ?? [])
             var options = choices.map {
                 ContextSettingOption(id: $0, title: $0, available: !unavailable.contains($0))
@@ -139,7 +145,7 @@ public enum ContextSettingRows {
         switch key {
         case .contextSize:
             return sizeRange(row) == nil ? ContextTabText.noSizeControl : nil
-        case .contextAtAct:
+        case .contextAtAct, .autoContext, .autoMemory, .autoModel, .autoProvider:
             let unavailable = row.limits?.unavailable ?? []
             guard !unavailable.isEmpty else { return nil }
             return unavailable.joined(separator: ", ") + ": " + ContextTabText.unavailableReason

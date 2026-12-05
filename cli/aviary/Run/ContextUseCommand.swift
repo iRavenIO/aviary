@@ -7,21 +7,56 @@ import Foundation
 struct ContextUseCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "context",
-        abstract: "Show how full a run's context is, its parts and its MCP servers.",
+        abstract: "Show how full a run's context is, its parts, its MCP servers and suggestions.",
         discussion: """
             The tokens are those of the newest main request the agent sent through the \
             gateway. The full mark is the run's compaction size, else the model's window. The \
             warn and act marks are the run's run.context.warnAt and run.context.actAt (default \
             70 and 90); any request of any class counts against them. A compaction is a \
-            request of class compaction, or a drop of more than half between two main \
-            requests. The parts are measured in bytes, so their tokens are estimates.
+            request of class compaction, or a drop of a main request to under half of the one \
+            before, whichever count is higher. The parts are measured in bytes, so their \
+            tokens are estimates.
+
+            When the run's auto.context is suggest, the suggestions of the rules follow: what \
+            was measured and what each proposes. Nothing is changed by them. The daemon is \
+            told that each printed suggestion was shown; when it cannot record that, a note \
+            goes to standard error and the exit status stays 0. When auto.context is off, one \
+            line says so.
+
+            "aviary context <run> export" prints the run's suggestion records as JSON lines \
+            (one record per line) to standard output, or with -o to a new file. The records \
+            hold the signals as names and numbers, the proposal, the person's choice and the \
+            run's outcome; no task text and no answer text. An existing file is never \
+            replaced. Records that hold a control character are refused whole and nothing is \
+            exported.
             """)
+
+    /// What may follow the run id.
+    enum Action: String, ExpressibleByArgument, CaseIterable {
+        /// Print the run's suggestion records as JSON lines.
+        case export
+    }
 
     /// The most event pages read; a daemon that keeps saying "more" cannot hold the command.
     static let maxPages = 1000
 
     @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
     var runId: String
+
+    @Argument(
+        help: ArgumentHelp(
+            "export: print the run's suggestion records as JSON lines. Default: none, the "
+                + "context of the run is shown.",
+            valueName: "action"))
+    var action: Action?
+
+    @Option(
+        name: [.customShort("o"), .long],
+        help: ArgumentHelp(
+            "With export: write the records to this new file instead of standard output. An "
+                + "existing file is not replaced.",
+            valueName: "path"))
+    var output: String?
 
     @Flag(name: .long, help: "Print the result as JSON with stable keys. Default: plain text.")
     var json = false
@@ -31,18 +66,34 @@ struct ContextUseCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+        if action == .export, json {
+            context.printError(
+                RunText.prefix + "export always prints JSON lines; leave out --json")
+            return ExitStatus.usage
+        }
+        if action != .export, output != nil {
+            context.printError(RunText.prefix + "-o is only for export")
+            return ExitStatus.usage
+        }
         let (made, status) = await SettingsCommand.connect(services, context: context)
         guard let connection = made else { return status }
         defer { connection.close() }
+        if action == .export {
+            return await ContextExport.perform(
+                runId: runId, path: output, connection: connection, context: context)
+        }
         var events: [Event] = []
+        var runState: RunState?
         do {
             var after = 0
             for _ in 0..<Self.maxPages {
+                // The user events give the turns of the suggestion rules, as in the daemon.
                 let page = try await connection.events(
                     EventsRequest(
                         runId: runId, afterId: after, limit: EventsRequest.maxLimit,
-                        kinds: [.context, .lifecycle]))
+                        kinds: [.context, .lifecycle, .user]))
                 events += page.events
+                runState = page.state
                 guard page.hasMore, page.lastId > after else { break }
                 after = page.lastId
             }
@@ -50,29 +101,23 @@ struct ContextUseCommand: ContextCommand {
             return SettingsCommand.report(
                 error, what: "the run's events could not be read.", context: context)
         }
-        let marks = await Self.marks(runId: runId, connection: connection)
-        let reading = ContextReading(events: events, warnAt: marks.warnAt, actAt: marks.actAt)
-        context.print(json ? Self.json(reading, runId: runId) : Self.text(reading, runId: runId))
+        let settings = await RunContextSettings.read(runId: runId, connection: connection)
+        let reading = ContextReading(
+            events: events, warnAt: settings.warnAt, actAt: settings.actAt)
+        let advice = ContextAdviceView(
+            level: settings.level,
+            suggestions: settings.level == nil
+                ? []
+                : ContextAdvice.suggestions(
+                    events: events,
+                    settings: settings.adviceSettings(reading: reading, state: runState)))
+        context.print(
+            json
+                ? Self.json(reading, runId: runId, advice: advice)
+                : Self.text(reading, runId: runId) + "\n"
+                    + advice.text(runId: SafeText.clean(runId, keepNewlines: false)))
+        await advice.reportShown(runId: runId, connection: connection, context: context)
         return ExitStatus.valid
-    }
-
-    /// The run's warn and act marks from its settings, else the defaults. A daemon that cannot
-    /// say leaves the defaults: the marks only colour the result.
-    static func marks(
-        runId: String, connection: DaemonConnection
-    ) async -> (warnAt: Int, actAt: Int) {
-        var warnAt = ContextReading.defaultWarnAt
-        var actAt = ContextReading.defaultActAt
-        guard let reply = try? await connection.runSettings(RunSettingsRequest(runId: runId))
-        else { return (warnAt, actAt) }
-        for row in reply.rows {
-            guard let text = row.value, let value = Int(text), (0...100).contains(value) else {
-                continue
-            }
-            if row.key == RunSettingKey.contextWarnAt.rawValue { warnAt = value }
-            if row.key == RunSettingKey.contextActAt.rawValue { actAt = value }
-        }
-        return (warnAt, actAt)
     }
 
     // MARK: Plain text
@@ -210,11 +255,16 @@ struct ContextUseCommand: ContextCommand {
         var parts: [Part]
         var fixedOverhead: Part?
         var mcpServers: [Server]
+        /// `auto.context` of the run (`off`, `suggest` or `apply`); null when not known.
+        var adviceLevel: String?
+        /// The suggestions of the shared rules; empty when `auto.context` is off or not known.
+        var suggestions: [ContextAdviceView.Entry]
 
         enum CodingKeys: String, CodingKey {
             case runId, hasContext, requests, mainRequests, model, tokens, window, compactAt
             case contextSize, fullMark, percent, warnAt, actAt, passedWarn, passedAct
             case compactions, partsEstimated, parts, fixedOverhead, mcpServers
+            case adviceLevel, suggestions
         }
 
         /// Encodes nil as null, so the keys never change.
@@ -240,10 +290,14 @@ struct ContextUseCommand: ContextCommand {
             try c.encode(parts, forKey: .parts)
             try c.encode(fixedOverhead, forKey: .fixedOverhead)
             try c.encode(mcpServers, forKey: .mcpServers)
+            try c.encode(adviceLevel, forKey: .adviceLevel)
+            try c.encode(suggestions, forKey: .suggestions)
         }
     }
 
-    static func output(_ reading: ContextReading, runId: String) -> Output {
+    static func output(
+        _ reading: ContextReading, runId: String, advice: ContextAdviceView = .unknown
+    ) -> Output {
         func part(_ part: ContextReading.Part) -> Output.Part {
             Output.Part(
                 name: part.name, bytes: part.bytes, percent: part.percent, tokens: part.tokens)
@@ -259,14 +313,18 @@ struct ContextUseCommand: ContextCommand {
             parts: reading.parts.map(part), fixedOverhead: reading.fixedOverhead.map(part),
             mcpServers: reading.mcpServers.map {
                 Output.Server(server: $0.server, tools: $0.tools, bytes: $0.bytes)
-            })
+            }, adviceLevel: advice.level?.rawValue,
+            suggestions: advice.suggestions.map(ContextAdviceView.entry))
     }
 
     /// Pretty JSON with sorted keys. JSON escapes every control character.
-    static func json(_ reading: ContextReading, runId: String) -> String {
+    static func json(
+        _ reading: ContextReading, runId: String, advice: ContextAdviceView = .unknown
+    ) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(output(reading, runId: runId)) else { return "{}" }
+        guard let data = try? encoder.encode(output(reading, runId: runId, advice: advice))
+        else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
 }

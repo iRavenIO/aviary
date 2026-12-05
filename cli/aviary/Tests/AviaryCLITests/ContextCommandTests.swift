@@ -267,7 +267,7 @@ private func sized(
         #expect(out.contains("github"))
         #expect(!out.contains("\u{1B}"))
         let asked = world.daemon.eventsFake.withLock { $0.asked }
-        #expect(asked.first?.kinds == [.context, .lifecycle])
+        #expect(asked.first?.kinds == [.context, .lifecycle, .user])
     }
 
     @Test func theRunsMarksComeFromItsSettings() async throws {
@@ -304,6 +304,7 @@ private func sized(
             "runId", "hasContext", "requests", "mainRequests", "model", "tokens", "window",
             "compactAt", "contextSize", "fullMark", "percent", "warnAt", "actAt", "passedWarn",
             "passedAct", "compactions", "partsEstimated", "parts", "fixedOverhead", "mcpServers",
+            "adviceLevel", "suggestions",
         ]
         #expect(Set(object.keys) == keys)
         #expect(object["tokens"] as? Int == 100_000)

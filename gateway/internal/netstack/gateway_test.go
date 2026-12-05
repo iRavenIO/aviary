@@ -723,7 +723,9 @@ func (l *lockedBuffer) lines(substr string) []string {
 // is written for the first and then once per HandoffFailureLogEvery.
 func TestRefusedHandoffsAreLoggedWithALimit(t *testing.T) {
 	const refusals = netstack.HandoffFailureLogEvery + 1
-	errs := make([]error, refusals)
+	// More refusals are ready than dials are made: under load the guest sends a SYN again,
+	// and each one is a further stream. Below twice the step the count of lines stays two.
+	errs := make([]error, 2*netstack.HandoffFailureLogEvery-1)
 	for i := range errs {
 		errs[i] = handoff.ErrSendFailed
 	}

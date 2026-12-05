@@ -406,6 +406,29 @@ extension LiveDaemonClient: RunSettingsClient {
     }
 }
 
+/// The advice calls of protocol 19 (amendment C45): a step of a suggestion, and the records
+/// for an export the person starts. Tests use a fake.
+public protocol AdviceClient: Sendable {
+    @discardableResult
+    func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
+        -> ReportAdviceStepReply
+    func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply
+}
+
+extension LiveDaemonClient: AdviceClient {
+    @discardableResult
+    public func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
+        -> ReportAdviceStepReply
+    {
+        // Not tried again: a repeat would be a second step.
+        try await perform(retry: false) { try await $0.reportAdviceStep(request) }
+    }
+
+    public func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply {
+        try await perform { try await $0.adviceRecords(request) }
+    }
+}
+
 extension EventsPage {
     /// The notices of a changed Mac copy in this page (ruling L7), oldest first. An event that
     /// breaks the type's limits is left out.

@@ -31,6 +31,11 @@ public struct ContextSeries: Sendable, Equatable {
     public let peakFraction: Double?
     /// The newest main request's split, read with `SessionUse`; nil when it carried no sizes.
     public let parts: ContextParts?
+    /// The fixed overhead share of each main request that carried sizes, oldest first (the
+    /// second small chart of ruling X4).
+    public let overheadPoints: [ContextOverheadPoint]
+    /// The newest main request's event, for the side bar's split by kind.
+    public let newestMainEvent: Event?
 
     public init(events: [Event], marks: ContextMarks = ContextMarks()) {
         self.marks = marks
@@ -64,13 +69,15 @@ public struct ContextSeries: Sendable, Equatable {
         var previousMain: Int64?
         var compactionSinceMain = false
         var newestMainEvent: Event?
+        var overheadPoints: [ContextOverheadPoint] = []
         for (index, event) in sorted.enumerated() {
             let lane = ContextLane.of(event)
             let request = ContextRequest(
                 id: event.id, index: index, ts: event.ts,
                 tokens: Self.count(event, TraceKeys.contextTokens),
                 window: Self.count(event, TraceKeys.contextWindow).flatMap { $0 > 0 ? $0 : nil },
-                requestClass: event.requestClass, lane: lane)
+                requestClass: event.requestClass, lane: lane,
+                turn: EventRows.intAttr(event, TraceKeys.turn).flatMap { $0 > 0 ? $0 : nil })
             requests.append(request)
             if event.requestClass == .compaction {
                 compactions.append(
@@ -79,6 +86,9 @@ public struct ContextSeries: Sendable, Equatable {
             }
             guard lane == .main else { continue }
             newestMainEvent = event
+            if let overhead = ContextParts(event: event)?.overhead {
+                overheadPoints.append(ContextOverheadPoint(index: index, share: overhead.share))
+            }
             guard let tokens = request.tokens else { continue }
             // A drop of more than half between two main requests: tokens * 2 < previous.
             if let previous = previousMain, previous > 0, tokens <= (previous - 1) / 2,
@@ -91,9 +101,11 @@ public struct ContextSeries: Sendable, Equatable {
         }
         self.requests = requests
         self.compactions = compactions
+        self.overheadPoints = overheadPoints
         let newest = newestMainEvent.flatMap { event in requests.last { $0.id == event.id } }
         newestMain = newest
         parts = newestMainEvent.flatMap(ContextParts.init(event:))
+        self.newestMainEvent = newestMainEvent
 
         // The marks look at every request whatever its class.
         let fallbackWindow = newest?.window ?? requests.last { $0.window != nil }?.window
@@ -227,6 +239,71 @@ public struct ContextRequest: Sendable, Equatable, Identifiable {
     public let window: Int64?
     public let requestClass: RequestClass?
     public let lane: ContextLane
+    /// The turn the event names, when it names one above 0.
+    public var turn: Int? = nil
+}
+
+/// The fixed overhead share of one main request, for the small chart of ruling X4.
+public struct ContextOverheadPoint: Sendable, Equatable {
+    /// The place in the series: the same x as the main chart.
+    public let index: Int
+    /// From 0 to 1.
+    public let share: Double
+}
+
+/// What the main line does over the run, for the line of words of ruling X4.
+public enum ContextTrend: Sendable, Equatable {
+    /// No main request with tokens.
+    case none
+    /// One main request with tokens.
+    case single
+    /// The change per step is under `steadyTokens` either way.
+    case steady
+    /// About this many tokens more (or fewer, when negative) per step. `perTurn` is false when
+    /// the requests name no turns and the step is a request.
+    case changes(tokens: Int64, perTurn: Bool)
+
+    /// Spec is silent: a change under this many tokens a step counts as steady.
+    public static let steadyTokens: Int64 = 1_000
+
+    /// The trend of the main requests since the last compaction (all of them when fewer than
+    /// two came after it). With turns, the last request of each turn counts, so a turn with many
+    /// tool calls is one step.
+    public static func of(_ series: ContextSeries) -> ContextTrend {
+        let points = series.mainPoints
+        let lastCompaction = series.compactions.map(\.index).max() ?? -1
+        var segment = points.filter { $0.index >= lastCompaction }
+        if segment.count < 2 { segment = points }
+        guard let first = segment.first?.tokens else { return .none }
+        guard segment.count > 1, let last = segment.last?.tokens else { return .single }
+        var perTurn: [(turn: Int, tokens: Int64)] = []
+        if segment.allSatisfy({ $0.turn != nil }) {
+            for point in segment {
+                guard let turn = point.turn, let tokens = point.tokens else { continue }
+                if let lastTurn = perTurn.last?.turn, lastTurn == turn {
+                    perTurn[perTurn.count - 1].tokens = tokens
+                } else {
+                    perTurn.append((turn, tokens))
+                }
+            }
+        }
+        let change: Int64
+        let byTurn: Bool
+        if perTurn.count > 1, let a = perTurn.first, let b = perTurn.last, b.turn > a.turn {
+            change = clampedDifference(b.tokens, a.tokens) / Int64(b.turn - a.turn)
+            byTurn = true
+        } else {
+            change = clampedDifference(last, first) / Int64(segment.count - 1)
+            byTurn = false
+        }
+        if change.magnitude < steadyTokens.magnitude { return .steady }
+        return .changes(tokens: change, perTurn: byTurn)
+    }
+
+    private static func clampedDifference(_ a: Int64, _ b: Int64) -> Int64 {
+        let (d, overflow) = a.subtractingReportingOverflow(b)
+        return overflow ? (a > b ? .max : .min + 1) : d
+    }
 }
 
 /// A compaction of the context.
@@ -391,9 +468,40 @@ public enum ContextTabText {
     public static let settingsUnavailable =
         "The settings are not available because the daemon is not reachable."
     public static let unavailableReason = "Not available in this version."
+    public static let unavailableShort = "not available in this version"
     public static let noSizeControl = "This agent takes no context size setting."
     public static let auto = "Auto"
     public static let suggestionsPlaceholder = "No suggestions yet."
+    public static let overheadChart = "Fixed overhead share per request"
+    public static let overheadChartEmpty =
+        "The fixed overhead was not measured for these requests."
+
+    /// The words of the overhead chart for VoiceOver: "Newest 42%, lowest 30%, highest 55%."
+    public static func overheadChartLabel(_ series: ContextSeries) -> String {
+        let shares = series.overheadPoints.map(\.share)
+        guard let newest = shares.last, let low = shares.min(), let high = shares.max() else {
+            return overheadChartEmpty
+        }
+        func pct(_ v: Double) -> String { "\(Int((min(1, max(0, v)) * 100).rounded()))%" }
+        return "Newest \(pct(newest)), lowest \(pct(low)), highest \(pct(high))."
+    }
+
+    /// The line of words of ruling X4: "Grows about 8.1K tokens a turn, compacted 2 times."
+    public static func trend(_ series: ContextSeries) -> String {
+        let compacted = series.compactions.count
+        let tail =
+            compacted == 0 ? "" : ", compacted \(compacted) time" + (compacted == 1 ? "" : "s")
+        switch ContextTrend.of(series) {
+        case .none: return "No main requests yet."
+        case .single: return "One main request so far" + tail + "."
+        case .steady: return "Holds steady" + tail + "."
+        case .changes(let tokens, let perTurn):
+            let step = perTurn ? "a turn" : "a request"
+            let verb = tokens < 0 ? "Shrinks" : "Grows"
+            return "\(verb) about \(SessionText.tokens(Int64(tokens.magnitude))) \(step)" + tail
+                + "."
+        }
+    }
 
     /// "48K of 400K tokens".
     public static func detail(tokens: Int64, of mark: Int64) -> String {

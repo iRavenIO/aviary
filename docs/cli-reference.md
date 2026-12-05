@@ -29,7 +29,8 @@ SUBCOMMANDS:
   credential              Store, list and remove the credentials the gateway adds to requests.
   review                  Open the Review window of a run.
   settings                List a run's settings, and save or remove a setting for its project.
-  context                 Show how full a run's context is, its parts and its MCP servers.
+  context                 Show how full a run's context is, its parts, its MCP servers and
+                          suggestions.
   reference               Print the reference of every command, or of one, as Markdown.
 
   See 'aviary help <subcommand>' for detailed help.
@@ -589,20 +590,36 @@ OPTIONS:
 ## aviary context
 
 ```text
-OVERVIEW: Show how full a run's context is, its parts and its MCP servers.
+OVERVIEW: Show how full a run's context is, its parts, its MCP servers and suggestions.
 
 The tokens are those of the newest main request the agent sent through the gateway. The full mark
 is the run's compaction size, else the model's window. The warn and act marks are the run's
 run.context.warnAt and run.context.actAt (default 70 and 90); any request of any class counts
-against them. A compaction is a request of class compaction, or a drop of more than half between
-two main requests. The parts are measured in bytes, so their tokens are estimates.
+against them. A compaction is a request of class compaction, or a drop of a main request to under
+half of the one before, whichever count is higher. The parts are measured in bytes, so their tokens
+are estimates.
 
-USAGE: aviary context <run> [--json]
+When the run's auto.context is suggest, the suggestions of the rules follow: what was measured and
+what each proposes. Nothing is changed by them. The daemon is told that each printed suggestion was
+shown; when it cannot record that, a note goes to standard error and the exit status stays 0. When
+auto.context is off, one line says so.
+
+"aviary context <run> export" prints the run's suggestion records as JSON lines (one record per
+line) to standard output, or with -o to a new file. The records hold the signals as names and
+numbers, the proposal, the person's choice and the run's outcome; no task text and no answer text.
+An existing file is never replaced. Records that hold a control character are refused whole and
+nothing is exported.
+
+USAGE: aviary context <run> [<action>] [--output <path>] [--json]
 
 ARGUMENTS:
   <run>                   The id of the run.
+  <action>                export: print the run's suggestion records as JSON lines. Default: none,
+                          the context of the run is shown. (values: export)
 
 OPTIONS:
+  -o, --output <path>     With export: write the records to this new file instead of standard
+                          output. An existing file is not replaced.
   --json                  Print the result as JSON with stable keys. Default: plain text.
   --version               Show the version.
   -h, --help              Show help information.

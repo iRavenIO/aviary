@@ -62,7 +62,8 @@ private let countries = [
         let model = model(FakeRunSettingsClient(rows: firewallSettingRows()))
         await model.load()
         let sections = model.sections(choices: RunSettingChoices(countries: countries))
-        #expect(sections.map(\.group) == RunSettingGroup.allCases)
+        // The fixture has no `auto.*` rows, so no Advice section.
+        #expect(sections.map(\.group) == RunSettingGroup.allCases.filter { $0 != .advice })
         let firewall = sections.first { $0.group == .firewall }
         #expect(
             firewall?.items.map(\.title) == [
