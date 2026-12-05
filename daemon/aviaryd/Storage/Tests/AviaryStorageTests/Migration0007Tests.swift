@@ -24,10 +24,9 @@ import Testing
             summary: "x", status: .ok)
     }
 
-    @Test func schemaVersionIsSeven() {
-        #expect(SchemaVersion.current == 7)
-        #expect(Migration0007.version == SchemaVersion.current)
-        #expect(Migrations.all.last?.version == 7)
+    @Test func migrationSevenIsSeventh() {
+        #expect(Migration0007.version == 7)
+        #expect(Migrations.all[6].version == 7)
     }
 
     /// At schema 6 the store refuses the kind; after migration 7 it takes it, and the older
@@ -51,7 +50,7 @@ import Testing
         try await first.close()
 
         let second = try AviaryDatabase(folder: folder)
-        #expect(second.migration.toVersion == 7)
+        #expect(second.migration.toVersion == SchemaVersion.current)
         try await second.write { db in _ = try db.appendEvent(event(stored, kind: .advisor)) }
         let rows = try await second.read { db in
             try db.eventsAfter(run: stored.id, afterId: 0, limit: 10)

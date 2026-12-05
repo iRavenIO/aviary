@@ -561,3 +561,12 @@ Not verified before this test: every step above needs a real VM.
 Not found during planning: how `BuildGateways.register` and `network.attach` choose a
 gateway for a role other than the two build roles (E4d reads it first), and where the guest
 validates `ConfigureRun.mountPath` (E4a reuses that check for `configureSession`).
+
+## 6. Notes from the build
+
+- E2a left `AnyImageID.custom` out: it breaks the switches of `ImageStore.swift`. E3a adds it.
+- E3a must make sure `BuildDriver.deleteVersionFoldersWithoutRow` (about line 1605) can never
+  remove the folder of a custom image. E8 checks it.
+- The tag rule lives in the store queries (E2a) and in `CustomImageTag` (E3b). E3b makes the
+  queries use the one type, or proves by a test that both refuse the same tags.
+- E8 checks whether the fix-up of migration 8 can leave two current base versions in one line.
