@@ -181,6 +181,23 @@ Stages D1 to D6 of `docs/plans/design-refresh-plan.md`, with the sidebar of G2, 
 | F6 | App and CLI: the agent choice in Setup, Runs, Settings |
 | F7 | Review, and a real run if a key is in Vault |
 
+### Phase G: graphic faults of the owner's test (after phase F)
+
+The owner's order of 5 December 2026, from his test of phases A to C: after phase F one more
+phase that looks for graphic faults of this kind and fixes them. His points:
+
+| Task | What |
+|---|---|
+| G-1 | The session panel at the right of a run changes its width with the length of the model's name. Its width is fixed; a long name is cut with an ellipsis |
+| G-2 | Model names are short: the name and the version ("Haiku 4.5"), not the full id |
+| G-3 | When one part grows, the page must not break: the Context tab and the panel run under each other in his picture. Every page is checked at narrow and wide widths and with long values |
+| G-4 | The model list of the Settings tab is the same list as the session panel's, which is the fuller and the right one. One source for both |
+| G-5 | The open sidebar has another colour than the rest of the window and does not fit the project's look |
+| G-6 | A pass over every page for faults of the same kind: clipped text, overlap, a control that moves when a value changes, colours outside the tokens |
+| G-7 | Resume of an interrupted run adds a second row to the run list and the old row stays. This is amendment C30 as built (a resume is a new run with `resumeOf`). The owner expects the same session to go on. The list shows one row per chain of resumes: the newest run, with the earlier ones reachable from it; the stored runs do not change. An amendment records it |
+
+Done earlier, from the same test: the build log scrolls inside its card.
+
 ## 4. What the owner tests after each phase
 
 `docs/owner-test-plan.md` gets one section per phase. After A: sign in again by each way, in

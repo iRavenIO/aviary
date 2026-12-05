@@ -57,6 +57,14 @@ The owner asked in words for every phase of `docs/plans/premium-plan.md` (A to F
 up to 80% of "Weekly, all models" at most. For that plan the mark is 80%, not 70%. At 80%
 stop as the usage rule above says and write the state in `docs/HANDOVER.md`.
 
+Second mark (owner, 5 December 2026): do not use more than 90% of "Weekly, Fable" and not more
+than 80% of "Weekly, all models". Check both before each wave and before starting any agent.
+At either mark stop as the usage rule above says.
+
+Phase G (owner, 5 December 2026): after phase F, one phase that looks for graphic faults and
+fixes them (`docs/plans/premium-plan.md`, phase G). The second full gate and the signed
+package come after it.
+
 The owner tests the premium plan once, at the end, all phases together. Do not ask him to
 test between phases. Run the full gate once after phase A to C and once after D to F, not per
 phase; package tests after each task stay. Keep chat replies to him under about 120 words.
