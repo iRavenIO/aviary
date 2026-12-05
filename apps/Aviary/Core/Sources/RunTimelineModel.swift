@@ -55,7 +55,7 @@ public final class RunTimelineModel {
     /// Spec is silent: the kinds the type filter offers. A `context` event has no row.
     public static let filterKinds: [EventKind] = [
         .lifecycle, .net, .dns, .blocked, .alert, .assistant, .tool, .user, .system,
-        .checkpoint, .apply, .gap,
+        .checkpoint, .apply, .gap, .advisor,
     ]
 
     private struct Cached {

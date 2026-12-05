@@ -47,6 +47,8 @@ public enum RecordJSON: Sendable, Equatable, Codable {
 public enum EventKind: String, Sendable, Codable, CaseIterable {
     case system, user, context, assistant, tool, process, file, net, dns, blocked
     case checkpoint, apply, gap, alert, lifecycle
+    /// A step of a suggestion (amendment C45): host only, read with `AdvisorStep(event:)`.
+    case advisor
 }
 
 public enum EventSource: String, Sendable, Codable, CaseIterable {

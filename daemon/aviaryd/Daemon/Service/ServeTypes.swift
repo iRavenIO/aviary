@@ -287,6 +287,39 @@ struct UnavailableChanges: ChangeManaging {
 
 /// The Events methods (M5 plan, rulings E1 and E2). `DaemonAPI` has checked the request and
 /// the run id (`EventRequests`); the service answers `notFound` for a run that has no row.
+/// The advice steps and records of the runs (amendment C45, protocol 19).
+protocol AdviceReporting: Sendable {
+    /// Checks and stores a step a client reports for a run.
+    func report(_ request: ReportAdviceStepRequest) async throws(AviaryError)
+        -> ReportAdviceStepReply
+    /// The records as JSON lines; empty for a run that does not exist.
+    func records(_ request: AdviceRecordsRequest) async throws(AviaryError) -> AdviceRecordsReply
+    /// Removes the records of a deleted run.
+    func forget(_ run: RunID) async
+    /// Removes the records of a run whose row is gone, after a delete that threw (review L5).
+    func forgetIfGone(_ run: RunID) async
+}
+
+extension AdviceReporting {
+    func forgetIfGone(_ run: RunID) async {}
+}
+
+struct UnavailableAdvice: AdviceReporting {
+    static var error: AviaryError {
+        AviaryError(.invalidState, message: "Advice is not available in this daemon.")
+    }
+
+    func report(_ request: ReportAdviceStepRequest) async throws(AviaryError)
+        -> ReportAdviceStepReply
+    { throw Self.error }
+
+    func records(_ request: AdviceRecordsRequest) async throws(AviaryError) -> AdviceRecordsReply {
+        throw Self.error
+    }
+
+    func forget(_ run: RunID) async {}
+}
+
 protocol EventReading: Sendable {
     func events(_ request: EventsRequest, run: RunID) async throws(AviaryError) -> EventsPage
     func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage
@@ -359,6 +392,8 @@ struct ServeServices: Sendable {
     var changes: any ChangeManaging = UnavailableChanges()
     /// The Events methods of M5. The default answers "not available".
     var events: any EventReading = UnavailableEvents()
+    /// The steps and records of advice (amendment C45).
+    var advice: any AdviceReporting = UnavailableAdvice()
     /// Marks the builds a dead daemon left running as failed (H1). Returns their ids.
     var recoverBuilds: @Sendable () async throws(AviaryError) -> [String]
     /// Deletes the staging folders a dead daemon left. Returns their names.

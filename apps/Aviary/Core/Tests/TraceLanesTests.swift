@@ -43,6 +43,19 @@ import Testing
         #expect(TraceLanes.layout(events: [host], mode: .turns).marks.isEmpty)
     }
 
+    /// Amendment C45: a valid `advisor` step is a point on its own lane; an `advisor` event
+    /// that does not pass the strict check gives no mark.
+    @Test func advisorStepsHaveTheirOwnLane() throws {
+        let step = AdvisorStep(domain: .context, suggestionId: .passedWarnMark, result: .shown)
+        let good = try #require(step.event(runId: Self.runId, at: 6_000_000))
+        var forged = good
+        forged.trust = .agent
+        let layout = TraceLanes.layout(events: Self.run + [good, forged], mode: .duration)
+        let marks = layout.marks(in: .advisor)
+        #expect(marks.count == 1)
+        #expect(marks.first?.start == marks.first?.end)
+    }
+
     @Test func durationPlacesMarksInSeconds() {
         let layout = TraceLanes.layout(events: Self.run, mode: .duration)
         #expect(layout.total == 14)

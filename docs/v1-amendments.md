@@ -868,6 +868,13 @@ carries its tool's name in the trace.
 - The daemon keeps one local record per suggestion: the signals as names and numbers, the
   candidate, the provider, the person's choice and the run's outcome. It never leaves the
   Mac by itself; export is the person's own action.
+- XPC protocol 19: `reportAdviceStep` (a client reports `shown`, `accepted` or `dismissed`
+  for a suggestion of a run; any other result is refused from a client) and
+  `adviceRecords` (the records as JSON lines; the client saves them, the daemon writes no
+  export file). The daemon gives a suggestion by its own rules before it records `shown`,
+  keeps one `shown` per suggestion per run and at most 200 advisor events per run. The
+  records of a deleted run are deleted with it. Schema migration 7 adds the kind
+  `advisor` to the events table.
 - "Compact now" and "Clear" type the agent's own command, named by the agent definition,
   into the agent's terminal, only while the run is Running and the agent's turn has
   ended.

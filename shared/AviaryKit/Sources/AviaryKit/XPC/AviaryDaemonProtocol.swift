@@ -384,6 +384,23 @@ public protocol AviaryDaemonProtocol {
         runId: String,
         reply: @escaping @Sendable (_ coverage: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Advice (amendment C45). Protocol 19.
+
+    /// `reportAdviceStep(ReportAdviceStepRequest) -> ReportAdviceStepReply`: a client reports
+    /// that a suggestion was shown, accepted or dismissed. The daemon writes an `advisor` event
+    /// and the record. One `shown` per suggestion per run is stored; at most 200 steps per run.
+    func reportAdviceStep(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
+    /// `adviceRecords(AdviceRecordsRequest) -> AdviceRecordsReply`: the records as JSON lines,
+    /// for an export the person starts. The daemon writes no file for it.
+    func adviceRecords(
+        request: Data,
+        reply: @escaping @Sendable (_ records: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

@@ -458,6 +458,12 @@ enum LiveServeServices {
                 }),
             changes: changes,
             events: StoredEvents(database: database),
+            advice: LiveAdvice(
+                database: database, ledger: AdviceLedger(folder: LiveAdvice.folder(setup.folder)),
+                sizeRange: { id in
+                    (try? resources.definition(id))?.modelOptions.contextSizeRange
+                },
+                now: { Date().epochMicroseconds }),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },

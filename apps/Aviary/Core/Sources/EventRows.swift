@@ -162,6 +162,9 @@ public enum EventRows {
         case .gap: ("GAP", "GAP")
         case .alert: ("ALERT", "ALERT")
         case .lifecycle: ("APPLY", "RUN")
+        // Amendment C45: a step of a suggestion; the badge uses the SYSTEM colours, the lane has
+        // its own token (`laneAdvisor`).
+        case .advisor: ("SYSTEM", "ADVISOR")
         }
     }
 

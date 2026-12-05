@@ -1,0 +1,184 @@
+import AppKit
+import AviaryAppCore
+import AviaryDesignSystem
+import AviaryKit
+import SwiftUI
+import Testing
+
+/// A daemon for the Context tab's pictures: the four context rows, and a refusal on save.
+private final class ContextSettingsClient: RunSettingsClient, @unchecked Sendable {
+    func runSettings(runId: String) async throws -> RunSettingsReply {
+        RunSettingsReply(
+            runId: runId,
+            rows: [
+                RunSettingRow(
+                    key: "run.context.size", value: "auto", level: .default, savable: true,
+                    projectValue: "400000",
+                    limits: RunSettingLimits(
+                        minimum: 100_000, maximum: 1_000_000, choices: ["auto"])),
+                RunSettingRow(
+                    key: "run.context.warnAt", value: "70", level: .global, savable: true,
+                    limits: RunSettingLimits(minimum: 50, maximum: 95)),
+                RunSettingRow(
+                    key: "run.context.actAt", value: "90", level: .default, savable: true,
+                    limits: RunSettingLimits(minimum: 60, maximum: 99)),
+                RunSettingRow(
+                    key: "run.context.atAct", value: "notify", level: .default, savable: true,
+                    limits: RunSettingLimits(
+                        choices: ["notify", "compact", "pause"],
+                        unavailable: ["compact", "pause"])),
+            ])
+    }
+
+    func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
+        async throws -> SetProjectSettingReply
+    {
+        throw AviaryError(
+            .configInvalid, message: "run.context.actAt must be above run.context.warnAt.")
+    }
+}
+
+/// The Context tab (CTX-APP-1) in its states, in both colour schemes, to `.build/render/`: a
+/// run with requests, subagents, a compaction and MCP servers; an older run without sizes or a
+/// compaction size; a run with no context events; and the first read. It checks only that each
+/// image is a non-empty PNG; looks are judged by a person.
+@MainActor @Suite struct RunContextTabRenderTests {
+    private static let rawRunId = RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!
+
+    private static var renderDirectory: URL {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { url.deleteLastPathComponent() }
+        return url.appendingPathComponent(".build/render", isDirectory: true)
+    }
+
+    private static func context(
+        _ id: Int, tokens: Int64, cls: String? = nil, sizes: Bool = false
+    ) -> Event {
+        var attrs: [String: RecordJSON] = [
+            "model": .string("claude-sonnet"), TraceKeys.contextWindow: .int(1_000_000),
+            TraceKeys.contextTokens: .int(tokens), TraceKeys.outputTokens: .int(1_200),
+        ]
+        if let cls { attrs[TraceKeys.requestClass] = .string(cls) }
+        if sizes {
+            attrs[TraceKeys.systemPromptBytes] = .int(42_000)
+            attrs[TraceKeys.toolDefsBytes] = .int(38_000)
+            attrs[TraceKeys.mcpToolDefsBytes] = .int(12_000)
+            attrs[TraceKeys.userTextBytes] = .int(4_500)
+            attrs[TraceKeys.agentTextBytes] = .int(16_000)
+            attrs[TraceKeys.toolCallsBytes] = .int(9_000)
+            attrs[TraceKeys.toolResultsBytes] = .int(210_000)
+            attrs[TraceKeys.remindersBytes] = .int(3_000)
+            attrs[TraceKeys.otherBytes] = .int(0)
+            attrs[TraceKeys.mcpServers] = .array([
+                .object(["server": .string("github"), "tools": .int(26), "bytes": .int(9_000)]),
+                .object(["server": .string("notion"), "tools": .int(5), "bytes": .int(3_000)]),
+            ])
+        }
+        return Event(
+            runId: rawRunId, id: id, ts: ModelFixture.ago(Double(4_000 - id * 10)),
+            kind: .context, source: .hostGateway, trust: .host, summary: "Context", status: .ok,
+            attrs: .object(attrs))
+    }
+
+    private static let started = Event(
+        runId: rawRunId, id: 1, ts: ModelFixture.ago(4_100), kind: .lifecycle, source: .hostVM,
+        trust: .host, summary: "Run started", status: .ok,
+        attrs: .object([
+            "state": .string("running"), "contextSize": .string("auto"),
+            "compactAt": .int(400_000),
+        ]))
+
+    /// Grows to past the warn mark, compacts, grows again; subagents on the side.
+    private static var fullEvents: [Event] {
+        var events = [started]
+        var id = 2
+        for step in 0..<40 {
+            events.append(context(id, tokens: Int64(30_000 + step * 7_500)))
+            id += 1
+            if step % 6 == 3 {
+                events.append(context(id, tokens: 60_000 + Int64(step) * 1_000, cls: "subagent"))
+                id += 1
+            }
+        }
+        events.append(context(id, tokens: 40_000, cls: "compaction"))
+        id += 1
+        for step in 0..<25 {
+            events.append(
+                context(id, tokens: Int64(45_000 + step * 9_000), sizes: step == 24))
+            id += 1
+        }
+        return events
+    }
+
+    private func write(_ view: some View, name: String, scheme: ColorScheme, height: CGFloat)
+        throws
+    {
+        let framed =
+            view
+            .frame(width: 900, height: height)
+            .background(Color(nsColor: scheme == .dark ? .black : .white))
+            .environment(\.colorScheme, scheme)
+            .environment(\.avStaticLayout, true)
+        let renderer = ImageRenderer(content: framed)
+        renderer.scale = 2
+        let image = try #require(renderer.nsImage)
+        let tiff = try #require(image.tiffRepresentation)
+        let rep = try #require(NSBitmapImageRep(data: tiff))
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        #expect(png.count > 1000)
+        try FileManager.default.createDirectory(
+            at: Self.renderDirectory, withIntermediateDirectories: true)
+        try png.write(
+            to: Self.renderDirectory.appendingPathComponent(
+                "\(name)-\(scheme == .dark ? "dark" : "light").png"))
+    }
+
+    private func settings(refused: Bool) async -> RunSettingsModel {
+        let model = RunSettingsModel(
+            runId: Self.rawRunId.rawValue, projectPath: "/Users/someone/Projects/app",
+            client: ContextSettingsClient())
+        await model.load()
+        if refused { await model.save(.contextActAt, value: "60") }
+        return model
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func full(scheme: ColorScheme) async throws {
+        let model = await settings(refused: true)
+        #expect(
+            model.rowErrors[.contextActAt] == "run.context.actAt must be above run.context.warnAt.")
+        let series = ContextSeries(events: Self.fullEvents, marks: model.contextMarks)
+        #expect(series.compactAt == 400_000)
+        #expect(series.compactions.count == 1)
+        #expect(series.passedWarn)
+        #expect(series.parts?.rows.first { $0.kind == .mcpTools }?.servers.count == 2)
+        let view = RunContextTab(events: Self.fullEvents, loaded: true, settings: model)
+            .padding(16)
+        try write(view, name: "runs-context-tab", scheme: scheme, height: 1_500)
+    }
+
+    /// An older run: no sizes, no compaction size, no class; the window is the full mark.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func olderRun(scheme: ColorScheme) async throws {
+        let events = (2..<12).map { Self.context($0, tokens: Int64($0) * 20_000) }
+        let series = ContextSeries(events: events)
+        #expect(series.parts == nil)
+        #expect(series.fullMark == 1_000_000)
+        let view = RunContextTab(events: events, loaded: true, settings: nil).padding(16)
+        try write(view, name: "runs-context-old", scheme: scheme, height: 900)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func empty(scheme: ColorScheme) async throws {
+        let model = await settings(refused: false)
+        let view = RunContextTab(events: [Self.started], loaded: true, settings: model)
+            .padding(16)
+        try write(view, name: "runs-context-empty", scheme: scheme, height: 700)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func loading(scheme: ColorScheme) async throws {
+        let view = RunContextTab(events: [], loaded: false, settings: nil).padding(16)
+        try write(view, name: "runs-context-loading", scheme: scheme, height: 500)
+    }
+}

@@ -18,10 +18,9 @@ import Testing
         Project(id: "p-abc123", path: "/work/p", name: "p", configValid: true, createdAt: 5)
     }
 
-    @Test func schemaVersionIsSix() {
-        #expect(SchemaVersion.current == 6)
-        #expect(Migration0006.version == SchemaVersion.current)
-        #expect(Migrations.all.last?.version == 6)
+    @Test func migrationSixIsTheSixth() {
+        #expect(Migration0006.version == 6)
+        #expect(Migrations.all[5].version == 6)
     }
 
     @Test func migrationFromFiveKeepsRowsAndAddsTheColumns() async throws {
@@ -49,7 +48,7 @@ import Testing
 
         let second = try AviaryDatabase(folder: folder)
         #expect(second.migration.fromVersion == 5)
-        #expect(second.migration.toVersion == 6)
+        #expect(second.migration.toVersion == SchemaVersion.current)
         let read = try await second.read { db in try db.run(id: stored.id) }
         #expect(read?.title == "Kept")
         #expect(read?.pinned == true)

@@ -107,17 +107,37 @@ struct SettingsCommand: ParsableCommand {
                     ? "(empty list)" : row.values.map { $0.joined(separator: ", ") } ?? row.value
                 return [
                     cell(row.key), cell(value ?? "-"), SettingsCommand.levelName(row.level),
-                    row.savable ? "yes" : "no",
+                    cell(Self.accepts(row.limits)), row.savable ? "yes" : "no",
                 ]
             }
-            let all = [["KEY", "VALUE", "LEVEL", "SAVABLE"]] + lines
-            let widths = (0..<4).map { column in all.map { $0[column].count }.max() ?? 0 }
+            let all = [["KEY", "VALUE", "LEVEL", "ACCEPTS", "SAVABLE"]] + lines
+            let widths = (0..<5).map { column in all.map { $0[column].count }.max() ?? 0 }
             return all.map { line in
                 zip(line, widths).enumerated().map { index, pair in
-                    index == 3
+                    index == 4
                         ? pair.0 : pair.0.padding(toLength: pair.1, withPad: " ", startingAt: 0)
                 }.joined(separator: "  ")
             }.joined(separator: "\n")
+        }
+
+        /// What a row's limits accept, in words, as the daemon gives them (protocol 18), such
+        /// as "auto, 100000 to 1000000" or "notify (compact, pause: not in this version)"; "-"
+        /// for a key without fixed limits.
+        static func accepts(_ limits: RunSettingLimits?) -> String {
+            guard let limits else { return "-" }
+            let unavailable = limits.unavailable ?? []
+            var parts = (limits.choices ?? []).filter { !unavailable.contains($0) }
+            switch (limits.minimum, limits.maximum) {
+            case (let low?, let high?): parts.append("\(low) to \(high)")
+            case (let low?, nil): parts.append("\(low) or more")
+            case (nil, let high?): parts.append("at most \(high)")
+            case (nil, nil): break
+            }
+            var text = parts.isEmpty ? "-" : parts.joined(separator: ", ")
+            if !unavailable.isEmpty {
+                text += " (" + unavailable.joined(separator: ", ") + ": not in this version)"
+            }
+            return text
         }
 
         /// The rows as pretty JSON with sorted keys. JSON escapes every control character.
@@ -142,7 +162,13 @@ struct SettingsCommand: ParsableCommand {
                 run.network.tlsPassthrough (bypass hosts). For run.network.blockCountries the \
                 value none alone saves an empty list, so no country is blocked for the project \
                 and the default KP is lifted; unset removes the key, so the default applies \
-                again. The daemon checks the key and the values before it changes the file.
+                again. The context keys (amendment C45): run.context.size (auto, or 100000 to \
+                1000000 tokens), run.context.warnAt (50 to 95, default 70), \
+                run.context.actAt (60 to 99 and above warnAt, default 90), run.context.atAct \
+                (notify), auto.context, auto.memory and auto.model (off or suggest) and \
+                auto.provider (rules). `aviary settings list` shows what each key accepts. The \
+                daemon checks the key and the values before it changes the file, and its \
+                refusal is shown as it is.
                 """)
 
         /// The word that saves an empty `run.network.blockCountries` (ruling M4), as

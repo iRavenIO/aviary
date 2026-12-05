@@ -174,6 +174,16 @@ struct RunCommand: ContextCommand {
                 + "files, else the agent's own.",
             valueName: "level"))
     var effort: String?
+    // Amendment C45: no short form, as `-C` is `--block-country`.
+    @Option(
+        name: .customLong("context-size"),
+        help: ArgumentHelp(
+            "The size at which the agent compacts its context, for this run only: auto, or a "
+                + "whole number of tokens from \(Self.contextSizes.lowerBound) to "
+                + "\(Self.contextSizes.upperBound). The agent may allow a narrower range. "
+                + "Default: from the configuration files, else auto.",
+            valueName: "auto|tokens"))
+    var contextSize: String?
     @Option(
         name: .long,
         help: ArgumentHelp(
@@ -297,6 +307,11 @@ struct RunCommand: ContextCommand {
             return "--effort must be letters, digits and . - _ [ ], at most 64 characters, and "
                 + "not start with a dash, not \(shown(effort))"
         }
+        if let contextSize, !Self.isContextSize(contextSize) {
+            return "--context-size must be \(ProjectSettingLimits.contextSizeAuto) or a whole "
+                + "number of tokens from \(Self.contextSizes.lowerBound) to "
+                + "\(Self.contextSizes.upperBound), not \(shown(contextSize))"
+        }
         if volumes.count > ProjectSettingLimits.maxVolumes {
             return "--volume can be given at most \(ProjectSettingLimits.maxVolumes) times, not "
                 + "\(volumes.count)"
@@ -352,6 +367,19 @@ struct RunCommand: ContextCommand {
     /// `^[A-Za-z0-9._\[\]][A-Za-z0-9._\[\]-]{0,63}$`.
     static func isAgentValue(_ text: String) -> Bool {
         text.wholeMatch(of: #/[A-Za-z0-9._\[\]][A-Za-z0-9._\[\]\-]{0,63}/#) != nil
+    }
+
+    /// The token range of `--context-size` (amendment C45).
+    static let contextSizes = ProjectSettingLimits.contextSizeRange
+
+    /// The daemon's rule for `run.context.size` (`ContextChecks.sizeProblem`): `auto`, or ASCII
+    /// digits without a leading zero whose number lies in `contextSizes`.
+    static func isContextSize(_ text: String) -> Bool {
+        if text == ProjectSettingLimits.contextSizeAuto { return true }
+        guard !text.isEmpty, text.utf8.allSatisfy({ (0x30...0x39).contains($0) }),
+            !text.hasPrefix("0"), let number = Int(text)
+        else { return false }
+        return contextSizes.contains(number)
     }
 
     private func shown(_ text: String) -> String {
@@ -655,6 +683,7 @@ struct RunCommand: ContextCommand {
         request.volumes = volumes.isEmpty ? nil : volumePaths(in: context)
         request.model = model
         request.effort = effort
+        request.contextSize = contextSize
         request.ports = ports.isEmpty ? nil : ports
         request.deny = deny.isEmpty ? nil : deny
         request.blockAddresses = block.isEmpty ? nil : block

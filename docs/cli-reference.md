@@ -29,6 +29,7 @@ SUBCOMMANDS:
   credential              Store, list and remove the credentials the gateway adds to requests.
   review                  Open the Review window of a run.
   settings                List a run's settings, and save or remove a setting for its project.
+  context                 Show how full a run's context is, its parts and its MCP servers.
   reference               Print the reference of every command, or of one, as Markdown.
 
   See 'aviary help <subcommand>' for detailed help.
@@ -328,6 +329,10 @@ OPTIONS:
   -e, --effort <level>    The agent's effort level, for this run only: no file is changed. One of
                           the agent's levels, such as low, medium or high. Default: from the
                           configuration files, else the agent's own.
+  --context-size <auto|tokens>
+                          The size at which the agent compacts its context, for this run only:
+                          auto, or a whole number of tokens from 100000 to 1000000. The agent may
+                          allow a narrower range. Default: from the configuration files, else auto.
   --image <version>       The image version to use. Not in this version.
   --wait-image            Wait while the image is built, instead of failing. Default: off, so a
                           missing image fails the start.
@@ -546,7 +551,11 @@ domains), run.network.blockAddresses (blocked addresses and CIDR ranges),
 run.network.blockCountries (ISO 3166 two-letter codes) and run.network.tlsPassthrough (bypass
 hosts). For run.network.blockCountries the value none alone saves an empty list, so no country is
 blocked for the project and the default KP is lifted; unset removes the key, so the default applies
-again. The daemon checks the key and the values before it changes the file.
+again. The context keys (amendment C45): run.context.size (auto, or 100000 to 1000000 tokens),
+run.context.warnAt (50 to 95, default 70), run.context.actAt (60 to 99 and above warnAt, default
+90), run.context.atAct (notify), auto.context, auto.memory and auto.model (off or suggest) and
+auto.provider (rules). `aviary settings list` shows what each key accepts. The daemon checks the
+key and the values before it changes the file, and its refusal is shown as it is.
 
 USAGE: aviary settings set <run> <key> <value> ...
 
@@ -573,6 +582,28 @@ ARGUMENTS:
   <key>                   The key, such as vm.cpus. The level below the project applies again.
 
 OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary context
+
+```text
+OVERVIEW: Show how full a run's context is, its parts and its MCP servers.
+
+The tokens are those of the newest main request the agent sent through the gateway. The full mark
+is the run's compaction size, else the model's window. The warn and act marks are the run's
+run.context.warnAt and run.context.actAt (default 70 and 90); any request of any class counts
+against them. A compaction is a request of class compaction, or a drop of more than half between
+two main requests. The parts are measured in bytes, so their tokens are estimates.
+
+USAGE: aviary context <run> [--json]
+
+ARGUMENTS:
+  <run>                   The id of the run.
+
+OPTIONS:
+  --json                  Print the result as JSON with stable keys. Default: plain text.
   --version               Show the version.
   -h, --help              Show help information.
 ```

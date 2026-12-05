@@ -193,7 +193,7 @@ struct ModelCodingTests {
         #expect(
             EventKind.allCases.map(\.rawValue) == [
                 "system", "user", "context", "assistant", "tool", "process", "file", "net", "dns",
-                "blocked", "checkpoint", "apply", "gap", "alert", "lifecycle",
+                "blocked", "checkpoint", "apply", "gap", "alert", "lifecycle", "advisor",
             ])
         #expect(
             EventSource.allCases.map(\.rawValue) == [

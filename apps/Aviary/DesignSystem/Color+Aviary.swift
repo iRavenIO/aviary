@@ -77,6 +77,7 @@ public struct AviaryColors: Sendable {
         type.laneColor == nil ? nil : named(type.laneToken)
     }
     public var laneToolFailed: Color { named("laneToolFailed") }
+    public var laneAdvisor: Color { named("laneAdvisor") }
 
     /// Square or symbol colour for a run state; the agent colour when the state takes it.
     public func square(for state: RunState, agent: Color) -> Color {

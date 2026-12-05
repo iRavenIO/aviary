@@ -13,6 +13,9 @@ enum TraceTab: String, CaseIterable, Hashable {
     case changes = "Changes"
     /// The writes to the agent's memory, from its own tool calls.
     case memory = "Memory"
+    /// The run's context: now, over time, its parts and its settings (ruling X1 of the context
+    /// plan).
+    case context = "Context"
     /// The run's settings, saved for the project (ruling L1 of the wave 12 plan).
     case settings = "Settings"
 }
@@ -237,7 +240,7 @@ struct RunTracePage: View {
         switch tab {
         case .timeline: timeline?.rows.map(\.id) ?? []
         case .network: network?.rows.map(\.id) ?? []
-        case .terminal, .changes, .memory, .settings: []
+        case .terminal, .changes, .memory, .context, .settings: []
         }
     }
 
@@ -269,11 +272,12 @@ struct RunTracePage: View {
 
     private var traceBody: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-            PillTabBar(
-                tabs: TraceTab.allCases.map {
-                    PillTab(id: $0, title: title(for: $0), symbol: symbol(for: $0))
-                },
-                selection: $tab)
+            // Seven tabs (with Context) are wider than the page's least width: the bar scrolls
+            // sideways when it does not fit (finding F6).
+            ViewThatFits(in: .horizontal) {
+                tabBar
+                AvScroll(.horizontal, showsIndicators: false) { tabBar }
+            }
             fileDropLine
             macCopyNoticeLine
             tabContent
@@ -287,6 +291,14 @@ struct RunTracePage: View {
                 .clipped()
         }
         .padding(.horizontal, Tokens.Spacing.l)
+    }
+
+    private var tabBar: some View {
+        PillTabBar(
+            tabs: TraceTab.allCases.map {
+                PillTab(id: $0, title: title(for: $0), symbol: symbol(for: $0))
+            },
+            selection: $tab)
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -329,6 +341,13 @@ struct RunTracePage: View {
                 } else {
                     RunTabPlaceholder()
                 }
+            case .context:
+                if let feed {
+                    RunContextTab(
+                        events: feed.events, loaded: feed.hasLoaded, settings: settingsTab)
+                } else {
+                    RunTabPlaceholder()
+                }
             case .settings:
                 if let settingsTab {
                     RunSettingsTab(
@@ -362,6 +381,7 @@ struct RunTracePage: View {
         if tab == .memory { return "brain" }
         if tab == .terminal { return "terminal" }
         if tab == .settings { return "slider.horizontal.3" }
+        if tab == .context { return "gauge.with.dots.needle.33percent" }
         return Tokens.Icons.runTabs.first { $0.item == tab.rawValue }?.symbol ?? "circle"
     }
 

@@ -13,7 +13,7 @@ final class XPCSettingsTests: XCTestCase {
     }
 
     func testProtocolIs17() {
-        XCTAssertEqual(ProtocolVersion.current, 18)
+        XCTAssertEqual(ProtocolVersion.current, 19)
     }
 
     func testSettingsCallsRoundTrip() async throws {

@@ -957,7 +957,52 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         respond(reply) { () async throws(AviaryError) -> DeleteRunReply in
             // Review M1: a shutdown must not cut a delete between its commit and the folder.
             guard !state.isStopping else { throw AviaryError.daemonStopping }
-            return try await services.changes.deleteRun(try ChangeRequests.deleteRun(request))
+            let checked = try ChangeRequests.deleteRun(request)
+            let deleted: DeleteRunReply
+            do throws(AviaryError) {
+                deleted = try await services.changes.deleteRun(checked)
+            } catch {
+                // A delete that threw after its commit still takes the records (review L5).
+                if let id = RunID(rawValue: checked.runId) {
+                    await services.advice.forgetIfGone(id)
+                }
+                throw error
+            }
+            // Amendment C45: the run's advice records go with its other data.
+            if let id = RunID(rawValue: deleted.runId) { await services.advice.forget(id) }
+            return deleted
+        }
+    }
+
+    // MARK: Advice (amendment C45). Protocol 19.
+
+    func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ReportAdviceStepReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked: ReportAdviceStepRequest
+            do {
+                checked = try XPCEnvelope.decode(ReportAdviceStepRequest.self, from: request)
+            } catch {
+                // An unknown suggestion, domain or result does not decode. The text is not
+                // echoed.
+                throw AviaryError(.invalidState, message: "The advice step is not valid.")
+            }
+            return try await services.advice.report(checked)
+        }
+    }
+
+    func adviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> AdviceRecordsReply in
+            let checked: AdviceRecordsRequest
+            do {
+                checked = try XPCEnvelope.decode(AdviceRecordsRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            return try await services.advice.records(checked)
         }
     }
 

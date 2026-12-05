@@ -104,10 +104,10 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
     @Test func tokenNamesAreUniqueAndComplete() {
         let names = Tokens.allColors.map(\.name)
         #expect(Set(names).count == names.count)
-        // Plus laneToolFailed and stateRunning, which have no row in the fixtures.
+        // Plus laneToolFailed, laneAdvisor and stateRunning, which have no row in the fixtures.
         let expected =
             fixture42.count + fixture43Single.count + 2 * fixtureTimeline.count
-            + fixtureTimeline.filter { $0.lane != nil }.count + 1 + 1 + fixtureMap.count
+            + fixtureTimeline.filter { $0.lane != nil }.count + 1 + 1 + 1 + fixtureMap.count
         #expect(names.count == expected)
     }
 

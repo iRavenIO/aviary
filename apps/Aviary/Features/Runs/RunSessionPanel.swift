@@ -58,21 +58,30 @@ struct RunSessionPanel: View {
 
     /// The context meter, and under it the split by kind when the newest event carried one
     /// (ruling H5); older runs show the meter alone.
+    ///
+    /// The meter follows the newest main request against the full mark, as the Context tab's
+    /// Now part does (`ContextSeries`; CTX-0 result of the context plan): a subagent's request
+    /// no longer moves it, and the full mark is where the agent compacts when the run knows it.
+    /// The fixed overhead shows under it (ruling X3).
     private func contextPart(_ use: SessionUse) -> some View {
         let split = use.contextSplit
+        let series = ContextSeries(events: feed?.events ?? [])
         return VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             ContextMeter(
-                fraction: use.contextFraction, detail: meterDetail(use),
-                percent: use.contextFraction.map(SessionText.percent))
+                fraction: series.fraction, detail: meterDetail(series),
+                percent: series.fraction.map(SessionText.percent))
+            if let overhead = series.parts?.overhead {
+                ContextOverheadLine(overhead: overhead)
+            }
             if !split.isEmpty {
                 ContextSplitView(rows: split, free: use.contextFree)
             }
         }
     }
 
-    private func meterDetail(_ use: SessionUse) -> String? {
-        guard let used = use.contextTokens, let window = use.contextWindow else { return nil }
-        return "\(SessionText.compact(used)) of \(SessionText.tokens(window))"
+    private func meterDetail(_ series: ContextSeries) -> String? {
+        guard let used = series.tokens, let mark = series.fullMark else { return nil }
+        return ContextTabText.detail(tokens: used, of: mark)
     }
 
     /// A group of key and value rows, drawn as `SessionPanel` draws its Agent and Host groups

@@ -200,13 +200,13 @@ import Testing
         var config = Configuration()
         config.journalMode = .wal
         let pool = try DatabasePool(path: fixture.databaseURL.path, configuration: config)
-        try await pool.write { db in try db.execute(sql: "PRAGMA user_version = 7") }
+        try await pool.write { db in try db.execute(sql: "PRAGMA user_version = 8") }
         #expect(try Migrations.headerUserVersion(of: fixture.databaseURL) == SchemaVersion.current)
 
         let error = #expect(throws: AviaryError.self) {
             _ = try AviaryDatabase(folder: fixture.folder)
         }
-        #expect(error?.message.contains("schema version 7") == true)
+        #expect(error?.message.contains("schema version 8") == true)
         try pool.close()
     }
 

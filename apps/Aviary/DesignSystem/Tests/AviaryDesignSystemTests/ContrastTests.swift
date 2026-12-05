@@ -126,6 +126,19 @@ import Testing
         }
     }
 
+    /// Amendment C45: the advisor lane's marks reach 3:1 against the card in both modes.
+    @Test func advisorLaneReachesThreeToOne() {
+        for appearance in ["dark", "light"] {
+            guard let fg = color("laneAdvisor", appearance), let bg = color("bgCard", appearance)
+            else {
+                Issue.record("unknown token laneAdvisor or bgCard")
+                continue
+            }
+            let ratio = HexColor.contrast(fg, bg)
+            #expect(ratio >= 3, "\(appearance): laneAdvisor on bgCard is \(ratio)")
+        }
+    }
+
     @Test func contrastMathMatchesKnownValues() {
         #expect(abs(HexColor.contrast(HexColor("#000000"), HexColor("#FFFFFF")) - 21) < 0.001)
         #expect(abs(HexColor.contrast(HexColor("#777777"), HexColor("#FFFFFF")) - 4.48) < 0.01)

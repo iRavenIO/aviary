@@ -368,6 +368,28 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Reports a step of a suggestion (amendment C45). Protocol 19.
+    public func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
+        -> ReportAdviceStepReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.reportAdviceStep(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// The advice records as JSON lines, for an export the person starts. Protocol 19.
+    public func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.adviceRecords(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Measures an ended run's real size (ruling E93). Protocol 10.
     public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
         try await call { proxy, call in

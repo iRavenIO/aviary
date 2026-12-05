@@ -248,8 +248,8 @@ struct RunSettingsTab: View {
     }
 }
 
-/// The quiet tag of the level a value came from.
-private struct LevelTag: View {
+/// The quiet tag of the level a value came from. The Context tab draws it too.
+struct LevelTag: View {
     let text: String
 
     var body: some View {

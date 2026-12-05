@@ -146,7 +146,8 @@ Two rules stand in the way and need the owner's word (section 7):
 - **X9 CLI.** `aviary context <run>` prints the Now part, the fixed overhead, the trend
   and the suggestions (`--json` too). `aviary context <run> compact` does X6 for a run the
   CLI is attached to. The settings are flags of `run` and keys of `aviary settings`
-  (wave 12): `-C --context-size`.
+  (wave 12): `--context-size`, with no short form (`-C` belongs to `--block-country`,
+  amendment C45).
 - **X10 Suggestions.** Section 6. Each suggestion states the measurement it rests on, what
   it would change and at which level, and has one action, "Apply", that writes the setting
   through `setProjectSetting` (wave 12) or sets it for this run. Nothing is applied by
@@ -288,7 +289,7 @@ First stage (after the owner's answers), in this order:
 | CTX-DAEMON-1 | builder-boundary | the definition's `context` block, `launch.contextArgs` in the run start, the keys in `setProjectSetting`, `StartRunRequest.contextSize`, tests |
 | CTX-APP-1 | builder | `RunContextTab.swift` (Now, Over time, Parts stage 1, Settings), the side bar change of point 9, the series model in `Core/Sources`, render tests |
 | CTX-APP-2 | builder | Compact now and Clear, the suggestions table and Apply, notices at the marks, tests |
-| CTX-CLI-1 | builder | `aviary context`, `-C --context-size`, the reference |
+| CTX-CLI-1 | builder | `aviary context`, `--context-size`, the reference |
 
 Gates: per task the package's tests and lint; per group the full gate; an independent
 review of CTX-DAEMON-1 (a launch argument from a setting). The amendments that follow from

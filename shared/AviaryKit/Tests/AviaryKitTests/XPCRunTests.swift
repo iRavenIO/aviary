@@ -301,6 +301,19 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<ReportAdviceStepReply, AviaryError>.failure(
+                AviaryError(.notFound, message: "No such run.")))
+        reply(made.payload, made.error)
+    }
+
+    func adviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<AdviceRecordsReply, AviaryError>.success(AdviceRecordsReply(jsonLines: "")))
+        reply(made.payload, made.error)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"
@@ -465,7 +478,7 @@ final class XPCRunTests: XCTestCase {
             }
             XCTAssertEqual(daemon.shellSize.get(), [], "nothing was sent")
         }
-        XCTAssertEqual(ProtocolVersion.current, 18)
+        XCTAssertEqual(ProtocolVersion.current, 19)
     }
 
     /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.
@@ -490,7 +503,7 @@ final class XPCRunTests: XCTestCase {
             ImportFilesRequest(runId: "run-1", names: ["a", "b", "c"]), files: handles)
         XCTAssertEqual(reply.runId, "run-1")
         XCTAssertEqual(reply.paths, ["a=one", "b=two", "c=three"])
-        XCTAssertEqual(ProtocolVersion.current, 18)
+        XCTAssertEqual(ProtocolVersion.current, 19)
     }
 
     func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
@@ -592,7 +605,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 18)
+        XCTAssertEqual(ProtocolVersion.current, 19)
     }
 }
 

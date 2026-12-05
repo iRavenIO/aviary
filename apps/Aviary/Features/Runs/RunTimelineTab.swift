@@ -477,7 +477,7 @@ struct TraceLanesHeader: View {
                 switch mark.lane {
                 case .input: "USER"
                 case .model: "ASSISTANT"
-                case .tools, .files, .memory: "TOOL"
+                case .tools, .files, .memory, .advisor: "TOOL"
                 }
             return SwimlaneItem(
                 id: mark.id, type: SwimlaneItem.type(named: word), start: mark.start,

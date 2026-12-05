@@ -139,6 +139,10 @@ public struct TimelineType: Sendable, Hashable {
 /// Failure colour of a TOOL segment in the swimlane strip (4.3).
 public let toolFailedLaneColor = "#F14E4F"
 
+/// Colour of a mark in the Advisor lane (amendment C45), dark and light appearance.
+public let advisorLaneColorDark = "#2FB5A4"
+public let advisorLaneColorLight = "#178273"
+
 // MARK: - Run states (4.3)
 
 public enum RunState: String, Sendable, CaseIterable {
@@ -553,7 +557,13 @@ public enum Tokens {
         } + [
             ColorToken(
                 name: "laneToolFailed", dark: toolFailedLaneColor, light: toolFailedLaneColor,
-                usedFor: "TOOL swimlane segment when the tool failed")
+                usedFor: "TOOL swimlane segment when the tool failed"),
+            // Amendment C45: the lane of the `advisor` steps. Spec is silent on the colour; a
+            // teal no other lane uses, 3:1 or more against `bgCard` in both appearances (WCAG
+            // 1.4.11 for graphics).
+            ColorToken(
+                name: "laneAdvisor", dark: advisorLaneColorDark, light: advisorLaneColorLight,
+                usedFor: "Advisor swimlane mark: a step of a suggestion"),
         ]
 
     /// The world map of the Network tab (amendment C40, ruling L12). WCAG 1.4.11 asks 3:1 for

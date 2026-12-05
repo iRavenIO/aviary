@@ -25,6 +25,15 @@ A step of the agent is an event. The kinds an adapter writes:
 | `context` | The use of the model's window after a model call | see section 3 |
 | `system` | A note of the agent itself (compaction, a retry, a limit) | `note` |
 
+One kind is written by the host itself, not by an adapter (amendment C45):
+
+| Kind | Meaning | Keys in `attrs` |
+|---|---|---|
+| `advisor` | One step of a suggestion Aviary made (source `host.vm`, trust `host`) | `domain` (`context`, `memory`, `model`), `provider` (`rules`, `local-model`), `modelVersion` (absent for `rules`), `inputBytes`, `durationMs`, `suggestionId`, `result` (`shown`, `accepted`, `dismissed`, `applied`, `undone`, `fellBack`) |
+
+An `advisor` event carries no content: no task text, no answer text and no other free text.
+An event of this kind with any other key is refused. It has its own lane in the timeline.
+
 The summary of every step is plain text of at most 200 characters. Long text lives in a blob
 (section 6). Trust and source follow amendment A3: what the adapter read from a request is
 "sent by the agent, seen by the host".
