@@ -298,8 +298,6 @@ import Testing
     // MARK: Version gate
 
     static let gated: [(id: String, json: String, value: String)] = [
-        ("context-compact", #""run": {"context": {"atAct": "compact"}}"#, "compact"),
-        ("context-pause", #""run": {"context": {"atAct": "pause"}}"#, "pause"),
         ("auto-context-apply", #""auto": {"context": "apply"}"#, "apply"),
         ("auto-memory-apply", #""auto": {"memory": "apply"}"#, "apply"),
         ("auto-model-apply", #""auto": {"model": "apply"}"#, "apply"),
@@ -324,8 +322,8 @@ import Testing
     @Test func theGateMessagesReadPlainly() throws {
         let messages = Dictionary(
             uniqueKeysWithValues: VersionGate.rules.map { ($0.id, $0.feature) })
-        #expect(messages["context-compact"] == "compact at the act mark is not built yet")
-        #expect(messages["context-pause"] == "pause at the act mark is not built yet")
+        #expect(messages["context-compact"] == nil)
+        #expect(messages["context-pause"] == nil)
         #expect(messages["auto-context-apply"] == "applying advice on the context is not built yet")
         #expect(messages["auto-memory-apply"] == "applying advice on memory is not built yet")
         #expect(messages["auto-model-apply"] == "applying advice on the model is not built yet")
@@ -334,11 +332,14 @@ import Testing
     }
 
     @Test func theAcceptedValuesPassTheGate() throws {
-        let root = try NodeBuilder.json(
-            #"{"schema": 1, "kind": "Global", "run": {"context": {"atAct": "notify"}}, "#
-                + #""auto": {"context": "suggest", "memory": "off", "model": "suggest", "#
-                + #""provider": "rules"}}"#)
-        #expect(VersionGate.check(root) == [])
+        // compact and pause are accepted since amendment C47.
+        for atAct in ["notify", "compact", "pause"] {
+            let root = try NodeBuilder.json(
+                #"{"schema": 1, "kind": "Global", "run": {"context": {"atAct": ""# + atAct
+                    + #""}}, "auto": {"context": "suggest", "memory": "off", "#
+                    + #""model": "suggest", "provider": "rules"}}"#)
+            #expect(VersionGate.check(root) == [], "\(atAct)")
+        }
     }
 
     @Test func aGatedValueInAProjectFileMakesItInvalid() {
@@ -347,13 +348,13 @@ import Testing
         #expect(snapshot.diagnostics.map(\.keyPath) == ["auto.model"])
     }
 
-    @Test func aGatedValueAtTheRunLevelIsRefused() throws {
+    @Test func compactAndPauseAtTheRunLevelAreAccepted() throws {
+        // Amendment C47 lifts the refusal of C45.
         let snapshot = L.load(try L.validFiles())
         for value in ["compact", "pause"] {
             let run = try Self.runLevel(#"{"run": {"context": {"atAct": ""# + value + #""}}}"#)
-            let error = try #require(L.refusal(snapshot, run: run))
-            #expect(error.diagnostics.map(\.keyPath) == ["run.context.atAct"])
-            #expect(error.diagnostics.first?.problem.contains(VersionGate.notAvailable) == true)
+            let resolved = try L.resolve(snapshot, run: run)
+            #expect(resolved.config.run.context?.atAct?.rawValue == value, "\(value)")
         }
     }
 

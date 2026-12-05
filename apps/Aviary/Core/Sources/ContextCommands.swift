@@ -254,3 +254,63 @@ public final class RunAgentTyping {
         return true
     }
 }
+
+// MARK: Typed by the daemon (amendment C47, protocol 20)
+
+/// `typeContextCommand` of protocol 20: the daemon types the agent's own compact or clear
+/// command and checks the gate again before it types. Tests use a fake.
+public protocol ContextCommandClient: Sendable {
+    func typeContextCommand(_ request: TypeContextCommandRequest) async throws
+        -> TypeContextCommandReply
+}
+
+extension ContextCommandText {
+    public static let sendFailed = "The daemon could not be asked to type the command."
+}
+
+/// "Compact now" and "Clear" of the Context tab: the app asks the daemon to type the command
+/// and never types it itself. The reply's reason shows when nothing was typed.
+@MainActor @Observable
+public final class ContextCommandSender {
+    public let runId: String
+    @ObservationIgnored private let client: any ContextCommandClient
+    /// True while a request is out; the buttons are off meanwhile.
+    public private(set) var sending = false
+    /// The line after a command was typed or refused.
+    public private(set) var lastTyped: String?
+
+    public init(runId: String, client: any ContextCommandClient) {
+        self.runId = runId
+        self.client = client
+    }
+
+    /// Asks the daemon to type `command`; `shown` is the agent's command text for the line
+    /// after. True when the daemon typed it.
+    @discardableResult
+    public func send(_ command: ContextCommand, shown: String) async -> Bool {
+        guard !sending else { return false }
+        sending = true
+        defer { sending = false }
+        do {
+            let reply = try await client.typeContextCommand(
+                TypeContextCommandRequest(runId: runId, command: command))
+            lastTyped = Self.line(reply, shown: shown)
+            return reply.typed
+        } catch {
+            if let e = error as? AviaryError, !e.message.isEmpty {
+                lastTyped = EventRows.safe(e.message, limit: 240)
+            } else {
+                lastTyped = ContextCommandText.sendFailed
+            }
+            return false
+        }
+    }
+
+    /// The line for a reply: typed, the daemon's reason, or the general reason.
+    public static func line(_ reply: TypeContextCommandReply, shown: String) -> String {
+        if reply.typed { return ContextCommandText.typed(shown) }
+        let reason = EventRows.safe(reply.reason ?? "", limit: 240)
+        return reason.isEmpty
+            ? ContextCommandText.notTyped : "Nothing was typed: \(reason)"
+    }
+}

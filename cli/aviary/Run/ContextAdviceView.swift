@@ -140,8 +140,11 @@ struct ContextAdviceView: Sendable, Equatable {
     }
 
     /// The title, what was measured and what is proposed, from section 6 of the plan.
+    /// `result` is the daemon's step of the record, for `passedActMark` only: `applied` or
+    /// `fellBack`. The rules never give `passedActMark`, so the list of this view passes nil and
+    /// the row keeps a neutral wording.
     static func words(
-        _ suggestion: ContextSuggestion, run: String
+        _ suggestion: ContextSuggestion, run: String, result: AdviceResult? = nil
     ) -> (title: String, measured: String, proposed: String) {
         func value(_ name: AdviceSignalName) -> String {
             suggestion.signal(name).map(ContextUseCommand.number) ?? "?"
@@ -203,6 +206,22 @@ struct ContextAdviceView: Sendable, Equatable {
                 "\(value(.usedTokens)) of \(value(.markTokens)) tokens; the warn mark is "
                     + "\(value(.warnAt))%.",
                 compact
+            )
+        case .passedActMark:
+            // Amendment C47: no rule gives it; it names the daemon's act in the record only.
+            let title: String
+            switch result {
+            case .applied?: title = "Aviary acted at the act mark (\(value(.actAt))%)."
+            case .fellBack?:
+                title =
+                    "Aviary did not act at the act mark (\(value(.actAt))%): somebody typed, or "
+                    + "the turn was open."
+            default: title = "The context passed the act mark."
+            }
+            return (
+                title,
+                "the act mark is \(value(.actAt))%.",
+                "Aviary acts as run.context.atAct says."
             )
         }
     }

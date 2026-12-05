@@ -43,7 +43,9 @@ extension AgentDefinition {
         public let compactCommand: String?
         /// The agent's own command that clears the conversation (ruling X6).
         public let clearCommand: String?
-        /// Accepted and stored for a later stage (ruling X11); not used yet.
+        /// The arguments that name the run's MCP server file to the agent (ruling X11, amendment
+        /// C46). `{file}` is one whole entry or the value of `--name={file}` and stands for the
+        /// file's path in the guest. Nil: the agent has no MCP server switch.
         public let mcpArgs: [String]?
         /// Accepted and stored for a later stage (ruling X12); not used yet.
         public let hookSets: [String]
@@ -52,6 +54,8 @@ extension AgentDefinition {
 
         /// The element of `sizeArgs` that the size replaces. The only placeholder.
         public static let sizePlaceholder = "{size}"
+        /// The element of `mcpArgs` that the MCP server file's path replaces.
+        public static let filePlaceholder = "{file}"
         /// The most bytes in one argument of `sizeArgs` or `mcpArgs`.
         public static let maxArgumentBytes = 64
         /// The most entries of `sizeArgs`, `mcpArgs`, `windows` or `hookSets`.
@@ -113,6 +117,34 @@ extension AgentDefinition {
             return sizeArgs.map {
                 $0.contains(Self.sizePlaceholder)
                     ? $0.replacingOccurrences(of: Self.sizePlaceholder, with: text) : $0
+            }
+        }
+
+        /// `mcpArgs` with `file` in place of `{file}`, or nil when the agent has no `mcpArgs` or
+        /// the list or `file` is not safe to pass. `file` must be an absolute guest path of safe
+        /// characters (`isSafeArgument`), so it can never be read as an option.
+        public func mcpArguments(file: String) -> [String]? {
+            guard let mcpArgs, file.hasPrefix("/"), Self.isSafeArgument(file),
+                !file.split(separator: "/").contains(where: { $0 == ".." || $0 == "." })
+            else { return nil }
+            // Checked again here, so a value built without the parser is never passed.
+            guard Self.areOptionArguments(mcpArgs, placeholder: Self.filePlaceholder) else {
+                return nil
+            }
+            return mcpArgs.map {
+                $0.contains(Self.filePlaceholder)
+                    ? $0.replacingOccurrences(of: Self.filePlaceholder, with: file) : $0
+            }
+        }
+
+        /// The option names of `mcpArgs` that the person's own arguments may not hold while a
+        /// run has an MCP allowlist (amendment C46): every entry that starts with `-`, and the
+        /// name part of `--name={file}`. Empty when the agent has no `mcpArgs`.
+        public var mcpSwitches: [String] {
+            (mcpArgs ?? []).compactMap { entry in
+                guard entry.hasPrefix("-") else { return nil }
+                if let equals = entry.firstIndex(of: "=") { return String(entry[..<equals]) }
+                return entry
             }
         }
 
@@ -252,8 +284,8 @@ extension AgentDefinition {
         var mcpArgs: [String]?
         if let raw = block["mcpArgs"] {
             let list = try strings(raw, path: "context.mcpArgs")
-            // Stored only; `{file}` is its one placeholder in a later stage.
-            guard Context.areOptionArguments(list, placeholder: "{file}") else {
+            // `{file}` is its one placeholder (amendment C46).
+            guard Context.areOptionArguments(list, placeholder: Context.filePlaceholder) else {
                 throw invalid(
                     "\"context.mcpArgs\" must hold \"{file}\" exactly once, as a whole entry or "
                         + "as --name={file}, and otherwise only option names such as --name")

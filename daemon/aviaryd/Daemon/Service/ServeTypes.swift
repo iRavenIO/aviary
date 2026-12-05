@@ -26,6 +26,11 @@ protocol RunControlling: Sendable {
     func pause(_ id: RunID) async throws(AviaryError)
     /// E82: true while run `id` is on standby.
     func isStandby(_ id: RunID) async -> Bool
+    /// Amendment C47: types the agent's compact or clear command into the agent's terminal of
+    /// a Running run whose turn has ended and that nobody typed into since.
+    func typeContextCommand(
+        _ id: RunID, _ command: ContextCommand
+    ) async throws(AviaryError) -> TypeContextCommandReply
     /// The runs that have not ended.
     var activeRuns: [RunID] { get async }
     /// Marks the runs a dead daemon left as Interrupted (R12). Returns them.
@@ -39,6 +44,13 @@ extension RunControlling {
     }
 
     func isStandby(_ id: RunID) async -> Bool { false }
+
+    /// A run control that cannot type never types.
+    func typeContextCommand(
+        _ id: RunID, _ command: ContextCommand
+    ) async throws(AviaryError) -> TypeContextCommandReply {
+        TypeContextCommandReply(typed: false, reason: "The run cannot take a typed command.")
+    }
 
     /// A run control with no shells refuses one.
     func openShell(
@@ -298,10 +310,15 @@ protocol AdviceReporting: Sendable {
     func forget(_ run: RunID) async
     /// Removes the records of a run whose row is gone, after a delete that threw (review L5).
     func forgetIfGone(_ run: RunID) async
+    /// Review F1: whether the newest `context` event of the run is the main agent's turn end.
+    /// False when unsure; throws for a run that does not exist.
+    func mainTurnEnded(_ run: RunID) async throws(AviaryError) -> Bool
 }
 
 extension AdviceReporting {
     func forgetIfGone(_ run: RunID) async {}
+    /// Without the run's events the daemon cannot tell: it does not type (fail closed).
+    func mainTurnEnded(_ run: RunID) async throws(AviaryError) -> Bool { false }
 }
 
 struct UnavailableAdvice: AdviceReporting {

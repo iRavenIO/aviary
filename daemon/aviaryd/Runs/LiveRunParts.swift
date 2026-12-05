@@ -1015,7 +1015,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             ports: (run.ports ?? []).compactMap(PortChecks.parse).map {
                 PortForwardEntry(macPort: $0.macPort, guestPort: $0.guestPort)
             },
-            contextSize: run.context?.size)
+            contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow)
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`
@@ -1090,6 +1090,9 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                     [
                         ("model", request.model.map { node(.string($0)) }),
                         ("effort", request.effort.map { node(.string($0)) }),
+                        // Amendment C46: the MCP allowlist of this run replaces the Project's.
+                        // An empty list is kept: it means no MCP server.
+                        section("mcp", [("allow", list(request.mcpAllow))]),
                     ]),
                 section("guest", [("user", request.guestUser.map { node(.string($0.name)) })]),
                 // Amendment C45: the context size of this run. The schema and the meaning

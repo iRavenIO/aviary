@@ -50,7 +50,8 @@ import Testing
         #expect(context.sizeRange == 100_000...1_000_000)
         #expect(context.compactCommand == "/compact")
         #expect(context.clearCommand == "/clear")
-        #expect(context.mcpArgs == nil)
+        // Review N4: one argument, so Claude Code's variadic --mcp-config takes one value.
+        #expect(context.mcpArgs == ["--strict-mcp-config", "--mcp-config={file}"])
         #expect(definition.modelOptions.contextSizeRange == 100_000...1_000_000)
         #expect(context.sizeArguments(250_000) == ["--autocompact", "250000"])
         #expect(context.sizeArguments(99_999) == nil)

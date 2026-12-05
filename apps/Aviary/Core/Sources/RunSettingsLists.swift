@@ -14,6 +14,47 @@ public enum RunSettingListKind: Equatable, Sendable {
     case countries
     /// `macPort:guestPort` pairs from two number fields.
     case ports
+    /// MCP server names, typed, with "All servers" and "No MCP server" (amendment C46).
+    case mcpServers
+}
+
+/// The three states of `run.agent.mcp.allow` (amendment C46, choice S2 of the stage 2 plan).
+/// They stay distinct: no value means no change, an empty list means no server.
+public enum McpAllowState: Equatable, Sendable {
+    /// Not set: the agent loads every server of the project.
+    case notSet
+    /// An empty list: no MCP server at all.
+    case noServer
+    /// Only these servers of the project's `.mcp.json`.
+    case servers([String])
+
+    public init(_ values: [String]?) {
+        switch values {
+        case nil: self = .notSet
+        case let list? where list.isEmpty: self = .noServer
+        case let list?: self = .servers(list)
+        }
+    }
+
+    /// The run's state from its row. The daemon sends `values: []` for a list key that is not
+    /// set, with no `value`; an empty list that is set has the value "".
+    public init(run row: RunSettingRow) {
+        if row.value == nil, row.values?.isEmpty ?? true {
+            self = .notSet
+        } else {
+            self.init(row.values ?? [])
+        }
+    }
+
+    /// The state in words, for a value line.
+    public var text: String {
+        switch self {
+        case .notSet: RunSettingsText.mcpAll
+        case .noServer: RunSettingsText.mcpNone
+        case .servers(let names):
+            names.map { RunSettingsText.middleCut($0) }.joined(separator: ", ")
+        }
+    }
 }
 
 /// One country the picker offers: an ISO 3166 two-letter code and its name.
@@ -196,6 +237,23 @@ extension RunSettingsText {
 
     public static func notACountry(_ code: String) -> String {
         "This is not a country of the list: \(middleCut(code))."
+    }
+
+    // Amendment C46: the MCP allowlist.
+    public static let mcpAll = "All servers of the project"
+    public static let mcpNone = "No MCP server"
+    public static let mcpAllowAll = "Allow all servers"
+    public static let mcpAllowNone = "Allow no server"
+    public static let mcpPrompt = "Server name, such as github"
+    public static let mcpNote =
+        "The servers come from the project's .mcp.json on this Mac. Not set: the agent loads all "
+        + "of them. An empty list: no server."
+    public static let tooManyMcp =
+        "At most \(ProjectSettingLimits.maxMcpServers) MCP servers can be allowed for a project."
+
+    public static func notAnMcpName(_ text: String) -> String {
+        "This is not an MCP server name. A name has 1 to \(ProjectSettingLimits.maxMcpNameBytes) "
+            + "letters, digits, - or _: \(middleCut(text))."
     }
 }
 

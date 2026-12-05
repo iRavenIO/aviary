@@ -134,6 +134,19 @@ final class FakeRuns: RunControlling {
 
     func isStandby(_ id: RunID) async -> Bool { paused.withLock { $0.contains(id) } }
 
+    /// The typed context commands, "<run id> <command>".
+    let typedCommands = Shared<[String]>([])
+
+    func typeContextCommand(
+        _ id: RunID, _ command: ContextCommand
+    ) async throws(AviaryError) -> TypeContextCommandReply {
+        guard active.withLock({ $0.contains(id) }) else {
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        typedCommands.withLock { $0.append(id.rawValue + " " + command.rawValue) }
+        return TypeContextCommandReply(typed: true)
+    }
+
     func stop(_ id: RunID) async throws(AviaryError) {
         guard active.withLock({ $0.contains(id) }) else {
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")

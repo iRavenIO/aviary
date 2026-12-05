@@ -58,6 +58,10 @@ public actor AdviceLedger {
         guard suggestionId.domain == domain else {
             throw Self.refused("the suggestion is not of that domain")
         }
+        // Amendment C47: `passedActMark` names the daemon's own act, never a client's step.
+        guard !suggestionId.isDaemonAct else {
+            throw Self.refused("the daemon alone records its act at the act mark")
+        }
         await acquire(run)
         defer { release(run) }
         guard !forgotten.contains(run) else {
@@ -96,6 +100,42 @@ public actor AdviceLedger {
         files[run] = file
         try save(file, run)
         return true
+    }
+
+    /// Amendment C47: the daemon's own act at the act mark. Under the run's hold, it runs `act`
+    /// only while the run is known and holds fewer than `maxStepsPerRun` steps, then calls
+    /// `write` with the `advisor` step (`passedActMark`, provider `rules`, the act's result)
+    /// and stores a record of it. Returns the result, or nil when `act` did not run. A result
+    /// other than `applied` or `fellBack` is stored as `fellBack`. The suggestion id is fixed
+    /// here: no caller names it, and `report` still refuses it from a client.
+    public func recordAct(
+        run: RunID, signals: [AdviceSignal], at time: EpochMicroseconds,
+        recordFellBack: Bool = true,
+        act: @Sendable () async -> AdviceResult,
+        write: @Sendable (AdvisorStep) async throws(AviaryError) -> Void
+    ) async -> AdviceResult? {
+        await acquire(run)
+        defer { release(run) }
+        guard !forgotten.contains(run), var file = try? current(run),
+            file.steps < Self.maxStepsPerRun
+        else { return nil }
+        var result = await act()
+        if result != .applied { result = .fellBack }
+        // Review N6: a crossing's later held-back tries are not recorded and do not count.
+        if result == .fellBack, !recordFellBack { return result }
+        let step = AdvisorStep(domain: .context, suggestionId: .passedActMark, result: result)
+        // The act happened: it counts toward the cap even when its event cannot be written.
+        file.steps += 1
+        if (try? await write(step)) != nil {
+            file.records.append(
+                AdviceRecord(
+                    runId: run.rawValue, suggestionId: .passedActMark, domain: .context,
+                    signals: signals, choice: result, shownAt: time, choiceAt: time))
+        }
+        guard !forgotten.contains(run) else { return result }
+        files[run] = file
+        try? save(file, run)
+        return result
     }
 
     /// The records of `run`, in the order they were shown; empty when it has none.

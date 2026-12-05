@@ -1401,9 +1401,9 @@ The CLI:
 
 Settings that must be refused for now:
 
-13. `aviary settings set <run> auto.context apply`, `auto.provider local-model`,
-    `context.atAct compact` and `pause`. Expected: each refused in plain words; nothing
-    is saved.
+13. `aviary settings set <run> auto.context apply` and `auto.provider local-model`.
+    Expected: each refused in plain words; nothing is saved. (`context.atAct compact` and
+    `pause` are accepted since stage 2, section 25.)
 
 Not verified, and known limits:
 
@@ -1425,3 +1425,68 @@ Not verified, and known limits:
   load) is a reading of the test, not a proven fact.
 - The fixes that followed the reviews were checked by tests and read by the managing
   session, not by a further independent review.
+
+## 25. Context plan, stage 2: the MCP allowlist, compact or pause at the act mark (5 December 2026)
+
+Install the new preview first. The XPC protocol is 20, so the app, the CLI and the daemon
+must all be the new ones. Nothing in this section was run in the real app or with a real
+VM. Use a project that has a `.mcp.json` with at least two servers.
+
+The MCP allowlist:
+
+1. In a run's Settings tab, group Agent, look at "MCP servers". Expected: "All servers of
+   the project" while nothing is set.
+2. Add the name of one server and start the run. In the agent type `/mcp`. Expected: only
+   that server is listed, and no approval question was asked at the start.
+3. Set the list to "No MCP server" and start the run. Expected: `/mcp` lists none.
+4. `aviary run --mcp-allow <name> ...` and `aviary run --mcp-allow none ...`. Expected:
+   the same as steps 2 and 3, for that run only.
+5. Add a name the project does not define. Expected: the run starts, with a note that the
+   name is unknown.
+6. Type a name with a space or a dot, or `--mcp-allow 'a b'`. Expected: refused in plain
+   words; nothing is saved and no VM starts.
+7. With a list set, start a run whose own agent arguments hold `--mcp-config`. Expected:
+   the start is refused.
+8. In the Context tab look at the fixed overhead and "MCP servers" with and without the
+   list. Expected: fewer servers, a smaller fixed part.
+
+At the act mark:
+
+9. `aviary settings set <run> context.atAct compact`, and a low `context.actAt` (60) with
+   a small `context.size` so the mark comes soon. Give the agent a long task and do not
+   type. Expected: when a turn ends past the mark, `/compact` appears in the terminal and
+   runs once; the Timeline has an Advisor row "Aviary acted at the act mark"; the Context
+   tab shows a compaction.
+10. The same, but type a few letters without Enter while the agent works. Expected:
+    nothing is typed by Aviary, your letters are untouched, and the Timeline has one
+    Advisor row that says Aviary did not act. Press Enter or erase and send a line: at the
+    next turn end past the mark it acts.
+11. `context.atAct pause`. Expected: at the mark the run goes to standby with "paused when
+    the context passed the act mark"; the first key wakes it.
+12. `aviary context <run> compact` after a turn has ended. Expected: one line that the
+    daemon typed the command, and it runs. While the agent works: refused with the reason,
+    exit code 70. `aviary context <run> clear` likewise.
+13. Compact now and Clear in the Context tab. Expected: as in section 24, steps 6 to 8;
+    they now go through the daemon. A refusal shows the daemon's reason.
+
+Not verified, and known limits:
+
+- Guessed facts G1 to G7 of `docs/plans/context-plan.md` ("Stage 2 plan"): strict mode
+  loads only the generated file; the file's form; no approval prompt under strict mode; the
+  file is read at start only; `/compact` and Enter in one frame run a compaction; what
+  typing into half-typed text does; the compaction shows in the trace and resets the mark.
+- `--mcp-config={file}` as one argument was chosen by the review from the agent's help
+  text, not shown by a real run. Step 2 shows it.
+- The daemon acts only when the main agent's requests carry the class `main`. Whether the
+  header reaches the gateway from the real Claude Code is not known (section 24). If it
+  does not, steps 9, 11 and 12 never act; say so and the check is changed.
+- Input counts as sent only when it ends with Enter. A terminal that sends other bytes by
+  itself (a focus report, a mouse report) after the last Enter holds the daemon back until
+  the next line is sent. Step 9 with the app's terminal open shows whether this happens.
+- The agent can change the allowlist file in its own home; it is read at start only. The
+  layer the agent cannot write comes with stage 3.
+- In a run of more than 200,000 events the daemon does not act at the mark.
+- The standby event of a pause at the mark has no label of its own in the trace page; the
+  Timeline shows the event's text.
+- The fixes that followed the review were checked by tests and read in part by the
+  managing session (the typing gate of the clock), not by a second independent review.

@@ -189,6 +189,11 @@ public struct RunConfigResolver: Sendable {
         if let ports = tree.node(at: portsPath) {
             listFindings += PortChecks.checkList(portsPath, ports)
         }
+        // The MCP allowlist of the Run level replaces the Project's (amendment C46).
+        let mcpPath = KeyPath(keys: "run", "agent", "mcp", "allow")
+        if let mcp = tree.node(at: mcpPath) {
+            listFindings += McpChecks.checkList(mcpPath, mcp)
+        }
         let addressesPath = KeyPath(keys: "run", "network", "blockAddresses")
         if let addresses = tree.node(at: addressesPath) {
             listFindings += FirewallChecks.checkAddresses(addressesPath, addresses)

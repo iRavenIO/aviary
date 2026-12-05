@@ -1,6 +1,7 @@
 import AviaryChanges
 import AviaryConfig
 import AviaryGateway
+import AviaryImages
 import AviaryKit
 import AviaryTelemetry
 import AviaryVM
@@ -46,6 +47,10 @@ public struct RunCoordinatorParts: Sendable {
     /// The watcher of the Mac's copy of each active run's folders (ruling L7). Nil: none. It
     /// starts only for a run whose workspaces name folders (`RunWorkspaces.macCopyFolders`).
     public var macCopy: (any RunMacCopyWatching)? = LiveMacCopyWatchers()
+    /// The folder whose `.mcp.json` a run reads for `run.agent.mcp.allow` (amendment C46),
+    /// given the project's root. The live value is the root itself; a test points it at a
+    /// temporary folder, so the real reader still runs.
+    public var mcpFolder: @Sendable (String) -> String = { $0 }
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -262,6 +267,11 @@ public actor RunCoordinator {
         let context = try launch.contextStart(
             size: config.contextSize, model: config.agentModel,
             fromRun: request.contextSize != nil)
+        // Amendment C46: the person's own arguments are checked against the MCP switches and
+        // the project's `.mcp.json` is read now, so a refusal comes before a run exists.
+        let mcp = try launch.mcpStart(
+            allow: config.mcpAllow, personArguments: config.agentArguments + request.arguments,
+            projectRoot: parts.mcpFolder(project.path))
         // E81: every refusal comes before a run exists.
         let resume = try await resumeCheck(request, project: project, launch: launch)
         // A rule the gateway cannot take is refused before a run exists.
@@ -296,7 +306,9 @@ public actor RunCoordinator {
         let model = launch.modelArguments(model: config.agentModel, effort: config.agentEffort)
         session.modelArgs = model.arguments
         session.contextArgs = context.arguments
-        for warning in model.warnings + (context.note.map { [$0] } ?? []) {
+        session.mcpArgs = mcp.arguments
+        session.mcpFile = mcp.file
+        for warning in model.warnings + (context.note.map { [$0] } ?? []) + mcp.notes {
             session.warnings.append(warning)
             note(session, warning)
         }
@@ -597,6 +609,16 @@ public actor RunCoordinator {
     /// stopped or ended) or whose agent is in its turn (review M1), and with `notFound` for a
     /// run the daemon does not know.
     public func pause(_ id: RunID) async throws(AviaryError) {
+        try await pause(id, atActMark: false)
+    }
+
+    /// Amendment C47: the pause at the act mark. It is a Pause by hand in every check, so a busy
+    /// turn refuses it as it refuses Pause; only its lifecycle event names the act mark.
+    public func pauseAtActMark(_ id: RunID) async throws(AviaryError) {
+        try await pause(id, atActMark: true)
+    }
+
+    private func pause(_ id: RunID, atActMark: Bool) async throws(AviaryError) {
         guard let s = sessions[id] else {
             if reports[id] != nil { throw Self.notPausable(id) }
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
@@ -618,7 +640,64 @@ public actor RunCoordinator {
                 throw clock.isTurnBusy ? Self.agentWorking(id) : Self.notPausable(id)
             }
         }
-        if let error = await enterStandby(s, vm: vm, byHand: true) { throw error }
+        if let error = await enterStandby(
+            s, vm: vm, byHand: true, event: atActMark ? .standbyAtActMark : nil)
+        {
+            throw error
+        }
+    }
+
+    // MARK: Context commands (amendment C47)
+
+    /// Types the agent's own compact or clear command into the agent's terminal of run `id`,
+    /// then one carriage return as a second frame. The text comes only from the bundled agent
+    /// definition the run started with and must be a prompt command (`/` and 1 to 31 ASCII
+    /// letters, digits, `-` or `_`). The run must be Running (not on standby, not paused, not
+    /// being stopped or ended), with no turn open or busy and no unsent input in its box.
+    /// The last three are checked by the run's standby clock in the same step as the send
+    /// begins (`TerminalFanOut.type`). Throws `notFound` only for a run the daemon does not
+    /// know; every other refusal is a reply with `typed` false and a plain reason.
+    public func typeContextCommand(
+        _ id: RunID, _ command: ContextCommand
+    ) async throws(AviaryError) -> TypeContextCommandReply {
+        guard let s = sessions[id] else {
+            if reports[id] != nil { return Self.notTyped("The run is not Running.") }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard s.phase == .running, !stoppingRuns.contains(id), !endWorkRuns.contains(id) else {
+            return Self.notTyped("The run is not Running.")
+        }
+        guard !s.onStandby, s.standbyPause == nil, !pausedRuns.contains(id) else {
+            return Self.notTyped("The run is paused.")
+        }
+        guard s.standby != nil, let terminal = s.terminal else {
+            return Self.notTyped("The run's terminal cannot take a typed command.")
+        }
+        let text: String? =
+            switch command {
+            case .compact: s.launch.context?.compactCommand
+            case .clear: s.launch.context?.clearCommand
+            }
+        guard let text else {
+            return Self.notTyped(
+                "The agent's definition names no \(command.rawValue) command.")
+        }
+        // Checked again here, on the daemon's side, at the moment of typing.
+        guard AgentDefinition.Context.isPromptCommand(text) else {
+            return Self.notTyped(
+                "The agent's definition names a \(command.rawValue) command that is not valid.")
+        }
+        if let reason = await terminal.relay.typeCommand([Array(text.utf8), [0x0D]]) {
+            return Self.notTyped(reason)
+        }
+        // Review N7: `/clear` sends no model request, so the turn its typing opened would
+        // block Pause until it expires. It ends here.
+        if command == .clear { s.standby?.releaseTyping() }
+        return TypeContextCommandReply(typed: true)
+    }
+
+    private static func notTyped(_ reason: String) -> TypeContextCommandReply {
+        TypeContextCommandReply(typed: false, reason: reason)
     }
 
     /// True while run `id` is recorded Paused and on standby.
@@ -690,10 +769,11 @@ public actor RunCoordinator {
     /// snapshot was not taken as a wake (`vmPauseChanged`). Callers start a pause only when
     /// `standbyPause` is nil, so at most one is under way per run.
     private func enterStandby(
-        _ s: RunSession, vm: VMID, byHand: Bool
+        _ s: RunSession, vm: VMID, byHand: Bool, event: RunHostEvent? = nil
     ) async -> AviaryError? {
         let task = Task { () -> AviaryError? in
-            let error = await self.pauseOnStandby(s, vm: vm, byHand: byHand)
+            let error = await self.pauseOnStandby(
+                s, vm: vm, event: event ?? .standby(byHand: byHand))
             self.standbyPauseEnded(s)
             return error
         }
@@ -706,7 +786,7 @@ public actor RunCoordinator {
     }
 
     private func pauseOnStandby(
-        _ s: RunSession, vm: VMID, byHand: Bool
+        _ s: RunSession, vm: VMID, event: RunHostEvent
     ) async -> AviaryError? {
         do throws(AviaryError) {
             try await parts.vms.pauseStandby(vm)
@@ -717,7 +797,7 @@ public actor RunCoordinator {
         s.onStandby = true
         // Ruling M1: a run on standby forwards nothing; the listeners open again at the wake.
         await portRelays[s.id]?.close()
-        try? await parts.records.recordHostEvent(s.id, .standby(byHand: byHand))
+        try? await parts.records.recordHostEvent(s.id, event)
         await standbyChanged(s, vm: vm, paused: true)
         return nil
     }
@@ -1823,10 +1903,13 @@ public actor RunCoordinator {
             // E81: the resume arguments come after the agent's own, before the person's.
             // C33: the model and effort arguments come right after the agent's own.
             // C45: the context size arguments come after them, before the resume arguments.
+            // C46: the MCP allowlist's arguments come after the context size arguments.
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
-                + s.modelArgs + s.contextArgs + s.resumeArgs + s.config.agentArguments
-                + s.request.arguments,
-            caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
+                + s.modelArgs + s.contextArgs + s.mcpArgs + s.resumeArgs
+                + s.config.agentArguments + s.request.arguments,
+            caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
+            // C46: the MCP allowlist's file, only when the list is set.
+            homeFiles: s.mcpFile.map { [$0] } ?? [],
             persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
             forwardPorts: forwardPorts(s))
     }

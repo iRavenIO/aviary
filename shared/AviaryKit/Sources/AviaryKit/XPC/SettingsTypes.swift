@@ -6,6 +6,8 @@ import Foundation
 // Protocol 17 (M5 wave 13, rulings M1 to M4, M7): the keys of ports, the firewall and the
 // bypass list, each list key with its own form check.
 // Protocol 18 (amendment C45): the keys `run.context.*` and `auto.*`, and each row's limits.
+// Protocol 20 (amendments C46, C47): the key `run.agent.mcp.allow`; `run.context.atAct`
+// accepts `compact` and `pause`.
 
 /// The level a value of the effective configuration came from (spec 13.3, 4.6). The level
 /// `agents.<id>.run` of a project file shows as `project`.
@@ -59,19 +61,22 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     case autoModel = "auto.model"
     /// Who gives the advice: `rules`. Protocol 18.
     case autoProvider = "auto.provider"
+    /// The MCP servers of the project's `.mcp.json` the agent may load (amendment C46). Not
+    /// set: no change; an empty list: no server. Protocol 20.
+    case agentMcpAllow = "run.agent.mcp.allow"
 
     /// The keys `setProjectSetting` accepts (ruling L2): those the tab shows that have level P.
     public static let savable: [RunSettingKey] = [
         .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode, .networkDeny,
         .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
         .filesystemVolumes, .ports, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
-        .autoContext, .autoMemory, .autoModel, .autoProvider,
+        .autoContext, .autoMemory, .autoModel, .autoProvider, .agentMcpAllow,
     ]
 
     /// The list keys (`values`, not `value`).
     public static let lists: [RunSettingKey] = [
         .networkAllow, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
-        .networkTLSPassthrough, .filesystemVolumes, .ports,
+        .networkTLSPassthrough, .filesystemVolumes, .ports, .agentMcpAllow,
     ]
 
     /// True for a key whose value is a list (`values`, not `value`).
@@ -80,8 +85,10 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     /// True for a list key that `setProjectSetting` writes as an explicit empty list when it
     /// gets `values: []`, because an empty list at the project level differs from no value:
     /// `run.network.blockCountries` replaces the lower levels, so `[]` lifts the default `KP`
-    /// (ruling M4). For every other list key `values: []` removes the key, as in protocol 16.
-    public var keepsEmptyList: Bool { self == .networkBlockCountries }
+    /// (ruling M4). `run.agent.mcp.allow` keeps `[]` too: an empty list means no MCP server,
+    /// while no value means no change (amendment C46). For every other list key `values: []`
+    /// removes the key, as in protocol 16.
+    public var keepsEmptyList: Bool { self == .networkBlockCountries || self == .agentMcpAllow }
 
     /// True when `setProjectSetting` accepts the key.
     public var isSavable: Bool { Self.savable.contains(self) }
@@ -168,7 +175,8 @@ public struct RunSettingsReply: Codable, Sendable, Equatable {
 /// `setProjectSetting`: save one key in the run's project file. A scalar key takes `value`, a
 /// list key (`RunSettingKey.isList`) takes `values`. A nil or empty value, or a nil list,
 /// removes the key from the project file. An empty list removes it too, except for a key with
-/// `keepsEmptyList` (`run.network.blockCountries`), where it is written as `[]` (protocol 17).
+/// `keepsEmptyList` (`run.network.blockCountries`, `run.agent.mcp.allow`), where it is written
+/// as `[]` (protocols 17 and 20).
 public struct SetProjectSettingRequest: Codable, Sendable, Equatable {
     public var runId: String
     public var key: String
@@ -237,8 +245,24 @@ public enum ProjectSettingLimits {
     public static let contextWarnAtRange = 50...95
     /// `run.context.actAt`, percent of the window; above `warnAt`.
     public static let contextActAtRange = 60...99
-    /// The values of `run.context.atAct`.
+    /// The values of `run.context.atAct`; `compact` and `pause` since amendment C47.
     public static let contextAtActValues = ["notify", "compact", "pause"]
+    /// The most entries of `run.agent.mcp.allow` (amendment C46; the daemon's
+    /// `McpChecks.maxCount`).
+    public static let maxMcpServers = 32
+    /// The longest MCP server name, in bytes (amendment C46; `McpChecks.maxNameBytes`).
+    public static let maxMcpNameBytes = 64
+
+    /// True when `name` is an MCP server name of amendment C46: 1 to `maxMcpNameBytes` bytes
+    /// of ASCII letters, digits, `-` and `_`.
+    public static func isMcpServerName(_ name: String) -> Bool {
+        let bytes = Array(name.utf8)
+        guard !bytes.isEmpty, bytes.count <= maxMcpNameBytes else { return false }
+        return bytes.allSatisfy { byte in
+            (0x30...0x39).contains(byte) || (0x41...0x5A).contains(byte)
+                || (0x61...0x7A).contains(byte) || byte == 0x2D || byte == 0x5F
+        }
+    }
     /// The values of `auto.context`, `auto.memory` and `auto.model`.
     public static let autoLevelValues = ["off", "suggest", "apply"]
     /// The values of `auto.provider`.

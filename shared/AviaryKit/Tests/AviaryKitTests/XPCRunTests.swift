@@ -314,6 +314,13 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<TypeContextCommandReply, AviaryError>.success(
+                TypeContextCommandReply(typed: false, reason: "not built")))
+        reply(made.payload, made.error)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"
@@ -478,7 +485,7 @@ final class XPCRunTests: XCTestCase {
             }
             XCTAssertEqual(daemon.shellSize.get(), [], "nothing was sent")
         }
-        XCTAssertEqual(ProtocolVersion.current, 19)
+        XCTAssertEqual(ProtocolVersion.current, 20)
     }
 
     /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.
@@ -503,7 +510,7 @@ final class XPCRunTests: XCTestCase {
             ImportFilesRequest(runId: "run-1", names: ["a", "b", "c"]), files: handles)
         XCTAssertEqual(reply.runId, "run-1")
         XCTAssertEqual(reply.paths, ["a=one", "b=two", "c=three"])
-        XCTAssertEqual(ProtocolVersion.current, 19)
+        XCTAssertEqual(ProtocolVersion.current, 20)
     }
 
     func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
@@ -605,7 +612,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 19)
+        XCTAssertEqual(ProtocolVersion.current, 20)
     }
 }
 

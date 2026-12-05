@@ -895,8 +895,11 @@ Ruling X11 of `docs/plans/context-plan.md`, stage 2.
 - The daemon reads the project's `.mcp.json` on the Mac at run start (bounded; the file is
   the project's own and is not trusted), keeps the servers whose names are on the list, and
   sends the result as a file of the agent's home. The agent definition's `context.mcpArgs`
-  names it to the agent (for Claude Code `--strict-mcp-config --mcp-config {file}`). A name
-  on the list that the project does not define gives a note, not a refusal.
+  names it to the agent (for Claude Code `--strict-mcp-config --mcp-config={file}`, as one
+  argument, so the switch cannot take the next argument as a second file). A name on the
+  list that the project does not define gives a note, not a refusal.
+- An agent definition without `context.mcpArgs` cannot limit its servers: with a list set,
+  the start is refused in plain words. A list that is ignored would look like a limit.
 - With a list set, the person's own agent arguments may not hold the definition's MCP
   switches; such a start is refused.
 - Limit: the file lies in the agent's home, so the agent can change it; the agent reads it
@@ -918,14 +921,22 @@ Ruling X8 of `docs/plans/context-plan.md`, stage 2. It lifts the refusal of
   compaction resets it. It never stops a turn and never rewrites a request.
 - `compact`: the daemon types the compact command of the bundled agent definition, and
   nothing else, into the agent's terminal. It does so only while the run is Running, no turn
-  is open, and nobody has typed into the agent's terminal since the turn ended. If somebody
-  has, it does not type and records that it held back.
+  is open, and no input waits unsent in the agent's terminal. Input counts as sent only when
+  it ends with Enter; text typed during a turn and not sent still blocks the daemon after
+  the turn ends. If input waits, the daemon does not type and records once per crossing
+  that it held back.
+- The end of a turn counts only when the newest context event is a turn end of a request
+  whose class is `main`. A request without a class does not count, so a subagent's end
+  never opens the door. If the class header does not reach the gateway, the daemon never
+  acts (it fails closed).
+- The daemon reads at most 200,000 events of a run to find the mark. In a longer run it
+  does not act.
 - `pause`: the daemon puts the run on standby, as Pause does.
 - Every act is an `advisor` event with the suggestion id `passedActMark` and the result
   `applied`, or `fellBack` when it held back. A pause keeps its lifecycle event too.
 - XPC protocol 20: `typeContextCommand` (a run id and `compact` or `clear`, never text). The
-  daemon applies the same check before it types. `aviary context <run> compact` and
-  `clear` use it (ruling X9, left open in stage 1).
+  daemon applies the same checks before it types, the main turn end included.
+  `aviary context <run> compact` and `clear` use it (ruling X9, left open in stage 1).
 
 Reason: the owner's answer of 5 December 2026 (section 10 of the plan): the person chooses
 what happens at the mark; the default stays `notify`.

@@ -25,7 +25,9 @@ final class XPCPortsFirewallTests: XCTestCase {
         }
         XCTAssertFalse(RunSettingKey.networkAllow.isSavable)
         XCTAssertTrue(RunSettingKey.networkAllow.isList)
-        XCTAssertEqual(RunSettingKey.allCases.filter(\.keepsEmptyList), [.networkBlockCountries])
+        XCTAssertEqual(
+            RunSettingKey.allCases.filter(\.keepsEmptyList),
+            [.networkBlockCountries, .agentMcpAllow])
     }
 
     func testOldStartRequestsDecodeAndTheNewFieldsRoundTrip() throws {

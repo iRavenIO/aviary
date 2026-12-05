@@ -34,31 +34,40 @@ struct RunSettingListEditor: View {
     private var busy: Bool { model.savingKey != nil }
 
     private var emptyText: String {
-        kind == .countries ? RunSettingsText.noCountries : RunSettingsText.emptyList
+        switch kind {
+        case .countries: RunSettingsText.noCountries
+        // Amendment C46: not set and an empty list read differently.
+        case .mcpServers: model.mcpAllowState.text
+        default: RunSettingsText.emptyList
+        }
     }
 
     private var full: Bool { model.editableList(key).count >= RunSettingsModel.limit(of: key) }
 
     @ViewBuilder private var addControl: some View {
         switch kind {
-        case .hosts, .addresses:
-            HStack(spacing: Tokens.Spacing.s) {
-                TextField(
-                    title,
-                    text: $text,
-                    prompt: Text(
-                        kind == .hosts ? RunSettingsText.hostPrompt : RunSettingsText.addressPrompt)
-                )
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .font(Font.av(Tokens.textStyle("mono")))
-                .onSubmit(add)
-                .accessibilityLabel("New entry for \(title)")
-                Button(RunSettingsText.add, action: add)
+        case .mcpServers:
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                typedField
+                HStack(spacing: Tokens.Spacing.s) {
+                    Button(RunSettingsText.mcpAllowAll) {
+                        Task { await model.allowAllMcpServers() }
+                    }
                     .controlSize(.small)
-                    .disabled(busy || full || text.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityLabel("Add to \(title)")
+                    .disabled(busy || model.row(key)?.projectValues == nil)
+                    Button(RunSettingsText.mcpAllowNone) {
+                        Task { await model.allowNoMcpServer() }
+                    }
+                    .controlSize(.small)
+                    .disabled(busy || model.mcpAllowState == .noServer)
+                }
+                Text(RunSettingsText.mcpNote)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+        case .hosts, .addresses:
+            typedField
         case .ports:
             HStack(spacing: Tokens.Spacing.s) {
                 TextField(
@@ -101,6 +110,30 @@ struct RunSettingListEditor: View {
                     .accessibilityLabel("Add a blocked country")
                     .popover(isPresented: $choosing, arrowEdge: .bottom) { countryPicker }
             }
+        }
+    }
+
+    /// A typed entry with Add: a host, an address or an MCP server name.
+    private var typedField: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            TextField(title, text: $text, prompt: Text(prompt))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(Font.av(Tokens.textStyle("mono")))
+                .onSubmit(add)
+                .accessibilityLabel("New entry for \(title)")
+            Button(RunSettingsText.add, action: add)
+                .controlSize(.small)
+                .disabled(busy || full || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityLabel("Add to \(title)")
+        }
+    }
+
+    private var prompt: String {
+        switch kind {
+        case .addresses: RunSettingsText.addressPrompt
+        case .mcpServers: RunSettingsText.mcpPrompt
+        default: RunSettingsText.hostPrompt
         }
     }
 

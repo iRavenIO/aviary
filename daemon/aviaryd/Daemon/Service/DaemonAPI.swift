@@ -1006,6 +1006,33 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Context commands (amendment C47). Protocol 20.
+
+    func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> TypeContextCommandReply in
+            // As Pause: refused during a shutdown, the run id checked before the coordinator
+            // sees it. The command is a closed list; the text comes from the agent definition.
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked: TypeContextCommandRequest
+            do {
+                checked = try XPCEnvelope.decode(TypeContextCommandRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            let id = try Self.runID(checked.runId)
+            // Review F1: the clock's turn also closes at a subagent's end_turn. Only the main
+            // agent's turn end opens the door. The clock's claim still runs after this read,
+            // so a request in between only makes the claim refuse.
+            guard try await services.advice.mainTurnEnded(id) else {
+                return TypeContextCommandReply(
+                    typed: false, reason: StandbyClock.ClaimRefusal.turnOpen)
+            }
+            return try await services.runs.typeContextCommand(id, checked.command)
+        }
+    }
+
     func runDiskUse(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

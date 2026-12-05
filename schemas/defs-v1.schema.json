@@ -56,6 +56,12 @@
       "x-aviary-note": "An IPv4 or IPv6 address, or a range in prefix form. Whether it is a real address with a prefix length in range is checked in the meaning pass.",
       "x-aviary-hint": "write an address such as 2001:db8::1, or a range such as 203.0.113.0/24"
     },
+    "mcpServerName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "x-aviary-note": "The name of an MCP server in the project's .mcp.json: 1 to 64 ASCII letters, digits, '-' and '_' (amendment C46).",
+      "x-aviary-hint": "write a server name such as github or my_server"
+    },
     "countryCode": {
       "type": "string",
       "pattern": "^[A-Z]{2}$",
@@ -729,6 +735,26 @@
               ],
               "x-aviary-class": "run",
               "x-aviary-spec": "13.4"
+            },
+            "mcp": {
+              "type": "object",
+              "properties": {
+                "allow": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/mcpServerName"
+                  },
+                  "x-aviary-note": "The MCP servers of the project's .mcp.json the agent may load, at most 32. Not set: Aviary adds nothing and the agent loads what it has. An empty list: no MCP server at all. The Run level's list replaces the Project's list (amendment C46).",
+                  "x-aviary-levels": [
+                    "P",
+                    "R"
+                  ],
+                  "x-aviary-class": "run",
+                  "x-aviary-spec": "amendment C46"
+                }
+              },
+              "additionalProperties": false,
+              "x-aviary-class": "run"
             }
           },
           "additionalProperties": false,
@@ -783,7 +809,7 @@
                 "pause"
               ],
               "default": "notify",
-              "x-aviary-note": "What Aviary does at run.context.actAt. Version 1 refuses compact and pause until they are built (amendment C45).",
+              "x-aviary-note": "What Aviary does at run.context.actAt: notify shows it; compact types the agent's compact command at the end of its turn; pause puts the run on standby (amendments C45 and C47).",
               "x-aviary-levels": [
                 "G",
                 "P",
@@ -924,6 +950,7 @@
           "run.agent.model",
           "run.agent.effort",
           "run.agent.importSettings",
+          "run.agent.mcp.allow",
           "run.context.size",
           "run.context.warnAt",
           "run.context.actAt",
@@ -948,6 +975,7 @@
           "run.vm.memory",
           "run.env",
           "run.agent.args",
+          "run.agent.mcp.allow",
           "run.context.size",
           "run.context.atAct",
           "run.image.version"

@@ -44,9 +44,18 @@ public enum SuggestionID: String, Sendable, Codable, CaseIterable {
     case lowCacheReuse
     /// The context passed the warn mark.
     case passedWarnMark
+    /// The daemon acted at the act mark (amendment C47): it typed the compact command or put
+    /// the run on standby (`applied`), or held back (`fellBack`). No rule gives it as a
+    /// suggestion; it only names the daemon's own act in an `advisor` event, so a client may
+    /// never report it.
+    case passedActMark
 
     /// Every suggestion of this version is about the context.
     public var domain: AdviceDomain { .context }
+
+    /// True for an id that names an act of the daemon, never a suggestion a client shows.
+    /// `reportAdviceStep` refuses it.
+    public var isDaemonAct: Bool { self == .passedActMark }
 }
 
 /// The closed list of signal names a suggestion or a record may carry. Names and numbers only.
@@ -150,6 +159,26 @@ public enum ContextAdviceTable {
     /// Row 2: a request whose context is under this percent of the request before it counts
     /// as a compaction, also when the agent names no request class.
     public static let compactionDropPercent: Int64 = 50
+}
+
+/// The act mark of a run, passed (amendment C47).
+public struct ContextActMark: Sendable, Equatable {
+    /// The highest context tokens since the last reset.
+    public var highestTokens: Int64
+    /// The compaction size, or the window when the size is unknown.
+    public var markTokens: Int64
+    /// `run.context.actAt`.
+    public var actAt: Int
+    /// The id of the `context` event of the last compaction, 0 before the first: it names
+    /// this crossing. A compaction starts a new one.
+    public var crossingStart: Int64
+
+    public init(highestTokens: Int64, markTokens: Int64, actAt: Int, crossingStart: Int64) {
+        self.highestTokens = highestTokens
+        self.markTokens = markTokens
+        self.actAt = actAt
+        self.crossingStart = crossingStart
+    }
 }
 
 /// The rules of the context advice: a pure function of a run's events and the resolved
@@ -330,6 +359,53 @@ public enum ContextAdvice {
                 AdviceSignal(.actAt, Int64(settings.actAt)),
             ],
             action: .compactNow)
+    }
+
+    // MARK: The act mark (amendment C47)
+
+    /// Whether the act mark is passed: the rule of the warn mark with `actAt`. The highest
+    /// `contextTokens` since the last compaction, of any request class, at or above `actAt`
+    /// percent of the compaction size, or of the newest request's window when the size is
+    /// unknown. Nil when it is not passed or cannot be told. It gives no suggestion: the daemon
+    /// acts on it, at the end of a turn, once per crossing.
+    ///
+    /// The last compaction is the newest drop of the main conversation: a request that is
+    /// main (class absent or `main`, not a side call) and whose context is under
+    /// `compactionDropPercent` of the main request before it. Not the warn mark's reset
+    /// (`warnResetIndex`): that one ignores a drop that grows back, so after a compaction whose
+    /// context grows back to the mark it would still name the old crossing and the daemon would
+    /// never act again. Not the `compaction` class either: a label alone never resets the
+    /// mark. The highest tokens count every class (amendment C44), so a big request labelled
+    /// `subagent` or `side` cannot hold the mark back, and a small one cannot reset it.
+    public static func actMark(events: [Event], settings: ContextAdviceSettings)
+        -> ContextActMark?
+    {
+        guard (1...100).contains(settings.actAt) else { return nil }
+        let requests = requests(of: events)
+        let window =
+            settings.compactAt.map { Int64(min(max($0, 0), Int(maxValue))) }
+            ?? requests.last.flatMap { contextWindow($0.event) }
+        guard let window, window > 0 else { return nil }
+        var reset: Int?
+        var previous: Int64?
+        for index in requests.indices where requests[index].main {
+            guard let tokens = requests[index].contextTokens else { continue }
+            // Each value is at most 2^40, so the products stay far inside Int64.
+            if let previous, previous > 0,
+                tokens * 100 < ContextAdviceTable.compactionDropPercent * previous
+            {
+                reset = index
+            }
+            previous = tokens
+        }
+        let since = requests[(reset ?? 0)...]
+        guard let highest = since.compactMap(\.contextTokens).max() else { return nil }
+        let (left, leftOver) = highest.multipliedReportingOverflow(by: 100)
+        let (right, rightOver) = Int64(settings.actAt).multipliedReportingOverflow(by: window)
+        guard !leftOver, !rightOver, left >= right else { return nil }
+        return ContextActMark(
+            highestTokens: highest, markTokens: window, actAt: settings.actAt,
+            crossingStart: reset.map { Int64(requests[$0].event.id) } ?? 0)
     }
 
     // MARK: Reading

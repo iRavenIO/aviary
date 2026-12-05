@@ -187,6 +187,24 @@ private func code<T>(_ result: Result<T, AviaryError>) -> AviaryError.Code? {
         await store.remove()
     }
 
+    /// Negative (amendment C47): `passedActMark` from a client is refused for every result and
+    /// nothing is stored.
+    @Test func passedActMarkFromAClientIsRefused() async throws {
+        let store = try Store()
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let run = RunID(generator: ULIDGenerator())
+        try await store.addRun(run)
+        let api = api(store, fixture)
+        for result in AdviceResult.allCases {
+            let refused = await report(api, request(run, result, id: .passedActMark))
+            #expect(code(refused) == .invalidState, "\(result)")
+        }
+        #expect(try await store.advisorEvents(run).isEmpty)
+        #expect(try await export(api, run).get().jsonLines.isEmpty)
+        await store.remove()
+    }
+
     /// Negative: an unknown suggestion id, domain or result is refused at the boundary.
     @Test func unknownValuesAreRefused() async throws {
         let store = try Store()

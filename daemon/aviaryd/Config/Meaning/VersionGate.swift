@@ -258,16 +258,10 @@ public enum VersionGate {
             source: "ADR 0006 Network; spec 10.5"),
 
         // Context and advice (amendment C45). The keys stay in the schema; these values wait
-        // for stage 2 (compact, pause), stage 4 and the amendment of apply (apply,
-        // local-model) of docs/plans/context-plan.md.
-        row("context-compact", both, "run.context.atAct", .equals("compact"),
-            feature: "compact at the act mark is not built yet",
-            instead: "use notify, or remove it",
-            source: "amendment C45; not in spec 13.4"),
-        row("context-pause", both, "run.context.atAct", .equals("pause"),
-            feature: "pause at the act mark is not built yet",
-            instead: "use notify, or remove it",
-            source: "amendment C45; not in spec 13.4"),
+        // for stage 4 and the amendment of apply (apply, local-model) of
+        // docs/plans/context-plan.md. run.context.atAct compact and pause are accepted since
+        // amendment C47; their fixtures moved to accepted/context-compact.json and
+        // accepted/context-pause.json.
         row("auto-context-apply", both, "auto.context", .equals("apply"),
             feature: "applying advice on the context is not built yet",
             instead: "use suggest or off, or remove it",

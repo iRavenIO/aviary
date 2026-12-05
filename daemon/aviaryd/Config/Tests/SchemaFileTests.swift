@@ -111,6 +111,8 @@ import Testing
         "run.context.warnAt": ["G", "P"],
         "run.context.actAt": ["G", "P"],
         "run.context.atAct": ["G", "P", "R"],
+        // Amendment C46 (context plan, stage 2).
+        "run.agent.mcp.allow": ["P", "R"],
     ]
 
     /// Keys of the 13.4 fixture whose levels an amendment changed, with their levels now.

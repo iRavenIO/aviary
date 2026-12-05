@@ -20,9 +20,9 @@ struct RunContextTab: View {
     var commands: ContextAgentCommands = .none
     /// The suggestions of the run; nil with no daemon.
     var advice: ContextSuggestionsModel? = nil
-    /// Types the agent's commands into its terminal; nil when nothing can be typed.
-    var typing: RunAgentTyping? = nil
-    /// Called after a command was handed to `typing`, so the page shows the Terminal tab.
+    /// Asks the daemon to type the agent's commands (amendment C47); nil with no daemon.
+    var sender: ContextCommandSender? = nil
+    /// Called after the daemon typed a command, so the page shows the Terminal tab.
     var onCommand: (() -> Void)? = nil
     /// The whole run's events for the suggestion rules (review M3); nil in a preview.
     var ruleEvents: ContextRuleEvents? = nil
@@ -328,8 +328,8 @@ struct RunContextTab: View {
             advice?.actionNote = ContextSuggestionText.sizeSaved(size)
             return true
         case .compactNow:
-            guard let command = commands.compact, type(command) else {
-                advice?.actionNote = ContextCommandText.notTyped
+            guard let command = commands.compact, await type(.compact, shown: command) else {
+                advice?.actionNote = sender?.lastTyped ?? ContextCommandText.notTyped
                 return false
             }
             advice?.actionNote = nil
@@ -337,10 +337,11 @@ struct RunContextTab: View {
         }
     }
 
-    /// Hands the command to `typing`, which checks the gate again (review M1).
+    /// Asks the daemon to type the command; it checks the gate again before it types
+    /// (amendment C47).
     @discardableResult
-    private func type(_ command: String) -> Bool {
-        guard let typing, typing.request(command) else { return false }
+    private func type(_ command: ContextCommand, shown: String) async -> Bool {
+        guard let sender, await sender.send(command, shown: shown) else { return false }
         onCommand?()
         return true
     }
@@ -349,7 +350,7 @@ struct RunContextTab: View {
         ContextCommandButton.state(
             command: commands.compact, runState: runState ?? .completed,
             turnEnded: ContextTurn.ended(events: events),
-            hasRequest: series.newestMain != nil, canType: typing != nil)
+            hasRequest: series.newestMain != nil, canType: sender != nil)
     }
 
     @ViewBuilder private func commandRow(_ series: ContextSeries) -> some View {
@@ -357,25 +358,28 @@ struct RunContextTab: View {
         let clear = ContextCommandButton.state(
             command: commands.clear, runState: runState ?? .completed,
             turnEnded: ContextTurn.ended(events: events),
-            hasRequest: series.newestMain != nil, canType: typing != nil)
+            hasRequest: series.newestMain != nil, canType: sender != nil)
+        let sending = sender?.sending ?? false
         if compact != .hidden || clear != .hidden {
             HStack(spacing: Tokens.Spacing.s) {
                 if let command = commands.compact, compact != .hidden {
-                    Button(ContextCommandText.compact) { type(command) }
-                        .controlSize(.small)
-                        .disabled(compact != .enabled)
-                        .help(ContextCommandText.compactHelp(command))
+                    Button(ContextCommandText.compact) {
+                        Task { await type(.compact, shown: command) }
+                    }
+                    .controlSize(.small)
+                    .disabled(compact != .enabled || sending)
+                    .help(ContextCommandText.compactHelp(command))
                 }
                 if let command = commands.clear, clear != .hidden {
                     Button(ContextCommandText.clear) { confirmClear = true }
                         .controlSize(.small)
-                        .disabled(clear != .enabled)
+                        .disabled(clear != .enabled || sending)
                         .confirmationDialog(
                             ContextCommandText.clearTitle, isPresented: $confirmClear
                         ) {
                             // The gate is asked again at the confirmation (review M1).
                             Button(ContextCommandText.clear, role: .destructive) {
-                                type(command)
+                                Task { await type(.clear, shown: command) }
                             }
                         } message: {
                             Text(verbatim: ContextCommandText.clearMessage(command))
@@ -387,7 +391,7 @@ struct RunContextTab: View {
             } else if case .disabled(let reason) = clear {
                 caption(reason, color: Color.av.textSecondary)
             }
-            if let typed = typing?.lastTyped { caption(typed, color: Color.av.textSecondary) }
+            if let typed = sender?.lastTyped { caption(typed, color: Color.av.textSecondary) }
         }
     }
 
@@ -462,6 +466,7 @@ struct RunContextTab: View {
             Group {
                 if let limits = item.limits { caption(limits) }
                 if let note = item.note { caption(note) }
+                ForEach(item.help, id: \.self) { line in caption(line) }
                 if let saved = item.savedNext { caption(saved, color: Color.av.textSecondary) }
                 if let error = item.error { caption(error, color: Color.av.errorWord) }
             }

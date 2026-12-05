@@ -70,6 +70,7 @@ public enum RunSettingsText {
         case .autoMemory: "Advice on memory"
         case .autoModel: "Advice on the model"
         case .autoProvider: "Advice from"
+        case .agentMcpAllow: "MCP servers"
         }
     }
 
@@ -100,7 +101,7 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
 
     public static func of(_ key: RunSettingKey) -> RunSettingGroup {
         switch key {
-        case .agentModel, .agentEffort, .agentPermissions: .agent
+        case .agentModel, .agentEffort, .agentPermissions, .agentMcpAllow: .agent
         case .vmProfile, .vmCpus, .vmMemory: .virtualMachine
         case .networkMode, .networkAllow: .network
         case .networkDeny, .networkBlockAddresses, .networkBlockCountries,
@@ -154,6 +155,8 @@ public struct RunSettingItem: Identifiable, Equatable, Sendable {
     public let savedNext: String?
     /// The daemon's refusal or the app's own check, in plain words.
     public let error: String?
+    /// Lines of help under the row, such as one per value of `run.context.atAct`.
+    public var help: [String] = []
 }
 
 public struct RunSettingSection: Identifiable, Equatable, Sendable {
@@ -366,6 +369,7 @@ public final class RunSettingsModel {
         case .networkBlockAddresses: ProjectSettingLimits.maxBlockAddresses
         case .networkBlockCountries: ProjectSettingLimits.maxBlockCountries
         case .filesystemVolumes: ProjectSettingLimits.maxVolumes
+        case .agentMcpAllow: ProjectSettingLimits.maxMcpServers
         default: ProjectSettingLimits.maxHostPatterns
         }
     }
@@ -433,7 +437,16 @@ public final class RunSettingsModel {
         rowErrors[key] = nil
         let entry = text.trimmingCharacters(in: .whitespaces)
         guard !entry.isEmpty else { return }
-        if key == .networkBlockAddresses {
+        if key == .agentMcpAllow {
+            guard ProjectSettingLimits.isMcpServerName(entry) else {
+                rowErrors[key] = RunSettingsText.notAnMcpName(entry)
+                return
+            }
+            guard editableList(key).count < ProjectSettingLimits.maxMcpServers else {
+                rowErrors[key] = RunSettingsText.tooManyMcp
+                return
+            }
+        } else if key == .networkBlockAddresses {
             guard entry.utf8.count <= ProjectSettingLimits.maxEntryBytes,
                 !ProjectSettingLimits.hasControl(entry),
                 !entry.contains(where: \.isWhitespace)
@@ -484,6 +497,36 @@ public final class RunSettingsModel {
             return
         }
         await append(key, RunSettingPort(macPort: mac, guestPort: guest).entry)
+    }
+
+    // MARK: MCP allowlist (amendment C46)
+
+    /// The state the MCP controls edit: the project's value, else the run's. Removing the last
+    /// name saves an empty list (no server), as the blocked countries do.
+    public var mcpAllowState: McpAllowState {
+        guard let row = row(.agentMcpAllow) else { return .notSet }
+        if let saved = row.projectValues { return McpAllowState(saved) }
+        return McpAllowState(run: row)
+    }
+
+    /// Removes the key from the project: the agent loads every server of the project.
+    public func allowAllMcpServers() async {
+        let key = RunSettingKey.agentMcpAllow
+        guard canEdit(key), savingKey == nil, row(key)?.projectValues != nil else { return }
+        await perform(key) { client, runId in
+            try await client.setProjectSetting(
+                runId: runId, key: key.rawValue, value: nil, values: nil)
+        }
+    }
+
+    /// Saves an empty list: no MCP server at all.
+    public func allowNoMcpServer() async {
+        let key = RunSettingKey.agentMcpAllow
+        guard canEdit(key), savingKey == nil, mcpAllowState != .noServer else { return }
+        await perform(key) { client, runId in
+            try await client.setProjectSetting(
+                runId: runId, key: key.rawValue, value: nil, values: [])
+        }
     }
 
     /// Removes one entry of a Ports or Firewall list and saves the rest.
@@ -568,12 +611,14 @@ public final class RunSettingsModel {
             value: display(key: key, row: row, choices: choices),
             level: RunSettingsText.level(row.level),
             control: control(key: key, row: row, choices: choices),
-            savedNext: savedNext(key: key, row: row, choices: choices), error: rowErrors[key])
+            savedNext: savedNext(key: key, row: row, choices: choices), error: rowErrors[key],
+            help: key == .contextAtAct ? AtActText.help : [])
     }
 
     private func display(key: RunSettingKey, row: RunSettingRow, choices: RunSettingChoices)
         -> String
     {
+        if key == .agentMcpAllow { return McpAllowState(run: row).text }
         if key.isList { return listText(key: key, row.values ?? [], choices: choices) }
         guard let value = row.value, !value.isEmpty else {
             return key == .agentModel || key == .agentEffort
@@ -592,6 +637,8 @@ public final class RunSettingsModel {
             }
         case .agentModel, .agentEffort:
             return SessionSettingsText.agentValue(value)
+        case .contextAtAct:
+            return AtActText.word(value)
         default: break
         }
         return RunSettingsText.middleCut(value)
@@ -610,6 +657,11 @@ public final class RunSettingsModel {
     private func savedNext(key: RunSettingKey, row: RunSettingRow, choices: RunSettingChoices)
         -> String?
     {
+        if key == .agentMcpAllow {
+            guard let saved = row.projectValues, McpAllowState(saved) != McpAllowState(run: row)
+            else { return nil }
+            return RunSettingsText.savedNext(McpAllowState(saved).text)
+        }
         if key.isList {
             guard let saved = row.projectValues, saved != (row.values ?? []) else { return nil }
             return RunSettingsText.savedNext(listText(key: key, saved, choices: choices))
@@ -661,7 +713,9 @@ public final class RunSettingsModel {
             return .list(.countries)
         case .ports:
             return .list(.ports)
-        case .autoContext, .autoMemory, .autoModel, .autoProvider:
+        case .agentMcpAllow:
+            return .list(.mcpServers)
+        case .contextAtAct, .autoContext, .autoMemory, .autoModel, .autoProvider:
             guard
                 case .choice(let options, let selection) = ContextSettingRows.control(
                     key: key, row: row)

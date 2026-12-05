@@ -314,19 +314,6 @@ enum LiveServeServices {
         // (review M1) and wait for a live change set.
         let standby = StandbyClocks()
         standby.listen(to: live.sink)
-        live.sink.setTurnEnd { run, turn in
-            let blocked = standby.begin(.changeSet, run: run)
-            Task {
-                defer { blocked?.end(.changeSet) }
-                if let line = await changes.refreshLive(run: run, turn: turn) {
-                    turnLog.write(line)
-                }
-                // Review L5: a refresh that came too soon runs as a trailing one within the
-                // live gap. The block lasts that long, so the trailing one never meets a frozen
-                // VM; the block's end then gives it a full idle limit more.
-                try? await Task.sleep(for: ChangeService.defaultLiveGap)
-            }
-        }
 
         // E70: the share watcher of each run records the versions of its files.
         let history = FileHistoryService(
@@ -335,6 +322,7 @@ enum LiveServeServices {
         // A diff cut short by a crash leaves copies of file content: remove them.
         history.sweepStaleWork()
 
+        let actMarkBox = ActMarkForgetting.Box()
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
@@ -361,11 +349,48 @@ enum LiveServeServices {
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) },
             checkpoints: checkpoints, history: history,
-            cleanup: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder))
+            cleanup: ActMarkForgetting(
+                inner: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder),
+                box: actMarkBox))
 
         var standbyParts = parts
         standbyParts.standby = standby
         let coordinator = RunCoordinator(parts: standbyParts)
+
+        // Amendment C45, C47: one ledger for the advice steps of clients and the daemon's acts.
+        let adviceLedger = AdviceLedger(folder: LiveAdvice.folder(setup.folder))
+        let adviceSizeRange: @Sendable (String) -> ClosedRange<Int>? = { id in
+            (try? resources.definition(id))?.modelOptions.contextSizeRange
+        }
+        let actMark = ActMark(
+            parts: LiveActMarkParts(
+                database: database, ledger: adviceLedger, runs: coordinator,
+                sizeRange: adviceSizeRange, now: { Date().epochMicroseconds }))
+        // Review F4: the end-of-run clean-up forgets the run's act state from now on.
+        actMarkBox.set(actMark)
+        // Set once the coordinator exists, so the act at the act mark can type and pause.
+        live.sink.setTurnEnd { run, turn in
+            let blocked = standby.begin(.changeSet, run: run)
+            Task {
+                defer { blocked?.end(.changeSet) }
+                if let line = await changes.refreshLive(run: run, turn: turn) {
+                    turnLog.write(line)
+                }
+                // Review L5: a refresh that came too soon runs as a trailing one within the
+                // live gap. The block lasts that long, so the trailing one never meets a frozen
+                // VM; the block's end then gives it a full idle limit more.
+                try? await Task.sleep(for: ChangeService.defaultLiveGap)
+            }
+            // Amendment C47: after the batch that ends the turn is written. Its own task: the
+            // live change set's block above must not hold the act back.
+            Task {
+                switch await actMark.turnEnded(run: run, turn: turn) {
+                case .applied: turnLog.write("Run \(run.rawValue): acted at the act mark.")
+                case .fellBack: turnLog.write("Run \(run.rawValue): held back at the act mark.")
+                case .atCap, .none: break
+                }
+            }
+        }
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the
         // services do. `close` stops them before the database closes.
         let log = setup.log
@@ -459,10 +484,7 @@ enum LiveServeServices {
             changes: changes,
             events: StoredEvents(database: database),
             advice: LiveAdvice(
-                database: database, ledger: AdviceLedger(folder: LiveAdvice.folder(setup.folder)),
-                sizeRange: { id in
-                    (try? resources.definition(id))?.modelOptions.contextSizeRange
-                },
+                database: database, ledger: adviceLedger, sizeRange: adviceSizeRange,
                 now: { Date().epochMicroseconds }),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
@@ -1109,15 +1131,16 @@ enum AgentPermissionFile {
     }
 
     /// The text with the key at `keys` set to `value`, or removed when `value` is nil. `keys`
-    /// is `run` and one or two more keys: `run.<key>` (wave 13, `run.ports`) or
-    /// `run.<section>.<key>`.
+    /// is `run` and one to three more keys: `run.<key>` (wave 13, `run.ports`),
+    /// `run.<section>.<key>`, or `run.<section>.<sub>.<key>` (amendment C46,
+    /// `run.agent.mcp.allow`).
     static func setting(
         keys: [String], to value: Scalar?, in text: String, path file: String
     ) throws(AviaryError) -> String {
         // `auto.<key>` (amendment C45) is a two-level key of its own top-level section. Any other
         // shape is an error of the caller, refused rather than trapped (review L4).
         guard
-            (keys.first == "run" && (2...3).contains(keys.count))
+            (keys.first == "run" && (2...4).contains(keys.count))
                 || (keys.first == "auto" && keys.count == 2)
         else {
             throw AviaryError(
@@ -1334,13 +1357,15 @@ enum AgentPermissionFile {
 
     /// Refuses a YAML anchor or alias on the `run` line or anywhere in the section's block: an
     /// alias there would stand for text Aviary does not see.
-    /// For `run.<key>` (`depth` 2) the block scanned is the whole of `run`.
+    /// For `run.<key>` (`depth` 2) the block scanned is the whole of `run`. For
+    /// `run.<section>.<sub>.<key>` (`depth` 4) it is the whole of `<section>`, which holds the
+    /// `<sub>` line and its block too.
     private static func refuseAnchors(
         _ lines: [String], found: [ConfigNode.Entry], depth: Int = 3, key: String
     ) throws(AviaryError) {
         var scan: [Int] = []
         if let run = found.first { scan.append(run.keyMark.line - 1) }
-        let parent = depth - 2
+        let parent = min(depth - 2, 1)
         if found.count > parent {
             let section = found[parent]
             let start = section.keyMark.line - 1
@@ -1881,6 +1906,32 @@ final class ServeWatches: Sendable {
         case .resumed(let ids): "Free disk space is back. Resumed: \(names(ids))."
         case .unreadable(let message): "The free disk space could not be read: \(message)"
         }
+    }
+}
+
+/// Review F4: forgets a run's state of the act at the act mark when the run ends, then runs the
+/// inner clean-up. The `ActMark` needs the coordinator, which needs this clean-up first, so it
+/// comes through a box that is set once the `ActMark` exists.
+struct ActMarkForgetting: RunCleaning {
+    /// Holds the `ActMark` once it exists.
+    final class Box: Sendable {
+        private let mark = Mutex<ActMark?>(nil)
+
+        func set(_ value: ActMark) { mark.withLock { $0 = value } }
+        var value: ActMark? { mark.withLock { $0 } }
+    }
+
+    let inner: any RunCleaning
+    let box: Box
+
+    func runEnded(run: RunID) async -> [String] {
+        box.value?.forget(run)
+        return await inner.runEnded(run: run)
+    }
+
+    func runEndedWithoutWork(run: RunID) async -> [String] {
+        box.value?.forget(run)
+        return await inner.runEndedWithoutWork(run: run)
     }
 }
 

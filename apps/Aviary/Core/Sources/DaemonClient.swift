@@ -406,6 +406,17 @@ extension LiveDaemonClient: RunSettingsClient {
     }
 }
 
+/// `typeContextCommand` of protocol 20 (amendment C47); the protocol is in
+/// `ContextCommands.swift`.
+extension LiveDaemonClient: ContextCommandClient {
+    public func typeContextCommand(_ request: TypeContextCommandRequest) async throws
+        -> TypeContextCommandReply
+    {
+        // Not tried again: a repeat could type the command twice.
+        try await perform(retry: false) { try await $0.typeContextCommand(request) }
+    }
+}
+
 /// The advice calls of protocol 19 (amendment C45): a step of a suggestion, and the records
 /// for an export the person starts. Tests use a fake.
 public protocol AdviceClient: Sendable {

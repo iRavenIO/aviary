@@ -136,8 +136,9 @@ enum ProjectSettingInput {
             guard value == nil || value?.isEmpty == true else { throw refuse() }
             guard let values else { return nil }
             // Protocol 17: an empty list lifts the default of a key that replaces the lower
-            // levels (`blockCountries`, ruling M4), so it is written; for the other keys it
-            // removes the key, as before.
+            // levels (`blockCountries`, ruling M4), so it is written; so is an empty MCP
+            // allowlist, which means no server (protocol 20, amendment C46). For the other
+            // keys it removes the key, as before.
             if values.isEmpty { return key.keepsEmptyList ? .list([]) : nil }
             if let problem = listProblem(key: key, values: values) {
                 throw AviaryError(
@@ -225,6 +226,7 @@ enum ProjectSettingInput {
         case .networkBlockAddresses: limit = FirewallChecks.maxAddresses
         case .networkBlockCountries: limit = FirewallChecks.maxCountries
         case .networkDeny, .networkTLSPassthrough: limit = ProjectSettingLimits.maxHostPatterns
+        case .agentMcpAllow: limit = McpChecks.maxCount
         default: return "the value is not valid."
         }
         guard values.count <= limit else {
@@ -279,6 +281,11 @@ enum ProjectSettingInput {
             case .networkBlockCountries:
                 guard FirewallChecks.countryProblem(entry) == nil else {
                     return "\(place) is not a country code of two upper-case letters."
+                }
+            case .agentMcpAllow:
+                guard McpChecks.isValidName(entry) else {
+                    return "\(place) is not an MCP server name of 1 to \(McpChecks.maxNameBytes) "
+                        + "ASCII letters, digits, '-' and '_'."
                 }
             default:
                 guard ProjectSettingLimits.isHostPatternForm(entry) else {

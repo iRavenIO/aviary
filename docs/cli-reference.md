@@ -334,6 +334,12 @@ OPTIONS:
                           The size at which the agent compacts its context, for this run only:
                           auto, or a whole number of tokens from 100000 to 1000000. The agent may
                           allow a narrower range. Default: from the configuration files, else auto.
+  --mcp-allow <name>      An MCP server of the project's .mcp.json that the agent may load, for
+                          this run only. Repeat it for more, at most 32. A name is 1 to 64 letters,
+                          digits, - and _. Given once or more, it replaces the configured list for
+                          this run, and the agent loads no other MCP server. none alone loads no
+                          MCP server. Default: the configured run.agent.mcp.allow, else the agent
+                          loads what it has.
   --image <version>       The image version to use. Not in this version.
   --wait-image            Wait while the image is built, instead of failing. Default: off, so a
                           missing image fails the start.
@@ -550,11 +556,14 @@ run.filesystem.volumes (folders; a relative folder starts at the current folder)
 (guestPort or macPort:guestPort, Mac port 1024 or above, at most 16), run.network.deny (blocked
 domains), run.network.blockAddresses (blocked addresses and CIDR ranges),
 run.network.blockCountries (ISO 3166 two-letter codes) and run.network.tlsPassthrough (bypass
-hosts). For run.network.blockCountries the value none alone saves an empty list, so no country is
-blocked for the project and the default KP is lifted; unset removes the key, so the default applies
-again. The context keys (amendment C45): run.context.size (auto, or 100000 to 1000000 tokens),
-run.context.warnAt (50 to 95, default 70), run.context.actAt (60 to 99 and above warnAt, default
-90), run.context.atAct (notify), auto.context, auto.memory and auto.model (off or suggest) and
+hosts) and run.agent.mcp.allow (MCP server names of the project's .mcp.json, at most 32). For
+run.network.blockCountries the value none alone saves an empty list, so no country is blocked for
+the project and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, so the
+agent loads no MCP server. unset removes the key, so the default applies again. The context keys
+(amendments C45 and C47): run.context.size (auto, or 100000 to 1000000 tokens), run.context.warnAt
+(50 to 95, default 70), run.context.actAt (60 to 99 and above warnAt, default 90),
+run.context.atAct (notify, compact or pause: at the act mark Aviary tells you, types the agent's
+compact command, or pauses the run), auto.context, auto.memory and auto.model (off or suggest) and
 auto.provider (rules). `aviary settings list` shows what each key accepts. The daemon checks the
 key and the values before it changes the file, and its refusal is shown as it is.
 
@@ -610,12 +619,20 @@ numbers, the proposal, the person's choice and the run's outcome; no task text a
 An existing file is never replaced. Records that hold a control character are refused whole and
 nothing is exported.
 
+"aviary context <run> compact" and "aviary context <run> clear" ask the daemon to type the agent's
+own compact or clear command into the agent's terminal, and nothing else. The daemon types it only
+while the run is Running, no turn is open and no typed input waits unsent in the agent's terminal.
+When it does not type, its reason is shown and the exit status is 70. With --json the answer is an
+object with the keys typed and reason.
+
 USAGE: aviary context <run> [<action>] [--output <path>] [--json]
 
 ARGUMENTS:
   <run>                   The id of the run.
-  <action>                export: print the run's suggestion records as JSON lines. Default: none,
-                          the context of the run is shown. (values: export)
+  <action>                export: print the run's suggestion records as JSON lines. compact or
+                          clear: ask the daemon to type the agent's compact or clear command.
+                          Default: none, the context of the run is shown. (values: export, compact,
+                          clear)
 
 OPTIONS:
   -o, --output <path>     With export: write the records to this new file instead of standard

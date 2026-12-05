@@ -38,6 +38,9 @@ private final class ContextSettingsClient: RunSettingsClient, @unchecked Sendabl
                 key: "run.context.actAt", value: "90", level: .default, savable: true,
                 limits: RunSettingLimits(minimum: 60, maximum: 99)),
             RunSettingRow(
+                key: "run.agent.mcp.allow", values: ["github"], level: .project, savable: true,
+                projectValues: []),
+            RunSettingRow(
                 key: "run.context.atAct", value: "notify", level: .default, savable: true,
                 limits: RunSettingLimits(
                     choices: ["notify", "compact", "pause"],
@@ -51,6 +54,13 @@ private final class ContextSettingsClient: RunSettingsClient, @unchecked Sendabl
         throw AviaryError(
             .configInvalid, message: "run.context.actAt must be above run.context.warnAt.")
     }
+}
+
+/// A daemon that types every context command.
+private final class TypingDaemon: ContextCommandClient, @unchecked Sendable {
+    func typeContextCommand(_ request: TypeContextCommandRequest) async throws
+        -> TypeContextCommandReply
+    { TypeContextCommandReply(typed: true) }
 }
 
 /// A daemon that takes every advice step.
@@ -230,7 +240,7 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
         let view = RunContextTab(
             events: events, loaded: true, settings: model, runState: .running,
             commands: ContextAgentCommands(compact: "/compact", clear: "/clear"), advice: advice,
-            typing: RunAgentTyping(runId: Self.rawRunId.rawValue)
+            sender: ContextCommandSender(runId: Self.rawRunId.rawValue, client: TypingDaemon())
         )
         .padding(16)
         try write(view, name: "runs-context-suggestions", scheme: scheme, height: 1_900)
@@ -244,7 +254,7 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
             events: Self.fullEvents, loaded: true, settings: model, runState: .completed,
             commands: ContextAgentCommands(compact: "/compact", clear: "/clear"),
             advice: ContextSuggestionsModel(runId: Self.rawRunId.rawValue, client: nil),
-            typing: RunAgentTyping(runId: Self.rawRunId.rawValue)
+            sender: ContextCommandSender(runId: Self.rawRunId.rawValue, client: TypingDaemon())
         )
         .padding(16)
         try write(view, name: "runs-context-suggestions-off", scheme: scheme, height: 1_700)

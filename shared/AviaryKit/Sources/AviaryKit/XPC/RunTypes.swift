@@ -67,6 +67,11 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// tokens, 100000 to 1000000 (`ProjectSettingLimits.contextSizeRange`). The daemon checks it
     /// with the configuration's own check. Nil leaves the files'. Protocol 18.
     public var contextSize: String?
+    /// `run.agent.mcp.allow` for this run only (amendment C46): MCP server names of the
+    /// project's `.mcp.json` (`ProjectSettingLimits.isMcpServerName`, at most
+    /// `ProjectSettingLimits.maxMcpServers`). It replaces the project's list; an empty list
+    /// means no server. Nil leaves the files'. Protocol 20.
+    public var mcpAllow: [String]?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -80,9 +85,11 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil,
         volumes: [String]? = nil, model: String? = nil, effort: String? = nil,
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
-        blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil
+        blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil,
+        mcpAllow: [String]? = nil
     ) {
         self.contextSize = contextSize
+        self.mcpAllow = mcpAllow
         self.ports = ports
         self.deny = deny
         self.blockAddresses = blockAddresses

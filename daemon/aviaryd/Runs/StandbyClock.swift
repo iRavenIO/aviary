@@ -51,12 +51,22 @@ public final class StandbyClock: Sendable {
         var task: Task<Void, Never>?
         /// The agent's turn (review M1).
         var turn = Turn.closed
+        /// Amendment C47 (review N1): a terminal sent input to the agent that a later Enter has
+        /// not yet submitted. The agent's input box stays live during a turn, so text typed then
+        /// is still in the box after the turn ends: a turn end does not clear it. Only input
+        /// whose last byte submits a line clears it. An escape or Ctrl-U that empties the box
+        /// keeps it set until the next Enter (fail closed).
+        var unsubmittedInput = false
+        /// Review N7: the open tentative turn is the daemon's own typing. A line, a request, a
+        /// turn end or the turn's expiry clears it.
+        var typingClaimOpen = false
 
         /// A tentative turn older than `tentativeLimit` closes. Its end counts as activity, so
         /// the idle time starts then. A firm turn never closes here (E98).
         mutating func expireTurn(now: Duration, tentativeLimit: Duration) {
             guard case .tentative(let since) = turn, now - since >= tentativeLimit else { return }
             turn = .closed
+            typingClaimOpen = false
             lastActivity = max(lastActivity, since + tentativeLimit)
         }
 
@@ -170,6 +180,7 @@ public final class StandbyClock: Sendable {
             state.lastActivity = now
             if case .firm = state.turn { return }
             state.turn = .tentative(since: now)
+            state.typingClaimOpen = false
         }
     }
 
@@ -180,18 +191,74 @@ public final class StandbyClock: Sendable {
         let standing = state.withLock { state -> Bool in
             state.turn = .firm(lastRequest: now)
             state.lastActivity = now
+            state.typingClaimOpen = false
             return state.standing && !state.ending
         }
         if standing, let wake { Task { await wake() } }
     }
 
-    /// The agent's turn ended: the idle time starts now.
+    /// The agent's turn ended: the idle time starts now. Unsubmitted input stays (review N1).
     public func turnEnded() {
         let now = clock.now()
         state.withLock { state in
             state.turn = .closed
             state.lastActivity = now
+            state.typingClaimOpen = false
         }
+    }
+
+    /// Amendment C47 (review N1): a terminal client sent input to the agent's terminal.
+    /// `submitted` is true only when the input ends with a line submission; any other input
+    /// leaves text in the agent's input box, so the daemon must not type after it.
+    public func inputArrived(submitted: Bool) {
+        state.withLock { $0.unsubmittedInput = !submitted }
+    }
+
+    /// True when a terminal sent input that no Enter has submitted yet.
+    public var hasUnsubmittedInput: Bool { state.withLock { $0.unsubmittedInput } }
+
+    /// Amendment C47: the daemon may type its context command now. In one hold of the clock's
+    /// lock it checks that the clock has not ended (a Stop or the run's end), the run is not
+    /// on standby, no turn is open (a busy turn is an open one) and no input waits unsubmitted
+    /// in the agent's input box. When all hold, the typing counts at once as the start of work, as a
+    /// submitted line does: the turn opens tentatively, so a second typing, a Pause and the
+    /// idle clock all see it. Returns nil when the daemon may type, else the plain reason.
+    /// It does not set the input flag: that is for the person's input only.
+    public func claimTyping() -> String? {
+        let now = clock.now()
+        return state.withLock { state -> String? in
+            state.expireTurn(now: now, tentativeLimit: tentativeLimit)
+            if state.ending { return ClaimRefusal.ending }
+            if state.standing { return ClaimRefusal.standby }
+            if case .closed = state.turn {} else { return ClaimRefusal.turnOpen }
+            if state.unsubmittedInput { return ClaimRefusal.input }
+            state.turn = .tentative(since: now)
+            state.lastActivity = now
+            state.typingClaimOpen = true
+            return nil
+        }
+    }
+
+    /// Review N7: the daemon's typing sent no model request (the send failed, or the command
+    /// was `/clear`). When the open turn is still the tentative one that typing opened, it
+    /// closes now, so Pause and a later typing are not refused for `tentativeLimit`. A line,
+    /// a request or a turn end since the claim leaves the turn as it is.
+    public func releaseTyping() {
+        let now = clock.now()
+        state.withLock { state in
+            guard state.typingClaimOpen, case .tentative = state.turn else { return }
+            state.turn = .closed
+            state.typingClaimOpen = false
+            state.lastActivity = now
+        }
+    }
+
+    /// The reasons `claimTyping` gives.
+    public enum ClaimRefusal {
+        public static let ending = "The run is ending."
+        public static let standby = "The run is on standby."
+        public static let turnOpen = "The agent's turn has not ended."
+        public static let input = "Somebody typed into the agent's terminal and did not send it."
     }
 
     /// True from a turn's beginning until its end, or until a tentative turn closes. The clock
@@ -354,6 +421,8 @@ struct StandbyTerminalGate: TerminalStandbyGate {
     let wake: @Sendable () async throws(AviaryError) -> Void
 
     func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError) {
+        // Amendment C47: before any wait, so a typing of the daemon that comes later sees it.
+        if Self.isInput(frame) { clock.inputArrived(submitted: Self.endsWithSubmit(frame)) }
         clock.activity()
         if clock.isStanding { try await wake() }
         if Self.submitsLine(frame) { clock.lineSubmitted() }
@@ -365,6 +434,31 @@ struct StandbyTerminalGate: TerminalStandbyGate {
     static func submitsLine(_ frame: TerminalFrame) -> Bool {
         guard case .data(let bytes) = frame else { return false }
         return bytes.contains(0x0D) || bytes.contains(0x0A)
+    }
+
+    /// Amendment C47 (review N1): data whose last byte is a carriage return or a line feed.
+    /// Text after the last return stays unsent in the agent's input box.
+    static func endsWithSubmit(_ frame: TerminalFrame) -> Bool {
+        guard case .data(let bytes) = frame, let last = bytes.last else { return false }
+        return last == 0x0D || last == 0x0A
+    }
+
+    /// Amendment C47: a frame that carries input to the agent: any data byte, a signal or the
+    /// end of input. A resize carries none.
+    static func isInput(_ frame: TerminalFrame) -> Bool {
+        switch frame {
+        case .data(let bytes): !bytes.isEmpty
+        case .resize: false
+        default: true
+        }
+    }
+
+    func claimTyping() -> String? {
+        clock.claimTyping()
+    }
+
+    func releaseTyping() {
+        clock.releaseTyping()
     }
 
     func guestOutput() {

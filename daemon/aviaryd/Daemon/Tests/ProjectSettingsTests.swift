@@ -242,7 +242,7 @@ private final class NoGateway: RunGatewayPushing {
                 == ["/Users/test/lib", "/Users/test/docs"])
         let wave13: [RunSettingKey] = [
             .ports, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
-            .networkTLSPassthrough,
+            .networkTLSPassthrough, .agentMcpAllow,
         ]
         // Amendment C45: the context and advice keys have their own tests below.
         let context: [RunSettingKey] = [
@@ -902,6 +902,69 @@ private final class NoGateway: RunGatewayPushing {
         #expect(!FileManager.default.fileExists(atPath: path))
     }
 
+    /// Amendment C46: the writer edits `run.agent.mcp.allow`, a key four levels deep, and
+    /// refuses an anchor or alias anywhere in `run.agent`.
+    @Test func theWriterEditsFourLevelKeysAndRefusesAnAnchorInTheSection() throws {
+        let path = "/tmp/aviary-test-not-written.yaml"
+        let keys = ["run", "agent", "mcp", "allow"]
+        let fresh = try AgentPermissionFile.setting(
+            keys: keys, to: .list(["github"]), in: "", path: path)
+        #expect(fresh == "run:\n  agent:\n    mcp:\n      allow: [\"github\"]\n")
+        let base = "version: 1\nrun:\n  agent:\n    model: opus\n"
+        let added = try AgentPermissionFile.setting(
+            keys: keys, to: .list(["a", "b"]), in: base, path: path)
+        let head = "version: 1\nrun:\n  agent:\n"
+        #expect(added == head + "    mcp:\n      allow: [\"a\", \"b\"]\n    model: opus\n")
+        let empty = try AgentPermissionFile.setting(
+            keys: keys, to: .list([]), in: added, path: path)
+        #expect(empty == head + "    mcp:\n      allow: []\n    model: opus\n")
+        let removed = try AgentPermissionFile.setting(keys: keys, to: nil, in: empty, path: path)
+        #expect(removed == base)
+        for anchored in [
+            "version: 1\nrun:\n  agent: &a\n    model: opus\n",
+            "version: 1\nrun:\n  agent:\n    mcp: &m\n      allow: [\"x\"]\n",
+            "version: 1\nrun:\n  agent:\n    args: &g [\"x\"]\n",
+        ] {
+            #expect(throws: AviaryError.self) {
+                try AgentPermissionFile.setting(
+                    keys: keys, to: .list(["github"]), in: anchored, path: path)
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    /// Review F2: the four-level writer refuses a parent that is a scalar or a flow mapping,
+    /// drops empty parents on removal without touching a sibling section, and puts the key
+    /// under a parent line that ends in a comment.
+    @Test func theWriterEditsFourLevelKeysOnlyUnderABlockParent() throws {
+        let path = "/tmp/aviary-test-not-written.yaml"
+        let keys = ["run", "agent", "mcp", "allow"]
+        // Negative (a): a scalar parent is refused.
+        #expect(throws: AviaryError.self) {
+            try AgentPermissionFile.setting(
+                keys: keys, to: .list(["github"]), in: "run:\n  agent:\n    mcp: x\n",
+                path: path)
+        }
+        // Negative (b): a flow parent is refused, and nothing is written.
+        #expect(throws: AviaryError.self) {
+            try AgentPermissionFile.setting(
+                keys: keys, to: .list(["github"]), in: "run:\n  agent: {model: opus}\n",
+                path: path)
+        }
+        // (c) Removing the only key of `mcp` and `agent` drops both lines, keeps the sibling.
+        let only =
+            "version: 1\nrun:\n  agent:\n    mcp:\n      allow: [\"x\"]\n"
+            + "  context:\n    actAt: 90\n"
+        let removed = try AgentPermissionFile.setting(keys: keys, to: nil, in: only, path: path)
+        #expect(removed == "version: 1\nrun:\n  context:\n    actAt: 90\n")
+        // (d) A parent line with a comment and no value gets the key indented under it.
+        let commented = "version: 1\nrun:\n  agent:\n    mcp: # the servers\n"
+        let added = try AgentPermissionFile.setting(
+            keys: keys, to: .list(["github"]), in: commented, path: path)
+        #expect(added.contains("    mcp: # the servers\n      allow: [\"github\"]\n"), "\(added)")
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
     /// The country table the app ships, in the repository.
     static var repositoryCountryTable: URL {
         var url = URL(fileURLWithPath: #filePath)
@@ -1167,7 +1230,9 @@ extension ProjectSettingsTests {
                 == RunSettingLimits(minimum: 150_000, maximum: 900_000, choices: ["auto"]))
         #expect(limits("run.context.warnAt") == RunSettingLimits(minimum: 50, maximum: 95))
         #expect(limits("run.context.actAt") == RunSettingLimits(minimum: 60, maximum: 99))
-        #expect(limits("run.context.atAct")?.unavailable == ["compact", "pause"])
+        // Amendment C47: compact and pause are no longer refused.
+        #expect(limits("run.context.atAct")?.unavailable == [])
+        #expect(limits("run.context.atAct")?.choices == ["notify", "compact", "pause"])
         #expect(limits("auto.context")?.unavailable == ["apply"])
         #expect(limits("auto.provider")?.unavailable == ["local-model"])
         #expect(limits("run.vm.cpus") == nil)
@@ -1242,7 +1307,6 @@ extension ProjectSettingsTests {
         defer { Task { await s.close() } }
         let before = try s.text()
         for (key, value) in [
-            ("run.context.atAct", "compact"), ("run.context.atAct", "pause"),
             ("auto.context", "apply"), ("auto.memory", "apply"), ("auto.model", "apply"),
             ("auto.provider", "local-model"),
         ] {
@@ -1254,6 +1318,70 @@ extension ProjectSettingsTests {
             await expectRefused(s, key, value, mentioning: key)
         }
         #expect(try s.text() == before)
+    }
+
+    /// Amendment C47: compact and pause at the act mark are saved.
+    @Test func compactAndPauseAtTheActMarkAreSaved() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        for value in ["compact", "pause", "notify"] {
+            let reply = try await save(s, "run.context.atAct", value).get()
+            #expect(reply.value == value)
+            #expect(try s.resolved().config.tree["run"]?["context"]?["atAct"]?.string == value)
+        }
+    }
+
+    /// Amendment C46: the MCP allowlist is saved, an empty list is kept (no server) and nil
+    /// removes it (no change).
+    @Test func theMcpAllowlistIsSavedAndAnEmptyListIsKept() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        #expect(try s.resolved().config.tree["run"]?["agent"]?["mcp"]?["allow"] == nil)
+
+        let reply = try await save(s, "run.agent.mcp.allow", values: ["github", "my_db-2"]).get()
+        #expect(reply.values == ["github", "my_db-2"])
+        func allow() throws -> [String?]? {
+            try s.resolved().config.tree["run"]?["agent"]?["mcp"]?["allow"]?.sequence?
+                .map(\.string)
+        }
+        #expect(try allow() == ["github", "my_db-2"])
+        let row = try await settings(s).get().rows.first { $0.key == "run.agent.mcp.allow" }
+        #expect(row?.savable == true)
+        #expect(row?.projectValues == ["github", "my_db-2"])
+
+        let empty = try await save(s, "run.agent.mcp.allow", values: []).get()
+        #expect(empty.values == [])
+        #expect(try allow() == [])
+
+        let removed = try await save(s, "run.agent.mcp.allow").get()
+        #expect(removed.values == nil)
+        #expect(try s.resolved().config.tree["run"]?["agent"]?["mcp"]?["allow"] == nil)
+    }
+
+    /// Security negative test: a bad MCP allowlist is refused and nothing is written.
+    @Test func aBadMcpAllowlistIsRefusedAndNotWritten() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for values in [
+            ["git.hub"], [""], ["my server"], ["caf\u{00E9}"], ["a\u{0000}b"], ["x\u{202E}y"],
+            ["a!"], ["a/b"],
+            [String(repeating: "a", count: 65)], (0..<33).map { "s\($0)" }, ["a", "a"],
+            ["a:b"], ["a\nb"],
+        ] {
+            guard case .failure(let error) = await save(s, "run.agent.mcp.allow", values: values)
+            else {
+                Issue.record("\(values) was saved")
+                continue
+            }
+            #expect(error.message.contains("run.agent.mcp.allow"), "\(values)")
+        }
+        // A value instead of a list is refused too.
+        await expectRefused(s, "run.agent.mcp.allow", "github", mentioning: "run.agent.mcp.allow")
+        #expect(try s.text() == before)
+        // 32 names and a name of 64 bytes are the limits.
+        let longest = (0..<31).map { "s\($0)" } + [String(repeating: "a", count: 64)]
+        _ = try await save(s, "run.agent.mcp.allow", values: longest).get()
     }
 
     /// Sets `run.context.<name>` in the sandbox's Global file, as a person would by hand.
@@ -1298,7 +1426,7 @@ extension ProjectSettingsTests {
 
     /// Review L4: a key path of another shape is an error, not a crash.
     @Test func theWriterRefusesAnUnsupportedKeyPath() {
-        for keys in [["image", "x"], ["run"], ["auto", "a", "b"], ["run", "a", "b", "c"]] {
+        for keys in [["image", "x"], ["run"], ["auto", "a", "b"], ["run", "a", "b", "c", "d"]] {
             #expect(throws: AviaryError.self) {
                 _ = try AgentPermissionFile.setting(
                     keys: keys, to: .int(1), in: "", path: "/nonexistent/config.yaml")

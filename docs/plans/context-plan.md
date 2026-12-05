@@ -490,3 +490,20 @@ G3 no approval prompt under strict mode; G4 the file is read at start only; G5 `
 and Enter typed in one frame at an idle prompt run a compaction (or Enter needs its own
 frame); G6 what typing into half-typed text does; G7 the compaction shows in the trace and
 resets the mark.
+
+### Stage 2 state (5 December 2026)
+
+Built: all six tasks and CTX2-FIX, the fixes of the independent review (10 findings, all
+fixed). Choices the review added, each with its reason:
+
+| # | Choice | Why |
+|---|---|---|
+| S9 | Input counts as sent only when it ends with Enter; unsent input blocks the daemon's typing also after the turn ends | the daemon must never send the person's half-typed text (review N1) |
+| S10 | The turn end counts only for a request of class `main`; no class does not count; the XPC call has the same check | a subagent's end must not open the door (F1, N3); it fails closed |
+| S11 | `--mcp-config={file}` as one argument | the switch takes several values and would take the next argument (N4) |
+| S12 | An allowlist on an agent without `mcpArgs` refuses the start | an ignored list looks like a limit (N5) |
+| S13 | At 200,000 events the daemon does not act | reading only the newest events could act twice on one crossing (F3) |
+| S14 | A held-back act is recorded once per crossing | the record's cap of 200 steps is shared with the clients (N6) |
+
+Not verified: G1 to G7, and whether the class `main` reaches the gateway from the real
+agent. Both are in section 25 of `docs/owner-test-plan.md`.

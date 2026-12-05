@@ -27,7 +27,7 @@ final class RunDiskUseTypesTests: XCTestCase {
     }
 
     func testTheProtocolIsEleven() {
-        XCTAssertEqual(ProtocolVersion.current, 19)
+        XCTAssertEqual(ProtocolVersion.current, 20)
     }
 
     func testASummaryWithTheNewFieldsRoundTrips() throws {

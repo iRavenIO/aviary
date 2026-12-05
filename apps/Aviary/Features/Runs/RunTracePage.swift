@@ -63,8 +63,9 @@ struct RunTracePage: View {
     private let shells: RunShells?
     /// The suggestions of the Context tab (ruling X10); nil with no daemon.
     @State private var advice: ContextSuggestionsModel?
-    /// The agent's commands typed from the Context tab (ruling X6); nil with no terminal.
-    @State private var typing: RunAgentTyping?
+    /// The agent's commands of the Context tab, typed by the daemon (amendment C47); nil with
+    /// no daemon.
+    @State private var commandSender: ContextCommandSender?
     /// The agent's compact and clear commands, from its bundled definition.
     @State private var commands: ContextAgentCommands?
     /// The whole run's context, user and lifecycle events for the suggestion rules (review M3).
@@ -111,7 +112,9 @@ struct RunTracePage: View {
             advice: (changesClient as? any AdviceClient).map {
                 ContextSuggestionsModel(runId: run.id, client: $0)
             },
-            typing: changesClient is any TerminalClient ? RunAgentTyping(runId: run.id) : nil,
+            commandSender: (changesClient as? any ContextCommandClient).map {
+                ContextCommandSender(runId: run.id, client: $0)
+            },
             ruleEvents: client.map { ContextRuleEvents(runId: run.id, client: $0) })
     }
 
@@ -127,13 +130,13 @@ struct RunTracePage: View {
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
         fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
         settingsTab: RunSettingsModel? = nil, advice: ContextSuggestionsModel? = nil,
-        typing: RunAgentTyping? = nil, commands: ContextAgentCommands? = nil,
+        commandSender: ContextCommandSender? = nil, commands: ContextAgentCommands? = nil,
         markNotices: ContextMarkNotices = .shared, ruleEvents: ContextRuleEvents? = nil
     ) {
         self._ruleEvents = State(initialValue: ruleEvents)
         self._settingsTab = State(initialValue: settingsTab)
         self._advice = State(initialValue: advice)
-        self._typing = State(initialValue: typing)
+        self._commandSender = State(initialValue: commandSender)
         self._commands = State(initialValue: commands)
         self.markNotices = markNotices
         self.shells = shells
@@ -206,19 +209,13 @@ struct RunTracePage: View {
         .onChange(of: run.state) { _, state in
             if state != .running {
                 fileDrop?.dropPending()
-                typing?.dropPending()
             }
         }
         .onDisappear {
             fileDrop?.dropPending()
-            typing?.dropPending()
         }
-        // The agent's commands come from its definition in the app's bundle.
-        // Review H1 and M1: the gate of typed commands, asked again when the text is typed.
-        .onChange(of: GateKey(state: run.state, newest: feed?.events.last?.id ?? 0), initial: true)
-        {
-            updateTypingGate()
-        }
+        // The agent's commands come from its definition in the app's bundle; the daemon types
+        // them and checks the gate itself (amendment C47).
         // Review M3: the rules read the whole run, after the newest event read so far. The
         // newest id, not the count: the feed keeps at most 10,000 events.
         .task(id: feed?.events.last?.id ?? 0) { await ruleEvents?.load() }
@@ -232,18 +229,6 @@ struct RunTracePage: View {
         ) {
             updateMarkNotice()
         }
-    }
-
-    /// The run is Running and the agent's turn has ended on the newest events. The closure
-    /// reads the feed when it is asked, so a turn that reopens closes the gate at once.
-    private func updateTypingGate() {
-        guard let typing else { return }
-        let state = run.state
-        let feed = feed
-        typing.canType = {
-            state == .running && ContextTurn.ended(events: feed?.events ?? [])
-        }
-        if !typing.canType() { typing.dropPending() }
     }
 
     // MARK: Files into the run (ruling I3)
@@ -367,7 +352,7 @@ struct RunTracePage: View {
             case .terminal:
                 RunTerminalTab(
                     run: run, client: terminalClient, preview: terminalPreview,
-                    onResume: onResume, fileDrop: fileDrop, shells: shells, typing: typing)
+                    onResume: onResume, fileDrop: fileDrop, shells: shells)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(
@@ -406,7 +391,8 @@ struct RunTracePage: View {
                     RunContextTab(
                         events: feed.events, loaded: feed.hasLoaded, settings: settingsTab,
                         runState: run.state, commands: commands ?? .none, advice: advice,
-                        typing: typing, onCommand: { tab = .terminal }, ruleEvents: ruleEvents)
+                        sender: commandSender, onCommand: { tab = .terminal },
+                        ruleEvents: ruleEvents)
                 } else {
                     RunTabPlaceholder()
                 }
@@ -523,11 +509,6 @@ struct RunTabPlaceholder: View {
 }
 
 /// The key that reads the marks again: new events, or the settings once loaded.
-private struct GateKey: Equatable {
-    let state: AviaryKit.RunState
-    let newest: Int
-}
-
 private struct MarkKey: Equatable {
     let count: Int
     let loaded: Bool

@@ -14,6 +14,11 @@ struct EventsFake {
     /// The JSON lines of each run id for `adviceRecords`; a run id not here is unknown.
     var records: [String: String] = [:]
     var recordsAsked: [AdviceRecordsRequest] = []
+    /// What `typeContextCommand` answers, the error it answers with when set, and what it was
+    /// asked.
+    var typeReply = TypeContextCommandReply(typed: true)
+    var typeError: AviaryError?
+    var typeAsked: [TypeContextCommandRequest] = []
 }
 
 extension FakeDaemon {
@@ -63,5 +68,21 @@ extension FakeDaemon {
             return
         }
         reply(try! XPCEnvelope.encode(AdviceRecordsReply(jsonLines: found)), nil)
+    }
+
+    func answerTypeContextCommand(
+        request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void
+    ) {
+        let decoded = try! XPCEnvelope.decode(TypeContextCommandRequest.self, from: request)
+        let (answer, error) = eventsFake.withLock {
+            fake -> (TypeContextCommandReply, AviaryError?) in
+            fake.typeAsked.append(decoded)
+            return (fake.typeReply, fake.typeError)
+        }
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        reply(try! XPCEnvelope.encode(answer), nil)
     }
 }

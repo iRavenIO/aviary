@@ -976,6 +976,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         public var effort: String?
         /// Section 12.1.
         public var importSettings: Bool?
+        public var mcp: ConfigRun.Agent.Mcp?
         /// The agent's model, passed through the agent definition's modelArgs. Letters, digits,
         /// '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.
         public var model: String?
@@ -986,14 +987,30 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
             args: [String]? = nil,
             effort: String? = nil,
             importSettings: Bool? = nil,
+            mcp: ConfigRun.Agent.Mcp? = nil,
             model: String? = nil,
             skipPermissions: Bool? = nil
         ) {
             self.args = args
             self.effort = effort
             self.importSettings = importSettings
+            self.mcp = mcp
             self.model = model
             self.skipPermissions = skipPermissions
+        }
+
+        /// Schema: defs-v1.schema.json#/$defs/run/properties/agent/properties/mcp.
+        public struct Mcp: Codable, Sendable, Equatable, Hashable {
+            /// The MCP servers of the project's .mcp.json the agent may load, at most 32. Not set:
+            /// Aviary adds nothing and the agent loads what it has. An empty list: no MCP server at
+            /// all. The Run level's list replaces the Project's list (amendment C46).
+            public var allow: [String]?
+
+            public init(
+                allow: [String]? = nil
+            ) {
+                self.allow = allow
+            }
         }
     }
 
@@ -1056,8 +1073,9 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         /// The percent of the context window at which Aviary acts as run.context.atAct says. Above
         /// run.context.warnAt after the fold (amendment C45).
         public var actAt: Int?
-        /// What Aviary does at run.context.actAt. Version 1 refuses compact and pause until they
-        /// are built (amendment C45).
+        /// What Aviary does at run.context.actAt: notify shows it; compact types the agent's
+        /// compact command at the end of its turn; pause puts the run on standby (amendments C45
+        /// and C47).
         public var atAct: ConfigRun.Context.AtAct?
         /// The agent's context window in tokens, or auto for the agent's own choice. It reaches the
         /// agent as the launch argument its definition names; an agent whose definition names none
@@ -1079,8 +1097,9 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
             self.warnAt = warnAt
         }
 
-        /// What Aviary does at run.context.actAt. Version 1 refuses compact and pause until they
-        /// are built (amendment C45).
+        /// What Aviary does at run.context.actAt: notify shows it; compact types the agent's
+        /// compact command at the end of its turn; pause puts the run on standby (amendments C45
+        /// and C47).
         ///
         /// Schema: defs-v1.schema.json#/$defs/run/properties/context/properties/atAct.
         public enum AtAct: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
@@ -1309,6 +1328,20 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.mcp",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.mcp.allow",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -1903,6 +1936,20 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.agent.mcp",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.mcp.allow",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.agent.model",
             keyClass: .run,
             levels: [.agent, .project, .run],
@@ -2400,6 +2447,20 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.mcp",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.mcp.allow",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2987,6 +3048,20 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.agent, .project],
             defaultValue: false,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.mcp",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.mcp.allow",
+            keyClass: .run,
+            levels: [.project, .run],
+            defaultValue: nil,
             hint: nil
         ),
         ConfigKeyInfo(

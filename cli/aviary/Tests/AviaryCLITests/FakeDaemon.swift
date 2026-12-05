@@ -137,6 +137,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(nil, unsupported())
     }
 
+    func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerTypeContextCommand(request: request, reply: reply)
+    }
+
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

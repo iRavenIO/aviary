@@ -36,12 +36,44 @@ public struct ContextSettingItem: Equatable, Sendable, Identifiable {
     public let limits: String?
     /// Why some values are not offered, for example the unavailable choices.
     public let note: String?
+    /// One line per value of `run.context.atAct` (amendment C47); empty for other keys.
+    public var help: [String] = []
+}
+
+extension ContextTabText {
+    public static let mcpEditNote =
+        "Change the MCP servers in the Settings tab. They hold from the next start or Resume."
+}
+
+/// The values of `run.context.atAct` in words (amendment C47).
+public enum AtActText {
+    public static let notify = "notify"
+    public static let compact = "compact"
+    public static let pause = "pause"
+
+    /// One line of help per value, in the order the picker offers them.
+    public static let help = [
+        "Notify: Aviary shows a notice when the context passes the act mark.",
+        "Compact: Aviary types the agent's compact command when a turn ends past the act mark, "
+            + "unless somebody typed.",
+        "Pause: Aviary puts the run in standby at the mark; the first key wakes it.",
+    ]
+
+    /// "Notify", "Compact" or "Pause"; a value this app does not know is shown as plain text.
+    public static func word(_ value: String) -> String {
+        switch value {
+        case notify: "Notify"
+        case compact: "Compact"
+        case pause: "Pause"
+        default: RunSettingsText.middleCut(value, limit: 32)
+        }
+    }
 }
 
 extension RunSettingsModel {
     /// The keys of the Context tab's Settings part, in order (plan section 3).
     public static let contextKeys: [RunSettingKey] = [
-        .contextSize, .contextWarnAt, .contextActAt, .contextAtAct, .autoContext,
+        .contextSize, .contextWarnAt, .contextActAt, .contextAtAct, .agentMcpAllow, .autoContext,
     ]
 
     /// The context settings, for the rows the daemon sent; a key without a row is left out.
@@ -60,10 +92,12 @@ public enum ContextSettingRows {
     public static func item(key: RunSettingKey, row: RunSettingRow, error: String?)
         -> ContextSettingItem
     {
+        if key == .agentMcpAllow { return mcpItem(row: row, error: error) }
         let unit = key == .contextWarnAt || key == .contextActAt ? "%" : ""
         func shown(_ text: String?) -> String {
             guard let text, !text.isEmpty else { return RunSettingsText.notSet }
             if key == .contextSize { return ContextTabText.size(text) }
+            if key == .contextAtAct { return AtActText.word(text) }
             return RunSettingsText.middleCut(text, limit: 32) + unit
         }
         let savedNext: String? =
@@ -74,7 +108,22 @@ public enum ContextSettingRows {
         return ContextSettingItem(
             key: key, title: RunSettingsText.title(for: key), value: shown(row.value),
             level: RunSettingsText.level(row.level), control: control, savedNext: savedNext,
-            error: error, limits: limitsText(key: key, row: row), note: note(key: key, row: row))
+            error: error, limits: limitsText(key: key, row: row), note: note(key: key, row: row),
+            help: key == .contextAtAct ? AtActText.help : [])
+    }
+
+    /// The MCP allowlist in the Context tab: its state in words, edited in the Settings tab
+    /// (amendment C46).
+    static func mcpItem(row: RunSettingRow, error: String?) -> ContextSettingItem {
+        let savedNext: String? =
+            if let saved = row.projectValues, McpAllowState(saved) != McpAllowState(run: row) {
+                RunSettingsText.savedNext(McpAllowState(saved).text)
+            } else { nil }
+        return ContextSettingItem(
+            key: .agentMcpAllow, title: RunSettingsText.title(for: .agentMcpAllow),
+            value: McpAllowState(run: row).text, level: RunSettingsText.level(row.level),
+            control: .readOnly, savedNext: savedNext, error: error, limits: nil,
+            note: ContextTabText.mcpEditNote)
     }
 
     static func control(key: RunSettingKey, row: RunSettingRow) -> ContextSettingControl {
@@ -97,11 +146,16 @@ public enum ContextSettingRows {
                 }
             let choices = row.limits?.choices ?? fallback
             let unavailable = Set(row.limits?.unavailable ?? [])
+            func title(_ value: String) -> String {
+                key == .contextAtAct ? AtActText.word(value) : value
+            }
             var options = choices.map {
-                ContextSettingOption(id: $0, title: $0, available: !unavailable.contains($0))
+                ContextSettingOption(
+                    id: $0, title: title($0), available: !unavailable.contains($0))
             }
             if let current, !current.isEmpty, !choices.contains(current) {
-                options.append(ContextSettingOption(id: current, title: current, available: false))
+                options.append(
+                    ContextSettingOption(id: current, title: title(current), available: false))
             }
             return .choice(options: options, selection: current ?? "")
         default:

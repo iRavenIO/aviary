@@ -390,6 +390,19 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Asks the daemon to type the agent's compact or clear command (amendment C47).
+    /// Protocol 20.
+    public func typeContextCommand(_ request: TypeContextCommandRequest) async throws
+        -> TypeContextCommandReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.typeContextCommand(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Measures an ended run's real size (ruling E93). Protocol 10.
     public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
         try await call { proxy, call in

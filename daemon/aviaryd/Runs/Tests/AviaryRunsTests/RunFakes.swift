@@ -39,11 +39,14 @@ final class FakeRecords: RunRecords, Sendable {
 
     /// The host events recorded, by name, in order (E82).
     let hostEvents = Mutex<[String]>([])
+    /// The host events recorded, by summary, in order.
+    let hostSummaries = Mutex<[String]>([])
 
     init(log: CallLog) { self.log = log }
 
     func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {
         hostEvents.withLock { $0.append(event.name) }
+        hostSummaries.withLock { $0.append(event.summary) }
         log.add("records.host.\(event.name)")
     }
 
@@ -298,6 +301,8 @@ final class FakeChannels: RunGuestChannels, Sendable {
     private let script: GuestScript
     /// Makes `send` of this message type throw.
     let failSend = Mutex<String?>(nil)
+    /// The terminal frames sent to the guest.
+    let terminalFrames = Mutex<[TerminalFrame]>([])
     /// The guest protocol `openShell` answers as (ruling J2); below 3 it refuses.
     let shellProtocol = Mutex(GuestProtocol.current)
     /// The guest's ends of the shells opened, in order. The test closes them.
@@ -405,7 +410,9 @@ final class FakeChannels: RunGuestChannels, Sendable {
         log.add("channels.attachTerminal")
     }
 
-    func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {}
+    func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {
+        terminalFrames.withLock { $0.append(frame) }
+    }
 
     // MARK: Bulk
 

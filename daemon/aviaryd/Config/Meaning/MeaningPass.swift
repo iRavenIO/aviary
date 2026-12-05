@@ -71,6 +71,7 @@ public enum MeaningPass {
         out += NetworkChecks.check(file)
         out += VolumeChecks.check(file)
         out += PortChecks.check(file)
+        out += McpChecks.check(file)
         out += FirewallChecks.check(file)
         out += ContextChecks.check(file)
         return out.sorted {

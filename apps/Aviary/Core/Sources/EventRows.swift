@@ -260,6 +260,7 @@ public enum EventRows {
     ) -> TimelineRowText {
         let badge = badge(for: event.kind)
         var summary = safe(event.summary, limit: summaryLimit)
+        if event.kind == .advisor, let text = AdvisorLane.rowText(event) { summary = text }
         var failed = isError(event)
         var running = event.status == .running
         let isCall = event.kind == .tool && !isToolResult(event)

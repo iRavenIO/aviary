@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "kind": "Global",
+  "run": {
+    "agent": {
+      "mcp": {
+        "allow": [
+          "github"
+        ]
+      }
+    }
+  }
+}

@@ -157,9 +157,12 @@ public enum ContextSuggestionText {
         "The suggestion step was not recorded: \(reason)"
     }
 
-    public static func row(_ s: ContextSuggestion, applied: Bool = false) -> ContextSuggestionRow {
+    /// - Parameter result: the record's result of a daemon act (`passedActMark`).
+    public static func row(
+        _ s: ContextSuggestion, applied: Bool = false, result: AdviceResult? = nil
+    ) -> ContextSuggestionRow {
         ContextSuggestionRow(
-            suggestion: s, measured: measured(s), proposal: proposal(s),
+            suggestion: s, measured: measured(s, result: result), proposal: proposal(s),
             applyTitle: applyTitle(s.action), applied: applied)
     }
 
@@ -172,8 +175,9 @@ public enum ContextSuggestionText {
         return "\(n) \(word)" + (n == 1 ? "" : "s")
     }
 
-    /// What was measured, with the numbers of the suggestion's signals.
-    public static func measured(_ s: ContextSuggestion) -> String {
+    /// What was measured, with the numbers of the suggestion's signals. `result` words the
+    /// daemon's act at the act mark (amendment C47).
+    public static func measured(_ s: ContextSuggestion, result: AdviceResult? = nil) -> String {
         switch s.id {
         case .fixedOverhead:
             return "The fixed overhead was at least \(s.signal(.fixedPercent) ?? 0)% of each of "
@@ -197,6 +201,9 @@ public enum ContextSuggestionText {
             return "\(tokens(s.signal(.usedTokens))) are in use, "
                 + "\(s.signal(.usedPercent) ?? 0)% of \(tokens(s.signal(.markTokens))). "
                 + "The warn mark is \(s.signal(.warnAt) ?? 0)%."
+        case .passedActMark:
+            // Amendment C47: no rule gives it; it names the daemon's act in the record only.
+            return actMark(result ?? .applied, actAt: s.signal(.actAt))
         }
     }
 
@@ -221,6 +228,21 @@ public enum ContextSuggestionText {
         case .passedWarnMark:
             return
                 "\(s.signal(.usedPercent) ?? 0)% of the full mark is used. Compact now to make room."
+        case .passedActMark:
+            return "What Aviary does at the act mark is set by At the act mark, under Settings."
+        }
+    }
+
+    /// The daemon's act at the act mark, from the record's result: `fellBack` when it held
+    /// back, any other result as done.
+    public static func actMark(_ result: AdviceResult, actAt: Int64?) -> String {
+        let mark = actAt.map { " (\(max(0, $0))%)" } ?? ""
+        switch result {
+        case .fellBack:
+            return
+                "Aviary did not act at the act mark\(mark): somebody typed, or the turn was open."
+        default:
+            return "Aviary acted at the act mark\(mark)."
         }
     }
 
@@ -447,6 +469,15 @@ public enum AdvisorLane {
             if let step = AdvisorStep(event: event) { results[event.id] = step.result }
         }
         return results
+    }
+
+    /// The row text of a step of the daemon's act at the act mark (amendment C47); nil for any
+    /// other step, which keeps its fixed summary.
+    public static func rowText(_ event: Event) -> String? {
+        guard let step = AdvisorStep(event: event), step.suggestionId == .passedActMark else {
+            return nil
+        }
+        return ContextSuggestionText.actMark(step.result, actAt: nil)
     }
 
     public static func word(_ result: AdviceResult) -> String {

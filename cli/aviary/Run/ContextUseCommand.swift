@@ -29,12 +29,23 @@ struct ContextUseCommand: ContextCommand {
             run's outcome; no task text and no answer text. An existing file is never \
             replaced. Records that hold a control character are refused whole and nothing is \
             exported.
+
+            "aviary context <run> compact" and "aviary context <run> clear" ask the daemon to \
+            type the agent's own compact or clear command into the agent's terminal, and \
+            nothing else. The daemon types it only while the run is Running, no turn is open \
+            and no typed input waits unsent in the agent's terminal. When it does \
+            not type, its reason is shown and the exit status is 70. With --json the answer is \
+            an object with the keys typed and reason.
             """)
 
     /// What may follow the run id.
     enum Action: String, ExpressibleByArgument, CaseIterable {
         /// Print the run's suggestion records as JSON lines.
         case export
+        /// Ask the daemon to type the agent's compact command (amendment C47).
+        case compact
+        /// Ask the daemon to type the agent's clear command (amendment C47).
+        case clear
     }
 
     /// The most event pages read; a daemon that keeps saying "more" cannot hold the command.
@@ -45,7 +56,8 @@ struct ContextUseCommand: ContextCommand {
 
     @Argument(
         help: ArgumentHelp(
-            "export: print the run's suggestion records as JSON lines. Default: none, the "
+            "export: print the run's suggestion records as JSON lines. compact or clear: ask "
+                + "the daemon to type the agent's compact or clear command. Default: none, the "
                 + "context of the run is shown.",
             valueName: "action"))
     var action: Action?
@@ -81,6 +93,9 @@ struct ContextUseCommand: ContextCommand {
         if action == .export {
             return await ContextExport.perform(
                 runId: runId, path: output, connection: connection, context: context)
+        }
+        if let command = action.flatMap(Self.typedCommand) {
+            return await typeCommand(command, connection: connection, context: context)
         }
         var events: [Event] = []
         var runState: RunState?
@@ -118,6 +133,68 @@ struct ContextUseCommand: ContextCommand {
                     + advice.text(runId: SafeText.clean(runId, keepNewlines: false)))
         await advice.reportShown(runId: runId, connection: connection, context: context)
         return ExitStatus.valid
+    }
+
+    // MARK: Compact and clear
+
+    /// The command an action asks the daemon to type; nil for an action that types nothing.
+    static func typedCommand(_ action: Action) -> AviaryKit.ContextCommand? {
+        switch action {
+        case .export: nil
+        case .compact: .compact
+        case .clear: .clear
+        }
+    }
+
+    /// The JSON answer of `compact` and `clear`. Both keys are always present.
+    struct TypedOutput: Encodable {
+        var typed: Bool
+        var reason: String?
+
+        enum CodingKeys: String, CodingKey { case typed, reason }
+
+        func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(typed, forKey: .typed)
+            try c.encode(reason, forKey: .reason)
+        }
+    }
+
+    /// Asks the daemon to type `command` (amendment C47) and prints its answer. A command the
+    /// daemon did not type is a failure, 70, with its reason made safe for the terminal.
+    func typeCommand(
+        _ command: AviaryKit.ContextCommand, connection: DaemonConnection, context: CLIContext
+    ) async -> Int32 {
+        let reply: TypeContextCommandReply
+        do {
+            reply = try await connection.typeContextCommand(
+                TypeContextCommandRequest(runId: runId, command: command))
+        } catch {
+            return SettingsCommand.report(
+                error, what: "the daemon could not be asked to type the command.",
+                context: context)
+        }
+        let status = reply.typed ? ExitStatus.valid : ExitStatus.failure
+        if json {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            let data =
+                (try? encoder.encode(TypedOutput(typed: reply.typed, reason: reply.reason)))
+                ?? Data("{}".utf8)
+            context.print(String(decoding: data, as: UTF8.self))
+            return status
+        }
+        let run = SafeText.clean(runId, keepNewlines: false)
+        if reply.typed {
+            context.print(
+                "The daemon typed the agent's \(command.rawValue) command into run \(run).")
+        } else {
+            let reason = reply.reason.map { SafeText.clean($0, keepNewlines: false) }
+            context.printError(
+                RunText.prefix + "the daemon did not type the \(command.rawValue) command into "
+                    + "run \(run): " + (reason ?? "it gave no reason."))
+        }
+        return status
     }
 
     // MARK: Plain text

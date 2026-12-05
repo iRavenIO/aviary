@@ -14,6 +14,8 @@ final class FakeStandbyGate: TerminalStandbyGate {
         var failure: AviaryError?
         var wakes = 0
         var outputs = 0
+        var claimRefusal: String? = "refused by default"
+        var claims = 0
     }
     private let state = Mutex(State())
 
@@ -21,6 +23,15 @@ final class FakeStandbyGate: TerminalStandbyGate {
     func fail(_ error: AviaryError?) { state.withLock { $0.failure = error } }
     var wakes: Int { state.withLock { $0.wakes } }
     var outputs: Int { state.withLock { $0.outputs } }
+    var claims: Int { state.withLock { $0.claims } }
+    func refuseClaims(_ reason: String?) { state.withLock { $0.claimRefusal = reason } }
+
+    func claimTyping() -> String? {
+        state.withLock {
+            $0.claims += 1
+            return $0.claimRefusal
+        }
+    }
 
     func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError) {
         state.withLock { $0.wakes += 1 }

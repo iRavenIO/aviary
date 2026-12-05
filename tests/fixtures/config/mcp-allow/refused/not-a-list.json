@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "kind": "Project",
+  "project": {
+    "id": "w",
+    "name": "w",
+    "path": "Projects/w"
+  },
+  "run": {
+    "agent": {
+      "mcp": {
+        "allow": "github"
+      }
+    }
+  }
+}

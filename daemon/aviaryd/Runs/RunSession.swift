@@ -172,6 +172,11 @@ final class RunSession {
     var modelArgs: [String] = []
     /// The context size arguments (amendment C45), checked and formatted at the start.
     var contextArgs: [String] = []
+    /// The MCP allowlist's arguments (amendment C46), after `contextArgs` in the argv. Empty
+    /// when `run.agent.mcp.allow` is not set or the agent has no `mcpArgs`.
+    var mcpArgs: [String] = []
+    /// The MCP allowlist's file for the agent's home (amendment C46). Nil when not sent.
+    var mcpFile: RunHomeFile?
     var image: RunImage?
     var vm: RunVMHandle?
     var vmStopped = false

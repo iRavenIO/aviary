@@ -184,6 +184,19 @@ struct RunCommand: ContextCommand {
                 + "Default: from the configuration files, else auto.",
             valueName: "auto|tokens"))
     var contextSize: String?
+    // Amendment C46: no short form.
+    @Option(
+        name: .customLong("mcp-allow"),
+        help: ArgumentHelp(
+            "An MCP server of the project's .mcp.json that the agent may load, for this run "
+                + "only. Repeat it for more, at most \(ProjectSettingLimits.maxMcpServers). A "
+                + "name is 1 to \(ProjectSettingLimits.maxMcpNameBytes) letters, digits, - and "
+                + "_. Given once or more, it replaces the configured list for this run, and the "
+                + "agent loads no other MCP server. \(Self.noMcpServer) alone loads no MCP "
+                + "server. Default: the configured run.agent.mcp.allow, else the agent loads "
+                + "what it has.",
+            valueName: "name"))
+    var mcpAllow: [String] = []
     @Option(
         name: .long,
         help: ArgumentHelp(
@@ -238,6 +251,17 @@ struct RunCommand: ContextCommand {
     var countryList: [String]? {
         if blockCountries.isEmpty { return nil }
         return blockCountries == [Self.noCountry] ? [] : blockCountries
+    }
+
+    /// The word that, given alone to `--mcp-allow`, sends an empty list: the agent loads no MCP
+    /// server (amendment C46, ruling S2). The same word as `--block-country none`.
+    static let noMcpServer = "none"
+
+    /// The `--mcp-allow` list as the request carries it: nil when the option is not given,
+    /// empty for `none` alone, else the names as given.
+    var mcpAllowList: [String]? {
+        if mcpAllow.isEmpty { return nil }
+        return mcpAllow == [Self.noMcpServer] ? [] : mcpAllow
     }
 
     /// The arguments the agent gets: those after `--`, or the prompt as one last argument.
@@ -312,6 +336,7 @@ struct RunCommand: ContextCommand {
                 + "number of tokens from \(Self.contextSizes.lowerBound) to "
                 + "\(Self.contextSizes.upperBound), not \(shown(contextSize))"
         }
+        if let problem = mcpAllowRefusal() { return problem }
         if volumes.count > ProjectSettingLimits.maxVolumes {
             return "--volume can be given at most \(ProjectSettingLimits.maxVolumes) times, not "
                 + "\(volumes.count)"
@@ -380,6 +405,27 @@ struct RunCommand: ContextCommand {
             !text.hasPrefix("0"), let number = Int(text)
         else { return false }
         return contextSizes.contains(number)
+    }
+
+    /// Why `--mcp-allow` is refused, or `nil` (amendment C46). `none` must be given alone; any
+    /// other value must be a server name of `ProjectSettingLimits.isMcpServerName`.
+    func mcpAllowRefusal() -> String? {
+        if mcpAllow.count > 1, mcpAllow.contains(Self.noMcpServer) {
+            return "--mcp-allow \(Self.noMcpServer) must be given alone"
+        }
+        if mcpAllow.count > ProjectSettingLimits.maxMcpServers {
+            return "--mcp-allow can be given at most \(ProjectSettingLimits.maxMcpServers) times, "
+                + "not \(mcpAllow.count)"
+        }
+        for name in mcpAllow
+        where name != Self.noMcpServer
+            && !ProjectSettingLimits.isMcpServerName(name)
+        {
+            return "--mcp-allow must be an MCP server name of 1 to "
+                + "\(ProjectSettingLimits.maxMcpNameBytes) letters, digits, - and _, not "
+                + shown(name)
+        }
+        return nil
     }
 
     private func shown(_ text: String) -> String {
@@ -684,6 +730,7 @@ struct RunCommand: ContextCommand {
         request.model = model
         request.effort = effort
         request.contextSize = contextSize
+        request.mcpAllow = mcpAllowList
         request.ports = ports.isEmpty ? nil : ports
         request.deny = deny.isEmpty ? nil : deny
         request.blockAddresses = block.isEmpty ? nil : block

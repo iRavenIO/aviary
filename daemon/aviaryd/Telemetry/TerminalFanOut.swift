@@ -29,6 +29,23 @@ public protocol TerminalStandbyGate: Sendable {
     func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError)
     /// Output from the guest: the idle time starts again. Returns at once.
     func guestOutput()
+    /// Amendment C47: whether the daemon may type into the agent's terminal now. Nil allows it
+    /// and counts the typing as the start of work at once; else the plain reason it may not.
+    /// It must return at once: the fan-out calls it under its lock.
+    func claimTyping() -> String?
+    /// Review N7: the daemon's typing that `claimTyping` allowed sent no model request. The
+    /// gate closes the turn that claim opened, when nothing else has opened one since.
+    func releaseTyping()
+}
+
+extension TerminalStandbyGate {
+    /// A gate that does not know the agent's turn never lets the daemon type.
+    public func claimTyping() -> String? {
+        "The run's terminal cannot tell whether the agent's turn has ended."
+    }
+
+    /// A gate that never allows typing has nothing to release.
+    public func releaseTyping() {}
 }
 
 /// Where a run's terminal is recorded.
@@ -79,6 +96,13 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         var ring: OutputRing
         /// Takes the queries out of what goes into the ring (M3).
         var sanitizer = ScrollbackSanitizer()
+        /// Amendment C47: frames of terminals between their admission and the end of their
+        /// send. The daemon types only when none is under way.
+        var framesInFlight = 0
+        /// The daemon is typing: terminals' frames wait until it has sent its last frame.
+        var daemonTyping = false
+        /// The frames that wait for the daemon's typing to end.
+        var waitingFrames: [CheckedContinuation<Void, Never>] = []
     }
 
     private enum Gone {
@@ -161,7 +185,9 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         }
         let link = LegLink(
             guest: guest, tap: tap, standby: standby,
-            wakeFailed: { [weak self] reason in self?.wakeFailed(id, reason) })
+            wakeFailed: { [weak self] reason in self?.wakeFailed(id, reason) },
+            admit: { [weak self] in await self?.admitFrame() },
+            done: { [weak self] in self?.frameDone() })
         let relay = TerminalRelay(
             clientDescriptor: pair[0], guest: link,
             handlers: legHandlers(id), bufferLimit: legBufferLimit)
@@ -294,16 +320,100 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
 
     /// Ends the fan-out once. True for the caller that ended it.
     private func finish() -> Bool {
-        let legs = state.withLock { state -> [TerminalRelay]? in
+        let ended = state.withLock {
+            state -> ([TerminalRelay], [CheckedContinuation<Void, Never>])? in
             guard !state.finished else { return nil }
             state.finished = true
-            defer { state.legs = [:] }
-            return Array(state.legs.values)
+            defer {
+                state.legs = [:]
+                state.waitingFrames = []
+            }
+            return (Array(state.legs.values), state.waitingFrames)
         }
-        guard let legs else { return false }
+        guard let ended else { return false }
+        let (legs, waiting) = ended
+        for frame in waiting { frame.resume() }
         for leg in legs { leg.close() }
         tap?.stop()
         return true
+    }
+
+    // MARK: The daemon types (amendment C47)
+
+    /// Sends `frames` to the agent's terminal as the daemon's own input, one frame each, in
+    /// order, with no terminal's frame between them. Only this fan-out's guest, the agent's
+    /// terminal, is written; a shell terminal has no fan-out. Returns nil when every frame was
+    /// sent, else the plain reason nothing (or not everything) was sent.
+    ///
+    /// The check and the start of the send are kept together: under the fan-out's lock it
+    /// refuses while a terminal's frame is under way, asks the standby gate (`claimTyping`,
+    /// which counts the typing as the start of work in the same step) and then marks the
+    /// daemon as typing, so a terminal's frame that comes after waits until the last frame of
+    /// the daemon is sent. The frames bypass `beforeFrame`: the daemon's own typing never sets
+    /// the input flag, and the gate refused a run on standby, so no wake is needed.
+    public func type(_ frames: [[UInt8]]) async -> String? {
+        guard !frames.isEmpty, frames.allSatisfy({ !$0.isEmpty }) else {
+            return "There is nothing to type."
+        }
+        let refusal = state.withLock { state -> String? in
+            guard !state.finished, state.exit == nil else { return "The run's terminal has ended." }
+            guard !state.daemonTyping else { return "The daemon is typing already." }
+            guard state.framesInFlight == 0 else {
+                return "Somebody is typing into the agent's terminal."
+            }
+            guard let standby else {
+                return "The run's terminal cannot tell whether the agent's turn has ended."
+            }
+            if let reason = standby.claimTyping() { return reason }
+            state.daemonTyping = true
+            return nil
+        }
+        if let refusal { return refusal }
+        var failure: String?
+        for bytes in frames {
+            do {
+                try await guest.sendTerminal(.data(bytes))
+            } catch {
+                failure = "The command could not be sent to the agent's terminal."
+                break
+            }
+        }
+        let waiting = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.daemonTyping = false
+            defer { state.waitingFrames = [] }
+            return state.waitingFrames
+        }
+        for frame in waiting { frame.resume() }
+        // Review N7: a failed send must not leave a turn open that blocks Pause.
+        if failure != nil { standby?.releaseTyping() }
+        return failure
+    }
+
+    /// A terminal's frame is about to go to the guest: it waits while the daemon types, then
+    /// counts as under way until `frameDone`.
+    fileprivate func admitFrame() async {
+        while true {
+            let admitted = state.withLock { state -> Bool in
+                guard state.daemonTyping, !state.finished else {
+                    state.framesInFlight += 1
+                    return true
+                }
+                return false
+            }
+            if admitted { return }
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let resumeNow = state.withLock { state -> Bool in
+                    guard state.daemonTyping, !state.finished else { return true }
+                    state.waitingFrames.append(waiter)
+                    return false
+                }
+                if resumeNow { waiter.resume() }
+            }
+        }
+    }
+
+    fileprivate func frameDone() {
+        state.withLock { $0.framesInFlight = max($0.framesInFlight - 1, 0) }
     }
 }
 
@@ -315,8 +425,14 @@ private struct LegLink: TerminalGuestLink {
     let tap: RecordingTap?
     let standby: (any TerminalStandbyGate)?
     let wakeFailed: @Sendable (String) -> Void
+    /// Amendment C47: waits while the daemon types, then counts the frame as under way.
+    let admit: @Sendable () async -> Void
+    /// The frame's send has ended.
+    let done: @Sendable () -> Void
 
     func sendTerminal(_ frame: TerminalFrame) async throws(AviaryError) {
+        await admit()
+        defer { done() }
         if let standby {
             do {
                 try await standby.beforeFrame(frame)

@@ -43,6 +43,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// decimal number of tokens. Nil means `auto`. It is checked again at launch against the
     /// configuration's range and the agent definition's `context.sizeRange`.
     public var contextSize: String?
+    /// `run.agent.mcp.allow` as resolved (amendment C46): the MCP server names the run keeps.
+    /// Nil: not set, Aviary adds nothing. Empty: no MCP server at all.
+    public var mcpAllow: [String]?
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -72,8 +75,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
-        ports: [PortForwardEntry] = [], contextSize: String? = nil
+        ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil
     ) {
+        self.mcpAllow = mcpAllow
         self.contextSize = contextSize
         self.ports = ports
         self.volumes = volumes
@@ -294,6 +298,72 @@ extension RunAgentLaunch {
         ContextStart(
             arguments: [], size: ContextChecks.auto,
             compactAt: context?.window(forModel: model)?.autoCompact, note: note)
+    }
+}
+
+extension RunAgentLaunch {
+    /// What a run starts with for `run.agent.mcp.allow` (amendment C46).
+    public struct McpStart: Sendable, Equatable {
+        /// The definition's `mcpArgs` with the file's guest path in place of `{file}`. Empty
+        /// when the list is not set or the agent has no `mcpArgs`.
+        public var arguments: [String]
+        /// The file for the agent's home. Nil when the list is not set or the agent has no
+        /// `mcpArgs`.
+        public var file: RunHomeFile?
+        /// Plain notes: names left out, or an agent without an MCP server switch.
+        public var notes: [String]
+
+        public static let none = McpStart(arguments: [], file: nil, notes: [])
+    }
+
+    /// The MCP arguments and home file for `allow`. Not set (nil): nothing, as before the key
+    /// existed. Set, also empty: the person's own arguments (`personArguments`) may not hold
+    /// any switch of the definition's `mcpArgs`, in either form `--switch` or `--switch=value`,
+    /// or the start is refused; then the project's `.mcp.json` in `projectRoot` is read and
+    /// filtered (`McpConfig.render`). An agent without `mcpArgs` refuses the start (review N5).
+    public func mcpStart(
+        allow: [String]?, personArguments: [String], projectRoot: String
+    ) throws(AviaryError) -> McpStart {
+        guard let allow else { return .none }
+        // The configuration refused these already; the daemon does not trust a value that did
+        // not pass it.
+        guard allow.count <= McpChecks.maxCount, allow.allSatisfy(McpChecks.isValidName) else {
+            throw AviaryError(
+                .configInvalid,
+                message: "run.agent.mcp.allow must hold at most \(McpChecks.maxCount) names of 1 "
+                    + "to \(McpChecks.maxNameBytes) ASCII letters, digits, '-' and '_'.")
+        }
+        // Review N5: fail closed. An agent that cannot be told its servers would load all of
+        // them, so a list (also an empty one) refuses the start.
+        guard let context, context.mcpArgs != nil else {
+            throw AviaryError(
+                .invalidState,
+                message: "\(displayName) cannot limit its MCP servers; remove "
+                    + "run.agent.mcp.allow.")
+        }
+        for argument in personArguments {
+            for name in context.mcpSwitches
+            where argument == name || argument.hasPrefix(name + "=") {
+                throw AviaryError(
+                    .invalidState,
+                    message: "run.agent.mcp.allow is set, so the agent argument \(name) cannot "
+                        + "be used: Aviary names the MCP servers to \(displayName) itself. "
+                        + "Remove \(name) from the agent's arguments, or remove "
+                        + "run.agent.mcp.allow.")
+            }
+        }
+        guard let arguments = context.mcpArguments(file: McpConfig.guestPath) else {
+            throw AviaryError(
+                .internal,
+                message: "The definition of \(displayName) has an mcpArgs entry that is not safe "
+                    + "to pass, so the run was not started.")
+        }
+        let rendered = try McpConfig.render(allow: allow, projectRoot: projectRoot)
+        return McpStart(
+            arguments: arguments,
+            file: RunHomeFile(
+                path: McpConfig.homeRelativePath, mode: McpConfig.fileMode, data: rendered.data),
+            notes: rendered.notes)
     }
 }
 
@@ -685,6 +755,9 @@ extension RunRecords {
 public enum RunHostEvent: Sendable, Equatable {
     /// The run went on standby: idle for the limit, or paused by hand.
     case standby(byHand: Bool)
+    /// The run went on standby because its context passed the act mark and `atAct` is
+    /// `pause` (amendment C47).
+    case standbyAtActMark
     /// The run woke from standby, and why.
     case wake(RunWakeCause)
     /// The run is ending and its VM could not be woken from standby, twice: the agent's state
@@ -694,7 +767,7 @@ public enum RunHostEvent: Sendable, Equatable {
     /// The value of the event's `event` attribute.
     public var name: String {
         switch self {
-        case .standby: "standby"
+        case .standby, .standbyAtActMark: "standby"
         case .wake, .wakeFailed: "wake"
         }
     }
@@ -710,6 +783,8 @@ public enum RunHostEvent: Sendable, Equatable {
         switch self {
         case .standby(let byHand):
             byHand ? "Standby: paused by hand" : "Standby: no terminal activity for a minute"
+        case .standbyAtActMark:
+            "Standby: paused when the context passed the act mark"
         case .wake(let cause):
             "Wake: \(cause.text)"
         case .wakeFailed(let reason):
@@ -973,15 +1048,27 @@ public protocol RunRelay: TerminalReceiver {
     func attach() throws(AviaryError) -> FileHandle
     /// The terminals attached now (review M2 of step 4).
     var terminalCount: Int { get }
+    /// Amendment C47: the daemon types `frames` into the agent's terminal, with the check of
+    /// `TerminalFanOut.type`. Nil when typed, else the plain reason.
+    func typeCommand(_ frames: [[UInt8]]) async -> String?
 }
 
 extension RunRelay {
     /// A relay that does not count its terminals says it has one, so it is never named as a
     /// run with no terminal.
     public var terminalCount: Int { 1 }
+
+    /// A relay that cannot keep the person's input apart never takes the daemon's typing.
+    public func typeCommand(_ frames: [[UInt8]]) async -> String? {
+        "The run's terminal cannot take a typed command."
+    }
 }
 
-extension TerminalFanOut: RunRelay {}
+extension TerminalFanOut: RunRelay {
+    public func typeCommand(_ frames: [[UInt8]]) async -> String? {
+        await type(frames)
+    }
+}
 
 /// A relay and the client's end of its socket pair.
 public struct RunTerminal: Sendable {

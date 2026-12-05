@@ -49,6 +49,23 @@ import Testing
         #expect(try await ledger.records(run).first?.choice == nil)
     }
 
+    /// Negative (amendment C47): `passedActMark` names the daemon's own act; a client may not
+    /// report it with any result, even with a suggestion of that id in hand.
+    @Test func passedActMarkFromAClientIsRefused() async throws {
+        let url = folder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let ledger = AdviceLedger(folder: url)
+        let written = Written()
+        let act = ContextSuggestion(id: .passedActMark, signals: [AdviceSignal(.actAt, 90)])
+        for result in AdviceResult.allCases {
+            await #expect(throws: AviaryError.self) {
+                try await report(ledger, written, result, id: .passedActMark, suggestion: act)
+            }
+        }
+        #expect(written.all.isEmpty)
+        #expect(try await ledger.records(run).isEmpty)
+    }
+
     /// Negative: the domain must be the suggestion's.
     @Test func aWrongDomainIsRefused() async throws {
         let url = folder()
@@ -283,5 +300,73 @@ import Testing
         try await ledger.forget(run)
         #expect(try await ledger.records(run).isEmpty)
         #expect(await ledger.runs().isEmpty)
+    }
+
+    // MARK: The daemon's act at the act mark (amendment C47)
+
+    private final class Acts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func add() { lock.withLock { count += 1 } }
+        var all: Int { lock.withLock { count } }
+    }
+
+    private func recordAct(
+        _ ledger: AdviceLedger, _ written: Written, _ acts: Acts, _ result: AdviceResult
+    ) async -> AdviceResult? {
+        await ledger.recordAct(
+            run: run, signals: [AdviceSignal(.actAt, 90)], at: 9,
+            act: {
+                acts.add()
+                return result
+            },
+            write: { step in written.add(step) })
+    }
+
+    @Test func theActIsRecordedAsAppliedOrFellBack() async throws {
+        let url = folder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let ledger = AdviceLedger(folder: url)
+        let written = Written()
+        let acts = Acts()
+        #expect(await recordAct(ledger, written, acts, .applied) == .applied)
+        // Any other result of the act is a held-back act.
+        #expect(await recordAct(ledger, written, acts, .shown) == .fellBack)
+        #expect(acts.all == 2)
+        #expect(written.all.map(\.result) == [.applied, .fellBack])
+        #expect(written.all.allSatisfy { $0.suggestionId == .passedActMark })
+        let records = try await ledger.records(run)
+        #expect(records.map(\.choice) == [.applied, .fellBack])
+    }
+
+    /// Negative: at the cap of 200 the daemon does not act at all.
+    @Test func atTheCapTheDaemonDoesNotAct() async throws {
+        let url = folder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try preload(url, steps: AdviceLedger.maxStepsPerRun - 1)
+        let ledger = AdviceLedger(folder: url)
+        let written = Written()
+        let acts = Acts()
+        #expect(await recordAct(ledger, written, acts, .applied) == .applied)
+        #expect(await recordAct(ledger, written, acts, .applied) == nil)
+        // A client's step is refused at the cap too.
+        await #expect(throws: AviaryError.self) {
+            try await report(ledger, written, .shown)
+        }
+        #expect(acts.all == 1)
+        #expect(written.all.count == 1)
+    }
+
+    /// Negative: a forgotten run is not acted on.
+    @Test func aForgottenRunIsNotActedOn() async throws {
+        let url = folder()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let ledger = AdviceLedger(folder: url)
+        let written = Written()
+        let acts = Acts()
+        try await ledger.forget(run)
+        #expect(await recordAct(ledger, written, acts, .applied) == nil)
+        #expect(acts.all == 0)
+        #expect(written.all.isEmpty)
     }
 }

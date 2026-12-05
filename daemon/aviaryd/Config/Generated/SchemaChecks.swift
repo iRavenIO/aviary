@@ -1155,6 +1155,8 @@ enum SchemaChecks {
             case "importSettings":
                 guard c.permits(entry, child, [.agent, .project]) else { continue }
                 c.boolean(entry.value, child, hint: nil)
+            case "mcp":
+                checkDefsRunAgentMcp(&c, entry.value, child, nil)
             case "model":
                 guard c.permits(entry, child, [.agent, .project, .run]) else { continue }
                 c.string(
@@ -1174,6 +1176,7 @@ enum SchemaChecks {
         "args",
         "effort",
         "importSettings",
+        "mcp",
         "model",
         "skipPermissions",
     ]
@@ -1187,6 +1190,42 @@ enum SchemaChecks {
         guard let items = c.sequence(node, path, hint) else { return }
         for (index, item) in items.enumerated() {
             c.string(item, path.appending(index: index), hint: nil)
+        }
+    }
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/agent/properties/mcp.
+    static func checkDefsRunAgentMcp(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "allow":
+                guard c.permits(entry, child, [.project, .run]) else { continue }
+                checkDefsRunAgentMcpAllow(&c, entry.value, child, nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysDefsRunAgentMcp)
+            }
+        }
+    }
+
+    /// The keys of the object `checkDefsRunAgentMcp` checks.
+    static let keysDefsRunAgentMcp: [String] = ["allow"]
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/agent/properties/mcp/properties/allow.
+    static func checkDefsRunAgentMcpAllow(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index), pattern: "^[A-Za-z0-9_-]{1,64}$",
+                hint: "write a server name such as github or my_server")
         }
     }
 

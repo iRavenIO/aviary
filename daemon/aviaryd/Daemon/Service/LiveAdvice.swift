@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryRuns
 import AviaryStorage
 import AviaryTelemetry
 import Foundation
@@ -38,6 +39,13 @@ struct LiveAdvice: AdviceReporting {
             throw AviaryError(
                 .invalidState,
                 message: "The advice step was refused: the suggestion is not of that domain.")
+        }
+        // Amendment C47: the act at the act mark is the daemon's own; the ledger checks again.
+        guard !request.suggestionId.isDaemonAct else {
+            throw AviaryError(
+                .invalidState,
+                message: "The advice step was refused: the daemon alone records its act at the "
+                    + "act mark.")
         }
         let id = try Self.runID(request.runId)
         guard let run = try await runRow(id) else {
@@ -118,6 +126,23 @@ struct LiveAdvice: AdviceReporting {
         try? await ledger.forget(run)
     }
 
+    /// Review F1: true only when the newest `context` event of the run is the main agent's
+    /// answer that ended its turn. A subagent's turn end, a request after the main turn end, or
+    /// events that cannot be read give false (fail closed). A run that does not exist throws,
+    /// as the coordinator does.
+    func mainTurnEnded(_ run: RunID) async throws(AviaryError) -> Bool {
+        guard try await runRow(run) != nil else {
+            throw AviaryError(.notFound, message: "The run \(run.rawValue) does not exist.")
+        }
+        let database = database
+        guard
+            let events = try? await database.read({
+                try $0.newestEvents(run: run, count: 1, kinds: [.context])
+            })
+        else { return false }
+        return ActMark.mainTurnEnd(events, turn: nil) != nil
+    }
+
     // MARK: Reading
 
     static func ended(_ state: RunState) -> Bool {
@@ -133,13 +158,14 @@ struct LiveAdvice: AdviceReporting {
         return id
     }
 
-    /// The `context` and `user` events of a run, oldest first, at most `maxEventsRead`.
-    static func ruleEvents(_ id: RunID, _ database: AviaryDatabase) async throws(AviaryError)
-        -> [Event]
-    {
+    /// The `context` and `user` events of a run, oldest first. The read stops once it holds
+    /// `max` (default `maxEventsRead`) or more.
+    static func ruleEvents(
+        _ id: RunID, _ database: AviaryDatabase, max: Int = maxEventsRead
+    ) async throws(AviaryError) -> [Event] {
         var out: [Event] = []
         var after = 0
-        while out.count < maxEventsRead {
+        while out.count < max {
             let page: [Event]
             let from = after
             do {
@@ -186,11 +212,106 @@ struct LiveAdvice: AdviceReporting {
         return settings
     }
 
+    /// `run.context.atAct` of the run's frozen configuration; `notify` when absent or unknown.
+    static func atAct(of run: Run) -> ActAtMark {
+        guard case .object(let root)? = run.effectiveConfig,
+            case .object(let runSection)? = root["run"],
+            case .object(let context)? = runSection["context"],
+            case .string(let text)? = context["atAct"]
+        else { return .notify }
+        return ActAtMark(rawValue: text) ?? .notify
+    }
+
     private func runRow(_ id: RunID) async throws(AviaryError) -> Run? {
         do {
             return try await database.read { try $0.run(id: id) }
         } catch {
             throw AviaryError(.internal, message: "The run could not be read.")
+        }
+    }
+}
+
+/// The daemon's parts of the act at the act mark (amendment C47): the run's frozen settings and
+/// events from the database, the coordinator's typing and pause, and the ledger's cap.
+struct LiveActMarkParts: ActMarkParts {
+    let database: AviaryDatabase
+    let ledger: AdviceLedger
+    let runs: any ActMarkRunControl
+    let sizeRange: @Sendable (_ agentId: String) -> ClosedRange<Int>?
+    let now: @Sendable () -> EpochMicroseconds
+    /// The most events read for the act; a test lowers it.
+    var maxEvents = LiveAdvice.maxEventsRead
+
+    func inputs(_ run: RunID) async -> ActMarkInputs? {
+        let database = database
+        guard let row = try? await database.read({ try $0.run(id: run) }) ?? nil,
+            !LiveAdvice.ended(row.state)
+        else { return nil }
+        let atAct = LiveAdvice.atAct(of: row)
+        // `notify` reads no events.
+        guard atAct != .notify else {
+            return ActMarkInputs(atAct: .notify, settings: ContextAdviceSettings(), events: [])
+        }
+        // Review F3: the limit is `maxEvents` (200,000 `context` and `user` events). A run that
+        // reached it is not acted on (fail closed): a cut list could start inside a crossing
+        // and give the act a second crossing to act on.
+        guard let events = try? await LiveAdvice.ruleEvents(run, database, max: maxEvents),
+            events.count < maxEvents
+        else { return nil }
+        return ActMarkInputs(
+            atAct: atAct,
+            settings: LiveAdvice.settings(of: row, sizeRange: sizeRange(row.agentId)),
+            events: events)
+    }
+
+    func typeCompact(_ run: RunID) async -> String? {
+        // Only `compact`: the act mark never clears.
+        do {
+            let reply = try await runs.typeContextCommand(run, .compact)
+            return reply.typed ? nil : (reply.reason ?? "The command was not typed.")
+        } catch {
+            return error.message
+        }
+    }
+
+    func pause(_ run: RunID) async -> String? {
+        do {
+            try await runs.pauseAtActMark(run)
+            return nil
+        } catch {
+            return error.message
+        }
+    }
+
+    func recordAct(
+        _ run: RunID, mark: ContextActMark, recordFellBack: Bool,
+        _ act: @escaping @Sendable () async -> AdviceResult
+    ) async -> AdviceResult? {
+        let database = database
+        let time = now()
+        let signals = [
+            AdviceSignal(.usedTokens, mark.highestTokens),
+            AdviceSignal(.markTokens, mark.markTokens),
+            AdviceSignal(.actAt, Int64(mark.actAt)),
+        ]
+        return await ledger.recordAct(
+            run: run, signals: signals, at: time, recordFellBack: recordFellBack, act: act
+        ) {
+            (step: AdvisorStep) async throws(AviaryError) in
+            guard let event = step.event(runId: run, at: time) else {
+                throw AviaryError(.internal, message: "The advice step could not be written.")
+            }
+            do {
+                try await database.write { db in
+                    guard try db.run(id: run) != nil else {
+                        throw AviaryError(.notFound, message: "The run does not exist.")
+                    }
+                    _ = try db.appendEvent(event)
+                }
+            } catch {
+                throw (error as? AviaryError)
+                    ?? AviaryError(.internal, message: "The advice step could not be written.")
+            }
         }
     }
 }

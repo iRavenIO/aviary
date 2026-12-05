@@ -361,7 +361,8 @@ private func rows(level: String?) -> [RunSettingRow] {
         #expect(world.daemon.eventsFake.withLock { $0.recordsAsked.isEmpty })
         #expect(!FileManager.default.fileExists(atPath: world.base + "/x"))
         #expect(throws: (any Error).self) {
-            try AviaryCommand.parseAsRoot(["context", "r1", "compact"])
+            // `compact` and `clear` are actions since amendment C47; another word is not.
+            try AviaryCommand.parseAsRoot(["context", "r1", "summarize"])
         }
     }
 }

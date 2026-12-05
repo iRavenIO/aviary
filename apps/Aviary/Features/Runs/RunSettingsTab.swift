@@ -141,6 +141,12 @@ struct RunSettingsTab: View {
                 RunSettingListEditor.readOnlyPorts(model.portEntries(events: events))
                     .padding(.leading, Self.nameWidth + Tokens.Spacing.s)
             }
+            ForEach(item.help, id: \.self) { line in
+                Text(verbatim: line)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let saved = item.savedNext {
                 Text(verbatim: saved)
                     .avStyle("caption")

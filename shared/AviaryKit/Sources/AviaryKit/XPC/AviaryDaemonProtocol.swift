@@ -401,6 +401,16 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ records: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Context commands (amendment C47). Protocol 20.
+
+    /// `typeContextCommand(TypeContextCommandRequest) -> TypeContextCommandReply`: the daemon
+    /// types the agent's own compact or clear command into the agent's terminal, only while
+    /// the run is Running, no turn is open, and no typed input waits unsent.
+    func typeContextCommand(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

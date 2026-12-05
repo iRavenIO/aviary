@@ -268,6 +268,8 @@ import Testing
         run("run.agent.skipPermissions", true),
         run("run.agent.model", "opus"),
         run("run.agent.effort", "high"),
+        // Amendment C46: the MCP allowlist reaches the run, never the image key.
+        run("run.agent.mcp.allow", ["github"]),
         refused("run.changes.apply", "automatic"),
         refused("run.changes.limits.maxBytes", "10 MB"),
         refused("run.changes.limits.maxDeletionPercent", 10),
@@ -280,7 +282,8 @@ import Testing
         run("run.context.size", "200000"),
         run("run.context.warnAt", 60),
         run("run.context.actAt", 95),
-        refused("run.context.atAct", "compact"),
+        // Amendment C47: compact and pause are accepted.
+        run("run.context.atAct", "compact"),
         refused("run.changes.review", "turn-end"),
         run("run.env", ["A": "1"]),
         refused("run.filesystem.direct.snapshot", false),
