@@ -53,18 +53,19 @@ struct ReviewPage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
             PageTitleRow("Review", subtitle: Self.subtitle)
                 .padding(.bottom, Tokens.Spacing.s)
-            if list.items.isEmpty {
-                SectionCard("Runs with changes") {
-                    EmptyNote(Self.emptyMessage)
-                }
+            if list.items.isEmpty && !list.loaded {
+                LoadingStateView(sentence: Self.loadingSentence).pageCard()
+            } else if list.items.isEmpty {
+                EmptyStateView(
+                    symbol: "doc.text.magnifyingglass", tint: .violet,
+                    title: "Runs with changes", message: Self.emptyMessage
+                )
+                .pageCard()
             } else {
                 StatTileRow(tiles)
                 SectionCard("Runs with changes") {
-                    VStack(spacing: 0) {
-                        ForEach(Array(list.items.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { Divider().overlay(Color.av.separator) }
-                            row(item)
-                        }
+                    VStack(spacing: Tokens.Spacing.xs) {
+                        ForEach(list.items, id: \.id) { item in row(item) }
                     }
                 }
             }
@@ -90,6 +91,7 @@ struct ReviewPage: View {
     }
 
     static let emptyMessage = "No run has changes to review."
+    static let loadingSentence = "Reading the runs with changes."
 
     private func row(_ item: ReviewListItem) -> some View {
         Button {
@@ -115,9 +117,7 @@ struct ReviewPage: View {
                 .avStyle("caption")
                 .foregroundStyle(status(item).usesAccent ? Color.av.accent : Color.av.textSecondary)
             }
-            .padding(.vertical, Tokens.Spacing.s)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .rowCardFrame()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(

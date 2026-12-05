@@ -51,10 +51,9 @@ struct MemoryTabView: View {
                 .foregroundStyle(Color.av.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             if entries.isEmpty {
-                Text(range == nil ? MemoryTabText.empty : MemoryTabText.emptyInRange)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyStateView(
+                    symbol: "brain", tint: .purple, title: "Memory",
+                    message: range == nil ? MemoryTabText.empty : MemoryTabText.emptyInRange)
             } else {
                 AvScroll {
                     VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
@@ -87,19 +86,19 @@ struct MemoryTabView: View {
                         historyModel = FileHistoryModel(
                             runId: runId, path: entry.write.path, client: history)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.av.accent)
+                    .buttonStyle(.chip(selected: false))
                 }
             }
+            .rowCardFrame(interactive: false)
             if let diff = entry.diff {
                 DiffFileView(
                     header: DiffFileHeader(
                         path: entry.write.path, badge: .changed, oldPath: nil),
                     diff: diff
                 )
+                .padding(Tokens.Spacing.s)
                 .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 260)
-                .background(
-                    Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
+                .diffCard()
             } else if let note = entry.note {
                 Text(verbatim: note)
                     .avStyle("caption")

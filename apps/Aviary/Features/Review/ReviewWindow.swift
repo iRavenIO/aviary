@@ -47,15 +47,19 @@ struct ReviewWindowRoot: View {
                         run: appModel.runs.first { $0.id == runId }, runId: runId),
                     onLater: { dismiss() })
             } else if runId == nil {
-                Text("No run to review.")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyStateView(
+                    symbol: "doc.text.magnifyingglass", tint: .violet, title: "Review changes",
+                    message: "No run to review.")
             } else if appModel.changesClient == nil {
-                Text("Aviary's background service is not available.")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyStateView(
+                    symbol: "exclamationmark.triangle", tint: .amber, title: "Review changes",
+                    message: "Aviary's background service is not available.")
+            } else {
+                LoadingStateView(sentence: "Reading the changes of this run.")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.av.bgWindow)
         .frame(minWidth: 800, minHeight: 520)
         .task(id: runId) {
             guard let runId, let client = appModel.changesClient else { return }
@@ -78,6 +82,9 @@ struct ReviewView: View {
     /// In a narrow place (the run's page) the file list sits above the diff, not beside it.
     var compact = false
     @State private var confirmingDiscard = false
+    /// Which action the model's one busy flag belongs to, so only that button shows a spinner.
+    @State private var applying = false
+    @State private var discarding = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -111,7 +118,13 @@ struct ReviewView: View {
         .confirmationDialog(
             "Discard these changes?", isPresented: $confirmingDiscard, titleVisibility: .visible
         ) {
-            Button("Discard", role: .destructive) { Task { await model.discard() } }
+            Button("Discard", role: .destructive) {
+                Task {
+                    discarding = true
+                    await model.discard()
+                    discarding = false
+                }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The agent's changes are dropped. Your project stays as it is.")
@@ -122,9 +135,12 @@ struct ReviewView: View {
 
     private var header: some View {
         HStack(spacing: Tokens.Spacing.m) {
+            // The window shows the summary in the page title style; the run's page, where a
+            // title already sits above, keeps the smaller line.
             Text(verbatim: model.headerText)
-                .avStyle("bodyStrong")
+                .avStyle(compact ? "bodyStrong" : "pageTitle")
                 .foregroundStyle(Color.av.textPrimary)
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityLabel("Summary: \(model.headerText)")
             if let text = model.attentionChipText { chip(text) }
             if let text = model.conflictChipText { chip(text) }
@@ -139,7 +155,8 @@ struct ReviewView: View {
             .foregroundStyle(Color.av.textSecondary)
             .padding(.horizontal, Tokens.Spacing.s)
             .padding(.vertical, Tokens.Spacing.xs)
-            .background(Color.av.bgCard, in: Capsule())
+            .background(Color.av.bgRaised, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.av.separator, lineWidth: PageLayout.cardBorder))
     }
 
     // MARK: Banners
@@ -176,15 +193,17 @@ struct ReviewView: View {
                 .foregroundStyle(Color.av.textPrimary)
             HStack(spacing: Tokens.Spacing.s) {
                 Button("Finish") { Task { await model.resume(.finish) } }
+                    .buttonStyle(.secondaryPill)
                     .accessibilityLabel("Finish the interrupted apply")
                 Button("Undo") { Task { await model.resume(.undo) } }
+                    .buttonStyle(.secondaryPill)
                     .accessibilityLabel("Undo the interrupted apply")
             }
             .disabled(model.isBusy)
-            .controlSize(.small)
         }
         .padding(Tokens.Spacing.s)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bannerCard()
     }
 
     private func outcomeView(_ outcome: ReviewOutcome) -> some View {
@@ -197,7 +216,7 @@ struct ReviewView: View {
                             ? Color.av.textPrimary : Color.av.errorWord)
                 if outcome.kind == .applied && model.canUndo {
                     Button("Undo") { Task { await model.undo() } }
-                        .controlSize(.small)
+                        .buttonStyle(.secondaryPill)
                         .accessibilityLabel("Undo the last apply")
                 }
             }
@@ -231,7 +250,7 @@ struct ReviewView: View {
         }
         .padding(Tokens.Spacing.s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
+        .bannerCard()
     }
 
     // MARK: File list
@@ -239,11 +258,13 @@ struct ReviewView: View {
     private var fileList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Tokens.Spacing.xs, pinnedViews: []) {
-                if model.rows.isEmpty && model.isLoaded {
-                    Text(model.errorText == nil ? "No changes in this run." : "")
-                        .avStyle("body")
-                        .foregroundStyle(Color.av.textSecondary)
+                if !model.isLoaded {
+                    LoadingStateView(sentence: "Reading the changed files.")
                         .padding(Tokens.Spacing.m)
+                } else if model.rows.isEmpty && model.errorText == nil {
+                    EmptyStateView(
+                        symbol: "doc.text.magnifyingglass", tint: .violet,
+                        title: "Changed files", message: "No changes in this run.")
                 }
                 ForEach(model.groups, id: \.group) { entry in
                     groupView(entry.group, entry.rows)
@@ -277,23 +298,32 @@ struct ReviewView: View {
 
     private var bottomBar: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            if model.isBusy { ProgressView().controlSize(.small) }
+            // Apply and Discard carry their own spinner; any other wait shows this one.
+            if model.isBusy && !applying && !discarding { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
             // The live change set of a running run can be read, not applied or discarded.
             if !model.isLive {
                 Button("Discard…") { confirmingDiscard = true }
-                    .disabled(!model.canDiscard)
+                    .buttonStyle(.destructivePill(busy: discarding))
+                    .disabled(!model.canDiscard && !discarding)
                     .accessibilityLabel("Discard these changes")
             }
             Button("Later", action: onLater)
+                .buttonStyle(.secondaryPill)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Decide later")
             if !model.isLive {
-                Button(model.applyTitle) { Task { await model.apply() } }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!model.canApply)
-                    .accessibilityLabel(model.applyTitle)
+                Button(model.applyTitle) {
+                    Task {
+                        applying = true
+                        await model.apply()
+                        applying = false
+                    }
+                }
+                .buttonStyle(.primaryPill(busy: applying))
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!model.canApply && !applying)
+                .accessibilityLabel(model.applyTitle)
             }
         }
         .padding(Tokens.Spacing.m)
@@ -360,13 +390,7 @@ struct ReviewRowView: View {
                 ReviewConflictChoices(model: model, row: row)
             }
         }
-        .padding(.horizontal, Tokens.Spacing.s)
-        .padding(.vertical, Tokens.Spacing.xs)
-        .background(
-            model.selectedPath == path ? Color.av.bgRaised : Color.clear,
-            in: RoundedRectangle(cornerRadius: Tokens.Radius.card)
-        )
-        .contentShape(Rectangle())
+        .rowCardFrame(selected: model.selectedPath == path)
         .onTapGesture { Task { await model.show(path) } }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Show diff") { Task { await model.show(path) } }
@@ -469,6 +493,8 @@ struct ReviewDiffPane: View {
         }
         .padding(Tokens.Spacing.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .diffCard()
+        .padding(Tokens.Spacing.s)
         .accessibilityLabel("Diff")
     }
 
@@ -492,10 +518,34 @@ struct ReviewDiffPane: View {
                 }
             }
         } else {
-            ProgressView().controlSize(.small)
+            LoadingStateView(sentence: "Reading the diff.")
         }
     }
 
+}
+
+/// The frames of the Review window's own cards (ruling G11), drawn from the same tokens as the
+/// shared page card, which pads its content more than these dense parts can take.
+extension View {
+    /// A notice inside the window (an interrupted apply, the outcome): the card fill and edge.
+    fileprivate func bannerCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
+        return
+            self
+            .background(Color.av.bgCard, in: shape)
+            .overlay(shape.strokeBorder(Color.av.edgeGradient, lineWidth: PageLayout.cardBorder))
+    }
+
+    /// The one framed card around a diff, with the radius of the Terminal card. The diff text
+    /// inside keeps its own look.
+    func diffCard() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        return
+            self
+            .background(Color.av.bgCard, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.av.edgeGradient, lineWidth: PageLayout.cardBorder))
+    }
 }
 
 /// The texts of the diff pane, apart from the view so a test can read them.

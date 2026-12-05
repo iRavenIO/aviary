@@ -31,7 +31,9 @@ struct BackgroundTaskSheet: View {
                     Text("This task is no longer kept in memory.")
                         .font(Font.av(Tokens.textStyle("body")))
                         .foregroundStyle(Color.av.textSecondary)
-                    Button("Close", action: onClose).keyboardShortcut(.cancelAction)
+                    Button("Close", action: onClose)
+                        .buttonStyle(.secondaryPill)
+                        .keyboardShortcut(.cancelAction)
                 }
                 .padding(Tokens.Spacing.l)
                 .frame(minWidth: 640, minHeight: 200)
@@ -110,7 +112,7 @@ struct BackgroundTaskDetail: View {
             }
             HStack {
                 Button("Copy") { RunsFolder.copy(copyText) }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .accessibilityLabel(
                         file == nil ? "Copy the command" : "Copy the file's content")
                 Spacer(minLength: 0)
@@ -134,8 +136,8 @@ struct BackgroundTaskDetail: View {
                 } label: {
                     Label("Back", systemImage: "chevron.left")
                 }
+                .buttonStyle(.secondaryPill)
                 .keyboardShortcut("[", modifiers: .command)
-                .controlSize(.small)
             }
             Text(verbatim: file?.path ?? item.title)
                 .font(Font.av(Tokens.textStyle("title")))
@@ -148,8 +150,8 @@ struct BackgroundTaskDetail: View {
                 .font(Font.av(Tokens.textStyle("caption")))
                 .foregroundStyle(BackgroundTasksSection.color(item.state))
             Button("Close", action: onClose)
+                .buttonStyle(.secondaryPill)
                 .keyboardShortcut(.cancelAction)
-                .controlSize(.small)
         }
     }
 
@@ -218,8 +220,7 @@ struct BackgroundTaskDetail: View {
                                 .foregroundStyle(Color.av.textTertiary)
                         }
                     }
-                    .frame(minHeight: Tokens.RowHeight.tableRow)
-                    .contentShape(Rectangle())
+                    .rowCardFrame()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show \(file.path)")
@@ -253,6 +254,7 @@ struct BackgroundTaskDetail: View {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .pageCard()
     }
 
     private func mono(_ text: String) -> some View {

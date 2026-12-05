@@ -35,15 +35,12 @@ struct BackgroundTasksSection: View {
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
             if tasks.isEmpty {
-                Text(BackgroundTasks.emptyText)
-                    .font(Font.av(Tokens.textStyle("body")))
-                    .foregroundStyle(Color.av.textSecondary)
+                EmptyStateView(
+                    symbol: "gearshape.2", tint: .slate, title: BackgroundTasks.emptyText,
+                    message: Self.emptyMessage)
             } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
-                        if index > 0 { Divider().overlay(Color.av.separator) }
-                        row(task)
-                    }
+                VStack(spacing: Tokens.Spacing.xs) {
+                    ForEach(tasks, id: \.id) { task in row(task) }
                 }
             }
         }
@@ -78,14 +75,15 @@ struct BackgroundTasksSection: View {
                     .foregroundStyle(Color.av.textTertiary)
                     .monospacedDigit()
             }
-            .frame(minHeight: Tokens.RowHeight.tableRow)
-            .contentShape(Rectangle())
+            .rowCardFrame()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(task.title), \(task.state.word)")
         .accessibilityHint("Opens the task")
     }
+
+    static let emptyMessage = "A command the agent leaves running shows here."
 
     static func color(_ state: BackgroundTaskState) -> Color {
         switch state {

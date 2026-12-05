@@ -44,6 +44,7 @@ struct RunChangesContent: View {
                             historyModel = FileHistoryModel(
                                 runId: model?.runId ?? "", path: path, client: history)
                         }
+                        .iconChipFrame()
                     }
                 }
                 content
@@ -73,15 +74,11 @@ struct RunChangesContent: View {
             } else if let text = model?.unavailableText
                 ?? (model == nil ? RunChangesTabText.notAvailable : nil)
             {
-                Text(verbatim: text)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyStateView(
+                    symbol: "doc.text.magnifyingglass", tint: .violet, title: "Changes",
+                    message: text)
             } else {
-                Text("Loading the changes of this run...")
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                LoadingStateView(sentence: "Loading the changes of this run...")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

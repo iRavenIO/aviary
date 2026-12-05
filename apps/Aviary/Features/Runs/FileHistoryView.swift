@@ -26,8 +26,7 @@ struct FileHistoryView: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             HStack(spacing: Tokens.Spacing.s) {
                 Button(action: onClose) { Label("Back", systemImage: "chevron.left") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.av.textSecondary)
+                    .buttonStyle(.secondaryPill)
                 Text(verbatim: model.path)
                     .avStyle("bodyStrong")
                     .foregroundStyle(Color.av.textPrimary)
@@ -36,15 +35,17 @@ struct FileHistoryView: View {
                 Spacer(minLength: 0)
             }
             if let failure = model.failure, model.rows.isEmpty {
-                note(failure)
+                ResultLine(text: failure, tone: .failure)
             } else if !model.isLoaded {
-                note(FileHistoryText.loading)
+                LoadingStateView(sentence: FileHistoryText.loading)
             } else if model.rows.isEmpty {
-                note(FileHistoryText.empty)
+                EmptyStateView(
+                    symbol: "clock.arrow.circlepath", tint: .violet, title: "History",
+                    message: FileHistoryText.empty)
             } else {
                 if model.truncated { note(FileHistoryText.truncated) }
                 AvScroll {
-                    VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                         ForEach(model.rows) { row in rowView(row) }
                     }
                 }
@@ -81,7 +82,7 @@ struct FileHistoryView: View {
                         .foregroundStyle(Color.av.textSecondary)
                     Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
+                .rowCardFrame(selected: open)
             }
             .buttonStyle(.plain)
             if open { diff(row) }
@@ -95,8 +96,9 @@ struct FileHistoryView: View {
                 header: DiffFileHeader(path: row.path, badge: model.badge(of: row), oldPath: nil),
                 diff: reply
             )
+            .padding(Tokens.Spacing.s)
             .frame(maxWidth: .infinity, minHeight: 80, maxHeight: 260)
-            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
+            .diffCard()
         case .note(let text):
             Text(verbatim: text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
         case .loading, nil:
