@@ -882,3 +882,50 @@ carries its tool's name in the trace.
 
 Reason: the owner's answers of 5 December 2026 to `docs/plans/context-plan.md` (its
 section 10).
+
+## C46. The MCP allowlist of a run (5 December 2026)
+
+Ruling X11 of `docs/plans/context-plan.md`, stage 2.
+
+- A new key `run.agent.mcp.allow`: a list of MCP server names, at most 32, each 1 to 64
+  bytes of ASCII letters, digits, `-` and `_`. Levels P and R. Flag `--mcp-allow`,
+  repeatable.
+- Not set: Aviary adds nothing, the agent loads what it has. An empty list: no MCP server
+  at all.
+- The daemon reads the project's `.mcp.json` on the Mac at run start (bounded; the file is
+  the project's own and is not trusted), keeps the servers whose names are on the list, and
+  sends the result as a file of the agent's home. The agent definition's `context.mcpArgs`
+  names it to the agent (for Claude Code `--strict-mcp-config --mcp-config {file}`). A name
+  on the list that the project does not define gives a note, not a refusal.
+- With a list set, the person's own agent arguments may not hold the definition's MCP
+  switches; such a start is refused.
+- Limit: the file lies in the agent's home, so the agent can change it; the agent reads it
+  at start only. A layer the agent cannot write (`allowedMcpServers` in a root-owned
+  settings file per run) needs a new guest message and a new image; it comes with stage 3.
+- XPC protocol 20: `StartRunRequest.mcpAllow`. The guest protocol stays at 5.
+
+Reason: the fixed overhead of every request is mostly tool definitions; fewer servers cut
+it before the run starts. The agent's own switch is used, so no request is rewritten (X13).
+
+## C47. Compact or pause at the act mark (5 December 2026)
+
+Ruling X8 of `docs/plans/context-plan.md`, stage 2. It lifts the refusal of
+`run.context.atAct: compact` and `pause` of C45.
+
+- The act mark is the rule of the warn mark with `actAt`: the highest context tokens since
+  the last compaction, of any request class, against the compaction size.
+- The daemon acts only at the end of the agent's turn and only once per crossing; a
+  compaction resets it. It never stops a turn and never rewrites a request.
+- `compact`: the daemon types the compact command of the bundled agent definition, and
+  nothing else, into the agent's terminal. It does so only while the run is Running, no turn
+  is open, and nobody has typed into the agent's terminal since the turn ended. If somebody
+  has, it does not type and records that it held back.
+- `pause`: the daemon puts the run on standby, as Pause does.
+- Every act is an `advisor` event with the suggestion id `passedActMark` and the result
+  `applied`, or `fellBack` when it held back. A pause keeps its lifecycle event too.
+- XPC protocol 20: `typeContextCommand` (a run id and `compact` or `clear`, never text). The
+  daemon applies the same check before it types. `aviary context <run> compact` and
+  `clear` use it (ruling X9, left open in stage 1).
+
+Reason: the owner's answer of 5 December 2026 (section 10 of the plan): the person chooses
+what happens at the mark; the default stays `notify`.

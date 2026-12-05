@@ -462,3 +462,31 @@ Decision on the turn check (review of CTX-APP-2, finding M2): the app takes the 
 ended only when the newest main request stopped with `end_turn` and nothing of any class
 came after it. It fails closed, because C44 forbids a reader to ignore an event for its
 class. Cost: a side request after the turn keeps Compact and Clear off until the next turn.
+
+### Stage 2 plan (5 December 2026)
+
+Survey by a read-only agent on 5 December 2026; its findings are in the briefs. Amendments
+C46 and C47 hold the behaviour. Choices, each with its reason:
+
+| # | Choice | Why |
+|---|---|---|
+| S1 | The allowlist uses `--strict-mcp-config` with a generated file sent as a home file (`ConfigureRun.homeFiles`), not the managed key `allowedMcpServers` | no new guest message and no image rebuild; the managed layer comes with stage 3, which plans managed settings anyway |
+| S2 | An empty list means no server | "allow nothing" is a real wish; "not set" already means no change |
+| S3 | The servers come from the project's `.mcp.json` on the Mac only | it is the only source the daemon sees, and the agent cannot change the Mac's copy |
+| S4 | The file is `/home/agent/.aviary/mcp.json`, mode 0644 | no root path exists per run; the limit is written in C46 |
+| S5 | Somebody typed since the turn ended: the daemon does not type and records `fellBack` | Aviary must not mix its command into the person's text |
+| S6 | An act is an `advisor` event (`passedActMark`, `applied` or `fellBack`) | one place in the timeline for what Aviary did by itself; no new result value |
+| S7 | Pause at the mark also with a person attached | standby wakes at the first key |
+| S8 | `aviary context <run> compact` and `clear` are built now | the daemon's check for `atAct` makes them possible; closes a stage 1 gap |
+
+Tasks: CTX2-CFG (schema, key, the two refusals lifted), CTX2-XPC (protocol 20), CTX2-MCP
+(boundary: the `.mcp.json` reader, the home file, the arguments), CTX2-ACT (boundary: the
+daemon types, the act mark), CTX2-APP, CTX2-CLI. CTX2-MCP and CTX2-ACT get an independent
+review.
+
+Guessed, to be shown by a real run with a signed-in agent (in the owner's test plan):
+G1 strict mode loads only the file and ignores every other source; G2 the file's form;
+G3 no approval prompt under strict mode; G4 the file is read at start only; G5 `/compact`
+and Enter typed in one frame at an idle prompt run a compaction (or Enter needs its own
+frame); G6 what typing into half-typed text does; G7 the compaction shows in the trace and
+resets the mark.
