@@ -90,20 +90,31 @@ struct RootView: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack {
-                Group {
-                    switch navigation.page {
-                    case .dashboard:
-                        DashboardPage(model: model) { navigation.page = $0 }
-                    case .runs:
-                        RunsPage(
-                            model: model, runListShown: $navigation.runListShown,
-                            rightPanelShown: $navigation.rightPanelShown)
-                    case .images: ImagesPage(model: model)
-                    case .settings: SettingsPage(model: model)
-                    case .review: ReviewPage(model: model)
+                HStack(spacing: 0) {
+                    // Plan 3.2 and ruling G2: closed, the sidebar stays as a rail of tiles. The
+                    // split view hides its column fully, so the rail is part of this column,
+                    // below the top row and so clear of the window's buttons.
+                    if !sidebarShown.wrappedValue {
+                        SidebarRail(
+                            selection: $navigation.page, activeRunCount: model.activeRunCount
+                        )
+                        .transition(.move(edge: .leading).combined(with: .opacity))
                     }
+                    Group {
+                        switch navigation.page {
+                        case .dashboard:
+                            DashboardPage(model: model) { navigation.page = $0 }
+                        case .runs:
+                            RunsPage(
+                                model: model, runListShown: $navigation.runListShown,
+                                rightPanelShown: $navigation.rightPanelShown)
+                        case .images: ImagesPage(model: model)
+                        case .settings: SettingsPage(model: model)
+                        case .review: ReviewPage(model: model)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Rulings E100 and H1: the toggles sit in a thin row above the page. The run
                 // list's and the right panel's show on the Runs page only.
                 .safeAreaInset(edge: .top, spacing: 0) {

@@ -40,8 +40,50 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sidebar(scheme: ColorScheme) throws {
         try Self.render(
-            SidebarView(selection: .constant(.runs), activeRunCount: 2), name: "sidebar",
-            scheme: scheme, width: 240, height: 680)
+            SidebarView(selection: .constant(.runs), activeRunCount: 2, plainBackground: true),
+            name: "sidebar", scheme: scheme, width: 240, height: 680)
+    }
+
+    /// Plan 3.2: closed, the sidebar is a rail of tiles, 48 pt wide.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sidebarRail(scheme: ColorScheme) throws {
+        try Self.render(
+            SidebarRail(selection: .constant(.runs), activeRunCount: 2, plainBackground: true),
+            name: "sidebar-rail", scheme: scheme, width: Tokens.RowHeight.sidebarRail,
+            height: 680)
+    }
+
+    /// The rail beside a page under the top row, as the window draws it with the sidebar
+    /// closed: the rail starts below the row, clear of the window's buttons.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sidebarClosedShell(scheme: ColorScheme) throws {
+        let view = HStack(spacing: 0) {
+            SidebarRail(selection: .constant(.images), plainBackground: true)
+            Color.av.bgWindow
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ShellPanelBar(sidebarShown: .constant(false), clearsWindowButtons: true)
+        }
+        try Self.render(
+            view, name: "sidebar-closed-shell", scheme: scheme, width: 480, height: 400)
+    }
+
+    /// Ruling G2: the pages come in groups, drawn in the groups' order; Settings is pinned at
+    /// the bottom, and each page has a tile colour.
+    @Test func sidebarGroupsAreData() {
+        #expect(SidebarGroup.ordered == [.work, .environment, .footer])
+        #expect(SidebarGroup.work.pages == [.dashboard, .runs, .review])
+        #expect(SidebarGroup.environment.pages == [.images])
+        #expect(SidebarGroup.footer.pages == [.settings])
+        #expect(SidebarGroup.work.title == "Work")
+        #expect(SidebarGroup.environment.title == "Environment")
+        #expect(SidebarGroup.footer.title == nil)
+        #expect(SidebarGroup.footer.isPinnedToBottom)
+        #expect(SidebarPage.dashboard.tint == .violet)
+        #expect(SidebarPage.runs.tint == .teal)
+        #expect(SidebarPage.review.tint == .orange)
+        #expect(SidebarPage.images.tint == .blue)
+        #expect(SidebarPage.settings.tint == .slate)
     }
 
     @Test func navigationOpensTheNewestRun() async throws {

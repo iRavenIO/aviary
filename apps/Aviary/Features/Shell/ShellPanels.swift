@@ -53,18 +53,19 @@ enum ShellPanelMetrics {
     static let minWidth: CGFloat = 220
     static let idealWidth: CGFloat = 240
     static let maxWidth: CGFloat = 300
-    /// The row of the toggles above the page, and one toggle in it.
+    /// The row of the toggles above the page; a chip toggle fits inside it.
     static let barHeight: CGFloat = 28
     /// The width the window's three buttons take at the left of the top strip.
     static let windowButtonsWidth: CGFloat = 68
-    static let toggleWidth: CGFloat = 30
-    static let toggleSymbolSize: CGFloat = 14
+    static let toggleSymbolSize: CGFloat = 13
+    /// The gap between two chip toggles of one row.
+    static let toggleSpacing: CGFloat = Tokens.Spacing.xs
     /// Show and hide use one animation on both sides.
     static let animation: Animation = .default
 }
 
-/// The button that shows or hides one panel. One component for all sides. It is a bare icon,
-/// with no border and no background (rulings E99 and E100).
+/// The button that shows or hides one panel. One component for all sides. It is a chip button
+/// (design refresh plan, stage D3): marked while its panel is shown.
 struct ShellPanelToggle: View {
     let side: ShellSide
     @Binding var isShown: Bool
@@ -75,14 +76,8 @@ struct ShellPanelToggle: View {
         } label: {
             Image(systemName: side.symbol)
                 .font(.system(size: ShellPanelMetrics.toggleSymbolSize))
-                .foregroundStyle(Color.av.textSecondary)
-                .frame(
-                    width: ShellPanelMetrics.toggleWidth, height: ShellPanelMetrics.barHeight
-                )
-                // The whole frame takes the click, not only the drawn lines of the icon.
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.chip(selected: isShown))
         .help(side.helpText(shown: isShown))
         .accessibilityLabel(side.toggleLabel(shown: isShown))
     }
@@ -100,7 +95,7 @@ struct ShellPanelBar: View {
     var clearsWindowButtons = false
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: ShellPanelMetrics.toggleSpacing) {
             ShellPanelToggle(side: .leading, isShown: $sidebarShown)
             if let runListShown {
                 ShellPanelToggle(side: .runList, isShown: runListShown)
