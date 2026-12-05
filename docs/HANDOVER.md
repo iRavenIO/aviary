@@ -647,12 +647,17 @@ State of the premium plan (keep this list current):
   the view keeps its own flags for Apply and Discard. Render images cannot draw a spinner or
   a text field. The Setup window and the credential row cards have no render image.
   `CategoryTint` has no green; Runs uses teal.
-- Phase C: C1 (the call `allEvents`, protocol 25, amendment C56), C2 (Activity page) and C3
-  (Network page for all agents) are done and pushed. Left: C4 and C5 (Review as merge
-  requests), C6 (the lists in the CLI). Known: `RunShellsTests.resizeIsKeptForTheNextShellAndChecked`
-  failed once in a full package run and passed five times alone; it reads `calls[1]` right
-  after the count is 2. The C3 commit was pushed with that one failure by a mistake in the
-  manager's command chain; no other test failed.
+- Phase C is done and pushed: C1 (the call `allEvents`, protocol 25, amendment C56), C2
+  (Activity page), C3 (Network page for all agents), C4 and C5 (Review as merge requests:
+  the list by project, the file tree, "Viewed" marks, "Approve and apply"; the model's apply
+  logic did not change), C6 (`aviary activity`, `aviary network`, `aviary review` with no run
+  or `--list`). The full gate after phases A to C passed on 5 December 2026 (logs
+  `.build/w6-pc-*`). `RunShellsTests.resizeIsKeptForTheNextShellAndChecked` failed once in an
+  earlier package run under load (it reads `calls[1]` right after the count is 2) and passed
+  in the gate; not fixed.
+- For the owner's test of A to C: `scripts/reinstall-preview.sh` (quits the app, clears a left
+  service, builds, installs, opens; keeps the data unless `--wipe-data`). The managing session
+  did not run it. Test plan sections 29, 30 and 31.
 - The owner's order of 5 December (in words, during phase C): after the full gate of phase C
   build an installer and give him one command that removes the app and installs it again, so
   that he tests phases A to C. Then go on with D, E and F. After them one more full gate and
@@ -661,8 +666,6 @@ State of the premium plan (keep this list current):
   for a test from the start. Signing for others needs a Developer ID: look in Vault first;
   publishing the package anywhere stays a stop-and-ask step.
 - Phases D to F: not started.
-- No full gate has run since the premium plan began. Section 29 of the test plan holds the
-  owner's steps for phase A.
 
 Next steps, in order:
 

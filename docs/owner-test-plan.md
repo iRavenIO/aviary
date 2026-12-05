@@ -1744,3 +1744,51 @@ focus rings, menus and VoiceOver were not exercised.
 
 Not built: the cost mark of a model (2x, 10x). The agent's definition holds no prices and
 the agent's API gives none; the mark shows only when prices are there.
+
+## 31. Premium plan, phase C: the pages for all agents and Review as merge requests (5 December 2026)
+
+Install the build first. From the repository root:
+
+```sh
+scripts/reinstall-preview.sh
+```
+
+It quits the app, removes a background service that was left behind, builds, replaces
+`~/Applications/Aviary.app` and opens it. It keeps the images, runs and settings of the
+preview. With `--wipe-data` it also deletes `~/.aviary-preview` and
+`~/Library/Application Support/Aviary Preview`, so the base image must be built again.
+
+Do at least two runs with network use and file changes before the steps, one of them ended.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Look at the sidebar. | A group "All agents" with Activity and Network, between Work and Environment. |
+| 2 | Open Activity. | Tiles with the totals per agent (runs, requests, tokens, cost when the agent reports it). Below, the steps of all runs, newest first, each with the agent's badge, the project and the run's title. |
+| 3 | Choose a time range, an agent and a project. | The list and the tiles change with each filter. "Load more" at the end brings older steps. |
+| 4 | Click a row of Activity. | The Runs page opens at that run. |
+| 5 | Open Network. | The world map with the places all runs reached, and the list of hosts with the agents that reached each, the requests and the blocked count. |
+| 6 | Choose "Blocked", then an agent. | Only blocked hosts, then only that agent's hosts. The link to the network rules opens Settings. |
+| 7 | Open Review. | One row per finished run with changes, grouped by project: agent badge, files, lines added and removed, and a state (Open, Applied, Partly applied, Discarded). Open ones first. |
+| 8 | Click an open row. | The review opens: the file tree at the left with folders, the diff at the right. |
+| 9 | Mark two files "Viewed". | The line "2 of N viewed" follows. Selecting a file does not mark it. |
+| 10 | Untick one file, press "Approve and apply". | The button names the count of ticked files. Only those reach the project folder; the file left out does not. No VM starts. |
+| 11 | Go back to Review. | The row's state is Applied or Partly applied. |
+| 12 | In a terminal: `aviary activity --since 24h`. | The totals per agent, then a table of the events. `--json` prints valid JSON. |
+| 13 | `aviary network --blocked`. | The blocked hosts of all runs, with the agents that reached them. |
+| 14 | `aviary review`. | The finished runs with changes and their state. `aviary review <run>` opens the Review window as before. |
+
+Not verified by the managing session:
+
+- The live window of phases B and C: clicks, scrolling, the look on the real screen. The
+  pages were checked with model tests and pictures only.
+- The new call `allEvents` against the real daemon with real runs, and the CLI lists in a
+  real terminal.
+- VoiceOver on the new pages.
+
+Known limits:
+
+- The counts of Activity and Network cover the events loaded so far, not all history.
+- DNS lookups are not counted as requests on the Network page and in `aviary network`.
+- `aviary network` sorts hosts by requests; the app sorts by newest.
+- A time can read "50 min 0 s ago" in the Review list.
+- The cost mark of a model is not built: the agent gives no prices.
