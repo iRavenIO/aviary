@@ -162,11 +162,21 @@ public final class RunTimelineModel {
             guard let key = event.toolUseId else { continue }
             if EventRows.isToolResult(event) { results[key] = event } else { calls.insert(key) }
         }
+        // Only the newest notice of a changed Mac copy is a row; older ones are left out.
+        var newestMacCopy: Int?
+        for event in events where event.kind == .system && MacCopyChange(event: event) != nil {
+            if newestMacCopy.map({ event.id > $0 }) ?? true { newestMacCopy = event.id }
+        }
         var next: [Int: Cached] = [:]
         var out: [TimelineRowText] = []
         out.reserveCapacity(events.count)
         for event in events {
             if event.kind == .context { continue }
+            if event.kind == .system, event.id != newestMacCopy,
+                MacCopyChange(event: event) != nil
+            {
+                continue
+            }
             var partner: Event?
             if event.kind == .tool, let key = event.toolUseId {
                 if EventRows.isToolResult(event) {

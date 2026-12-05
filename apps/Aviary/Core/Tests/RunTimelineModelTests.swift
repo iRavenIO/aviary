@@ -106,6 +106,26 @@ actor TickGate {
         #expect(model.hasLoaded)
     }
 
+    /// The Timeline shows only the newest notice of a changed Mac copy.
+    @Test func onlyTheNewestMacCopyNoticeIsARow() async throws {
+        let client = FakeEventsClient()
+        func notice(_ id: Int, count: Int) throws -> Event {
+            var event = try #require(
+                MacCopyChange(runId: EventFixtures.runId.rawValue, count: count, paths: [])
+                    .event(at: Int64(id) * 1_000_000))
+            event.id = id
+            return event
+        }
+        client.add([EventFixtures.event(1), try notice(2, count: 44), EventFixtures.event(3)])
+        client.add([try notice(4, count: 45), EventFixtures.event(5), try notice(6, count: 48)])
+        let model = make(client)
+        await model.refresh()
+        #expect(model.rows.map(\.id).sorted() == [1, 3, 5, 6])
+        client.add([try notice(7, count: 50)])
+        await model.refresh()
+        #expect(model.rows.map(\.id).sorted() == [1, 3, 5, 7])
+    }
+
     @Test func pollUsesAfterIdAndMergesById() async {
         let client = FakeEventsClient()
         client.add((1...3).map { EventFixtures.event($0) })

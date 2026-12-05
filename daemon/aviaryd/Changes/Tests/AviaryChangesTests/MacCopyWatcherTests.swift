@@ -86,14 +86,16 @@ private struct Fixture {
 @Suite(.serialized) struct MacCopyWatcherTests {
     private func make(
         _ fixture: Fixture, folders: [MacCopyFolder]? = nil, exclude: [String] = [],
-        maxTracked: Int = MacCopyWatcher.defaultMaxTracked, timer: ManualTimer,
+        maxTracked: Int = MacCopyWatcher.defaultMaxTracked,
+        interval: Double = MacCopyWatcher.defaultInterval,
+        timer: ManualTimer,
         _ notices: Notices
     ) throws -> MacCopyWatcher {
         let watcher = MacCopyWatcher(
             runId: RunID(generator: ULIDGenerator()),
             folders: folders ?? [MacCopyFolder(mac: fixture.mac.path, baseline: fixture.base)],
             exclusions: Exclusions(extraPatterns: exclude), vmLocalNames: ["node_modules"],
-            maxTracked: maxTracked, timer: timer, sink: { notices.add($0) })
+            interval: interval, maxTracked: maxTracked, timer: timer, sink: { notices.add($0) })
         try watcher.start(watchFileSystem: false)
         return watcher
     }
@@ -218,7 +220,7 @@ private struct Fixture {
         defer { f.remove() }
         let timer = ManualTimer()
         let notices = Notices()
-        let watcher = try make(f, timer: timer, notices)
+        let watcher = try make(f, interval: 2, timer: timer, notices)
         defer { watcher.stop() }
         // Two bursts before the first notice: one event.
         for path in ["a.txt", "b.txt"] {
@@ -245,6 +247,124 @@ private struct Fixture {
         #expect(abs((timer.delays.last ?? 0) - 1.5) < 0.001)
         timer.fire(watcher)
         #expect(notices.all.map(\.count) == [3, 5])
+    }
+
+    // The rate rule: the first notice at once, the next no sooner than 60 seconds later.
+
+    @Test func theDefaultIntervalIsSixtySeconds() {
+        #expect(MacCopyWatcher.defaultInterval == 60)
+    }
+
+    @Test func theFirstNoticeIsAtOnceAndALaterOneWaitsSixtySeconds() throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let timer = ManualTimer()
+        let notices = Notices()
+        let watcher = try make(f, timer: timer, notices)
+        defer { watcher.stop() }
+        try f.write("new", "a.txt", in: f.mac)
+        watcher.note(eventPath: f.macPath("a.txt"))
+        watcher.waitIdle()
+        #expect((timer.delays.first ?? 99) <= 1)
+        timer.fire(watcher)
+        #expect(notices.all.map(\.count) == [1])
+        // Ten seconds later more files change: the timer asks for the rest of the 60 seconds.
+        timer.advance(10)
+        for path in ["b.txt", "c.txt"] {
+            try f.write("new", path, in: f.mac)
+            watcher.note(eventPath: f.macPath(path))
+        }
+        watcher.waitIdle()
+        #expect(abs((timer.delays.last ?? 0) - 50) < 0.001)
+        // More changes in the quiet time make no further timer and no notice; the one trailing
+        // send carries the newest count.
+        timer.advance(20)
+        try f.write("new", "d.txt", in: f.mac)
+        watcher.note(eventPath: f.macPath("d.txt"))
+        watcher.waitIdle()
+        #expect(timer.delays.count == 2)
+        #expect(notices.all.map(\.count) == [1])
+        timer.advance(30)
+        timer.fire(watcher)
+        #expect(notices.all.map(\.count) == [1, 4])
+    }
+
+    @Test func noNoticeGoesOutWhenTheSetDidNotChangeInTheQuietTime() throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        try f.both("one", "a.txt")
+        let timer = ManualTimer()
+        let notices = Notices()
+        let watcher = try make(f, timer: timer, notices)
+        defer { watcher.stop() }
+        try f.write("two", "a.txt", in: f.mac, time: Date())
+        watcher.note(eventPath: f.macPath("a.txt"))
+        watcher.waitIdle()
+        timer.fire(watcher)
+        timer.advance(5)
+        // The file is written again with other text: still one differing file.
+        try f.write("three", "a.txt", in: f.mac, time: Date())
+        watcher.note(eventPath: f.macPath("a.txt"))
+        watcher.waitIdle()
+        timer.advance(60)
+        timer.fire(watcher)
+        #expect(notices.all.map(\.count) == [1])
+    }
+
+    @Test func aReturnToZeroFollowsTheSameRule() throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        try f.both("one", "a.txt")
+        let timer = ManualTimer()
+        let notices = Notices()
+        let watcher = try make(f, timer: timer, notices)
+        defer { watcher.stop() }
+        try f.write("two", "a.txt", in: f.mac, time: Date())
+        watcher.note(eventPath: f.macPath("a.txt"))
+        watcher.waitIdle()
+        timer.fire(watcher)
+        timer.advance(5)
+        try f.write("one", "a.txt", in: f.mac, time: Date())
+        watcher.note(eventPath: f.macPath("a.txt"))
+        watcher.waitIdle()
+        #expect(abs((timer.delays.last ?? 0) - 55) < 0.001)
+        timer.advance(55)
+        timer.fire(watcher)
+        #expect(notices.all.map(\.count) == [1, 0])
+    }
+
+    @Test func buildOutputFoldersAtAnyDepthAreNotCounted() throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let timer = ManualTimer()
+        let notices = Notices()
+        let watcher = try make(f, timer: timer, notices)
+        defer { watcher.stop() }
+        let ignored = [
+            ".build/x.o", "build/x.o", "target/debug/x", "DerivedData/a/b", "dist/x.js",
+            ".next/cache/x", "pkg/__pycache__/x.pyc", "a/b/node_modules/m/x.js", "sub/.build/y",
+        ]
+        for path in ignored {
+            try f.write("new", path, in: f.mac, time: Date())
+            watcher.note(eventPath: f.macPath(path))
+        }
+        watcher.waitIdle()
+        timer.fire(watcher)
+        #expect(notices.all.isEmpty)
+        // The walk leaves them out too, and still counts a normal file.
+        try f.write("new", "src/real.txt", in: f.mac, time: Date())
+        watcher.note(
+            eventPath: f.macPath("src"),
+            flags: FSEventStreamEventFlags(
+                kFSEventStreamEventFlagItemIsDir | kFSEventStreamEventFlagItemCreated))
+        watcher.note(
+            eventPath: f.macPath(""),
+            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs))
+        watcher.waitIdle()
+        timer.advance(60)
+        timer.fire(watcher)
+        #expect(notices.all.map(\.count) == [1])
+        #expect(notices.all.first?.paths.map(\.path) == ["src/real.txt"])
     }
 
     @Test func aReturnToTheBaselineClears() throws {

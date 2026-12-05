@@ -38,7 +38,7 @@ public struct SystemMacCopyTimer: MacCopyTimer {
 /// Watches the Mac's copy of a run's folders while the run is active and tells when it differs
 /// from the copy the run started from (ruling L7, amendment C39).
 ///
-/// FSEvents names the paths that changed. At most once per `interval` (2 seconds) the watcher
+/// FSEvents names the paths that changed. At most once per `interval` (60 seconds, the first notice at once) the watcher
 /// compares each of them with the baseline (`MacCopyCompare`: size and time, then content for
 /// files up to 1 MiB) and sends one `MacCopyChange` when the set of differing files changed
 /// since the last notice, a notice of count 0 when every file went back to its baseline. `.git`,
@@ -55,6 +55,9 @@ public final class MacCopyWatcher: @unchecked Sendable {
 
     /// The most differing paths that are kept.
     public static let defaultMaxTracked = 10_000
+    /// The shortest time between two notices of a run: the first is sent at once, a later one
+    /// carries the newest state and goes out when this time is up (a trailing send).
+    public static let defaultInterval = 60.0
     /// The most entries one walk looks at, over all folders.
     static let maxWalkEntries = 200_000
     /// The longest folder depth a walk follows.
@@ -80,6 +83,12 @@ public final class MacCopyWatcher: @unchecked Sendable {
     private let realRoots: [String]
     private let exclusions: Exclusions
     private let vmLocal: Set<String>
+    /// Folder names left out at any depth, as build output the project's git ignores. The
+    /// watcher does not run `git` and the run's exclusions hold no ignore rule, so this is a fixed list.
+    private static let buildOutputNames: Set<String> = [
+        ".build", "build", "node_modules", "target", "deriveddata", ".git", "dist", ".next",
+        "__pycache__",
+    ]
     private let interval: Double
     private let settle: Double
     private let maxTracked: Int
@@ -111,7 +120,8 @@ public final class MacCopyWatcher: @unchecked Sendable {
     ///   - settle: the wait after the first change before a notice, so a save settles.
     public init(
         runId: RunID, folders: [MacCopyFolder], exclusions: Exclusions,
-        vmLocalNames: [String] = [], interval: Double = 2, settle: Double = 0.5,
+        vmLocalNames: [String] = [], interval: Double = MacCopyWatcher.defaultInterval,
+        settle: Double = 0.5,
         maxTracked: Int = MacCopyWatcher.defaultMaxTracked,
         timer: any MacCopyTimer = SystemMacCopyTimer(), sink: @escaping Sink
     ) {
@@ -293,7 +303,7 @@ public final class MacCopyWatcher: @unchecked Sendable {
     func isIgnored(_ relative: String, isFolder: Bool = false) -> Bool {
         for part in relative.utf8.split(separator: UInt8(ascii: "/")) {
             let name = String(decoding: part, as: UTF8.self).lowercased()
-            if name == ".git" || vmLocal.contains(name) { return true }
+            if Self.buildOutputNames.contains(name) || vmLocal.contains(name) { return true }
         }
         return exclusions.reason(forPath: relative, isFolder: isFolder) != nil
     }
