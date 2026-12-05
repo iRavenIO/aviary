@@ -60,7 +60,7 @@ struct SignInWayRows: View {
                 if let text = model.errorText,
                     terminalWayId == nil || signIn.state != .failed(text)
                 {
-                    Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                    ResultLine(text: text, tone: .failure)
                 }
             }
         }
@@ -111,6 +111,7 @@ struct SignInWayRows: View {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                     HStack(spacing: Tokens.Spacing.s) {
                         Text(way.title).avStyle("body").foregroundStyle(Color.av.textPrimary)
+                        stateChip(way)
                         if model.currentWayId == way.id {
                             Text("Used by default").avStyle("caption")
                                 .foregroundStyle(Color.av.textSecondary)
@@ -133,10 +134,24 @@ struct SignInWayRows: View {
                 form(way)
             } else if isCommand(way), way.state != .stored, !signInActive(way) {
                 Button("Paste a token instead") { openPaste(way) }
-                    .buttonStyle(.link)
+                    .buttonStyle(.chip(selected: false))
                     .disabled(model.isBusy)
                     .accessibilityLabel("Paste a token for \(way.title) instead")
             }
+        }
+        // Each way is a row card; it takes no click of its own, so it does not light up.
+        .rowCardFrame(interactive: false)
+        .background(
+            Color.av.bgRaised,
+            in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous))
+    }
+
+    /// The way's state as a chip; the line under the title says it in full.
+    private func stateChip(_ way: SignInWay) -> some View {
+        switch way.state {
+        case .stored: StateBadge("Stored", tone: Color.av.stateCompleted)
+        case .storedInOldSlot: StateBadge("Old slot", tone: Color.av.degraded)
+        case .empty: StateBadge("Not set", tone: Color.av.textSecondary)
         }
     }
 
@@ -145,45 +160,56 @@ struct SignInWayRows: View {
             if way.state == .stored {
                 note("Sign out of \(way.title)?")
                 Button("Sign out") { Task { await model.confirmRemove() } }
+                    .buttonStyle(.destructivePill(busy: model.isBusy))
                     .accessibilityLabel("Confirm the sign-out of \(way.title)")
             } else {
                 note("Remove the secret in the old slot \(way.credential)?")
                 Button("Remove") { Task { await model.confirmRemove() } }
+                    .buttonStyle(.destructivePill(busy: model.isBusy))
             }
             Button("Cancel") { model.cancelRemove() }
+                .buttonStyle(.secondaryPill)
+                .disabled(model.isBusy)
         } else if signInActive(way) || model.way?.id == way.id {
             // The terminal has its one "Cancel" button, the paste form its "Save" and "Cancel".
             EmptyView()
         } else if way.state == .stored {
             Button("Sign out") { model.askRemove(way: way) }
+                .buttonStyle(.destructivePill)
                 .disabled(model.isBusy)
                 .accessibilityLabel("Sign out of \(way.title)")
         } else {
             if model.linkingWayId == way.id {
+                // G9: the button turns busy and the sentence says what it does.
                 HStack(spacing: Tokens.Spacing.s) {
-                    ProgressView().controlSize(.small)
                     note("Reading the sign-in.")
+                    Button("Use this sign-in") {}
+                        .buttonStyle(.secondaryPill(busy: true))
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Reading the sign-in of \(way.title)")
             } else if isLink(way) {
                 // No paste field: the daemon reads the sign-in this Mac keeps (ruling G5).
                 Button("Use this sign-in") { Task { await model.link(way) } }
+                    .buttonStyle(.secondaryPill)
                     .disabled(model.isBusy)
                     .accessibilityLabel("Use the sign-in of \(way.title)")
             } else if !signInEndedWithoutSuccess(way) {
                 if case .hostCommand(let argv, _) = way.setup {
                     Button("Sign in") { startSignIn(way) }
+                        .buttonStyle(.secondaryPill)
                         .disabled(model.isBusy)
                         .help("Runs \(argv.joined(separator: " ")) in a terminal here.")
                         .accessibilityLabel("Sign in with \(way.title)")
                 } else {
                     Button(way.state == .empty ? "Set" : "Change") { model.openWay(way) }
+                        .buttonStyle(.secondaryPill)
                         .disabled(model.isBusy)
                 }
             }
             if way.state == .storedInOldSlot {
                 Button("Remove") { model.askRemove(way: way) }
+                    .buttonStyle(.destructivePill)
                     .disabled(model.isBusy)
             }
         }
@@ -196,15 +222,14 @@ struct SignInWayRows: View {
             SignInTerminal(model: signIn, way: way, onCancel: { terminalWayId = nil })
                 .id(runCount)
         case .storing:
-            HStack(spacing: Tokens.Spacing.s) {
-                ProgressView().controlSize(.small)
-                note("Storing the sign-in.")
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Storing the sign-in")
+            LoadingStateView(sentence: "Storing the sign-in.")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Storing the sign-in")
         case .stored:
             // The row's own line says so once the list is refreshed.
-            if way.state != .stored { note("Signed in with \(way.title).") }
+            if way.state != .stored {
+                ResultLine(text: "Signed in with \(way.title).", tone: .success)
+            }
         case .ended:
             retry(way, "No token was read.")
         case .endedWithoutStoring(let code):
@@ -235,8 +260,9 @@ struct SignInWayRows: View {
 
     private func retry(_ way: SignInWay, _ text: String) -> some View {
         HStack(spacing: Tokens.Spacing.s) {
-            note(text)
+            ResultLine(text: text, tone: .failure)
             Button("Try again") { startSignIn(way) }
+                .buttonStyle(.secondaryPill)
                 .disabled(model.isBusy)
                 .accessibilityLabel("Try the sign-in with \(way.title) again")
         }
@@ -247,13 +273,14 @@ struct SignInWayRows: View {
             note(isCommand(way) ? "Paste the token the command printed." : "Paste the secret.")
             @Bindable var bound = model
             SecureField("Secret", text: $bound.secret)
-                .textFieldStyle(.roundedBorder)
+                .aviaryField()
                 .frame(maxWidth: PageLayout.columnMinWidth)
                 .accessibilityLabel("Secret for \(way.title)")
             HStack(spacing: Tokens.Spacing.s) {
                 Button("Save") { Task { await model.save() } }
-                    .disabled(model.isBusy)
+                    .buttonStyle(.primaryPill(busy: model.isBusy))
                 Button("Cancel") { model.openWay(nil) }
+                    .buttonStyle(.secondaryPill)
                     .disabled(model.isBusy)
             }
         }

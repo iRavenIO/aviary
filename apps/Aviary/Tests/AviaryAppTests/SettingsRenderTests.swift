@@ -40,7 +40,7 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suite) }
         try render(
             SettingsPage(model: model, loginItem: FakeLoginItem(), defaults: defaults),
-            name: "settings", scheme: scheme, height: 1100)
+            name: "settings", scheme: scheme, height: 1300)
     }
 
     private func renderPage(_ model: AppModel, name: String, scheme: ColorScheme) throws {
@@ -48,7 +48,7 @@ import Testing
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let page = SettingsPage(model: model, loginItem: FakeLoginItem(), defaults: defaults)
-        try render(page, name: name, scheme: scheme, height: 1100)
+        try render(page, name: name, scheme: scheme, height: 1300)
         try render(
             page, name: "\(name)-narrow", scheme: scheme, width: PageFixture.narrowWidth,
             height: 1300)
@@ -72,7 +72,7 @@ import Testing
         let model = try await ModelFixture.model(configFileExists: true)
         try render(
             SettingsPage(model: model, loginItem: fake, defaults: defaults),
-            name: "settings-approval", scheme: .dark, height: 1100)
+            name: "settings-approval", scheme: .dark, height: 1300)
         #expect(fake.calls.isEmpty)
         #expect(AppPresence.hideFromDock(in: defaults))
     }

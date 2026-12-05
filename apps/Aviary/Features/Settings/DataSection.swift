@@ -26,14 +26,20 @@ struct DataSection: View {
                         guard !clear.isWorking else { return }
                         confirming = true
                     }
-                    .disabled(endedCount == 0 || clear.isWorking)
+                    .buttonStyle(.destructivePill(busy: clear.isWorking))
+                    .disabled(endedCount == 0 && !clear.isWorking)
                 }
                 .frame(minHeight: Tokens.RowHeight.tableRow)
+                // G9: the step while it works, then one line that says what happened.
                 if let status = clear.statusText {
-                    Text(status)
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if case .finished(_, let failed, _) = clear.phase {
+                        ResultLine(text: status, tone: failed == 0 ? .success : .failure)
+                    } else {
+                        Text(status)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Text("Active runs are never deleted. Images are deleted on the Images page.")
                     .avStyle("caption")

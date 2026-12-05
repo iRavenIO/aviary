@@ -128,6 +128,7 @@ struct SettingsPage: View {
                 "Open at login",
                 isOn: Binding(get: { openAtLogin }, set: { setOpenAtLogin($0) })
             )
+            .toggleStyle(.aviary)
             Toggle(
                 "Hide from the Dock when no window is open",
                 isOn: Binding(
@@ -137,14 +138,15 @@ struct SettingsPage: View {
                         defaults.set(value, forKey: AppPresence.hideFromDockKey)
                     })
             )
+            .toggleStyle(.aviary)
             if let message = loginMessage {
                 HStack(spacing: Tokens.Spacing.m) {
-                    Text(message).avStyle("caption").foregroundStyle(Color.av.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // G9: the outcome of the switch as one result line.
+                    ResultLine(text: message, tone: loginError == nil ? .neutral : .failure)
                     Button("Open Login Items Settings") {
                         LiveLoginItemControl.openSystemSettings()
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                 }
             }
         }
@@ -216,7 +218,9 @@ struct SettingsPage: View {
                 }
             }
             Spacer(minLength: Tokens.Spacing.m)
-            Button(button, action: action).disabled(!enabled)
+            Button(button, action: action)
+                .buttonStyle(.secondaryPill)
+                .disabled(!enabled)
         }
         .frame(minHeight: Tokens.RowHeight.tableRow)
         .padding(.vertical, Tokens.Spacing.s)

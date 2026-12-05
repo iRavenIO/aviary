@@ -20,23 +20,33 @@ struct MenuBarPopover: View {
             Divider().overlay(Color.av.separator)
             rows
             Divider().overlay(Color.av.separator)
-            VStack(spacing: 0) {
-                ForEach(actions) { action in
-                    MenuBarActionRow(action: action)
+            // The actions as pills, two to a line; "Open Aviary" is the main one.
+            Grid(
+                horizontalSpacing: Tokens.Spacing.s, verticalSpacing: Tokens.Spacing.s
+            ) {
+                ForEach(Array(stride(from: 0, to: actions.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        ForEach(actions[start..<min(start + 2, actions.count)]) { action in
+                            MenuBarActionRow(action: action, primary: action.id == "open")
+                        }
+                    }
                 }
             }
-            .padding(Tokens.Spacing.xs)
+            .padding(Tokens.Spacing.m)
         }
         .frame(width: 400)
         .background(Color.av.bgPopover)
     }
 
     // Spec is silent: height of the rows area when no run is active.
+    // Spec is silent: the side of the raven in the header.
+    private static let ravenSide = 22.0
     private static let emptyRowsHeight = 56.0
     private static let maxRows = 5
 
     private var header: some View {
         HStack(spacing: Tokens.Spacing.s) {
+            RavenMark().frame(width: Self.ravenSide, height: Self.ravenSide)
             Text("Aviary, \(model.activeRunCount) active")
                 .font(Font.av(Tokens.textStyle("bodyStrong")))
                 .foregroundStyle(Color.av.textPrimary)
@@ -55,7 +65,7 @@ struct MenuBarPopover: View {
                 .foregroundStyle(Color.av.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: Self.emptyRowsHeight)
         } else {
-            VStack(spacing: 0) {
+            VStack(spacing: Tokens.Spacing.xs) {
                 ForEach(active, id: \.id) { run in
                     HStack(spacing: Tokens.Spacing.s) {
                         Circle().fill(Color.av.stateRunning).frame(width: 8, height: 8)
@@ -71,12 +81,19 @@ struct MenuBarPopover: View {
                             .font(Font.av(Tokens.textStyle("caption")))
                             .foregroundStyle(Color.av.textSecondary)
                     }
-                    .padding(.horizontal, Tokens.Spacing.m)
+                    // A row card; it takes no click, so it does not light up. The card keeps
+                    // the row height of an active run.
+                    .rowCardFrame(interactive: false)
+                    .background(
+                        Color.av.bgRaised,
+                        in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
+                    )
                     .frame(height: Tokens.RowHeight.sidebarActiveRun)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.vertical, Tokens.Spacing.xs)
+            .padding(.horizontal, Tokens.Spacing.s)
+            .padding(.vertical, Tokens.Spacing.s)
         }
     }
 
@@ -130,35 +147,30 @@ struct MenuBarPopover: View {
 
 private struct MenuBarActionRow: View {
     let action: MenuBarPopover.Action
-    @State private var hovered = false
+    let primary: Bool
 
     var body: some View {
-        Button {
+        let button = Button {
             action.run()
         } label: {
             HStack(spacing: Tokens.Spacing.s) {
                 Image(systemName: action.symbol)
                     .frame(width: 18)
-                    .foregroundStyle(Color.av.textSecondary)
                 Text(action.title)
-                    .font(Font.av(Tokens.textStyle("body")))
-                    .foregroundStyle(Color.av.textPrimary)
                 Spacer(minLength: 0)
+                // The pill gives the colour, so the shortcut keeps 4.5 to 1 on either kind.
                 Text("\u{2318}" + action.shortcut.character.uppercased())
                     .font(Font.av(Tokens.textStyle("caption")))
-                    .foregroundStyle(Color.av.textTertiary)
             }
-            .padding(.horizontal, Tokens.Spacing.s)
-            .frame(height: Tokens.RowHeight.sidebarItem)
-            .background(
-                hovered ? Color.av.accentMuted : Color.clear,
-                in: RoundedRectangle(cornerRadius: Tokens.Radius.pill)
-            )
+            .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .keyboardShortcut(action.shortcut, modifiers: .command)
-        .onHover { hovered = $0 }
+        if primary {
+            button.buttonStyle(.primaryPill)
+        } else {
+            button.buttonStyle(.secondaryPill)
+        }
     }
 }
 

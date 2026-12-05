@@ -36,6 +36,7 @@ struct SignInTerminal: View {
                     model.cancel()
                     onCancel()
                 }
+                .buttonStyle(.secondaryPill)
                 .accessibilityLabel("Cancel the sign-in")
             }
         }
