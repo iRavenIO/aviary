@@ -637,13 +637,14 @@ State of the premium plan (keep this list current):
   `anthropic-account`, B13). Known limits of the reviews: copies of a secret in a request
   string are not wiped (as before); the real Keychain was never read.
 - Phase B, the look: D1 (tokens), D2 (shared components, with B+1), D3 (sidebar with groups,
-  tiles and the rail) and D4 (Dashboard, Images, Settings, Setup, menu bar) are done and
-  pushed. Next D5 in three tasks: (a) run list, run header, Terminal tab in one framed card,
-  shell panel; (b) the session panel with model, context use and the effort bar on top and
-  the rest in closed groups, fields with borders in the Settings tab and "Allow host", the
-  cost mark; (c) Preen's map in the Network tab and the Context tab's meter and row cards.
-  Then D6 and B+2 (Review, leftovers, busy states) and amendment C55 for the changed spec
-  values (sections 4.1 to 4.5, 5.1).
+  tiles and the rail), D4 (Dashboard, Images, Settings, Setup, menu bar) and D5 (run list,
+  Terminal tab as one card, the session panel with model, context use and effort bar, Preen's
+  map in the Network tab, the Context tab's meter) are done and pushed. Next: D6 (Review, the
+  Changes, Memory and background task views), then B+2 (busy states and end lines), then
+  amendment C55 for the changed spec values (sections 4.1 to 4.5, 5.1, and the map's land
+  border of C40, removed to match Preen).
+- The map, open: the live map rings each place every 4 to 8 seconds, because the tab passes
+  no request times. Better: ring at a new request from the network events (B+2).
 - Open for B+2 (G9), from the builders' reports: `ClearRunsModel` should give the tone of
   its result; `CredentialsModel` needs a success text after save, link and sign-out, and
   should tell an error from a notice; `SetupModel` needs a "checking" state.
