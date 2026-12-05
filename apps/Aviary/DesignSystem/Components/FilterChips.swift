@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Like the tab bar, smaller: used for All / Active / Completed / Failed (4.6).
+/// Like the tab bar, smaller: used for All / Active / Completed / Failed (4.6). Each option is
+/// a button in the `chip` style of the refresh.
 public struct FilterChips<ID: Hashable & Sendable>: View {
     let options: [(id: ID, title: String)]
     @Binding var selection: ID
@@ -14,26 +15,19 @@ public struct FilterChips<ID: Hashable & Sendable>: View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(options, id: \.id) { option in
                 let selected = option.id == selection
-                Button {
+                Button(option.title) {
                     selection = option.id
-                } label: {
-                    Text(option.title)
-                        .font(Font.av(Tokens.textStyle("caption")))
-                        .foregroundStyle(
-                            selected ? Color.av.textPrimary : Color.av.textSecondary
-                        )
-                        .padding(.horizontal, Tokens.Spacing.s)
-                        .padding(.vertical, Tokens.Spacing.xs)
-                        .background(
-                            selected ? Color.av.accentSelected : Color.clear, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.chip(selected: selected))
                 .accessibilityLabel(option.title)
                 .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(Tokens.Spacing.xs)
         .background(Color.av.bgCard, in: Capsule())
+        .overlay(
+            Capsule().strokeBorder(Color.av.separator, lineWidth: PillTabBarMetrics.trackBorder)
+        )
     }
 }
 

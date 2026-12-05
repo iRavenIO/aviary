@@ -1,7 +1,16 @@
 import SwiftUI
 
-/// The first row of a page (ruling G4): the title in the `title` style, an optional line under
-/// it, and an optional view at the right end, such as a state badge.
+/// The sizes the page top reads (design refresh plan, section 3.3).
+enum PageTitleMetrics {
+    static let titleStyle = "pageTitle"
+    static let subtitleStyle = "pageSubtitle"
+    static let lineSpacing = Tokens.Spacing.xs
+    static let actionSpacing = Tokens.Spacing.s
+}
+
+/// The first row of a page (ruling G4, design refresh plan section 3.3): the large title in
+/// the `pageTitle` style, an optional line under it in `pageSubtitle`, and the actions at the
+/// top right, such as a state badge or pill buttons.
 public struct PageTitleRow<Trailing: View>: View {
     let title: String
     let subtitle: String?
@@ -14,21 +23,22 @@ public struct PageTitleRow<Trailing: View>: View {
     }
 
     public var body: some View {
-        HStack(alignment: .center, spacing: Tokens.Spacing.m) {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+        // The actions sit on the title's first baseline, at the top right.
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.m) {
+            VStack(alignment: .leading, spacing: PageTitleMetrics.lineSpacing) {
                 Text(title)
-                    .avTextStyle("title")
+                    .avTextStyle(PageTitleMetrics.titleStyle)
                     .foregroundStyle(Color.av.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle)
-                        .avTextStyle("caption")
+                        .avTextStyle(PageTitleMetrics.subtitleStyle)
                         .foregroundStyle(Color.av.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: Tokens.Spacing.m)
-            trailing
+            HStack(spacing: PageTitleMetrics.actionSpacing) { trailing }
         }
     }
 }
@@ -43,10 +53,14 @@ extension PageTitleRow where Trailing == EmptyView {
     PreviewPanel(scheme: .dark) {
         PageTitleRow("Dashboard", subtitle: "2 runs now") {
             StateBadge("Running", tone: Color.av.stateRunning)
+            Button("Start a run") {}.buttonStyle(.primaryPill)
         }
+        .pageColumn()
     }
 }
 
 #Preview("PageTitleRow · Light") {
-    PreviewPanel(scheme: .light) { PageTitleRow("Settings", subtitle: "Version 0.1.0") }
+    PreviewPanel(scheme: .light) {
+        PageTitleRow("Settings", subtitle: "Version 0.1.0").pageColumn()
+    }
 }

@@ -15,30 +15,69 @@ public enum PageLayout {
     public static let cardBorder = 1.0
     // Spec is silent: the edge of a card that carries a warning.
     public static let noticeBorder = 1.5
+    /// Design refresh plan, section 3.3: the glow behind the page top fades out within this
+    /// distance of the top left corner, so the cards and tables below keep a calm ground.
+    public static let glowRadius = 320.0
+}
+
+/// The sizes a page card reads (design refresh plan, section 3.1): radius 16, a padding of
+/// 16 and a 1 pt edge. The density of the content inside stays.
+enum CardMetrics {
+    static let radius = Tokens.Radius.card
+    static let padding = Tokens.Spacing.l
+    static let edgeWidth = PageLayout.cardBorder
+    static let noticeWidth = PageLayout.noticeBorder
+}
+
+/// The soft violet glow behind the top of a page (design refresh plan, section 3.3). It
+/// takes no click and no room.
+public struct PageGlow: View {
+    public init() {}
+
+    public var body: some View {
+        RadialGradient(
+            colors: [Color.av.glow, .clear], center: .topLeading, startRadius: 0,
+            endRadius: PageLayout.glowRadius
+        )
+        .frame(height: PageLayout.glowRadius)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 extension View {
-    /// The look of every card of a page: padded, on `bgCard`, with a hairline edge or the
-    /// colour of a warning.
+    /// The look of every card of a page: padded, on `bgCard`, with the light top edge of the
+    /// refresh (`edgeGradient`) or the colour of a warning.
     public func pageCard(border: Color? = nil) -> some View {
-        self
-            .padding(Tokens.Spacing.l)
+        let shape = RoundedRectangle(cornerRadius: CardMetrics.radius, style: .continuous)
+        return
+            self
+            .padding(CardMetrics.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
-            .overlay(
-                RoundedRectangle(cornerRadius: Tokens.Radius.card)
-                    .strokeBorder(
-                        border ?? Color.av.separator,
-                        lineWidth: border == nil ? PageLayout.cardBorder : PageLayout.noticeBorder)
-            )
+            .background(Color.av.bgCard, in: shape)
+            .overlay {
+                if let border {
+                    shape.strokeBorder(border, lineWidth: CardMetrics.noticeWidth)
+                } else {
+                    shape.strokeBorder(Color.av.edgeGradient, lineWidth: CardMetrics.edgeWidth)
+                }
+            }
     }
 
     /// A page's content: padded like the content area (4.5), as wide as the page (ruling H4),
-    /// and placed at the top left.
+    /// placed at the top left, with the glow behind its top only.
     public func pageColumn() -> some View {
         self
             .padding(Tokens.Spacing.contentPadding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .pageGlow()
+    }
+
+    /// The glow behind the top of a page. A page that does not use `pageColumn` (the trace, a
+    /// table) leaves it out.
+    public func pageGlow() -> some View {
+        background(alignment: .top) { PageGlow() }
     }
 
     /// A long line of body text: no wider than `PageLayout.readableWidth`, at the left.

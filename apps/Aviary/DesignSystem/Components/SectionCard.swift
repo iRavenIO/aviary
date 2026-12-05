@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// A card with one subject (ruling G4): a section title in the `section` style, an optional
-/// view at the right of the title (a link or a button), and the content below.
+/// view at the right of the title (a link or a button), and the content below. The frame is
+/// the refresh's card (`pageCard`: radius 16, the light top edge); the content keeps its
+/// density.
 public struct SectionCard<Accessory: View, Content: View>: View {
     let title: String
     let accessory: Accessory
