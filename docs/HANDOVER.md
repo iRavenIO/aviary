@@ -506,8 +506,23 @@ to it, and Option-drag selects locally (amendment C40, which changes ruling E75)
 scrolls; the terminal view takes dropped files and pictures; the map has its own tokens;
 Timeline and Network show the newest row on top with a time rail. Nothing of it was run in
 the real app or with a real VM; see section 22 of `docs/owner-test-plan.md`.
-`docs/plans/context-plan.md` is a plan only and waits for the owner's five answers (its
-section 9); do not build it before.
+On 5 December 2026, wave 13 (`docs/plans/m5-wave13-plan.md`, rulings M1 to M9). Ports of
+the VM on the Mac (`run.ports`, `-p`; loopback only; guest vsock port 1018, guest protocol
+5; XPC protocol 17; amendment C41). A firewall by domain, address, range and country,
+decided in av-injector on the real address after `netcheck.Guard`
+(`run.network.blockAddresses`, `run.network.blockCountries` with the default `["KP"]`;
+the daemon turns countries into ranges from the country table, whose reader now lives in
+`AviaryKit`; amendment C42). Bypass hosts (`run.network.tlsPassthrough`, port 443 only,
+not inspected, no credential; amendment C43, which reopens a point of ADR 0006). The
+Settings tab has the groups Firewall and Ports. A race in standby (a late resume right
+after the clock's pause) and the time limit of the diff helper under load were fixed on
+the way. The guest binary changed, so the images are built again. Nothing of it was run
+in the real app or with a real VM; see section 23 of `docs/owner-test-plan.md`.
+
+The owner answered `docs/plans/context-plan.md` on 5 December 2026 (its section 10) and
+gave a standing go-ahead for all four stages (`.claude/rules/project.md`). Order from
+here: stage 1 of the context plan, stage 2, wave 14, stage 3, stage 4, then waves 15 and
+16. A stage's state is written here when it ends or when the usage mark stops the work.
 
 ### Next steps, in order
 

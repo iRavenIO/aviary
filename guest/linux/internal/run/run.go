@@ -95,6 +95,10 @@ type Config struct {
 	ShellFirstFrameWait time.Duration
 	ShellHangupWait     time.Duration
 	ShellWriteWait      time.Duration
+	// ForwardFirstFrameWait and ForwardDialWait override the forward
+	// constants (forward.go); zero keeps them.
+	ForwardFirstFrameWait time.Duration
+	ForwardDialWait       time.Duration
 }
 
 type state int
@@ -126,7 +130,8 @@ type Runner struct {
 	// new shell from then on (ruling J1).
 	agentDone bool
 
-	shells shellSet
+	shells   shellSet
+	forwards forwardSet
 }
 
 // New returns a Runner. Host, Terminals and a default for every other field
@@ -171,6 +176,12 @@ func New(cfg Config) *Runner {
 	}
 	if cfg.ShellWriteWait <= 0 {
 		cfg.ShellWriteWait = ShellWriteWait
+	}
+	if cfg.ForwardFirstFrameWait <= 0 {
+		cfg.ForwardFirstFrameWait = ForwardFirstFrameWait
+	}
+	if cfg.ForwardDialWait <= 0 {
+		cfg.ForwardDialWait = ForwardDialWait
 	}
 	return &Runner{cfg: cfg, hub: newHub(cfg.HeldOutput, cfg.Log)}
 }
@@ -550,6 +561,7 @@ func (r *Runner) signal(sig syscall.Signal, all bool) error {
 // not wait for the agent; it waits a bounded time for the shells.
 func (r *Runner) Stop() {
 	r.endShells()
+	r.endForwards()
 	r.mu.Lock()
 	pgid := r.pgid
 	r.mu.Unlock()

@@ -180,6 +180,25 @@ public struct RunConfigResolver: Sendable {
                 return ConfigLoader.inFileOrder(findings)
             }
         }
+        // The ports and the blocked countries of the Run level replace the lower levels' lists,
+        // and blocked addresses add up over the levels (amendments C41, C42): check the lists
+        // of the whole. The union of blocked addresses is held to the same limit as one list.
+        var listFindings: [Diagnostic] = []
+        let portsPath = KeyPath(keys: "run", "ports")
+        if let ports = tree.node(at: portsPath) {
+            listFindings += PortChecks.checkList(portsPath, ports)
+        }
+        let addressesPath = KeyPath(keys: "run", "network", "blockAddresses")
+        if let addresses = tree.node(at: addressesPath) {
+            listFindings += FirewallChecks.checkAddresses(addressesPath, addresses)
+        }
+        let countriesPath = KeyPath(keys: "run", "network", "blockCountries")
+        if let countries = tree.node(at: countriesPath) {
+            listFindings += FirewallChecks.checkCountries(countriesPath, countries)
+        }
+        if !listFindings.isEmpty {
+            return ConfigLoader.inFileOrder(listFindings)
+        }
         let gate =
             VersionGate.check(gateRoot(kind: .global, entries: globalPart, mark: tree.mark))
             + VersionGate.check(gateRoot(kind: .project, entries: imagePart, mark: tree.mark))

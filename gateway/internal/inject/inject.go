@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gitlab.com/koushamad/aviary/gateway/internal/firewall"
 	"gitlab.com/koushamad/aviary/gateway/internal/netcheck"
 	"gitlab.com/koushamad/aviary/gateway/internal/policy"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
@@ -138,12 +139,22 @@ type Server struct {
 	sem     chan struct{}
 	ids     atomic.Uint64
 
-	// slots and guard are set once, before st is first stored, and only
+	// slots, guard and fw are set once, before st is first stored, and only
 	// read after that.
 	slots   map[string]*slot
 	needles [][]byte
 	guard   *netcheck.Guard
-	st      atomic.Pointer[state]
+	fw      *firewall.Set
+	// bypass is the bypass list of the start frame (ruling M7), set with
+	// guard and fw.
+	bypass []string
+	st     atomic.Pointer[state]
+
+	// nat64 holds the network's NAT64 prefixes, learned for the firewall
+	// until nat64Until (review 2, M-1).
+	nat64Mu    sync.Mutex
+	nat64      []netip.Prefix
+	nat64Until time.Time
 
 	mu      sync.Mutex
 	open    map[net.Conn]struct{}
@@ -233,14 +244,28 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 		return ErrConfigFirst
 	}
 	allow, err := s.configure(cfg)
+	expected := cfg.BlockRanges
 	cfg.Wipe()
 	if err != nil {
 		return err
 	}
 
-	m, err = wire.ReadMessage(cr, wire.ControlChannel)
-	if err != nil {
-		return controlError(err)
+	// The run's firewall ranges come between the config and the start, in
+	// order (ruling M4). A part out of order or out of form fails the run.
+	var blocks firewall.Builder
+	for {
+		m, err = wire.ReadMessage(cr, wire.ControlChannel)
+		if err != nil {
+			return controlError(err)
+		}
+		br, isBlock := m.(wire.BlockRanges)
+		if !isBlock {
+			break
+		}
+		if err := blocks.Add(br); err != nil {
+			s.log.Error("block-ranges refused", "reason", err.Error())
+			return fmt.Errorf("%w: %w", ErrControlFrame, err)
+		}
 	}
 	start, ok := m.(wire.Start)
 	if !ok {
@@ -254,6 +279,13 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 	if err != nil {
 		return err
 	}
+	fw, err := blocks.Finish(expected)
+	if err != nil {
+		s.log.Error("block-ranges refused", "reason", err.Error())
+		return fmt.Errorf("%w: %w", ErrControlFrame, err)
+	}
+	s.fw = fw
+	s.bypass = append([]string(nil), start.Policy.Bypass...)
 	s.st.Store(newState(p))
 	s.log.Info("started", "slots", len(s.slots), "rules", len(p.Rules))
 
@@ -279,6 +311,11 @@ func (s *Server) controlLoop(cr *wire.Reader) error {
 			return ErrSecondConfig
 		case wire.Start:
 			return ErrSecondStart
+		case wire.BlockRanges:
+			// The firewall holds for the whole run (ruling M4); a part after
+			// the start is refused and fails the run.
+			s.log.Error("block-ranges refused", "reason", "after the start")
+			return fmt.Errorf("%w: block-ranges after the start", ErrControlFrame)
 		default:
 			wipeMessage(m)
 			return ErrControlFrame
@@ -415,6 +452,12 @@ func (s *Server) addRule(r wire.Rule) {
 		s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
 		return
 	}
+	// Review 3, A-L3: a limit for a bypass host could never hold, as at the
+	// start (wire.BypassConflict); av-proxy refuses the same rule.
+	if why := wire.BypassConflict(r, s.bypass); why != "" {
+		s.log.Error("allow-rule refused", "reason", why, "rule", r.ID)
+		return
+	}
 	next := old.pol
 	next.Rules = make([]policy.Rule, 0, len(old.pol.Rules)+1)
 	next.Rules = append(next.Rules, old.pol.Rules...)
@@ -440,6 +483,11 @@ func (s *Server) setMode(m wire.SetMode) error {
 	old := s.st.Load()
 	repl := make([]policy.Rule, 0, len(m.AgentRules))
 	for _, r := range m.AgentRules {
+		// Review 3, A-M1: the agent's rules meet the bypass list as at the
+		// start.
+		if why := wire.BypassConflict(r, s.bypass); why != "" {
+			return errors.New(why)
+		}
 		repl = append(repl, ruleFromWire(r))
 	}
 	rules, err := policy.ReplaceRules(old.pol.Rules, repl, old.added)

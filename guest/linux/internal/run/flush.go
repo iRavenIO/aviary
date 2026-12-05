@@ -78,6 +78,8 @@ func (r *Runner) Flush(m proto.Flush) (proto.Flushed, error) {
 	// No shell runs while the run's processes are frozen, and none starts
 	// after (ruling J1).
 	r.endShells()
+	// No forwarded connection either (ruling M1).
+	r.endForwards()
 	ops := r.cfg.Flush
 	if ops == nil {
 		return proto.Flushed{Token: m.Token}, nil

@@ -6,6 +6,6 @@ run:
     tlsPassthrough:
       - "*.bank.example"
     quic: true
-# run.network.tlsPassthrough and quic beside run.network.mode: allowlist.
-# expect: 6:5 run.network.tlsPassthrough related 5
+# run.network.quic beside run.network.mode: allowlist. tlsPassthrough applies in allowlist
+# mode too since amendment C43, so it is not reported.
 # expect: 8:5 run.network.quic related 5

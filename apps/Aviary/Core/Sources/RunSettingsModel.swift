@@ -54,6 +54,11 @@ public enum RunSettingsText {
         case .vmMemory: "Memory"
         case .networkMode: "Mode"
         case .networkAllow: "Allowed hosts"
+        case .networkDeny: "Blocked domains"
+        case .networkBlockAddresses: "Blocked addresses"
+        case .networkBlockCountries: "Blocked countries"
+        case .networkTLSPassthrough: "Bypass hosts"
+        case .ports: "Ports"
         case .filesystemMode: "Folder access"
         case .filesystemVolumes: "Further folders"
         case .image: "Image"
@@ -71,11 +76,13 @@ public enum RunSettingsText {
     }
 }
 
-/// The groups of the tab, in their order. Ports and the firewall come in wave 13.
+/// The groups of the tab, in their order. Ports and Firewall are ruling M8 of wave 13.
 public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
     case agent = "Agent"
     case virtualMachine = "Virtual machine"
     case network = "Network"
+    case firewall = "Firewall"
+    case ports = "Ports"
     case folders = "Folders"
     case image = "Image"
 
@@ -86,6 +93,10 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
         case .agentModel, .agentEffort, .agentPermissions: .agent
         case .vmProfile, .vmCpus, .vmMemory: .virtualMachine
         case .networkMode, .networkAllow: .network
+        case .networkDeny, .networkBlockAddresses, .networkBlockCountries,
+            .networkTLSPassthrough:
+            .firewall
+        case .ports: .ports
         case .filesystemMode, .filesystemVolumes: .folders
         case .image: .image
         }
@@ -110,6 +121,8 @@ public enum RunSettingControl: Equatable, Sendable {
     case stepper(range: ClosedRange<Int>, unit: String?, value: Int, changed: Bool)
     /// The list of further folders with Add and Remove.
     case folders
+    /// A list of the Ports or Firewall group with Add and Remove (ruling M8).
+    case list(RunSettingListKind)
 }
 
 /// One row as the tab draws it.
@@ -140,14 +153,18 @@ public struct RunSettingChoices: Equatable, Sendable {
     public var models: [String]
     public var efforts: [String]
     public var profiles: [String]
+    /// The countries the blocked-countries picker offers, from the country table's names.
+    public var countries: [RunSettingCountry]
 
     public init(
         models: [String] = [], efforts: [String] = [],
-        profiles: [String] = RunSettingChoices.builtInProfiles
+        profiles: [String] = RunSettingChoices.builtInProfiles,
+        countries: [RunSettingCountry] = []
     ) {
         self.models = models
         self.efforts = efforts
         self.profiles = profiles
+        self.countries = countries
     }
 }
 
@@ -307,6 +324,206 @@ public final class RunSettingsModel {
         }
     }
 
+    // MARK: Ports and Firewall (ruling M8)
+
+    /// True when a list of the Ports or Firewall group can be saved for the project.
+    public func canEdit(_ key: RunSettingKey) -> Bool {
+        key.isList && key != .filesystemVolumes && key != .networkAllow
+            && row(key)?.savable == true && key.isSavable
+    }
+
+    /// The list the controls of `key` edit: the project file's list. For a key whose highest
+    /// level wins (`keepsEmptyList`, the blocked countries) a project that does not set it yet
+    /// starts from the run's list, so adding a country keeps the default and removing the last
+    /// one saves an empty list that lifts it (ruling M4).
+    public func editableList(_ key: RunSettingKey) -> [String] {
+        guard let row = row(key) else { return [] }
+        if let saved = row.projectValues { return saved }
+        return key.keepsEmptyList ? (row.values ?? []) : []
+    }
+
+    /// The most entries the project's list of `key` may hold.
+    public static func limit(of key: RunSettingKey) -> Int {
+        switch key {
+        case .ports: ProjectSettingLimits.maxPorts
+        case .networkBlockAddresses: ProjectSettingLimits.maxBlockAddresses
+        case .networkBlockCountries: ProjectSettingLimits.maxBlockCountries
+        case .filesystemVolumes: ProjectSettingLimits.maxVolumes
+        default: ProjectSettingLimits.maxHostPatterns
+        }
+    }
+
+    /// The entries of a Firewall list: the project's list, each with Remove, then the entries
+    /// of the run that the project's list does not hold (from another level or this run only).
+    public func entries(_ key: RunSettingKey, countries: [RunSettingCountry] = [])
+        -> [RunSettingEntry]
+    {
+        let editable = canEdit(key) ? editableList(key) : []
+        let running = row(key)?.values ?? []
+        var out = editable.map {
+            RunSettingEntry(
+                value: $0, title: entryTitle(key: key, $0, countries: countries),
+                removable: true,
+                note: running.contains($0) ? nil : RunSettingsText.fromNextStart)
+        }
+        for value in running where !editable.contains(value) {
+            out.append(
+                RunSettingEntry(
+                    value: value, title: entryTitle(key: key, value, countries: countries),
+                    removable: false))
+        }
+        return out
+    }
+
+    /// The forwarded ports: those of the run with their newest live state from the run's
+    /// events (the highest event id wins), then those saved for the next start.
+    public func portEntries(events: [Event]) -> [RunSettingEntry] {
+        var latest: [Int: (id: Int, state: PortForwardState)] = [:]
+        for event in events {
+            guard let state = PortForwardState(event: event), state.runId == runId else { continue }
+            if let known = latest[state.macPort], known.id > event.id { continue }
+            latest[state.macPort] = (event.id, state)
+        }
+        let editable = canEdit(.ports) ? editableList(.ports) : []
+        let running = row(.ports)?.values ?? []
+        var out: [RunSettingEntry] = []
+        for value in running {
+            let port = RunSettingPort(entry: value)
+            let state = port.flatMap { latest[$0.macPort]?.state }
+            out.append(
+                RunSettingEntry(
+                    value: value, title: port?.title ?? RunSettingsText.middleCut(value),
+                    removable: editable.contains(value),
+                    note: state.map(RunSettingsText.portState) ?? RunSettingsText.noStateYet,
+                    isProblem: state.map { $0.state == .inUse || $0.state == .failed } ?? false))
+        }
+        for value in editable where !running.contains(value) {
+            out.append(
+                RunSettingEntry(
+                    value: value,
+                    title: RunSettingPort(entry: value)?.title ?? RunSettingsText.middleCut(value),
+                    removable: true, note: RunSettingsText.fromNextStart))
+        }
+        return out
+    }
+
+    /// Adds a typed host or address to a Firewall list and saves the whole list. A wrong form,
+    /// a duplicate or one more than the limit is refused here, before the call; the daemon
+    /// checks the form again and its refusal shows on the row.
+    public func addEntry(_ key: RunSettingKey, _ text: String) async {
+        guard canEdit(key), key != .ports, key != .networkBlockCountries, savingKey == nil
+        else { return }
+        rowErrors[key] = nil
+        let entry = text.trimmingCharacters(in: .whitespaces)
+        guard !entry.isEmpty else { return }
+        if key == .networkBlockAddresses {
+            guard entry.utf8.count <= ProjectSettingLimits.maxEntryBytes,
+                !ProjectSettingLimits.hasControl(entry),
+                !entry.contains(where: \.isWhitespace)
+            else {
+                rowErrors[key] = RunSettingsText.notAnAddress(entry)
+                return
+            }
+        } else if !ProjectSettingLimits.isHostPatternForm(entry) {
+            rowErrors[key] = RunSettingsText.notAHost(entry)
+            return
+        }
+        await append(key, entry)
+    }
+
+    /// Adds a country chosen from the list and saves the whole list.
+    public func addCountry(_ code: String) async {
+        let key = RunSettingKey.networkBlockCountries
+        guard canEdit(key), savingKey == nil else { return }
+        rowErrors[key] = nil
+        guard RunSettingCountries.isCode(code) else {
+            rowErrors[key] = RunSettingsText.notACountry(code)
+            return
+        }
+        await append(key, code)
+    }
+
+    /// Adds a forwarded port from the two number fields; an empty Mac port is the guest port.
+    public func addPort(macPort macText: String, guestPort guestText: String) async {
+        let key = RunSettingKey.ports
+        guard canEdit(key), savingKey == nil else { return }
+        rowErrors[key] = nil
+        let guestField = guestText.trimmingCharacters(in: .whitespaces)
+        let macField = macText.trimmingCharacters(in: .whitespaces)
+        guard let guest = Self.portNumber(guestField),
+            macField.isEmpty || Self.portNumber(macField) != nil
+        else {
+            rowErrors[key] = RunSettingsText.notAPort
+            return
+        }
+        let mac = Self.portNumber(macField) ?? guest
+        guard mac >= PortForwardState.lowestMacPort else {
+            rowErrors[key] = RunSettingsText.lowMacPort
+            return
+        }
+        let list = editableList(key)
+        guard !list.contains(where: { RunSettingPort(entry: $0)?.macPort == mac }) else {
+            rowErrors[key] = RunSettingsText.duplicateMacPort(mac)
+            return
+        }
+        await append(key, RunSettingPort(macPort: mac, guestPort: guest).entry)
+    }
+
+    /// Removes one entry of a Ports or Firewall list and saves the rest.
+    public func removeEntry(_ key: RunSettingKey, _ value: String) async {
+        guard canEdit(key), savingKey == nil else { return }
+        rowErrors[key] = nil
+        let current = editableList(key)
+        let list = current.filter { $0 != value }
+        guard list.count != current.count else { return }
+        await saveList(key, list)
+    }
+
+    private func append(_ key: RunSettingKey, _ entry: String) async {
+        var list = editableList(key)
+        guard !list.contains(entry) else {
+            rowErrors[key] = RunSettingsText.duplicateEntry(entry)
+            return
+        }
+        guard list.count < Self.limit(of: key) else {
+            rowErrors[key] = RunSettingsText.tooMany(Self.limit(of: key))
+            return
+        }
+        list.append(entry)
+        await saveList(key, list)
+    }
+
+    /// Saves a whole list. An empty list removes the key, except for the blocked countries,
+    /// where `[]` is a saved value that lifts the default (protocol 17).
+    private func saveList(_ key: RunSettingKey, _ list: [String]) async {
+        let values: [String]? = list.isEmpty ? (key.keepsEmptyList ? [] : nil) : list
+        await perform(key) { client, runId in
+            try await client.setProjectSetting(
+                runId: runId, key: key.rawValue, value: nil, values: values)
+        }
+    }
+
+    private func entryTitle(key: RunSettingKey, _ value: String, countries: [RunSettingCountry])
+        -> String
+    {
+        switch key {
+        case .ports:
+            return RunSettingPort(entry: value)?.title ?? RunSettingsText.middleCut(value)
+        case .networkBlockCountries:
+            return countries.first { $0.code == value }?.title ?? RunSettingsText.middleCut(value)
+        default:
+            return RunSettingsText.middleCut(value)
+        }
+    }
+
+    /// A port number from 1 to 65535 in decimal digits, or nil.
+    static func portNumber(_ text: String) -> Int? {
+        guard !text.isEmpty, text.count <= 5, text.allSatisfy({ ("0"..."9").contains($0) }),
+            let number = Int(text), (1...65535).contains(number)
+        else { return nil }
+        return number
+    }
+
     private func perform(
         _ key: RunSettingKey,
         _ call: (any RunSettingsClient, String) async throws -> SetProjectSettingReply
@@ -330,19 +547,17 @@ public final class RunSettingsModel {
         -> RunSettingItem
     {
         RunSettingItem(
-            key: key, title: RunSettingsText.title(for: key), value: display(key: key, row: row),
+            key: key, title: RunSettingsText.title(for: key),
+            value: display(key: key, row: row, choices: choices),
             level: RunSettingsText.level(row.level),
             control: control(key: key, row: row, choices: choices),
-            savedNext: savedNext(key: key, row: row), error: rowErrors[key])
+            savedNext: savedNext(key: key, row: row, choices: choices), error: rowErrors[key])
     }
 
-    private func display(key: RunSettingKey, row: RunSettingRow) -> String {
-        if key.isList {
-            let items = row.values ?? []
-            return items.isEmpty
-                ? RunSettingsText.none
-                : items.map { RunSettingsText.middleCut($0) }.joined(separator: ", ")
-        }
+    private func display(key: RunSettingKey, row: RunSettingRow, choices: RunSettingChoices)
+        -> String
+    {
+        if key.isList { return listText(key: key, row.values ?? [], choices: choices) }
         guard let value = row.value, !value.isEmpty else {
             return key == .agentModel || key == .agentEffort
                 ? SessionSettingsText.agentValue(nil) : RunSettingsText.notSet
@@ -365,13 +580,22 @@ public final class RunSettingsModel {
         return RunSettingsText.middleCut(value)
     }
 
-    private func savedNext(key: RunSettingKey, row: RunSettingRow) -> String? {
+    /// A list as one line: ports as `8080 → 3000`, countries by name, the rest cut in the
+    /// middle.
+    private func listText(key: RunSettingKey, _ items: [String], choices: RunSettingChoices)
+        -> String
+    {
+        guard !items.isEmpty else { return RunSettingsText.none }
+        return items.map { entryTitle(key: key, $0, countries: choices.countries) }
+            .joined(separator: ", ")
+    }
+
+    private func savedNext(key: RunSettingKey, row: RunSettingRow, choices: RunSettingChoices)
+        -> String?
+    {
         if key.isList {
             guard let saved = row.projectValues, saved != (row.values ?? []) else { return nil }
-            return RunSettingsText.savedNext(
-                saved.isEmpty
-                    ? RunSettingsText.none
-                    : saved.map { RunSettingsText.middleCut($0) }.joined(separator: ", "))
+            return RunSettingsText.savedNext(listText(key: key, saved, choices: choices))
         }
         guard let saved = row.projectValue, saved != row.value else { return nil }
         return RunSettingsText.savedNext(text(key: key, value: saved))
@@ -412,6 +636,14 @@ public final class RunSettingsModel {
                 changed: draft != nil && draft != saved)
         case .filesystemVolumes:
             return .folders
+        case .networkDeny, .networkTLSPassthrough:
+            return .list(.hosts)
+        case .networkBlockAddresses:
+            return .list(.addresses)
+        case .networkBlockCountries:
+            return .list(.countries)
+        case .ports:
+            return .list(.ports)
         default:
             return .readOnly
         }

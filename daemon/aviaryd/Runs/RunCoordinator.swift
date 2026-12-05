@@ -204,6 +204,10 @@ public actor RunCoordinator {
     private var cleanupsStopped = false
     /// The protocol number of each run's guest, from its `hello` (H33: protocol 1 has no flush).
     private var guestProtocols: [RunID: Int] = [:]
+    /// Ruling M1: the listeners of each run's forwarded ports, and the stream that writes their
+    /// states in order.
+    private var portRelays: [RunID: PortRelay] = [:]
+    private var portStates: [RunID: AsyncStream<PortForwardState>.Continuation] = [:]
     /// The shell terminals of each run (ruling J2), from its first shell to its end.
     private var shellSlotsByRun: [RunID: ShellSlots<ShellRelay>] = [:]
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
@@ -588,7 +592,9 @@ public actor RunCoordinator {
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
         }
         // Review L4: a standby pause under way finishes first, so the reply tells its outcome.
-        if let pending = s.standbyPause { _ = await pending.value }
+        // A pause started by another caller while this one waited is waited for too, so two
+        // standby pauses never overlap.
+        while let pending = s.standbyPause { _ = await pending.value }
         guard standbyAllowed(s), let clock = s.standby, let vm = s.vm?.id else {
             throw Self.notPausable(id)
         }
@@ -667,16 +673,26 @@ public actor RunCoordinator {
     /// already. Returns the error of a pause that did not happen; the clock then counts again.
     /// The work runs in a task that a wake awaits, so a wake always comes after the pause and
     /// its records.
+    ///
+    /// W13-FLAKE-1: the task clears `standbyPause` itself, as its last step on this actor. When
+    /// the caller cleared it after `await task.value`, every other caller that awaited the task
+    /// (an attach, a wake) could run first and still see a pause under way, so a late resume's
+    /// snapshot was not taken as a wake (`vmPauseChanged`). Callers start a pause only when
+    /// `standbyPause` is nil, so at most one is under way per run.
     private func enterStandby(
         _ s: RunSession, vm: VMID, byHand: Bool
     ) async -> AviaryError? {
         let task = Task { () -> AviaryError? in
-            await self.pauseOnStandby(s, vm: vm, byHand: byHand)
+            let error = await self.pauseOnStandby(s, vm: vm, byHand: byHand)
+            self.standbyPauseEnded(s)
+            return error
         }
         s.standbyPause = task
-        let error = await task.value
-        if s.standbyPause == task { s.standbyPause = nil }
-        return error
+        return await task.value
+    }
+
+    private func standbyPauseEnded(_ s: RunSession) {
+        s.standbyPause = nil
     }
 
     private func pauseOnStandby(
@@ -689,6 +705,8 @@ public actor RunCoordinator {
             return error
         }
         s.onStandby = true
+        // Ruling M1: a run on standby forwards nothing; the listeners open again at the wake.
+        await portRelays[s.id]?.close()
         try? await parts.records.recordHostEvent(s.id, .standby(byHand: byHand))
         await standbyChanged(s, vm: vm, paused: true)
         return nil
@@ -711,7 +729,7 @@ public actor RunCoordinator {
     func wakeFromStandby(_ id: RunID, cause: RunWakeCause) async throws(AviaryError) {
         guard let s = sessions[id], let clock = s.standby else { return }
         // A standby pause under way finishes first, so the resume comes after it.
-        if let pending = s.standbyPause { _ = await pending.value }
+        while let pending = s.standbyPause { _ = await pending.value }
         guard s.onStandby else {
             // Review L3: the clock decided, but the VM was never paused. No wake is recorded,
             // and the clock's call finds the run awake.
@@ -741,6 +759,13 @@ public actor RunCoordinator {
         guard s.onStandby else { return }
         s.onStandby = false
         clock.woke()
+        // An ending run has no relay any more (`closePortRelay` came first), so none reopens.
+        // The actor is free while `open()` runs; a relay that is no longer the run's by then
+        // is closed again (review 3, B-M1).
+        if let relay = portRelays[id] {
+            await relay.open()
+            if portRelays[id] !== relay { await relay.close(final: true) }
+        }
         try? await parts.records.recordHostEvent(id, .wake(cause))
         await standbyChanged(s, vm: vm, paused: !runs)
     }
@@ -845,6 +870,8 @@ public actor RunCoordinator {
         endWorkRuns.insert(s.id)
         // Ruling J1: the shells end before the save and the flush.
         closeShells(s.id)
+        // Ruling M1: so do the forwarded ports.
+        await closePortRelay(s.id)
         // E82: an ending run never goes on standby, and the save of the agent's state and the
         // checkpoint need its VM awake. Review L2: a VM that stays on standby is not asked
         // for the state.
@@ -983,6 +1010,9 @@ public actor RunCoordinator {
         try await awaitReady(s)
         s.timer?.cancel()
         try check(s)
+        // Ruling M1: the guest is ready, so the forwarded ports listen. A port that can't is
+        // reported in its state; the run starts anyway.
+        await startPortRelay(s, channels: vm.channels)
 
         // Plan ruling T15: the restore comes after `ready` and before `startAgent`.
         let restored = try await restoreState(s, channels: vm.channels)
@@ -1185,6 +1215,8 @@ public actor RunCoordinator {
         s.pump?.cancel()
         s.terminal?.relay.close()
         closeShells(s.id)
+        // Ruling M1: every end, a failed start too, closes the forwarded ports.
+        await closePortRelay(s.id)
         // E70: the history stops with the run, before the VM does.
         await parts.history?.stopWatching(run: s.id)
         stopMacCopyWatch(s.id)
@@ -1453,6 +1485,45 @@ public actor RunCoordinator {
         }
         macCopyNotices[id] = continuation
     }
+
+    /// Ruling M1: opens the listeners of the run's forwarded ports, with their states written
+    /// in order by one task. The binds run on the relay's own queue, not on this actor; the
+    /// relay is in `portRelays` before the first suspension, so an end meanwhile closes it.
+    private func startPortRelay(_ s: RunSession, channels: any RunGuestChannels) async {
+        guard !s.config.ports.isEmpty, portRelays[s.id] == nil else { return }
+        let (states, continuation) = AsyncStream<PortForwardState>.makeStream()
+        let records = parts.records
+        let log = parts.log
+        let id = s.id
+        Task {
+            for await state in states {
+                do throws(AviaryError) {
+                    try await records.recordPortForwardState(id, state)
+                } catch {
+                    log("Run \(id.rawValue): a port state was not written: " + error.message)
+                }
+            }
+        }
+        let relay = PortRelay(
+            runId: id.rawValue, entries: s.config.ports, guestProtocol: guestProtocols[id],
+            opener: channels, emit: { continuation.yield($0) })
+        portRelays[id] = relay
+        portStates[id] = continuation
+        await relay.open()
+        // Review 3, B-M1: the run may have ended while `open()` ran with the actor free.
+        if portRelays[id] !== relay { await relay.close(final: true) }
+    }
+
+    /// Closes the run's listeners and forwarded connections for good. `close()` returns only
+    /// after a close under way (standby) has sent its states, so the stream ends after them.
+    private func closePortRelay(_ id: RunID) async {
+        guard let relay = portRelays.removeValue(forKey: id) else { return }
+        await relay.close(final: true)
+        portStates.removeValue(forKey: id)?.finish()
+    }
+
+    /// The listeners of a run's forwarded ports, for tests.
+    func portRelay(_ id: RunID) -> PortRelay? { portRelays[id] }
 
     /// Stops the watcher at every end of the run, a failed start too.
     private func stopMacCopyWatch(_ id: RunID) {
@@ -1728,7 +1799,18 @@ public actor RunCoordinator {
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
                 + s.modelArgs + s.resumeArgs + s.config.agentArguments + s.request.arguments,
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
-            persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes)
+            persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
+            forwardPorts: forwardPorts(s))
+    }
+
+    /// Ruling M1: the guest ports the guest may dial, once each. A guest before protocol 5
+    /// gets none: the field is not sent, and the ports are reported `failed`.
+    private func forwardPorts(_ s: RunSession) -> [Int] {
+        guard (guestProtocols[s.id] ?? 0) >= GuestProtocol.firstPortForwardProtocol else {
+            return []
+        }
+        var seen = Set<Int>()
+        return s.config.ports.map(\.guestPort).filter { seen.insert($0).inserted }
     }
 
     private func startAgent(_ s: RunSession) -> StartAgent {

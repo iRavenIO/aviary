@@ -79,7 +79,9 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
         let model = model(FakeRunSettingsClient(rows: sampleSettingRows()))
         await model.load()
         let sections = model.sections(choices: choices)
-        #expect(sections.map(\.group) == RunSettingGroup.allCases)
+        // The sample rows hold no key of the Firewall or Ports group, so those groups are left
+        // out.
+        #expect(sections.map(\.group) == [.agent, .virtualMachine, .network, .folders, .image])
         #expect(sections[0].items.map(\.title) == ["Model", "Effort", "Permissions"])
         #expect(sections[1].items.map(\.title) == ["Profile", "CPUs", "Memory"])
         #expect(sections[2].items.map(\.title) == ["Mode", "Allowed hosts"])

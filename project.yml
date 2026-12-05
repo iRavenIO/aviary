@@ -101,6 +101,9 @@ targets:
           mkdir -p "${app}/Resources/sandbox" "${app}/Resources/rules"
           cp "${SRCROOT}"/sandbox/*.sb "${app}/Resources/sandbox/"
           cp "${SRCROOT}"/apps/Aviary/Resources/rules/*.json "${app}/Resources/rules/"
+          # The country table aviaryd reads for run.network.blockCountries (plan wave 13), beside
+          # Contents/MacOS/aviaryd. The app reads its own copy from the asset catalog.
+          cp "${SRCROOT}/apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin" "${app}/Resources/geoip.bin"
           cp "${go_out}/aviary-guest" "${app}/Resources/guest/aviary-guest-linux-arm64"
           rsync -a --exclude .gitkeep "${SRCROOT}/imagebuilder/templates/" "${app}/Resources/cloud-init/"
           # The login service plist for SMAppService.agent(plistName:) (spec 15.4, ruling T8).

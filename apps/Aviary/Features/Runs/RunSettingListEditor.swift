@@ -1,0 +1,217 @@
+import AviaryAppCore
+import AviaryDesignSystem
+import AviaryKit
+import SwiftUI
+
+/// The entries of a Ports or Firewall list with Remove per entry and the add control of its
+/// kind (ruling M8 of the wave 13 plan of M5). Every change goes through the model, which saves
+/// the whole list with `setProjectSetting`.
+struct RunSettingListEditor: View {
+    let model: RunSettingsModel
+    let key: RunSettingKey
+    let title: String
+    let kind: RunSettingListKind
+    let entries: [RunSettingEntry]
+    let countries: [RunSettingCountry]
+
+    @State private var text = ""
+    @State private var macPort = ""
+    @State private var guestPort = ""
+    @State private var choosing = false
+    @State private var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            Self.entryList(entries, emptyText: emptyText) { value in
+                Task { await model.removeEntry(key, value) }
+            } busy: {
+                model.savingKey != nil
+            }
+            addControl
+        }
+    }
+
+    private var busy: Bool { model.savingKey != nil }
+
+    private var emptyText: String {
+        kind == .countries ? RunSettingsText.noCountries : RunSettingsText.emptyList
+    }
+
+    private var full: Bool { model.editableList(key).count >= RunSettingsModel.limit(of: key) }
+
+    @ViewBuilder private var addControl: some View {
+        switch kind {
+        case .hosts, .addresses:
+            HStack(spacing: Tokens.Spacing.s) {
+                TextField(
+                    title,
+                    text: $text,
+                    prompt: Text(
+                        kind == .hosts ? RunSettingsText.hostPrompt : RunSettingsText.addressPrompt)
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(Font.av(Tokens.textStyle("mono")))
+                .onSubmit(add)
+                .accessibilityLabel("New entry for \(title)")
+                Button(RunSettingsText.add, action: add)
+                    .controlSize(.small)
+                    .disabled(busy || full || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Add to \(title)")
+            }
+        case .ports:
+            HStack(spacing: Tokens.Spacing.s) {
+                TextField(
+                    RunSettingsText.macPort, text: $macPort,
+                    prompt: Text(RunSettingsText.sameAsGuest)
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(Font.av(Tokens.textStyle("mono")))
+                .accessibilityLabel(RunSettingsText.macPort)
+                Text(verbatim: "\u{2192}")
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .accessibilityHidden(true)
+                TextField(
+                    RunSettingsText.guestPort, text: $guestPort,
+                    prompt: Text(RunSettingsText.guestPort)
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(Font.av(Tokens.textStyle("mono")))
+                .onSubmit(addPort)
+                .accessibilityLabel(RunSettingsText.guestPort)
+                Button(RunSettingsText.add, action: addPort)
+                    .controlSize(.small)
+                    .disabled(
+                        busy || full || guestPort.trimmingCharacters(in: .whitespaces).isEmpty
+                    )
+                    .accessibilityLabel("Add port")
+            }
+        case .countries:
+            if countries.isEmpty {
+                Text(RunSettingsText.noCountryTable)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            } else {
+                Button(RunSettingsText.addCountry) { choosing = true }
+                    .controlSize(.small)
+                    .disabled(busy || full)
+                    .accessibilityLabel("Add a blocked country")
+                    .popover(isPresented: $choosing, arrowEdge: .bottom) { countryPicker }
+            }
+        }
+    }
+
+    /// A searchable list of the table's countries; those already in the list are left out.
+    private var countryPicker: some View {
+        let taken = Set(model.editableList(key))
+        let shown = RunSettingCountries.filter(countries, query: query).filter {
+            !taken.contains($0.code)
+        }
+        return VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            TextField(
+                RunSettingsText.searchCountries, text: $query,
+                prompt: Text(RunSettingsText.searchCountries)
+            )
+            .textFieldStyle(.roundedBorder)
+            .labelsHidden()
+            .accessibilityLabel(RunSettingsText.searchCountries)
+            if shown.isEmpty {
+                Text(RunSettingsText.noCountryMatch)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+            AvScroll {
+                LazyVStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    ForEach(shown) { country in
+                        Button {
+                            choosing = false
+                            query = ""
+                            Task { await model.addCountry(country.code) }
+                        } label: {
+                            Text(verbatim: country.title)
+                                .avStyle("body")
+                                .foregroundStyle(Color.av.textPrimary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Block \(country.name)")
+                    }
+                }
+            }
+        }
+        .padding(Tokens.Spacing.m)
+        // Spec is silent on the popover's size; the sidebar's width tokens keep it in the
+        // design system's scale.
+        .frame(width: Tokens.Sidebar.maximumWidth, height: Tokens.Sidebar.maximumWidth)
+    }
+
+    private func add() {
+        let entry = text
+        guard !entry.trimmingCharacters(in: .whitespaces).isEmpty, !busy else { return }
+        Task {
+            await model.addEntry(key, entry)
+            if model.rowErrors[key] == nil { text = "" }
+        }
+    }
+
+    private func addPort() {
+        let mac = macPort
+        let guest = guestPort
+        guard !busy else { return }
+        Task {
+            await model.addPort(macPort: mac, guestPort: guest)
+            if model.rowErrors[key] == nil {
+                macPort = ""
+                guestPort = ""
+            }
+        }
+    }
+
+    /// The ports of a run whose project list cannot be saved: their states, without controls.
+    static func readOnlyPorts(_ entries: [RunSettingEntry]) -> some View {
+        entryList(entries, emptyText: RunSettingsText.emptyList, remove: { _ in }, busy: { true })
+    }
+
+    /// One line per entry: its title, its note (the live state of a port) and Remove.
+    static func entryList(
+        _ entries: [RunSettingEntry], emptyText: String, remove: @escaping (String) -> Void,
+        busy: @escaping () -> Bool
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            if entries.isEmpty {
+                Text(emptyText)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+            ForEach(entries) { entry in
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                    Text(verbatim: entry.title)
+                        .font(Font.av(Tokens.textStyle("mono")))
+                        .foregroundStyle(Color.av.textPrimary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if let note = entry.note {
+                        Text(verbatim: note)
+                            .avStyle("caption")
+                            .foregroundStyle(
+                                entry.isProblem ? Color.av.errorWord : Color.av.textSecondary
+                            )
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: Tokens.Spacing.s)
+                    if entry.removable {
+                        Button(RunSettingsText.remove) { remove(entry.value) }
+                            .controlSize(.small)
+                            .disabled(busy())
+                            .accessibilityLabel("Remove \(entry.title)")
+                    }
+                }
+            }
+        }
+    }
+}

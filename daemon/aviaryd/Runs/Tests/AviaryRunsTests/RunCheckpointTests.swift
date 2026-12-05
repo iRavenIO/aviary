@@ -42,7 +42,11 @@ final class FakeCheckpoints: RunCheckpointing {
         var received: [GuestControlMessage] = []
         var ended = true
         if waitForAnswer {
+            // W13-FLAKE-1: like the real wait (`FlushExchange.take`), only `flushed` ends it; any
+            // other message is dropped. The guest's own `agentExited` may come before or after
+            // the relay's `exit` ended the run, so it may reach the checkpoint or not.
             for await message in messages {
+                guard case .flushed = message else { continue }
                 received.append(message)
                 ended = false
                 break
@@ -80,7 +84,8 @@ final class FakeCheckpoints: RunCheckpointing {
     }
 
     static func waitFor(_ w: World, _ line: String) async {
-        for _ in 0..<400 where !w.log.has(line) {
+        // The bound only ends a test that hangs; a loaded machine must not fail the wait.
+        for _ in 0..<12_000 where !w.log.has(line) {
             try? await Task.sleep(for: .milliseconds(5))
         }
     }

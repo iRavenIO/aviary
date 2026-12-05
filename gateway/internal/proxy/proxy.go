@@ -145,6 +145,10 @@ type Config struct {
 	// tests turn them off to show that the traffic is the same.
 	DisableCapture bool
 	DisableDecoder bool
+	// HelloTimeout bounds the wait for a stream's first bytes, the whole
+	// client hello of a TLS stream; zero means HandshakeTimeout. Tests set it
+	// lower.
+	HelloTimeout time.Duration
 }
 
 // Server is one av-proxy.
@@ -155,6 +159,9 @@ type Server struct {
 	runCA   *ca.CA
 	minter  *tlsmint.Minter
 	pol     atomic.Pointer[policy.Policy]
+	// bypass is the bypass list of the start frame (ruling M7). It holds for
+	// the whole run; it is set before any stream is served.
+	bypass []string
 	// added holds the ids of the rules allow-rule added during the run; only
 	// these can be removed (amendment C16). Only controlLoop touches it.
 	added  map[string]bool
@@ -198,6 +205,9 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.H2Requests <= 0 {
 		cfg.H2Requests = MaxH2Requests
+	}
+	if cfg.HelloTimeout <= 0 {
+		cfg.HelloTimeout = HandshakeTimeout
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -312,6 +322,7 @@ func (s *Server) readStart(cr *wire.Reader) error {
 		if err != nil {
 			return err
 		}
+		s.bypass = append([]string(nil), v.Policy.Bypass...)
 		s.pol.Store(p)
 		return nil
 	default:
@@ -405,6 +416,12 @@ func (s *Server) addRule(r wire.Rule) {
 		s.log.Error("allow-rule refused", "reason", "rule list is full", "rule", r.ID)
 		return
 	}
+	// Review 3, A-L3: a credential or a limit for a bypass host could never
+	// hold, as at the start (wire.BypassConflict).
+	if why := wire.BypassConflict(r, s.bypass); why != "" {
+		s.log.Error("allow-rule refused", "reason", why, "rule", r.ID)
+		return
+	}
 	next := *old
 	next.Rules = make([]policy.Rule, 0, len(old.Rules)+1)
 	next.Rules = append(next.Rules, old.Rules...)
@@ -448,6 +465,21 @@ func (s *Server) removeRule(id string) {
 	s.pol.Store(&next)
 	delete(s.added, id)
 	s.log.Info("rule removed", "rule", id)
+	// Review 3, A-L1: an inspected stream decides each next request again,
+	// but a bypassed one is decided once, so each open bypass stream the new
+	// policy refuses is closed here, as setMode closes streams.
+	s.mu.Lock()
+	var doomed []*stream
+	for st := range s.streams {
+		if st.isBypass() && BypassRefusal(next, st.h.Name) != "" {
+			doomed = append(doomed, st)
+		}
+	}
+	s.mu.Unlock()
+	for _, st := range doomed {
+		st.end(wire.StatusReset, "closed by the removal of rule "+id)
+		_ = st.raw.Close()
+	}
 }
 
 // setMode switches the network mode of the run (amendment C17, ruling E44).
@@ -463,6 +495,11 @@ func (s *Server) setMode(m wire.SetMode) error {
 	old := s.pol.Load()
 	repl := make([]policy.Rule, 0, len(m.AgentRules))
 	for _, r := range m.AgentRules {
+		// Review 3, A-M1: the agent's rules meet the bypass list as at the
+		// start; the daemon checked them when it made the plan.
+		if why := wire.BypassConflict(r, s.bypass); why != "" {
+			return errors.New(why)
+		}
 		repl = append(repl, ruleFromWire(r))
 	}
 	rules, err := policy.ReplaceRules(old.Rules, repl, s.added)

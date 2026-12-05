@@ -101,7 +101,10 @@ struct SettingsCommand: ParsableCommand {
             guard !rows.isEmpty else { return "No settings." }
             func cell(_ text: String) -> String { SafeText.clean(text, keepNewlines: false) }
             let lines = rows.map { row -> [String] in
-                let value = row.values.map { $0.joined(separator: ", ") } ?? row.value
+                // An empty list (such as blocked countries lifted) differs from no value.
+                let value =
+                    row.values == []
+                    ? "(empty list)" : row.values.map { $0.joined(separator: ", ") } ?? row.value
                 return [
                     cell(row.key), cell(value ?? "-"), SettingsCommand.levelName(row.level),
                     row.savable ? "yes" : "no",
@@ -130,10 +133,21 @@ struct SettingsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Save a setting in the run's project file. It holds from the next start.",
             discussion: """
-                A list key, run.filesystem.volumes, takes one or more folders; a relative \
-                folder starts at the current folder. Any other key takes one value. The daemon \
-                checks the key and the value before it changes the file.
+                A list key takes one or more values; any other key takes one value. The list \
+                keys are run.filesystem.volumes (folders; a relative folder starts at the \
+                current folder), run.ports (guestPort or macPort:guestPort, Mac port 1024 or \
+                above, at most 16), run.network.deny (blocked domains), \
+                run.network.blockAddresses (blocked addresses and CIDR ranges), \
+                run.network.blockCountries (ISO 3166 two-letter codes) and \
+                run.network.tlsPassthrough (bypass hosts). For run.network.blockCountries the \
+                value none alone saves an empty list, so no country is blocked for the project \
+                and the default KP is lifted; unset removes the key, so the default applies \
+                again. The daemon checks the key and the values before it changes the file.
                 """)
+
+        /// The word that saves an empty `run.network.blockCountries` (ruling M4), as
+        /// `aviary run --block-country none` does for one run.
+        static let noCountry = RunCommand.noCountry
 
         @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
         var runId: String
@@ -156,18 +170,27 @@ struct SettingsCommand: ParsableCommand {
 
         func perform(in context: CLIContext, services: RunServices) async -> Int32 {
             let full = SettingsCommand.fullKey(key)
-            let isList = RunSettingKey(rawValue: full)?.isList ?? false
+            let known = RunSettingKey(rawValue: full)
+            let isList = known?.isList ?? false
             if !isList, values.count != 1 {
                 context.printError(
                     "aviary: " + SafeText.clean(full, keepNewlines: false) + " takes one value, "
                         + "not \(values.count)")
                 return ExitStatus.usage
             }
+            let keepsEmpty = known?.keepsEmptyList ?? false
+            if keepsEmpty, values.count > 1, values.contains(Self.noCountry) {
+                context.printError(
+                    "aviary: " + Self.noCountry + " must be the only value of "
+                        + SafeText.clean(full, keepNewlines: false))
+                return ExitStatus.usage
+            }
             var request = SetProjectSettingRequest(runId: runId, key: full)
-            if isList {
+            if keepsEmpty, values == [Self.noCountry] {
+                request.values = []
+            } else if isList {
                 request.values =
-                    full == RunSettingKey.filesystemVolumes.rawValue
-                    ? values.map { context.absolutePath($0) } : values
+                    known == .filesystemVolumes ? values.map { context.absolutePath($0) } : values
             } else {
                 request.value = values[0]
             }
@@ -176,7 +199,8 @@ struct SettingsCommand: ParsableCommand {
             defer { connection.close() }
             do {
                 let reply = try await connection.setProjectSetting(request)
-                let saved = reply.values.map { $0.joined(separator: ", ") } ?? reply.value ?? ""
+                var saved = reply.values.map { $0.joined(separator: ", ") } ?? reply.value ?? ""
+                if reply.values == [] { saved = "(empty list)" }
                 context.print(
                     "Saved " + SafeText.clean(reply.key, keepNewlines: false) + " = "
                         + SafeText.clean(saved, keepNewlines: false)

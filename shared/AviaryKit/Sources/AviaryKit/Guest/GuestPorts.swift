@@ -16,6 +16,11 @@ public enum GuestPort: UInt32, Sendable, CaseIterable, Hashable {
     /// frames of the terminal channel. Below 1024 as amendment A1 requires. The host connects to
     /// it only for a guest that said it speaks protocol 3 or later.
     case shell = 1019
+    /// Forwarded TCP connections (ruling M1 of M5 wave 13, protocol 5): each host connection is
+    /// one forwarded connection, opened with `PortForwardFrame`. Below 1024 as amendment A1
+    /// requires. The host connects to it only for a guest that said it speaks protocol 5 or
+    /// later.
+    case forward = 1018
 
     /// The first port an unprivileged guest process may bind. Every guest port is below it.
     public static let firstUnprivilegedPort: UInt32 = 1024

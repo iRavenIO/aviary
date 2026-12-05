@@ -82,6 +82,7 @@ func samples(t testing.TB) []Message {
 	return []Message{
 		Start{Mode: ModeAllowlist, Names: []string{"api.anthropic.com", "*.npmjs.org"}, Policy: Policy{
 			Rules: []Rule{sampleRule()}, Deny: []string{"evil.example"}, AllowPrivate: []string{"10.1.0.0/16"},
+			Bypass: []string{"*.bank.example", "pinned.example"},
 		}},
 		Start{Mode: ModeOpen},
 		InjectorConfig{Credentials: []Credential{sampleCredential(), {
@@ -93,6 +94,10 @@ func samples(t testing.TB) []Message {
 		SetMode{Mode: ModeOpen},
 		Stop{},
 		Stop{Reason: "run ended"},
+		BlockRanges{Part: 1, Parts: 1, Total: 2, Ranges: []BlockRange{
+			{From: "1.2.3.0", To: "1.2.3.255", Reason: BlockReasonAddress},
+			{From: "2400:fd00::", To: "2400:fd00:ffff:ffff:ffff:ffff:ffff:ffff", Reason: BlockReasonCountry, Country: "KP"},
+		}},
 		Connection{ID: 1, StartTs: 1764633600000000, EndTs: 1764633601000000, Protocol: "https",
 			Visibility: VisibilityInspected, Name: "api.anthropic.com", Address: "198.18.0.5", Port: 443,
 			SNI: "api.anthropic.com", ALPN: "h2", BytesUp: 10, BytesDown: 20, PacketsUp: 1, PacketsDown: 2,

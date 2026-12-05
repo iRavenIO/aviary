@@ -66,6 +66,10 @@ public enum BuiltInLists {
         ".pytest_cache",
     ]
 
+    /// Ruling M4 of M5 wave 13 (amendment C42): the countries blocked from the start, the
+    /// default of `run.network.blockCountries`, which replaces the list when set.
+    public static let blockedCountries: [String] = ["KP"]
+
     /// Spec 9.7: the protected-file defaults. `run.changes.protected` adds to them; they stay
     /// unless Global sets `run.changes.protectedDefaults: false`, so they are not unremovable.
     public static let protectedDefaults: [ProtectedPattern] = {

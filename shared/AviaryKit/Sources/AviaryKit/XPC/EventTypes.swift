@@ -327,3 +327,127 @@ public struct MacCopyChange: Codable, Sendable, Equatable {
         events.compactMap { MacCopyChange(event: $0) }
     }
 }
+
+/// The state of one forwarded port of a run (M5 wave 13, ruling M1, amendment C41). The daemon
+/// sends it as a `system` event of the run, on the event stream the app already reads with
+/// `events`, the way it sends `MacCopyChange`; `attrs` holds it under the note
+/// `port-forward-state`. Protocol 17. A Mac port that is in use does not stop the run: the
+/// port is not forwarded and this event says why.
+public struct PortForwardState: Codable, Sendable, Equatable {
+    /// The `note` of the event's `attrs`.
+    public static let note = "port-forward-state"
+    /// The longest reason, in bytes. Spec is silent: one short line.
+    public static let maxReasonBytes = 200
+    /// The lowest Mac port a run may listen on (ruling M1; the daemon's
+    /// `PortChecks.lowestMacPort`).
+    public static let lowestMacPort = 1024
+
+    /// What became of the Mac port.
+    public enum State: String, Codable, Sendable, Equatable, CaseIterable {
+        /// The daemon listens on `127.0.0.1` and `::1` at `macPort`.
+        case listening
+        /// Another process holds `macPort`; the port is not forwarded.
+        case inUse
+        /// The listener could not be opened for another reason, given in `reason`.
+        case failed
+        /// The listener was closed: at standby, stop or end.
+        case closed
+    }
+
+    public var runId: String
+    public var macPort: Int
+    public var guestPort: Int
+    public var state: State
+    /// A short plain reason, such as "the port is in use"; empty when there is none.
+    public var reason: String
+
+    public init(runId: String, macPort: Int, guestPort: Int, state: State, reason: String = "") {
+        self.runId = runId
+        self.macPort = macPort
+        self.guestPort = guestPort
+        self.state = state
+        self.reason = reason
+    }
+
+    /// The first rule the state breaks, as an `invalidState` error; nil when it is sound. The
+    /// daemon checks before it sends and the client after it decodes.
+    public var violation: AviaryError? {
+        if RunID(rawValue: runId) == nil {
+            return AviaryError(.invalidState, message: "The port state names no valid run.")
+        }
+        if !(Self.lowestMacPort...65535).contains(macPort) {
+            return AviaryError(.invalidState, message: "The port state's Mac port is out of range.")
+        }
+        if !(1...65535).contains(guestPort) {
+            return AviaryError(
+                .invalidState, message: "The port state's guest port is out of range.")
+        }
+        if reason.utf8.count > Self.maxReasonBytes || ProjectSettingLimits.hasControl(reason) {
+            return AviaryError(.invalidState, message: "The port state's reason is not valid.")
+        }
+        return nil
+    }
+
+    /// The event's `attrs`: `note`, `macPort`, `guestPort`, `state` and `reason`.
+    public var attrs: RecordJSON {
+        .object([
+            "note": .string(Self.note),
+            "macPort": .int(Int64(macPort)),
+            "guestPort": .int(Int64(guestPort)),
+            "state": .string(state.rawValue),
+            "reason": .string(reason),
+        ])
+    }
+
+    /// The `system` event that carries the state; the store gives it its id. `failed` and
+    /// `inUse` have the status `error`.
+    public func event(at ts: EpochMicroseconds) -> Event? {
+        guard violation == nil, let id = RunID(rawValue: runId) else { return nil }
+        let summary: String
+        switch state {
+        case .listening:
+            summary = "Mac port \(macPort) forwards to port \(guestPort) in the VM"
+        case .inUse:
+            summary = "Mac port \(macPort) is in use, so port \(guestPort) is not forwarded"
+        case .failed:
+            summary =
+                "Mac port \(macPort) could not be opened, so port \(guestPort) is not forwarded"
+        case .closed:
+            summary = "Mac port \(macPort) no longer forwards to port \(guestPort)"
+        }
+        let failed = state == .inUse || state == .failed
+        return Event(
+            runId: id, id: 0, ts: ts, kind: .system, source: .hostVM, trust: .host,
+            summary: summary, status: failed ? .error : .ok, attrs: attrs)
+    }
+
+    /// The state an event carries, or nil when the event is no such state or breaks a limit.
+    /// Only the daemon writes it: an event from another source or with another trust is never
+    /// a port state (as for `MacCopyChange`, review L1 of wave 12).
+    public init?(event: Event) {
+        guard event.kind == .system, event.source == .hostVM, event.trust == .host,
+            case .object(let attrs)? = event.attrs,
+            case .string(Self.note)? = attrs["note"],
+            case .int(let mac)? = attrs["macPort"], let macPort = Int(exactly: mac),
+            case .int(let guest)? = attrs["guestPort"], let guestPort = Int(exactly: guest),
+            case .string(let raw)? = attrs["state"], let state = State(rawValue: raw),
+            case .string(let reason)? = attrs["reason"]
+        else { return nil }
+        self.init(
+            runId: event.runId.rawValue, macPort: macPort, guestPort: guestPort, state: state,
+            reason: reason)
+        if violation != nil { return nil }
+    }
+
+    /// The states of a page of events, oldest first.
+    public static func states(in events: [Event]) -> [PortForwardState] {
+        events.compactMap { PortForwardState(event: $0) }
+    }
+
+    /// The newest state of each Mac port in a page of events, by Mac port.
+    public static func latest(in events: [Event]) -> [Int: PortForwardState] {
+        var out: [Int: PortForwardState] = [:]
+        for state in states(in: events) { out[state.macPort] = state }
+        return out
+    }
+}

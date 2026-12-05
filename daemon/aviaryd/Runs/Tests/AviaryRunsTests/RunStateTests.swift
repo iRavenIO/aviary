@@ -32,7 +32,8 @@ import Testing
     }
 
     static func waitFor(_ w: World, _ line: String) async {
-        for _ in 0..<400 where !w.log.has(line) {
+        // The bound only ends a test that hangs; a loaded machine must not fail the wait.
+        for _ in 0..<12_000 where !w.log.has(line) {
             try? await Task.sleep(for: .milliseconds(5))
         }
     }

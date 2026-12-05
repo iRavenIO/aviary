@@ -90,7 +90,7 @@ func TestAllowPrivateAgreesWithNetcheck(t *testing.T) {
 			}
 		}
 	}
-	if _, err := DecodeControl(frameOf("injector-config", `{"credentials":[],"allowPrivate":["100.64.0.0/10"]}`)); err == nil {
+	if _, err := DecodeControl(frameOf("injector-config", `{"credentials":[],"allowPrivate":["100.64.0.0/10"],"blockRanges":0}`)); err == nil {
 		t.Error("DecodeControl accepted 100.64.0.0/10")
 	}
 }
@@ -191,7 +191,7 @@ func TestCredentialBytesMatchTheStore(t *testing.T) {
 		}
 		assertNoSecret(t, name, err.Error())
 	}
-	frame := frameOf("injector-config", `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"`+marker+`\u00a0"}],"allowPrivate":[]}`)
+	frame := frameOf("injector-config", `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"`+marker+`\u00a0"}],"allowPrivate":[],"blockRanges":0}`)
 	_, err := DecodeControl(frame)
 	if err == nil {
 		t.Fatal("DecodeControl accepted a non-ASCII secret")

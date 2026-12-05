@@ -384,8 +384,9 @@ public protocol RunSettingsClient: Sendable {
     /// The rows of one run, in the order of `RunSettingKey.allCases`.
     func runSettings(runId: String) async throws -> RunSettingsReply
     /// Saves one key in the run's project file; it holds from the next start or Resume. A
-    /// scalar key takes `value`, `run.filesystem.volumes` takes `values`; nil or empty removes
-    /// the key. A refusal is an `AviaryError` whose message is the sentence to show.
+    /// scalar key takes `value`, a list key (`RunSettingKey.isList`) takes `values`; nil or
+    /// empty removes the key, except that `values: []` for a key with `keepsEmptyList`
+    /// (`run.network.blockCountries`) is saved as an empty list (protocol 17). A refusal is an `AviaryError` whose message is the sentence to show.
     @discardableResult
     func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
         async throws -> SetProjectSettingReply

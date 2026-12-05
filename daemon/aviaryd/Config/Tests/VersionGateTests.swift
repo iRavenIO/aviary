@@ -91,7 +91,7 @@ import Testing
     }
 
     @Test func theAcceptedFixturesExist() {
-        #expect(Self.fixtureNames("accepted") == ["global-v1", "project-v1"])
+        #expect(Self.fixtureNames("accepted") == ["global-v1", "project-v1", "tls-passthrough"])
     }
 
     // MARK: Messages and marks

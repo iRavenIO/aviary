@@ -110,7 +110,14 @@ type ConfigureRun struct {
 	// Volumes are the further folders (ruling L5 of M5 wave 12), bound
 	// read-only. On the wire only when not empty (protocol 4).
 	Volumes []Volume
+	// ForwardPorts are the guest TCP ports the host may forward to (ruling
+	// M1 of M5 wave 13); the guest refuses a forwarded connection to any
+	// other port. On the wire only when not empty (protocol 5).
+	ForwardPorts []int64
 }
+
+// MaxForwardPorts is the most forwarded ports a run has (ruling M1).
+const MaxForwardPorts = 16
 
 // Volume is one further folder of ConfigureRun: the share's sub-folder that
 // holds the copy, volumes/<n> with n from 1, and the guest path it is bound
@@ -284,6 +291,13 @@ func (m ConfigureRun) members() map[string]value {
 		}
 		out["volumes"] = arrayValue(list)
 	}
+	if len(m.ForwardPorts) > 0 {
+		list := make([]value, 0, len(m.ForwardPorts))
+		for _, p := range m.ForwardPorts {
+			list = append(list, intValue(p))
+		}
+		out["forwardPorts"] = arrayValue(list)
+	}
 	return out
 }
 
@@ -392,7 +406,29 @@ func (m ConfigureRun) Validate() error {
 	if err := ValidatePersist(c.context, m.Persist); err != nil {
 		return err
 	}
-	return m.validateVolumes(c)
+	if err := m.validateVolumes(c); err != nil {
+		return err
+	}
+	return m.validateForwardPorts(c)
+}
+
+// validateForwardPorts checks the forwarded ports: at most MaxForwardPorts,
+// each from 1 to 65535, none twice.
+func (m ConfigureRun) validateForwardPorts(c check) error {
+	if err := c.count(len(m.ForwardPorts), "forwardPorts", MaxForwardPorts); err != nil {
+		return err
+	}
+	seen := map[int64]bool{}
+	for _, p := range m.ForwardPorts {
+		if err := c.integer(p, "forwardPorts", ForwardPortMin, ForwardPortMax); err != nil {
+			return err
+		}
+		if seen[p] {
+			return refuse(c.context, `"forwardPorts" names port %d twice`, p)
+		}
+		seen[p] = true
+	}
+	return nil
 }
 
 // validateVolumes checks the further folders: at most MaxVolumes; entry n
@@ -538,6 +574,11 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	if hasVolumes {
 		keys = append(keys, "volumes")
 	}
+	// Protocol 5: forwardPorts is present only when the list is not empty.
+	_, hasForward := members["forwardPorts"]
+	if hasForward {
+		keys = append(keys, "forwardPorts")
+	}
 	f := newFields(members, typ, keys...)
 	var m ConfigureRun
 	m.RunID = f.string("runId")
@@ -566,6 +607,12 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 			f.err = refuse(typ, `"volumes" is present but empty`)
 		}
 	}
+	if hasForward {
+		m.ForwardPorts = f.integers("forwardPorts", MaxForwardPorts)
+		if f.err == nil && len(m.ForwardPorts) == 0 {
+			f.err = refuse(typ, `"forwardPorts" is present but empty`)
+		}
+	}
 	return m, f.err
 }
 
@@ -574,6 +621,21 @@ func (f *fields) volumes(key string, limit int) []Volume {
 	f.objects(key, limit, []string{"subpath", "mountPath"}, func(g *fields) {
 		out = append(out, Volume{Subpath: g.string("subpath"), MountPath: g.string("mountPath")})
 	})
+	if f.err != nil {
+		return nil
+	}
+	return out
+}
+
+func (f *fields) integers(key string, limit int) []int64 {
+	out := []int64{}
+	for _, e := range f.array(key, limit) {
+		if e.kind != kindInteger {
+			f.wrongKind(key, e, "a list of numbers")
+			return nil
+		}
+		out = append(out, e.n)
+	}
 	if f.err != nil {
 		return nil
 	}

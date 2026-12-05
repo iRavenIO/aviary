@@ -731,3 +731,86 @@ changed on the Mac, with or without git.
 - The token tables 4.2 and 4.3 gain `mapLand`, `mapBorder` and `mapDot`, used by the world
   map only, so that the land's border and the dots have at least 3:1 against what is
   behind them in light and dark.
+
+## C41. Ports of a run's VM on the Mac (5 December 2026)
+
+- New key `run.ports`: a list of at most 16 entries, each `guestPort` or
+  `macPort:guestPort`, levels P and R; CLI `-p --port`. A Mac port below 1024 and two
+  entries with the same Mac port are refused when the setting is saved or the run is asked
+  for.
+- The daemon listens on `127.0.0.1` and `::1` only, never on all addresses. When `::1`
+  cannot be bound the port still counts as listening, and the state says so.
+- The path into the VM is a new guest vsock port, 1018. The first frame of a connection
+  names the guest TCP port. The guest dials `127.0.0.1:<port>` only, and refuses a port
+  that the run message did not list. Guest protocol 5. With an older guest every port is
+  reported as failed and the run still starts.
+- A Mac port that is in use does not stop the run: the port is not forwarded, and the run
+  gets a port state event with the port and the reason. To tell a port in use from one that
+  was just closed, the daemon connects once to the loopback port and sends nothing.
+- At most 32 open connections per run over all ports; one more is closed at once.
+- Nothing of a forwarded connection is recorded or inspected, and every process on the Mac
+  can reach a forwarded port. The Settings tab says both.
+- The listeners live as long as the run's VM: closed at standby, stop and end, opened again
+  at wake.
+- A change holds from the next start or Resume. XPC protocol 17.
+
+Reason: the owner asked on 4 December 2026 for ports from the VM to the Mac.
+
+## C42. Firewall by domain, address, range and country (5 December 2026)
+
+- `run.network.deny` (blocked domains) gains level R and CLI `-D --deny`.
+- New key `run.network.blockAddresses`: IPv4 or IPv6 addresses or CIDR ranges, a union
+  over the levels G, A, P and R, at most 256; CLI `-b --block`. A wrong form, and an
+  address with a zone, is refused when it is saved. The key can only block; it opens
+  nothing.
+- New key `run.network.blockCountries`: ISO 3166 two-letter codes, levels G, A, P and R;
+  CLI `-C --block-country`. The highest level that sets it wins, so the person can lift
+  the default. The built-in default is `["KP"]`. A code the country table does not know is
+  refused when it is saved.
+- The daemon reads the country table (DB-IP Lite, CC BY 4.0) and turns the blocked codes
+  into address ranges. They go to av-injector in control frames of their own before the
+  start: at most 4096 ranges per frame and 200 000 in all, and the start frame names the
+  count, so a missing frame is seen. When the table is missing and a country is blocked,
+  the run does not start.
+- av-injector decides, on the real address, after `netcheck.Guard` and before the dial:
+  every resolved answer and every direct address, IPv4 and IPv6. An IPv4 address inside an
+  IPv6 form (mapped, or behind the network's NAT64 prefix) is checked as that IPv4
+  address. A blocked answer is dropped; when none is left the request is refused with the
+  reason `firewall-address` or `firewall-country` and the country code. The record carries
+  the reason. The check is a package of its own; `netcheck` is unchanged.
+- What it cannot do, said in the Settings tab and the CLI reference: a domain rule does
+  not stop a request to the address itself; the country of an address is that of the edge
+  that answered, from a monthly table.
+- Open: the NAT64 prefix is found through `ipv4only.arpa` and kept for one minute; on a
+  network that gives no such answer, an IPv4 address behind NAT64 is not recognised.
+- A change holds from the next start or Resume.
+
+Reason: the owner asked on 4 December 2026 for a firewall by domain, address and country,
+with North Korea blocked from the start.
+
+## C43. Bypass hosts: TLS passed through without inspection (5 December 2026)
+
+- This reopens a point of ADR 0006, which deferred TLS passthrough. `run.network.tlsPassthrough`
+  becomes usable: the version gate no longer refuses it, it gains level R and CLI
+  `-B --bypass`. At most 1024 host patterns. A pattern whose base is a single label
+  (`*.com`) is refused.
+- For a host of the list av-proxy does not end TLS. It reads the client hello, requires
+  the SNI to equal the name the guest asked for, runs the policy on the name, and relays
+  the bytes unread to av-injector, which dials the name through `netcheck.Guard` and the
+  firewall of C42.
+- Port 443 only. `deny` and the firewall win over the list. In allowlist mode the host
+  must also be allowed. A switch to allowlist mode and the removal of a rule close an open
+  bypassed connection that is no longer allowed.
+- Nothing is injected into a bypassed connection. A rule for a bypassed host that carries
+  a credential, a schema, or a limit of method, path, body or WebSocket is refused when
+  the plan is made and when a rule is added to a live run: inside a bypassed connection
+  nothing is read, so such a rule could not hold. A rule for the whole host with no limit
+  stays allowed.
+- The record is metadata only (name, address, bytes, time) with the reason `bypass`, one
+  per connection, counted as "metadata only" in the coverage strip.
+- Risk kept: a bypass entry is a raw tunnel to every name it matches, on the address that
+  name resolves to. The Settings tab and the CLI reference say that a bypassed host is not
+  inspected and gets no credential.
+- A change holds from the next start or Resume.
+
+Reason: the owner asked on 4 December 2026 for a list of hosts that bypass the proxy.

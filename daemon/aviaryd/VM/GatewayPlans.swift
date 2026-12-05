@@ -44,6 +44,10 @@ public struct GatewayPlanEntry: Sendable {
     public var onStopped: (@Sendable (String) -> Void)?
     /// The agent's own rules for each mode (ruling E44).
     public var modeRules = GatewayModeRules()
+    /// The firewall ranges of the run (plan wave 13).
+    public var blockRanges: [GatewayBlockRange] = []
+    /// The bypass list of the run (ruling M7).
+    public var bypass: [String] = []
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -65,11 +69,14 @@ public struct GatewayPlanEntry: Sendable {
     public func plan(
         vm: VMID, macAddress: String, helpersFolder: URL, sandboxFolder: URL, rulesFolder: URL
     ) -> GatewayPlan {
-        GatewayPlan(
+        var plan = GatewayPlan(
             runID: caName ?? vm.rawValue, mode: mode, rules: rules, deny: deny,
             allowPrivate: allowPrivate, credentials: credentials, macAddress: macAddress,
             helpersFolder: helpersFolder, sandboxFolder: sandboxFolder, rulesFolder: rulesFolder,
             modeRules: modeRules)
+        plan.blockRanges = blockRanges
+        plan.bypass = bypass
+        return plan
     }
 }
 

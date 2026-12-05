@@ -184,7 +184,7 @@ func TestDecodeRunsValidation(t *testing.T) {
 	key := base64.StdEncoding.EncodeToString(ca.keyDER)
 	cert := strings.ReplaceAll(ca.certPEM, "\n", `\n`)
 	cases := map[string][]byte{
-		"header injection in secret":  frameOf("injector-config", `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"`+marker+`\r\nx: y"}],"allowPrivate":[]}`),
+		"header injection in secret":  frameOf("injector-config", `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"`+marker+`\r\nx: y"}],"allowPrivate":[],"blockRanges":0}`),
 		"ca-certificate extra field":  frameOf("ca-certificate", `{"certificate":"`+cert+`","key":"`+key+`"}`),
 		"ca-certificate twice":        frameOf("ca-certificate", `{"certificate":"`+cert+`","certificate":"`+cert+`"}`),
 		"ca-certificate two blocks":   frameOf("ca-certificate", `{"certificate":"`+cert+cert+`"}`),

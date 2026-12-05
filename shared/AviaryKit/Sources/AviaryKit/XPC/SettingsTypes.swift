@@ -3,6 +3,8 @@ import Foundation
 // The run's Settings tab (rulings L1, L2, amendment C37). Protocol 16. `runSettings` answers
 // the rows of one run; `setProjectSetting` saves one key of a fixed list in the run's project
 // file. A saved value holds from the next start or Resume, never for a running run.
+// Protocol 17 (M5 wave 13, rulings M1 to M4, M7): the keys of ports, the firewall and the
+// bypass list, each list key with its own form check.
 
 /// The level a value of the effective configuration came from (spec 13.3, 4.6). The level
 /// `agents.<id>.run` of a project file shows as `project`.
@@ -25,19 +27,42 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     case vmMemory = "run.vm.memory"
     case networkMode = "run.network.mode"
     case networkAllow = "run.network.allow"
+    /// Blocked domains (wave 13 ruling M2). Protocol 17.
+    case networkDeny = "run.network.deny"
+    /// Blocked addresses and ranges (ruling M3). Protocol 17.
+    case networkBlockAddresses = "run.network.blockAddresses"
+    /// Blocked countries (ruling M4). An explicit empty list lifts the default `KP`.
+    case networkBlockCountries = "run.network.blockCountries"
+    /// Hosts that bypass the proxy (ruling M7). Protocol 17.
+    case networkTLSPassthrough = "run.network.tlsPassthrough"
     case filesystemMode = "run.filesystem.mode"
     case filesystemVolumes = "run.filesystem.volumes"
+    /// Ports forwarded from the VM to the Mac (ruling M1). Protocol 17.
+    case ports = "run.ports"
     /// The image the run booted. Read only.
     case image = "run.image.version"
 
     /// The keys `setProjectSetting` accepts (ruling L2): those the tab shows that have level P.
     public static let savable: [RunSettingKey] = [
-        .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode,
-        .filesystemVolumes,
+        .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode, .networkDeny,
+        .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
+        .filesystemVolumes, .ports,
+    ]
+
+    /// The list keys (`values`, not `value`).
+    public static let lists: [RunSettingKey] = [
+        .networkAllow, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
+        .networkTLSPassthrough, .filesystemVolumes, .ports,
     ]
 
     /// True for a key whose value is a list (`values`, not `value`).
-    public var isList: Bool { self == .networkAllow || self == .filesystemVolumes }
+    public var isList: Bool { Self.lists.contains(self) }
+
+    /// True for a list key that `setProjectSetting` writes as an explicit empty list when it
+    /// gets `values: []`, because an empty list at the project level differs from no value:
+    /// `run.network.blockCountries` replaces the lower levels, so `[]` lifts the default `KP`
+    /// (ruling M4). For every other list key `values: []` removes the key, as in protocol 16.
+    public var keepsEmptyList: Bool { self == .networkBlockCountries }
 
     /// True when `setProjectSetting` accepts the key.
     public var isSavable: Bool { Self.savable.contains(self) }
@@ -97,8 +122,9 @@ public struct RunSettingsReply: Codable, Sendable, Equatable {
 }
 
 /// `setProjectSetting`: save one key in the run's project file. A scalar key takes `value`, a
-/// list key (`run.filesystem.volumes`) takes `values`. A nil or empty value, or a nil or empty
-/// list, removes the key from the project file.
+/// list key (`RunSettingKey.isList`) takes `values`. A nil or empty value, or a nil list,
+/// removes the key from the project file. An empty list removes it too, except for a key with
+/// `keepsEmptyList` (`run.network.blockCountries`), where it is written as `[]` (protocol 17).
 public struct SetProjectSettingRequest: Codable, Sendable, Equatable {
     public var runId: String
     public var key: String
@@ -142,6 +168,41 @@ public enum ProjectSettingLimits {
     public static let maxPathBytes = 1024
     /// The longest model or effort name a start request may carry, in bytes.
     public static let maxAgentValueBytes = 64
+    /// The most entries of `run.ports` (ruling M1; the daemon's `PortChecks.maxCount`).
+    public static let maxPorts = 16
+    /// The most entries of `run.network.blockAddresses` (ruling M3;
+    /// `FirewallChecks.maxAddresses`).
+    public static let maxBlockAddresses = 256
+    /// The most entries of `run.network.blockCountries` (ruling M4;
+    /// `FirewallChecks.maxCountries`).
+    public static let maxBlockCountries = 250
+    /// The most entries of `run.network.deny` or `run.network.tlsPassthrough` one level may
+    /// hold. Spec is silent: the schema sets no limit; this is the gateway's limit of deny
+    /// entries (`GatewayWire.maxDenyEntries`), so a saved list never breaks a start.
+    public static let maxHostPatterns = 1024
+    /// The longest host pattern, in bytes (a DNS name; `GatewayWire.maxHostBytes`).
+    public static let maxHostBytes = 253
+    /// The longest entry of the ports, address or country lists, in bytes.
+    public static let maxEntryBytes = 64
+
+    /// True when `text` is a host pattern of the schema (`hostPattern`, spec 10.4): an exact
+    /// host name, or `*.` and a host name, in ASCII letters, digits and `-`, labels of 1 to 63
+    /// characters that neither start nor end with `-`.
+    public static func isHostPatternForm(_ text: String) -> Bool {
+        guard !text.isEmpty, text.utf8.count <= maxHostBytes else { return false }
+        var name = Substring(text)
+        if name.hasPrefix("*.") { name = name.dropFirst(2) }
+        let labels = name.split(separator: ".", omittingEmptySubsequences: false)
+        return labels.allSatisfy { label in
+            let scalars = label.unicodeScalars
+            guard (1...63).contains(scalars.count), let first = scalars.first,
+                let last = scalars.last, first != "-", last != "-"
+            else { return false }
+            return scalars.allSatisfy {
+                $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-")
+            }
+        }
+    }
 
     /// True when `text` holds a control character, a character that some YAML readers take
     /// for a line break, or a Unicode format character (general category Cf: the byte order

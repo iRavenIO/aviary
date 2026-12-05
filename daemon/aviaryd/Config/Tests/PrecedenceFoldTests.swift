@@ -253,7 +253,7 @@ import Testing
         #expect(Self.strings(result, "run.security.exclude") == ["*.pem", "g.secret", "p.secret"])
         #expect(Self.ids(result) == ["g", "r"])
         #expect(result.origins["run.network.allow[1]"]?.level == .run)
-        #expect(PrecedenceFold.unionLists.count == 7)
+        #expect(PrecedenceFold.unionLists.count == 8)
     }
 
     @Test func aDuplicateInAUnionListKeepsTheEarlierEntry() throws {
@@ -395,9 +395,8 @@ import Testing
             .global, #"{"run": {"network": {"quic": true, "tlsPassthrough": ["t.example"]}}}"#)
         let allowlist = PrecedenceFold.fold([Self.defaults, global])
         #expect(allowlist.origins["run.network.quic"]?.notApplicable?.reason == "allowlist mode")
-        #expect(
-            allowlist.origins["run.network.tlsPassthrough"]?.notApplicable?.display
-                == "not applicable: allowlist mode")
+        // The bypass list applies in allowlist mode too since amendment C43 (ruling M7).
+        #expect(allowlist.origins["run.network.tlsPassthrough"]?.notApplicable == nil)
         #expect(allowlist.value(at: Self.path("run.network.quic"))?.bool == true)
         let project = try Self.level(.project, #"{"run": {"profile": "open-network"}}"#)
         let open = PrecedenceFold.fold([Self.defaults, global, project])
@@ -417,13 +416,13 @@ import Testing
             #"{"app": {"banner": false}, "run": {"changes": {"protectedDefaults": false}}}"#)
         let run = try Self.level(
             .run,
-            #"{"run": {"network": {"tlsPassthrough": ["t.example"]}, "changes": {"limits": {"maxFiles": 1}}}}"#
+            #"{"run": {"network": {"recordBodies": false}, "changes": {"limits": {"maxFiles": 1}}}}"#
         )
         let result = PrecedenceFold.fold([Self.defaults, global, project, run])
         #expect(
             Set(result.refused.map(\.path.description)) == [
                 "run.network.allowPrivate", "run.network.disable", "run.env.A", "app.banner",
-                "run.changes.protectedDefaults", "run.network.tlsPassthrough",
+                "run.changes.protectedDefaults", "run.network.recordBodies",
                 "run.changes.limits.maxFiles",
             ])
         #expect(result.value(at: Self.path("run.env")) == nil)

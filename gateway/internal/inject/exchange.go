@@ -33,10 +33,10 @@ type exchange struct {
 	slot       string
 	// br is the reader the request came through. Frames that follow a
 	// WebSocket upgrade may already be in its buffer.
-	br         *bufio.Reader
-	up         net.Conn
-	upBytes    atomic.Uint64
-	downBytes  atomic.Uint64
+	br        *bufio.Reader
+	up        net.Conn
+	upBytes   atomic.Uint64
+	downBytes atomic.Uint64
 }
 
 // serve handles one stream from av-proxy. The caller closes c.
@@ -60,6 +60,10 @@ func (s *Server) serve(c net.Conn) {
 	}
 	if h.RunID != s.cfg.RunID {
 		ex.refuse(http.StatusBadRequest, ReasonOtherRun)
+		return
+	}
+	if h.Scheme == proxy.SchemeBypass {
+		ex.serveBypass(st, h)
 		return
 	}
 	ex.setHost(h)
@@ -261,8 +265,14 @@ func (ex *exchange) dial(req *httpcanon.Request) (net.Conn, string, int) {
 	ctx, cancel := context.WithTimeout(context.Background(), DialTimeout)
 	defer cancel()
 	addr := net.JoinHostPort(req.Host, strconv.Itoa(req.Port))
-	raw, err := s.cfg.Dial(ctx, s.guard, "tcp", addr)
+	raw, err := s.dialUpstream(ctx, req.Host, strconv.Itoa(req.Port), addr)
 	if err != nil {
+		var fe *firewallError
+		if errors.As(err, &fe) {
+			ex.rec.Address = fe.addr.String()
+			s.log.Info("upstream refused by the firewall", "host", req.Host, "reason", fe.verdict.Text())
+			return nil, fe.verdict.Text(), http.StatusForbidden
+		}
 		if errors.Is(err, netcheck.ErrBlocked) {
 			s.log.Info("upstream refused", "host", req.Host, "reason", err.Error())
 			return nil, ReasonUpstreamRefused, http.StatusForbidden

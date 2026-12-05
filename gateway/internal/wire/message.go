@@ -100,6 +100,7 @@ var registry = map[Type]entry{
 	TypeRemoveRule:     {ControlChannel, decodePlain[RemoveRule]},
 	TypeSetMode:        {ControlChannel, decodePlain[SetMode]},
 	TypeStop:           {ControlChannel, decodePlain[Stop]},
+	TypeBlockRanges:    {ControlChannel, decodePlain[BlockRanges]},
 	TypeConnection:     {RecordChannel, decodePlain[Connection]},
 	TypeExchange:       {RecordChannel, decodePlain[Exchange]},
 	TypeDropCounters:   {RecordChannel, decodePlain[DropCounters]},

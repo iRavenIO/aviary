@@ -117,3 +117,45 @@ W13-PORT-1, W13-FW-1 and W13-BYPASS-1 each get an independent review before the 
 
 Per task: the package's own tests and lint. Per group: the full gate. The owner's steps go
 into `docs/owner-test-plan.md`, section 23.
+
+## Result (5 December 2026)
+
+Built: every task of the table. XPC protocol 17, guest protocol 5, amendments C41 to C43.
+
+Reviews, each by an agent that had not built the code (reports not committed):
+
+- Ports (W13-PORT-1): no high, 1 medium, 7 low. Fixed in W13-PORT-1b: only a refused
+  probe counts as a free port; close races; the accept loop rests when descriptors run
+  out; the guest's answer has a time limit. Left: close-on-exec at creation (Darwin has
+  no call for it).
+- Firewall (W13-FW-1): no high, 2 medium, 6 low. Fixed in W13-FW-1b: an IPv4 address
+  inside an IPv6 form is checked as IPv4, with the network's NAT64 prefix found through
+  `ipv4only.arpa`; an unknown country code is refused at save and at start; a zone is
+  refused; the start frame names the range count.
+- Bypass and the second rounds (W13-BYPASS-1, PORT-1b, FW-1b, the standby fix): no high,
+  2 medium, 8 low. Fixed in W13-FIX-3: see the rulings below; a port relay closed for good
+  cannot be opened again by an open that was under way. The fixes of W13-FIX-3 were
+  checked by tests and mutation checks, not by a further review.
+
+Rulings added while building:
+
+- M7a: a rule for a bypassed host that carries a schema or a limit of method, path, body
+  or WebSocket is refused like a credential rule, at the plan and when a rule is added
+  live. Why: nothing is read inside a bypassed connection, so the limit could not hold,
+  and a rule that silently stops holding is worse than a refusal.
+- M7b: a bypass pattern whose base is a single label (`*.com`) is refused. Wider shared
+  suffixes (`*.amazonaws.com`) are the person's choice and are named in the test plan.
+- M7c: one record per bypassed connection, the injector's, because it has the real
+  address.
+- M7d: the removal of a rule closes an open bypassed connection it no longer allows.
+- M5a: without a learned NAT64 prefix, plain IPv6 answers are not checked for a carried
+  IPv4 address. Why: checking every IPv6 address at all six prefix lengths would refuse
+  real IPv6 hosts at random. Recorded as a limit in the test plan.
+
+Also fixed on the way: a race in standby (a resume right after the clock's pause was
+taken for the pause's own echo), and the diff helper's time limit, which did not fire
+under load because its timer ran on a shared queue. Test bounds that rested on a short
+wall-clock limit were raised or removed (owner, 5 December 2026).
+
+Open, recorded in section 23 of `docs/owner-test-plan.md`: nothing ran in the real app or
+a real VM; no live changes (M9); the CLI shows no port state.

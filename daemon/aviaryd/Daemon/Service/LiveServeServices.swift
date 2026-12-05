@@ -1090,7 +1090,27 @@ enum AgentPermissionFile {
         _ key: String, section: String = "agent", to value: Scalar?, in text: String,
         path file: String
     ) throws(AviaryError) -> String {
-        let keys = ["run", section, key]
+        try setting(keys: ["run", section, key], to: value, in: text, path: file)
+    }
+
+    /// The node at `keys` (`run` and one or two more keys), or nil when the text does not
+    /// parse or lacks it.
+    static func node(keys: [String], in text: String, url: URL) -> ConfigNode? {
+        guard let root = try? YamsParser().parse(Data(text.utf8), fileURL: url).root else {
+            return nil
+        }
+        return root.node(at: KeyPath(keys.map { .key($0) }))
+    }
+
+    /// The text with the key at `keys` set to `value`, or removed when `value` is nil. `keys`
+    /// is `run` and one or two more keys: `run.<key>` (wave 13, `run.ports`) or
+    /// `run.<section>.<key>`.
+    static func setting(
+        keys: [String], to value: Scalar?, in text: String, path file: String
+    ) throws(AviaryError) -> String {
+        precondition(keys.first == "run" && (2...3).contains(keys.count), "key path depth")
+        let key = keys[keys.count - 1]
+        let last = keys.count - 1
         let dotted = keys.joined(separator: ".")
         func refuse(_ reason: String) -> AviaryError { Self.refuse(reason, key: dotted) }
         func layout() -> AviaryError { Self.layout(key: dotted) }
@@ -1129,9 +1149,9 @@ enum AgentPermissionFile {
             found.append(entry)
             node = entry.value
         }
-        try refuseAnchors(lines, found: found, key: dotted)
-        if found.count == 3 {
-            let stored = found[2].value
+        try refuseAnchors(lines, found: found, depth: keys.count, key: dotted)
+        if found.count == keys.count {
+            let stored = found[last].value
             let fits: Bool
             if stored.isNull {
                 // `key:` with no value, `~` or `null` is replaced or removed (review L7).
@@ -1144,7 +1164,7 @@ enum AgentPermissionFile {
                     || stored.sequence != nil
             }
             guard fits else { throw layout() }
-            let at = found[2].keyMark.line - 1
+            let at = found[last].keyMark.line - 1
             guard at >= 0, at < lines.count else { throw layout() }
             let line = lines[at]
             let indent = line.prefix(while: { $0 == " " })
@@ -1154,7 +1174,7 @@ enum AgentPermissionFile {
             // The item lines of a block sequence below the key, replaced with the key's line.
             var itemLines: [Int] = []
             let tail: Substring
-            if let items = stored.sequence, stored.mark.line != found[2].keyMark.line {
+            if let items = stored.sequence, stored.mark.line != found[last].keyMark.line {
                 // Only a comment may follow the key on its line.
                 let trimmed = after.drop(while: { $0 == " " })
                 guard trimmed.isEmpty || trimmed.hasPrefix("#") else { throw layout() }
@@ -1173,7 +1193,7 @@ enum AgentPermissionFile {
                 tail = body.isEmpty ? "" : " " + body
             } else {
                 // The value is on the key's line, so one line holds all of it.
-                guard stored.mark.line == found[2].keyMark.line else { throw layout() }
+                guard stored.mark.line == found[last].keyMark.line else { throw layout() }
                 let body = after.drop(while: { $0 == " " })
                 guard !body.isEmpty, !body.hasPrefix("#"), !body.hasPrefix("|"),
                     !body.hasPrefix(">")
@@ -1193,11 +1213,14 @@ enum AgentPermissionFile {
                 // the schema refuses a section or a `run:` with nothing under it. A comment at
                 // the end of such a line stays, on a line of its own (review L7).
                 var drop = [at] + itemLines
-                if found[1].value.entries?.count == 1 {
-                    var emptied = [found[1].keyMark.line - 1]
-                    if found[0].value.entries?.count == 1 {
-                        emptied.append(found[0].keyMark.line - 1)
-                    }
+                // The parents the removal empties, innermost first, up to the first that
+                // keeps another key.
+                var emptied: [Int] = []
+                for parent in stride(from: last - 1, through: 0, by: -1) {
+                    guard found[parent].value.entries?.count == 1 else { break }
+                    emptied.append(found[parent].keyMark.line - 1)
+                }
+                if !emptied.isEmpty {
                     for index in emptied {
                         guard index >= 0, index < lines.count else { throw layout() }
                         if let comment = trailingComment(lines[index]) {
@@ -1217,7 +1240,10 @@ enum AgentPermissionFile {
             // Nothing to remove.
             return text
         } else if found.isEmpty, let written {
-            lines += ["run:", "  \(section):", "    \(key): \(written)"]
+            for (depth, name) in keys.enumerated() {
+                let pad = String(repeating: " ", count: 2 * depth)
+                lines.append(depth == last ? pad + name + ": " + written : pad + name + ":")
+            }
         } else if let written {
             let entry = found[found.count - 1]
             let indent: Int
@@ -1240,7 +1266,7 @@ enum AgentPermissionFile {
             lines.insert(contentsOf: added, at: keyLine + 1)
         }
         let edited = lines.isEmpty ? "" : lines.joined(separator: separator) + separator
-        let path = KeyPath(keys: "run", section, key)
+        let path = KeyPath(keys.map { .key($0) })
         guard let new = try? YamsParser().parse(Data(edited.utf8), fileURL: url).root,
             value.map({ $0.matches(new.node(at: path)) }) ?? (new.node(at: path) == nil),
             without(root, keys: keys).isEqualIgnoringMarks(to: without(new, keys: keys))
@@ -1294,13 +1320,15 @@ enum AgentPermissionFile {
 
     /// Refuses a YAML anchor or alias on the `run` line or anywhere in the section's block: an
     /// alias there would stand for text Aviary does not see.
+    /// For `run.<key>` (`depth` 2) the block scanned is the whole of `run`.
     private static func refuseAnchors(
-        _ lines: [String], found: [ConfigNode.Entry], key: String
+        _ lines: [String], found: [ConfigNode.Entry], depth: Int = 3, key: String
     ) throws(AviaryError) {
         var scan: [Int] = []
         if let run = found.first { scan.append(run.keyMark.line - 1) }
-        if found.count >= 2 {
-            let section = found[1]
+        let parent = depth - 2
+        if found.count > parent {
+            let section = found[parent]
             let start = section.keyMark.line - 1
             let indent = section.keyMark.column - 1
             var end = start

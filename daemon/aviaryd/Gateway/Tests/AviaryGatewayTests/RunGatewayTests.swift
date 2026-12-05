@@ -356,6 +356,34 @@ private func identity(_ fd: Int32) -> (dev_t, ino_t)? {
         #expect(fake.stopped.all.isEmpty)
     }
 
+    /// Security negative test (review 3, A-L3): a pushed rule with a limit for a host of the
+    /// bypass list is refused with the plan's message and is not sent; a host-wide one is sent.
+    @Test func aPushedRuleWithLimitsForABypassHostIsRefusedAndNotSent() async throws {
+        let fake = try FakeGateway()
+        var plan = fake.plan(rules: [])
+        plan.bypass = ["*.bank.example"]
+        let (gateway, vm) = try await fake.start(plan)
+        defer { close(vm) }
+        let limited = [
+            GatewayRule(id: "methods", host: "api.bank.example", methods: ["GET"]),
+            GatewayRule(id: "schema", host: "*.bank.example", schema: "s1"),
+            GatewayRule(id: "body", host: "x.bank.example", maxRequestBytes: 10),
+        ]
+        for rule in limited {
+            let error = #expect(throws: AviaryError.self) { try gateway.push(allowRule: rule) }
+            #expect(error?.code == .configInvalid)
+            #expect(error?.message.contains("not inspected") == true)
+            #expect(error?.message.contains("*.bank.example") == true)
+        }
+        let wide = GatewayRule(id: "wide", host: "api.bank.example")
+        try gateway.push(allowRule: wide)
+        await gateway.stop()
+        let start = GatewayControl.start(plan.start)
+        #expect(
+            fake.contents(.proxy, "control")
+                == (try frames([start, .allowRule(wide), .stop(reason: nil)])))
+    }
+
     @Test func recordsReachTheHandlerWithTheirHelper() async throws {
         let fake = try FakeGateway()
         try fake.setRecords(

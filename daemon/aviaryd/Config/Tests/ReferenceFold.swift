@@ -111,13 +111,22 @@ enum RefKeyTable {
         // list of ids to drop that one level could shorten would let it undo another's drop.
         RefKey(path: "run.network.disable", keyClass: .union, columns: [.a, .p]),
         RefKey(path: "run.network.deny", keyClass: .union, columns: [.g, .a, .p, .r]),
-        RefKey(path: "run.network.tlsPassthrough", keyClass: .union, columns: [.g, .a, .p]),
+        // Amendment C43 (M5 wave 13, ruling M7) adds level R to the bypass list.
+        RefKey(
+            path: "run.network.tlsPassthrough", keyClass: .union, columns: [.g, .a, .p, .r]),
         RefKey(path: "run.network.allowPrivate", keyClass: .union, columns: [.p]),
+        // Amendment C42 (M5 wave 13, rulings M3 and M4): not in 13.4.
+        RefKey(
+            path: "run.network.blockAddresses", keyClass: .union, columns: [.g, .a, .p, .r]),
+        RefKey(
+            path: "run.network.blockCountries", keyClass: .replaced, columns: [.g, .a, .p, .r]),
         RefKey(path: "run.network.quic", keyClass: .replaced, columns: [.g, .a, .p, .r]),
         RefKey(path: "run.network.recordBodies", keyClass: .replaced, columns: [.g, .p]),
         RefKey(path: "run.network.registry.cooldownDays", keyClass: .replaced, columns: [.g, .p]),
         RefKey(
             path: "run.network.registry.installScripts", keyClass: .replaced, columns: [.g, .p]),
+        // Amendment C41 (M5 wave 13, ruling M1): not in 13.4.
+        RefKey(path: "run.ports", keyClass: .replaced, columns: [.p, .r]),
         RefKey(path: "run.changes.apply", keyClass: .replaced, columns: [.g, .a, .p, .r]),
         RefKey(path: "run.changes.review", keyClass: .replaced, columns: [.g, .p]),
         RefKey(path: "run.changes.openReviewWindow", keyClass: .replaced, columns: [.g, .p]),
@@ -304,18 +313,15 @@ enum ReferenceFold {
         }
 
         // 13.3: a key with no effect under another key's effective value is kept and marked.
-        // 13.3 names run.changes.apply under direct; 13.4 notes run.network.tlsPassthrough and
-        // run.network.quic as "open mode only". Spec is silent on the reason text for the last
-        // two; the model mirrors the fold's "allowlist mode".
+        // 13.3 names run.changes.apply under direct; 13.4 notes run.network.quic as "open mode
+        // only". Spec is silent on the reason text for the last; the model mirrors the fold's
+        // "allowlist mode". run.network.tlsPassthrough applies in both modes since amendment C43.
         if state.leaves["run.filesystem.mode"]?.value == .string("direct"),
             state.leaves["run.changes.apply"] != nil
         {
             state.notApplicable["run.changes.apply"] = "not applicable: direct writes"
         }
         if state.leaves["run.network.mode"]?.value == .string("allowlist") {
-            if state.unions["run.network.tlsPassthrough"] != nil {
-                state.notApplicable["run.network.tlsPassthrough"] = "not applicable: allowlist mode"
-            }
             if state.leaves["run.network.quic"] != nil {
                 state.notApplicable["run.network.quic"] = "not applicable: allowlist mode"
             }

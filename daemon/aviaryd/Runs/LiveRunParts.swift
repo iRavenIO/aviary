@@ -82,6 +82,18 @@ public struct StoredRunRecords: RunRecords {
         try await write { try $0.appendEvent(event) }
     }
 
+    /// Ruling M1: a state of a forwarded port is a `system` event of the run. A state that
+    /// breaks a limit of `PortForwardState` is refused, never cut.
+    public func recordPortForwardState(_ id: RunID, _ state: PortForwardState)
+        async throws(AviaryError)
+    {
+        guard state.runId == id.rawValue, let event = state.event(at: now()) else {
+            throw state.violation
+                ?? AviaryError(.invalidState, message: "The port state names another run.")
+        }
+        try await write { try $0.appendEvent(event) }
+    }
+
     public func setImage(_ id: RunID, image: RunImage) async throws(AviaryError) {
         try await write {
             try $0.setRunImage(
@@ -998,7 +1010,11 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             configOrigins: try Self.record(config.originsJSON), configHash: config.configHash,
             network: run.network ?? ConfigRun.Network(),
             agentModel: run.agent?.model, agentEffort: run.agent?.effort,
-            volumes: run.filesystem?.volumes ?? [])
+            volumes: run.filesystem?.volumes ?? [],
+            // The meaning pass refused every entry that does not parse; none is left to drop.
+            ports: (run.ports ?? []).compactMap(PortChecks.parse).map {
+                PortForwardEntry(macPort: $0.macPort, guestPort: $0.guestPort)
+            })
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`
@@ -1048,10 +1064,15 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         func section(_ key: String, _ pairs: [(String, ConfigNode?)]) -> (String, ConfigNode?) {
             (key, mapping(pairs.compactMap { pair in pair.1.map { (pair.0, $0) } }))
         }
+        func list(_ items: [String]?) -> ConfigNode? {
+            items.map { node(.sequence($0.map { node(.string($0)) })) }
+        }
         let run = section(
             "run",
             [
                 ("profile", request.profile.map { node(.string($0)) }),
+                // Wave 13 ruling M1: the ports of this run replace the project's.
+                ("ports", list(request.ports)),
                 section(
                     "filesystem",
                     [
@@ -1078,6 +1099,12 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                             "allow",
                             request.allow.map { node(.sequence($0.map { node(.string($0)) })) }
                         ),
+                        // Wave 13 rulings M2 to M4, M7: the firewall and the bypass list of
+                        // this run. An empty list is kept: it lifts `blockCountries`' default.
+                        ("deny", list(request.deny)),
+                        ("blockAddresses", list(request.blockAddresses)),
+                        ("blockCountries", list(request.blockCountries)),
+                        ("tlsPassthrough", list(request.bypass)),
                     ]),
                 section(
                     "changes", [("apply", request.changeApply.map { node(.string($0.rawValue)) })]),
@@ -1195,16 +1222,30 @@ public final class LiveRunGateways: RunGateways {
     private let minter: PlaceholderMinter
     private let records: any RunRecordBinding
     private let alerts = Mutex<[RunID: @Sendable (String) -> Void]>([:])
+    /// The country table `run.network.blockCountries` is read from (plan wave 13).
+    private let countryTable: URL
 
+    /// `countryTable` defaults to `geoip.bin` in the app's `Contents/Resources`, beside
+    /// `Contents/MacOS/aviaryd`.
     public init(
         plans: GatewayPlans, access: RunGatewayAccess, credentials: CredentialStore,
-        minter: PlaceholderMinter = PlaceholderMinter(), records: any RunRecordBinding
+        minter: PlaceholderMinter = PlaceholderMinter(), records: any RunRecordBinding,
+        countryTable: URL = LiveRunGateways.bundledCountryTable
     ) {
+        self.countryTable = countryTable
         self.plans = plans
         self.access = access
         self.credentials = credentials
         self.minter = minter
         self.records = records
+    }
+
+    /// `geoip.bin` in the `Resources` folder beside the folder of the running executable.
+    public static var bundledCountryTable: URL {
+        let executable =
+            Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        return executable.resolvingSymlinksInPath().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/geoip.bin")
     }
 
     public func prepare(
@@ -1215,6 +1256,14 @@ public final class LiveRunGateways: RunGateways {
         guard !plans.contains(owner) else {
             throw AviaryError(.conflict, message: "The \(owner) has a network plan already.")
         }
+        // The firewall first: a block that cannot be enforced fails the start before any secret
+        // is read. The table is read only when a country is blocked.
+        let table = countryTable
+        let blockRanges = try FirewallRanges.resolve(
+            addresses: plan.blockAddresses, countries: plan.blockCountries,
+            table: { () throws(AviaryError) -> GeoTable in
+                try FirewallRanges.table(at: table, countries: plan.blockCountries)
+            })
         var made: [GatewayCredential] = []
         var environment: [String: String] = [:]
         do throws(AviaryError) {
@@ -1266,6 +1315,8 @@ public final class LiveRunGateways: RunGateways {
                 onAttached: { [records] vm in records.bind(vm: vm, run: run) },
                 onStopped: handlers.stopped)
             entry.modeRules = plan.modeRules
+            entry.blockRanges = blockRanges
+            entry.bypass = plan.bypass
             try plans.register(entry, for: owner)
         } catch {
             minter.release(run: run.rawValue)

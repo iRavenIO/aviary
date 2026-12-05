@@ -12,14 +12,22 @@ struct RunSettingsTab: View {
     let choices: RunSettingChoices
     /// The open panel of "Add folder…"; tests pass a fake.
     let picker: any FolderPicking
+    /// The run's events, oldest first: the live states of the forwarded ports come from them.
+    let events: [Event]
 
+    /// With no countries in `choices`, the picker offers those of the app's map data.
     init(
         model: RunSettingsModel, choices: RunSettingChoices = RunSettingChoices(),
-        picker: any FolderPicking = OpenPanelFolderPicker()
+        picker: any FolderPicking = OpenPanelFolderPicker(), events: [Event] = []
     ) {
         self.model = model
+        var choices = choices
+        if choices.countries.isEmpty, let map = GeoDataLoader.shared?.map {
+            choices.countries = RunSettingCountries.list(map: map)
+        }
         self.choices = choices
         self.picker = picker
+        self.events = events
     }
 
     var body: some View {
@@ -68,10 +76,29 @@ struct RunSettingsTab: View {
                         .avStyle("caption")
                         .foregroundStyle(Color.av.textTertiary)
                 }
+                ForEach(Self.notes(for: section.group), id: \.self) { note in
+                    Text(verbatim: note)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(Tokens.Spacing.m)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
+        }
+    }
+
+    /// The fixed texts under the Firewall and Ports groups (rulings M1, M6, M7, M9).
+    static func notes(for group: RunSettingGroup) -> [String] {
+        switch group {
+        case .firewall:
+            [
+                RunSettingsText.firewallNote, RunSettingsText.bypassNote,
+                NetworkMapText.credit, RunSettingsText.nextStart,
+            ]
+        case .ports: [RunSettingsText.portsNote, RunSettingsText.nextStart]
+        default: []
         }
     }
 
@@ -101,6 +128,19 @@ struct RunSettingsTab: View {
                 control(item)
             }
             if item.control == .folders { folderList }
+            if case .list(let kind) = item.control {
+                RunSettingListEditor(
+                    model: model, key: item.key, title: item.title, kind: kind,
+                    entries: kind == .ports
+                        ? model.portEntries(events: events)
+                        : model.entries(item.key, countries: choices.countries),
+                    countries: choices.countries
+                )
+                .padding(.leading, Self.nameWidth + Tokens.Spacing.s)
+            } else if item.key == .ports {
+                RunSettingListEditor.readOnlyPorts(model.portEntries(events: events))
+                    .padding(.leading, Self.nameWidth + Tokens.Spacing.s)
+            }
             if let saved = item.savedNext {
                 Text(verbatim: saved)
                     .avStyle("caption")
@@ -121,13 +161,16 @@ struct RunSettingsTab: View {
         Text(text)
             .avStyle("body")
             .foregroundStyle(Color.av.textSecondary)
-            .frame(width: 120, alignment: .leading)
+            .frame(width: Self.nameWidth, alignment: .leading)
     }
+
+    /// The width of the names column, as in wave 12.
+    static let nameWidth: CGFloat = 120
 
     @ViewBuilder private func control(_ item: RunSettingItem) -> some View {
         let busy = model.savingKey != nil
         switch item.control {
-        case .readOnly:
+        case .readOnly, .list:
             EmptyView()
         case .picker(let options, let selection):
             Picker(item.title, selection: pick(item.key, selection)) {
@@ -200,7 +243,7 @@ struct RunSettingsTab: View {
                     }
                 }
             }
-            .padding(.leading, 120 + Tokens.Spacing.s)
+            .padding(.leading, Self.nameWidth + Tokens.Spacing.s)
         }
     }
 }

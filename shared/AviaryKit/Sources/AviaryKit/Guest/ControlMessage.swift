@@ -26,8 +26,18 @@ public enum GuestProtocol {
     /// adds the shell terminals on port 1019 (ruling J1); a guest of protocol 2 is still
     /// accepted and has none. Protocol 4 adds the further folders (`volumes` in
     /// `configureRun`, ruling L5 of M5 wave 12); a guest of protocol 3 is still accepted for a
-    /// run without them, and the field is sent only when the list is not empty.
-    public static let current = 4
+    /// run without them, and the field is sent only when the list is not empty. Protocol 5 adds
+    /// port forwarding (port 1018 and `forwardPorts` in `configureRun`, ruling M1 of M5 wave
+    /// 13); a guest of protocol 4 is still accepted and forwards nothing, and the field is sent
+    /// only when the list is not empty.
+    public static let current = 5
+
+    /// The first protocol with port forwarding (ruling M1).
+    public static let firstPortForwardProtocol = 5
+
+    /// The words for a guest older than port forwarding.
+    public static let noPortForwardMessage =
+        "This run's image is older than port forwarding. Start the run again to rebuild it."
 
     /// The first protocol with further folders (ruling L5).
     public static let firstVolumesProtocol = 4
@@ -539,9 +549,16 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// The further folders (ruling L5), bound read-only in the guest. On the wire only when
     /// not empty (guest protocol 4).
     public var volumes: [RunVolume]
+    /// The guest TCP ports the host may forward to (ruling M1); the guest refuses a forwarded
+    /// connection to any other port. On the wire only when not empty (guest protocol 5).
+    public var forwardPorts: [Int]
 
     /// At most this many further folders (ruling L5).
     public static let maxVolumes = 8
+    /// At most this many forwarded ports (ruling M1).
+    public static let maxForwardPorts = 16
+    /// The range of a forwarded guest port.
+    public static let forwardPortRange = 1...65535
     /// The share's folder that holds the further folders: `volumes/<n>`, n from 1.
     public static let volumesFolder = "volumes"
 
@@ -605,8 +622,10 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         workspaceSubpath: String = ConfigureRun.workspaceSubpathValue,
         guestUser: RunGuestUser, workingFolder: String, environment: [String: String],
         argv: [String], caCertificate: String, vmLocalFolders: [String],
-        homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = []
+        homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = [],
+        forwardPorts: [Int] = []
     ) {
+        self.forwardPorts = forwardPorts
         self.volumes = volumes
         self.runId = runId
         self.filesystemMode = filesystemMode
@@ -1007,10 +1026,19 @@ extension HostControlMessage: GuestWireMessage {
             ]
             let hasVolumes = members["volumes"] != nil
             if hasVolumes { keys.insert("volumes") }
+            // Protocol 5: `forwardPorts` is present only when the list is not empty.
+            let hasForward = members["forwardPorts"] != nil
+            if hasForward { keys.insert("forwardPorts") }
             let f = try WireFields(members, type, keys: keys)
             let volumes = hasVolumes ? try f.volumes("volumes", limit: ConfigureRun.maxVolumes) : []
             if hasVolumes && volumes.isEmpty {
                 throw GuestWireError.message(type, "\"volumes\" is present but empty")
+            }
+            let forwardPorts =
+                hasForward
+                ? try f.integers("forwardPorts", limit: ConfigureRun.maxForwardPorts) : []
+            if hasForward && forwardPorts.isEmpty {
+                throw GuestWireError.message(type, "\"forwardPorts\" is present but empty")
             }
             let user = try f.object("guestUser", keys: ["name", "uid", "gid", "home"])
             message = .configureRun(
@@ -1032,7 +1060,7 @@ extension HostControlMessage: GuestWireMessage {
                         "vmLocalFolders", limit: GuestLimits.vmLocalFolders),
                     homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
                     persist: try f.strings("persist", limit: BulkLimits.persistEntries),
-                    volumes: volumes))
+                    volumes: volumes, forwardPorts: forwardPorts))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -1097,6 +1125,9 @@ extension HostControlMessage: GuestWireMessage {
                             "mountPath": .string($0.mountPath),
                         ])
                     })
+            }
+            if !run.forwardPorts.isEmpty {
+                members["forwardPorts"] = .array(run.forwardPorts.map { WireJSON.integer($0) })
             }
             members["homeFiles"] = .array(
                 run.homeFiles.map {
@@ -1628,6 +1659,17 @@ struct WireFields {
         return result
     }
 
+    func integers(_ key: String, limit: Int) throws(AviaryError) -> [Int] {
+        var result: [Int] = []
+        for element in try array(key, limit: limit) {
+            guard case .integer(let number) = element else {
+                throw wrongKind(key, element, "a list of numbers")
+            }
+            result.append(number)
+        }
+        return result
+    }
+
     func volumes(_ key: String, limit: Int) throws(AviaryError) -> [RunVolume] {
         var result: [RunVolume] = []
         for f in try objects(key, limit: limit, keys: ["subpath", "mountPath"]) {
@@ -1831,12 +1873,26 @@ struct WireCheck {
         }
         try persist(run.persist)
         try volumes(run)
+        try forwardPorts(run)
     }
 
     /// The `volumes` of `configureRun` (ruling L5): at most `ConfigureRun.maxVolumes`; entry
     /// n (from 1) has the sub-folder `volumes/<n>`; each mount path is clean and absolute, is
     /// not the workspace's mount path nor above or below it, overlaps no other entry, and
     /// passes the guest's own mount path rule.
+    /// The `forwardPorts` of `configureRun` (ruling M1): at most `ConfigureRun.maxForwardPorts`,
+    /// each in `ConfigureRun.forwardPortRange`, none twice.
+    func forwardPorts(_ run: ConfigureRun) throws(AviaryError) {
+        try count(run.forwardPorts.count, "forwardPorts", ConfigureRun.maxForwardPorts)
+        var seen: Set<Int> = []
+        for port in run.forwardPorts {
+            try integer(port, "forwardPorts", ConfigureRun.forwardPortRange)
+            guard seen.insert(port).inserted else {
+                throw GuestWireError.message(context, "\"forwardPorts\" names port \(port) twice")
+            }
+        }
+    }
+
     func volumes(_ run: ConfigureRun) throws(AviaryError) {
         try count(run.volumes.count, "volumes", ConfigureRun.maxVolumes)
         for (index, volume) in run.volumes.enumerated() {

@@ -126,6 +126,9 @@ type fakeInjector struct {
 	// script, when set, writes the answer instead of the fixed "ok". It gets
 	// the stream to the proxy, the request and its body.
 	script func(c net.Conn, req *http.Request, body []byte)
+	// bypass, when set, serves a bypass stream after its header; br holds
+	// what follows the header. Without it a bypass stream is closed.
+	bypass func(c net.Conn, br *bufio.Reader, h InjectorHeader)
 }
 
 func (f *fakeInjector) Open() (net.Conn, error) {
@@ -146,6 +149,16 @@ func (f *fakeInjector) Open() (net.Conn, error) {
 		br := bufio.NewReader(b)
 		h, err := ReadInjectorHeader(br)
 		if err != nil {
+			return
+		}
+		if h.Scheme == SchemeBypass {
+			f.mu.Lock()
+			f.got = append(f.got, seen{head: h})
+			bypass := f.bypass
+			f.mu.Unlock()
+			if bypass != nil {
+				bypass(b, br, h)
+			}
 			return
 		}
 		req, err := http.ReadRequest(br)

@@ -56,10 +56,19 @@ public enum GatewayWire {
     public static let maxNames = 4096
     public static let maxRules = 1024
     public static let maxDenyEntries = 1024
+    public static let maxBypassEntries = 1024
     public static let maxRanges = 256
     public static let maxMethods = 16
     public static let maxPaths = 256
     public static let maxCredentials = 32
+    /// The most ranges one `block-ranges` frame holds (ruling M4). A full frame at the longest
+    /// text stays near 600 KiB, under `maxFrameBytes`.
+    public static let maxBlockRangesPerFrame = 4096
+    /// The most firewall ranges of one run, in all (ruling M4).
+    public static let maxBlockRanges = 200_000
+    /// The most `block-ranges` frames of one run.
+    public static let maxBlockParts =
+        (maxBlockRanges + maxBlockRangesPerFrame - 1) / maxBlockRangesPerFrame
     public static let maxDropCounters = 64
 
     /// The largest integer every JSON reader keeps exact (2^53 - 1).
@@ -209,11 +218,18 @@ public struct GatewayPolicy: Sendable, Equatable {
     public var deny: [String]
     /// `run.network.allowPrivate`, CIDR ranges.
     public var allowPrivate: [String]
+    /// `run.network.tlsPassthrough`, the bypass list (ruling M7): host patterns whose TLS on
+    /// port 443 is relayed unread.
+    public var bypass: [String]
 
-    public init(rules: [GatewayRule] = [], deny: [String] = [], allowPrivate: [String] = []) {
+    public init(
+        rules: [GatewayRule] = [], deny: [String] = [], allowPrivate: [String] = [],
+        bypass: [String] = []
+    ) {
         self.rules = rules
         self.deny = deny
         self.allowPrivate = allowPrivate
+        self.bypass = bypass
     }
 }
 
@@ -281,10 +297,93 @@ public struct GatewayCredential: Sendable, CustomStringConvertible, CustomDebugS
 public struct GatewayInjectorConfig: Sendable {
     public var credentials: [GatewayCredential]
     public var allowPrivate: [String]
+    /// The number of firewall ranges the `block-ranges` frames after this one carry, 0 for none.
+    /// av-injector refuses the start when another number arrives, so a lost frame fails the run
+    /// (review 2, L-4).
+    public var blockRanges: Int
 
-    public init(credentials: [GatewayCredential] = [], allowPrivate: [String] = []) {
+    public init(
+        credentials: [GatewayCredential] = [], allowPrivate: [String] = [], blockRanges: Int = 0
+    ) {
         self.credentials = credentials
         self.allowPrivate = allowPrivate
+        self.blockRanges = blockRanges
+    }
+}
+
+/// Why a range is blocked. The raw values are also the words of a refusal's record reason
+/// (ruling M5): `firewall-address`, or `firewall-country: <code>`.
+public enum GatewayBlockReason: String, Sendable, Equatable, Hashable, CaseIterable {
+    /// A range of `run.network.blockAddresses`.
+    case address = "firewall-address"
+    /// A range of a country in `run.network.blockCountries`.
+    case country = "firewall-country"
+
+    /// The reason and the country code of a record's reason text, or nil when the text is not
+    /// a firewall refusal.
+    public static func parse(record text: String) -> (reason: GatewayBlockReason, country: String?)?
+    {
+        if text == GatewayBlockReason.address.rawValue { return (.address, nil) }
+        let prefix = GatewayBlockReason.country.rawValue + ": "
+        guard text.hasPrefix(prefix) else { return nil }
+        let code = String(text.dropFirst(prefix.count))
+        guard code.utf8.count == 2, code.utf8.allSatisfy({ (0x41...0x5A).contains($0) }) else {
+            return nil
+        }
+        return (.country, code)
+    }
+}
+
+/// One blocked range of addresses, both ends included, in the canonical text form (RFC 5952 for
+/// IPv6; IPv4 never in its IPv4-mapped form).
+public struct GatewayBlockRange: Sendable, Equatable, Hashable {
+    public var from: String
+    public var to: String
+    public var reason: GatewayBlockReason
+    /// The ISO 3166 code of a country range; nil for an address range.
+    public var country: String?
+
+    public init(from: String, to: String, reason: GatewayBlockReason, country: String? = nil) {
+        self.from = from
+        self.to = to
+        self.reason = reason
+        self.country = country
+    }
+}
+
+/// One part of the run's firewall ranges, for av-injector, after `injector-config` and before
+/// `start`. `part` counts from 1 to `parts`; `total` is the number of ranges in all parts.
+public struct GatewayBlockRanges: Sendable, Equatable {
+    public var part: Int
+    public var parts: Int
+    public var total: Int
+    public var ranges: [GatewayBlockRange]
+
+    public init(part: Int, parts: Int, total: Int, ranges: [GatewayBlockRange]) {
+        self.part = part
+        self.parts = parts
+        self.total = total
+        self.ranges = ranges
+    }
+
+    /// The parts of `ranges`, at most `maxBlockRangesPerFrame` each. No range gives no part.
+    /// More than `maxBlockRanges` is refused with the name of the limit.
+    public static func parts(
+        _ ranges: [GatewayBlockRange]
+    ) throws(GatewayWireError) -> [GatewayBlockRanges] {
+        guard ranges.count <= GatewayWire.maxBlockRanges else {
+            throw GatewayWireError(
+                .invalid,
+                "block ranges: \(ranges.count) ranges, more than the limit maxBlockRanges "
+                    + "(\(GatewayWire.maxBlockRanges))")
+        }
+        let size = GatewayWire.maxBlockRangesPerFrame
+        let count = (ranges.count + size - 1) / size
+        return (0..<count).map { index in
+            GatewayBlockRanges(
+                part: index + 1, parts: count, total: ranges.count,
+                ranges: Array(ranges[(index * size)..<min(ranges.count, (index + 1) * size)]))
+        }
     }
 }
 
@@ -300,6 +399,8 @@ public enum GatewayControl: Sendable {
     /// of the same ids at the same moment as the mode (ruling E44).
     case setMode(mode: GatewayMode, agentRules: [GatewayRule])
     case stop(reason: String?)
+    /// One part of the firewall ranges, for av-injector only (ruling M4).
+    case blockRanges(GatewayBlockRanges)
 
     var typeName: String {
         switch self {
@@ -309,6 +410,7 @@ public enum GatewayControl: Sendable {
         case .removeRule: return "remove-rule"
         case .setMode: return "set-mode"
         case .stop: return "stop"
+        case .blockRanges: return "block-ranges"
         }
     }
 }
@@ -420,6 +522,8 @@ extension GatewayWire {
             sink.strings(start.policy.deny)
             sink.raw(",\"allowPrivate\":")
             sink.strings(start.policy.allowPrivate)
+            sink.raw(",\"bypass\":")
+            sink.strings(start.policy.bypass)
             sink.raw("}}")
         case .injectorConfig(let config):
             sink.raw("{\"credentials\":[")
@@ -445,7 +549,7 @@ extension GatewayWire {
             }
             sink.raw("],\"allowPrivate\":")
             sink.strings(config.allowPrivate)
-            sink.raw("}")
+            sink.raw(",\"blockRanges\":\(config.blockRanges)}")
         case .allowRule(let rule):
             sink.raw("{\"rule\":")
             emit(rule, into: &sink)
@@ -471,6 +575,24 @@ extension GatewayWire {
             } else {
                 sink.raw("{}")
             }
+        case .blockRanges(let block):
+            sink.raw("{\"part\":\(block.part),\"parts\":\(block.parts),\"total\":\(block.total)")
+            sink.raw(",\"ranges\":[")
+            for (index, range) in block.ranges.enumerated() {
+                if index > 0 { sink.raw(",") }
+                sink.raw("{\"from\":")
+                sink.string(range.from)
+                sink.raw(",\"to\":")
+                sink.string(range.to)
+                sink.raw(",\"reason\":")
+                sink.string(range.reason.rawValue)
+                if let country = range.country, !country.isEmpty {
+                    sink.raw(",\"country\":")
+                    sink.string(country)
+                }
+                sink.raw("}")
+            }
+            sink.raw("]}")
         }
         sink.raw("}")
     }
@@ -595,6 +717,11 @@ enum ControlCheck {
                     throw invalid("\(field).placeholder", "duplicate placeholder")
                 }
             }
+            guard (0...GatewayWire.maxBlockRanges).contains(config.blockRanges) else {
+                throw invalid(
+                    "blockRanges",
+                    "not from 0 to \(GatewayWire.maxBlockRanges) (the limit maxBlockRanges)")
+            }
             try ranges("allowPrivate", config.allowPrivate)
         case .allowRule(let rule):
             try self.rule("rule", rule)
@@ -611,6 +738,51 @@ enum ControlCheck {
             }
         case .stop(let reason):
             try Check.text("reason", reason ?? "", GatewayWire.maxReasonBytes, required: false)
+        case .blockRanges(let block):
+            try blockRanges(block)
+        }
+    }
+
+    /// The form checks of `wire.BlockRanges.Validate`: counts, canonical ends of one family,
+    /// sorted and not overlapping. av-injector checks them again, and the order across parts.
+    private static func blockRanges(_ block: GatewayBlockRanges) throws(GatewayWireError) {
+        guard (1...GatewayWire.maxBlockParts).contains(block.parts) else {
+            throw invalid("parts", "not from 1 to \(GatewayWire.maxBlockParts)")
+        }
+        guard (1...block.parts).contains(block.part) else {
+            throw invalid("part", "not from 1 to parts")
+        }
+        guard (1...GatewayWire.maxBlockRanges).contains(block.total) else {
+            throw invalid(
+                "total", "not from 1 to \(GatewayWire.maxBlockRanges) (the limit maxBlockRanges)")
+        }
+        guard !block.ranges.isEmpty else { throw invalid("ranges", "empty") }
+        try list("ranges", block.ranges.count, GatewayWire.maxBlockRangesPerFrame)
+        var last: FirewallAddress?
+        for (index, range) in block.ranges.enumerated() {
+            let field = "ranges[\(index)]"
+            guard let from = FirewallAddress(canonical: range.from) else {
+                throw invalid("\(field).from", "not an address in canonical form")
+            }
+            guard let to = FirewallAddress(canonical: range.to) else {
+                throw invalid("\(field).to", "not an address in canonical form")
+            }
+            guard from.isV4 == to.isV4 else { throw invalid(field, "ends of two families") }
+            guard from.value <= to.value else { throw invalid(field, "from is above to") }
+            switch range.reason {
+            case .address:
+                guard range.country == nil || range.country == "" else {
+                    throw invalid("\(field).country", "set for an address range")
+                }
+            case .country:
+                guard let code = range.country, code.utf8.count == 2,
+                    code.utf8.allSatisfy({ (0x41...0x5A).contains($0) })
+                else { throw invalid("\(field).country", "not two capital letters") }
+            }
+            if let last, !last.isBelow(from) {
+                throw invalid(field, "not above the range before it")
+            }
+            last = to
         }
     }
 
@@ -628,6 +800,10 @@ enum ControlCheck {
             try hostPattern("policy.deny[\(index)]", host)
         }
         try ranges("policy.allowPrivate", policy.allowPrivate)
+        try list("policy.bypass", policy.bypass.count, GatewayWire.maxBypassEntries)
+        for (index, host) in policy.bypass.enumerated() {
+            try hostPattern("policy.bypass[\(index)]", host)
+        }
     }
 
     private static func rule(_ field: String, _ rule: GatewayRule) throws(GatewayWireError) {

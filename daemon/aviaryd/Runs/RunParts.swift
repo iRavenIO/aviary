@@ -52,6 +52,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var configHash: String
     /// `run.network` as resolved: the rules, `deny` and `allowPrivate` the run's gateway gets.
     public var network: ConfigRun.Network
+    /// `run.ports` as parsed: the Mac port the daemon listens on and the guest port it reaches
+    /// (ruling M1). Not part of the frozen hash beyond what `effectiveConfig` holds.
+    public var ports: [PortForwardEntry]
 
     public init(
         profile: String = "strict", filesystemMode: FilesystemMode = .isolated,
@@ -63,8 +66,10 @@ public struct FrozenRunConfig: Sendable, Equatable {
         image: RunImageSettings = RunImageSettings(),
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
-        agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = []
+        agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
+        ports: [PortForwardEntry] = []
     ) {
+        self.ports = ports
         self.volumes = volumes
         self.agentModel = agentModel
         self.agentEffort = agentEffort
@@ -321,13 +326,24 @@ public struct RunNetworkPlan: Sendable, Equatable {
     public var slots: [String]
     /// The agent's own rules for each mode, for a live switch (ruling E44).
     public var modeRules: GatewayModeRules
+    /// `run.network.blockAddresses`, folded (amendment C42). The gateway's firewall blocks them.
+    public var blockAddresses: [String]
+    /// `run.network.blockCountries`, folded with its built-in default (amendment C42).
+    public var blockCountries: [String]
+    /// `run.network.tlsPassthrough`, folded: the bypass list (ruling M7). The gateway relays TLS
+    /// to these hosts on port 443 unread.
+    public var bypass: [String]
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
         allowPrivate: [String] = [], slots: [String] = [],
-        modeRules: GatewayModeRules = GatewayModeRules()
+        modeRules: GatewayModeRules = GatewayModeRules(),
+        blockAddresses: [String] = [], blockCountries: [String] = [], bypass: [String] = []
     ) {
+        self.bypass = bypass
         self.modeRules = modeRules
+        self.blockAddresses = blockAddresses
+        self.blockCountries = blockCountries
         self.mode = mode
         self.rules = rules
         self.deny = deny
@@ -389,10 +405,43 @@ public struct RunNetworkPlan: Sendable, Equatable {
             }
             rules.append(made)
         }
+        let bypass = network.tlsPassthrough ?? []
+        try BypassList.refuseRules(bypass, rules: rules + modeRules.allowlist + modeRules.open)
         return RunNetworkPlan(
             mode: network.mode == .open ? .open : .allowlist, rules: rules,
             deny: network.deny ?? [], allowPrivate: network.allowPrivate ?? [], slots: slots,
-            modeRules: modeRules)
+            modeRules: modeRules, blockAddresses: network.blockAddresses ?? [],
+            blockCountries: network.blockCountries ?? [], bypass: bypass)
+    }
+}
+
+/// The bypass list (ruling M7): a host on it is never ended by the gateway, so no credential
+/// can be added to its traffic and no limit of a rule can hold there.
+public enum BypassList {
+    /// Refuses a pattern of one label after `*.` (review 3, A-L4), and every rule whose host a
+    /// bypass pattern may match and that carries a credential or a limit (review 3, A-M1),
+    /// with a message that names both. Such a rule would silently not take effect.
+    public static func refuseRules(
+        _ bypass: [String], rules: [GatewayRule]
+    ) throws(AviaryError) {
+        if let wide = bypass.first(where: GatewayBypass.isTooWide) {
+            throw AviaryError(.configInvalid, message: GatewayBypass.tooWideMessage(wide))
+        }
+        for rule in rules {
+            if let why = GatewayBypass.conflict(rule, bypass: bypass) {
+                throw AviaryError(.configInvalid, message: why)
+            }
+        }
+    }
+
+    /// Whether a pattern is `*.` and one label, such as `*.com` (`GatewayBypass.isTooWide`).
+    public static func isTooWide(_ pattern: String) -> Bool {
+        GatewayBypass.isTooWide(pattern)
+    }
+
+    /// Whether two host patterns can match the same name (`GatewayBypass.overlaps`).
+    public static func overlaps(_ a: String, _ b: String) -> Bool {
+        GatewayBypass.overlaps(a, b)
     }
 }
 
@@ -527,6 +576,9 @@ public protocol RunRecords: Sendable {
     func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool
     /// Records the notice that the Mac's copy of the run's folders changed (ruling L7).
     func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
+    /// Records a state of a forwarded port (ruling M1), already checked. Nothing of a
+    /// forwarded connection is ever recorded.
+    func recordPortForwardState(_ id: RunID, _ state: PortForwardState) async throws(AviaryError)
 }
 
 extension RunRecords {
@@ -539,6 +591,10 @@ extension RunRecords {
     public func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool { true }
     /// A store that keeps no history keeps no notice.
     public func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
+    {}
+    /// A store that keeps no history keeps no port state.
+    public func recordPortForwardState(_ id: RunID, _ state: PortForwardState)
+        async throws(AviaryError)
     {}
 }
 
@@ -715,7 +771,7 @@ extension RunWorkspaces {
 // MARK: VM and channels
 
 /// The guest channels of one VM, as the coordinator uses them. `GuestChannels` conforms.
-public protocol RunGuestChannels: TerminalGuestLink {
+public protocol RunGuestChannels: TerminalGuestLink, PortForwardOpening {
     var inbound: AsyncStream<GuestControlMessage> { get }
     func waitForHello() async throws(AviaryError) -> GuestHello
     func send(_ message: HostControlMessage) async throws(AviaryError)
@@ -733,6 +789,10 @@ public protocol RunGuestChannels: TerminalGuestLink {
 }
 
 extension RunGuestChannels {
+    /// Channels that know no forward port forward nothing.
+    public func openPortForward(guestPort: Int) async throws(AviaryError) -> any GuestConnection {
+        throw AviaryError(.invalidState, message: GuestProtocol.noPortForwardMessage)
+    }
     public func openBulk(
         _ direction: GuestBulkDirection, persist: [String]
     ) async throws(AviaryError) {

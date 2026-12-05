@@ -96,6 +96,9 @@ enum RandomLevels {
         "evil.example.com", "*.tracker.example", "ads.example.net", "bad.example.org",
     ]
     static let cidrs = ["10.0.0.0/8", "192.168.1.0/24", "172.16.0.0/12", "fd00::/8"]
+    static let blockedAddresses = ["203.0.113.7", "198.51.100.0/24", "2001:db8::/32", "192.0.2.1"]
+    static let countries = ["KP", "IR", "RU", "CU"]
+    static let ports = ["3000", "8080:80", "5173", "9000:9000"]
     static let protectedPatterns = [".env*", "*.pem", "secrets/**", "deploy/**", "Makefile"]
     static let excludePatterns =
         ["*.key", "private/**", "dumps/*.sql"] + BuiltInLists.excludes.prefix(2).map(\.pattern)
@@ -202,6 +205,9 @@ enum RandomLevels {
         case "run.network.deny": return strings(denyHosts, max: 3)
         case "run.network.tlsPassthrough": return strings(denyHosts, max: 2)
         case "run.network.allowPrivate": return strings(cidrs, max: 2)
+        case "run.network.blockAddresses": return strings(blockedAddresses, max: 3)
+        case "run.network.blockCountries": return strings(countries, max: 2)
+        case "run.ports": return strings(ports, max: 3)
         case "run.network.registry.cooldownDays": return .int(Int.random(in: 0...30, using: &rng))
         case "run.changes.apply": return .string(rng.pick(["manual", "automatic"]))
         case "run.changes.review": return .string("run-end")

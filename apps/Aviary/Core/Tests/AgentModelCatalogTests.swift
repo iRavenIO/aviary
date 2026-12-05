@@ -810,11 +810,11 @@ final class SlowCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
     }
 
     /// Security negative test (finding 10): a flood of empty lines under the bound is not
-    /// decoded line by line.
+    /// decoded line by line. The count of decoded lines shows it; there is no limit by the
+    /// clock, which a loaded machine would fail.
     @Test func emptyLinesAreNotDecoded() {
         let scanner = ControlResponseScanner(maxBytes: AgentModelCatalog.maxOutputBytes)
         let flood = Data(repeating: 0x0A, count: 900_000)
-        let started = ContinuousClock.now
         for start in stride(from: 0, to: flood.count, by: 4096) {
             #expect(!scanner.feed(flood.subdata(in: start..<min(start + 4096, flood.count))))
         }
@@ -823,7 +823,6 @@ final class SlowCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
         #expect(scanner.feed(Data((answer + "\n").utf8)))
         #expect(scanner.decoded == 2)
         #expect(scanner.finish() != nil)
-        #expect(ContinuousClock.now - started < .seconds(2))
     }
 }
 

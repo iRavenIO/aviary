@@ -278,6 +278,29 @@ OPTIONS:
                           files.
   -A, --allow <host>      A host the run may reach, as host or host:port. Repeat it for more hosts.
                           Default: the hosts of the configuration files.
+  -D, --deny <host-pattern>
+                          A blocked domain, as a host pattern such as example.com or *.example.com.
+                          Repeat it for more. It is added to the blocked domains of the
+                          configuration files. A domain rule does not stop a request to the address
+                          itself; use --block for that. Default: the blocked domains of the
+                          configuration files.
+  -b, --block <address>   A blocked IPv4 or IPv6 address or CIDR range, such as 203.0.113.7 or
+                          2001:db8::/32. Repeat it for more, at most 256. It is added to the
+                          blocked addresses of the configuration files. It only blocks; it never
+                          opens a private address. Default: the blocked addresses of the
+                          configuration files.
+  -C, --block-country <code>
+                          A blocked country, as an ISO 3166 two-letter code such as KP. Repeat it
+                          for more. Given once or more, it replaces the configured list for this
+                          run. none alone blocks no country for this run. The country is that of
+                          the server that answered, from a table updated monthly. Default: the
+                          configured list, else KP.
+  -B, --bypass <host-pattern>
+                          A host whose TLS the proxy does not open, as a host pattern. Port 443
+                          only. Only metadata is recorded (name, address, bytes, time) and nothing
+                          is injected. --deny and the firewall win over it. Repeat it for more. It
+                          is added to the bypass hosts of the configuration files. Default: the
+                          bypass hosts of the configuration files.
   --apply <mode>          How changes reach the Mac: manual or automatic. Only manual in this
                           version. Default: manual.
   -V, --vm <name>         The VM profile, by name, such as small, standard or large. Default: from
@@ -291,6 +314,14 @@ OPTIONS:
                           it for more folders, at most 8. Given once or more, it replaces the
                           project's list for this run. Default: the folders of the configuration
                           files.
+  -p, --port <[macPort:]guestPort>
+                          Forward a TCP port of the VM to localhost of the Mac (127.0.0.1 and ::1
+                          only), as guestPort or macPort:guestPort, such as 3000 or 8080:3000. A
+                          bare guestPort uses the same Mac port. The Mac port must be 1024 or
+                          above. Repeat it for more, at most 16. Given once or more, it replaces
+                          the project's list for this run. Nothing of a forwarded connection is
+                          recorded or inspected, and every process on the Mac can reach the port.
+                          Default: the ports of the configuration files.
   -M, --model <name>      The agent's model, for this run only: no file is changed. Letters, digits
                           and . - _ [ ], at most 64 characters. Default: from the configuration
                           files, else the agent's own.
@@ -508,9 +539,14 @@ OPTIONS:
 ```text
 OVERVIEW: Save a setting in the run's project file. It holds from the next start.
 
-A list key, run.filesystem.volumes, takes one or more folders; a relative folder starts at the
-current folder. Any other key takes one value. The daemon checks the key and the value before it
-changes the file.
+A list key takes one or more values; any other key takes one value. The list keys are
+run.filesystem.volumes (folders; a relative folder starts at the current folder), run.ports
+(guestPort or macPort:guestPort, Mac port 1024 or above, at most 16), run.network.deny (blocked
+domains), run.network.blockAddresses (blocked addresses and CIDR ranges),
+run.network.blockCountries (ISO 3166 two-letter codes) and run.network.tlsPassthrough (bypass
+hosts). For run.network.blockCountries the value none alone saves an empty list, so no country is
+blocked for the project and the default KP is lifted; unset removes the key, so the default applies
+again. The daemon checks the key and the values before it changes the file.
 
 USAGE: aviary settings set <run> <key> <value> ...
 

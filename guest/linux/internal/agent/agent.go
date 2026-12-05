@@ -263,7 +263,8 @@ func ManifestFrom(m manifest.Manifest) proto.Manifest {
 func (a *Agent) Serve(ctx context.Context, listeners map[uint32]net.Listener) error {
 	for port := range listeners {
 		switch port {
-		case proto.PortControl, proto.PortEvents, proto.PortTerminal, proto.PortBulk, proto.PortShell:
+		case proto.PortControl, proto.PortEvents, proto.PortTerminal, proto.PortBulk, proto.PortShell,
+			proto.PortForward:
 		default:
 			return fmt.Errorf("agent: %d is not a guest port", port)
 		}
@@ -330,6 +331,8 @@ func channelName(port uint32) string {
 		return "bulk"
 	case proto.PortShell:
 		return "shell"
+	case proto.PortForward:
+		return "forward"
 	}
 	return fmt.Sprint(port)
 }
@@ -357,9 +360,9 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 			_ = c.Close()
 			continue
 		}
-		if port == proto.PortShell {
-			// The shell port takes many connections at once; the run limits
-			// them (ruling J1).
+		if port == proto.PortShell || port == proto.PortForward {
+			// The shell and forward ports take many connections at once; the
+			// run limits them (rulings J1 and M1).
 			if !a.track(c) {
 				_ = c.Close()
 				continue
@@ -372,7 +375,7 @@ func (a *Agent) accept(ctx context.Context, port uint32, l net.Listener) {
 		conns.Add(1)
 		go func() {
 			defer conns.Done()
-			if port == proto.PortShell {
+			if port == proto.PortShell || port == proto.PortForward {
 				defer a.untrack(c)
 			} else {
 				defer a.release(port, c)
@@ -467,6 +470,14 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 			return
 		}
 		a.cfg.Run.Shell(ctx, c)
+	case proto.PortForward:
+		// Before configureRun the runner refuses with a refused frame
+		// (ruling M1); a build VM has no run and forwards nothing.
+		if a.cfg.Run == nil || a.currentKind() == kindBuild {
+			a.logf("forward channel: this VM has no run; connection closed")
+			return
+		}
+		a.cfg.Run.Forward(ctx, c)
 	case proto.PortBulk:
 		if a.cfg.Run == nil || a.currentKind() != kindRun {
 			a.logf("bulk channel: this VM has no run; connection closed")

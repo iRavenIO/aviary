@@ -1273,9 +1273,86 @@ Not verified, and open points:
 - A further folder is read-only; writing back is not built.
 - The help text of `--allow` does not say whether it adds to the configured hosts or
   replaces them.
-- `docs/plans/context-plan.md` waits for the owner's five answers (its section 9).
 - The folder picker's window was never opened by a test. The CPU and memory steppers have
   their own Save button; their bounds (1 to the Mac's cores, 1 GB to the Mac's memory) are
   the builder's choice. The render pictures draw the steppers as a placeholder.
 - With `images.autoRebuild` off, the Images page says "Automatic rebuild is off
   (images.autoRebuild)." and starts no base build by itself; not tried in the real app.
+
+## 23. Wave 13: ports, firewall, bypass hosts (5 December 2026)
+
+Install the new preview first. The base image is built again by itself at the first run
+(the guest binary changed); wait for it.
+
+Ports:
+
+1. In a run's Settings tab, group Ports, add guest port 8000 with an empty Mac port. Stop
+   and start the run. In a shell terminal of the run: `python3 -m http.server 8000`.
+   On the Mac: `curl http://127.0.0.1:8000/` and `curl http://[::1]:8000/`. Expected: the
+   row says Listening and both answer.
+2. From another machine on the network: `curl http://<the Mac's address>:8000/`. Expected:
+   no connection (the Mac listens on loopback only).
+3. On the Mac run `nc -l 9000`, then add `9000:8000` and start a run. Expected: the run
+   starts, and the row says In use with the reason.
+4. Add Mac port 80. Expected: a refusal in plain words; nothing is saved.
+5. Put the run on standby, then wake it. Expected: the row says Closed, then Listening,
+   and `curl` works again. After the run ends `lsof -iTCP:8000 -sTCP:LISTEN` shows nothing.
+6. CLI: `aviary run -p 8000 -p 9000:8000 ...`.
+
+Firewall:
+
+7. Open the group Firewall. Expected: blocked countries shows North Korea (KP), from
+   Default, and the credit of the country data stands in the group.
+8. Add a blocked domain (for example `example.com`), start a run, `curl https://example.com`
+   in the VM. Expected: refused, and the Network tab shows the row as blocked.
+9. Add a blocked address: the address of a site you can name (`dig +short example.org` on
+   the Mac). In the VM `curl https://example.org`. Expected: refused, and the row says
+   "Blocked by address rule".
+10. Add a country you can test against (for example the country of a site you know is
+    hosted there). Expected: the row says "Blocked by country rule: <name> (<code>)".
+11. Remove North Korea. Expected: the list is empty, the row says Project, and it stays
+    empty after a restart of the app.
+12. Type a wrong address (`10.0.0.300`, `fe80::1%en0`). Expected: a refusal in the row.
+13. CLI: `-D <domain>`, `-b <address or range>`, `-C <code>`.
+
+Bypass hosts:
+
+14. Add a bypass host that pins its certificate or that you want to leave unread. Start a
+    run and call it from the VM. Expected: it works, the Network tab shows one row
+    "Bypassed, not inspected", counted under metadata only, with no path and no body.
+15. Put the same host on blocked domains. Expected: blocked; the block wins.
+16. Add a bypass host for which the project has a rule with a credential or a path limit.
+    Expected: the run does not start, and the message names the host and the reason.
+17. Add `*.com`. Expected: refused.
+18. CLI: `-B <host>`.
+
+Not verified, and open points:
+
+- Nothing of this wave ran in the real app or a real VM. The guest's port relay, the
+  half-close through the VM's socket and through av-netstack, throughput, and the `::1`
+  listener on this Mac were tested with fakes or loopback only.
+- A change to ports, firewall or bypass holds from the next start or Resume, not live.
+- Nothing of a forwarded connection is recorded, and every process on the Mac can reach a
+  forwarded port.
+- A domain rule does not stop a request to the address itself. The country of an address
+  is that of the edge that answered (a CDN answers from near the Mac), from a monthly
+  table.
+- On a network where the Mac makes NAT64 addresses itself without a DNS64 answer for
+  `ipv4only.arpa` (for example a prefix from router adverts, PREF64), a name with only an
+  IPv6 answer that leads to a blocked country is not caught unless an IPv4 answer of the
+  same name is blocked; after a change of network the old prefix is kept for up to one
+  minute; no real DNS64 network was tested, only fake resolvers.
+- Clients that send a GREASE ECH extension in their TLS hello (Chrome, Electron) are
+  refused by the hello reader, on the bypass path as on the normal one. Not new.
+- A bypass entry is a raw tunnel to every name it matches; a wide pattern such as
+  `*.amazonaws.com` is accepted.
+- The CLI prints no line for a port's state; `aviary settings <run>` shows the list only.
+- The run lifecycle tests of the ports were not mutation-checked.
+- The Settings tab's text fields and the country picker were never drawn by a test (the
+  render pictures show a placeholder), and VoiceOver was not tried.
+- The descriptors of the port listeners are not close-on-exec from their creation (Darwin
+  has no call for it); a child the daemon starts in that moment could inherit one.
+- In a rare case (the injector's verdict does not arrive within 45 seconds, or cannot be
+  written) one bypassed connection gives two rows in the Network tab.
+- The fixes that followed the third review were checked by tests and mutation checks and
+  read by the managing session, not by a further independent review.

@@ -92,7 +92,7 @@ import Testing
         for row in rows {
             let found = set.node(at: row.key, file: "config-global-v1.schema.json")
             let node = try #require(found, "\(row.key) is missing from the Global schema")
-            #expect(node["x-aviary-levels"] == row.levelsJSON, "\(row.key): levels")
+            #expect(node["x-aviary-levels"] == Self.levels(of: row), "\(row.key): levels")
             #expect(node["default"] == row.defaultValue, "\(row.key): default")
         }
     }
@@ -102,7 +102,23 @@ import Testing
     static let amendmentKeys: [String: [String]] = [
         // Amendment C33.
         "run.agent.model": ["A", "P"], "run.agent.effort": ["A", "P"],
+        // Amendments C41 and C42 (M5 wave 13).
+        "run.ports": ["P", "R"],
+        "run.network.blockAddresses": ["G", "A", "P", "R"],
+        "run.network.blockCountries": ["G", "A", "P", "R"],
     ]
+
+    /// Keys of the 13.4 fixture whose levels an amendment changed, with their levels now.
+    static let amendedLevels: [String: [String]] = [
+        // Amendment C43 (M5 wave 13, ruling M7): the bypass list gains level R.
+        "run.network.tlsPassthrough": ["G", "A", "P", "R"]
+    ]
+
+    /// The levels `row` has now: the fixture's, or those of an amendment.
+    static func levels(of row: KeyReference) -> JSONValue {
+        guard let amended = amendedLevels[row.key] else { return row.levelsJSON }
+        return .array(amended.map(JSONValue.string))
+    }
 
     @Test func everyFixtureKeyIsInTheSharedDefinitions() throws {
         let set = try SchemaSet.load()
@@ -114,7 +130,7 @@ import Testing
                 at: String(row.key.dropFirst(section.count + 1)),
                 within: "#/$defs/\(section)", file: "defs-v1.schema.json")
             let node = try #require(found, "\(row.key) is missing from defs-v1")
-            #expect(node["x-aviary-levels"] == row.levelsJSON, "\(row.key): levels")
+            #expect(node["x-aviary-levels"] == Self.levels(of: row), "\(row.key): levels")
             #expect(node["default"] == row.defaultValue, "\(row.key): default")
             #expect(node["x-aviary-class"] == .string(section), "\(row.key): class")
             #expect(node["x-aviary-spec"] == .string("13.4"), "\(row.key): spec")
@@ -123,7 +139,8 @@ import Testing
             let def = try #require(set.resolve("#/$defs/\(section)", from: "defs-v1.schema.json"))
             for level in ["G", "A", "P", "R"] {
                 let expected = rows.filter { $0.key.hasPrefix(section + ".") }
-                    .filter { $0.levels.contains(level) }.map { JSONValue.string($0.key) }
+                    .filter { (Self.amendedLevels[$0.key] ?? $0.levels).contains(level) }
+                    .map { JSONValue.string($0.key) }
                 let allowed = def.node["x-aviary-allowed-keys"]?[level]
                 let amended = Self.amendmentKeys.filter { $0.key.hasPrefix(section + ".") }
                     .filter { $0.value.contains(level) }.keys

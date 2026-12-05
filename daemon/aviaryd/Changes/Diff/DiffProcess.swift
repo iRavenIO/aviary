@@ -60,10 +60,13 @@ struct DiffProcess {
             stderrText.set(Self.drain(errorEnd, keep: DiffLimits.maxStderrBytes))
             _ = close(errorEnd)
         }
-        let timer = DispatchSource.makeTimerSource(queue: .global())
-        timer.schedule(deadline: .now() + timeLimit.timeInterval)
-        timer.setEventHandler { child.kill(timedOut: true) }
-        timer.resume()
+        // The time limit has a thread of its own. A timer on a shared dispatch queue does not
+        // fire while every thread of that pool is busy, and then the limit would not hold.
+        let ended = DispatchSemaphore(value: 0)
+        let limit = timeLimit.timeInterval
+        let watchdog = Thread.detachNewThreadWithJoin {
+            if ended.wait(timeout: .now() + limit) == .timedOut { child.kill(timedOut: true) }
+        }
 
         var failure: DiffFailure?
         do {
@@ -74,7 +77,8 @@ struct DiffProcess {
         }
         _ = close(stdoutPipe[0])
         let status = child.waitAndReap()
-        timer.cancel()
+        ended.signal()
+        watchdog.join()
         writer.join()
         errorReader.join()
         if child.timedOut {

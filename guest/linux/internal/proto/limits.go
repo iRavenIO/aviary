@@ -21,6 +21,10 @@ const (
 	// ruling J1 of M5 wave 10). Its frames are those of PortTerminal. It is
 	// below 1024 like the others, so only root can bind it (A1).
 	PortShell uint32 = 1019
+	// PortForward carries forwarded TCP connections, one connection a
+	// forwarded connection (ruling M1 of M5 wave 13). Its framing is in
+	// forward.go. Below 1024 like the others (A1).
+	PortForward uint32 = 1018
 
 	// FirstUnprivilegedPort is the first port an unprivileged guest process
 	// may bind. Every guest port is below it.
@@ -34,7 +38,10 @@ const (
 // H29). Protocol 3 adds the shell terminals of PortShell (plan ruling J1 of
 // M5 wave 10). Protocol 4 adds the further folders, volumes in configureRun
 // (ruling L5 of M5 wave 12); the field is sent only when the list is not empty.
-const ProtocolNumber = 4
+// Protocol 5 adds port forwarding: PortForward and forwardPorts in
+// configureRun (ruling M1 of M5 wave 13); the field is sent only when the list
+// is not empty.
+const ProtocolNumber = 5
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

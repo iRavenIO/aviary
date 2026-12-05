@@ -46,6 +46,23 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     public var model: String?
     /// `run.agent.effort` for this run only (ruling L3, amendment C37). Nil leaves the files'.
     public var effort: String?
+    /// `run.ports` for this run (wave 13 ruling M1): `guestPort` or `macPort:guestPort`, at most
+    /// 16, no Mac port below 1024. It replaces the project's list. Nil leaves the files'.
+    /// Protocol 17.
+    public var ports: [String]?
+    /// `run.network.deny` at the run level (ruling M2): host patterns, added to the other
+    /// levels' (a union). Nil adds none. Protocol 17.
+    public var deny: [String]?
+    /// `run.network.blockAddresses` at the run level (ruling M3): addresses or CIDR ranges,
+    /// added to the other levels' (a union). Nil adds none. Protocol 17.
+    public var blockAddresses: [String]?
+    /// `run.network.blockCountries` at the run level (ruling M4): ISO 3166 two-letter codes. It
+    /// replaces the lower levels' list, so an empty list lifts the default `KP`. Nil leaves the
+    /// files'. Protocol 17.
+    public var blockCountries: [String]?
+    /// `run.network.tlsPassthrough` at the run level (ruling M7, the bypass list): host
+    /// patterns, added to the other levels' (a union). Nil adds none. Protocol 17.
+    public var bypass: [String]?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -57,8 +74,15 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         changeApply: ChangeApplyMode? = nil, vmProfile: String? = nil, cpus: Int? = nil,
         memory: String? = nil, imageVersion: Int? = nil, waitForImage: Bool? = nil,
         noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil,
-        volumes: [String]? = nil, model: String? = nil, effort: String? = nil
+        volumes: [String]? = nil, model: String? = nil, effort: String? = nil,
+        ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
+        blockCountries: [String]? = nil, bypass: [String]? = nil
     ) {
+        self.ports = ports
+        self.deny = deny
+        self.blockAddresses = blockAddresses
+        self.blockCountries = blockCountries
+        self.bypass = bypass
         self.volumes = volumes
         self.model = model
         self.effort = effort

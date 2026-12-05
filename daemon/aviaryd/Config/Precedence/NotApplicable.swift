@@ -22,8 +22,8 @@ public struct NotApplicable: Sendable, Hashable {
 /// The pairs of keys where one key's effective value makes the other meaningless.
 ///
 /// These are the pairs the specification names: `run.changes.apply` under
-/// `run.filesystem.mode: direct` (spec 7.3, 9.9, 13.3), and `run.network.tlsPassthrough` and
-/// `run.network.quic` under `run.network.mode: allowlist` (spec 13.4 "open mode only", 13.7).
+/// `run.filesystem.mode: direct` (spec 7.3, 9.9, 13.3), and `run.network.quic` under
+/// `run.network.mode: allowlist` (spec 13.4 "open mode only", 13.7).
 /// The same pairs written in one file are a validation error (spec 13.7); inherited across
 /// levels they are kept and marked here.
 public enum NotApplicableRules {
@@ -59,11 +59,8 @@ public enum NotApplicableRules {
             controller: KeyPath(keys: "run", "filesystem", "mode"),
             value: FilesystemMode.direct.rawValue,
             reason: ChangeHandling.directWritesReason),
-        Rule(
-            key: KeyPath(keys: "run", "network", "tlsPassthrough"),
-            controller: KeyPath(keys: "run", "network", "mode"),
-            value: NetworkMode.allowlist.rawValue,
-            reason: allowlistModeReason),
+        // run.network.tlsPassthrough (the bypass list) applies in both modes since amendment
+        // C43 (ruling M7 of M5 wave 13): in allowlist mode its host must also be allowed.
         Rule(
             key: KeyPath(keys: "run", "network", "quic"),
             controller: KeyPath(keys: "run", "network", "mode"),

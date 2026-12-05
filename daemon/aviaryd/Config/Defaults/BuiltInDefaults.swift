@@ -116,6 +116,11 @@ public enum BuiltInDefaults {
                             ("deny", .seq([])),
                             ("tlsPassthrough", .seq([])),
                             ("allowPrivate", .seq([])),
+                            ("blockAddresses", .seq([])),
+                            (
+                                "blockCountries",
+                                .seq(BuiltInLists.blockedCountries.map { .string($0) })
+                            ),
                             ("quic", .bool(false)),
                             ("recordBodies", .bool(true)),
                             (
@@ -127,6 +132,7 @@ public enum BuiltInDefaults {
                             ),
                         ])
                     ),
+                    ("ports", .seq([])),
                     (
                         "changes",
                         .map([

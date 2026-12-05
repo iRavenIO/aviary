@@ -54,6 +54,11 @@ public struct GatewayPlan: Sendable {
     public var rulesFolder: URL
     /// The agent's own rules for both modes, kept for a live switch (ruling E44).
     public var modeRules: GatewayModeRules
+    /// The firewall ranges av-injector blocks, from `FirewallRanges.resolve` (plan wave 13). Sent
+    /// in `block-ranges` frames between the injector's config and its start.
+    public var blockRanges: [GatewayBlockRange] = []
+    /// `run.network.tlsPassthrough`, the bypass list (ruling M7), in the start of all helpers.
+    public var bypass: [String] = []
 
     public init(
         runID: String, mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -82,11 +87,13 @@ public struct GatewayPlan: Sendable {
         let deny = self.deny.filter { denySeen.insert($0).inserted }
         return GatewayStart(
             mode: mode, names: names,
-            policy: GatewayPolicy(rules: rules, deny: deny, allowPrivate: allowPrivate))
+            policy: GatewayPolicy(
+                rules: rules, deny: deny, allowPrivate: allowPrivate, bypass: bypass))
     }
 
     public var injectorConfig: GatewayInjectorConfig {
-        GatewayInjectorConfig(credentials: credentials, allowPrivate: allowPrivate)
+        GatewayInjectorConfig(
+            credentials: credentials, allowPrivate: allowPrivate, blockRanges: blockRanges.count)
     }
 }
 
@@ -143,6 +150,8 @@ public final class RunGateway: Sendable {
         /// The names of the plan's credential slots. Never a secret or a placeholder.
         var credentialSlots: [String] = []
         var modeRules = GatewayModeRules()
+        /// The plan's bypass list (ruling M7). It does not change during the run.
+        var bypass: [String] = []
     }
 
     /// One rule of the live gateway (ruling E34).
@@ -245,10 +254,15 @@ public final class RunGateway: Sendable {
         let frames: [GatewayHelper: [GatewayFrame]]
         do {
             let start = try GatewayWire.frame(.start(plan.start))
+            var injector = [try GatewayWire.frame(.injectorConfig(plan.injectorConfig))]
+            for part in try GatewayBlockRanges.parts(plan.blockRanges) {
+                injector.append(try GatewayWire.frame(.blockRanges(part)))
+            }
+            injector.append(start)
             frames = [
                 .netstack: [start],
                 .proxy: [start],
-                .injector: [try GatewayWire.frame(.injectorConfig(plan.injectorConfig)), start],
+                .injector: injector,
             ]
         } catch {
             throw AviaryError(
@@ -261,6 +275,7 @@ public final class RunGateway: Sendable {
             state.mode = plan.mode
             state.credentialSlots = Self.slotNames(plan)
             state.modeRules = plan.modeRules
+            state.bypass = plan.bypass
         }
         do throws(AviaryError) {
             try await gateway.launch(plan: plan, paths: paths, frames: frames, vmEnd: vmEnd)
@@ -542,13 +557,20 @@ public final class RunGateway: Sendable {
 
     /// Adds an allow rule to the running gateway (`aviary allow`, ruling G21). It goes to
     /// `av-proxy` and `av-injector`; `av-netstack` takes no rule. A rule that names a
-    /// credential is refused (review B2-9). So is a rule whose id the gateway already holds,
+    /// credential is refused (review B2-9), and so is a rule with a limit for a host of the bypass
+    /// list (review 3, A-L3). So is a rule whose id the gateway already holds,
     /// from the plan or from an earlier push: a pushed rule never replaces one (review C-1).
     public func push(allowRule rule: GatewayRule) throws(AviaryError) {
         if let credential = rule.credential, !credential.isEmpty {
             throw AviaryError(
                 .configInvalid,
                 message: "A rule added to a running gateway cannot name a credential.")
+        }
+        // Review 3, A-L3: a limit for a host of the bypass list could never hold. av-proxy and
+        // av-injector refuse the rule too.
+        let bypass = state.withLock { $0.bypass }
+        if let why = GatewayBypass.conflict(rule, bypass: bypass) {
+            throw AviaryError(.configInvalid, message: why)
         }
         let frame: GatewayFrame
         do {

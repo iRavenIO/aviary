@@ -79,6 +79,8 @@ private final class NoGateway: RunGatewayPushing {
         imageId: AnyImageID? = nil, agentOptions: AgentModelOptions = Self.modelOptions,
         autoRebuild: Bool = true
     ) throws -> Setup {
+        // Every test that sets the table sets the same file, so tests running at once agree.
+        ProjectSettingInput.countryTable.withLock { $0 = Self.repositoryCountryTable }
         let runs = FakeRuns(order: Shared([]))
         let id = FakeRuns.newID()
         var run = FakeReader.run(id, state: .running, effectiveConfig: effectiveConfig)
@@ -238,7 +240,11 @@ private final class NoGateway: RunGatewayPushing {
         #expect(
             tree["run"]?["filesystem"]?["volumes"]?.sequence?.map(\.string)
                 == ["/Users/test/lib", "/Users/test/docs"])
-        for key in RunSettingKey.savable {
+        let wave13: [RunSettingKey] = [
+            .ports, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
+            .networkTLSPassthrough,
+        ]
+        for key in RunSettingKey.savable where !wave13.contains(key) {
             #expect(resolved.config.origins[key.rawValue]?.origin.level == .project, "\(key)")
         }
 
@@ -682,6 +688,389 @@ private final class NoGateway: RunGatewayPushing {
         let fine = try DaemonAPI.parse(
             startRequest: request(model: "claude-opus-4.5[1m]", effort: "xhigh"))
         #expect(fine.model == "claude-opus-4.5[1m]" && fine.effort == "xhigh")
+    }
+
+    // MARK: Wave 13: ports, firewall, bypass (rulings M1 to M4, M7, M8; protocol 17)
+
+    @Test func theLimitsOfBothEndsAreTheConfigChecksLimits() {
+        #expect(ProjectSettingLimits.maxPorts == PortChecks.maxCount)
+        #expect(ProjectSettingLimits.maxBlockAddresses == FirewallChecks.maxAddresses)
+        #expect(ProjectSettingLimits.maxBlockCountries == FirewallChecks.maxCountries)
+        #expect(ProjectSettingLimits.maxHostPatterns == GatewayWire.maxDenyEntries)
+        #expect(ProjectSettingLimits.maxHostBytes == GatewayWire.maxHostBytes)
+        #expect(PortForwardState.lowestMacPort == PortChecks.lowestMacPort)
+    }
+
+    @Test func eachWave13KeyIsWrittenAndReadBackByTheLoader() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let saves: [(String, [String])] = [
+            ("run.ports", ["3000", "8080:3000"]),
+            // Review 3, A-L4 refuses `*.com` for the bypass list only; deny still takes it.
+            ("run.network.deny", ["evil.example.com", "*.ads.example.net", "*.zip"]),
+            ("run.network.blockAddresses", ["203.0.113.0/24", "2001:db8::1", "198.51.100.7"]),
+            ("run.network.blockCountries", ["KP", "IR"]),
+            ("run.network.tlsPassthrough", ["bank.example.com", "*.pinned.example.org"]),
+        ]
+        for (key, values) in saves {
+            let reply = try await save(s, key, values: values).get()
+            #expect(reply.values == values, "\(key)")
+            #expect(reply.value == nil, "\(key)")
+        }
+        let text = try s.text()
+        // The file edited as text keeps its comments and other keys.
+        #expect(text.hasPrefix("# The Project file of the end-to-end loader test"))
+        #expect(text.contains("host: registry.npmjs.org"))
+        #expect(text.contains("- .env"))
+        let resolved = try s.resolved()
+        let tree = resolved.config.tree
+        #expect(tree["run"]?["ports"]?.sequence?.map(\.string) == ["3000", "8080:3000"])
+        #expect(
+            tree["run"]?["network"]?["blockCountries"]?.sequence?.map(\.string) == ["KP", "IR"])
+        let deny = tree["run"]?["network"]?["deny"]?.sequence?.compactMap(\.string) ?? []
+        #expect(deny.contains("evil.example.com") && deny.contains("*.ads.example.net"))
+        let blocked =
+            tree["run"]?["network"]?["blockAddresses"]?.sequence?.compactMap(\.string) ?? []
+        #expect(Set(blocked).isSuperset(of: ["203.0.113.0/24", "2001:db8::1", "198.51.100.7"]))
+        let bypass =
+            tree["run"]?["network"]?["tlsPassthrough"]?.sequence?.compactMap(\.string) ?? []
+        #expect(bypass.contains("bank.example.com"))
+        #expect(resolved.config.origins["run.ports"]?.origin.level == .project)
+        #expect(resolved.config.origins["run.network.blockCountries"]?.origin.level == .project)
+
+        // The rows show the project's lists.
+        let rows = try await settings(s).get().rows
+        for (key, values) in saves {
+            let row = rows.first { $0.key == key }
+            #expect(row?.savable == true, "\(key)")
+            #expect(row?.projectValues == values, "\(key)")
+        }
+    }
+
+    @Test func anEmptyBlockCountriesListIsWrittenAndLiftsTheDefault() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.resolved().config.tree
+        #expect(before["run"]?["network"]?["blockCountries"]?.sequence?.map(\.string) == ["KP"])
+
+        let reply = try await save(s, "run.network.blockCountries", values: []).get()
+        #expect(reply.values == [])
+        let text = try s.text()
+        #expect(text.contains("blockCountries: []"))
+        #expect(text.contains("host: registry.npmjs.org"))
+        let tree = try s.resolved().config.tree
+        #expect(tree["run"]?["network"]?["blockCountries"]?.sequence?.isEmpty == true)
+        let row = try await settings(s).get().rows.first {
+            $0.key == "run.network.blockCountries"
+        }
+        #expect(row?.projectValues == [])
+
+        // Nil removes the key, so the default holds again.
+        let removed = try await save(s, "run.network.blockCountries").get()
+        #expect(removed.values == nil)
+        #expect(!(try s.text()).contains("blockCountries"))
+        let again = try s.resolved().config.tree
+        #expect(again["run"]?["network"]?["blockCountries"]?.sequence?.map(\.string) == ["KP"])
+
+        // For the other list keys an empty list removes the key, as in protocol 16.
+        _ = try await save(s, "run.ports", values: ["3000"]).get()
+        let gone = try await save(s, "run.ports", values: []).get()
+        #expect(gone.values == nil)
+        #expect(!(try s.text()).contains("ports"))
+    }
+
+    @Test func badEntriesOfEachListKeyAreRefusedAndNothingIsWritten() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        let many = { (n: Int, f: (Int) -> String) in (0..<n).map(f) }
+        let cases: [(String, [String])] = [
+            // Ports: a Mac port below 1024, out of range, a leading zero, a wrong form, too
+            // many, the same Mac port twice.
+            ("run.ports", ["80"]), ("run.ports", ["1023:3000"]), ("run.ports", ["0"]),
+            ("run.ports", ["65536"]), ("run.ports", ["8080:70000"]), ("run.ports", ["03000"]),
+            ("run.ports", ["3000/tcp"]), ("run.ports", ["1:2:3"]), ("run.ports", ["-3000"]),
+            ("run.ports", ["/Users/test/x"]), ("run.ports", many(17) { "\(3000 + $0)" }),
+            ("run.ports", ["8080:3000", "8080:4000"]), ("run.ports", ["3000", "3000:4000"]),
+            // Blocked domains and bypass hosts: host patterns only.
+            ("run.network.deny", ["bad host"]), ("run.network.deny", ["a..b"]),
+            ("run.network.deny", ["-a.com"]), ("run.network.deny", ["*.*.a.com"]),
+            ("run.network.deny", ["évil.com"]), ("run.network.deny", ["*"]),
+            ("run.network.deny", ["a.com:443"]), ("run.network.deny", [""]),
+            ("run.network.deny", [String(repeating: "a", count: 64) + ".com"]),
+            ("run.network.deny", many(1025) { "h\($0).example.com" }),
+            ("run.network.tlsPassthrough", ["https://bank.example.com"]),
+            ("run.network.tlsPassthrough", ["bank.example.com/"]),
+            // Review 3, A-L4: a bypass base of one label.
+            ("run.network.tlsPassthrough", ["*.com"]),
+            ("run.network.tlsPassthrough", ["bank.example.com", "*.io"]),
+            // Blocked addresses: an address or a CIDR range.
+            ("run.network.blockAddresses", ["10.0.0.0/33"]),
+            ("run.network.blockAddresses", ["2001:db8::/129"]),
+            ("run.network.blockAddresses", ["fe80::1%en0"]),
+            ("run.network.blockAddresses", ["example.com"]),
+            ("run.network.blockAddresses", ["1.2.3"]),
+            ("run.network.blockAddresses", ["1.2.3.4/024"]),
+            ("run.network.blockAddresses", ["1.2.3.4/"]),
+            ("run.network.blockAddresses", many(257) { "10.0.\($0 / 256).\($0 % 256)" }),
+            // Blocked countries: two upper-case letters.
+            ("run.network.blockCountries", ["kp"]), ("run.network.blockCountries", ["KPX"]),
+            ("run.network.blockCountries", ["K"]), ("run.network.blockCountries", ["Kp"]),
+            ("run.network.blockCountries", ["ＫＰ"]), ("run.network.blockCountries", ["KP", "KP"]),
+            ("run.network.blockCountries", many(251) { _ in "KP" }),
+            // Control and format characters (C37): bidi override, zero width, NUL, line feed.
+            ("run.network.deny", ["evil\u{202E}moc.example.com"]),
+            ("run.network.tlsPassthrough", ["bank.example.com\u{200B}"]),
+            ("run.ports", ["3000\u{0}"]), ("run.network.blockAddresses", ["1.2.3.4\n"]),
+            ("run.network.blockCountries", ["K\u{2066}P"]),
+            ("run.network.deny", ["a.com\u{2028}b.com"]),
+        ]
+        for (key, values) in cases {
+            let result = await save(s, key, values: values)
+            guard case .failure(let error) = result else {
+                Issue.record("\(key) saved \(values.prefix(2).debugDescription)")
+                continue
+            }
+            #expect(error.code == .invalidState, "\(key)")
+            #expect(error.message.hasPrefix("\(key) was not saved: "), "\(error.message)")
+            // The message names the entry by its place and never quotes it. A short number
+            // may stand in the message's own example ("such as 3000").
+            for value in values where value.count >= 4 && Int(value) == nil {
+                #expect(!error.message.contains(value), "\(error.message)")
+            }
+        }
+        // A list key never takes `value`.
+        for key in ["run.ports", "run.network.deny", "run.network.blockCountries"] {
+            let result = await save(s, key, "3000")
+            #expect((try? result.get()) == nil, "\(key)")
+        }
+        #expect(try s.text() == before)
+    }
+
+    @Test func keysOutsideTheListAreRefused() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for key in [
+            "run.network.allowPrivate", "run.network.quic", "run.network.dropAllow",
+            "run.portsx", "run.port", "run.network.blockcountries", "run.network",
+            "run.ports.0", "run.network.deny ",
+        ] {
+            let result = await save(s, key, values: ["3000"])
+            guard case .failure(let error) = result else {
+                Issue.record("the key \(key.debugDescription) was saved")
+                continue
+            }
+            #expect(error.message == "This setting cannot be saved for the project.")
+        }
+        #expect(try s.text() == before)
+    }
+
+    @Test func theWriterEditsTwoLevelKeysAndRefusesAnAnchorInRun() throws {
+        let path = "/tmp/aviary-test-not-written.yaml"
+        // Insert into an empty file, into an existing `run`, replace, and remove with `run`.
+        let fresh = try AgentPermissionFile.setting(
+            keys: ["run", "ports"], to: .list(["3000"]), in: "", path: path)
+        #expect(fresh == "run:\n  ports: [\"3000\"]\n")
+        let base = "version: 1\n# keep\nrun:\n  network:\n    mode: open\n"
+        let added = try AgentPermissionFile.setting(
+            keys: ["run", "ports"], to: .list(["3000", "8080:3000"]), in: base, path: path)
+        #expect(added.hasPrefix("version: 1\n# keep\nrun:\n"))
+        #expect(added.contains("  ports: [\"3000\", \"8080:3000\"]\n"))
+        #expect(added.contains("    mode: open\n"))
+        let replaced = try AgentPermissionFile.setting(
+            keys: ["run", "ports"], to: .list(["4000"]), in: added, path: path)
+        #expect(replaced.contains("ports: [\"4000\"]") && !replaced.contains("3000"))
+        let removed = try AgentPermissionFile.setting(
+            keys: ["run", "ports"], to: nil, in: replaced, path: path)
+        #expect(removed == base)
+        let only = try AgentPermissionFile.setting(
+            keys: ["run", "ports"], to: nil, in: "version: 1\nrun:\n  ports: [\"3000\"]\n",
+            path: path)
+        #expect(only == "version: 1\n")
+        // An anchor or alias anywhere in `run` is refused for a key directly under `run`.
+        let anchored = "version: 1\nrun:\n  network: &n\n    mode: open\n"
+        #expect(throws: AviaryError.self) {
+            try AgentPermissionFile.setting(
+                keys: ["run", "ports"], to: .list(["3000"]), in: anchored, path: path)
+        }
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
+    /// The country table the app ships, in the repository.
+    static var repositoryCountryTable: URL {
+        var url = URL(fileURLWithPath: #filePath)
+        // Up five: the file, Tests, Daemon, aviaryd, daemon.
+        for _ in 0..<5 { url.deleteLastPathComponent() }
+        return url.appendingPathComponent(
+            "apps/Aviary/DesignSystem/Colors.xcassets/GeoIP.dataset/geoip.bin")
+    }
+
+    /// Ruling M4 (review 2, M-2): a code the country table does not know is refused when it is
+    /// saved and in a start request; a missing table refuses a code that cannot be checked; an
+    /// empty list needs no table.
+    @Test func unknownCountryCodesAreRefusedAtSaveAndStart() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for values in [["AA"], ["ZZ"], ["UK"], ["KP", "XX"]] {
+            let result = await save(s, "run.network.blockCountries", values: values)
+            guard case .failure(let error) = result else {
+                Issue.record("saved \(values)")
+                continue
+            }
+            #expect(error.code == .invalidState)
+            #expect(error.message.contains("does not know"), "\(error.message)")
+            #expect(error.message.contains("entry \(values.count)"), "\(error.message)")
+        }
+        #expect(try s.text() == before)
+        let saved = try await save(s, "run.network.blockCountries", values: ["KP", "IR"]).get()
+        #expect(saved.values == ["KP", "IR"])
+
+        func parse(_ request: StartRunRequest) throws -> StartRunRequest {
+            try DaemonAPI.parse(startRequest: XPCEnvelope.encode(request))
+        }
+        #expect(throws: AviaryError.self) { try parse(self.wave13Request(blockCountries: ["AA"])) }
+        do {
+            _ = try parse(wave13Request(blockCountries: ["KP", "UK"]))
+            Issue.record("a start with UK was taken")
+        } catch let error as AviaryError {
+            #expect(error.message.contains("entry 2 (\"UK\")"), "\(error.message)")
+        }
+        #expect(try parse(wave13Request(blockCountries: ["KP"])).blockCountries == ["KP"])
+
+        let missing = URL(fileURLWithPath: "/nonexistent-aviary-test/geoip.bin")
+        let problem = ProjectSettingInput.listProblem(
+            key: .networkBlockCountries, values: ["KP"], table: missing)
+        #expect(problem?.contains("missing") == true, "\(problem ?? "nil")")
+        #expect(
+            ProjectSettingInput.listProblem(
+                key: .networkBlockCountries, values: [], table: missing) == nil)
+        #expect(
+            ProjectSettingInput.listProblem(
+                key: .networkBlockCountries, values: ["KP"], table: Self.repositoryCountryTable)
+                == nil)
+    }
+
+    /// Review 2, L-2 and L-5: an IPv6 range with an end inside ::ffff:0:0/96 and an IPv4 part
+    /// with a leading zero are refused when saved, with a plain message; a range that holds
+    /// all of the mapped range, or lies inside it, is taken.
+    @Test func mappedEdgesAndLeadingZerosAreRefusedAtSave() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        for (entry, words) in [
+            ("::/80", "IPv4-mapped"), ("::ffff:0:0/95", "IPv4-mapped"),
+            ("010.0.0.1", "leading zero"), ("0177.0.0.1/32", "leading zero"),
+            ("10.00.0.1", "leading zero"), ("::ffff:010.0.0.1", "leading zero"),
+        ] {
+            let result = await save(s, "run.network.blockAddresses", values: [entry])
+            guard case .failure(let error) = result else {
+                Issue.record("saved \(entry)")
+                continue
+            }
+            #expect(error.message.contains(words), "\(entry): \(error.message)")
+            #expect(FirewallChecks.addressProblem(entry) != nil, "\(entry)")
+        }
+        for entry in ["::/64", "::/0", "::ffff:203.0.113.0/120", "10.0.0.1", "0.0.0.0/0", "::/96"] {
+            #expect(
+                (try? await save(s, "run.network.blockAddresses", values: [entry]).get()) != nil,
+                "\(entry)")
+            #expect(FirewallChecks.addressProblem(entry) == nil, "\(entry)")
+        }
+    }
+
+    private func wave13Request(
+        ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
+        blockCountries: [String]? = nil, bypass: [String]? = nil
+    ) -> StartRunRequest {
+        StartRunRequest(
+            agentId: "claude-code", projectRoot: "/Users/test/Projects/web-app",
+            workingFolder: "/Users/test/Projects/web-app", columns: 80, rows: 24,
+            environment: [:], arguments: [], stdin: .pipe, ports: ports, deny: deny,
+            blockAddresses: blockAddresses, blockCountries: blockCountries, bypass: bypass)
+    }
+
+    @Test func aStartRequestWithBadWave13FieldsIsRefusedNamingTheEntry() throws {
+        func parse(_ request: StartRunRequest) throws -> StartRunRequest {
+            try DaemonAPI.parse(startRequest: XPCEnvelope.encode(request))
+        }
+        let good = try parse(
+            wave13Request(
+                ports: ["3000", "8080:3000"], deny: ["evil.example.com"],
+                blockAddresses: ["203.0.113.0/24", "2001:db8::/32"], blockCountries: [],
+                bypass: ["*.bank.example.com"]))
+        #expect(good.ports == ["3000", "8080:3000"] && good.blockCountries == [])
+        #expect(
+            try parse(wave13Request(ports: [], deny: [], blockAddresses: [], bypass: [])).ports
+                == [])
+
+        let bad: [(StartRunRequest, String)] = [
+            (wave13Request(ports: ["3000", "80"]), "entry 2 (\"80\")"),
+            (wave13Request(ports: ["443:3000"]), "\"443:3000\""),
+            (wave13Request(ports: ["8080:3000", "8080:3001"]), "Mac port 8080"),
+            (wave13Request(ports: (0..<17).map { "\(3000 + $0)" }), "at most 16"),
+            (wave13Request(blockAddresses: ["10.0.0.0/40"]), "\"10.0.0.0/40\""),
+            (wave13Request(blockAddresses: ["not-an-ip"]), "\"not-an-ip\""),
+            (wave13Request(blockCountries: ["XYZ"]), "\"XYZ\""),
+            (wave13Request(blockCountries: ["kp"]), "\"kp\""),
+            (wave13Request(deny: ["bad host"]), "\"bad host\""),
+            (wave13Request(bypass: ["*.*.x.com"]), "\"*.*.x.com\""),
+        ]
+        for (request, named) in bad {
+            do {
+                _ = try parse(request)
+                Issue.record("accepted \(named)")
+            } catch let error as AviaryError {
+                #expect(error.code == .invalidState)
+                #expect(error.message.hasPrefix("The request is not valid: "), "\(error.message)")
+                #expect(error.message.contains(named), "\(error.message)")
+            }
+        }
+        // A control or format character is refused and never echoed.
+        for request in [
+            wave13Request(deny: ["evil\u{202E}moc.com"]), wave13Request(ports: ["3000\u{1B}"]),
+            wave13Request(blockCountries: ["K\u{200B}P"]),
+            wave13Request(bypass: ["a.com\u{2029}"]),
+        ] {
+            do {
+                _ = try parse(request)
+                Issue.record("accepted a control character")
+            } catch let error as AviaryError {
+                #expect(error.message.contains("control or format character"))
+                #expect(!ProjectSettingLimits.hasControl(error.message))
+            }
+        }
+    }
+
+    @Test func theRunLevelListsReachTheResolvedConfiguration() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        _ = try await save(s, "run.ports", values: ["3000"]).get()
+        _ = try await save(s, "run.network.deny", values: ["p.example.com"]).get()
+        _ = try await save(s, "run.network.blockCountries", values: ["IR"]).get()
+        let resolved = try s.resolved(
+            wave13Request(
+                ports: ["9000:9000"], deny: ["r.example.com"], blockAddresses: ["192.0.2.1"],
+                blockCountries: [], bypass: ["b.example.com"]))
+        let tree = resolved.config.tree
+        // `ports` and `blockCountries` replace the project's; the others are a union.
+        #expect(tree["run"]?["ports"]?.sequence?.map(\.string) == ["9000:9000"])
+        #expect(tree["run"]?["network"]?["blockCountries"]?.sequence?.isEmpty == true)
+        let deny = tree["run"]?["network"]?["deny"]?.sequence?.compactMap(\.string) ?? []
+        #expect(deny.contains("p.example.com") && deny.contains("r.example.com"))
+        #expect(
+            tree["run"]?["network"]?["blockAddresses"]?.sequence?.compactMap(\.string)
+                .contains("192.0.2.1") == true)
+        #expect(
+            tree["run"]?["network"]?["tlsPassthrough"]?.sequence?.compactMap(\.string)
+                .contains("b.example.com") == true)
+        #expect(resolved.config.origins["run.ports"]?.origin.level == .run)
+        #expect(resolved.config.origins["run.network.blockCountries"]?.origin.level == .run)
+
+        // Absent fields change nothing.
+        let plain = try s.resolved(wave13Request()).config.tree
+        #expect(plain["run"]?["ports"]?.sequence?.map(\.string) == ["3000"])
+        #expect(plain["run"]?["network"]?["blockCountries"]?.sequence?.map(\.string) == ["IR"])
     }
 
     // MARK: listImages (ruling L8)

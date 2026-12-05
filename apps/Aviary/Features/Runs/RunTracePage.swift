@@ -335,7 +335,8 @@ struct RunTracePage: View {
                         model: settingsTab,
                         choices: RunSettingChoices(
                             models: settings?.policy?.agentModels ?? [],
-                            efforts: settings?.policy?.agentEffortLevels ?? []))
+                            efforts: settings?.policy?.agentEffortLevels ?? []),
+                        events: feed?.events ?? [])
                 } else {
                     RunTabPlaceholder()
                 }

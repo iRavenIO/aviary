@@ -71,6 +71,25 @@ public struct GeoTable: Sendable {
         self.idx6 = i6
         // The first entry of each list starts at 0 (a lookup needs one that is not above).
         guard value4(at: 0) == 0, value6(at: 0) == 0 else { return nil }
+        // The starts of each list strictly ascend; a table out of order would lose country
+        // ranges without a word, so it is refused as corrupt (review 2, L-3).
+        guard Self.ascends(b, from: s4, count: n4, width: 4),
+            Self.ascends(b, from: s6, count: n6, width: 8)
+        else { return nil }
+    }
+
+    /// Whether the `count` big-endian numbers of `width` bytes from `from` strictly ascend. The
+    /// caller has checked that they lie inside `b`.
+    private static func ascends(_ b: [UInt8], from: Int, count: Int, width: Int) -> Bool {
+        var previous: UInt64 = 0
+        for i in 0..<count {
+            let o = from + i * width
+            var value: UInt64 = 0
+            for k in 0..<width { value = value << 8 | UInt64(b[o + k]) }
+            if i > 0, value <= previous { return false }
+            previous = value
+        }
+        return true
     }
 
     // MARK: Reads, all bounds-checked
@@ -191,105 +210,119 @@ public enum GeoAddress: Equatable, Sendable {
     }
 }
 
-/// A place on the map: a country's name and its label point, in degrees.
-public struct GeoPlace: Sendable, Equatable {
+// MARK: Ranges of countries (plan wave 13, ruling M4)
+
+/// One range of addresses of one country, both ends included. An IPv4 range holds IPv4
+/// numbers; an IPv6 range holds 128-bit numbers. The table keeps the top 64 bits of IPv6, so an
+/// IPv6 range always covers whole /64 blocks.
+public struct GeoRange: Sendable, Equatable, Hashable {
+    public enum Family: Sendable, Equatable, Hashable {
+        case v4
+        case v6
+    }
+
+    public let family: Family
+    public let first: UInt128
+    public let last: UInt128
+    /// The ISO 3166 code.
     public let code: String
-    public let name: String
-    public let longitude: Double
-    public let latitude: Double
-}
 
-/// The map's data: the land outline as rings of (longitude, latitude), and a label point for
-/// every country the table can name. Made offline by `tools/geo/build.py`.
-public struct GeoMap: Sendable {
-    public let places: [String: GeoPlace]
-    /// Rings of the land outline, in degrees. Fill them with the even-odd rule.
-    public let rings: [[GeoPoint]]
-
-    public struct GeoPoint: Sendable, Equatable {
-        public let longitude: Double
-        public let latitude: Double
+    public init(family: Family, first: UInt128, last: UInt128, code: String) {
+        self.family = family
+        self.first = first
+        self.last = last
+        self.code = code
     }
 
-    /// Reads the map data. Nil when it is not of this format or is cut short.
-    public init?(data: Data) {
-        let b = [UInt8](data)
-        var at = 0
-        func take(_ n: Int) -> Range<Int>? {
-            guard n >= 0, at <= b.count, b.count - at >= n else { return nil }
-            defer { at += n }
-            return at..<(at + n)
-        }
-        func u(_ n: Int) -> Int? {
-            guard let r = take(n) else { return nil }
-            return r.reduce(0) { $0 << 8 | Int(b[$1]) }
-        }
-        func i16() -> Double? {
-            guard let v = u(2) else { return nil }
-            return Double(Int16(truncatingIfNeeded: v)) / 100
-        }
-        guard let magic = take(4), Array(b[magic]) == Array("AVGM".utf8), u(1) == 1,
-            let n = u(2)
-        else { return nil }
-        var places: [String: GeoPlace] = [:]
-        for _ in 0..<n {
-            guard let codeRange = take(2), let code = String(bytes: b[codeRange], encoding: .ascii),
-                let length = u(1), let nameRange = take(length),
-                let lon = i16(), let lat = i16()
-            else { return nil }
-            places[code] = GeoPlace(
-                code: code, name: String(decoding: b[nameRange], as: UTF8.self), longitude: lon,
-                latitude: lat)
-        }
-        guard let ringCount = u(4), ringCount <= b.count else { return nil }
-        var rings: [[GeoPoint]] = []
-        for _ in 0..<ringCount {
-            guard let points = u(2), points * 4 <= b.count - at else { return nil }
-            var ring: [GeoPoint] = []
-            for _ in 0..<points {
-                guard let lon = i16(), let lat = i16() else { return nil }
-                ring.append(GeoPoint(longitude: lon, latitude: lat))
+    /// The first address in the canonical text form.
+    public var firstText: String { GeoRange.text(family, first) }
+    /// The last address in the canonical text form.
+    public var lastText: String { GeoRange.text(family, last) }
+
+    /// An address number in canonical text: dotted IPv4, or RFC 5952 IPv6 as Go's `netip`
+    /// writes it (lower case, the first longest run of two or more zero groups as `::`, and an
+    /// IPv4-mapped address as `::ffff:a.b.c.d`), so the gateway reads it back unchanged.
+    public static func text(_ family: Family, _ value: UInt128) -> String {
+        switch family {
+        case .v4:
+            let a = UInt32(truncatingIfNeeded: value)
+            return "\(a >> 24).\((a >> 16) & 0xFF).\((a >> 8) & 0xFF).\(a & 0xFF)"
+        case .v6:
+            if value >> 32 == 0xFFFF { return "::ffff:" + text(.v4, value & 0xFFFF_FFFF) }
+            let groups = (0..<8).map { UInt16(truncatingIfNeeded: value >> UInt128(16 * (7 - $0))) }
+            var bestStart = -1
+            var bestLength = 1
+            var i = 0
+            while i < 8 {
+                guard groups[i] == 0 else {
+                    i += 1
+                    continue
+                }
+                var j = i
+                while j < 8, groups[j] == 0 { j += 1 }
+                if j - i > bestLength {
+                    bestStart = i
+                    bestLength = j - i
+                }
+                i = j
             }
-            rings.append(ring)
+            func hex(_ range: Range<Int>) -> String {
+                range.map { String(groups[$0], radix: 16) }.joined(separator: ":")
+            }
+            guard bestStart >= 0 else { return hex(0..<8) }
+            return hex(0..<bestStart) + "::" + hex((bestStart + bestLength)..<8)
         }
-        guard at == b.count else { return nil }
-        self.places = places
-        self.rings = rings
     }
 }
 
-/// What the Network tab needs to place connections: the country table and the map, and the city
-/// file when the app has it. Without the city file the places are countries.
-public struct GeoData: Sendable {
-    public let table: GeoTable
-    public let map: GeoMap
-    public let cities: CityTable?
-
-    public init(table: GeoTable, map: GeoMap, cities: CityTable? = nil) {
-        self.table = table
-        self.map = map
-        self.cities = cities
+extension GeoTable {
+    /// Whether the table knows the country `code`: one of its codes other than `ZZ`, "unknown".
+    public func isKnown(code: String) -> Bool {
+        code != "ZZ" && codes.dropFirst().contains(code)
     }
 
-    /// Whether the places are cities.
-    public var hasCities: Bool { cities != nil }
-
-    /// The place of an address: its city when the city file has one with coordinates, else its
-    /// country (by the city file's country, or by the country table), else nil.
-    public func resolve(address text: String) -> ResolvedPlace? {
-        guard let address = GeoAddress.parse(text) else { return nil }
-        if let city = cities?.place(for: address),
-            let lat = city.latitude, let lon = city.longitude
-        {
-            return ResolvedPlace(
-                id: "c\(city.index)", countryCode: city.country,
-                countryName: map.places[city.country]?.name ?? city.country, region: city.region,
-                city: city.city, longitude: lon, latitude: lat, isCity: true)
+    /// The ranges of the countries `codes`, IPv4 first, each family sorted by address, with
+    /// neighbouring entries of one country joined. A code the table does not know gives nothing.
+    public func ranges(for codes: Set<String>) -> [GeoRange] {
+        var wanted = Set<Int>()
+        for (index, code) in self.codes.enumerated() where index > 0 && codes.contains(code) {
+            wanted.insert(index)
         }
-        let code = cities?.place(for: address)?.country ?? table.country(for: address)
-        guard let code, let place = map.places[code] else { return nil }
-        return ResolvedPlace(
-            id: code, countryCode: code, countryName: place.name, region: "", city: "",
-            longitude: place.longitude, latitude: place.latitude, isCity: false)
+        guard !wanted.isEmpty else { return [] }
+        var out: [GeoRange] = []
+        collect(
+            .v4, count: count4, index: idx4, wanted: wanted, max: UInt128(UInt32.max), into: &out
+        ) { i in value4(at: i).map { UInt128($0) } }
+        collect(
+            .v6, count: count6, index: idx6, wanted: wanted, max: UInt128.max, into: &out
+        ) { i in value6(at: i).map { UInt128($0) << 64 } }
+        return out
+    }
+
+    private func collect(
+        _ family: GeoRange.Family, count: Int, index: Int, wanted: Set<Int>, max: UInt128,
+        into out: inout [GeoRange], start: (Int) -> UInt128?
+    ) {
+        for i in 0..<count {
+            let o = index + i
+            guard o < bytes.count else { return }
+            let code = Int(bytes[o])
+            guard wanted.contains(code), let first = start(i) else { continue }
+            var last = max
+            if i + 1 < count {
+                // The next start is above this one in a good table; a bad order gives nothing.
+                guard let next = start(i + 1), next > first else { continue }
+                last = next - 1
+            }
+            let name = codes[code]
+            if let previous = out.last, previous.family == family, previous.code == name,
+                previous.last &+ 1 == first, previous.last != max
+            {
+                out[out.count - 1] = GeoRange(
+                    family: family, first: previous.first, last: last, code: name)
+            } else {
+                out.append(GeoRange(family: family, first: first, last: last, code: name))
+            }
+        }
     }
 }

@@ -106,7 +106,7 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-// guestAgent starts the real agent on the five channel ports with the
+// guestAgent starts the real agent on the six channel ports with the
 // given peer check and returns its listeners and its console.
 func guestAgent(t *testing.T, isHost func(net.Addr) bool) (map[uint32]*agenttest.Listener, *lockedBuffer) {
 	t.Helper()
@@ -203,21 +203,21 @@ func TestASecureGuestRefusesEveryAttempt(t *testing.T) {
 	if r.Exit() != ExitRefused {
 		t.Fatalf("exit %d\n%s", r.Exit(), out.String())
 	}
-	if n := len(r.Attempts); n != 36 {
+	if n := len(r.Attempts); n != 40 {
 		t.Fatalf("%d attempts\n%s", n, out.String())
 	}
-	if r.Count(Refused) != 36 {
+	if r.Count(Refused) != 40 {
 		t.Fatalf("not all refused\n%s", out.String())
 	}
 	lines := attemptLines(out.String())
-	if len(lines) != 36 {
+	if len(lines) != 40 {
 		t.Fatalf("%d attempt lines\n%s", len(lines), out.String())
 	}
 	all := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if !strings.HasPrefix(all[0], "identity uid=65534 cap_net_bind_service=no") {
 		t.Fatalf("first line %q", all[0])
 	}
-	if last := all[len(all)-1]; last != "summary refused=36 open=0 inconclusive=0 exit=0" {
+	if last := all[len(all)-1]; last != "summary refused=40 open=0 inconclusive=0 exit=0" {
 		t.Fatalf("last line %q", last)
 	}
 	if !strings.Contains(out.String(), "note: the guest agent's port 1023 took a connection through cid=3") {
@@ -613,7 +613,7 @@ func TestParseCapEff(t *testing.T) {
 
 func TestThePortsOfTheProbe(t *testing.T) {
 	ch := ChannelPorts()
-	want := []uint32{1020, 1021, 1022, 1023, 1019}
+	want := []uint32{1020, 1021, 1022, 1023, 1019, 1018}
 	if !reflect.DeepEqual(ch, want) {
 		t.Fatalf("channel ports %v, want %v", ch, want)
 	}

@@ -18,7 +18,7 @@ run.network.mode | G A P R | "allowlist" | allowlist, open (allowlist) | Section
 run.network.allow | G A P R | - | Rules (section 10.4) | Union; R adds with --allow host[:port]
 run.network.disable | - A P - | - | Rule ids | Union; can't drop the agent definition's own rules
 run.network.deny | G A P R | [] | Host patterns (empty) | Union; applies in both modes
-run.network.tlsPassthrough | G A P - | [] | Host patterns (empty) | Union; open mode only
+run.network.tlsPassthrough | G A P R | [] | Host patterns (empty) | Union; level R and both modes by amendment C43 [reading]
 run.network.allowPrivate | - - P - | [] | CIDR ranges within the private ranges of 10.4 (empty) | Union
 run.network.quic | G A P R | false | Boolean (false) | Open mode only
 run.network.recordBodies | G - P - | true | Boolean (true) | Metadata is always recorded

@@ -1160,6 +1160,25 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 throw refuse(name)
             }
         }
+        // Wave 13 rulings M1 to M4, M7: the run-level ports, firewall and bypass lists, with
+        // the same per-key checks as a saved setting. An empty list is valid (an empty
+        // `blockCountries` lifts the default KP). The message names the entry.
+        let lists: [(String, RunSettingKey, [String]?)] = [
+            ("ports", .ports, request.ports), ("deny", .networkDeny, request.deny),
+            ("blockAddresses", .networkBlockAddresses, request.blockAddresses),
+            ("blockCountries", .networkBlockCountries, request.blockCountries),
+            ("bypass", .networkTLSPassthrough, request.bypass),
+        ]
+        for (field, key, values) in lists {
+            guard let values else { continue }
+            if let problem = ProjectSettingInput.listProblem(
+                key: key, values: values, quoting: true)
+            {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The request is not valid: \(field) (\(key.rawValue)): \(problem)")
+            }
+        }
         // R2: a chosen image is not in M2a, whoever asks.
         if request.imageVersion != nil {
             throw AviaryError(

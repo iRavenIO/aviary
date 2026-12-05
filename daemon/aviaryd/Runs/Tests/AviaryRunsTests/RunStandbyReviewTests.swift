@@ -11,8 +11,9 @@ import Testing
 // The fixes of the W6-D8 review (M1 to M3, L1 to L5). Every test runs in a fresh temporary
 // home; nothing reads or changes the real `~/.aviary` or the Application Support folder.
 
+/// The bound only ends a test that hangs; a loaded machine must not fail the wait.
 private func until(_ condition: @Sendable () async -> Bool) async -> Bool {
-    for _ in 0..<400 {
+    for _ in 0..<6000 {
         if await condition() { return true }
         try? await Task.sleep(for: .milliseconds(10))
     }
@@ -73,12 +74,14 @@ private final class SinkFixture: Sendable {
         return started.runId
     }
 
-    /// Lets the clock run for `minutes` minutes, one limit at a time.
+    /// Lets the clock run for `minutes` minutes, one limit at a time. Each step ends when the
+    /// clock sleeps again: it has decided, and a standby it fired has finished. No fixed wait
+    /// stands in for "the coordinator has reacted".
     private func pass(_ time: StandbyTestClock, minutes: Int) async {
         for _ in 0..<minutes {
             _ = await until { time.sleeperCount == 1 }
             time.advance(by: .seconds(60))
-            try? await Task.sleep(for: .milliseconds(20))
+            _ = await until { time.sleeperCount == 1 }
         }
     }
 
@@ -382,6 +385,42 @@ private final class SinkFixture: Sendable {
         try await w.coordinator.pause(id)
         #expect(w.log.count("vms.pauseStandby") == 2)
         #expect(await w.coordinator.isStandby(id))
+        await finish(w, id)
+    }
+
+    /// W13-FLAKE-1: the clock's standby pause is over for every caller that awaited it, not only
+    /// for the clock. A late resume that lands at once after a wake that waited for the pause
+    /// is a wake, whichever task the actor runs first. The clock's own call is still on its way
+    /// here: its loop has not slept again.
+    @Test func aLateResumeRightAfterTheClocksPauseWakesTheRun() async throws {
+        let (w, time) = world()
+        // The clock's task gets the lowest priority and the wake the highest, so the actor
+        // tends to run the clock's call last: the order of the failure seen under load.
+        let started = try await Task(priority: .background) { try await w.startRunning() }.value
+        let id = started.runId
+        let vm = try #require(w.vms.firstVM)
+        w.vms.holdPause.withLock { $0 = true }
+        #expect(await until { time.sleeperCount == 1 })
+        time.advance(by: .seconds(60))
+        #expect(await until { w.log.has("vms.pauseStandby") })
+        w.vms.lateResume.withLock { $0 = true }
+        let attach = Task(priority: .high) { () -> Bool in
+            do {
+                _ = try await w.coordinator.attach(id)
+                return false
+            } catch {
+                return true
+            }
+        }
+        w.vms.holdPause.withLock { $0 = false }
+        #expect(await attach.value)
+        w.vms.lateResume.withLock { $0 = false }
+        w.vms.landLateResume(vm)
+        let snapshot = try #require(await w.vms.pauseSnapshot())
+        await w.coordinator.vmPauseChanged(snapshot)
+        #expect(w.records.run(id)?.state == .running)
+        #expect(!(await w.coordinator.isStandby(id)))
+        #expect(w.records.hostEvents.withLock { $0 } == ["standby", "wake"])
         await finish(w, id)
     }
 

@@ -346,7 +346,11 @@ public enum EventRows {
             sent: bytes(attr(event, ["bytesUp", "bytes_up", "sent"])),
             received: bytes(attr(event, ["bytesDown", "bytes_down", "received"])),
             duration: duration, rule: safe(text(attr(event, ["ruleId", "rule"])), limit: 80),
-            reason: safe(text(attr(event, ["reason"])), limit: reasonLimit),
+            reason: safe(
+                NetworkReasonText.words(
+                    text(attr(event, ["reason"])),
+                    name: { geo?.map.places[$0]?.name }),
+                limit: reasonLimit),
             isBlocked: blocked, isMetadataOnly: metadataOnly, isInspected: inspected,
             isError: blocked || event.status == .error || statusNumber >= 400,
             startMicros: event.ts, country: resolved?.countryCode, place: resolved?.id,

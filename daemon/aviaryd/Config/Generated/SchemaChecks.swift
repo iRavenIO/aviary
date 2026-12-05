@@ -1055,6 +1055,9 @@ enum SchemaChecks {
                 checkDefsRunImage(&c, entry.value, child, nil)
             case "network":
                 checkDefsRunNetwork(&c, entry.value, child, nil)
+            case "ports":
+                guard c.permits(entry, child, [.project, .run]) else { continue }
+                checkDefsRunPorts(&c, entry.value, child, nil)
             case "profile":
                 c.oneOf(
                     entry.value, child, ["strict", "open-network", "direct", "full-access"],
@@ -1078,6 +1081,7 @@ enum SchemaChecks {
         "guest",
         "image",
         "network",
+        "ports",
         "profile",
         "security",
         "vm",
@@ -1372,6 +1376,10 @@ enum SchemaChecks {
             case "allowPrivate":
                 guard c.permits(entry, child, [.project]) else { continue }
                 checkDefsRunNetworkAllowPrivate(&c, entry.value, child, nil)
+            case "blockAddresses":
+                checkDefsRunNetworkBlockAddresses(&c, entry.value, child, nil)
+            case "blockCountries":
+                checkDefsRunNetworkBlockCountries(&c, entry.value, child, nil)
             case "deny":
                 checkDefsRunNetworkDeny(&c, entry.value, child, nil)
             case "disable":
@@ -1400,6 +1408,8 @@ enum SchemaChecks {
     static let keysDefsRunNetwork: [String] = [
         "allow",
         "allowPrivate",
+        "blockAddresses",
+        "blockCountries",
         "deny",
         "disable",
         "mode",
@@ -1434,6 +1444,34 @@ enum SchemaChecks {
                 pattern:
                     "^(((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/(3[0-2]|[12]?[0-9])|[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))$",
                 hint: "write a range such as 10.0.0.0/8 or fd00::/8")
+        }
+    }
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/network/properties/blockAddresses.
+    static func checkDefsRunNetworkBlockAddresses(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index), pattern: "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$",
+                hint: "write an address such as 2001:db8::1, or a range such as 203.0.113.0/24")
+        }
+    }
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/network/properties/blockCountries.
+    static func checkDefsRunNetworkBlockCountries(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index), pattern: "^[A-Z]{2}$",
+                hint: "write two upper-case letters such as KP")
         }
     }
 
@@ -1505,6 +1543,20 @@ enum SchemaChecks {
                 pattern:
                     "^(\\*\\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
                 hint: "write an exact host such as api.example.com, or *.example.com")
+        }
+    }
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/ports.
+    static func checkDefsRunPorts(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index), pattern: "^[0-9]{1,5}(:[0-9]{1,5})?$",
+                hint: "write a port such as 3000, or a Mac port and a guest port such as 8080:3000")
         }
     }
 

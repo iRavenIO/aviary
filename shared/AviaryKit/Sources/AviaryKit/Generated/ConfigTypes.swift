@@ -868,6 +868,10 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     public var guest: ConfigRun.Guest?
     public var image: ConfigRun.Image?
     public var network: ConfigRun.Network?
+    /// Ports of the VM forwarded to 127.0.0.1 and ::1 of the Mac, at most 16, each Mac port at or
+    /// above 1024 and listed once. The Run level's list replaces the Project's list (amendment
+    /// C41).
+    public var ports: [String]?
     /// Expands to the four dimensions (section 7.3).
     public var profile: ConfigSecurityProfile?
     public var security: ConfigRun.Security?
@@ -881,6 +885,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         guest: ConfigRun.Guest? = nil,
         image: ConfigRun.Image? = nil,
         network: ConfigRun.Network? = nil,
+        ports: [String]? = nil,
         profile: ConfigSecurityProfile? = nil,
         security: ConfigRun.Security? = nil,
         vm: ConfigRun.Vm? = nil
@@ -892,6 +897,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         self.guest = guest
         self.image = image
         self.network = network
+        self.ports = ports
         self.profile = profile
         self.security = security
         self.vm = vm
@@ -1047,6 +1053,12 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         public var allow: [ConfigRule]?
         /// Union; CIDR ranges within the private ranges of 10.4.
         public var allowPrivate: [String]?
+        /// Union; IPv4 or IPv6 addresses and ranges a run may not reach, at most 256. It only
+        /// blocks; it never opens an address (amendment C42).
+        public var blockAddresses: [String]?
+        /// The countries whose addresses a run may not reach, at most 250. The highest level that
+        /// sets the list wins, so an empty list lifts the default (amendment C42).
+        public var blockCountries: [String]?
         /// Union; applies in both modes.
         public var deny: [String]?
         /// Union; lists allow-rule ids to drop; can't drop the agent definition's own rules.
@@ -1057,12 +1069,15 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         /// Metadata is always recorded.
         public var recordBodies: Bool?
         public var registry: ConfigRun.Network.Registry?
-        /// Union; open mode only.
+        /// Union; the hosts whose TLS av-proxy does not end, port 443 only. In allowlist mode the
+        /// host must also be allowed; deny and the firewall win (amendment C43).
         public var tlsPassthrough: [String]?
 
         public init(
             allow: [ConfigRule]? = nil,
             allowPrivate: [String]? = nil,
+            blockAddresses: [String]? = nil,
+            blockCountries: [String]? = nil,
             deny: [String]? = nil,
             disable: [String]? = nil,
             mode: ConfigNetworkMode? = nil,
@@ -1073,6 +1088,8 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         ) {
             self.allow = allow
             self.allowPrivate = allowPrivate
+            self.blockAddresses = blockAddresses
+            self.blockCountries = blockCountries
             self.deny = deny
             self.disable = disable
             self.mode = mode
@@ -1383,6 +1400,20 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.network.blockAddresses",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.network.blockCountries",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: ["KP"],
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.network.deny",
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
@@ -1441,7 +1472,14 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.network.tlsPassthrough",
             keyClass: .run,
-            levels: [.global, .agent, .project],
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.ports",
+            keyClass: .run,
+            levels: [.project, .run],
             defaultValue: [],
             hint: nil
         ),
@@ -1889,6 +1927,20 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.network.blockAddresses",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.network.blockCountries",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: ["KP"],
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.network.deny",
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
@@ -1947,7 +1999,14 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.network.tlsPassthrough",
             keyClass: .run,
-            levels: [.global, .agent, .project],
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.ports",
+            keyClass: .run,
+            levels: [.project, .run],
             defaultValue: [],
             hint: nil
         ),
@@ -2345,6 +2404,20 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "agents.*.run.network.blockAddresses",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.network.blockCountries",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: ["KP"],
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "agents.*.run.network.deny",
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
@@ -2403,7 +2476,14 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "agents.*.run.network.tlsPassthrough",
             keyClass: .run,
-            levels: [.global, .agent, .project],
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.ports",
+            keyClass: .run,
+            levels: [.project, .run],
             defaultValue: [],
             hint: nil
         ),
@@ -2835,6 +2915,20 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.network.blockAddresses",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.network.blockCountries",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: ["KP"],
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.network.deny",
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
@@ -2893,7 +2987,14 @@ public enum ConfigKeyTable {
         ConfigKeyInfo(
             path: "run.network.tlsPassthrough",
             keyClass: .run,
-            levels: [.global, .agent, .project],
+            levels: [.global, .agent, .project, .run],
+            defaultValue: [],
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.ports",
+            keyClass: .run,
+            levels: [.project, .run],
             defaultValue: [],
             hint: nil
         ),

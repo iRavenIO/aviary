@@ -103,6 +103,65 @@ private struct NoFolders: FolderPicking {
         try write(view, name: "runs-settings-tab", scheme: scheme, height: 900)
     }
 
+    private static let runId = "run_01HZX3K5M7N9P2Q4R6S8T0V2W4"
+
+    /// Rows of the Ports and Firewall groups (ruling M8 of the wave 13 plan of M5).
+    private static let firewallRows: [RunSettingRow] = [
+        RunSettingRow(
+            key: "run.network.deny", values: ["*.tracker.example", "ads.example"],
+            level: .project, savable: true, projectValues: ["*.tracker.example", "ads.example"]),
+        RunSettingRow(
+            key: "run.network.blockAddresses", values: ["198.51.100.0/24", "2001:db8::/32"],
+            level: .global, savable: true, projectValues: ["198.51.100.0/24"]),
+        RunSettingRow(
+            key: "run.network.blockCountries", values: ["KP"], level: .default, savable: true),
+        RunSettingRow(
+            key: "run.network.tlsPassthrough", values: ["bank.example"], level: .run,
+            savable: true, projectValues: []),
+        RunSettingRow(
+            key: "run.ports", values: ["3000", "8080:80", "9000"], level: .project,
+            savable: true, projectValues: ["3000", "8080:80", "9000", "5432"]),
+    ]
+
+    private static func portEvent(
+        id: Int, mac: Int, guest: Int, _ state: PortForwardState.State, _ why: String = ""
+    ) -> Event {
+        var event = PortForwardState(
+            runId: runId, macPort: mac, guestPort: guest, state: state, reason: why
+        ).event(at: Int64(id))!
+        event.id = id
+        return event
+    }
+
+    /// The Firewall and Ports groups with live port states, the country names and a refusal
+    /// on the addresses row.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func firewallAndPorts(scheme: ColorScheme) async throws {
+        let model = RunSettingsModel(
+            runId: Self.runId, projectPath: "/Users/someone/Projects/app",
+            client: RenderSettingsClient(rows: Self.firewallRows), cpuRange: 1...10,
+            memoryRange: 1...64)
+        await model.load()
+        await model.addEntry(.networkBlockAddresses, "10.0.0.0/8")
+        #expect(model.rowErrors[.networkBlockAddresses] != nil)
+        let events = [
+            Self.portEvent(id: 1, mac: 3000, guest: 3000, .listening),
+            Self.portEvent(id: 2, mac: 8080, guest: 80, .inUse, "another process holds the port"),
+            Self.portEvent(id: 3, mac: 9000, guest: 9000, .closed),
+        ]
+        let view = RunSettingsTab(
+            model: model,
+            choices: RunSettingChoices(
+                countries: [
+                    RunSettingCountry(code: "KP", name: "North Korea"),
+                    RunSettingCountry(code: "RU", name: "Russia"),
+                ]),
+            picker: NoFolders(), events: events
+        )
+        .padding(16)
+        try write(view, name: "runs-settings-firewall-ports", scheme: scheme, height: 1100)
+    }
+
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func macCopyNotice(scheme: ColorScheme) throws {
         let paths = (1...20).map {

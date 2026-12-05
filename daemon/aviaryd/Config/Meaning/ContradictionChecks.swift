@@ -2,8 +2,8 @@ import AviaryKit
 import Foundation
 
 /// A key written beside a value that makes it meaningless in the same file (spec 13.7):
-/// `run.changes.apply` beside `run.filesystem.mode: direct`, and `run.network.tlsPassthrough`
-/// or `run.network.quic` beside `run.network.mode: allowlist`. Each error is placed at the
+/// `run.changes.apply` beside `run.filesystem.mode: direct`, and `run.network.quic` beside
+/// `run.network.mode: allowlist`. Each error is placed at the
 /// meaningless key and names the line of the value that makes it so.
 ///
 /// The deciding value is the one the file itself sets for the block, read as the fold of
@@ -63,7 +63,8 @@ enum ContradictionChecks {
                     }, removedPath: block.path.appending(key: "changes"))
             }
             if let decider = decider(.network, for: block, in: file), decider.mode == "allowlist" {
-                for key in ["tlsPassthrough", "quic"] {
+                // tlsPassthrough applies in allowlist mode too since amendment C43 (ruling M7).
+                for key in ["quic"] {
                     let keyPath = block.path.appending(key: "network").appending(key: key)
                     out += meaningless(
                         ["network", key], in: block, decider: decider,

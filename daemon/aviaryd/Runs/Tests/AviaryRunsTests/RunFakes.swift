@@ -48,6 +48,11 @@ final class FakeRecords: RunRecords, Sendable {
     }
 
     /// The notices of a changed Mac copy, in order (ruling L7).
+    let portStates = Mutex<[PortForwardState]>([])
+    func recordPortForwardState(_ id: RunID, _ state: PortForwardState) async throws(AviaryError) {
+        portStates.withLock { $0.append(state) }
+        log.add("records.port.\(state.state.rawValue)")
+    }
     let macCopyChanges = Mutex<[MacCopyChange]>([])
 
     func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError) {

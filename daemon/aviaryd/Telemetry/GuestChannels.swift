@@ -30,6 +30,12 @@ public protocol GuestConnection: Sendable {
     func close()
 }
 
+/// A connection that can end its writing side alone (half-close), for the port forward relay.
+public protocol HalfClosableConnection: GuestConnection {
+    /// Ends the writing side after every write before it; reading goes on.
+    func closeWrite() async
+}
+
 /// Opens connections to the guest's ports. The real form wraps the virtio socket device of one
 /// VM; tests pass socket pairs.
 public protocol GuestConnector: Sendable {
@@ -44,7 +50,7 @@ public protocol GuestConnector: Sendable {
 /// blocking mode (spec 14.3), and so does the host. `close()` shuts the socket down, which ends
 /// a blocked read or write, and hands the descriptor to its closer once both queues are idle, so
 /// the number can never be reused under a running call.
-public final class FileDescriptorConnection: GuestConnection {
+public final class FileDescriptorConnection: HalfClosableConnection {
     private let descriptor: Int32
     private let closer: @Sendable () -> Void
     private let readQueue = DispatchQueue(label: "aviary.guest-channel.read")
@@ -100,6 +106,17 @@ public final class FileDescriptorConnection: GuestConnection {
         readQueue.async(group: idle) {}
         writeQueue.async(group: idle) {}
         idle.notify(queue: .global(), execute: closer)
+    }
+
+    /// Ends the writing side only, after every write queued before it (TCP half-close). The
+    /// peer reads the end of the stream; reads here go on.
+    public func closeWrite() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            writeQueue.async {
+                if !self.isClosed { _ = shutdown(self.descriptor, SHUT_WR) }
+                continuation.resume()
+            }
+        }
     }
 
     private var isClosed: Bool { closed.withLock { $0 } }
@@ -280,6 +297,10 @@ public struct GuestChannelSettings: Sendable, Equatable {
     /// connection is closed and the next one comes `connectRetry` later; a client that types
     /// or pipes at once sends its first frame inside that gap.
     public var terminalOpenWait: Duration
+    /// Spec is silent: how long the host waits for the guest's answer to the open frame of a
+    /// forwarded connection (ruling M1). 15 seconds: above the guest's 10 seconds for the
+    /// frame plus its 5 second dial. No answer in time closes the connection.
+    public var forwardAnswerWait: Duration
 
     public init(
         helloWait: Duration = .seconds(60),
@@ -291,7 +312,8 @@ public struct GuestChannelSettings: Sendable, Equatable {
         rateLimit: RateLimit = .perVM,
         protocolCurrent: Int = GuestProtocol.current,
         inboundLimit: Int = 256,
-        terminalOpenWait: Duration = .seconds(10)
+        terminalOpenWait: Duration = .seconds(10),
+        forwardAnswerWait: Duration = .seconds(15)
     ) {
         self.helloWait = helloWait
         self.heartbeatSilence = heartbeatSilence
@@ -303,6 +325,7 @@ public struct GuestChannelSettings: Sendable, Equatable {
         self.protocolCurrent = protocolCurrent
         self.inboundLimit = max(inboundLimit, 1)
         self.terminalOpenWait = terminalOpenWait
+        self.forwardAnswerWait = forwardAnswerWait
     }
 }
 
@@ -737,6 +760,105 @@ public actor GuestChannels {
         return tracked
     }
 
+    /// Opens one forwarded connection: a new connection on port 1018, the open frame for
+    /// `guestPort`, and the guest's answer. On ready the caller owns the connection and relays
+    /// raw bytes on it; a refusal or a bad answer closes it and throws. A run VM whose guest
+    /// said hello with protocol 5 or later only. Nothing of the connection is recorded.
+    public func openPortForward(guestPort: Int) async throws(AviaryError) -> any GuestConnection {
+        guard kind == .run else {
+            throw AviaryError(.invalidState, message: "A build VM forwards no ports.")
+        }
+        let first = try PortForwardFrame.open(port: guestPort)
+        if let error = unavailable() { throw error }
+        guard helloOnControl, connections[.control] != nil, let hello = lastHello else {
+            throw AviaryError(.invalidState, message: "The VM's guest agent is not connected.")
+        }
+        // A guest before protocol 5 does not listen on port 1018: the host never connects there.
+        guard hello.protocolNumber >= GuestProtocol.firstPortForwardProtocol else {
+            throw AviaryError(.invalidState, message: GuestProtocol.noPortForwardMessage)
+        }
+        let connection = try await connector.connect(to: .forward)
+        // The answer is bounded: no answer in `forwardAnswerWait` closes the connection, and so
+        // does a cancel of the caller (`PortRelay.close()` while the open is under way).
+        let expired = ForwardDeadline()
+        let clock = self.clock
+        let wait = settings.forwardAnswerWait
+        let deadline = Task {
+            do { try await clock.sleep(for: wait) } catch { return }
+            expired.fire()
+            connection.close()
+        }
+        defer { deadline.cancel() }
+        let answer = await withTaskCancellationHandler {
+            () async -> Result<Void, AviaryError> in
+            if Task.isCancelled {
+                return .failure(
+                    AviaryError(.invalidState, message: "The forwarded connection was closed."))
+            }
+            do throws(AviaryError) {
+                try await connection.write(first)
+                let header = try await Self.readExactly(connection, PortForwardFrame.headerLength)
+                let length = try PortForwardFrame.answerPayloadLength(header: header)
+                let payload = try await Self.readExactly(connection, length)
+                let answer = try PortForwardFrame.decodeAnswer(header + payload)
+                if case .refused(let reason) = answer {
+                    return .failure(
+                        AviaryError(
+                            .invalidState,
+                            message: "The guest refused the forwarded connection: "
+                                + "\(PortForwardFrame.words(reason))."))
+                }
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        } onCancel: {
+            connection.close()
+        }
+        switch answer {
+        case .success where !expired.fired && !Task.isCancelled:
+            return connection
+        case .success:
+            connection.close()
+            throw Self.unanswered(expired)
+        case .failure(let error):
+            connection.close()
+            if expired.fired { throw Self.unanswered(expired) }
+            throw error
+        }
+    }
+
+    private static func unanswered(_ expired: ForwardDeadline) -> AviaryError {
+        guard expired.fired else {
+            return AviaryError(.invalidState, message: "The forwarded connection was closed.")
+        }
+        return AviaryError(
+            .invalidState, message: "The guest did not answer the forwarded connection in time.")
+    }
+
+    /// Set once the time for a forwarded connection's answer is over.
+    private final class ForwardDeadline: Sendable {
+        private let state = Mutex(false)
+        var fired: Bool { state.withLock { $0 } }
+        func fire() { state.withLock { $0 = true } }
+    }
+
+    /// Reads exactly `count` bytes, never more: raw bytes follow the answer.
+    private static func readExactly(_ connection: any GuestConnection, _ count: Int)
+        async throws(AviaryError) -> [UInt8]
+    {
+        var bytes: [UInt8] = []
+        while bytes.count < count {
+            let chunk = try await connection.read(maxLength: count - bytes.count)
+            guard !chunk.isEmpty else {
+                throw AviaryError(
+                    .invalidState, message: "The guest closed the forwarded connection.")
+            }
+            bytes += chunk
+        }
+        return bytes
+    }
+
     // MARK: Bulk transfers (plan ruling T15)
 
     /// Opens the bulk channel for one transfer the host asks for: `.toGuest` for a restore,
@@ -1070,6 +1192,9 @@ public actor GuestChannels {
         case .shell:
             // A shell's connection is read by its own `ShellRelay`, never here.
             throw Self.refusal(port, "a shell frame outside a shell the host opened")
+        case .forward:
+            // A forwarded connection is read by its own `PortRelay`, never here.
+            throw Self.refusal(port, "a forward frame outside a connection the host opened")
         }
     }
 

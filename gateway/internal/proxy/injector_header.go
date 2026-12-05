@@ -31,7 +31,8 @@ import (
 type InjectorHeader struct {
 	// RunID is the run the proxy serves.
 	RunID string
-	// Scheme is "http" or "https".
+	// Scheme is "http" or "https", or SchemeBypass for a relayed stream of
+	// the bypass list (ruling M7).
 	Scheme string
 	// Host is the canonical host of the request (policy.CanonicalHost). An
 	// IPv6 address is written without brackets, as httpcanon writes it.
@@ -76,8 +77,18 @@ func (h InjectorHeader) Validate() error {
 	if h.RunID == "" || len(h.RunID) > ca.MaxRunIDLength || !runIDRE.MatchString(h.RunID) {
 		return headerError("run id")
 	}
-	if h.Scheme != "http" && h.Scheme != "https" {
+	if h.Scheme != "http" && h.Scheme != "https" && h.Scheme != SchemeBypass {
 		return headerError("scheme")
+	}
+	if h.Scheme == SchemeBypass {
+		// A bypass stream (ruling M7) goes to a name on port 443 and carries
+		// no rule and no credential slot: nothing is injected into it.
+		if h.Port != BypassPort || h.RuleID != "" || h.Slot != "" {
+			return headerError("bypass stream")
+		}
+		if a, err := netip.ParseAddr(h.Host); err == nil && a.IsValid() {
+			return headerError("bypass stream to an address")
+		}
 	}
 	if !canonicalRequestHost(h.Host) {
 		return headerError("host")

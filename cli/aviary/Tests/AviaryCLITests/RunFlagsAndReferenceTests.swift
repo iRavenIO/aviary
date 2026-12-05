@@ -70,6 +70,15 @@ private func dumpedTree() throws -> [DumpedCommand] {
             (["-M", "opus"], ["--model", "opus"]),
             (["-e", "high"], ["--effort", "high"]),
             (["-i"], ["--interactive"]),
+            (["-p", "3000", "-p", "8080:3000"], ["--port", "3000", "--port", "8080:3000"]),
+            (["-D", "a.com", "-D", "*.b.com"], ["--deny", "a.com", "--deny", "*.b.com"]),
+            (
+                ["-b", "203.0.113.7", "-b", "2001:db8::/32"],
+                ["--block", "203.0.113.7", "--block", "2001:db8::/32"]
+            ),
+            (["-C", "KP", "-C", "IR"], ["--block-country", "KP", "--block-country", "IR"]),
+            (["-C", "none"], ["--block-country", "none"]),
+            (["-B", "a.com", "-B", "*.b.com"], ["--bypass", "a.com", "--bypass", "*.b.com"]),
         ]
         for pair in pairs {
             #expect(try request(pair.short, world: world) == request(pair.long, world: world))
@@ -159,12 +168,75 @@ private func dumpedTree() throws -> [DumpedCommand] {
                 == .rewritten(["run", "--agent", "claude-code", "-i", "-M", "opus"]))
     }
 
-    @Test func promptHasNoShortFormAndPIsFree() throws {
+    @Test func promptHasNoShortFormAndPIsThePort() throws {
         let tree = try dumpedTree()
         let run = try #require(tree.first { $0.path == ["run"] })
-        #expect(!run.arguments.contains { $0.shorts.contains("p") })
+        let port = try #require(run.arguments.first { $0.shorts.contains("p") })
+        #expect(port.longs == ["port"])
         let prompt = try #require(run.arguments.first { $0.longs.contains("prompt") })
         #expect(prompt.shorts.isEmpty)
+    }
+
+    @Test func theWave13ShortFormsBelongToTheirOptions() throws {
+        let run = try #require(try dumpedTree().first { $0.path == ["run"] })
+        let expected: [String: String] = [
+            "p": "port", "D": "deny", "b": "block", "C": "block-country", "B": "bypass",
+        ]
+        for (short, long) in expected {
+            let argument = try #require(
+                run.arguments.first { $0.shorts.contains(short) }, "\(short)")
+            #expect(argument.longs == [long])
+        }
+    }
+
+    @Test func theFirewallPortAndBypassOptionsReachTheRequest() throws {
+        let world = try RunWorld()
+        let made = try request(
+            [
+                "-p", "3000", "--port", "8080:3000", "-D", "a.com", "--deny", "*.b.com", "-b",
+                "203.0.113.7", "--block", "2001:db8::/32", "-C", "KP", "--block-country", "IR",
+                "-B", "c.com", "--bypass", "*.d.com",
+            ], world: world)
+        #expect(made.ports == ["3000", "8080:3000"])
+        #expect(made.deny == ["a.com", "*.b.com"])
+        #expect(made.blockAddresses == ["203.0.113.7", "2001:db8::/32"])
+        #expect(made.blockCountries == ["KP", "IR"])
+        #expect(made.bypass == ["c.com", "*.d.com"])
+        let plain = try request([], world: world)
+        #expect(plain.ports == nil && plain.deny == nil && plain.blockAddresses == nil)
+        #expect(plain.blockCountries == nil && plain.bypass == nil)
+    }
+
+    @Test func blockCountryNoneSendsAnEmptyList() throws {
+        let world = try RunWorld()
+        #expect(try request(["--block-country", "none"], world: world).blockCountries == [])
+        #expect(try request(["-C", "none"], world: world).blockCountries == [])
+        let mixed = try #require(
+            try AviaryCommand.parseAsRoot(["run", "-C", "none", "-C", "KP"]) as? RunCommand)
+        #expect(mixed.refusal() == "--block-country none must be given alone")
+    }
+
+    @Test func tooManyPortsOrBlockedAddressesAreRefused() throws {
+        let sixteen = (1...16).flatMap { ["-p", "\(3000 + $0)"] }
+        let run16 = try #require(try AviaryCommand.parseAsRoot(["run"] + sixteen) as? RunCommand)
+        #expect(run16.refusal() == nil)
+        let run17 = try #require(
+            try AviaryCommand.parseAsRoot(["run"] + sixteen + ["-p", "4000"]) as? RunCommand)
+        #expect(run17.refusal() == "--port can be given at most 16 times, not 17")
+        let many = (0...256).flatMap { ["-b", "203.0.113.\($0 % 256)"] }
+        let runMany = try #require(try AviaryCommand.parseAsRoot(["run"] + many) as? RunCommand)
+        #expect(runMany.refusal() == "--block can be given at most 256 times, not 257")
+    }
+
+    @Test func theDaemonsRefusalOfAPortIsShownAsItIs() async throws {
+        let world = try RunWorld()
+        let text = "run.ports entry 1 \"80\": the Mac port must be 1024 or above."
+        world.daemon.state.withLock { $0.startError = AviaryError(.configInvalid, message: text) }
+        let status = try await world.run(["run", "-i", "-p", "80", "--"])
+        #expect(status == 78)
+        #expect(world.stderr.contains(text))
+        let sent = world.daemon.state.withLock { $0.requests.last }
+        #expect(sent?.ports == ["80"])
     }
 
     @Test func noTwoOptionsOfACommandShareAName() throws {
@@ -294,6 +366,89 @@ private func dumpedTree() throws -> [DumpedCommand] {
         #expect(world.stdout.contains("Removed run.agent.model from the project file."))
     }
 
+    @Test func setOfTheWave13ListKeysSendsEveryValue() async throws {
+        let cases: [(key: String, full: String, values: [String])] = [
+            ("ports", "run.ports", ["3000", "8080:3000"]),
+            ("network.deny", "run.network.deny", ["a.com", "*.b.com"]),
+            (
+                "network.blockAddresses", "run.network.blockAddresses",
+                ["203.0.113.7", "10.0.0.0/8"]
+            ),
+            ("run.network.blockCountries", "run.network.blockCountries", ["KP", "IR"]),
+            ("network.tlsPassthrough", "run.network.tlsPassthrough", ["c.com"]),
+        ]
+        for item in cases {
+            let world = try RunWorld()
+            let status = try await perform(["set", "r1", item.key] + item.values, world: world)
+            #expect(status == 0, "\(item.key)")
+            #expect(
+                world.daemon.settings.withLock { $0.saved }
+                    == [SetProjectSettingRequest(runId: "r1", key: item.full, values: item.values)])
+            #expect(world.stdout.contains(item.values.joined(separator: ", ")))
+        }
+    }
+
+    @Test func setOfBlockCountriesNoneSavesAnEmptyList() async throws {
+        let world = try RunWorld()
+        let status = try await perform(
+            ["set", "r1", "network.blockCountries", "none"], world: world)
+        #expect(status == 0)
+        #expect(
+            world.daemon.settings.withLock { $0.saved }
+                == [
+                    SetProjectSettingRequest(
+                        runId: "r1", key: "run.network.blockCountries", values: [])
+                ])
+        #expect(world.stdout.contains("Saved run.network.blockCountries = (empty list)"))
+        let mixed = try RunWorld()
+        let refused = try await perform(
+            ["set", "r1", "network.blockCountries", "none", "KP"], world: mixed)
+        #expect(refused == ExitStatus.usage)
+        #expect(mixed.stderr.contains("none must be the only value of run.network.blockCountries"))
+        #expect(mixed.daemon.settings.withLock { $0.saved.isEmpty })
+    }
+
+    @Test func noneIsAPlainValueForOtherListKeys() async throws {
+        let world = try RunWorld()
+        _ = try await perform(["set", "r1", "network.deny", "none"], world: world)
+        #expect(world.daemon.settings.withLock { $0.saved.first?.values } == ["none"])
+    }
+
+    @Test func unsetOfTheWave13KeysSendsNoValue() async throws {
+        for key in [
+            "ports", "network.deny", "network.blockAddresses", "network.blockCountries",
+            "network.tlsPassthrough",
+        ] {
+            let world = try RunWorld()
+            let status = try await perform(["unset", "r1", key], world: world)
+            #expect(status == 0)
+            #expect(
+                world.daemon.settings.withLock { $0.saved }
+                    == [SetProjectSettingRequest(runId: "r1", key: "run." + key)])
+        }
+    }
+
+    @Test func listShowsAnEmptyListApartFromNoValue() async throws {
+        let world = try RunWorld()
+        world.daemon.settings.withLock {
+            $0.rows["r1"] = [
+                RunSettingRow(
+                    key: "run.network.blockCountries", value: "", values: [], level: .project,
+                    savable: true),
+                RunSettingRow(
+                    key: "run.ports", value: "8080:3000", values: ["8080:3000"], level: .run,
+                    savable: true),
+            ]
+        }
+        #expect(try await perform(["r1"], world: world) == 0)
+        let lines = world.stdout.split(separator: "\n").map(String.init)
+        #expect(
+            lines.contains {
+                $0.contains("run.network.blockCountries") && $0.contains("(empty list)")
+            })
+        #expect(lines.contains { $0.contains("run.ports") && $0.contains("8080:3000") })
+    }
+
     @Test func theDaemonsRefusalIsShownAsItIs() async throws {
         let world = try RunWorld()
         let text = "This setting cannot be saved for the project."
@@ -342,6 +497,30 @@ private func dumpedTree() throws -> [DumpedCommand] {
         let none = try #require(
             try AviaryCommand.parseAsRoot(["reference", "nope"]) as? ReferenceCommand)
         #expect(await none.perform(in: other.context) == 64)
+    }
+
+    @Test func theRunSectionNamesTheWave13OptionsAndTheirLimits() throws {
+        let text = CLIReference.text
+        let start = try #require(text.range(of: "## aviary run\n"))
+        let section =
+            String(text[start.upperBound...].prefix { _ in true })
+            .components(separatedBy: "\n## ").first ?? ""
+        for name in [
+            "-p, --port <[macPort:]guestPort>", "-D, --deny <host-pattern>",
+            "-b, --block <address>",
+            "-C, --block-country <code>", "-B, --bypass <host-pattern>",
+        ] {
+            #expect(section.contains(name), "\(name)")
+        }
+        let flat = section.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for words in [
+            "127.0.0.1 and ::1 only", "1024 or above", "at most 16", "recorded or inspected",
+            "every process on the Mac", "none alone blocks no country", "updated monthly",
+            "Default: the configured list, else KP", "Port 443 only", "nothing is injected",
+            "--deny and the firewall win",
+        ] {
+            #expect(flat.contains(words), "\(words)")
+        }
     }
 
     @Test func theTextIsStable() {

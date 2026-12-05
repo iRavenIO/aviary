@@ -190,6 +190,9 @@ public enum PrecedenceFold {
         denyKey,
         KeyPath(keys: "run", "network", "tlsPassthrough"),
         KeyPath(keys: "run", "network", "allowPrivate"),
+        // Amendment C42 (ruling M3 of M5 wave 13). run.network.blockCountries and run.ports
+        // are not here: the highest level that sets them wins.
+        KeyPath(keys: "run", "network", "blockAddresses"),
         KeyPath(keys: "run", "changes", "protected"),
         excludeKey,
         disableKey,

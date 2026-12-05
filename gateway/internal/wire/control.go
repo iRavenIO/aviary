@@ -85,6 +85,9 @@ type Policy struct {
 	Deny []string `json:"deny"`
 	// AllowPrivate is run.network.allowPrivate, CIDR ranges.
 	AllowPrivate []string `json:"allowPrivate"`
+	// Bypass is run.network.tlsPassthrough, the bypass list (ruling M7): host
+	// patterns whose TLS on port 443 is relayed unread.
+	Bypass []string `json:"bypass"`
 }
 
 func (p Policy) validate(f string) error {
@@ -107,6 +110,20 @@ func (p Policy) validate(f string) error {
 	for i, h := range p.Deny {
 		if err := checkHostPattern(f+".deny["+strconv.Itoa(i)+"]", h); err != nil {
 			return err
+		}
+	}
+	if err := checkList(f+".bypass", len(p.Bypass), MaxBypassEntries); err != nil {
+		return err
+	}
+	for i, h := range p.Bypass {
+		if err := checkBypassPattern(f+".bypass["+strconv.Itoa(i)+"]", h); err != nil {
+			return err
+		}
+	}
+	// The helpers do not trust the daemon's plan check (review 3, A-M1).
+	for i, r := range p.Rules {
+		if why := BypassConflict(r, p.Bypass); why != "" {
+			return invalid(f+".rules["+strconv.Itoa(i)+"]", "%s", why)
 		}
 	}
 	return checkRanges(f+".allowPrivate", p.AllowPrivate)
@@ -165,6 +182,7 @@ func (m Start) wireBody() any {
 	m.Policy.Rules = nonNil(m.Policy.Rules)
 	m.Policy.Deny = nonNil(m.Policy.Deny)
 	m.Policy.AllowPrivate = nonNil(m.Policy.AllowPrivate)
+	m.Policy.Bypass = nonNil(m.Policy.Bypass)
 	return m
 }
 
@@ -340,11 +358,17 @@ type InjectorConfig struct {
 	Credentials []Credential
 	// AllowPrivate is run.network.allowPrivate, CIDR ranges.
 	AllowPrivate []string
+	// BlockRanges is the number of firewall ranges the block-ranges frames
+	// after this one carry, 0 for none. av-injector refuses the start when
+	// the frames bring another number, so a lost frame fails the run
+	// (review 2, L-4). The field is required on the wire.
+	BlockRanges int
 }
 
 type injectorConfigWire struct {
 	Credentials  []credentialWire `json:"credentials"`
 	AllowPrivate []string         `json:"allowPrivate"`
+	BlockRanges  int              `json:"blockRanges"`
 }
 
 // Type returns TypeInjectorConfig.
@@ -370,6 +394,9 @@ func (m InjectorConfig) Validate() error {
 		}
 		slots[c.Slot], placeholders[c.Placeholder] = true, true
 	}
+	if m.BlockRanges < 0 || m.BlockRanges > MaxBlockRanges {
+		return invalid("blockRanges", "not from 0 to %d (the limit MaxBlockRanges)", MaxBlockRanges)
+	}
 	return checkRanges("allowPrivate", m.AllowPrivate)
 }
 
@@ -381,7 +408,7 @@ func (m InjectorConfig) Wipe() {
 }
 
 func (m InjectorConfig) wireBody() any {
-	w := injectorConfigWire{Credentials: make([]credentialWire, len(m.Credentials)), AllowPrivate: nonNil(m.AllowPrivate)}
+	w := injectorConfigWire{Credentials: make([]credentialWire, len(m.Credentials)), AllowPrivate: nonNil(m.AllowPrivate), BlockRanges: m.BlockRanges}
 	for i, c := range m.Credentials {
 		w.Credentials[i] = credentialWire{
 			Slot: c.Slot, Kind: c.Kind, Header: c.Header, Prefix: c.Prefix,
@@ -396,7 +423,7 @@ func decodeInjectorConfig(body []byte) (Message, error) {
 	if err := decodeStrict(body, &w); err != nil {
 		return nil, err
 	}
-	m := InjectorConfig{Credentials: make([]Credential, len(w.Credentials)), AllowPrivate: w.AllowPrivate}
+	m := InjectorConfig{Credentials: make([]Credential, len(w.Credentials)), AllowPrivate: w.AllowPrivate, BlockRanges: w.BlockRanges}
 	for i, c := range w.Credentials {
 		m.Credentials[i] = Credential{
 			Slot: c.Slot, Kind: c.Kind, Header: c.Header, Prefix: c.Prefix,

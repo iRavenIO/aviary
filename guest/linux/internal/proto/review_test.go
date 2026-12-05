@@ -67,9 +67,9 @@ func TestReviewTypeIsCheckedBeforeAnyPayloadIsRead(t *testing.T) {
 }
 
 // Amendment A1: every guest port is below 1024, so only root can bind it in
-// the guest, and the five ports are distinct.
+// the guest, and the six ports are distinct.
 func TestReviewEveryGuestPortIsPrivileged(t *testing.T) {
-	ports := []uint32{PortControl, PortTerminal, PortEvents, PortBulk, PortShell}
+	ports := []uint32{PortControl, PortTerminal, PortEvents, PortBulk, PortShell, PortForward}
 	seen := map[uint32]bool{}
 	for _, p := range ports {
 		if p >= FirstUnprivilegedPort || FirstUnprivilegedPort != 1024 {

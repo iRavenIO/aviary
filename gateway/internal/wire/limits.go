@@ -72,6 +72,9 @@ const (
 	MaxRules = 1024
 	// MaxDenyEntries limits the always-blocked list.
 	MaxDenyEntries = 1024
+	// MaxBypassEntries limits the bypass list (run.network.tlsPassthrough,
+	// ruling M7), the same as the deny list.
+	MaxBypassEntries = 1024
 	// MaxRanges limits the allowPrivate ranges.
 	MaxRanges = 256
 	// MaxMethods limits the methods of one rule.

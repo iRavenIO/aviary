@@ -135,7 +135,8 @@ private func text(_ frame: GatewayFrame) -> String {
         let start = GatewayStart(
             mode: .allowlist, names: ["api.anthropic.com", "*.npmjs.org"],
             policy: GatewayPolicy(
-                rules: [sampleRule()], deny: ["evil.example"], allowPrivate: ["10.1.0.0/16"]))
+                rules: [sampleRule()], deny: ["evil.example"], allowPrivate: ["10.1.0.0/16"],
+                bypass: ["*.bank.example", "pinned.example"]))
         #expect(
             text(try GatewayWire.frame(.start(start)))
                 == """
@@ -144,13 +145,13 @@ private func text(_ frame: GatewayFrame) -> String {
                 "protocol":"http","host":"api.anthropic.com","port":443,"methods":["POST"],\
                 "paths":["/v1/messages","/v1/*/count","/v2/**"],"credential":"anthropic",\
                 "maxRequestBytes":33554432,"schema":"anthropic-messages"}],"deny":["evil.example"],\
-                "allowPrivate":["10.1.0.0/16"]}}}
+                "allowPrivate":["10.1.0.0/16"],"bypass":["*.bank.example","pinned.example"]}}}
                 """)
         #expect(
             text(try GatewayWire.frame(.start(GatewayStart(mode: .open))))
                 == """
                 {"version":1,"type":"start","body":{"mode":"open","names":[],"policy":{"rules":[],\
-                "deny":[],"allowPrivate":[]}}}
+                "deny":[],"allowPrivate":[],"bypass":[]}}}
                 """)
         #expect(
             text(
@@ -176,8 +177,16 @@ private func text(_ frame: GatewayFrame) -> String {
                 == """
                 {"version":1,"type":"injector-config","body":{"credentials":[{"slot":"anthropic",\
                 "kind":"header","header":"x-api-key","placeholder":"avx_ph_anthropic_0123456789abcdef",\
-                "secret":"\(secretMarker)"}],"allowPrivate":["192.168.5.0/24","fd00::/8"]}}
+                "secret":"\(secretMarker)"}],"allowPrivate":["192.168.5.0/24","fd00::/8"],"blockRanges":0}}
                 """)
+        // Review 2, L-4: the number of firewall ranges goes with the config, inside the limit.
+        let counted = try GatewayWire.frame(.injectorConfig(GatewayInjectorConfig(blockRanges: 7)))
+        #expect(text(counted).hasSuffix(#""allowPrivate":[],"blockRanges":7}}"#))
+        for bad in [-1, GatewayWire.maxBlockRanges + 1] {
+            #expect(throws: GatewayWireError.self) {
+                try GatewayWire.frame(.injectorConfig(GatewayInjectorConfig(blockRanges: bad)))
+            }
+        }
         // Nothing that prints shows the secret.
         for printed in [
             "\(frame)", String(describing: credential), String(reflecting: credential),

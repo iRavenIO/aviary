@@ -44,6 +44,21 @@ type stream struct {
 	mu   sync.Mutex
 	rec  wire.Connection
 	hide bool // G19: the record host check refused a request host
+	// relayed is set when a stream takes the bypass path; removeRule then
+	// decides on it again (review 3, A-L1).
+	relayed bool
+	// injectorRecords is set once av-injector answered a bypass stream with
+	// a verdict byte. Its record, which holds the dialled address, is then
+	// the one record of the connection, and this stream writes none (review
+	// 3, A-L2), so the connection is one row and counts once.
+	injectorRecords bool
+}
+
+// isBypass reports whether the stream relays a host of the bypass list.
+func (st *stream) isBypass() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.relayed
 }
 
 func (s *Server) serve(h handoff.Header, c net.Conn) {
@@ -62,12 +77,17 @@ func (s *Server) serve(h handoff.Header, c net.Conn) {
 	}()
 	defer st.finish()
 
-	res, err := sniff.Sniff(st.raw, HandshakeTimeout)
+	res, err := sniff.Sniff(st.raw, s.cfg.HelloTimeout)
 	pc := &prefixConn{Conn: st.raw, r: io.MultiReader(bytes.NewReader(res.Prefix), st.raw)}
 	ic := &idleConn{Conn: pc, idle: IdleTimeout}
 	switch {
 	case res.Kind == sniff.KindHTTP && err == nil:
 		st.serveHTTP(ic)
+	case res.Kind == sniff.KindTLS && err == nil && h.Name != "" && Bypassed(s.bypass, h.Name, int(h.Port)):
+		// Ruling M7: a host of the bypass list, on port 443 only. A hello
+		// the sniffer refused (no SNI, more than one name, ECH, malformed,
+		// too large, too slow) never gets here.
+		st.serveBypass(res.Prefix, res.ServerName)
 	case res.Kind == sniff.KindTLS && err == nil:
 		st.serveTLS(ic, res.ServerName)
 	case res.Kind == sniff.KindTLS:
@@ -187,7 +207,11 @@ func (st *stream) writeRecord() {
 	if st.hide {
 		r.Name = ""
 	}
+	skip := st.injectorRecords
 	st.mu.Unlock()
+	if skip {
+		return
+	}
 	r.EndTs = st.s.micros()
 	if r.EndTs < r.StartTs {
 		r.EndTs = r.StartTs

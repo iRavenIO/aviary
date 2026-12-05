@@ -491,25 +491,26 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 4)
+        #expect(GuestProtocol.current == 5)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
-        // Protocol 4 added the further folders (ruling L5); a guest of protocol 3 is the
-        // previous one and is still accepted, 2 and 5 are not (B13).
+        #expect(GuestProtocol.firstPortForwardProtocol == 5)
+        // Protocol 5 added port forwarding (ruling M1); a guest of protocol 4 is the previous
+        // one and is still accepted, 3 and 6 are not (B13).
+        #expect(GuestProtocol.accepts(5))
         #expect(GuestProtocol.accepts(4))
-        #expect(GuestProtocol.accepts(3))
-        #expect(!GuestProtocol.accepts(2))
-        #expect(!GuestProtocol.accepts(5))
+        #expect(!GuestProtocol.accepts(3))
+        #expect(!GuestProtocol.accepts(6))
+        try GuestProtocol.check(5)
         try GuestProtocol.check(4)
-        try GuestProtocol.check(3)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
-            try GuestProtocol.check(2)
+            try GuestProtocol.check(3)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(5)
+            try GuestProtocol.check(6)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
-        try GuestProtocol.check(4, current: 5)
-        try GuestProtocol.check(5, current: 5)
+        try GuestProtocol.check(5, current: 6)
+        try GuestProtocol.check(6, current: 6)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
             try GuestProtocol.check(3, current: 5)
         }
@@ -661,6 +662,9 @@ import Testing
             "portEvents": Int(GuestPort.events.rawValue),
             "portBulk": Int(GuestPort.bulk.rawValue),
             "portShell": Int(GuestPort.shell.rawValue),
+            "portForward": Int(GuestPort.forward.rawValue),
+            "forwardPorts": ConfigureRun.maxForwardPorts,
+            "forwardOpenPayload": PortForwardFrame.openPayload,
         ]
         #expect(limits == swift)
         #expect(GuestLimits.stepIndex.lowerBound == 0)

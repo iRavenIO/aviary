@@ -67,6 +67,46 @@ struct RunCommand: ContextCommand {
                 + "the hosts of the configuration files.",
             valueName: "host"))
     var allow: [String] = []
+    // Wave 13 rulings M2 to M7: the firewall and the bypass list for this run.
+    @Option(
+        name: [.customShort("D"), .long],
+        help: ArgumentHelp(
+            "A blocked domain, as a host pattern such as example.com or *.example.com. Repeat it "
+                + "for more. It is added to the blocked domains of the configuration files. A "
+                + "domain rule does not stop a request to the address itself; use --block for "
+                + "that. Default: the blocked domains of the configuration files.",
+            valueName: "host-pattern"))
+    var deny: [String] = []
+    @Option(
+        name: [.customShort("b"), .long],
+        help: ArgumentHelp(
+            "A blocked IPv4 or IPv6 address or CIDR range, such as 203.0.113.7 or "
+                + "2001:db8::/32. Repeat it for more, at most "
+                + "\(ProjectSettingLimits.maxBlockAddresses). It is added to the blocked "
+                + "addresses of the configuration files. It only blocks; it never opens a "
+                + "private address. Default: the blocked addresses of the configuration files.",
+            valueName: "address"))
+    var block: [String] = []
+    @Option(
+        name: [.customShort("C"), .customLong("block-country")],
+        help: ArgumentHelp(
+            "A blocked country, as an ISO 3166 two-letter code such as KP. Repeat it for more. "
+                + "Given once or more, it replaces the configured list for this run. "
+                + "\(Self.noCountry) alone blocks no country for this run. The country is that "
+                + "of the server that answered, from a table updated monthly. Default: the "
+                + "configured list, else KP.",
+            valueName: "code"))
+    var blockCountries: [String] = []
+    @Option(
+        name: [.customShort("B"), .long],
+        help: ArgumentHelp(
+            "A host whose TLS the proxy does not open, as a host pattern. Port 443 only. Only "
+                + "metadata is recorded (name, address, bytes, time) and nothing is injected. "
+                + "--deny and the firewall win over it. Repeat it for more. It is added to the "
+                + "bypass hosts of the configuration files. Default: the bypass hosts of the "
+                + "configuration files.",
+            valueName: "host-pattern"))
+    var bypass: [String] = []
     @Option(
         name: .long,
         help: ArgumentHelp(
@@ -105,6 +145,19 @@ struct RunCommand: ContextCommand {
                 + "configuration files.",
             valueName: "path"))
     var volumes: [String] = []
+    // Wave 13 ruling M1.
+    @Option(
+        name: [.customShort("p"), .customLong("port")],
+        help: ArgumentHelp(
+            "Forward a TCP port of the VM to localhost of the Mac (127.0.0.1 and ::1 only), as "
+                + "guestPort or macPort:guestPort, such as 3000 or 8080:3000. A bare guestPort "
+                + "uses the same Mac port. The Mac port must be 1024 or above. Repeat it for "
+                + "more, at most \(ProjectSettingLimits.maxPorts). Given once or more, it "
+                + "replaces the project's list for this run. Nothing of a forwarded connection "
+                + "is recorded or inspected, and every process on the Mac can reach the port. "
+                + "Default: the ports of the configuration files.",
+            valueName: "[macPort:]guestPort"))
+    var ports: [String] = []
     @Option(
         name: [.customShort("M"), .long],
         help: ArgumentHelp(
@@ -164,6 +217,18 @@ struct RunCommand: ContextCommand {
 
     /// The most CPUs a start request may ask for; the daemon refuses more.
     static let maxCpus = 256
+
+    /// The word that, given alone to `--block-country`, sends an empty list: no country is
+    /// blocked for this run, so the default KP is lifted (ruling M4). An empty word would be
+    /// easy to lose in a shell, so a plain word is used.
+    static let noCountry = "none"
+
+    /// The `--block-country` list as the request carries it: nil when the option is not given,
+    /// empty for `none` alone, else the codes as given (the daemon checks them).
+    var countryList: [String]? {
+        if blockCountries.isEmpty { return nil }
+        return blockCountries == [Self.noCountry] ? [] : blockCountries
+    }
 
     /// The arguments the agent gets: those after `--`, or the prompt as one last argument.
     var agentArguments: [String] {
@@ -235,6 +300,17 @@ struct RunCommand: ContextCommand {
         if volumes.count > ProjectSettingLimits.maxVolumes {
             return "--volume can be given at most \(ProjectSettingLimits.maxVolumes) times, not "
                 + "\(volumes.count)"
+        }
+        if ports.count > ProjectSettingLimits.maxPorts {
+            return "--port can be given at most \(ProjectSettingLimits.maxPorts) times, not "
+                + "\(ports.count)"
+        }
+        if block.count > ProjectSettingLimits.maxBlockAddresses {
+            return "--block can be given at most \(ProjectSettingLimits.maxBlockAddresses) times, "
+                + "not \(block.count)"
+        }
+        if blockCountries.count > 1, blockCountries.contains(Self.noCountry) {
+            return "--block-country \(Self.noCountry) must be given alone"
         }
         return nil
     }
@@ -579,6 +655,11 @@ struct RunCommand: ContextCommand {
         request.volumes = volumes.isEmpty ? nil : volumePaths(in: context)
         request.model = model
         request.effort = effort
+        request.ports = ports.isEmpty ? nil : ports
+        request.deny = deny.isEmpty ? nil : deny
+        request.blockAddresses = block.isEmpty ? nil : block
+        request.blockCountries = countryList
+        request.bypass = bypass.isEmpty ? nil : bypass
         request.waitForImage = waitImage ? true : nil
         request.noSavedState = noSavedState ? true : nil
         return request

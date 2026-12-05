@@ -96,7 +96,7 @@ func TestErrorTextsCarryNoSecret(t *testing.T) {
 	ca := fixtureCA(t)
 	cert := strings.ReplaceAll(ca.certPEM, "\n", `\n`)
 	cred := func(secret string) string {
-		return `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"` + secret + `"}],"allowPrivate":[]}`
+		return `{"credentials":[{"slot":"a","kind":"header","header":"x-api-key","placeholder":"avx_ph_a_0123456789abcdef","secret":"` + secret + `"}],"allowPrivate":[],"blockRanges":0}`
 	}
 	frames := [][]byte{
 		frameOf("injector-config", cred(marker+`\r\n`)),

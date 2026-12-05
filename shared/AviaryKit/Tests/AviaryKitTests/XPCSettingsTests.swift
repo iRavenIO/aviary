@@ -12,8 +12,8 @@ final class XPCSettingsTests: XCTestCase {
         return (listener, DaemonConnection(endpoint: listener.endpoint, policy: .debug()))
     }
 
-    func testProtocolIs16() {
-        XCTAssertEqual(ProtocolVersion.current, 16)
+    func testProtocolIs17() {
+        XCTAssertEqual(ProtocolVersion.current, 17)
     }
 
     func testSettingsCallsRoundTrip() async throws {
@@ -95,14 +95,18 @@ final class XPCSettingsTests: XCTestCase {
             [
                 "run.agent.model", "run.agent.effort", "run.agent.skipPermissions",
                 "run.vm.profile", "run.vm.cpus", "run.vm.memory", "run.network.mode",
-                "run.network.allow", "run.filesystem.mode", "run.filesystem.volumes",
+                "run.network.allow", "run.network.deny", "run.network.blockAddresses",
+                "run.network.blockCountries", "run.network.tlsPassthrough",
+                "run.filesystem.mode", "run.filesystem.volumes", "run.ports",
                 "run.image.version",
             ])
         XCTAssertEqual(
             RunSettingKey.savable.map(\.rawValue),
             [
                 "run.agent.model", "run.agent.effort", "run.vm.profile", "run.vm.cpus",
-                "run.vm.memory", "run.network.mode", "run.filesystem.volumes",
+                "run.vm.memory", "run.network.mode", "run.network.deny",
+                "run.network.blockAddresses", "run.network.blockCountries",
+                "run.network.tlsPassthrough", "run.filesystem.volumes", "run.ports",
             ])
     }
 

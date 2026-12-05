@@ -548,6 +548,33 @@ import Testing
         await f.remove()
     }
 
+    /// Ruling M7: a bypassed connection is metadata only. Its event names the host, the bytes
+    /// and the reason `bypass`, and holds no path, method or header.
+    @Test func aBypassedConnectionWritesAMetadataOnlyEvent() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: Self.vmA, run: Self.runA)
+        var c = Self.connection(1, name: "api.bank.example")
+        c.visibility = "metadata-only"
+        c.reason = "bypass"
+        c.ruleId = ""
+        c.alpn = ""
+        f.sink.receive(vm: Self.vmA, record: Self.record(.proxy, .connection(c)))
+        await f.sink.flush()
+        let list = try await events(f)
+        let event = try #require(list.first)
+        #expect(list.count == 1 && event.kind == .net && event.status == .ok)
+        #expect(event.summary == "HTTPS api.bank.example:443 · 30 B")
+        guard case .object(let attrs)? = event.attrs else {
+            Issue.record("attrs is not an object")
+            return
+        }
+        #expect(attrs["reason"] == .string("bypass"))
+        #expect(attrs["visibility"] == .string("metadata-only"))
+        #expect(attrs["path"] == nil && attrs["method"] == nil && attrs["headers"] == nil)
+        #expect(try await f.count("SELECT COUNT(*) FROM exchanges") == 0)
+        await f.remove()
+    }
+
     /// Security negative test: a host and a path of the largest size with a bidirectional
     /// override give a summary of at most 200 scalars, and the row reads back.
     @Test func aHugeHostAndPathWithAnOverrideGiveABoundedSummary() async throws {

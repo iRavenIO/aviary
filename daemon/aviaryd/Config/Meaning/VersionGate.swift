@@ -250,10 +250,8 @@ public enum VersionGate {
             feature: "tcp rules",
             instead: "use protocol: http, or remove the rule",
             source: "ADR 0006 Network; spec 10.4"),
-        row("tls-passthrough", both, "run.network.tlsPassthrough", .nonEmpty,
-            feature: "TLS passthrough",
-            instead: "remove it",
-            source: "ADR 0006 Network; spec 10.6"),
+        // run.network.tlsPassthrough (the bypass list) is accepted since amendment C43, ruling
+        // M7 of M5 wave 13; its fixture moved to accepted/tls-passthrough.json.
         row("quic", both, "run.network.quic", .equals(true),
             feature: "QUIC; it is blocked and recorded",
             instead: "set false, or remove it",

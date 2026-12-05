@@ -1,7 +1,9 @@
 import AviaryConfig
 import AviaryImages
 import AviaryKit
+import AviaryRuns
 import Foundation
+import Synchronization
 
 // The run's Settings tab (rulings L1, L2, amendment C37): the rows of one run and the save of
 // one key of a fixed list in the run's project file. A save never changes a running run.
@@ -22,7 +24,7 @@ extension LiveAllowRules {
             if key.isSavable, let projectText {
                 let steps = key.rawValue.split(separator: ".").map(String.init)
                 let node = AgentPermissionFile.node(
-                    steps[2], section: steps[1], in: projectText.text, url: projectText.url)
+                    keys: steps, in: projectText.text, url: projectText.url)
                 if let node {
                     let shown = ProjectSettingRows.text(of: node)
                     row.projectValue = shown.value
@@ -62,7 +64,7 @@ extension LiveAllowRules {
                     + "the file first.")
         }
         let text = try AgentPermissionFile.setting(
-            steps[2], section: steps[1], to: value, in: file.text, path: path)
+            keys: steps, to: value, in: file.text, path: path)
         let reply = ProjectSettingInput.reply(run: run, key: key, value: value)
         // The value the file already has: no write and no event (review L3).
         if text == file.text { return reply }
@@ -92,6 +94,10 @@ extension LiveAllowRules {
 enum ProjectSettingInput {
     static let unsavable = "This setting cannot be saved for the project."
 
+    /// The country table a saved or requested `blockCountries` is checked against (ruling M4,
+    /// review 2, M-2): the one a run start reads. Tests point it at the repository's copy.
+    static let countryTable = Mutex<URL>(LiveRunGateways.bundledCountryTable)
+
     /// The key, when it is one of the fixed list and the schema gives it level P.
     static func savableKey(
         _ raw: String, table: [ConfigKeyInfo] = ConfigKeyTable.keys(for: .project)
@@ -116,11 +122,15 @@ enum ProjectSettingInput {
         }
         if key.isList {
             guard value == nil || value?.isEmpty == true else { throw refuse() }
-            guard let values, !values.isEmpty else { return nil }
-            guard values.count <= ProjectSettingLimits.maxVolumes,
-                values.allSatisfy(ProjectSettingLimits.isVolumeForm),
-                Set(values).count == values.count
-            else { throw refuse() }
+            guard let values else { return nil }
+            // Protocol 17: an empty list lifts the default of a key that replaces the lower
+            // levels (`blockCountries`, ruling M4), so it is written; for the other keys it
+            // removes the key, as before.
+            if values.isEmpty { return key.keepsEmptyList ? .list([]) : nil }
+            if let problem = listProblem(key: key, values: values) {
+                throw AviaryError(
+                    .invalidState, message: "\(key.rawValue) was not saved: \(problem)")
+            }
             return .list(values)
         }
         guard values == nil else { throw refuse() }
@@ -156,6 +166,111 @@ enum ProjectSettingInput {
             throw AviaryError(.invalidState, message: unsavable)
         }
         return .string(value)
+    }
+
+    /// The first problem of a list value, as a plain sentence that names the entry by its
+    /// place (1 is the first); nil when the list is sound. Each list key has its own form
+    /// (wave 13 ruling M8). The schema and the meaning checks of the file check again on the
+    /// edited text. With `quoting`, as for a start request whose sender sees the reply, the
+    /// entry is quoted too (escaped), unless it holds a control or format character.
+    ///
+    /// A `blockCountries` code must be one the country table knows (ruling M4); the table is
+    /// read only for a list that is not empty, from `table` or else `countryTable`. When it is
+    /// missing the list is refused: a code that cannot be checked is not taken.
+    static func listProblem(
+        key: RunSettingKey, values: [String], quoting: Bool = false, table: URL? = nil
+    ) -> String? {
+        let limit: Int
+        switch key {
+        case .filesystemVolumes: limit = ProjectSettingLimits.maxVolumes
+        case .ports: limit = PortChecks.maxCount
+        case .networkBlockAddresses: limit = FirewallChecks.maxAddresses
+        case .networkBlockCountries: limit = FirewallChecks.maxCountries
+        case .networkDeny, .networkTLSPassthrough: limit = ProjectSettingLimits.maxHostPatterns
+        default: return "the value is not valid."
+        }
+        guard values.count <= limit else {
+            return "the list has \(values.count) entries; at most \(limit) are allowed."
+        }
+        var macPorts: Set<Int> = []
+        for (index, entry) in values.enumerated() {
+            var place = "entry \(index + 1)"
+            if ProjectSettingLimits.hasControl(entry) {
+                return "\(place) holds a control or format character."
+            }
+            if quoting {
+                place += " (\(String(entry.prefix(80)).debugDescription))"
+            }
+            switch key {
+            case .filesystemVolumes:
+                guard ProjectSettingLimits.isVolumeForm(entry) else {
+                    return "\(place) is not an absolute path of the Mac."
+                }
+            case .ports:
+                guard entry.utf8.count <= ProjectSettingLimits.maxEntryBytes,
+                    PortChecks.entryProblem(entry) == nil, let mapping = PortChecks.parse(entry)
+                else {
+                    return "\(place) is not a port of 1024 or more on the Mac, such as 3000 or "
+                        + "8080:3000."
+                }
+                guard macPorts.insert(mapping.macPort).inserted else {
+                    return "\(place) uses Mac port \(mapping.macPort) a second time."
+                }
+            case .networkBlockAddresses:
+                guard entry.utf8.count <= ProjectSettingLimits.maxEntryBytes else {
+                    return "\(place) is not an IP address or an address range."
+                }
+                let host = String(entry.prefix { $0 != "/" })
+                if FirewallChecks.hasLeadingZeroPart(host) {
+                    // Review 2, L-5.
+                    return "\(place) has a part of an IPv4 address with a leading zero, which "
+                        + "some tools read as octal. Write 10.0.0.1, not 010.0.0.1."
+                }
+                if let length = entry.split(separator: "/").dropFirst().first.flatMap({ Int($0) }),
+                    FirewallChecks.isIPv6(host),
+                    FirewallChecks.cutsTheMappedRange(host, length: length)
+                {
+                    // Review 2, L-2.
+                    return "\(place) starts or ends inside the IPv4-mapped range ::ffff:0:0/96, "
+                        + "which Aviary checks as IPv4. Block the IPv4 part as IPv4 addresses, "
+                        + "and use an IPv6 range that holds all of ::ffff:0:0/96 or none of it."
+                }
+                guard FirewallChecks.addressProblem(entry) == nil else {
+                    return "\(place) is not an IP address or an address range."
+                }
+            case .networkBlockCountries:
+                guard FirewallChecks.countryProblem(entry) == nil else {
+                    return "\(place) is not a country code of two upper-case letters."
+                }
+            default:
+                guard ProjectSettingLimits.isHostPatternForm(entry) else {
+                    return "\(place) is not a host such as api.example.com or *.example.com."
+                }
+                if key == .networkTLSPassthrough, BypassList.isTooWide(entry) {
+                    // Review 3, A-L4. Allow and deny keep accepting such a pattern.
+                    return "\(place) would turn inspection off for every name under a public "
+                        + "suffix. Name a base of two labels or more, such as *.example.com."
+                }
+            }
+        }
+        guard Set(values).count == values.count else { return "an entry is there twice." }
+        if key == .networkBlockCountries, !values.isEmpty {
+            let url = table ?? countryTable.withLock { $0 }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                let geo = GeoTable(data: data)
+            else {
+                return "the country table of Aviary is missing or cannot be read, so the "
+                    + "country codes cannot be checked. Reinstall Aviary, or save an empty list "
+                    + "to block no country."
+            }
+            for (index, entry) in values.enumerated() where !geo.isKnown(code: entry) {
+                var place = "entry \(index + 1)"
+                if quoting { place += " (\(entry.debugDescription))" }
+                return "\(place) is a country code the country table (\(geo.label)) does not "
+                    + "know. Use a two-letter ISO 3166 code such as KP."
+            }
+        }
+        return nil
     }
 
     /// Spec is silent: a profile may be defined in the Global file, which the check of the

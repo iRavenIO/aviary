@@ -284,6 +284,7 @@ type envOptions struct {
 	lookup     func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	localAddrs func() ([]netip.Addr, error)
 	roots      *x509.CertPool
+	now        func() time.Time
 }
 
 func newEnv(t *testing.T, up *upstream, o envOptions) *env {
@@ -311,7 +312,7 @@ func newEnv(t *testing.T, up *upstream, o envOptions) *env {
 	srv, err := New(Config{
 		RunID: testRunID, Records: e.records,
 		Logger: slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		Dial:   dial, Roots: roots, LookupNetIP: o.lookup, LocalAddrs: local,
+		Dial:   dial, Roots: roots, LookupNetIP: o.lookup, LocalAddrs: local, Now: o.now,
 	})
 	if err != nil {
 		t.Fatal(err)
