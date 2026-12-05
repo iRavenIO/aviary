@@ -51,6 +51,12 @@ acceptable finished state, and not to wait for him. He is away and will test at 
   Exception (owner, 2 December 2026): the first wave of M6 part b (`docs/plans/m6b-plan.md`) and
   the install of the preview on his Mac go on past 70%, built by smaller models.
 
+## Usage mark for the premium plan (owner, 5 December 2026)
+
+The owner asked in words for every phase of `docs/plans/premium-plan.md` (A to F) to be built,
+up to 80% of "Weekly, all models" at most. For that plan the mark is 80%, not 70%. At 80%
+stop as the usage rule above says and write the state in `docs/HANDOVER.md`.
+
 ## Standing go-ahead for the context plan (owner, 5 December 2026)
 
 The owner answered `docs/plans/context-plan.md` (its section 10 holds his answers) and asked
