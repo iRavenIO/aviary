@@ -41,6 +41,30 @@ final class XPCSignInWaysTests: XCTestCase {
         try roundTrip(SignInWaysReply(ways: [], current: nil))
     }
 
+    /// Protocol 24 (premium plan ruling G5): the link setup, the request's link and a way's note.
+    func testTheLinkSetupTheLinkRequestAndTheNoteRoundTrip() throws {
+        try roundTrip(
+            SignInWaySetup.hostKeychain(
+                service: "Claude Code-credentials", tokenPrefix: "sk-ant-oat01-"))
+        try roundTrip(SignInWaysRequest(agentId: "claude-code", link: "claude-code-mac"))
+        let way = SignInWay(
+            credential: "anthropic", id: "claude-code-mac", title: "Claude Code on this Mac",
+            setup: .hostKeychain(service: "Claude Code-credentials", tokenPrefix: "sk-"),
+            slot: "anthropic-claude-code-mac", header: "authorization", format: "Bearer {secret}",
+            hosts: ["api.anthropic.com"], state: .stored,
+            note: "Open Claude Code on this Mac once, then try again.")
+        try roundTrip(SignInWaysReply(ways: [way], current: "claude-code-mac"))
+        let text = #"{"kind":"hostKeychain","service":"s","tokenPrefix":"t"}"#
+        XCTAssertEqual(
+            try JSONDecoder().decode(SignInWaySetup.self, from: Data(text.utf8)),
+            .hostKeychain(service: "s", tokenPrefix: "t"))
+        // A request and a way without the new fields still decode.
+        XCTAssertEqual(
+            try JSONDecoder().decode(
+                SignInWaysRequest.self, from: Data(#"{"agentId":"a"}"#.utf8)),
+            SignInWaysRequest(agentId: "a"))
+    }
+
     func testSignInWaysRoundTripsOverXPC() async throws {
         let daemon = FakeDaemon()
         let listener = try DaemonListener(target: .anonymous, policy: .debug()) { daemon }

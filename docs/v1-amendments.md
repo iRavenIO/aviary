@@ -1134,3 +1134,32 @@ drop; it names no host and starts no tool on the server. The sampling fields are
 `mcp_servers` makes the model host call a server the request names, a way out that passes no
 rule of Aviary, so it is refused by name and not as an unknown field. Amendment C12 (open
 mode) stays until the rule `anthropic-account` exists.
+
+### C53. A credential that is a link to the sign-in of the agent's program on this Mac (spec 7.5; C47)
+
+Found: the owner signed in with the pasted token of `claude setup-token` and asked why
+Aviary does not use the sign-in that Claude Code already keeps in the Keychain of this Mac.
+
+Change: a sign-in way may be a link (`link` in the agent definition; for Claude Code the way
+`claude-code-mac`). Aviary then stores a marker in the slot, never the token. At the start of
+a run the daemon reads the item of the program (generic password, service
+`Claude Code-credentials`, the account of the daemon's user, the login keychain only) and
+takes the access token and its expiry. The token lives in memory, goes to the gateway as any
+other credential and is wiped with it. The XPC protocol is version 24.
+
+Limits:
+
+- Only services named in the code may be read, whatever the caller passes.
+- Aviary never reads, keeps or uses the refresh token. The parser skips it byte by byte.
+- The read at the start of a run never shows a macOS prompt. If macOS refuses, the run does
+  not start and says so. Only choosing the way may prompt.
+- An item over 64 KiB, a key with a backslash, a duplicate key, or a token with five minutes
+  or less left is refused. For the last the message asks to open Claude Code once.
+- The marker cannot be stored through `setCredential`, and a slot that holds a marker without
+  a link way does not start a run, so the marker never leaves the Mac as a token.
+
+Reason: one sign-in for the owner, and no second long-lived token on disk. Reading a secret
+of another program is narrow by design: one item, one field, at the start of a run.
+
+Not exercised: the real Keychain. Whether the read without a prompt works on an item that
+Claude Code made is for the owner's test (test plan, section 29).

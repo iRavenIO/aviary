@@ -1,3 +1,4 @@
+import AviaryImages
 import AviaryKit
 import AviaryRuns
 import Foundation
@@ -5,9 +6,11 @@ import Foundation
 /// The reply of `signInWays` (wave 14): the ways of an agent's credentials with their state.
 /// Built from the store's listing, which holds no secret, so no secret can reach the reply.
 enum SignInWayList {
-    static func reply(_ credentials: [RunAgentCredential], held: [CredentialSummary])
-        -> SignInWaysReply
-    {
+    /// `note` gives the sentence of the last failed read of a link way's slot (ruling G5).
+    static func reply(
+        _ credentials: [RunAgentCredential], held: [CredentialSummary],
+        note: (String) -> String? = { _ in nil }
+    ) -> SignInWaysReply {
         // Only a record with a secret is a credential (as `RunGateways` counts it).
         var records: [String: RunSignIn.Stored] = [:]
         for summary in held where summary.hasSecret {
@@ -22,10 +25,11 @@ enum SignInWayList {
             }
         }
         let found = RunSignIn.ways(credentials, stored: { records[$0] })
-        return SignInWaysReply(ways: found.ways.map(way), current: found.current)
+        return SignInWaysReply(
+            ways: found.ways.map { way($0, note: note) }, current: found.current)
     }
 
-    private static func way(_ listed: RunSignIn.Listed) -> SignInWay {
+    private static func way(_ listed: RunSignIn.Listed, note: (String) -> String?) -> SignInWay {
         let choice = listed.choice
         let setup: SignInWaySetup
         switch choice.setup {
@@ -33,6 +37,8 @@ enum SignInWayList {
             setup = .paste
         case .hostCommand(let argv, let tokenPrefix):
             setup = .hostCommand(argv: argv, tokenPrefix: tokenPrefix)
+        case .hostKeychain(let item, let tokenPrefix):
+            setup = .hostKeychain(service: item.service, tokenPrefix: tokenPrefix)
         }
         let state: SignInWayState
         switch listed.state {
@@ -40,11 +46,11 @@ enum SignInWayList {
         case .storedInOldSlot: state = .storedInOldSlot
         case .empty: state = .empty
         }
+        let slot = RunSignIn.slot(of: listed.credential, way: choice.id)
         return SignInWay(
             credential: listed.credential.slot, id: choice.id, title: choice.title,
-            hint: choice.hint, setup: setup,
-            slot: RunSignIn.slot(of: listed.credential, way: choice.id),
+            hint: choice.hint, setup: setup, slot: slot,
             header: choice.header, format: choice.format, hosts: listed.credential.hosts,
-            state: state)
+            state: state, note: choice.isLink ? note(slot) : nil)
     }
 }

@@ -27,7 +27,10 @@
               "setup": "paste", "hint": "Paste an API key from the Anthropic console." },
             { "id": "subscription", "title": "Claude subscription", "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
               "setup": { "hostCommand": ["claude", "setup-token"], "tokenPrefix": "sk-ant-oat01-" },
-              "hint": "Sign in once on this Mac with your Claude subscription; Aviary keeps the token." }
+              "hint": "Sign in once on this Mac with your Claude subscription; Aviary keeps the token." },
+            { "id": "claude-code-mac", "title": "Claude Code on this Mac", "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
+              "setup": { "hostKeychain": "Claude Code-credentials", "tokenPath": "claudeAiOauth.accessToken", "expiresAtPath": "claudeAiOauth.expiresAt", "tokenPrefix": "sk-ant-oat01-" },
+              "hint": "Use the Claude Code sign-in of this Mac; Aviary reads it at each run start and keeps no copy." }
         ] }
     ],
     "rules": ["anthropic-messages", "anthropic-account"],

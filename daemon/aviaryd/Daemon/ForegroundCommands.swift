@@ -1057,10 +1057,10 @@ final class LiveForegroundServices: ForegroundServices {
 
     /// The gateways of runs over this network, reading secrets from `credentials`. Made once,
     /// where the run coordinator is made; its alerts reach the runs from then on.
-    func runGateways(credentials: CredentialStore) -> LiveRunGateways {
+    func runGateways(credentials: CredentialStore, links: HostKeychainLinks) -> LiveRunGateways {
         let gateways = LiveRunGateways(
             plans: network.plans, access: .network(network), credentials: credentials,
-            records: sink)
+            records: sink, links: links)
         alerts.set { gateways.alert(run: $0, $1) }
         return gateways
     }

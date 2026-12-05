@@ -1256,14 +1256,18 @@ public final class LiveRunGateways: RunGateways {
     private let alerts = Mutex<[RunID: @Sendable (String) -> Void]>([:])
     /// The country table `run.network.blockCountries` is read from (plan wave 13).
     private let countryTable: URL
+    /// The links of ruling G5 (premium plan): a link way's token is read here at the start.
+    private let links: HostKeychainLinks
 
     /// `countryTable` defaults to `geoip.bin` in the app's `Contents/Resources`, beside
-    /// `Contents/MacOS/aviaryd`.
+    /// `Contents/MacOS/aviaryd`. `links` defaults to links that read nothing.
     public init(
         plans: GatewayPlans, access: RunGatewayAccess, credentials: CredentialStore,
         minter: PlaceholderMinter = PlaceholderMinter(), records: any RunRecordBinding,
-        countryTable: URL = LiveRunGateways.bundledCountryTable
+        countryTable: URL = LiveRunGateways.bundledCountryTable,
+        links: HostKeychainLinks = .refusing()
     ) {
+        self.links = links
         self.countryTable = countryTable
         self.plans = plans
         self.access = access
@@ -1308,7 +1312,7 @@ public final class LiveRunGateways: RunGateways {
                 let way = try Self.way(
                     name, agentCredentials: agentCredentials, signIn: signIn, held: held)
                 let slot = try SlotName.checked(way?.slot ?? name)
-                let (stored, secret) = try await read(slot)
+                let (stored, readSecret) = try await read(slot)
                 if let way {
                     // The record read must still be the one the way was picked by.
                     guard Self.stored(stored) == held[way.slot] else {
@@ -1318,6 +1322,13 @@ public final class LiveRunGateways: RunGateways {
                                 + "Start the run again.")
                     }
                 }
+                // Ruling G5: a link way's slot holds only the marker; the token is read from
+                // the item now, without a prompt, and lives only in this run's gateway plan,
+                // so it is wiped when the plan goes at the run's end. The VM still gets only
+                // the placeholder below. Any other slot that holds the marker is refused.
+                let secret = try RunHostKeychain.resolve(
+                    way?.choice, slot: slot.rawValue, stored: readSecret, links: links
+                ).secret
                 // A rule may send a slot's secret only to the hosts the slot names. Otherwise
                 // a project file could send the secret to any host.
                 for rule in plan.rules where rule.credential == name {

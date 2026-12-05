@@ -51,7 +51,7 @@ import Testing
         }
     }
 
-    @Test func bundledClaudeCodeHasTwoWays() throws {
+    @Test func bundledClaudeCodeHasThreeWays() throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -61,7 +61,7 @@ import Testing
         let slot = try #require(definition.credentials.first)
         #expect(slot.slot == "anthropic")
         #expect(slot.hosts == ["api.anthropic.com"])
-        #expect(slot.choices.map(\.id) == ["api-key", "subscription"])
+        #expect(slot.choices.map(\.id) == ["api-key", "subscription", "claude-code-mac"])
         #expect(slot.choices[0].env == "ANTHROPIC_API_KEY")
         #expect(slot.choices[0].format == "{secret}")
         #expect(slot.choices[0].setup == .paste)
@@ -72,6 +72,86 @@ import Testing
             slot.choices[1].setup
                 == .hostCommand(argv: ["claude", "setup-token"], tokenPrefix: "sk-ant-oat01-"))
         #expect(slot.choices.allSatisfy { $0.hint != nil })
+        // Premium plan ruling G5: the link way, with the subscription's header and format.
+        #expect(slot.choices[2].env == "CLAUDE_CODE_OAUTH_TOKEN")
+        #expect(slot.choices[2].header == "authorization")
+        #expect(slot.choices[2].format == "Bearer {secret}")
+        #expect(
+            slot.choices[2].setup
+                == .hostKeychain(
+                    AgentDefinition.allowedHostKeychainItems[0], tokenPrefix: "sk-ant-oat01-"))
+    }
+
+    // MARK: Ruling G5: a link to a Keychain item of this Mac
+
+    private static func link(
+        service: String = "Claude Code-credentials",
+        token: String = "claudeAiOauth.accessToken",
+        expiresAt: String = "claudeAiOauth.expiresAt", extra: String = ""
+    ) -> String {
+        """
+        {"hostKeychain": "\(service)", "tokenPath": "\(token)", "expiresAtPath": "\(expiresAt)",
+         "tokenPrefix": "sk-ant-oat01-"\(extra)}
+        """
+    }
+
+    @Test func theAllowedLinkDecodes() throws {
+        let definition = try decode(
+            Self.json(credentials: Self.slot(choices: [Self.choice(setup: Self.link())])))
+        #expect(
+            definition.credentials[0].choices[0].setup
+                == .hostKeychain(
+                    AgentDefinition.HostKeychainItem(
+                        service: "Claude Code-credentials",
+                        tokenPath: ["claudeAiOauth", "accessToken"],
+                        expiresAtPath: ["claudeAiOauth", "expiresAt"]),
+                    tokenPrefix: "sk-ant-oat01-"))
+    }
+
+    /// Security: a definition may not link to another program's Keychain item. The error does
+    /// not quote the service.
+    @Test func refusesAnotherService() {
+        for service in [
+            "Chrome Safe Storage", "claude code-credentials", "Claude Code-credentials ",
+        ] {
+            expectRefused(
+                Self.slot(choices: [Self.choice(setup: Self.link(service: service))]),
+                mentioning: "does not read")
+            do {
+                _ = try decode(
+                    Self.json(
+                        credentials: Self.slot(
+                            choices: [Self.choice(setup: Self.link(service: service))])))
+            } catch let error as AviaryError {
+                #expect(!error.message.contains(service))
+            } catch {}
+        }
+    }
+
+    /// Security: a definition may not point the token or the expiry at another field, above all
+    /// the refresh token.
+    @Test func refusesAnotherField() {
+        for setup in [
+            Self.link(token: "claudeAiOauth.refreshToken"),
+            Self.link(expiresAt: "claudeAiOauth.refreshToken"),
+            Self.link(token: "claudeAiOauth"),
+            Self.link(token: "claudeAiOauth.accessToken.x"),
+        ] {
+            expectRefused(
+                Self.slot(choices: [Self.choice(setup: setup)]), mentioning: "does not read")
+        }
+        expectRefused(
+            Self.slot(choices: [Self.choice(setup: Self.link(extra: #", "argv": ["x"]"#))]),
+            mentioning: "argv")
+        expectRefused(
+            Self.slot(
+                choices: [
+                    Self.choice(
+                        setup:
+                            #"{"hostKeychain": "Claude Code-credentials", "tokenPrefix": "sk-ant-oat01-"}"#
+                    )
+                ]),
+            mentioning: "tokenPath")
     }
 
     @Test func noBlockGivesAnEmptyList() throws {

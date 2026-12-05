@@ -14,7 +14,35 @@ extension AgentDefinition {
         /// The app runs `argv` on the Mac and reads a token that starts with `tokenPrefix` from
         /// its output.
         case hostCommand(argv: [String], tokenPrefix: String)
+        /// The daemon reads the token from a Keychain item another program keeps on the Mac,
+        /// each time a run starts (premium plan ruling G5). Only an item of
+        /// `allowedHostKeychainItems`, with exactly its fields, is accepted.
+        case hostKeychain(HostKeychainItem, tokenPrefix: String)
     }
+
+    /// A Keychain item a definition may link to, and the two fields read from its JSON secret.
+    /// A path is a list of object keys from the top of the JSON.
+    public struct HostKeychainItem: Sendable, Equatable {
+        public let service: String
+        public let tokenPath: [String]
+        public let expiresAtPath: [String]
+
+        public init(service: String, tokenPath: [String], expiresAtPath: [String]) {
+            self.service = service
+            self.tokenPath = tokenPath
+            self.expiresAtPath = expiresAtPath
+        }
+    }
+
+    /// The only Keychain items a definition may name (ruling G5). Any other service or field is
+    /// refused when the definition loads, so a definition cannot make the daemon read another
+    /// program's secret or another field of this one (such as `refreshToken`). The reader in
+    /// AviaryCredentials (`HostKeychainSource.allowed`) holds the same list and refuses on its own.
+    public static let allowedHostKeychainItems: [HostKeychainItem] = [
+        HostKeychainItem(
+            service: "Claude Code-credentials", tokenPath: ["claudeAiOauth", "accessToken"],
+            expiresAtPath: ["claudeAiOauth", "expiresAt"])
+    ]
 
     /// One way to sign in to an agent.
     public struct SignInChoice: Sendable, Equatable {
@@ -66,6 +94,9 @@ extension AgentDefinition {
         "id", "title", "env", "header", "format", "setup", "hint",
     ]
     static let signInSetupKeys: Set<String> = ["hostCommand", "tokenPrefix"]
+    static let signInLinkKeys: Set<String> = [
+        "hostKeychain", "tokenPath", "expiresAtPath", "tokenPrefix",
+    ]
 
     /// Reads and checks `credentials`. Nil or missing gives an empty list.
     static func signInBlock(_ value: Any?) throws -> [SignInSlot] {
@@ -176,6 +207,9 @@ extension AgentDefinition {
         guard let object = value as? [String: Any] else {
             throw invalid("\"\(path)\" is missing or not \"paste\" or an object")
         }
+        if object["hostKeychain"] != nil {
+            return try signInLink(object, path: path)
+        }
         try refuseUnknown(object, signInSetupKeys, path: path)
         guard let argv = object["hostCommand"] as? [Any], (1...8).contains(argv.count) else {
             throw invalid("\"\(path).hostCommand\" must hold 1 to 8 entries")
@@ -196,6 +230,35 @@ extension AgentDefinition {
             throw invalid("\"\(path).tokenPrefix\" must be 4 to 32 printable ASCII characters")
         }
         return .hostCommand(argv: words, tokenPrefix: prefix)
+    }
+
+    /// A `hostKeychain` setup: the service and both paths must be one entry of
+    /// `allowedHostKeychainItems`. The error never quotes the service or a path.
+    private static func signInLink(_ object: [String: Any], path: String) throws -> SignInSetup {
+        try refuseUnknown(object, signInLinkKeys, path: path)
+        guard let service = object["hostKeychain"] as? String,
+            let token = (object["tokenPath"] as? String)?.split(
+                separator: ".", omittingEmptySubsequences: false
+            ).map(String.init),
+            let expiresAt = (object["expiresAtPath"] as? String)?.split(
+                separator: ".", omittingEmptySubsequences: false
+            ).map(String.init)
+        else {
+            throw invalid(
+                "\"\(path)\" needs \"hostKeychain\", \"tokenPath\" and \"expiresAtPath\" as text")
+        }
+        let item = HostKeychainItem(service: service, tokenPath: token, expiresAtPath: expiresAt)
+        guard allowedHostKeychainItems.contains(item) else {
+            throw invalid(
+                "\"\(path).hostKeychain\" names a Keychain item or a field Aviary does not read")
+        }
+        guard let prefix = object["tokenPrefix"] as? String,
+            (4...32).contains(prefix.utf8.count),
+            prefix.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E })
+        else {
+            throw invalid("\"\(path).tokenPrefix\" must be 4 to 32 printable ASCII characters")
+        }
+        return .hostKeychain(item, tokenPrefix: prefix)
     }
 
     // MARK: Checks

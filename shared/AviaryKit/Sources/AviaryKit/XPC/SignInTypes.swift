@@ -2,14 +2,20 @@ import Foundation
 
 // Protocol 21 (wave 14, rulings N5, N7, N9): a client asks which ways an agent's definition gives
 // to sign in, and which of them hold a secret. Nothing here holds a secret, a placeholder or a
-// part of one.
+// part of one. Protocol 24 (premium plan ruling G5): a way can link to a sign-in kept on this
+// Mac, `link` chooses it, and a way can carry a note.
 
 /// `signInWays(SignInWaysRequest) -> SignInWaysReply`.
 public struct SignInWaysRequest: Codable, Sendable, Equatable {
     public var agentId: String
+    /// The id of a way of kind `hostKeychain` to choose before the ways are listed, nil to
+    /// only list. The daemon reads the linked item once (so macOS asks while the person is
+    /// looking) and then stores only the fact that the way is chosen, never a secret.
+    public var link: String?
 
-    public init(agentId: String) {
+    public init(agentId: String, link: String? = nil) {
         self.agentId = agentId
+        self.link = link
     }
 }
 
@@ -19,9 +25,12 @@ public enum SignInWaySetup: Codable, Sendable, Equatable {
     case paste
     /// The app runs `argv` on the Mac and reads a token that starts with `tokenPrefix`.
     case hostCommand(argv: [String], tokenPrefix: String)
+    /// The daemon reads the token from the Keychain item `service` that another program on the
+    /// Mac keeps, each time a run starts (ruling G5). Aviary stores no secret for this way.
+    case hostKeychain(service: String, tokenPrefix: String)
 
     private enum Key: String, CodingKey {
-        case kind, argv, tokenPrefix
+        case kind, argv, service, tokenPrefix
     }
 
     public init(from decoder: Decoder) throws {
@@ -32,6 +41,10 @@ public enum SignInWaySetup: Codable, Sendable, Equatable {
         case "hostCommand":
             self = .hostCommand(
                 argv: try container.decode([String].self, forKey: .argv),
+                tokenPrefix: try container.decode(String.self, forKey: .tokenPrefix))
+        case "hostKeychain":
+            self = .hostKeychain(
+                service: try container.decode(String.self, forKey: .service),
                 tokenPrefix: try container.decode(String.self, forKey: .tokenPrefix))
         default:
             throw DecodingError.dataCorruptedError(
@@ -47,6 +60,10 @@ public enum SignInWaySetup: Codable, Sendable, Equatable {
         case .hostCommand(let argv, let tokenPrefix):
             try container.encode("hostCommand", forKey: .kind)
             try container.encode(argv, forKey: .argv)
+            try container.encode(tokenPrefix, forKey: .tokenPrefix)
+        case .hostKeychain(let service, let tokenPrefix):
+            try container.encode("hostKeychain", forKey: .kind)
+            try container.encode(service, forKey: .service)
             try container.encode(tokenPrefix, forKey: .tokenPrefix)
         }
     }
@@ -78,11 +95,14 @@ public struct SignInWay: Codable, Sendable, Equatable {
     public var format: String
     public var hosts: [String]
     public var state: SignInWayState
+    /// One plain sentence when the last read of a linked sign-in failed, for example "Open
+    /// Claude Code on this Mac once, then try again." Nil otherwise. Never holds a secret.
+    public var note: String?
 
     public init(
         credential: String, id: String, title: String, hint: String? = nil,
         setup: SignInWaySetup, slot: String, header: String, format: String, hosts: [String],
-        state: SignInWayState
+        state: SignInWayState, note: String? = nil
     ) {
         self.credential = credential
         self.id = id
@@ -94,6 +114,7 @@ public struct SignInWay: Codable, Sendable, Equatable {
         self.format = format
         self.hosts = hosts
         self.state = state
+        self.note = note
     }
 }
 

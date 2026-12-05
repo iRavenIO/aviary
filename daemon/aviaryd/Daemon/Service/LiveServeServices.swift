@@ -241,12 +241,16 @@ enum LiveServeServices {
                 dataFolder: setup.folder.root.path),
             database: database)
 
+        let keychainScope = KeychainScope(root: setup.configRoot.path, realRoot: realConfigRoot())
         let credentials = CredentialStore(
-            database: database,
-            secrets: KeychainSecretStore(
-                scope: KeychainScope(root: setup.configRoot.path, realRoot: realConfigRoot())))
+            database: database, secrets: KeychainSecretStore(scope: keychainScope))
+        // Ruling G5 (premium plan): only a daemon on the real root reads the sign-in another
+        // program keeps on this Mac; a daemon on a test folder never does.
+        let hostKeychain = HostKeychainLinks(
+            reader: keychainScope.isReal
+                ? SecurityHostKeychainReader() : RefusingHostKeychainReader())
         // Task 15: the gateways of runs, also the target of the Allow push (ruling G1).
-        let runGateways = live.runGateways(credentials: credentials)
+        let runGateways = live.runGateways(credentials: credentials, links: hostKeychain)
 
         // M4 plan task 10b: the final checkpoint and change set of every run. av-diff and
         // diff.sb come from the bundle's Contents/Helpers and Contents/Resources/sandbox, like
@@ -499,6 +503,7 @@ enum LiveServeServices {
                 (try? resources.definition(id)).map { RunAgentCredential.from($0) }
             },
             credentials: StoredCredentials(store: credentials),
+            hostKeychain: hostKeychain,
             allow: allow,
             changes: changes,
             events: StoredEvents(database: database),

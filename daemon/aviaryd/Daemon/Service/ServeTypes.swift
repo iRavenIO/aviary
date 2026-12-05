@@ -435,6 +435,8 @@ struct ServeServices: Sendable {
     var agentCredentials: @Sendable (_ agentId: String) -> [RunAgentCredential]? = { _ in nil }
     /// The credential slots of ruling G14. The default answers "not available".
     var credentials: any CredentialManaging = UnavailableCredentials()
+    /// The links of ruling G5 (premium plan). The default reads nothing.
+    var hostKeychain: HostKeychainLinks = .refusing()
     /// Allow of ruling G1. The default answers "not available".
     var allow: any AllowRuleAdding = UnavailableAllow()
     /// The Changes methods of M4 task 11. The default answers "not available".

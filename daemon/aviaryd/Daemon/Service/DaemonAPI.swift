@@ -536,6 +536,13 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             // The secret becomes a `Secret` before anything else is read. The errors of its
             // checks name a length or a rule, never a byte of the value.
             let value = try Self.secret(secret)
+            // Ruling G5: only `chooseLink` stores the link marker. Pasted, it could make a
+            // slot look linked, so it is refused for every slot.
+            guard !HostKeychainLink.isMarker(value) else {
+                throw AviaryError(
+                    .configInvalid,
+                    message: "This value is reserved by Aviary and cannot be stored as a secret.")
+            }
             guard request.count <= Limit.credentialRequestBytes else {
                 throw Self.tooLarge("The request")
             }
@@ -1081,10 +1088,47 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             guard let credentials = services.agentCredentials(checked.agentId) else {
                 throw AviaryError(.notFound, message: "The agent does not exist.")
             }
+            if let link = checked.link {
+                try await Self.chooseLink(link, credentials: credentials, services: services)
+            }
             // The store's listing holds no secret, only whether one exists.
             let held = try await services.credentials.list()
-            return SignInWayList.reply(credentials, held: held)
+            let links = services.hostKeychain
+            return SignInWayList.reply(credentials, held: held, note: { links.note(slot: $0) })
         }
+    }
+
+    /// Ruling G5 (premium plan): chooses a link way. The item is read once first, so macOS asks
+    /// while the person is looking and a way that cannot work is not chosen. Then the way's slot
+    /// gets the way's header, format and hosts and the marker, never the token. The token read
+    /// here is dropped (and wiped) when this returns.
+    static func chooseLink(
+        _ id: String, credentials: [RunAgentCredential], services: ServeServices
+    ) async throws(AviaryError) {
+        // The id is never echoed: only a link way of this agent is accepted.
+        guard let credential = credentials.first(where: { $0.choices.contains { $0.id == id } }),
+            let choice = credential.choices.first(where: { $0.id == id }), choice.isLink
+        else {
+            throw AviaryError(
+                .invalidState, message: "The way to link is not a link way of this agent.")
+        }
+        guard let link = choice.linkSource else { throw HostKeychainLink.notAllowed() }
+        let slot = try slotName(RunSignIn.slot(of: credential, way: choice.id))
+        // The only read that may show macOS's prompt: the person is choosing the way now.
+        _ = try services.hostKeychain.read(
+            link.source, tokenPrefix: link.tokenPrefix, slot: slot.rawValue, mode: .mayPrompt)
+        let marker: Secret
+        do {
+            marker = try HostKeychainLink.marker()
+        } catch {
+            throw AviaryError(.internal, message: "The link marker could not be made.")
+        }
+        _ = try await services.credentials.set(
+            CheckedCredential(
+                slot: slot, label: choice.title,
+                kind: .header(name: choice.header, format: choice.format),
+                hosts: credential.hosts, placeholderPrefix: Placeholder.defaultPrefix),
+            secret: marker)
     }
 
     // MARK: Context files (rulings S6, S7, S9 of the context plan). Protocol 22.

@@ -154,7 +154,9 @@ public enum RunSignIn {
         _ credential: RunAgentCredential, old: Stored?, stored: (String) -> Stored?
     ) -> String? {
         old.flatMap { record in
-            credential.choices.first { matches(record, $0) }
+            // A link way (ruling G5) never takes the old slot: its own slot holds only the
+            // marker that the way is chosen.
+            credential.choices.first { !$0.isLink && matches(record, $0) }
         }.flatMap { choice in
             stored(slot(of: credential, way: choice.id)) == nil ? choice.id : nil
         }
