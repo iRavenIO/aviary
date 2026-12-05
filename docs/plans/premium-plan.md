@@ -13,7 +13,7 @@ and 16": it holds all three and what the test found.
 | 3 | The base image was built before Aviary knew which agent he uses. Ask for the agent first; build the image for that agent | A (ask), E (image per agent) |
 | 4 | Choices in the terminal by arrow keys, not by typing 1, 2, 3. And the way "use the Claude Code sign-in this Mac already has" must come back | A |
 | 5 | `aviary sign-in`, way 2, prints "Running: claude setup-token" and hangs | A |
-| 6 | The CLI does not feel premium. He names `charmbracelet/huh` and `spf13/cobra` (Go) and asks for completion, and for a modern terminal app when `aviary` is opened | D |
+| 6 | The CLI does not feel premium. He names `charmbracelet/huh` and `spf13/cobra` as examples of the feel (no rewrite) and asks for completion, and for a modern terminal app when `aviary` is opened | D |
 | 7 | Timeline: one page for all agents, with each agent's name on the rows and the use of all of them together. A Network page of the same kind for all agents. Gateway: explain it, take it off the sidebar. Review: like a merge request in GitLab, across all agents, with no agent running | C |
 | 8 | Add Codex | F |
 | 9 | Golden images per project and agent, made in a terminal, with versions and tags, `aviary run` by tag | E |
@@ -32,20 +32,20 @@ before its phase starts.
   leaves the sidebar. Closed, the sidebar is a rail of tiles. This settles points 1 and 2 of
   `docs/plans/design-refresh-plan.md`, section 5. Point 4: two copies of the frame, no shared
   package yet.
-- **G3 What the gateway is.** The gateway is the proxy on the Mac that all traffic of every
+- **G3 What the gateway is.** The owner's answer (5 December 2026): the gateway itself is
+  not removed; only its page leaves, because the page has nothing to show. The gateway is the proxy on the Mac that all traffic of every
   VM passes. It applies the network rules, records each request, and puts the real credential
   in place of the placeholder the VM holds. It has no page of its own after this plan: what
   it saw is the Network page, its rules are in Settings.
-- **G4 The CLI in Go.** The owner named the libraries, and the repository already builds Go
-  (the gateway and the guest). The command `aviary` becomes a Go program: `cobra` for
-  commands, flags and completion, `huh` for choices and forms, `bubbletea` and `lipgloss` for
-  the full-screen home and the loading states. It does not talk to the daemon itself. The
-  Swift CLI of today stays as the engine `aviary-engine` (same commands, `--json`), because
-  it holds the XPC client and the checked types. The Go front calls the engine; for `run`,
-  `attach` and shells it hands the terminal to the engine. Flags and help come from the one
-  settings table (ruling R2 of the roadmap) through `aviary-engine reference --json`, made at
-  build time, so no flag is written twice. This is an ADR and an amendment, written with D1.
-  Why not a full rewrite: a second XPC client in Go would double the boundary code.
+- **G4 The CLI stays Swift.** The owner's answer (5 December 2026): `huh` and `cobra` were
+  examples of the feel he wants, not a request to rewrite. So there is no Go front and no
+  second program. The Swift CLI of today gets the premium face itself: arrow-key choices and
+  forms, spinners and step bars, styled tables, shell completion, and a full-screen home when
+  `aviary` is run with no words. Completion comes from `swift-argument-parser`
+  (`--generate-completion-script`), which the CLI already uses. The terminal drawing is one
+  small module in `cli/aviary` (the picker of A2 is its first part); a Swift terminal library
+  is taken only if it is maintained, small, and adds no network or build step. Colour and
+  motion only at a terminal, plain text when piped, `NO_COLOR` respected.
 - **G5 Sign-in from this Mac.** A third way for Claude Code: "Use the Claude Code sign-in of
   this Mac". Aviary reads Claude Code's own Keychain item after the person presses the
   button; macOS asks once. It is the person's real credential, so: only on his action, never
@@ -86,7 +86,7 @@ gate, new render images where the app changed, the test plan section, and a repo
 | Task | What |
 |---|---|
 | A1 | `aviary sign-in` hangs after "Running: claude setup-token": find the cause (the child's terminal), fix, test with a fake command that needs a terminal |
-| A2 | CLI choices by arrow keys with a highlighted row (Swift, small; replaced by `huh` in D). Enter picks, Esc leaves; numbers still work; no terminal: the plain list of today |
+| A2 | CLI choices by arrow keys with a highlighted row (the first part of the terminal module of D). Enter picks, Esc leaves; numbers still work; no terminal: the plain list of today |
 | A3 | App sign-in: one flow. "Sign in" runs the command; when a token is found it is stored at once, the terminal closes, and the row reads "Signed in with Claude subscription" with "Sign out". "Paste a token instead" is a link that opens the one field. No second pair of buttons |
 | A4 | The way "Use the Claude Code sign-in of this Mac" (G5), in the definition, the app and the CLI; first the check of G5's risk |
 | A5 | Setup asks for the agent first (G6, the question only; one agent today, so the choice is shown and stored). Gateway and the "Coming soon" group leave the sidebar |
@@ -111,17 +111,16 @@ Stages D1 to D6 of `docs/plans/design-refresh-plan.md`, with the sidebar of G2, 
 | C5 | Review window as a merge request: file tree at the left, the diff, "Viewed" per file, accept or leave out a file, then "Approve and apply". No VM starts for it |
 | C6 | The same lists in the CLI (`aviary activity`, `aviary network`, `aviary review`) |
 
-### Phase D: the CLI (7 tasks, about 700,000 tokens)
+### Phase D: the CLI (6 tasks, about 400,000 tokens)
 
 | Task | What |
 |---|---|
-| D1 | ADR and amendment (G4). The engine: every command answers `--json`; `reference --json` gives commands, flags and help |
-| D2 | Go front `cli/aviary-go`: cobra tree made from the reference, pass-through to the engine, exit codes kept |
-| D3 | Completion for zsh, bash and fish, installed by `make install-preview`; live values (run ids, image tags, setting keys) from the engine |
-| D4 | `huh` forms: sign-in, the agent form, settings, confirm of delete |
-| D5 | Loading and results (G9): spinners, step bars for image build and run start, styled tables, colour only at a terminal |
-| D6 | `aviary` with no words: a full-screen home (runs with state, images, sign-in state; Enter attaches, keys for stop, review, new run) |
-| D7 | Tests: the old CLI tests stay on the engine; golden text tests of the front; the CLI reference made from the front |
+| D1 | The terminal module: styles, colour rule, spinner, step bar, table; tests of the plain form when piped |
+| D2 | Completion for zsh, bash and fish, installed by `make install-preview`; live values (run ids, image tags, setting keys) |
+| D3 | Forms with arrow keys: sign-in, the agent choice, settings, confirm of delete |
+| D4 | Loading and results (G9) in every command that waits: image build, run start, sign-in, apply, delete |
+| D5 | `aviary` with no words: a full-screen home (runs with state, images, sign-in state; Enter attaches, keys for stop, review, new run) |
+| D6 | Tests: golden text of the styled and the plain output; the CLI reference kept in step |
 
 ### Phase E: images (8 tasks, about 900,000 tokens)
 
