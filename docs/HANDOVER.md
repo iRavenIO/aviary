@@ -631,12 +631,14 @@ phases A to C and once after D to F, chat replies under about 120 words.
 
 State of the premium plan (keep this list current):
 
-- Phase A, faults: A1 to A3, A5, A6 done. The "Please run /login" fault was the request
-  schema (amendment C52). A4a done (amendment C53, the link to the Claude Code sign-in in
-  the Keychain). Open in A: the refresh of the linked token during a run (a gateway frame
-  `set-credential`, then the daemon's timer), A4b (the way in the app and the CLI), and A7
-  (the 403 of remote managed settings, waits for the rule `anthropic-account`, B13).
-- Phases B to F: not started.
+- Phase A, faults: done (A1 to A6; amendments C52, C53, C54). The linked sign-in is read at
+  run start and again five minutes before its token ends (`RunCredentialRefresh.swift`, the
+  frame `set-credential`). Open: A7 (the 403 of remote managed settings, waits for the rule
+  `anthropic-account`, B13). Known limits of the reviews: copies of a secret in a request
+  string are not wiped (as before); the real Keychain was never read.
+- Phase B, the look: D1 (tokens) done. Next D2 (shared components, with B+1), D3 (sidebar),
+  D4 and D5 (pages and the run detail, with B+3), D6 and B+2 (leftovers, busy states).
+- Phases C to F: not started.
 - No full gate has run since the premium plan began. Section 29 of the test plan holds the
   owner's steps for phase A.
 
