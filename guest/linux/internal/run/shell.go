@@ -3,9 +3,13 @@ package run
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
+	"path"
+	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -68,6 +72,9 @@ type shellSet struct {
 	count  int // admitted connections: waiting for the first frame, or a shell
 	open   map[*shell]struct{}
 	closed bool // the flush or poweroff began: no new shell
+	// session is the image session's state; it is kept here, under mu, as
+	// the shells are what a session is for.
+	session sessionState
 }
 
 // shell is one running shell.
@@ -551,4 +558,174 @@ func (r *Runner) openShells() int {
 	r.shells.mu.Lock()
 	defer r.shells.mu.Unlock()
 	return len(r.shells.open)
+}
+
+// Image sessions (premium plan E, sections 1.10 and 1.11). A session VM
+// mounts the project copy as a run does, opens the shell port with a root
+// shell and starts no agent. At the end the copy is unmounted and its mount
+// point removed, so nothing of it is left on the disk that is sealed.
+
+// SessionUser is the shell user of an image session: root, so the person can
+// install tools as the build steps do. Runs keep their agent user.
+var SessionUser = proto.GuestUser{Name: "root", UID: 0, GID: 0, Home: "/root"}
+
+// sessionState is what a session keeps, under shellSet.mu.
+type sessionState struct {
+	active bool
+	ended  bool
+	// made are the folders ConfigureSession made for the mount path, the
+	// deepest first; EndSession removes them again.
+	made []string
+}
+
+// FolderRemover is the part of a Host that removes one empty folder. A Host
+// without it uses os.Remove.
+type FolderRemover interface {
+	RemoveFolder(p string) error
+}
+
+// ConfigureSession is the work of configureSession. It runs once per boot, as
+// Configure does, and the two exclude each other: the state changes at the
+// first call, whether it worked or not.
+func (r *Runner) ConfigureSession(m proto.ConfigureSession) error {
+	r.mu.Lock()
+	if r.st != stateNew {
+		r.mu.Unlock()
+		return fmt.Errorf("%w: a configure message was already received", ErrRefused)
+	}
+	r.st = stateConfiguring
+	r.mu.Unlock()
+
+	// The decoder validated m; this code runs as root, so it checks again,
+	// with the workspace's own mount path rule.
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	h := r.cfg.Host
+	if h == nil {
+		return errors.New("this guest cannot set up a session")
+	}
+	if err := checkMountPath(m.MountPath, SessionUser.Home); err != nil {
+		return err
+	}
+	made, err := missingFolders(h, m.MountPath)
+	if err != nil {
+		return err
+	}
+	if err := h.MkdirAll(ShareMount, 0o755); err != nil {
+		return fmt.Errorf("make %s: %w", ShareMount, err)
+	}
+	if err := h.Mount(proto.ShareTagValue, ShareMount, VirtiofsType, ShareFlags); err != nil {
+		return fmt.Errorf("mount the share: %w", err)
+	}
+	if err := h.MkdirAll(m.MountPath, 0o755); err != nil {
+		return fmt.Errorf("make %s: %w", m.MountPath, err)
+	}
+	r.shells.mu.Lock()
+	r.shells.session = sessionState{active: true, made: made}
+	r.shells.mu.Unlock()
+	workspace := path.Join(ShareMount, proto.WorkspaceSubpathValue)
+	if err := h.Bind(workspace, m.MountPath); err != nil {
+		return fmt.Errorf("bind the workspace onto %s: %w", m.MountPath, err)
+	}
+	r.mu.Lock()
+	r.conf = proto.ConfigureRun{
+		FilesystemMode: proto.FilesystemModeIsolated, ShareTag: proto.ShareTagValue,
+		MountPath: m.MountPath, WorkspaceSubpath: proto.WorkspaceSubpathValue,
+		GuestUser: SessionUser, WorkingFolder: m.MountPath,
+		Environment: map[string]string{}, CACertificate: m.CACertificate,
+	}
+	r.st = stateConfigured
+	r.mu.Unlock()
+	return nil
+}
+
+// missingFolders lists the folders of p that do not exist yet, the deepest
+// first. A component that is not a plain folder ends the walk: MkdirAll then
+// fails on it or makes nothing there.
+func missingFolders(h Host, p string) ([]string, error) {
+	var made []string
+	cur := "/"
+	for _, part := range strings.Split(strings.TrimPrefix(path.Clean(p), "/"), "/") {
+		cur = path.Join(cur, part)
+		if len(made) > 0 {
+			made = append(made, cur)
+			continue
+		}
+		ok, err := h.IsDir(cur)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			made = append(made, cur)
+		}
+	}
+	slices.Reverse(made)
+	return made, nil
+}
+
+// SessionMountPath is the session's mount path, or "" when the VM is not a
+// configured session.
+func (r *Runner) SessionMountPath() string {
+	r.shells.mu.Lock()
+	active := r.shells.session.active
+	r.shells.mu.Unlock()
+	if !active {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.conf.MountPath
+}
+
+// EndSession ends every shell, unmounts the project copy and the share, and
+// removes the folders ConfigureSession made for the mount path. It works
+// once; a later call does nothing, and the caller's Clean still checks that
+// the mount path is gone. A mount point that is not empty is an error:
+// os.Remove takes empty folders only, so nothing below it is ever removed.
+func (r *Runner) EndSession() error {
+	r.shells.mu.Lock()
+	st := r.shells.session
+	r.shells.mu.Unlock()
+	if !st.active {
+		return fmt.Errorf("%w: this VM is not an image session", ErrRefused)
+	}
+	if st.ended {
+		return nil
+	}
+	r.endShells()
+	r.mu.Lock()
+	mountPath := r.conf.MountPath
+	r.mu.Unlock()
+	vb, ok := r.cfg.Host.(VolumeBinder)
+	if !ok {
+		return errors.New("this guest cannot unmount the project copy")
+	}
+	if err := vb.Unmount(mountPath); err != nil {
+		return fmt.Errorf("unmount the project copy at %s: %w", mountPath, err)
+	}
+	if err := vb.Unmount(ShareMount); err != nil {
+		return fmt.Errorf("unmount the share: %w", err)
+	}
+	remove := os.Remove
+	if fr, ok := r.cfg.Host.(FolderRemover); ok {
+		remove = fr.RemoveFolder
+	}
+	for _, p := range st.made {
+		err := remove(p)
+		if err == nil {
+			continue
+		}
+		// A parent the root shell put other files in stays, and so do the
+		// parents above it; the mount point itself must go.
+		if p != mountPath && (errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST)) {
+			break
+		}
+		return fmt.Errorf("remove the mount point %s: %w", p, err)
+	}
+	r.shells.mu.Lock()
+	r.shells.session.ended = true
+	r.shells.mu.Unlock()
+	r.cfg.Log("image session ended: %s unmounted", mountPath)
+	return nil
 }

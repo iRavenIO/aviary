@@ -76,6 +76,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// agent's definition. The daemon refuses an id the definition does not name. Nil leaves
     /// the files'. Protocol 21.
     public var signIn: String?
+    /// The golden image to run on, by tag (premium plan E, section 1.13): the newest ready
+    /// version of that tag for the project and agent. Nil leaves the stored choice. A tag that
+    /// breaks the rule of section 1.6 fails the decode. Protocol 26.
+    public var imageTag: CustomImageTag?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -90,8 +94,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         volumes: [String]? = nil, model: String? = nil, effort: String? = nil,
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
         blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil,
-        mcpAllow: [String]? = nil, signIn: String? = nil
+        mcpAllow: [String]? = nil, signIn: String? = nil,
+        imageTag: CustomImageTag? = nil
     ) {
+        self.imageTag = imageTag
         self.contextSize = contextSize
         self.mcpAllow = mcpAllow
         self.signIn = signIn

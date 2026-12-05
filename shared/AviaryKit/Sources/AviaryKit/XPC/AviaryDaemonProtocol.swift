@@ -460,6 +460,71 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Golden images (premium plan E, section 1.14). Protocol 26.
+    //
+    // Every request and id is checked in AviaryKit and again in the daemon: ids by their
+    // `PrefixedID` parse (`cimg_`, `build_`), tags by `CustomImageTag`, project roots by
+    // `CustomImageLimits.checkProjectRoot` and then the daemon's path rule, rows and columns by
+    // `ShellLimits`. The calls that answer nothing reply a `CustomImageDone`.
+
+    /// `listCustomImages(ListCustomImagesRequest) -> [CustomImageSummary]`.
+    func listCustomImages(
+        request: Data,
+        reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void
+    )
+
+    /// `startImageSession(StartImageSessionRequest) -> ImageSessionStarted`.
+    func startImageSession(
+        request: Data,
+        reply: @escaping @Sendable (_ started: Data?, _ error: Data?) -> Void
+    )
+
+    /// `imageSessionStatus(sessionId) -> ImageSessionStatusReply`.
+    func imageSessionStatus(
+        sessionId: String,
+        reply: @escaping @Sendable (_ status: Data?, _ error: Data?) -> Void
+    )
+
+    /// `openImageSessionShell(sessionId, rows, columns) -> FileHandle`: a root shell in the
+    /// session VM, carried as the one of `openShell`. Refused for an id that is not a session
+    /// in the `ready` state. The reply is `(shell, error)`; exactly one is non-nil.
+    func openImageSessionShell(
+        sessionId: String,
+        rows: Int,
+        columns: Int,
+        reply: @escaping @Sendable (_ shell: FileHandle?, _ error: Data?) -> Void
+    )
+
+    /// `createCustomImage(CreateCustomImageRequest) -> CreateCustomImageReply`.
+    func createCustomImage(
+        request: Data,
+        reply: @escaping @Sendable (_ created: Data?, _ error: Data?) -> Void
+    )
+
+    /// `cancelImageSession(sessionId) -> CustomImageDone`.
+    func cancelImageSession(
+        sessionId: String,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
+
+    /// `renameCustomImageTag(RenameCustomImageTagRequest) -> CustomImageDone`.
+    func renameCustomImageTag(
+        request: Data,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
+
+    /// `deleteCustomImage(imageId) -> CustomImageDone`. Refused while a run uses it.
+    func deleteCustomImage(
+        imageId: String,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
+
+    /// `setCustomImageChoice(SetCustomImageChoiceRequest) -> CustomImageDone`.
+    func setCustomImageChoice(
+        request: Data,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

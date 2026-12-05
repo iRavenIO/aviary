@@ -5,6 +5,7 @@ import XCTest
 
 /// An exported object for the tests. Replies are canned; `hang` never replies.
 final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
+    static let goldenUnused = try? XPCEnvelope.encode(AviaryError(.internal, message: "not used"))
     var protocolVersion = ProtocolVersion.current
     var hang = false
     var terminalPair: (client: FileHandle, daemon: FileHandle)?
@@ -377,6 +378,47 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
             Result<UndoAdviceReply, AviaryError>.failure(
                 AviaryError(.invalidState, message: "not built")))
         reply(made.payload, made.error)
+    }
+
+    // Golden images (protocol 26): not used by these tests.
+
+    func listCustomImages(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func startImageSession(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func imageSessionStatus(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func openImageSessionShell(
+        sessionId: String, rows: Int, columns: Int,
+        reply: @escaping @Sendable (FileHandle?, Data?) -> Void
+    ) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func createCustomImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func cancelImageSession(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func renameCustomImageTag(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func deleteCustomImage(imageId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func setCustomImageChoice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
     }
 
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {

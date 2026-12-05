@@ -374,6 +374,103 @@ type CleanImage struct {
 	ProjectPath string
 }
 
+// ConfigureSession makes the VM an image session (premium plan E, section
+// 1.11): the share is mounted at MountPath as for a run, the CA is installed
+// when one is given, and the shell port opens with a root shell. No agent
+// starts.
+type ConfigureSession struct {
+	// MountPath is the project's absolute path, as ConfigureRun.MountPath.
+	MountPath string
+	// CACertificate is the build CA as PEM; "" means none.
+	CACertificate string
+	// IdleSeconds is the session's idle limit. The host enforces it; the
+	// guest checks its range only. Spec is silent: the guest has no use for it
+	// beyond that, it is carried so the host and the guest log the same value.
+	IdleSeconds int64
+}
+
+// SessionCleaned answers cleanImage in an image session once the project copy
+// is unmounted and the cleanup passed (section 1.11). FoundFiles are the
+// credential files found, by path only. PrivilegeFault says why the agent
+// user has root rights; "" means none.
+type SessionCleaned struct {
+	FoundFiles     []string
+	PrivilegeFault string
+}
+
+// Limits of the image session messages. Spec is silent: the numbers of the
+// premium plan E, section 1.11 (found files) and 1.9 (two hours idle).
+const (
+	// SessionFoundFiles is the most paths in SessionCleaned.FoundFiles.
+	SessionFoundFiles = 64
+	// SessionFoundFileBytes limits one found path.
+	SessionFoundFileBytes = 512
+	// PrivilegeFaultBytes limits SessionCleaned.PrivilegeFault.
+	PrivilegeFaultBytes = 512
+	// SessionIdleSecondsMin and SessionIdleSecondsMax bound
+	// ConfigureSession.IdleSeconds: one minute to one day.
+	SessionIdleSecondsMin int64 = 60
+	SessionIdleSecondsMax int64 = 86_400
+)
+
+// SessionRefusedMountRoots are refused for a session's mount path on top of
+// RefusedMountRoots: the shell user's home.
+var SessionRefusedMountRoots = []string{"/root"}
+
+func (ConfigureSession) Type() string { return "configureSession" }
+func (SessionCleaned) Type() string   { return "sessionCleaned" }
+
+func (ConfigureSession) hostControl() {}
+func (SessionCleaned) guestControl()  {}
+
+func (m ConfigureSession) members() map[string]value {
+	return map[string]value{
+		"mountPath":     stringValue(m.MountPath),
+		"caCertificate": stringValue(m.CACertificate),
+		"idleSeconds":   intValue(m.IdleSeconds),
+	}
+}
+
+func (m SessionCleaned) members() map[string]value {
+	return map[string]value{
+		"foundFiles":     stringsValue(m.FoundFiles),
+		"privilegeFault": stringValue(m.PrivilegeFault),
+	}
+}
+
+// Validate checks the fields. The mount path has the rule of
+// ConfigureRun.MountPath, and it may not overlap RefusedMountRoots nor
+// SessionRefusedMountRoots; the guest checks it again before it mounts.
+func (m ConfigureSession) Validate() error {
+	c := newCheck(contextHostControl, m)
+	if err := firstError(
+		c.str(m.MountPath, "mountPath", cleanAbsolutePath, PathBytes, false),
+		c.str(m.CACertificate, "caCertificate", noNUL, CACertificateBytes, true),
+		c.integer(m.IdleSeconds, "idleSeconds", SessionIdleSecondsMin, SessionIdleSecondsMax),
+	); err != nil {
+		return err
+	}
+	for _, r := range append(slices.Clone(RefusedMountRoots), SessionRefusedMountRoots...) {
+		if Overlaps(m.MountPath, r) {
+			return refuse(c.context, `"mountPath" overlaps %s`, r)
+		}
+	}
+	return nil
+}
+
+func (m SessionCleaned) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	if err := c.count(len(m.FoundFiles), "foundFiles", SessionFoundFiles); err != nil {
+		return err
+	}
+	for _, p := range m.FoundFiles {
+		if err := c.str(p, "foundFiles", cleanAbsolutePath, SessionFoundFileBytes, false); err != nil {
+			return err
+		}
+	}
+	return c.str(m.PrivilegeFault, "privilegeFault", singleLine, PrivilegeFaultBytes, true)
+}
+
 // Poweroff has no fields.
 type Poweroff struct{}
 
@@ -522,6 +619,13 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 		m, err = decodeContextListed(members, typ)
 	case "contextData":
 		m, err = decodeContextData(members, typ)
+	case "sessionCleaned":
+		f := newFields(members, typ, "foundFiles", "privilegeFault")
+		m = SessionCleaned{
+			FoundFiles:     f.strings("foundFiles", SessionFoundFiles),
+			PrivilegeFault: f.string("privilegeFault"),
+		}
+		err = f.err
 	default:
 		return nil, unknownType(typ, contextGuestControl)
 	}
@@ -567,6 +671,14 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 		m, err = CleanImage{ProjectPath: f.string("projectPath")}, f.err
 	case "poweroff":
 		m, err = Poweroff{}, newFields(members, typ).err
+	case "configureSession":
+		f := newFields(members, typ, "mountPath", "caCertificate", "idleSeconds")
+		m = ConfigureSession{
+			MountPath:     f.string("mountPath"),
+			CACertificate: f.string("caCertificate"),
+			IdleSeconds:   f.integer("idleSeconds"),
+		}
+		err = f.err
 	case "configureRun":
 		m, err = decodeConfigureRun(members, typ)
 	case "startAgent":

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -1076,5 +1077,195 @@ func TestEndShellsWaitsOnceForAllShells(t *testing.T) {
 	e.r.endShells()
 	if d := time.Since(began); d > shellEndWait+time.Second+500*time.Millisecond {
 		t.Fatalf("endShells took %s", d)
+	}
+}
+
+// sessionHost is the fake kernel of the image session tests: dirs are the
+// folders that exist, calls what was asked, in order.
+type sessionHost struct {
+	mu         sync.Mutex
+	dirs       map[string]bool
+	calls      []string
+	unmountErr error
+	removeErr  map[string]error
+}
+
+func newSessionHost(dirs ...string) *sessionHost {
+	h := &sessionHost{dirs: map[string]bool{"/": true}, removeErr: map[string]error{}}
+	for _, d := range dirs {
+		h.dirs[d] = true
+	}
+	return h
+}
+
+func (h *sessionHost) record(format string, args ...any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.calls = append(h.calls, fmt.Sprintf(format, args...))
+}
+
+func (h *sessionHost) Mount(source, target, fstype string, flags MountFlags) error {
+	h.record("mount %s %s %s %s", source, target, fstype, flags)
+	return nil
+}
+func (h *sessionHost) Bind(source, target string) error {
+	h.record("bind %s %s", source, target)
+	return nil
+}
+func (h *sessionHost) MkdirAll(p string, _ fs.FileMode) error {
+	h.record("mkdirall %s", p)
+	return nil
+}
+func (h *sessionHost) MkdirOwned(string, fs.FileMode, int, int) error { return nil }
+func (h *sessionHost) ReadDir(string) ([]fs.DirEntry, error)          { return nil, nil }
+func (h *sessionHost) IsDir(p string) (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.dirs[p], nil
+}
+func (h *sessionHost) MakeMountPoint(string) error       { return nil }
+func (h *sessionHost) BindReadOnly(string, string) error { return nil }
+func (h *sessionHost) Unmount(target string) error {
+	h.record("unmount %s", target)
+	return h.unmountErr
+}
+func (h *sessionHost) RemoveFolder(p string) error {
+	h.record("rmdir %s", p)
+	return h.removeErr[p]
+}
+
+func (h *sessionHost) log() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.calls)
+}
+
+func sessionMessage(p string) proto.ConfigureSession {
+	return proto.ConfigureSession{MountPath: p, IdleSeconds: 7200}
+}
+
+func TestConfigureSessionMountsTheShareAndEndSessionTakesItOff(t *testing.T) {
+	h := newSessionHost("/Users")
+	r := New(Config{Host: h, Log: nolog})
+	if err := r.ConfigureSession(sessionMessage("/Users/someone/project")); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.SessionMountPath(); got != "/Users/someone/project" {
+		t.Fatalf("mount path %q", got)
+	}
+	r.mu.Lock()
+	conf := r.conf
+	r.mu.Unlock()
+	if conf.GuestUser != SessionUser || conf.GuestUser.UID != 0 || conf.WorkingFolder != "/Users/someone/project" {
+		t.Fatalf("shell user %+v in %s", conf.GuestUser, conf.WorkingFolder)
+	}
+	if err := r.EndSession(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"mkdirall /mnt/share",
+		"mount share /mnt/share virtiofs nosuid,nodev",
+		"mkdirall /Users/someone/project",
+		"bind /mnt/share/workspace /Users/someone/project",
+		"unmount /Users/someone/project",
+		"unmount /mnt/share",
+		"rmdir /Users/someone/project",
+		"rmdir /Users/someone",
+	}
+	if got := h.log(); !slices.Equal(got, want) {
+		t.Fatalf("calls\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// A second end does nothing; no new shell starts.
+	if err := r.EndSession(); err != nil || len(h.log()) != len(want) {
+		t.Fatalf("second end: %v, %v", err, h.log())
+	}
+	if why := r.admitShell(); why != ShellRefusedEnding {
+		t.Fatalf("shell after the end: %q", why)
+	}
+}
+
+// Negative: the session's mount path has the workspace's rule, checked again
+// in the guest before anything is mounted.
+func TestConfigureSessionRefusesMountPathsBeforeMounting(t *testing.T) {
+	for _, p := range []string{"/", "/etc/x", "/root", "/root/p", "/mnt/share/w", "/var/lib/aviary", "/usr", "rel"} {
+		h := newSessionHost()
+		r := New(Config{Host: h, Log: nolog})
+		if err := r.ConfigureSession(sessionMessage(p)); err == nil {
+			t.Errorf("%q accepted", p)
+		}
+		if got := h.log(); len(got) != 0 {
+			t.Errorf("%q: calls %v", p, got)
+		}
+	}
+}
+
+// Negative: a run VM and a session VM exclude each other, and each is
+// configured once.
+func TestSessionAndRunExcludeEachOther(t *testing.T) {
+	r := New(Config{Host: newSessionHost(), Log: nolog})
+	if err := r.ConfigureSession(sessionMessage("/w/p")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.ConfigureSession(sessionMessage("/w/p")); !errors.Is(err, ErrRefused) {
+		t.Fatalf("second session: %v", err)
+	}
+	if err := r.Configure(proto.ConfigureRun{}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("run after a session: %v", err)
+	}
+
+	r = New(Config{Host: newSessionHost(), Log: nolog})
+	r.mu.Lock()
+	r.st = stateConfigured // as after configureRun
+	r.mu.Unlock()
+	if err := r.ConfigureSession(sessionMessage("/w/p")); !errors.Is(err, ErrRefused) {
+		t.Fatalf("session after a run: %v", err)
+	}
+	if err := r.EndSession(); !errors.Is(err, ErrRefused) {
+		t.Fatalf("end of a run: %v", err)
+	}
+	if got := r.SessionMountPath(); got != "" {
+		t.Fatalf("run has a session path %q", got)
+	}
+}
+
+// Negative: a failed unmount or a mount point that cannot go fails the end;
+// a parent the shell filled stays.
+func TestEndSessionFailures(t *testing.T) {
+	h := newSessionHost()
+	h.unmountErr = syscall.EBUSY
+	r := New(Config{Host: h, Log: nolog})
+	if err := r.ConfigureSession(sessionMessage("/w/p")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.EndSession(); !errors.Is(err, syscall.EBUSY) {
+		t.Fatalf("unmount: %v", err)
+	}
+
+	h = newSessionHost()
+	h.removeErr["/w/p"] = syscall.ENOTEMPTY
+	r = New(Config{Host: h, Log: nolog})
+	_ = r.ConfigureSession(sessionMessage("/w/p"))
+	if err := r.EndSession(); !errors.Is(err, syscall.ENOTEMPTY) {
+		t.Fatalf("mount point not empty: %v", err)
+	}
+
+	h = newSessionHost()
+	h.removeErr["/w"] = syscall.ENOTEMPTY
+	r = New(Config{Host: h, Log: nolog})
+	_ = r.ConfigureSession(sessionMessage("/w/p"))
+	if err := r.EndSession(); err != nil {
+		t.Fatalf("filled parent: %v", err)
+	}
+
+	// A mount path that existed before is not made, so not removed: the
+	// caller's Clean then finds it and refuses the seal.
+	h = newSessionHost("/w", "/w/p")
+	r = New(Config{Host: h, Log: nolog})
+	_ = r.ConfigureSession(sessionMessage("/w/p"))
+	_ = r.EndSession()
+	for _, c := range h.log() {
+		if strings.HasPrefix(c, "rmdir") {
+			t.Fatalf("removed %s", c)
+		}
 	}
 }

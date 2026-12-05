@@ -1245,7 +1245,11 @@ public actor GuestChannels {
             heartbeat.record(beat, now: now)
             markResponding()
         case .ready, .status, .stepResult, .manifest, .agentExited, .flushed, .contextListed,
-            .contextData:
+            .contextData, .sessionCleaned:
+            // `sessionCleaned` is the answer of an image session, which is not a run VM.
+            if kind == .run, case .sessionCleaned = message {
+                throw Self.refusal(.control, "\(message.typeName) from a run VM")
+            }
             // `agentExited`, `flushed` and the context answers are answers of a run VM. A
             // build VM has no agent, no checkpoint and no context entries. A run VM's context
             // answers are numbered like every answer and go to `inbound`, where the run's

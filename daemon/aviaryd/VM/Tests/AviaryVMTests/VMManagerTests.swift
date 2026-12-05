@@ -780,6 +780,61 @@ private final class FakeShare: VerifiedShareFolder {
         await h.remove()
     }
 
+    /// Premium plan E, section 2 (E4c): the image session must not open the share to the VMs
+    /// that build an image from a script.
+    @Test(arguments: [LinuxVMRole.goldenBuild, .baseBuild])
+    func aScriptBuildVMWithAShareIsStillRefused(role: LinuxVMRole) async throws {
+        let h = try Harness()
+        let share = FakeShare()
+        let build = h.request(
+            role: role, buildId: BuildID(generator: ULIDGenerator()), share: share)
+        do {
+            _ = try await h.manager.start(build)
+            Issue.record("a \(role) VM with a share was started")
+        } catch {
+            #expect(error.code == .shareRefused)
+        }
+        #expect(share.calls.withLock { $0 } == 0)
+        #expect(h.factory.drivers.isEmpty, "no VM was made")
+        let vms = try FileManager.default.contentsOfDirectory(atPath: h.folder.vms.path)
+        #expect(vms.isEmpty)
+        await h.remove()
+    }
+
+    @Test func anImageSessionGetsAShareAndABuildRow() async throws {
+        let h = try Harness()
+        let share = FakeShare()
+        let build = BuildID(generator: ULIDGenerator())
+        let vm = try await h.manager.start(
+            h.request(role: .imageSession, buildId: build, share: share))
+        let folder = try #require(vm.shareFolder)
+        #expect(folder == vm.folder.appendingPathComponent("share", isDirectory: true))
+        #expect(share.calls.withLock { $0 } == 1, "verify ran once, at the start")
+        #expect(h.driver(0).role == .imageSession)
+        #expect(h.driver(0).fileSystemDevices == 1)
+        #expect(h.driver(0).hasSeed == false)
+        let disk = h.folder.buildFolder(build).appendingPathComponent("disk.raw")
+        #expect(vm.disk == disk, "the session's disk is in the build folder")
+        let row = try #require(try await h.row(vm.id))
+        #expect(row.kind == .build)
+        #expect(row.buildId == build.rawValue)
+        try await h.manager.stop(vm.id)
+        #expect(!exists(folder), "the share folder goes with the VM folder")
+        await h.remove()
+    }
+
+    @Test func anImageSessionNeedsItsBuild() async throws {
+        let h = try Harness()
+        do {
+            _ = try await h.manager.start(h.request(role: .imageSession, share: FakeShare()))
+            Issue.record("an image session without a build was started")
+        } catch {
+            #expect(error.code == .internal)
+        }
+        #expect(h.factory.drivers.isEmpty)
+        await h.remove()
+    }
+
     @Test func aShareThatFailsItsCheckStopsTheStartAndLeavesNothing() async throws {
         let h = try Harness()
         do {

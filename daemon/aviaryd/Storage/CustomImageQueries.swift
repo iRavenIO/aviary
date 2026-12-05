@@ -110,35 +110,19 @@ public enum CustomImageStoredChoice: Sendable, Equatable {
     }
 }
 
-/// The tag rule of 1.6, as the store checks it: `^[a-z0-9][a-z0-9._-]{0,31}$` and no `..`.
-/// ASCII only, so 1 to 32 bytes; no `/`, no space, no NUL, no upper case.
+/// The tag rule of 1.6 as the store checks it. It is `CustomImageTag`'s rule of AviaryKit, the
+/// one rule for clients and daemon; the daemon checks it again here because it trusts no client.
 public enum CustomImageTagRule {
     /// The longest tag, in bytes.
-    public static let maxBytes = 32
+    public static let maxBytes = CustomImageTag.maxBytes
 
     public static func isValid(_ tag: String) -> Bool {
-        let bytes = Array(tag.utf8)
-        guard (1...maxBytes).contains(bytes.count) else { return false }
-        func lowerOrDigit(_ byte: UInt8) -> Bool {
-            (byte >= 0x61 && byte <= 0x7A) || (byte >= 0x30 && byte <= 0x39)
-        }
-        guard lowerOrDigit(bytes[0]) else { return false }
-        for byte in bytes.dropFirst()
-        where !(lowerOrDigit(byte) || byte == 0x2E || byte == 0x5F || byte == 0x2D) {
-            return false
-        }
-        return !tag.contains("..")
+        CustomImageTag.isValid(tag)
     }
 
     /// Throws `.configInvalid` for a tag the rule refuses. The message does not repeat the tag.
     static func check(_ tag: String) throws {
-        guard isValid(tag) else {
-            throw AviaryError(
-                .configInvalid,
-                message:
-                    "A golden image tag must be 1 to 32 characters of a to z, 0 to 9, '.', '_' or '-', start with a letter or digit, and hold no '..'."
-            )
-        }
+        _ = try CustomImageTag.parse(tag)
     }
 }
 

@@ -491,25 +491,25 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 6)
+        #expect(GuestProtocol.current == 7)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
         #expect(GuestProtocol.firstSystemFilesProtocol == 6)
         #expect(GuestProtocol.firstContextFilesProtocol == 6)
-        // Protocol 6 added systemFiles, contextFiles and the context messages (rulings S1, S6,
-        // S7); a guest of protocol 5 is the previous one and is still accepted, 4 and 7 are not
-        // (B13).
+        #expect(GuestProtocol.firstImageSessionProtocol == 7)
+        // Protocol 7 added the image session (premium plan E, section 1.11); a guest of
+        // protocol 6 is the previous one and is still accepted, 5 and 8 are not (B13).
+        #expect(GuestProtocol.accepts(7))
         #expect(GuestProtocol.accepts(6))
-        #expect(GuestProtocol.accepts(5))
-        #expect(!GuestProtocol.accepts(4))
-        #expect(!GuestProtocol.accepts(7))
+        #expect(!GuestProtocol.accepts(5))
+        #expect(!GuestProtocol.accepts(8))
+        try GuestProtocol.check(7)
         try GuestProtocol.check(6)
-        try GuestProtocol.check(5)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
-            try GuestProtocol.check(4)
+            try GuestProtocol.check(5)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(7)
+            try GuestProtocol.check(8)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(6, current: 7)
@@ -900,4 +900,110 @@ enum GuestFixtures {
             "ack-zero": .ack(EventAcknowledgement(sequence: 0)),
         ].merging(runExpected) { $1 }.merging(contextExpected) { $1 }
     }()
+}
+
+/// The image session messages of protocol 7 (premium plan E, section 1.11). The golden JSON is
+/// the same text the Go tests of `guest/linux/internal/proto/control_test.go` expect.
+@Suite struct GuestSessionMessageTests {
+    private static let ca = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n"
+
+    private func text(_ message: some GuestWireMessage) throws -> String {
+        String(decoding: try message.payload(), as: UTF8.self)
+    }
+
+    private func host(_ json: String) throws -> HostControlMessage {
+        try HostControlMessage.decode(payload: Array(json.utf8))
+    }
+
+    private func guest(_ json: String) throws -> GuestControlMessage {
+        try GuestControlMessage.decode(payload: Array(json.utf8))
+    }
+
+    private func cleaned(_ files: [String], _ fault: String = "") -> String {
+        let list = files.map { "\"\($0)\"" }.joined(separator: ",")
+        return
+            "{\"foundFiles\":[\(list)],\"privilegeFault\":\"\(fault)\",\"type\":\"sessionCleaned\"}"
+    }
+
+    @Test func configureSessionMatchesTheGoFieldNames() throws {
+        let message = HostControlMessage.configureSession(
+            ConfigureSession(
+                mountPath: "/Users/someone/project", caCertificate: Self.ca, idleSeconds: 7200))
+        let golden =
+            "{\"caCertificate\":\"-----BEGIN CERTIFICATE-----\\nx\\n-----END CERTIFICATE-----\\n\","
+            + "\"idleSeconds\":7200,\"mountPath\":\"/Users/someone/project\","
+            + "\"type\":\"configureSession\"}"
+        #expect(try text(message) == golden)
+        #expect(try host(golden) == message)
+    }
+
+    @Test func sessionCleanedMatchesTheGoFieldNames() throws {
+        let golden = cleaned(["/home/agent/.npmrc", "/root/.ssh/id_ed25519"])
+        let message = GuestControlMessage.sessionCleaned(
+            SessionCleaned(
+                foundFiles: ["/home/agent/.npmrc", "/root/.ssh/id_ed25519"], privilegeFault: nil))
+        #expect(try text(message) == golden)
+        #expect(try guest(golden) == message)
+        let fault = GuestControlMessage.sessionCleaned(
+            SessionCleaned(foundFiles: [], privilegeFault: "agent is in group sudo"))
+        #expect(try guest(text(fault)) == fault)
+    }
+
+    @Test func oversizedFoundFilesAreRefusedOnDecode() throws {
+        let full = (0..<GuestLimits.sessionFoundFiles).map { "/home/u\($0)/.netrc" }
+        #expect(try guest(cleaned(full)) != .ready)
+        #expect(throws: AviaryError.self) { try guest(cleaned(full + ["/root/.netrc"])) }
+        let long = "/" + String(repeating: "a", count: GuestLimits.sessionFoundFileBytes)
+        #expect(throws: AviaryError.self) { try guest(cleaned([long])) }
+        let edge = "/" + String(repeating: "a", count: GuestLimits.sessionFoundFileBytes - 1)
+        #expect(try guest(cleaned([edge])) != .ready)
+        let longFault = String(repeating: "f", count: GuestLimits.privilegeFaultBytes + 1)
+        #expect(throws: AviaryError.self) { try guest(cleaned([], longFault)) }
+    }
+
+    @Test func badSessionCleanedIsRefused() throws {
+        for json in [
+            cleaned(["home/agent/.npmrc"]),
+            cleaned(["/home/../root/.netrc"]),
+            cleaned([], "two\\nlines"),
+            "{\"type\":\"sessionCleaned\",\"foundFiles\":[]}",
+            "{\"type\":\"sessionCleaned\",\"privilegeFault\":\"\"}",
+            "{\"type\":\"sessionCleaned\",\"foundFiles\":[],\"privilegeFault\":\"\",\"x\":1}",
+            "{\"type\":\"sessionCleaned\",\"foundFiles\":\"/a\",\"privilegeFault\":\"\"}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") { try guest(json) }
+        }
+        // nil is "" on the wire; an empty text would give two forms of one answer.
+        let empty = GuestControlMessage.sessionCleaned(
+            SessionCleaned(foundFiles: [], privilegeFault: ""))
+        #expect(throws: AviaryError.self) { try empty.payload() }
+    }
+
+    @Test func badConfigureSessionIsRefused() throws {
+        let start = "{\"type\":\"configureSession\",\"mountPath\":"
+        for json in [
+            start + "\"/p\",\"caCertificate\":\"\"}",
+            start + "\"/p\",\"caCertificate\":\"\",\"idleSeconds\":7200,\"argv\":[]}",
+            start + "\"/p\",\"caCertificate\":\"\",\"idleSeconds\":\"7200\"}",
+            start + "\"/p\",\"caCertificate\":\"\",\"idleSeconds\":59}",
+            start + "\"/p\",\"caCertificate\":\"\",\"idleSeconds\":86401}",
+            start + "\"p\",\"caCertificate\":\"\",\"idleSeconds\":7200}",
+            start + "\"/\",\"caCertificate\":\"\",\"idleSeconds\":7200}",
+            start + "\"/a/../b\",\"caCertificate\":\"\",\"idleSeconds\":7200}",
+            start + "\"/root/project\",\"caCertificate\":\"\",\"idleSeconds\":7200}",
+            start + "\"/etc\",\"caCertificate\":\"\",\"idleSeconds\":7200}",
+            start + "\"/mnt\",\"caCertificate\":\"\",\"idleSeconds\":7200}",
+            start + "\"/p\",\"caCertificate\":\"a\\u0000b\",\"idleSeconds\":7200}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") { try host(json) }
+        }
+        for idle in [60, 86_400] {
+            let ok = HostControlMessage.configureSession(
+                ConfigureSession(mountPath: "/p", caCertificate: "", idleSeconds: idle))
+            #expect(try host(text(ok)) == ok)
+        }
+        let root = HostControlMessage.configureSession(
+            ConfigureSession(mountPath: "/root", caCertificate: "", idleSeconds: 7200))
+        #expect(throws: AviaryError.self) { try root.payload() }
+    }
 }

@@ -65,7 +65,7 @@ public enum ConfigInspection {
         }
 
         /// True when the VM must have the `share` device over `shareFolder`.
-        public var wantsWorkspaceShare: Bool { shareFolder != nil && !role.isBuild }
+        public var wantsWorkspaceShare: Bool { shareFolder != nil && role.mayShare }
 
         /// True when the VM must have exactly one file system device: the Rosetta share.
         public var wantsRosettaShare: Bool { rosetta && !role.isBuild }
@@ -228,8 +228,9 @@ public enum ConfigInspection {
     ) -> [ConfigViolation] {
         let devices = config.directorySharingDevices
         var found: [ConfigViolation] = []
-        if expectation.role.isBuild {
-            // MC-2: a build VM has no file system device, whatever else was asked for.
+        if !expectation.role.mayShare {
+            // MC-2: a build VM from a script has no file system device, whatever else was
+            // asked for. An image session VM may have the workspace share, never Rosetta.
             if !devices.isEmpty {
                 found.append(
                     .init(

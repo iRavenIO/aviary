@@ -33,8 +33,14 @@ public enum GuestProtocol {
     /// context entries (`systemFiles` and `contextFiles` in `configureRun`, the messages
     /// `contextList`, `contextRead`, `contextListed` and `contextData`; rulings S1, S6, S7 of
     /// the context plan); a guest of protocol 5 is still accepted and has neither, and both
-    /// fields are sent only when the list is not empty.
-    public static let current = 6
+    /// fields are sent only when the list is not empty. Protocol 7 adds the image session
+    /// (`configureSession`, and `sessionCleaned` as the answer to `cleanImage` in a session;
+    /// premium plan E, section 1.11); a guest of protocol 6 is still accepted for builds and
+    /// runs and has no image session.
+    public static let current = 7
+
+    /// The first protocol with the image session (premium plan E, section 1.11).
+    public static let firstImageSessionProtocol = 7
 
     /// The first protocol with port forwarding (ruling M1).
     public static let firstPortForwardProtocol = 5
@@ -173,6 +179,19 @@ public enum GuestLimits {
     public static let setuidModeDigits = 4
     /// Output bytes in one `stepOutput` event, before base64.
     public static let stepOutputBytes = 64 * 1024
+
+    // Image sessions (premium plan E, section 1.11). Spec is silent: every number below; they
+    // mirror `SessionFoundFiles`, `SessionFoundFileBytes`, `PrivilegeFaultBytes` and
+    // `SessionIdleSecondsMin`/`Max` of `guest/linux/internal/proto/control.go`.
+
+    /// Entries of `foundFiles` in `sessionCleaned`.
+    public static let sessionFoundFiles = 64
+    /// One path of `foundFiles`.
+    public static let sessionFoundFileBytes = 512
+    /// `privilegeFault` in `sessionCleaned`.
+    public static let privilegeFaultBytes = 512
+    /// `idleSeconds` in `configureSession`: one minute to one day.
+    public static let sessionIdleSeconds: ClosedRange<Int> = 60...86_400
 
     // Run VMs (M2a). Spec is silent: every number below.
     //
@@ -418,10 +437,12 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     case flushed(Flushed)
     case contextListed(ContextListed)
     case contextData(ContextData)
+    case sessionCleaned(SessionCleaned)
 
     /// The value of the `type` member.
     public var typeName: String {
         switch self {
+        case .sessionCleaned: "sessionCleaned"
         case .hello: "hello"
         case .ready: "ready"
         case .status: "status"
@@ -494,6 +515,23 @@ public struct ContextData: Sendable, Equatable, Hashable {
         self.size = size
         self.data = data
         self.truncated = truncated
+    }
+}
+
+/// `sessionCleaned`, the guest's answer to `cleanImage` in an image session once the project
+/// copy is unmounted and the cleanup passed (premium plan E, section 1.11). It comes from the
+/// untrusted guest: the decode refuses anything over a limit.
+public struct SessionCleaned: Sendable, Equatable, Hashable {
+    /// The credential files found, by path only: clean absolute paths, at most
+    /// `GuestLimits.sessionFoundFiles` of `GuestLimits.sessionFoundFileBytes` each.
+    public var foundFiles: [String]
+    /// Why the `agent` user has root rights, or nil for none. On the wire nil is `""`, so an
+    /// empty text is refused here to keep one form.
+    public var privilegeFault: String?
+
+    public init(foundFiles: [String], privilegeFault: String?) {
+        self.foundFiles = foundFiles
+        self.privilegeFault = privilegeFault
     }
 }
 
@@ -884,10 +922,12 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
     case flush(Flush)
     case contextList(ContextList)
     case contextRead(ContextRead)
+    case configureSession(ConfigureSession)
 
     /// The value of the `type` member.
     public var typeName: String {
         switch self {
+        case .configureSession: "configureSession"
         case .configureBuild: "configureBuild"
         case .provisionStep: "provisionStep"
         case .collectManifest: "collectManifest"
@@ -930,6 +970,29 @@ public struct ContextRead: Sendable, Equatable, Hashable {
         self.request = request
         self.entry = entry
         self.index = index
+    }
+}
+
+/// `configureSession`, the first message to an image session VM (premium plan E, section
+/// 1.11): the guest mounts the share at `mountPath` as for a run, installs the CA when one is
+/// given and opens the shell port with a root shell. No agent starts.
+public struct ConfigureSession: Sendable, Equatable, Hashable {
+    /// The project's absolute path, with the rule of `ConfigureRun.mountPath`; it may not
+    /// overlap `ConfigureRun.refusedMountRoots` nor `sessionRefusedMountRoots`.
+    public var mountPath: String
+    /// The build CA as PEM; an empty string means none.
+    public var caCertificate: String
+    /// The idle limit in seconds, `GuestLimits.sessionIdleSeconds`. The host enforces it.
+    public var idleSeconds: Int
+
+    /// Refused for a session's mount path on top of `ConfigureRun.refusedMountRoots`: the
+    /// root shell's home (mirror of `SessionRefusedMountRoots` in the guest).
+    public static let sessionRefusedMountRoots = ["/root"]
+
+    public init(mountPath: String, caCertificate: String, idleSeconds: Int) {
+        self.mountPath = mountPath
+        self.caCertificate = caCertificate
+        self.idleSeconds = idleSeconds
     }
 }
 
@@ -1066,6 +1129,14 @@ extension GuestControlMessage: GuestWireMessage {
                     size: try f.integer("size"),
                     data: try f.base64("data", limit: GuestLimits.contextDataBytes),
                     truncated: try f.bool("truncated")))
+        case "sessionCleaned":
+            let f = try WireFields(members, type, keys: ["foundFiles", "privilegeFault"])
+            let fault = try f.string("privilegeFault")
+            message = .sessionCleaned(
+                SessionCleaned(
+                    foundFiles: try f.strings(
+                        "foundFiles", limit: GuestLimits.sessionFoundFiles),
+                    privilegeFault: fault.isEmpty ? nil : fault))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -1138,6 +1209,9 @@ extension GuestControlMessage: GuestWireMessage {
             members["size"] = WireJSON.integer(answer.size)
             members["data"] = .string(Data(answer.data).base64EncodedString())
             members["truncated"] = .bool(answer.truncated)
+        case .sessionCleaned(let cleaned):
+            members["foundFiles"] = .array(cleaned.foundFiles.map { .string($0) })
+            members["privilegeFault"] = .string(cleaned.privilegeFault ?? "")
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1197,6 +1271,17 @@ extension GuestControlMessage: GuestWireMessage {
             try check.contextListed(listed)
         case .contextData(let answer):
             try check.contextData(answer)
+        case .sessionCleaned(let cleaned):
+            try check.count(
+                cleaned.foundFiles.count, "foundFiles", GuestLimits.sessionFoundFiles)
+            for path in cleaned.foundFiles {
+                try check.string(
+                    path, "foundFiles", .cleanAbsolutePath, GuestLimits.sessionFoundFileBytes)
+            }
+            if let fault = cleaned.privilegeFault {
+                try check.string(
+                    fault, "privilegeFault", .singleLine, GuestLimits.privilegeFaultBytes)
+            }
         }
     }
 }
@@ -1321,6 +1406,14 @@ extension HostControlMessage: GuestWireMessage {
                 ContextRead(
                     request: try f.integer("request"), entry: try f.string("entry"),
                     index: try f.integer("index")))
+        case "configureSession":
+            let f = try WireFields(
+                members, type, keys: ["mountPath", "caCertificate", "idleSeconds"])
+            message = .configureSession(
+                ConfigureSession(
+                    mountPath: try f.string("mountPath"),
+                    caCertificate: try f.string("caCertificate"),
+                    idleSeconds: try f.integer("idleSeconds")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -1416,6 +1509,10 @@ extension HostControlMessage: GuestWireMessage {
             members["request"] = WireJSON.integer(read.request)
             members["entry"] = .string(read.entry)
             members["index"] = WireJSON.integer(read.index)
+        case .configureSession(let session):
+            members["mountPath"] = .string(session.mountPath)
+            members["caCertificate"] = .string(session.caCertificate)
+            members["idleSeconds"] = WireJSON.integer(session.idleSeconds)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1467,6 +1564,18 @@ extension HostControlMessage: GuestWireMessage {
             try check.integer(read.request, "request", 0...GuestLimits.maxSafeInteger)
             try check.string(read.entry, "entry", .contextId, GuestLimits.contextIdBytes)
             try check.integer(read.index, "index", GuestLimits.contextIndex)
+        case .configureSession(let session):
+            try check.string(
+                session.mountPath, "mountPath", .cleanAbsolutePath, GuestLimits.pathBytes)
+            try check.string(
+                session.caCertificate, "caCertificate", .noNUL, GuestLimits.caCertificateBytes,
+                allowEmpty: true)
+            try check.integer(
+                session.idleSeconds, "idleSeconds", GuestLimits.sessionIdleSeconds)
+            for root in ConfigureRun.refusedMountRoots + ConfigureSession.sessionRefusedMountRoots
+            where ConfigureRun.overlaps(session.mountPath, root) {
+                throw GuestWireError.message(check.context, "\"mountPath\" overlaps \(root)")
+            }
         }
     }
 }

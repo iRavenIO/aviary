@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gitlab.com/koushamad/aviary/guest/linux/internal/clean"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/manifest"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/provision"
@@ -102,6 +103,10 @@ type Config struct {
 	Manifest func(ctx context.Context) (proto.Manifest, error)
 	// Clean answers cleanImage.
 	Clean func(ctx context.Context, projectPath string) error
+	// SessionCheck is the session check of cleanImage on an image session
+	// (premium plan E, section 1.11). Nil means clean.Cleaner.CheckSession
+	// on Root.
+	SessionCheck func(ctx context.Context) (clean.SessionFindings, error)
 	// Poweroff powers the VM off. It is called once.
 	Poweroff func(ctx context.Context) error
 	// Heartbeat is the time between heartbeats. Zero means
@@ -184,6 +189,14 @@ func New(cfg Config) (*Agent, error) {
 	probe.GuestInstanceID = instance
 	if err := probe.Validate(); err != nil {
 		return nil, fmt.Errorf("agent: guest instance id %q: %w", instance, err)
+	}
+	if cfg.SessionCheck == nil {
+		root := cfg.Root
+		if root == "" {
+			root = "/"
+		}
+		cleaner := &clean.Cleaner{Root: root}
+		cfg.SessionCheck = func(context.Context) (clean.SessionFindings, error) { return cleaner.CheckSession() }
 	}
 	a := &Agent{
 		cfg:      cfg,
@@ -464,7 +477,8 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 		a.cfg.Run.Terminal(ctx, c)
 	case proto.PortShell:
 		// Before configureRun the runner itself refuses with a sentence
-		// (ruling J1); a build VM has no run and no shell.
+		// (ruling J1); a build VM has no run and no shell. An image session
+		// has root shells here (premium plan E, section 1.11).
 		if a.cfg.Run == nil || a.currentKind() == kindBuild {
 			a.logf("shell channel: this VM has no run; connection closed")
 			return
@@ -472,8 +486,9 @@ func (a *Agent) handle(ctx context.Context, port uint32, c net.Conn) {
 		a.cfg.Run.Shell(ctx, c)
 	case proto.PortForward:
 		// Before configureRun the runner refuses with a refused frame
-		// (ruling M1); a build VM has no run and forwards nothing.
-		if a.cfg.Run == nil || a.currentKind() == kindBuild {
+		// (ruling M1); a build VM and an image session have no run and
+		// forward nothing.
+		if k := a.currentKind(); a.cfg.Run == nil || k == kindBuild || k == kindSession {
 			a.logf("forward channel: this VM has no run; connection closed")
 			return
 		}

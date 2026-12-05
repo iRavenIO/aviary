@@ -225,6 +225,55 @@ private func rules(
         #expect(!FileManager.default.fileExists(atPath: fixture.efiStore().path))
     }
 
+    @Test func onlyARunAndAnImageSessionMayShare() {
+        #expect(LinuxVMRole.run.mayShare)
+        #expect(LinuxVMRole.imageSession.mayShare)
+        #expect(!LinuxVMRole.goldenBuild.mayShare)
+        #expect(!LinuxVMRole.baseBuild.mayShare)
+        #expect(LinuxVMRole.imageSession.isBuild)
+        #expect(!LinuxVMRole.run.isBuild)
+    }
+
+    @Test func anImageSessionShareHasOneReadWriteDeviceAndNoRosetta() throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let built = try builder().make(
+            try fixture.request(.imageSession, rosetta: true, sharedFolder: share))
+        let devices = built.configuration.directorySharingDevices
+        #expect(devices.count == 1)
+        let device = try #require(devices.first as? VZVirtioFileSystemDeviceConfiguration)
+        #expect(device.tag == "share")
+        let single = try #require(device.share as? VZSingleDirectoryShare)
+        #expect(!single.directory.isReadOnly)
+        #expect(built.expectation.wantsWorkspaceShare)
+        #expect(!built.expectation.wantsRosettaShare, "a build VM never gets Rosetta")
+        #expect(
+            ConfigInspection.violations(of: built.configuration, expecting: built.expectation)
+                .isEmpty)
+    }
+
+    /// The inspection is the second check of MC-2: a configuration with the workspace share is
+    /// a violation for the build VMs from a script, whatever the builder did.
+    @Test(arguments: [LinuxVMRole.goldenBuild, .baseBuild])
+    func theInspectionRefusesAShareOnAScriptBuild(role: LinuxVMRole) throws {
+        let fixture = try VMFixture()
+        let share = try fixture.shareFolder()
+        let built = try builder().make(try fixture.request(.run, sharedFolder: share))
+        let forged = ConfigInspection.Expectation(role: role, rosetta: false, shareFolder: share)
+        #expect(!forged.wantsWorkspaceShare)
+        let found = ConfigInspection.violations(of: built.configuration, expecting: forged)
+        #expect(found.contains { $0.description.contains("file system devices") })
+    }
+
+    @Test func anImageSessionWithASeedIsRefused() throws {
+        let fixture = try VMFixture()
+        var request = try fixture.request(.imageSession)
+        request.seedDisk = fixture.seedDisk
+        expectError(.internal, containing: "seed disk") {
+            _ = try builder().make(request)
+        }
+    }
+
     @Test func aRunShareHasOneReadWriteSingleDirectoryDeviceWithTagShare() throws {
         let fixture = try VMFixture()
         let share = try fixture.shareFolder()

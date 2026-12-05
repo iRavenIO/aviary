@@ -43,8 +43,10 @@ const (
 // is not empty. Protocol 6 adds systemFiles and contextFiles in configureRun
 // and the messages contextList, contextRead, contextListed and contextData
 // (rulings S1, S6, S7 of the context plan); both fields are sent only when the
-// list is not empty.
-const ProtocolNumber = 6
+// list is not empty. Protocol 7 adds the image session: configureSession,
+// and sessionCleaned as the answer to cleanImage in a session (premium plan
+// E, section 1.11).
+const ProtocolNumber = 7
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

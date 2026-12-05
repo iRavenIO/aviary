@@ -197,6 +197,110 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Golden images (premium plan E, section 1.14)
+
+    public func listCustomImages(
+        _ request: ListCustomImagesRequest
+    ) async throws -> [CustomImageSummary] {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.listCustomImages(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func startImageSession(
+        _ request: StartImageSessionRequest
+    ) async throws -> ImageSessionStarted {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.startImageSession(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func imageSessionStatus(_ sessionId: BuildID) async throws -> ImageSessionStatusReply {
+        try await call { proxy, call in
+            proxy.imageSessionStatus(sessionId: sessionId.rawValue) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func openImageSessionShell(
+        _ sessionId: BuildID, rows: Int, columns: Int
+    ) async throws -> FileHandle {
+        try CustomImageLimits.checkShellSize(rows: rows, columns: columns)
+        return try await call { proxy, call in
+            proxy.openImageSessionShell(sessionId: sessionId.rawValue, rows: rows, columns: columns)
+            { shell, error in
+                if let error {
+                    do {
+                        throw try XPCEnvelope.decode(AviaryError.self, from: error)
+                    } catch {
+                        call.fail(error)
+                    }
+                    return
+                }
+                guard let shell else {
+                    call.fail(AviaryError(.internal, message: "The daemon sent no shell."))
+                    return
+                }
+                call.succeed(shell)
+            }
+        }
+    }
+
+    public func createCustomImage(
+        _ request: CreateCustomImageRequest
+    ) async throws -> CreateCustomImageReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.createCustomImage(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func cancelImageSession(_ sessionId: BuildID) async throws {
+        let _: CustomImageDone = try await call { proxy, call in
+            proxy.cancelImageSession(sessionId: sessionId.rawValue) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func renameCustomImageTag(_ request: RenameCustomImageTagRequest) async throws {
+        let data = try XPCEnvelope.encode(request)
+        let _: CustomImageDone = try await call { proxy, call in
+            proxy.renameCustomImageTag(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func deleteCustomImage(_ imageId: CustomImageID) async throws {
+        let _: CustomImageDone = try await call { proxy, call in
+            proxy.deleteCustomImage(imageId: imageId.rawValue) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func setCustomImageChoice(_ request: SetCustomImageChoiceRequest) async throws {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        let _: CustomImageDone = try await call { proxy, call in
+            proxy.setCustomImageChoice(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Image builds (ruling T14)
 
     public func imageStatus(_ request: ImageRequest) async throws -> ImageStatusReply {

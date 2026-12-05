@@ -517,3 +517,136 @@ func TestTheLimitsTheWorstCaseCountsOnAreEnforced(t *testing.T) {
 		}
 	}
 }
+
+// Image sessions (premium plan E, section 1.11).
+
+func validSession() ConfigureSession {
+	return ConfigureSession{MountPath: "/Users/someone/project", IdleSeconds: 7200}
+}
+
+func TestConfigureSessionRoundTrip(t *testing.T) {
+	m := validSession()
+	m.CACertificate = "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n"
+	b, err := Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"caCertificate":"-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n","idleSeconds":7200,` +
+		`"mountPath":"/Users/someone/project","type":"configureSession"}`
+	if string(b) != want {
+		t.Fatalf("got %s", b)
+	}
+	got, err := DecodeHostControl(b)
+	if err != nil || !reflect.DeepEqual(got, m) {
+		t.Fatalf("got %#v, %v", got, err)
+	}
+}
+
+// Negative: a mount path that would cover the system, the share, the guest's
+// state or root's home, or that is not a clean absolute path, is refused on
+// decode and on encode.
+func TestConfigureSessionRefusesMountPaths(t *testing.T) {
+	for _, p := range []string{
+		"", "/", "relative", "/a/../b", "/a/./b", "/a//b", "/a/", "/etc", "/etc/x", "/usr/local/p",
+		"/mnt/share", "/mnt/share/workspace", "/mnt", "/var/lib/aviary/x", "/var/lib", "/root", "/root/p",
+		"/proc/1", "/a\x00b", "/a\nb",
+	} {
+		m := validSession()
+		m.MountPath = p
+		if _, err := Marshal(m); err == nil {
+			t.Errorf("%q: encoded", p)
+		}
+		b, _ := encodeCanonical(objectValue(map[string]value{
+			"type": stringValue("configureSession"), "mountPath": stringValue(p),
+			"caCertificate": stringValue(""), "idleSeconds": intValue(7200),
+		}))
+		if _, err := DecodeHostControl(b); err == nil || !isMessageError(err) {
+			t.Errorf("%q: decoded, %v", p, err)
+		}
+	}
+}
+
+func TestConfigureSessionIdleRangeAndFields(t *testing.T) {
+	for _, v := range []int64{SessionIdleSecondsMin - 1, SessionIdleSecondsMax + 1, 0, -1} {
+		m := validSession()
+		m.IdleSeconds = v
+		if err := m.Validate(); err == nil {
+			t.Errorf("idleSeconds %d accepted", v)
+		}
+	}
+	for _, v := range []int64{SessionIdleSecondsMin, SessionIdleSecondsMax} {
+		m := validSession()
+		m.IdleSeconds = v
+		if err := m.Validate(); err != nil {
+			t.Errorf("idleSeconds %d: %v", v, err)
+		}
+	}
+	for _, text := range []string{
+		`{"type":"configureSession","mountPath":"/p","caCertificate":""}`,
+		`{"type":"configureSession","mountPath":"/p","caCertificate":"","idleSeconds":7200,"argv":[]}`,
+		`{"type":"configureSession","mountPath":"/p","caCertificate":"","idleSeconds":"7200"}`,
+	} {
+		if _, err := DecodeHostControl([]byte(text)); err == nil {
+			t.Errorf("decoded %s", text)
+		}
+	}
+	// It is a host message only.
+	if _, err := DecodeGuestControl([]byte(`{"type":"configureSession","mountPath":"/p","caCertificate":"","idleSeconds":7200}`)); err == nil {
+		t.Error("decoded from the guest")
+	}
+}
+
+func TestSessionCleanedRoundTripAndCaps(t *testing.T) {
+	m := SessionCleaned{FoundFiles: []string{"/home/agent/.npmrc", "/root/.ssh/id_ed25519"}, PrivilegeFault: ""}
+	b, err := Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"foundFiles":["/home/agent/.npmrc","/root/.ssh/id_ed25519"],"privilegeFault":"","type":"sessionCleaned"}` {
+		t.Fatalf("got %s", b)
+	}
+	got, err := DecodeGuestControl(b)
+	if err != nil || !reflect.DeepEqual(got, m) {
+		t.Fatalf("got %#v, %v", got, err)
+	}
+	if _, err := DecodeHostControl(b); err == nil {
+		t.Fatal("decoded from the host")
+	}
+
+	files := func(n, size int) []string {
+		out := make([]string, n)
+		for i := range out {
+			p := "/" + strconv.Itoa(i) + "/"
+			out[i] = p + strings.Repeat("a", size-len(p))
+		}
+		return out
+	}
+	// Boundaries: 64 paths and 512 bytes pass; 65 paths or 513 bytes are
+	// refused on encode and on decode.
+	ok := SessionCleaned{FoundFiles: files(SessionFoundFiles, SessionFoundFileBytes)}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("64 paths of 512 bytes: %v", err)
+	}
+	for name, bad := range map[string]SessionCleaned{
+		"65 paths":      {FoundFiles: files(SessionFoundFiles+1, 10)},
+		"513 bytes":     {FoundFiles: files(1, SessionFoundFileBytes+1)},
+		"relative":      {FoundFiles: []string{"home/agent/.npmrc"}},
+		"empty path":    {FoundFiles: []string{""}},
+		"fault 513":     {PrivilegeFault: strings.Repeat("x", PrivilegeFaultBytes+1)},
+		"fault newline": {PrivilegeFault: "a\nb"},
+	} {
+		if _, err := Marshal(bad); err == nil {
+			t.Errorf("%s: encoded", name)
+		}
+		b, _ := encodeCanonical(objectValue(map[string]value{
+			"type": stringValue("sessionCleaned"), "foundFiles": stringsValue(bad.FoundFiles),
+			"privilegeFault": stringValue(bad.PrivilegeFault),
+		}))
+		if _, err := DecodeGuestControl(b); err == nil {
+			t.Errorf("%s: decoded", name)
+		}
+	}
+	if _, err := DecodeGuestControl([]byte(`{"type":"sessionCleaned","foundFiles":[]}`)); err == nil {
+		t.Error("decoded without privilegeFault")
+	}
+}

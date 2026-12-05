@@ -61,8 +61,9 @@ public struct VMStartRequest: Sendable {
     public var runId: RunID?
     /// The resource profile for the `vms` row (spec 13.10).
     public var profile: RecordJSON?
-    /// A run VM with the workspace share: the manager verifies it, makes `vms/<vm-id>/share/`
-    /// and shares that folder, read-write, with tag `share`. Refused for a build VM (MC-2).
+    /// A run VM or an image session VM with the workspace share: the manager verifies it,
+    /// makes `vms/<vm-id>/share/` and shares that folder, read-write, with tag `share`. Refused
+    /// for the other build VMs (MC-2, `LinuxVMRole.mayShare`).
     public var share: (any VerifiedShareFolder)?
 
     public init(
@@ -922,10 +923,11 @@ public actor VMManager {
             pair, vm: id, role: role, macAddress: mac.string)
         made.network = attachment
 
-        // MC-2: only a run VM has a share. `checkRequest` has refused a build VM with one already.
-        // The identity check runs just before the configuration, after the slow steps.
+        // MC-2: only a run VM and an image session VM have a share. `checkRequest` has refused
+        // any other build VM with one already. The identity check runs just before the
+        // configuration, after the slow steps.
         var shareFolder: URL?
-        if let share = request.share, role == .run {
+        if let share = request.share, role.mayShare {
             shareFolder = vmFolder.appendingPathComponent(Self.shareFolderName, isDirectory: true)
             try Self.makeFolder(shareFolder!)
             try share.verify()
@@ -995,7 +997,7 @@ public actor VMManager {
     }
 
     private func checkRequest(_ request: VMStartRequest) throws(AviaryError) {
-        if request.share != nil, request.role.isBuild {
+        if request.share != nil, !request.role.mayShare {
             throw AviaryError(
                 .shareRefused, message: "A build VM never gets a shared folder (MC-2).")
         }

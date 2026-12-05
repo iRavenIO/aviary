@@ -570,3 +570,8 @@ validates `ConfigureRun.mountPath` (E4a reuses that check for `configureSession`
 - The tag rule lives in the store queries (E2a) and in `CustomImageTag` (E3b). E3b makes the
   queries use the one type, or proves by a test that both refuse the same tags.
 - E8 checks whether the fix-up of migration 8 can leave two current base versions in one line.
+- The build id prefix in the code is `build_`, not `bld_` as section 1 says.
+- E4d adds the new session limits to `tests/fixtures/vsock/limits.json` on both sides and a
+  test that `GuestChannels` refuses `sessionCleaned` from a run VM.
+- E8 checks the agent id format of `CustomImageTypes.swift` against the agent definitions.
+- A session VM has no Rosetta (E4c). Recorded as a known limit for the owner's test.

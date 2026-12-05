@@ -6,6 +6,6 @@ import XCTest
 /// `ProtocolVersion.current` and this one line.
 final class ProtocolVersionTests: XCTestCase {
     func testTheCurrentProtocolNumber() {
-        XCTAssertEqual(ProtocolVersion.current, 25)
+        XCTAssertEqual(ProtocolVersion.current, 26)
     }
 }

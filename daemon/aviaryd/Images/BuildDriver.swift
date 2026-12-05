@@ -1794,8 +1794,9 @@ public final class BuildDriver: Sendable {
                     "bytes")
             }
         case .collectManifest, .poweroff, .configureRun, .startAgent, .signal, .flush,
-            .contextList, .contextRead:
-            // Run messages are not sent by a build; the generic check below names the field.
+            .contextList, .contextRead, .configureSession:
+            // Run and session messages are not sent by a build; the generic check below names
+            // the field.
             break
         }
         // Not a size: a value the protocol does not take, for example a control character in a

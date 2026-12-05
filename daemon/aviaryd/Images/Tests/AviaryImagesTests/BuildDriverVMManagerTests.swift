@@ -67,8 +67,9 @@ private final class ProtocolGuest: Sendable {
                         Self.write(.status(GuestStatus(state: "cleaned")), to: fd)
                     case .poweroff:
                         onPoweroff()
-                    case .configureRun, .startAgent, .signal, .flush, .contextList, .contextRead:
-                        break  // run messages: a build VM is never sent them
+                    case .configureRun, .startAgent, .signal, .flush, .contextList, .contextRead,
+                        .configureSession:
+                        break  // run and session messages: a build VM is never sent them
                     }
                 }
             }

@@ -10,9 +10,17 @@ public enum LinuxVMRole: String, Sendable, CaseIterable, Hashable {
     case goldenBuild
     /// A build VM of a base image (spec 8.3): no share, and the read-only seed disk (B13).
     case baseBuild
+    /// An image session VM (premium plan E, section 1.9): a build VM that a person shapes by
+    /// hand in a root shell, with the project copy on the workspace share. It has a build row,
+    /// the build network and its disk in the build folder, as the other build VMs.
+    case imageSession
 
-    /// True for both kinds of build VM. MC-2: build VMs have no file system device.
+    /// True for every kind of build VM, the image session too.
     public var isBuild: Bool { self != .run }
+
+    /// True for the roles that may get the workspace share: a run VM and an image session VM.
+    /// MC-2: the two VMs that build an image from a script never get one.
+    public var mayShare: Bool { self == .run || self == .imageSession }
 
     /// Words for messages.
     public var displayName: String {
@@ -20,6 +28,7 @@ public enum LinuxVMRole: String, Sendable, CaseIterable, Hashable {
         case .run: return "VM"
         case .goldenBuild: return "image build VM"
         case .baseBuild: return "base image build VM"
+        case .imageSession: return "image session VM"
         }
     }
 }
@@ -178,7 +187,7 @@ public struct LinuxConfig: Sendable {
 
     private func refuseShare(_ request: LinuxVMRequest) throws(AviaryError) {
         guard let folder = request.sharedFolder else { return }
-        if request.role.isBuild {
+        if !request.role.mayShare {
             throw AviaryError(
                 .shareRefused,
                 message: "A build VM never gets a shared folder (MC-2), so \(folder.path) "
@@ -200,9 +209,9 @@ public struct LinuxConfig: Sendable {
         switch (request.role, request.seedDisk) {
         case (.baseBuild, nil):
             throw AviaryError(.internal, message: "A base image build needs its seed disk.")
-        case (.baseBuild, _?), (.run, nil), (.goldenBuild, nil):
+        case (.baseBuild, _?), (.run, nil), (.goldenBuild, nil), (.imageSession, nil):
             return
-        case (.run, _?), (.goldenBuild, _?):
+        case (.run, _?), (.goldenBuild, _?), (.imageSession, _?):
             throw AviaryError(
                 .internal,
                 message: "Only a base image build gets a seed disk (B13); this "

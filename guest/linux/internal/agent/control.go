@@ -9,7 +9,9 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"unicode/utf8"
 
+	"gitlab.com/koushamad/aviary/guest/linux/internal/clean"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/run"
 )
@@ -313,6 +315,10 @@ const (
 	kindNone vmKind = iota
 	kindBuild
 	kindRun
+	// kindSession is an image session (premium plan E, section 1.11): the
+	// share and a root shell, no agent. It takes cleanImage and
+	// collectManifest, and no other build message.
+	kindSession
 )
 
 func (a *Agent) currentKind() vmKind {
@@ -321,8 +327,9 @@ func (a *Agent) currentKind() vmKind {
 	return a.kind
 }
 
-// enter makes the VM a build VM or a run VM. False when it is the other kind.
-// A run VM is configured once: a second enter(kindRun) is false.
+// enter makes the VM a build VM, a run VM or a session VM. False when it is
+// another kind. A run VM and a session VM are configured once: a second
+// enter(kindRun) or enter(kindSession) is false.
 //
 // Spec is silent: a second configureBuild replaces the first (it always did);
 // a second configureRun is refused, since a run VM has one agent per boot.
@@ -363,6 +370,9 @@ func (a *Agent) run(m proto.HostControl) {
 	case proto.ConfigureRun:
 		a.configureRun(ctx, m)
 		return
+	case proto.ConfigureSession:
+		a.configureSession(ctx, m)
+		return
 	case proto.StartAgent:
 		a.startAgent(m)
 		return
@@ -382,6 +392,19 @@ func (a *Agent) run(m proto.HostControl) {
 		a.contextRequest(m)
 		return
 	}
+	// A session VM takes the two build messages of its seal; every other
+	// build message is refused below, as on a run VM. The kind never changes
+	// once it is set, so this check and allowBuild cannot disagree.
+	if a.currentKind() == kindSession {
+		switch m := m.(type) {
+		case proto.CleanImage:
+			a.cleanSession(ctx, m)
+			return
+		case proto.CollectManifest:
+			a.collectManifest(ctx)
+			return
+		}
+	}
 	if !a.allowBuild(m) {
 		return
 	}
@@ -391,23 +414,7 @@ func (a *Agent) run(m proto.HostControl) {
 	case proto.ProvisionStep:
 		a.provisionStep(ctx, m)
 	case proto.CollectManifest:
-		man, err := a.cfg.Manifest(ctx)
-		if err != nil {
-			a.logf("collectManifest failed: %v", err)
-			a.reply(proto.Status{State: StateManifestFailed})
-			return
-		}
-		// R22-1: a manifest beyond the protocol's limits fails at once. The
-		// limits keep every valid manifest within one frame.
-		if err := man.Validate(); err != nil {
-			a.logf("collectManifest failed: the manifest of %d packages and %d setuid or setgid files "+
-				"is beyond the guest protocol's limits (at most %d packages, %d setuid or setgid files): %v",
-				len(man.Packages), len(man.SetuidFiles), proto.Packages, proto.SetuidFiles, err)
-			a.reply(proto.Status{State: StateManifestFailed})
-			return
-		}
-		a.logf("manifest: %d packages, %d setuid or setgid files", len(man.Packages), len(man.SetuidFiles))
-		a.reply(man)
+		a.collectManifest(ctx)
 	case proto.CleanImage:
 		if err := a.cfg.Clean(ctx, m.ProjectPath); err != nil {
 			a.logf("cleanImage failed: %v", err)
@@ -420,6 +427,120 @@ func (a *Agent) run(m proto.HostControl) {
 		// proto decodes no other host message in M1.
 		a.logf("ignored %s", m.Type())
 	}
+}
+
+// collectManifest answers collectManifest on a build VM or a session VM.
+func (a *Agent) collectManifest(ctx context.Context) {
+	man, err := a.cfg.Manifest(ctx)
+	if err != nil {
+		a.logf("collectManifest failed: %v", err)
+		a.reply(proto.Status{State: StateManifestFailed})
+		return
+	}
+	// R22-1: a manifest beyond the protocol's limits fails at once. The
+	// limits keep every valid manifest within one frame.
+	if err := man.Validate(); err != nil {
+		a.logf("collectManifest failed: the manifest of %d packages and %d setuid or setgid files "+
+			"is beyond the guest protocol's limits (at most %d packages, %d setuid or setgid files): %v",
+			len(man.Packages), len(man.SetuidFiles), proto.Packages, proto.SetuidFiles, err)
+		a.reply(proto.Status{State: StateManifestFailed})
+		return
+	}
+	a.logf("manifest: %d packages, %d setuid or setgid files", len(man.Packages), len(man.SetuidFiles))
+	a.reply(man)
+}
+
+// configureSession makes the VM an image session (premium plan E, section
+// 1.11): the share at the project's path, the build CA when one is given,
+// and the shell port with a root shell. It answers ready, or status
+// configureFailed. A session VM takes one configureSession, as a run VM
+// takes one configureRun.
+func (a *Agent) configureSession(ctx context.Context, m proto.ConfigureSession) {
+	if a.cfg.Run == nil {
+		a.refuse(m, "this guest has no session support")
+		return
+	}
+	if !a.enter(kindSession) {
+		a.refuse(m, "a configure or build message was received before")
+		return
+	}
+	if err := a.cfg.Run.ConfigureSession(m); err != nil {
+		a.logf("configureSession failed: %v", err)
+		a.reply(proto.Status{State: StateConfigureFailed})
+		return
+	}
+	if m.CACertificate != "" {
+		if err := a.cfg.InstallCA(ctx, m.CACertificate); err != nil {
+			a.logf("configureSession failed: install the CA: %v", err)
+			a.reply(proto.Status{State: StateConfigureFailed})
+			return
+		}
+	}
+	a.logf("configured image session at %s", m.MountPath)
+	a.reply(proto.Ready{})
+}
+
+// cleanSession is cleanImage on a session VM (section 1.10, 1.11): it ends the
+// shells, unmounts the project copy and removes its mount point, runs Clean,
+// which fails when the project path is still in the image, then the session
+// check. It answers sessionCleaned, or status cleanFailed. The project path
+// must be the session's mount path: Clean then checks the path that held the
+// copy.
+func (a *Agent) cleanSession(ctx context.Context, m proto.CleanImage) {
+	failed := func(format string, args ...any) {
+		a.logf("cleanImage failed: "+format, args...)
+		a.reply(proto.Status{State: StateCleanFailed})
+	}
+	mountPath := a.cfg.Run.SessionMountPath()
+	switch {
+	case mountPath == "":
+		failed("the image session is not configured")
+		return
+	case m.ProjectPath != mountPath:
+		// Spec is silent: a different path would let Clean check a path that
+		// never held the copy, so it is refused.
+		failed("the project path %q is not the session's mount path %q", m.ProjectPath, mountPath)
+		return
+	}
+	if err := a.cfg.Run.EndSession(); err != nil {
+		failed("%v", err)
+		return
+	}
+	if err := a.cfg.Clean(ctx, mountPath); err != nil {
+		failed("%v", err)
+		return
+	}
+	found, err := a.cfg.SessionCheck(ctx)
+	if err != nil {
+		failed("session check: %v", err)
+		return
+	}
+	answer := sessionAnswer(found)
+	if err := answer.Validate(); err != nil {
+		// A path the protocol cannot carry: never seal on what was not shown.
+		failed("session check: %v", err)
+		return
+	}
+	a.logf("image session cleaned: %d credential files found, privilege fault %q",
+		len(answer.FoundFiles), answer.PrivilegeFault)
+	a.reply(answer)
+}
+
+// sessionAnswer is the session check as the answer. More than
+// proto.SessionFoundFiles paths are cut to that many: the list still is not
+// empty, so the host still asks. A fault longer than the protocol allows is
+// cut at a character boundary; it is never empty, so it still refuses.
+func sessionAnswer(found clean.SessionFindings) proto.SessionCleaned {
+	files := found.FoundFiles
+	if len(files) > proto.SessionFoundFiles {
+		files = files[:proto.SessionFoundFiles]
+	}
+	fault := found.PrivilegeFault
+	for len(fault) > proto.PrivilegeFaultBytes {
+		_, size := utf8.DecodeLastRuneInString(fault)
+		fault = fault[:len(fault)-size]
+	}
+	return proto.SessionCleaned{FoundFiles: append([]string{}, files...), PrivilegeFault: fault}
 }
 
 // configureBuild keeps the build's environment for every later step and

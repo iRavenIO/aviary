@@ -163,6 +163,47 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerUndoAdvice(request: request, reply: reply)
     }
 
+    // Golden images (protocol 26): not used by these tests.
+
+    func listCustomImages(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func startImageSession(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func imageSessionStatus(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func openImageSessionShell(
+        sessionId: String, rows: Int, columns: Int,
+        reply: @escaping @Sendable (FileHandle?, Data?) -> Void
+    ) {
+        reply(nil, unsupported())
+    }
+
+    func createCustomImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func cancelImageSession(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func renameCustomImageTag(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func deleteCustomImage(imageId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func setCustomImageChoice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

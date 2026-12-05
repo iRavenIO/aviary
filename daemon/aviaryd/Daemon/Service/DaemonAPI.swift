@@ -1048,6 +1048,64 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Golden images (premium plan E, section 1.14). Protocol 26.
+    //
+    // Task E4e wires these calls to the custom image store and the session driver. Until then
+    // each one is refused, so a client of protocol 26 gets a clear answer and nothing changes.
+
+    private static let goldenImagesNotReady = AviaryError(
+        .invalidState, message: "Golden images are not available in this build of Aviary.")
+
+    private func refuseGoldenImage(_ reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        respond(reply) { () async throws(AviaryError) -> CustomImageDone in
+            throw Self.goldenImagesNotReady
+        }
+    }
+
+    func listCustomImages(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func startImageSession(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func imageSessionStatus(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func openImageSessionShell(
+        sessionId: String, rows: Int, columns: Int,
+        reply: @escaping @Sendable (FileHandle?, Data?) -> Void
+    ) {
+        reply(
+            nil,
+            XPCEnvelope.reply(
+                Result<CustomImageDone, AviaryError>.failure(Self.goldenImagesNotReady)
+            )
+            .error)
+    }
+
+    func createCustomImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func cancelImageSession(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func renameCustomImageTag(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func deleteCustomImage(imageId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
+    func setCustomImageChoice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        refuseGoldenImage(reply)
+    }
+
     // MARK: Context commands (amendment C47). Protocol 20.
 
     func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

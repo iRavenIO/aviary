@@ -39,7 +39,7 @@
   "portForward": 1018,
   "portShell": 1019,
   "portTerminal": 1021,
-  "protocolCurrent": 6,
+  "protocolCurrent": 7,
   "protocolNumberMax": 65535,
   "protocolNumberMin": 1,
   "relativePathBytes": 512,
