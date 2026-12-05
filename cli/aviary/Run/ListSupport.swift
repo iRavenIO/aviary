@@ -107,16 +107,10 @@ enum ListSupport {
         return String(clean.prefix(Swift.max(0, limit - 3))) + "..."
     }
 
-    /// Columns padded to the widest cell; the last column is not padded.
-    static func table(_ rows: [[String]]) -> String {
-        guard let width = rows.first?.count else { return "" }
-        let widths = (0..<width).map { column in rows.map { $0[column].count }.max() ?? 0 }
-        return rows.map { row in
-            row.enumerated().map { index, text in
-                index == width - 1
-                    ? text : text.padding(toLength: widths[index], withPad: " ", startingAt: 0)
-            }.joined(separator: "  ")
-        }.joined(separator: "\n")
+    /// Columns padded to the widest cell; the last column is not padded. The first row holds
+    /// the titles.
+    static func table(_ rows: [[String]], style: TerminalStyle = .plain) -> String {
+        TextTable(titledRows: rows).render(style: style)
     }
 
     /// "2026-12-05 14:05:09" in `timeZone`.

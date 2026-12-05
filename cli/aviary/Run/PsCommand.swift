@@ -39,18 +39,10 @@ struct PsCommand: ContextCommand {
     }
 
     /// One line per run. Every field is cleaned: the daemon's text is not trusted.
-    static func table(_ runs: [RunSummary]) -> String {
+    static func table(_ runs: [RunSummary], style: TerminalStyle = .plain) -> String {
         guard !runs.isEmpty else { return "No active runs." }
-        func cell(_ text: String) -> String { SafeText.clean(text, keepNewlines: false) }
-        let rows = runs.map {
-            [cell($0.id), $0.state.rawValue, cell($0.agentId), cell($0.profile), cell($0.cwd)]
-        }
-        let all = [["RUN", "STATE", "AGENT", "POSTURE", "FOLDER"]] + rows
-        let widths = (0..<5).map { column in all.map { $0[column].count }.max() ?? 0 }
-        return all.map { row in
-            zip(row, widths).enumerated().map { index, pair in
-                index == 4 ? pair.0 : pair.0.padding(toLength: pair.1, withPad: " ", startingAt: 0)
-            }.joined(separator: "  ")
-        }.joined(separator: "\n")
+        let rows = runs.map { [$0.id, $0.state.rawValue, $0.agentId, $0.profile, $0.cwd] }
+        return TextTable(titledRows: [["RUN", "STATE", "AGENT", "POSTURE", "FOLDER"]] + rows)
+            .render(style: style)
     }
 }
