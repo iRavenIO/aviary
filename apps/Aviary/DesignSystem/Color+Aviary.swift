@@ -39,6 +39,27 @@ public struct AviaryColors: Sendable {
     public var mapBorder: Color { named("mapBorder") }
     public var mapDot: Color { named("mapDot") }
 
+    // The frame of the design refresh (plan section 3.1, Preen's values)
+    public var glow: Color { named("glow") }
+    public var edge: Color { named("edge") }
+    public var edgeFaint: Color { named("edgeFaint") }
+    /// The soft light along the top edge of a card, as Preen draws it.
+    public var edgeGradient: LinearGradient {
+        LinearGradient(colors: [edge, edgeFaint], startPoint: .top, endPoint: .bottom)
+    }
+    public var sidebarTint: Color { named("sidebarTint") }
+    public var rowHover: Color { named("rowHover") }
+    public var selection: Color { named("selection") }
+    /// Ruling G11: every field has a border and a focus ring.
+    public var fieldBorder: Color { named("fieldBorder") }
+    public var focusRing: Color { named("focusRing") }
+
+    /// A category tint. A tint means a category, never a status.
+    public func tint(_ tint: CategoryTint) -> Color { named(tint.tokenName) }
+
+    /// The step of the effort bar (ruling G11), clamped to 0...4.
+    public func effortLevel(_ level: Int) -> Color { named(Tokens.effortLevel(level).name) }
+
     // 4.3 states
     public var statePaused: Color { named("statePaused") }
     public var stateCompleted: Color { named("stateCompleted") }
@@ -103,11 +124,21 @@ extension Font {
             case .regular: .regular
             case .medium: .medium
             case .semibold: .semibold
+            case .bold: .bold
             }
-        var font = Font.system(
-            size: style.size, weight: weight, design: style.monospaced ? .monospaced : .default)
+        let design: Font.Design =
+            style.monospaced ? .monospaced : (style.rounded ? .rounded : .default)
+        var font = Font.system(size: style.size, weight: weight, design: design)
         if style.tabularDigits { font = font.monospacedDigit() }
         return font
+    }
+}
+
+extension Animation {
+    /// The frame's motion for a duration of `Tokens.Motion`, or no animation when Reduce
+    /// Motion is on. Views pass `@Environment(\.accessibilityReduceMotion)`.
+    public static func av(_ duration: Double, reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : .easeOut(duration: duration)
     }
 }
 

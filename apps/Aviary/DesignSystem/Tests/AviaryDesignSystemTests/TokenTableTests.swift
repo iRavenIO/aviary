@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import AviaryDesignSystem
@@ -66,6 +67,34 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
     ("mapDot", "#A27BF0", "#5B2FC2"),
 ]
 
+/// The frame colours of the design refresh plan, section 3.1, with Preen's values
+/// (`PreenUI/Theme.swift`, `Palette`): name, dark, dark opacity, light, light opacity.
+private let fixtureFrame:
+    [(name: String, dark: String, darkAlpha: Double, light: String, lightAlpha: Double)] = [
+        ("glow", "#6335C4", 0.30, "#5B2FC2", 0.07),
+        ("edge", "#FFFFFF", 0.12, "#000000", 0.06),
+        ("edgeFaint", "#FFFFFF", 0.03, "#000000", 0.02),
+        ("sidebarTint", "#000000", 0.28, "#F4F3F8", 0.55),
+        ("rowHover", "#FFFFFF", 0.09, "#000000", 0.06),
+        ("selection", "#FFFFFF", 0.10, "#E7E1FA", 1),
+        ("fieldBorder", "#6A7394", 1, "#86839A", 1),
+        ("focusRing", "#9EC7FF", 1, "#2F6FD0", 1),
+    ]
+
+/// Preen's category tints (`PreenUI/Theme.swift`, `Tint`), one value in both appearances.
+private let fixtureTints: [(name: String, hex: String)] = [
+    ("tintPink", "#EC4899"), ("tintOrange", "#F97316"), ("tintBrown", "#B7793F"),
+    ("tintBlue", "#3B82F6"), ("tintSky", "#0EA5E9"), ("tintCyan", "#06B6D4"),
+    ("tintTeal", "#14B8A6"), ("tintIndigo", "#6366F1"), ("tintViolet", "#8B5CF6"),
+    ("tintPurple", "#A855F7"), ("tintSlate", "#64748B"), ("tintAmber", "#F5A524"),
+]
+
+/// The effort scale of ruling G11: green, teal, blue (normal), amber, red.
+private let fixtureEffort: [(dark: String, light: String)] = [
+    ("#72E09E", "#2E8B4E"), ("#4FD1C5", "#0E7C86"), ("#80B3FF", "#2F6FD0"),
+    ("#FFC75C", "#9A6A00"), ("#F4675A", "#C2352A"),
+]
+
 @Suite struct TokenTableTests {
     private func token(_ name: String) -> ColorToken? {
         Tokens.allColors.first { $0.name == name }
@@ -85,6 +114,39 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
             #expect(t?.dark == row.dark, "\(row.name) dark")
             #expect(t?.light == row.light, "\(row.name) light")
         }
+    }
+
+    @Test func frameColoursMatchPreen() {
+        for row in fixtureFrame {
+            let t = token(row.name)
+            #expect(t?.dark == row.dark, "\(row.name) dark")
+            #expect(t?.light == row.light, "\(row.name) light")
+            #expect(t?.darkAlpha == row.darkAlpha, "\(row.name) dark opacity")
+            #expect(t?.lightAlpha == row.lightAlpha, "\(row.name) light opacity")
+        }
+    }
+
+    @Test func categoryTintsMatchPreen() {
+        #expect(CategoryTint.allCases.count == 12)
+        #expect(CategoryTint.allCases.map(\.tokenName) == fixtureTints.map(\.name))
+        for row in fixtureTints {
+            let t = token(row.name)
+            #expect(t?.dark == row.hex && t?.light == row.hex, "\(row.name)")
+            #expect(t?.isOpaque == true, "\(row.name) opacity")
+        }
+    }
+
+    @Test func effortScaleRunsFromGreenOverBlueToRed() {
+        #expect(Tokens.effortColors.count == fixtureEffort.count)
+        for (level, row) in fixtureEffort.enumerated() {
+            let t = Tokens.effortLevel(level)
+            #expect(t.name == "effortLevel\(level)")
+            #expect(t.dark == row.dark && t.light == row.light, "effortLevel\(level)")
+            #expect(token(t.name) == t)
+        }
+        // Out of range clamps to the ends.
+        #expect(Tokens.effortLevel(-1).name == "effortLevel0")
+        #expect(Tokens.effortLevel(9).name == "effortLevel4")
     }
 
     @Test func table43MatchesTheSpecification() {
@@ -108,6 +170,7 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
         let expected =
             fixture42.count + fixture43Single.count + 2 * fixtureTimeline.count
             + fixtureTimeline.filter { $0.lane != nil }.count + 1 + 1 + 1 + fixtureMap.count
+            + fixtureFrame.count + fixtureTints.count + fixtureEffort.count
         #expect(names.count == expected)
     }
 
@@ -124,12 +187,15 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
     }
 
     @Test func typographyMatchesTable44() {
+        // Design refresh plan, section 3.1: metric is now bold (was semibold), and pageTitle
+        // and pageSubtitle are new.
         let rows: [(String, Double, TextWeight, Bool, Double)] = [
             ("title", 17, .semibold, false, 0), ("brand", 17, .semibold, false, 0),
             ("body", 13, .regular, false, 0), ("bodyStrong", 13, .medium, false, 0),
             ("caption", 11, .regular, false, 0), ("section", 11, .semibold, true, 0.6),
-            ("badge", 10, .semibold, true, 0.5), ("metric", 22, .semibold, false, 0),
-            ("mono", 12, .regular, false, 0),
+            ("badge", 10, .semibold, true, 0.5), ("metric", 22, .bold, false, 0),
+            ("mono", 12, .regular, false, 0), ("pageTitle", 26, .semibold, false, 0),
+            ("pageSubtitle", 13, .regular, false, 0),
         ]
         #expect(Tokens.textStyles.count == rows.count)
         for row in rows {
@@ -141,21 +207,44 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
         }
         #expect(Tokens.textStyle("metric").tabularDigits)
         #expect(Tokens.textStyle("mono").monospaced)
+        // Rounded: the metric and the page title only.
+        #expect(
+            Tokens.textStyles.filter(\.rounded).map(\.name).sorted() == ["metric", "pageTitle"])
+        #expect(Tokens.textStyle("pageSubtitle").colorToken == "textSecondary")
+        #expect(Tokens.textStyles.filter { $0.colorToken != nil }.map(\.name) == ["pageSubtitle"])
+    }
+
+    /// Design refresh plan, section 3.1: hover and selection 0.18 s, rise-in 0.3 s, and no
+    /// animation under Reduce Motion.
+    @Test func motionTokensAndReduceMotion() {
+        #expect(Tokens.Motion.hover == 0.18)
+        #expect(Tokens.Motion.riseIn == 0.3)
+        #expect(Animation.av(Tokens.Motion.hover, reduceMotion: true) == nil)
+        #expect(Animation.av(Tokens.Motion.riseIn, reduceMotion: true) == nil)
+        #expect(Animation.av(Tokens.Motion.hover, reduceMotion: false) != nil)
     }
 
     @Test func layoutMatchesSection45() {
         #expect(Tokens.Spacing.steps == [4, 8, 12, 16, 24])
-        #expect(Tokens.Spacing.contentPadding == 20)
-        #expect(Tokens.Spacing.cardGap == 12)
+        // Design refresh plan, section 3.1: content padding 20 to 24, card gap 12 to 16.
+        #expect(Tokens.Spacing.contentPadding == 24)
+        #expect(Tokens.Spacing.cardGap == 16)
         #expect(Tokens.RowHeight.timeline == 30)
         #expect(Tokens.RowHeight.runsList == 56)
         #expect(Tokens.RowHeight.sidebarActiveRun == 44)
         #expect(Tokens.RowHeight.sidebarItem == 28)
+        #expect(Tokens.RowHeight.sidebarRow == 32)
+        #expect(Tokens.RowHeight.sidebarRail == 48)
         #expect(Tokens.RowHeight.tableRow == 28)
         #expect(Tokens.RowHeight.postureStrip == 36)
-        #expect(Tokens.Radius.card == 10)
-        #expect(Tokens.Radius.pill == 8)
-        #expect(Tokens.Radius.tabPill == 8)
+        // Design refresh plan, section 3.1: card 10 to 16, pill and tab pill 8 to a full
+        // capsule, row and field 10.
+        #expect(Tokens.Radius.card == 16)
+        #expect(Tokens.Radius.capsule >= 500)
+        #expect(Tokens.Radius.pill == Tokens.Radius.capsule)
+        #expect(Tokens.Radius.tabPill == Tokens.Radius.capsule)
+        #expect(Tokens.Radius.row == 10)
+        #expect(Tokens.Radius.field == 10)
         #expect(Tokens.Radius.iconButton == 8)
         #expect(Tokens.Radius.badge == 5)
         #expect(Tokens.Radius.statusSquare == 3)
@@ -243,6 +332,12 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
             let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
             let colors = try #require(root["colors"] as? [[String: Any]])
             #expect(colors.count == 2)
+            func alpha(_ entry: [String: Any]) -> Double? {
+                guard let color = entry["color"] as? [String: Any],
+                    let c = color["components"] as? [String: String]
+                else { return nil }
+                return c["alpha"].flatMap(Double.init)
+            }
             func hex(_ entry: [String: Any]) -> String? {
                 guard let color = entry["color"] as? [String: Any],
                     let c = color["components"] as? [String: String],
@@ -256,6 +351,8 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
             let dark = colors.first { $0["appearances"] != nil }
             #expect(light.flatMap(hex) == token.light, "\(token.name) light")
             #expect(dark.flatMap(hex) == token.dark, "\(token.name) dark")
+            #expect(light.flatMap(alpha) == token.lightAlpha, "\(token.name) light opacity")
+            #expect(dark.flatMap(alpha) == token.darkAlpha, "\(token.name) dark opacity")
         }
     }
 }

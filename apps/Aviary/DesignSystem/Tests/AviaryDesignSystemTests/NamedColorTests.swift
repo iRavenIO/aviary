@@ -23,6 +23,30 @@ import Testing
         return result
     }
 
+    private func alpha(_ name: String, darkAppearance: Bool, bundle: Bundle) -> Double? {
+        guard let color = NSColor(named: NSColor.Name(name), bundle: bundle),
+            let appearance = NSAppearance(named: darkAppearance ? .darkAqua : .aqua)
+        else { return nil }
+        var result: Double?
+        appearance.performAsCurrentDrawingAppearance {
+            result = color.usingColorSpace(.sRGB).map { Double($0.alphaComponent) }
+        }
+        return result
+    }
+
+    /// The colours of the design refresh (plan section 3.1) and ruling G11 are in the table,
+    /// so the check below covers them in both appearances; this pins that they are there.
+    @Test func refreshColoursAreInTheCatalogue() {
+        let names = Set(Tokens.allColors.map(\.name))
+        let wanted =
+            [
+                "glow", "edge", "edgeFaint", "sidebarTint", "rowHover", "selection", "fieldBorder",
+                "focusRing",
+            ]
+            + CategoryTint.allCases.map(\.tokenName) + (0...4).map { "effortLevel\($0)" }
+        for name in wanted { #expect(names.contains(name), "\(name) missing") }
+    }
+
     @Test func everyTokenResolvesInBothAppearances() {
         let bundle = AviaryColors.resourceBundle
         guard bundle.url(forResource: "Assets", withExtension: "car") != nil else {
@@ -38,6 +62,11 @@ import Testing
             #expect(
                 rgb(token.name, darkAppearance: false, bundle: bundle) == token.lightColor,
                 "\(token.name) light")
+            for dark in [true, false] {
+                let want = dark ? token.darkAlpha : token.lightAlpha
+                let got = alpha(token.name, darkAppearance: dark, bundle: bundle) ?? -1
+                #expect(abs(got - want) < 0.002, "\(token.name) opacity, dark \(dark)")
+            }
         }
     }
 }

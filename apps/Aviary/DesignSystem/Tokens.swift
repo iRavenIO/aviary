@@ -74,16 +74,56 @@ public struct ColorToken: Sendable, Hashable {
     public let dark: String
     public let light: String
     public let usedFor: String
+    /// Opacity of the Dark value, 0 to 1. Solid (1) unless a layered fill of section 3.1 of
+    /// the design refresh plan needs less.
+    public let darkAlpha: Double
+    /// Opacity of the Any (light) value, 0 to 1.
+    public let lightAlpha: Double
 
-    public init(name: String, dark: String, light: String, usedFor: String) {
+    public init(
+        name: String, dark: String, light: String, usedFor: String, darkAlpha: Double = 1,
+        lightAlpha: Double = 1
+    ) {
         self.name = name
         self.dark = dark
         self.light = light
         self.usedFor = usedFor
+        self.darkAlpha = darkAlpha
+        self.lightAlpha = lightAlpha
     }
+
+    /// True when both values are solid. Only solid tokens are text or text backgrounds.
+    public var isOpaque: Bool { darkAlpha == 1 && lightAlpha == 1 }
 
     public var darkColor: HexColor { HexColor(dark) }
     public var lightColor: HexColor { HexColor(light) }
+}
+
+/// Preen's category tints, with Preen's names and values (design refresh plan, section 3.1).
+/// A tint means a category, never a status.
+public enum CategoryTint: String, Sendable, CaseIterable {
+    case pink, orange, brown, blue, sky, cyan, teal, indigo, violet, purple, slate, amber
+
+    /// The value in both appearances.
+    public var hex: String {
+        switch self {
+        case .pink: "#EC4899"
+        case .orange: "#F97316"
+        case .brown: "#B7793F"
+        case .blue: "#3B82F6"
+        case .sky: "#0EA5E9"
+        case .cyan: "#06B6D4"
+        case .teal: "#14B8A6"
+        case .indigo: "#6366F1"
+        case .violet: "#8B5CF6"
+        case .purple: "#A855F7"
+        case .slate: "#64748B"
+        case .amber: "#F5A524"
+        }
+    }
+
+    /// The asset name: `tint` and the capitalised case name, such as `tintPink`.
+    public var tokenName: String { "tint" + rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 }
 
 // MARK: - Timeline types (4.3)
@@ -363,7 +403,7 @@ extension Tokens {
 
 // MARK: - Typography (4.4)
 
-public enum TextWeight: String, Sendable { case regular, medium, semibold }
+public enum TextWeight: String, Sendable { case regular, medium, semibold, bold }
 
 public struct TextStyleToken: Sendable, Hashable {
     public let name: String
@@ -376,6 +416,11 @@ public struct TextStyleToken: Sendable, Hashable {
     public let tracking: Double
     public let tabularDigits: Bool
     public let usedFor: String
+    /// SF Pro Rounded (design refresh plan, section 3.1): figures and page titles only.
+    public var rounded: Bool = false
+    /// The colour token the style is drawn in when it has one of its own; nil leaves the
+    /// colour to the view.
+    public var colorToken: String? = nil
 }
 
 // MARK: - The token table
@@ -582,10 +627,87 @@ public enum Tokens {
             usedFor: "Destination dots on the world map"),
     ]
 
+    /// The frame of the design refresh (plan section 3.1), with Preen's values
+    /// (`PreenUI/Theme.swift`, `Palette`). Preen's "ink" is black on light and white on dark
+    /// at a given opacity; the layered fills keep that opacity here.
+    public static let frameColors: [ColorToken] = [
+        ColorToken(
+            name: "glow", dark: "#6335C4", light: "#5B2FC2",
+            usedFor: "The soft glow of the window's ground and under an accent shape",
+            darkAlpha: 0.30, lightAlpha: 0.07),
+        ColorToken(
+            name: "edge", dark: "#FFFFFF", light: "#000000",
+            usedFor: "The soft light along the top edge of a card, top of the gradient",
+            darkAlpha: 0.12, lightAlpha: 0.06),
+        ColorToken(
+            name: "edgeFaint", dark: "#FFFFFF", light: "#000000",
+            usedFor: "The bottom of the card's edge gradient",
+            darkAlpha: 0.03, lightAlpha: 0.02),
+        ColorToken(
+            name: "sidebarTint", dark: "#000000", light: "#F4F3F8",
+            usedFor: "Laid over the sidebar's material so it reads as Aviary's sidebar",
+            darkAlpha: 0.28, lightAlpha: 0.55),
+        ColorToken(
+            name: "rowHover", dark: "#FFFFFF", light: "#000000",
+            usedFor: "A row of a card or list under the pointer",
+            darkAlpha: 0.09, lightAlpha: 0.06),
+        ColorToken(
+            name: "selection", dark: "#FFFFFF", light: "#E7E1FA",
+            usedFor: "The quiet fill of the chosen row of the sidebar",
+            darkAlpha: 0.10, lightAlpha: 1),
+        // Ruling G11: every field has a border. Preen has no field border of its own (its
+        // hairline is 1.3:1); the border takes `mapBorder`'s values, which reach 3:1 against
+        // the card (WCAG 1.4.11).
+        ColorToken(
+            name: "fieldBorder", dark: "#6A7394", light: "#86839A",
+            usedFor: "The 1 pt border of every text field, picker and stepper"),
+        // Ruling G11: every field has a focus ring. Preen's `focus`.
+        ColorToken(
+            name: "focusRing", dark: "#9EC7FF", light: "#2F6FD0",
+            usedFor: "The ring around the field that has the keyboard focus"),
+    ]
+
+    /// Preen's category tints (`PreenUI/Theme.swift`, `Tint`), one value in both
+    /// appearances. A tint means a category, never a status: a run state, a failure or a
+    /// warning takes a state colour. Preen's `red` is left out because Preen uses it as the
+    /// mark of a failure, which is a status.
+    public static let categoryTintColors: [ColorToken] = CategoryTint.allCases.map {
+        ColorToken(
+            name: $0.tokenName, dark: $0.hex, light: $0.hex,
+            usedFor: "Category tile and chart part (\($0.rawValue)); never a status")
+    }
+
+    /// The effort scale of ruling G11: green at the low end, blue at the normal step (2), red
+    /// at the high end. Steps 0, 2, 3 and 4 take Preen's `good`, `info`, `warn` and `bad`;
+    /// step 1 is a teal between green and blue (not in Preen). Each reaches 3:1 against the
+    /// card in both appearances (ContrastTests).
+    public static let effortColors: [ColorToken] = [
+        ColorToken(
+            name: "effortLevel0", dark: "#72E09E", light: "#2E8B4E",
+            usedFor: "Effort bar, lowest step"),
+        ColorToken(
+            name: "effortLevel1", dark: "#4FD1C5", light: "#0E7C86",
+            usedFor: "Effort bar, low step"),
+        ColorToken(
+            name: "effortLevel2", dark: "#80B3FF", light: "#2F6FD0",
+            usedFor: "Effort bar, normal step"),
+        ColorToken(
+            name: "effortLevel3", dark: "#FFC75C", light: "#9A6A00",
+            usedFor: "Effort bar, high step"),
+        ColorToken(
+            name: "effortLevel4", dark: "#F4675A", light: "#C2352A",
+            usedFor: "Effort bar, highest step"),
+    ]
+
+    /// The effort step of `level`, clamped to 0...4.
+    public static func effortLevel(_ level: Int) -> ColorToken {
+        effortColors[min(max(level, 0), effortColors.count - 1)]
+    }
+
     /// Every colour asset, in a stable order. `Colors.xcassets` is generated from this.
     public static var allColors: [ColorToken] {
         baseColors + stateColors + builtInAgentColors + customAgentColors + timelineColors
-            + mapColors
+            + mapColors + frameColors + categoryTintColors + effortColors
     }
 
     // 4.4 Typography.
@@ -616,10 +738,20 @@ public enum Tokens {
             name: "badge", monospaced: false, size: 10, weight: .semibold, uppercase: true,
             tracking: 0.5, tabularDigits: false,
             usedFor: "Timeline type badges, status pills, origin badges"),
+        // Design refresh plan, section 3.1: the metric becomes rounded bold (Preen's figures).
         TextStyleToken(
-            name: "metric", monospaced: false, size: 22, weight: .semibold, uppercase: false,
+            name: "metric", monospaced: false, size: 22, weight: .bold, uppercase: false,
             tracking: 0, tabularDigits: true,
-            usedFor: "Metric tiles: \"34%\", \"6.7 GB / 12 GB\""),
+            usedFor: "Metric tiles: \"34%\", \"6.7 GB / 12 GB\"", rounded: true),
+        // Design refresh plan, section 3.1: the page top, with Preen's title values.
+        TextStyleToken(
+            name: "pageTitle", monospaced: false, size: 26, weight: .semibold, uppercase: false,
+            tracking: 0, tabularDigits: false,
+            usedFor: "The title at the top of a page: Dashboard, Runs, Activity", rounded: true),
+        TextStyleToken(
+            name: "pageSubtitle", monospaced: false, size: 13, weight: .regular,
+            uppercase: false, tracking: 0, tabularDigits: false,
+            usedFor: "The line under a page title", colorToken: "textSecondary"),
         TextStyleToken(
             name: "mono", monospaced: true, size: 12, weight: .regular, uppercase: false,
             tracking: 0, tabularDigits: false,
@@ -648,26 +780,51 @@ public enum Tokens {
         public static let m = 12.0
         public static let l = 16.0
         public static let xl = 24.0
-        public static let contentPadding = 20.0
-        public static let cardGap = 12.0
+        /// Design refresh plan, section 3.1: 20 to 24 (Preen's `Gap.l`).
+        public static let contentPadding = 24.0
+        /// Design refresh plan, section 3.1: 12 to 16 (Preen's `Gap.m`).
+        public static let cardGap = 16.0
     }
 
+    /// The row heights of the content stay (design refresh plan, section 2).
     public enum RowHeight {
         public static let timeline = 30.0
         public static let runsList = 56.0
         public static let sidebarActiveRun = 44.0
+        /// The sidebar row before the refresh; views still use it.
         public static let sidebarItem = 28.0
+        /// One row of the refreshed sidebar (Preen's `Metrics.sidebarRow`).
+        public static let sidebarRow = 32.0
+        /// The side of the closed sidebar, a rail of tiles (ruling G2). Not in Preen.
+        public static let sidebarRail = 48.0
         public static let tableRow = 28.0
         public static let postureStrip = 36.0
     }
 
+    /// Corner radii. Values of the design refresh plan, section 3.1, from Preen's `Radius`.
     public enum Radius {
-        public static let card = 10.0
-        public static let pill = 8.0
-        public static let tabPill = 8.0
+        /// Preen's `Radius.tile`.
+        public static let card = 16.0
+        /// A full capsule: larger than half of any control's height. SwiftUI clamps a
+        /// rounded rectangle's radius to half its shorter side, so the ends turn round.
+        public static let capsule = 999.0
+        public static let pill = capsule
+        public static let tabPill = capsule
         public static let iconButton = 8.0
+        /// Preen's `Radius.small`: rows, fields and banners.
+        public static let row = 10.0
+        public static let field = 10.0
         public static let badge = 5.0
         public static let statusSquare = 3.0
+    }
+
+    /// Durations of the frame's motion (design refresh plan, section 3.1). Under Reduce
+    /// Motion there is no animation (`Animation.av`).
+    public enum Motion {
+        /// Hover and selection.
+        public static let hover = 0.18
+        /// A card or row that rises in.
+        public static let riseIn = 0.3
     }
 
     /// Status square: 14 pt square, hollow stroke 1.5 pt (4.3, 4.6).
@@ -720,13 +877,13 @@ public enum Tokens {
     /// `Contents.json` of one colour set, with an Any and a Dark appearance. Components are
     /// written as 8-bit hex strings so no rounding enters. The output is deterministic.
     public static func colorsetJSON(for token: ColorToken) -> String {
-        func components(_ c: HexColor) -> String {
+        func components(_ c: HexColor, _ alpha: Double) -> String {
             func h(_ v: Int) -> String { String(format: "0x%02X", v) }
             return """
                       "color" : {
                         "color-space" : "srgb",
                         "components" : {
-                          "alpha" : "1.000",
+                          "alpha" : "\(String(format: "%.3f", alpha))",
                           "blue" : "\(h(c.blue))",
                           "green" : "\(h(c.green))",
                           "red" : "\(h(c.red))"
@@ -738,7 +895,7 @@ public enum Tokens {
             {
               "colors" : [
                 {
-            \(components(token.lightColor)),
+            \(components(token.lightColor, token.lightAlpha)),
                   "idiom" : "universal"
                 },
                 {
@@ -748,7 +905,7 @@ public enum Tokens {
                       "value" : "dark"
                     }
                   ],
-            \(components(token.darkColor)),
+            \(components(token.darkColor, token.darkAlpha)),
                   "idiom" : "universal"
                 }
               ],

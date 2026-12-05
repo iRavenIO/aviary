@@ -139,6 +139,71 @@ import Testing
         }
     }
 
+    /// Ruling G11: each step of the effort bar reaches 3:1 against the card (WCAG 1.4.11).
+    @Test func effortStepsReachThreeToOne() {
+        for appearance in ["dark", "light"] {
+            for level in 0...4 {
+                let name = "effortLevel\(level)"
+                guard let fg = color(name, appearance), let bg = color("bgCard", appearance)
+                else {
+                    Issue.record("unknown token \(name) or bgCard")
+                    continue
+                }
+                let ratio = HexColor.contrast(fg, bg)
+                #expect(ratio >= 3, "\(appearance): \(name) on bgCard is \(ratio)")
+            }
+        }
+    }
+
+    /// Ruling G11: the field border and the focus ring reach 3:1 against the card and the
+    /// window (WCAG 1.4.11).
+    @Test func fieldBorderAndFocusRingReachThreeToOne() {
+        for appearance in ["dark", "light"] {
+            for fgName in ["fieldBorder", "focusRing"] {
+                for bgName in ["bgCard", "bgWindow"] {
+                    guard let fg = color(fgName, appearance), let bg = color(bgName, appearance)
+                    else {
+                        Issue.record("unknown token \(fgName) or \(bgName)")
+                        continue
+                    }
+                    let ratio = HexColor.contrast(fg, bg)
+                    #expect(ratio >= 3, "\(appearance): \(fgName) on \(bgName) is \(ratio)")
+                }
+            }
+        }
+    }
+
+    /// Design refresh plan, section 3.1: the new surfaces are layered fills. Text keeps
+    /// 4.5:1 on each, laid over the surface it sits on.
+    @Test func textKeepsFourAndAHalfOnTheRefreshSurfaces() {
+        // (fill, the surface under it)
+        let layers = [
+            ("rowHover", "bgCard"), ("rowHover", "bgWindow"), ("selection", "bgSidebar"),
+            ("selection", "bgWindow"), ("sidebarTint", "bgSidebar"), ("glow", "bgWindow"),
+        ]
+        for appearance in ["dark", "light"] {
+            for (fillName, groundName) in layers {
+                guard let fill = Tokens.allColors.first(where: { $0.name == fillName }),
+                    let ground = color(groundName, appearance)
+                else {
+                    Issue.record("unknown token \(fillName) or \(groundName)")
+                    continue
+                }
+                let surface =
+                    appearance == "dark"
+                    ? fill.darkColor.over(ground, opacity: fill.darkAlpha)
+                    : fill.lightColor.over(ground, opacity: fill.lightAlpha)
+                for text in ["textPrimary", "textSecondary"] {
+                    guard let fg = color(text, appearance) else { continue }
+                    let ratio = HexColor.contrast(fg, surface)
+                    #expect(
+                        ratio >= 4.5,
+                        "\(appearance): \(text) on \(fillName) over \(groundName) is \(ratio)")
+                }
+            }
+        }
+    }
+
     @Test func contrastMathMatchesKnownValues() {
         #expect(abs(HexColor.contrast(HexColor("#000000"), HexColor("#FFFFFF")) - 21) < 0.001)
         #expect(abs(HexColor.contrast(HexColor("#777777"), HexColor("#FFFFFF")) - 4.48) < 0.01)
