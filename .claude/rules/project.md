@@ -79,6 +79,23 @@ Still stop and ask, even under this go-ahead:
 - `sudo`, system settings, and any change to the Mac's network that the repository has not
   already documented and tested.
 
+## Cost, time and code quality (owner, 5 December 2026)
+
+The managing session is responsible for token use, run time and code quality. It decides these
+itself and does not ask the owner.
+
+- Cut tasks small: one package, about five files, a target of 80 tool calls. Do not stop a
+  builder that passes the target; cut the next task smaller.
+- A brief names the files, functions and lines, so the builder does not search for them.
+- One review at the end of a stage, of the sensitive files and functions only. A very
+  sensitive task gets a detailed brief and a review of its sensitive part.
+- After a task run the tests of its package. Run the full gate once, at the end of a stage.
+  Mutation checks only for boundary conditions.
+- Builders: the stronger model at medium effort for code; a smaller model for text only
+  (help text, fixtures, documents). This replaces the builder line of 3 December for text.
+- Keep the structure cheap to change: when one change must touch many areas, fix the cause.
+- State the time and tokens of a stage in its report.
+
 ## Fixed rules
 
 - Use the Aviary names everywhere (ADR 0001), never `agentbox` or `ab-`.

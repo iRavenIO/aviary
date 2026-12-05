@@ -543,6 +543,82 @@ Nothing of it was run in the real app or with a real VM; see section 24 of
 `docs/owner-test-plan.md`. Next: stage 2 (MCP allowlist, compact or pause at the act
 mark), then wave 14.
 
+#### Resume point: stage 2 of the context plan (written 5 December 2026)
+
+The owner clears the session and says "continue". Start here. Read
+`.claude/rules/project.md` first: its section "Cost, time and code quality" says how the
+managing session works from now on (small tasks, one review per stage, one gate per stage).
+
+State. HEAD on the remote is `fd2fc83` plus the commit that holds this text. Amendments C46
+and C47 and the "Stage 2 plan" in `docs/plans/context-plan.md` are committed. The code of
+stage 2 is in the working tree and is NOT committed: it has had no independent review and
+no full gate. Do not commit it before both.
+
+In the tree, by task (notes of each builder are in `.build/`, which is not committed and
+may be gone; the list below is enough to go on):
+
+| Task | What it built | Main files |
+|---|---|---|
+| CTX2-CFG | key `run.agent.mcp.allow`, `run.context.atAct` takes `compact` and `pause`, XPC protocol 20, `TypeContextCommandRequest` and `Reply`, `SuggestionID.passedActMark` (a client may not report it) | `schemas/defs-v1.schema.json`, `daemon/aviaryd/Config/`, `Config/Meaning/McpChecks.swift`, `shared/AviaryKit/.../XPC/ContextCommandTypes.swift`, `Daemon/Service/ProjectSettings.swift`, `tests/fixtures/config/mcp-allow/` |
+| CTX2-MCP | the allowlist as a generated file sent in `ConfigureRun.homeFiles` and the launch arguments `--strict-mcp-config --mcp-config` | `daemon/aviaryd/Runs/McpConfig.swift`, `RunParts.swift` (`mcpStart`), `Images/AgentDefinitionContext.swift` (`mcpArguments(file:)`), `apps/Aviary/Resources/agents/claude-code.json` |
+| CTX2-ACT | the daemon types `compact` or `clear`, the act mark at a turn end, the pause at the mark, the `advisor` event `passedActMark` | `Telemetry/TerminalFanOut.swift` (`type(_:)`, `admitFrame`), `Runs/StandbyClock.swift` (`claimTyping`, `inputArrived`), `Runs/RunCoordinator.swift` (`typeContextCommand`, `pauseAtActMark`), `Runs/ActMark.swift`, `AviaryKit/Models/ContextAdvice.swift` (`actMark`), `Telemetry/AdviceLedger.swift` (`recordAct`), `Daemon/Service/LiveAdvice.swift` (`LiveActMarkParts`), the hook in `LiveServeServices.swift` |
+
+Not built yet: CTX2-APP (the allow list editor and the `atAct` values in the run settings,
+the Context tab text, trace rows for the act events) and CTX2-CLI (`--mcp-allow`,
+`aviary context <run> compact|clear` through `typeContextCommand`, the wording of the
+`passedActMark` row in `cli/aviary/Run/ContextAdviceView.swift`, `docs/cli-reference.md`).
+
+Open findings the review must settle:
+
+1. The XPC call `typeContextCommand` trusts the standby clock alone. The record sink closes
+   the clock's turn on any `end_turn`, also a subagent's, so a client could type between a
+   subagent's end and the main agent's next request. The act mark is protected
+   (`ActMark.mainTurnEnd` needs the newest `context` event to be the main turn end); give the
+   XPC path the same check or record why not.
+2. `Daemon/Service/LiveServeServices.swift` now writes setting keys four levels deep
+   (`run.agent.mcp.allow`). Review the writer.
+3. `LiveAdvice.ruleEvents` reads at most 200,000 events; in a longer run the act never
+   happens (fail closed). Decide: accept and record, or read the newest events.
+4. The `ActMark` state of a run is not forgotten when the run ends.
+
+Checked by the managing session on the tree as it is (one build, 5 December 2026):
+`swift build --build-tests` 0; AviaryKitTests 221, AviaryRunsTests 365, AviaryTelemetryTests
+214, AviaryGatewayTests 140, AviarydTests 269, AviaryImagesTests 276, AviaryConfigTests 362,
+AviaryCLITests 368, all passed. Not run: the full gate (Go, lint, Xcode, the app tests, the
+other Swift suites), `make cli-reference-check`, anything in the real app or a VM.
+
+Mutation checks of CTX2-ACT: 24 are listed in `.build/ctx2-mutate.py` (it now has a limit
+of 420 s per mutation). 10 each made their tests fail (5 of the clock, 1 of the gate, 4 of
+the fan-out). "fan-out: daemon typing already" hung, once for 3 h 45 min before the limit
+existed, on `TerminalFanOutTypeTests.framesWaitWhileTheDaemonTypes`; the test's `HeldLink`
+now stops after 2,500 rounds, and that mutation must be run again. 13 were not run (the
+coordinator, the act mark and the ledger ones). Run only the boundary ones that are left. Never run two mutation runs or two builds at
+the same time: both write the same source files. After any mutation run check that the
+source holds every original line (the script's `M` list gives them).
+
+Next steps, in order:
+
+1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%).
+2. One read-only review of the sensitive parts only: the seven places the table names for
+   CTX2-ACT, `McpConfig.swift`, and the settings writer. All findings go to one builder in
+   one message.
+3. CTX2-APP and CTX2-CLI as small tasks (the CLI help text and `docs/cli-reference.md` may
+   go to a smaller model).
+4. The full gate once (`zsh .build/w6-gate.sh <tag>`; read every line, the script exits 0
+   even when a step fails), `AviaryConfigTests`, then commit and push. No tag.
+5. Stage 2 state here, in the plan and as section 25 of `docs/owner-test-plan.md` (guessed
+   facts G1 to G7 are not verified; the agent can change the allowlist file in its own
+   home). Report the stage with its time and tokens.
+6. Three structure fixes before wave 14: the XPC protocol number in one place (9 test files
+   assert it today), one table of setting keys that the app and the CLI both read, and a
+   short map file per area so builders do not search.
+7. Wave 14, context stages 3 and 4, waves 15 and 16.
+
+Measured on 5 December 2026 over 375 agents (3,164 minutes): the model thinking and
+writing 53%, running tests 31%, compiling 8%, searching the code 7%; reviews were 20% of
+the time; 47 of 463 agents passed 100 tool calls; a commit touched 37 files in 6.6 areas
+on average. The scripts are `.build/usage-scan.py` and `.build/activity-scan.py`.
+
 ### Next steps, in order
 
 1. After the restart: `git status`, `git log -1`, `df -g /`, `uptime`, then `make m1-gate` once to prove the tree still builds (about 15 minutes). The scratchpad of the old session is gone: make the specification text again (`pdftotext -layout docs/agentbox-build-specification-r2.pdf <scratchpad>/spec.txt`) before starting a builder, and write a new builder brief from `docs/plans/builder-rules.md` and "How to run a helper" below.
