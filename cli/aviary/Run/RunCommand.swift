@@ -33,7 +33,8 @@ struct RunCommand: ContextCommand {
         help: ArgumentHelp(
             "The agent to run, by its id. `aviary <agent> run` names it "
                 + "first.",
-            valueName: "id"))
+            valueName: "id"),
+        completion: .agentIds)
     var agent: String = AgentCatalog.defaultAgent
     @Option(
         name: [.customShort("P"), .long],

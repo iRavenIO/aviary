@@ -36,7 +36,8 @@ struct ImageBuildCommand: ContextCommand {
         name: [.customShort("a"), .long],
         help: ArgumentHelp(
             "The agent whose image is built. Only claude-code in this version.",
-            valueName: "id"))
+            valueName: "id"),
+        completion: .agentIds)
     var agent: String = AgentOption.firstVersionAgent
 
     func perform(in context: CLIContext) async -> Int32 {

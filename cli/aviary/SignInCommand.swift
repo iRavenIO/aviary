@@ -84,7 +84,8 @@ struct SignInCommand: ContextCommand {
 
     @Option(
         name: .long,
-        help: ArgumentHelp("The agent to sign in to. Default: claude-code.", valueName: "id"))
+        help: ArgumentHelp("The agent to sign in to. Default: claude-code.", valueName: "id"),
+        completion: .agentIds)
     var agent: String = "claude-code"
 
     @Option(

@@ -35,6 +35,7 @@ SUBCOMMANDS:
   reference               Print the reference of every command, or of one, as Markdown.
   activity                List the events of all runs, newest first.
   network                 List the hosts the runs of all agents reached.
+  completion              Print or install the shell completion script for zsh, bash or fish.
 
   See 'aviary help <subcommand>' for detailed help.
 ```
@@ -744,6 +745,56 @@ OPTIONS:
   --json                  Print JSON in place of the table.
   --blocked               Only the hosts with at least one blocked request.
   --limit <n>             The most network events to read, 1 to 2000 (default 2000).
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary completion
+
+```text
+OVERVIEW: Print or install the shell completion script for zsh, bash or fish.
+
+aviary completion zsh prints the script. aviary completion install writes it to the completion
+folder of Aviary's own folder and prints the one line to add to your shell's startup file. It never
+changes a startup file.
+
+USAGE: aviary completion <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  show (default)          Print the completion script of a shell.
+  install                 Write the completion script and print the line for the startup file.
+
+  See 'aviary help completion <subcommand>' for detailed help.
+```
+
+## aviary completion show
+
+```text
+OVERVIEW: Print the completion script of a shell.
+
+USAGE: aviary completion show <shell>
+
+ARGUMENTS:
+  <shell>                 The shell: zsh, bash or fish. (values: zsh, bash, fish)
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary completion install
+
+```text
+OVERVIEW: Write the completion script and print the line for the startup file.
+
+USAGE: aviary completion install [--shell <shell>]
+
+OPTIONS:
+  --shell <shell>         The shell: zsh, bash or fish. Default: the one $SHELL names.
   --version               Show the version.
   -h, --help              Show help information.
 ```

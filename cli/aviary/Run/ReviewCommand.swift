@@ -61,7 +61,9 @@ struct ReviewCommand: ContextCommand {
         commandName: "review",
         abstract: "Open the Review window of a run, or list the runs with changes.")
 
-    @Argument(help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"))
+    @Argument(
+        help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"),
+        completion: .runIds)
     var runId: String?
 
     @Flag(help: "List the finished runs that have changes, newest first.")

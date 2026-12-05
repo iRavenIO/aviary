@@ -69,7 +69,7 @@ struct SettingsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "List a run's settings: key, value, level and whether it can be saved.")
 
-        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"), completion: .runIds)
         var runId: String
 
         @Flag(
@@ -169,14 +169,15 @@ struct SettingsCommand: ParsableCommand {
         /// `aviary run --block-country none` does for one run.
         static let noCountry = RunCommand.noCountry
 
-        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"), completion: .runIds)
         var runId: String
 
         @Argument(
             help: ArgumentHelp(
                 "The key, such as vm.cpus, agent.model or filesystem.volumes. `aviary settings "
                     + "list` shows which keys can be saved.",
-                valueName: "key"))
+                valueName: "key"),
+            completion: .settingKeys)
         var key: String
 
         @Argument(
@@ -237,13 +238,14 @@ struct SettingsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Remove a setting from the run's project file. It holds from the next start.")
 
-        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"), completion: .runIds)
         var runId: String
 
         @Argument(
             help: ArgumentHelp(
                 "The key, such as vm.cpus. The level below the project applies again.",
-                valueName: "key"))
+                valueName: "key"),
+            completion: .settingKeys)
         var key: String
 
         func perform(in context: CLIContext) async -> Int32 {

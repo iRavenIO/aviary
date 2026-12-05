@@ -183,7 +183,8 @@ extension ImageCommand {
             name: [.customShort("a"), .long],
             help: ArgumentHelp(
                 "The agent whose image is shown. Only claude-code in this version.",
-                valueName: "id"))
+                valueName: "id"),
+            completion: .agentIds)
         var agent: String = AgentOption.firstVersionAgent
 
         func perform(in context: CLIContext) async -> Int32 {
@@ -298,7 +299,8 @@ extension ImageCommand {
         @Argument(
             help: ArgumentHelp(
                 "The id of the build. Default: the latest build of the project's image.",
-                valueName: "build"))
+                valueName: "build"),
+            completion: .buildIds)
         var buildID: String?
 
         @Flag(

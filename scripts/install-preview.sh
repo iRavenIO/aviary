@@ -50,6 +50,7 @@ ln -sfn "$wrapper" "$link"
 echo "install-preview: installed $target"
 echo "install-preview: $link points at $wrapper"
 echo "install-preview: open the app once; it writes the wrapper and starts its daemon."
+echo "install-preview: to turn on shell completion, run: aviary completion install"
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *) echo "install-preview: $HOME/.local/bin is not on your PATH; add it to use 'aviary'." >&2 ;;

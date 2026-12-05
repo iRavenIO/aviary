@@ -73,7 +73,7 @@ struct ContextUseCommand: ContextCommand {
     /// The most event pages read; a daemon that keeps saying "more" cannot hold the command.
     static let maxPages = 1000
 
-    @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"))
+    @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"), completion: .runIds)
     var runId: String
 
     @Argument(

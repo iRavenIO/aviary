@@ -115,7 +115,7 @@ struct AviaryCommand: ParsableCommand {
             PsCommand.self, StopCommand.self, AttachCommand.self, CredentialCommand.self,
             ReviewCommand.self, SettingsCommand.self, ContextUseCommand.self,
             SignInCommand.self, ReferenceCommand.self, ActivityCommand.self,
-            NetworkCommand.self,
+            NetworkCommand.self, CompletionCommand.self,
         ])
 }
 
@@ -123,7 +123,16 @@ struct AviaryCommand: ParsableCommand {
 enum AviaryCLI {
     /// Runs `aviary` with `arguments` (without the program name) in `context` and returns the
     /// exit status: 0 valid, 78 invalid configuration, 64 usage, 70 any other failure.
-    static func run(arguments: [String], context: CLIContext) async -> Int32 {
+    /// `completion` is the source of live values for the shell's completion call; nil is the
+    /// daemon of `context`.
+    static func run(
+        arguments: [String], context: CLIContext, completion: CompletionSource? = nil
+    ) async -> Int32 {
+        // The shell's completion call: quiet, fast, and status 0 whatever happens.
+        if CompletionValues.isCompletionCall(arguments) {
+            return await CompletionValues.answer(
+                arguments, context: context, source: completion ?? .live(context: context))
+        }
         // A secret option is refused with its reason wherever it stands, even before the slot.
         if let status = CredentialCommand.Set.refuseSecretOptions(in: arguments, context: context) {
             return status

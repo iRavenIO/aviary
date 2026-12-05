@@ -7,7 +7,9 @@ struct StopCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "stop", abstract: "Stop a run.")
 
-    @Argument(help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"))
+    @Argument(
+        help: ArgumentHelp("The id of the run, as `aviary ps` shows it.", valueName: "run"),
+        completion: .runIds)
     var runId: String
 
     /// An id is short printable text. Anything else is refused before the daemon sees it.
