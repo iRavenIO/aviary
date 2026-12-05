@@ -1750,11 +1750,13 @@ the agent's API gives none; the mark shows only when prices are there.
 Install the build first. From the repository root:
 
 ```sh
-scripts/reinstall-preview.sh
+scripts/reinstall-preview.sh --from .build/installer/phase-c/Aviary.app
 ```
 
-It quits the app, removes a background service that was left behind, builds, replaces
-`~/Applications/Aviary.app` and opens it. It keeps the images, runs and settings of the
+It quits the app, removes a background service that was left behind, replaces
+`~/Applications/Aviary.app` with the build that passed the gate of phases A to C (kept in
+`.build/installer/phase-c`, so later work in the tree does not change it) and opens it.
+Without `--from` it builds the tree as it is now. It keeps the images, runs and settings of the
 preview. With `--wipe-data` it also deletes `~/.aviary-preview` and
 `~/Library/Application Support/Aviary Preview`, so the base image must be built again.
 

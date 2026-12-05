@@ -7,15 +7,26 @@
 # too: ~/.aviary-preview and ~/Library/Application Support/Aviary Preview. It never touches
 # ~/.aviary or ~/Library/Application Support/Aviary.
 #
-# Usage, from the repository root: scripts/reinstall-preview.sh [--wipe-data]
+# With --from <Aviary.app> it installs a build that was kept, and builds nothing.
+#
+# Usage, from the repository root: scripts/reinstall-preview.sh [--wipe-data] [--from <app>]
 set -eu
 
 wipe=no
-case "${1:-}" in
-  "") ;;
-  --wipe-data) wipe=yes ;;
-  *) echo "usage: scripts/reinstall-preview.sh [--wipe-data]" >&2; exit 64 ;;
-esac
+from=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wipe-data) wipe=yes; shift ;;
+    --from)
+      [ $# -ge 2 ] || { echo "reinstall-preview: --from needs the path of a built app" >&2; exit 64; }
+      from=$2; shift 2 ;;
+    *) echo "usage: scripts/reinstall-preview.sh [--wipe-data] [--from <Aviary.app>]" >&2; exit 64 ;;
+  esac
+done
+if [ -n "$from" ] && [ ! -d "$from/Contents/MacOS" ]; then
+  echo "reinstall-preview: $from is not a built app" >&2
+  exit 1
+fi
 
 target="$HOME/Applications/Aviary.app"
 binary="$target/Contents/MacOS/Aviary"
@@ -58,7 +69,12 @@ if [ "$wipe" = yes ]; then
   done
 fi
 
-echo "reinstall-preview: building and installing"
-make install-preview
+if [ -n "$from" ]; then
+  echo "reinstall-preview: installing the kept build $from"
+  AVIARY_BUILT=$(cd "$from" && pwd) scripts/install-preview.sh
+else
+  echo "reinstall-preview: building and installing"
+  make install-preview
+fi
 open "$target"
 echo "reinstall-preview: done"

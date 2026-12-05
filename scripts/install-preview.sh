@@ -9,7 +9,8 @@
 # Usage, from the repository root, after `make app`: scripts/install-preview.sh
 set -euo pipefail
 
-built=".build/xcode/Build/Products/Debug/Aviary.app"
+# AVIARY_BUILT names another built app, for a kept build (scripts/reinstall-preview.sh --from).
+built="${AVIARY_BUILT:-$PWD/.build/xcode/Build/Products/Debug/Aviary.app}"
 target="$HOME/Applications/Aviary.app"
 wrapper="$HOME/.aviary-preview/bin/aviary"
 link="$HOME/.local/bin/aviary"
@@ -33,7 +34,7 @@ if [ -e "$link" ] && [ ! -L "$link" ]; then
   exit 1
 fi
 bundle_id() { /usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null || true; }
-if [ -e "$target" ] && [ "$(bundle_id "$target")" != "$(bundle_id "$PWD/$built")" ]; then
+if [ -e "$target" ] && [ "$(bundle_id "$target")" != "$(bundle_id "$built")" ]; then
   echo "install-preview: $target is another app. It is left alone." >&2
   exit 1
 fi
