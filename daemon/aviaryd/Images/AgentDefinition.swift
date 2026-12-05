@@ -31,6 +31,9 @@ public struct AgentDefinition: Sendable, Equatable {
     /// The `context` block of `docs/plans/context-plan.md` section 4 (amendment C45). Nil when
     /// the definition has none: the agent then has no context size control.
     public let context: Context?
+    /// The `credentials` block (wave 14 ruling N1): the agent's sign-in ways. Empty when the
+    /// definition has none.
+    public let credentials: [SignInSlot]
 
     /// The most `persist` entries (ruling T15).
     public static let maxPersistEntries = PersistEntry.maxEntries
@@ -181,9 +184,11 @@ public struct AgentDefinition: Sendable, Equatable {
 
     public init(
         id: String, name: String, command: String, install: Install, launch: Launch? = nil,
-        persist: [String] = [], rules: [String] = [], context: Context? = nil
+        persist: [String] = [], rules: [String] = [], context: Context? = nil,
+        credentials: [SignInSlot] = []
     ) {
         self.context = context
+        self.credentials = credentials
         self.launch = launch
         self.persist = persist
         self.rules = rules
@@ -239,7 +244,8 @@ public struct AgentDefinition: Sendable, Equatable {
             launch: try launch(top["launch"]),
             persist: try persist(top["persist"]),
             rules: try top["rules"].map { try strings($0, path: "rules") } ?? [],
-            context: try contextBlock(top["context"])
+            context: try contextBlock(top["context"]),
+            credentials: try signInBlock(top["credentials"])
         )
     }
 

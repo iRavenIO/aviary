@@ -22,9 +22,12 @@
     },
     "guests": ["linux", "macos"],
     "credentials": [
-        { "slot": "anthropic", "choices": [
-            { "env": "ANTHROPIC_API_KEY", "header": "x-api-key", "format": "{secret}" },
-            { "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}" }
+        { "slot": "anthropic", "hosts": ["api.anthropic.com"], "choices": [
+            { "id": "api-key", "title": "API key", "env": "ANTHROPIC_API_KEY", "header": "x-api-key", "format": "{secret}",
+              "setup": "paste", "hint": "Paste an API key from the Anthropic console." },
+            { "id": "subscription", "title": "Claude subscription", "env": "CLAUDE_CODE_OAUTH_TOKEN", "header": "authorization", "format": "Bearer {secret}",
+              "setup": { "hostCommand": ["claude", "setup-token"], "tokenPrefix": "sk-ant-oat01-" },
+              "hint": "Sign in once on this Mac with your Claude subscription; Aviary keeps the token." }
         ] }
     ],
     "rules": ["anthropic-messages", "anthropic-account"],

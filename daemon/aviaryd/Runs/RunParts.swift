@@ -375,48 +375,61 @@ public protocol RunAgentCatalog: Sendable {
 /// carries its placeholder for each header form (survey G20).
 public struct RunAgentCredential: Sendable, Equatable {
     public struct Choice: Sendable, Equatable {
+        /// The way's id from the definition, for example `api-key`.
+        public var id: String
+        /// The name shown to the person.
+        public var title: String
         /// The variable the agent reads, for example `ANTHROPIC_API_KEY`.
         public var environment: String
         /// The header, lower case.
         public var header: String
         /// `<prefix>{secret}`.
         public var format: String
+        public var setup: AgentDefinition.SignInSetup
+        public var hint: String?
 
-        public init(environment: String, header: String, format: String) {
+        public init(
+            id: String = "", title: String = "", environment: String, header: String,
+            format: String, setup: AgentDefinition.SignInSetup = .paste, hint: String? = nil
+        ) {
+            self.id = id
+            self.title = title
             self.environment = environment
             self.header = header.lowercased()
             self.format = format
+            self.setup = setup
+            self.hint = hint
+        }
+
+        init(_ choice: AgentDefinition.SignInChoice) {
+            self.init(
+                id: choice.id, title: choice.title, environment: choice.env,
+                header: choice.header, format: choice.format, setup: choice.setup,
+                hint: choice.hint)
         }
     }
 
     public var slot: String
+    /// The hosts the slot is for, from the definition.
+    public var hosts: [String]
     public var choices: [Choice]
 
-    public init(slot: String, choices: [Choice]) {
+    public init(slot: String, hosts: [String] = [], choices: [Choice]) {
         self.slot = slot
+        self.hosts = hosts
         self.choices = choices
+    }
+
+    /// What the definition's `credentials` block gives (wave 14 ruling N1).
+    public static func from(_ definition: AgentDefinition) -> [RunAgentCredential] {
+        definition.credentials.map {
+            RunAgentCredential(slot: $0.slot, hosts: $0.hosts, choices: $0.choices.map(Choice.init))
+        }
     }
 
     /// The variable for a slot whose header and format are these, or nil.
     public func environment(header: String, format: String) -> String? {
         choices.first { $0.header == header.lowercased() && $0.format == format }?.environment
-    }
-
-    /// Spec is silent: `AgentDefinition` does not read the `credentials` block yet, so the
-    /// block of the built-in Claude Code definition (`agents/claude-code.json`) is copied here.
-    public static func builtIn(agentId: String) -> [RunAgentCredential] {
-        guard agentId == "claude-code" else { return [] }
-        return [
-            RunAgentCredential(
-                slot: "anthropic",
-                choices: [
-                    Choice(
-                        environment: "ANTHROPIC_API_KEY", header: "x-api-key", format: "{secret}"),
-                    Choice(
-                        environment: "CLAUDE_CODE_OAUTH_TOKEN", header: "authorization",
-                        format: "Bearer {secret}"),
-                ])
-        ]
     }
 }
 

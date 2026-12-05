@@ -74,7 +74,19 @@ final class GatewayRig: @unchecked Sendable {
             records: binding)
         world = World(
             gateways: gateways,
-            agentCredentials: RunAgentCredential.builtIn(agentId: "claude-code"))
+            agentCredentials: [
+                RunAgentCredential(
+                    slot: "anthropic", hosts: ["api.anthropic.com"],
+                    choices: [
+                        .init(
+                            id: "api-key", title: "API key", environment: "ANTHROPIC_API_KEY",
+                            header: "x-api-key", format: "{secret}"),
+                        .init(
+                            id: "subscription", title: "Claude subscription",
+                            environment: "CLAUDE_CODE_OAUTH_TOKEN", header: "authorization",
+                            format: "Bearer {secret}"),
+                    ])
+            ])
         if storeSecret {
             try await credentials.set(
                 slot: SlotName("anthropic"), label: "Anthropic",

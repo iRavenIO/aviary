@@ -649,7 +649,7 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
         return RunAgentLaunch(
             displayName: definition.name, argv: definition.launchArgv,
             persist: definition.persist,
-            credentials: RunAgentCredential.builtIn(agentId: definition.id),
+            credentials: RunAgentCredential.from(definition),
             rules: AgentRules.builtIn(definition.rules),
             skipPermissionsArgs: definition.launch?.skipPermissionsArgs ?? [],
             resumeArgs: definition.launch?.resumeArgs,
