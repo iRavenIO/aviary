@@ -636,8 +636,23 @@ State of the premium plan (keep this list current):
   frame `set-credential`). Open: A7 (the 403 of remote managed settings, waits for the rule
   `anthropic-account`, B13). Known limits of the reviews: copies of a secret in a request
   string are not wiped (as before); the real Keychain was never read.
-- Phase B, the look: D1 (tokens) done. Next D2 (shared components, with B+1), D3 (sidebar),
-  D4 and D5 (pages and the run detail, with B+3), D6 and B+2 (leftovers, busy states).
+- Phase B, the look: D1 (tokens), D2 (shared components, with B+1), D3 (sidebar with groups,
+  tiles and the rail) and D4 (Dashboard, Images, Settings, Setup, menu bar) are done and
+  pushed. Next D5 in three tasks: (a) run list, run header, Terminal tab in one framed card,
+  shell panel; (b) the session panel with model, context use and the effort bar on top and
+  the rest in closed groups, fields with borders in the Settings tab and "Allow host", the
+  cost mark; (c) Preen's map in the Network tab and the Context tab's meter and row cards.
+  Then D6 and B+2 (Review, leftovers, busy states) and amendment C55 for the changed spec
+  values (sections 4.1 to 4.5, 5.1).
+- Open for B+2 (G9), from the builders' reports: `ClearRunsModel` should give the tone of
+  its result; `CredentialsModel` needs a success text after save, link and sign-out, and
+  should tell an error from a notice; `SetupModel` needs a "checking" state.
+- The cost mark needs prices. No agent definition holds them. Ruling: an optional field in
+  the definition; the mark shows only where it is filled; fill it from published prices
+  after checking them, never from memory.
+- Known: render images cannot draw a spinner (`ProgressView`), so a busy pill looks empty in
+  them. The Setup window and the credential row cards have no render image. `CategoryTint`
+  has no green; Runs uses teal.
 - Phases C to F: not started.
 - No full gate has run since the premium plan began. Section 29 of the test plan holds the
   owner's steps for phase A.
