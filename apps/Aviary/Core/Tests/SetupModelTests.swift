@@ -198,6 +198,30 @@ import Testing
         #expect(made.ways.map(\.id) == ["api-key"])
     }
 
+    @MainActor @Test func checkingIsTrueOnlyWhileTheCheckRuns() async {
+        let creds = FakeCredentialsClient()
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = makeModel()
+        await app.start()
+        #expect(app.service.isRunning)
+        let setup = SetupModel(
+            app: app, client: creds, wrapper: nil,
+            link: URL(fileURLWithPath: "/nonexistent/aviary"), agents: [claude],
+            defaults: defaults)
+        let box = CheckingBox()
+        creds.duringList = { await MainActor.run { box.value = setup.isChecking } }
+        #expect(!setup.isChecking)
+        await setup.refresh()
+        #expect(box.value == true)
+        #expect(!setup.isChecking)
+        // A failed check also ends the flag.
+        creds.failList = true
+        await setup.refresh()
+        #expect(setup.credentialCheckFailed)
+        #expect(!setup.isChecking)
+    }
+
     @Test func theAgentStepComesFirstAndBlocksTheImageAndCredentialSteps() {
         let rows = allSteps(agent: nil)
         #expect(rows.map(\.id) == [.agent, .service, .baseImage, .credential, .command])
@@ -284,4 +308,9 @@ import Testing
         #expect(SetupModel.builtInAgents(folder: folder).map(\.id) == ["a-agent", "b-agent"])
         #expect(SetupModel.builtInAgents(folder: nil).map(\.id) == ["claude-code"])
     }
+}
+
+/// What a fake saw of the model while its call was open.
+@MainActor private final class CheckingBox {
+    var value: Bool?
 }

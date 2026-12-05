@@ -82,6 +82,9 @@ public final class SetupModel {
     public private(set) var ways: SignInWaysReply?
     /// True when the last credential call failed.
     public private(set) var credentialCheckFailed = false
+    /// True while `refresh` runs (premium plan ruling G9: a check shows that it is working).
+    public private(set) var isChecking = false
+    @ObservationIgnored private var runningChecks = 0
     /// Set once the launch decision was taken, so Setup opens by itself at most once per launch.
     public var launchHandled = false
 
@@ -156,6 +159,13 @@ public final class SetupModel {
 
     /// Asks the daemon for the slots and looks at the link.
     public func refresh() async {
+        // A count, so a check that ends while another one runs does not clear the flag.
+        runningChecks += 1
+        isChecking = true
+        defer {
+            runningChecks -= 1
+            isChecking = runningChecks > 0
+        }
         commandLinked = Self.resolves(link: link, to: wrapper)
         guard let client, app.service.isRunning else { return }
         do {

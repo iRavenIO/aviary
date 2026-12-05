@@ -28,6 +28,13 @@ public final class CredentialsModel: SignInTokenSink {
     public private(set) var pendingRemovalWay: SignInWay?
     /// One sentence, or nil.
     public private(set) var errorText: String?
+    /// The tone of `errorText`: `.failure` when an action failed, `.notice` when nothing was
+    /// done and the person only has to act (an empty field). Read it only while `errorText`
+    /// is set.
+    public private(set) var errorTone: ActionTone = .failure
+    /// One sentence after a save, link or removal that worked, or nil. It names the way's
+    /// title or the slot, never a secret. Cleared when a new action starts or a form opens.
+    public private(set) var successText: String?
     public private(set) var isBusy = false
     /// The id of the link way being chosen while its call runs, or nil (premium plan A4b).
     public private(set) var linkingWayId: String?
@@ -55,7 +62,7 @@ public final class CredentialsModel: SignInTokenSink {
         do {
             credentials = try await client.listCredentials()
         } catch {
-            errorText = Self.sentence(error, redacting: nil)
+            showError(Self.sentence(error, redacting: nil))
         }
         if let waysClient {
             do {
@@ -84,6 +91,7 @@ public final class CredentialsModel: SignInTokenSink {
         guard !isBusy else { return }
         secret = ""
         errorText = nil
+        successText = nil
         way = next
     }
 
@@ -110,9 +118,10 @@ public final class CredentialsModel: SignInTokenSink {
         let request = Self.request(for: way)
         guard let client, !isBusy else { return }
         let typed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        successText = nil
         guard !typed.isEmpty else {
             secret = ""
-            errorText = "Type the secret first. Nothing was stored."
+            showError("Type the secret first. Nothing was stored.", tone: .notice)
             return
         }
         var bytes = Data(typed.utf8)
@@ -128,8 +137,10 @@ public final class CredentialsModel: SignInTokenSink {
             _ = try await client.setCredential(request, secret: bytes)
             self.way = nil
             await refresh()
+            // Built from the way's title only, never from the typed text.
+            successText = "\(way.title) is stored."
         } catch {
-            errorText = Self.sentence(error, redacting: typed)
+            showError(Self.sentence(error, redacting: typed))
         }
     }
 
@@ -141,6 +152,8 @@ public final class CredentialsModel: SignInTokenSink {
         // A found token is not thrown away because another call is open: it waits for that call.
         await waitUntilIdle()
         isBusy = true
+        // The sign-in area shows its own result line for a found token.
+        successText = nil
         defer { setIdle() }
         do {
             _ = try await client.setCredential(Self.request(for: way), secret: token)
@@ -150,7 +163,7 @@ public final class CredentialsModel: SignInTokenSink {
             return nil
         } catch {
             let text = Self.sentence(error, redactingBytes: token)
-            errorText = text
+            showError(text)
             return text
         }
     }
@@ -165,6 +178,7 @@ public final class CredentialsModel: SignInTokenSink {
         secret = ""
         self.way = nil
         errorText = nil
+        successText = nil
         isBusy = true
         linkingWayId = way.id
         defer {
@@ -179,12 +193,19 @@ public final class CredentialsModel: SignInTokenSink {
             if let client, let listed = try? await client.listCredentials() {
                 credentials = listed
             }
+            // A failed read comes back as the way's note, which its row shows; only a clean
+            // answer is a success.
+            if note(of: way.id) == nil { successText = "\(way.title) is linked." }
         } catch {
             let text = Self.sentence(error, redacting: nil)
             // The daemon keeps the sentence of a failed read as the way's note: list again so
             // the row shows it, and do not repeat it under the rows.
             await refresh()
-            errorText = note(of: way.id) == text ? nil : text
+            if note(of: way.id) == text {
+                errorText = nil
+            } else {
+                showError(text)
+            }
         }
     }
 
@@ -234,17 +255,26 @@ public final class CredentialsModel: SignInTokenSink {
     /// Removes the slot that was asked about.
     public func confirmRemove() async {
         guard let client, let slot = pendingRemoval, !isBusy else { return }
+        let title = pendingRemovalWay?.title
         pendingRemoval = nil
         pendingRemovalWay = nil
+        successText = nil
         isBusy = true
         defer { setIdle() }
         do {
             _ = try await client.removeCredential(slot)
             errorText = nil
             await refresh()
+            successText = title.map { "\($0) is removed." } ?? "The secret in \(slot) is removed."
         } catch {
-            errorText = Self.sentence(error, redacting: nil)
+            showError(Self.sentence(error, redacting: nil))
         }
+    }
+
+    /// Shows one sentence under the rows with its tone.
+    private func showError(_ text: String, tone: ActionTone = .failure) {
+        errorTone = tone
+        errorText = text
     }
 
     /// One sentence for the person. The text of a daemon error is used, with the secret taken

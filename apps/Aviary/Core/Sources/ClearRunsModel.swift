@@ -2,6 +2,12 @@ import AviaryKit
 import Foundation
 import Observation
 
+/// The tone of the one line that says how an action ended (premium plan ruling G9): it went
+/// well, it failed, or there is only something to note. The view maps it to its result line.
+public enum ActionTone: String, Sendable, Equatable, CaseIterable {
+    case success, failure, notice
+}
+
 /// A delete that failed, with the text the page shows. The Settings page throws it when the
 /// app model's delete returns false, carrying the model's own error text.
 public struct ClearRunsFailure: Error, Equatable {
@@ -95,6 +101,14 @@ public final class ClearRunsModel {
             }
             return text
         }
+    }
+
+    /// The tone of `statusText` once the work ended; nil while idle or working. Any failed
+    /// delete makes it a failure; nothing deleted and nothing failed is only a notice.
+    public var resultTone: ActionTone? {
+        guard case .finished(let deleted, let failed, _) = phase else { return nil }
+        if failed > 0 { return .failure }
+        return deleted > 0 ? .success : .notice
     }
 
     /// Deletes every ended run of `runs`, one after another, then refreshes the list. A call

@@ -13,6 +13,8 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
     var failRemove = false
     /// Runs inside `setCredential`, to see the model while the call is open.
     var duringSet: (@Sendable () async -> Void)?
+    /// Runs inside `listCredentials`, to see a model while the call is open.
+    var duringList: (@Sendable () async -> Void)?
     private(set) var listCalls = 0
     private(set) var sets: [(request: SetCredentialRequest, secret: Data)] = []
     private(set) var removed: [String] = []
@@ -27,7 +29,8 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
     private(set) var waysRequests: [SignInWaysRequest] = []
 
     func listCredentials() async throws -> [CredentialSummary] {
-        try lock.withLock {
+        await duringList?()
+        return try lock.withLock {
             listCalls += 1
             if failList { throw AviaryError(.internal, message: "List failed.") }
             return slots
@@ -188,8 +191,9 @@ struct CredentialsModelTests {
         #expect(model.secret.isEmpty)
         let text = model.errorText ?? ""
         #expect(!text.isEmpty)
-        #expect(!text.contains(Self.token))
-        #expect(!text.contains("SECRET-VALUE"))
+        // Bools, so a failure prints no text that could hold the secret.
+        let leaked = text.contains(Self.token) || text.contains("SECRET-VALUE")
+        #expect(!leaked)
         #expect(model.way?.id == "subscription")
         #expect(!model.isBusy)
     }
@@ -353,6 +357,124 @@ struct CredentialsModelTests {
         let model = CredentialsModel(client: client)
         await model.link(Self.subscriptionWay)
         #expect(client.waysRequests.isEmpty)
+    }
+
+    // MARK: The result line (premium plan ruling G9)
+
+    /// Whether any text the model shows holds the secret or a part of it. A Bool, so a failed
+    /// expectation prints no secret.
+    private static func leaks(_ model: CredentialsModel) -> Bool {
+        let texts = [model.successText, model.errorText, model.secret].compactMap { $0 }
+        return texts.contains { $0.contains(token) || $0.contains("SECRET-VALUE") }
+    }
+
+    @Test func aSaveThatWorksSaysSoWithoutTheSecret() async {
+        let client = FakeCredentialsClient()
+        let model = CredentialsModel(client: client)
+        model.openWay(Self.subscriptionWay)
+        model.secret = Self.token
+        await model.save()
+        // Compared as a Bool, so a failure prints no text that could hold the secret.
+        let saysStored = model.successText == "Claude subscription is stored."
+        #expect(saysStored)
+        #expect(model.errorText == nil)
+        let leaked = Self.leaks(model)
+        #expect(!leaked)
+    }
+
+    @Test func aSaveThatFailsShowsAFailureWithoutTheSecret() async {
+        let client = FakeCredentialsClient()
+        client.failSet = AviaryError(
+            .internal, message: "Could not store \(Self.token) in the Keychain.")
+        let model = CredentialsModel(client: client)
+        model.openWay(Self.subscriptionWay)
+        model.secret = "  \(Self.token)\n"
+        await model.save()
+        #expect(model.successText == nil)
+        #expect(model.errorText != nil)
+        #expect(model.errorTone == .failure)
+        let leaked = Self.leaks(model)
+        #expect(!leaked)
+    }
+
+    @Test func aFoundTokenThatFailsLeavesNoSecretInAnyText() async {
+        let client = FakeCredentialsClient()
+        client.failSet = AviaryError(.internal, message: "Bad token \(Self.token).")
+        let model = CredentialsModel(client: client)
+        var bytes = Data(Self.token.utf8)
+        let returned = await model.storeToken(&bytes, for: Self.subscriptionWay) ?? ""
+        #expect(bytes.isEmpty)
+        #expect(model.errorTone == .failure)
+        #expect(model.successText == nil)
+        let leaked = Self.leaks(model) || returned.contains(Self.token)
+        #expect(!leaked)
+    }
+
+    @Test func anEmptyFieldIsANoticeNotAFailure() async {
+        let model = CredentialsModel(client: FakeCredentialsClient())
+        model.openWay(Self.subscriptionWay)
+        model.secret = " "
+        await model.save()
+        #expect(model.errorText == "Type the secret first. Nothing was stored.")
+        #expect(model.errorTone == .notice)
+        #expect(model.successText == nil)
+    }
+
+    @Test func aNewActionOrFormClearsTheSuccess() async {
+        let client = FakeCredentialsClient()
+        let model = CredentialsModel(client: client)
+        model.openWay(Self.apiKeyWay)
+        model.secret = Self.token
+        await model.save()
+        #expect(model.successText != nil)
+        model.openWay(Self.apiKeyWay)
+        #expect(model.successText == nil)
+        model.secret = Self.token
+        await model.save()
+        client.failSet = AviaryError(.internal, message: "No room.")
+        model.openWay(Self.apiKeyWay)
+        model.secret = Self.token
+        await model.save()
+        #expect(model.successText == nil)
+        #expect(model.errorText == "No room.")
+    }
+
+    @Test func aRemovalSaysWhatWasRemoved() async {
+        let client = FakeCredentialsClient()
+        let model = CredentialsModel(client: client)
+        var stored = Self.apiKeyWay
+        stored.state = .stored
+        model.askRemove(way: stored)
+        await model.confirmRemove()
+        #expect(model.successText == "Anthropic API key is removed.")
+        model.askRemove("other")
+        await model.confirmRemove()
+        #expect(model.successText == "The secret in other is removed.")
+        client.failRemove = true
+        model.askRemove("anthropic")
+        await model.confirmRemove()
+        #expect(model.successText == nil)
+        #expect(model.errorText == "No such slot.")
+        #expect(model.errorTone == .failure)
+    }
+
+    @Test func aLinkSaysSoOnlyWhenTheReadWorked() async {
+        let client = FakeCredentialsClient()
+        client.linkReply = SignInWaysReply(ways: [Self.macWay(.stored)])
+        let model = CredentialsModel(client: client)
+        await model.link(Self.macWay())
+        #expect(model.successText == "Claude Code on this Mac is linked.")
+
+        client.linkReply = SignInWaysReply(ways: [Self.macWay(.empty, note: Self.note)])
+        await model.link(Self.macWay())
+        #expect(model.successText == nil)
+        #expect(model.errorText == nil)
+
+        client.waysReply = SignInWaysReply(ways: [Self.macWay()])
+        client.failLink = AviaryError(.internal, message: "The link could not be made.")
+        await model.link(Self.macWay())
+        #expect(model.successText == nil)
+        #expect(model.errorTone == .failure)
     }
 
     @Test func wipeEmptiesTheBytes() {

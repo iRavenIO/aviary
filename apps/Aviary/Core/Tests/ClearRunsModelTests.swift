@@ -82,6 +82,23 @@ import Testing
         #expect(texts == ["Deleting 1 of 3", "Deleting 2 of 3", "Deleting 3 of 3"])
     }
 
+    @Test func theResultToneFollowsTheOutcome() async {
+        let holder = ModelHolder()
+        var seen: [ActionTone?] = []
+        let model = ClearRunsModel(delete: { id in
+            seen.append(holder.model?.resultTone)
+            if id == "b" { throw ClearRunsFailure("Busy.") }
+        })
+        holder.model = model
+        #expect(model.resultTone == nil)
+        await model.clear([run("a", .completed)])
+        #expect(model.resultTone == .success)
+        await model.clear([run("a", .completed), run("b", .failed)])
+        #expect(model.resultTone == .failure)
+        // While working there is no result yet.
+        #expect(seen == [nil, nil, nil])
+    }
+
     @Test func anEmptyListDoesNothing() async {
         var sent: [String] = []
         var refreshed = 0
@@ -92,6 +109,7 @@ import Testing
         #expect(refreshed == 0)
         #expect(model.phase == .idle)
         #expect(model.statusText == nil)
+        #expect(model.resultTone == nil)
     }
 
     @Test func summaryCountsEndedRunsAndTheirSpace() {

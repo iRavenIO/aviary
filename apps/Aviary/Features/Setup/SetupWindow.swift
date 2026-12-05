@@ -82,6 +82,11 @@ struct SetupWindow: View {
                 .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
+            // G9: the first check is still running, so the steps are not known yet.
+            if model.isChecking && model.credentials == nil && !model.credentialCheckFailed {
+                LoadingStateView(sentence: "Checking this Mac.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(model.steps) { row($0) }
             HStack {
                 Toggle("Do not show at launch", isOn: $hideAtLaunch)

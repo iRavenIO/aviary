@@ -60,7 +60,11 @@ struct SignInWayRows: View {
                 if let text = model.errorText,
                     terminalWayId == nil || signIn.state != .failed(text)
                 {
-                    ResultLine(text: text, tone: .failure)
+                    ResultLine(text: text, tone: model.errorTone.resultLineTone)
+                }
+                // G9: one line after a save, link or removal that worked.
+                if let text = model.successText {
+                    ResultLine(text: text, tone: .success)
                 }
             }
         }

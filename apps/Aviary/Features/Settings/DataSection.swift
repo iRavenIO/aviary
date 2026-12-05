@@ -32,8 +32,8 @@ struct DataSection: View {
                 .frame(minHeight: Tokens.RowHeight.tableRow)
                 // G9: the step while it works, then one line that says what happened.
                 if let status = clear.statusText {
-                    if case .finished(_, let failed, _) = clear.phase {
-                        ResultLine(text: status, tone: failed == 0 ? .success : .failure)
+                    if let tone = clear.resultTone {
+                        ResultLine(text: status, tone: tone.resultLineTone)
                     } else {
                         Text(status)
                             .avStyle("caption")
@@ -57,6 +57,17 @@ struct DataSection: View {
                 .keyboardShortcut(.defaultAction)
         } message: {
             Text(ClearRunsModel.confirmMessage(endedCount))
+        }
+    }
+}
+
+extension ActionTone {
+    /// The tone of the shared result line for a model's tone: a notice is drawn as neutral.
+    var resultLineTone: ResultLine.Tone {
+        switch self {
+        case .success: .success
+        case .failure: .failure
+        case .notice: .neutral
         }
     }
 }
