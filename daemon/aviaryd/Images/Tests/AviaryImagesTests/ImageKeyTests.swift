@@ -276,6 +276,11 @@ import Testing
         run("run.changes.openReviewWindow", false),
         run("run.changes.protected", ["secrets/**"]),
         run("run.changes.protectedDefaults", false, .global),
+        // Amendment C45: the context keys reach the run, never the image key.
+        run("run.context.size", "200000"),
+        run("run.context.warnAt", 60),
+        run("run.context.actAt", 95),
+        refused("run.context.atAct", "compact"),
         refused("run.changes.review", "turn-end"),
         run("run.env", ["A": "1"]),
         refused("run.filesystem.direct.snapshot", false),
@@ -313,6 +318,12 @@ import Testing
         run("images.autoRebuild", false, .global),
         run("vm.memoryBudgetPercent", 50, .global),
         run("storage.keepRunsDays", 3, .global),
+        // Amendment C45: the auto levels change the run's settings, never the image key.
+        run("auto.context", "suggest", .global),
+        run("auto.memory", "suggest", .global),
+        run("auto.model", "suggest", .global),
+        run("auto.context", "suggest"),
+        run("run.context.size", "300000", .run),
     ]
 
     @Test func everyRunKeyOfTheKeyTableIsCovered() {
@@ -352,6 +363,26 @@ import Testing
         // The change reached the effective configuration ...
         #expect(after.configHash != before.configHash)
         // ... and not the image key.
+        #expect(try Self.key(after) == Self.key(before))
+    }
+
+    /// Amendment C45: the context and auto keys, all set at once at every level that may set
+    /// them, leave the image key as it is.
+    @Test func contextAndAutoKeysLeaveTheKey() throws {
+        let before = try Self.config(project: Self.baseProject)
+        let context: JSONValue = ["size": "250000", "warnAt": 55, "actAt": 65, "atAct": "notify"]
+        let auto: JSONValue = [
+            "context": "suggest", "memory": "suggest", "model": "suggest", "provider": "rules",
+        ]
+        let project = Self.setting(
+            "auto", auto, in: Self.setting("run.context", context, in: Self.baseProject))
+        let global = Self.setting(
+            "auto", auto, in: Self.setting("run.context", context, in: ["kind": "Global"]))
+        let run = Self.setting("run.context", ["size": "auto", "atAct": "notify"], in: [:])
+        let after = try Self.config(project: project, global: global, run: run)
+        #expect(after.configHash != before.configHash)
+        #expect(after.run.context?.warnAt == 55)
+        #expect(after.settings.auto?.memory == .suggest)
         #expect(try Self.key(after) == Self.key(before))
     }
 

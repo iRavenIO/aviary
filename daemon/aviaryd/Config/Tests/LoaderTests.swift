@@ -293,7 +293,7 @@ import Testing
     /// The hash of the end-to-end case on a 16 GiB Mac. It changes only when the defaults, the
     /// fixtures or the canonical form change; each of those is a change to stored run records.
     static let frozenWebAppHash =
-        "3b94d88eab080ee5e66ad23ab38d6d9f132fc4130f80d89d3795223f5de594fd"
+        "4df34c165c329c59018cf11c1e855df6fb7f72fb883cf52ee03e21adbd7835b9"
 
     /// CF-13, determinism half: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {

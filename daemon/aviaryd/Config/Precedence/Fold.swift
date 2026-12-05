@@ -18,8 +18,9 @@ public struct LevelInput: Sendable, Equatable {
     /// (`schema`, `kind`, `id`, `project`, `definition`, `baseImage`) left out:
     /// - a Global file is level 2, every section but `schema` and `kind`;
     /// - an Agent file is level 3, its `run`;
-    /// - a Project file is level 4, its `run` and `image`, and, when `agentID` is given and the
-    ///   file has `agents.<agentID>.run`, level 5 with that section as its `run`;
+    /// - a Project file is level 4, its `run`, `auto` (amendment C45) and `image`, and, when
+    ///   `agentID` is given and the file has `agents.<agentID>.run`, level 5 with that section
+    ///   as its `run`;
     /// - a BaseImage file feeds no level.
     public static func levels(fromDocument document: ConfigNode, kind: ConfigKind, agentID: String?)
         -> [LevelInput]
@@ -37,7 +38,7 @@ public struct LevelInput: Sendable, Equatable {
         case .agent:
             return [LevelInput(level: .agent, tree: picking(["run"]))]
         case .project:
-            var out = [LevelInput(level: .project, tree: picking(["run", "image"]))]
+            var out = [LevelInput(level: .project, tree: picking(["run", "auto", "image"]))]
             if let agentID,
                 let agentEntry = document["agents"]?.entry(agentID),
                 let runEntry = agentEntry.value.entry("run")

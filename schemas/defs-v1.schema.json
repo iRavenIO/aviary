@@ -29,6 +29,21 @@
       "x-aviary-note": "An IPv4 or IPv6 range in prefix form. Whether it lies in the private ranges of 10.4 is checked in the meaning pass.",
       "x-aviary-hint": "write a range such as 10.0.0.0/8 or fd00::/8"
     },
+    "contextSize": {
+      "type": "string",
+      "pattern": "^(auto|[1-9][0-9]{5,6})$",
+      "x-aviary-note": "auto, or a whole number of tokens from 100000 to 1000000 written as a string. The range is checked in the meaning pass. Spec is silent: the schema model has one type per key, so a number is written in quotes, as port mappings are.",
+      "x-aviary-hint": "write auto, or 100000 to 1000000 tokens in quotes, such as \"200000\""
+    },
+    "autoLevel": {
+      "type": "string",
+      "enum": [
+        "off",
+        "suggest",
+        "apply"
+      ],
+      "x-aviary-note": "off: Aviary shows data only. suggest: Aviary shows a suggestion and nothing changes without a click. apply: Aviary applies it with one-click undo; version 1 refuses apply until its own amendment (amendment C45)."
+    },
     "portMapping": {
       "type": "string",
       "pattern": "^[0-9]{1,5}(:[0-9]{1,5})?$",
@@ -719,6 +734,68 @@
           "additionalProperties": false,
           "x-aviary-class": "run"
         },
+        "context": {
+          "type": "object",
+          "properties": {
+            "size": {
+              "$ref": "#/$defs/contextSize",
+              "default": "auto",
+              "x-aviary-note": "The agent's context window in tokens, or auto for the agent's own choice. It reaches the agent as the launch argument its definition names; an agent whose definition names none has no such control (amendment C45).",
+              "x-aviary-levels": [
+                "G",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "amendment C45"
+            },
+            "warnAt": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 95,
+              "default": 70,
+              "x-aviary-note": "The percent of the context window at which Aviary warns. Below run.context.actAt (amendment C45).",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "amendment C45"
+            },
+            "actAt": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 99,
+              "default": 90,
+              "x-aviary-note": "The percent of the context window at which Aviary acts as run.context.atAct says. Above run.context.warnAt after the fold (amendment C45).",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "amendment C45"
+            },
+            "atAct": {
+              "type": "string",
+              "enum": [
+                "notify",
+                "compact",
+                "pause"
+              ],
+              "default": "notify",
+              "x-aviary-note": "What Aviary does at run.context.actAt. Version 1 refuses compact and pause until they are built (amendment C45).",
+              "x-aviary-levels": [
+                "G",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "amendment C45"
+            }
+          },
+          "additionalProperties": false,
+          "x-aviary-class": "run"
+        },
         "security": {
           "type": "object",
           "properties": {
@@ -785,6 +862,10 @@
           "run.vm.profile",
           "run.vm.cpus",
           "run.vm.memory",
+          "run.context.size",
+          "run.context.warnAt",
+          "run.context.actAt",
+          "run.context.atAct",
           "run.security.exclude"
         ],
         "A": [
@@ -843,6 +924,10 @@
           "run.agent.model",
           "run.agent.effort",
           "run.agent.importSettings",
+          "run.context.size",
+          "run.context.warnAt",
+          "run.context.actAt",
+          "run.context.atAct",
           "run.security.exclude"
         ],
         "R": [
@@ -863,10 +948,64 @@
           "run.vm.memory",
           "run.env",
           "run.agent.args",
+          "run.context.size",
+          "run.context.atAct",
           "run.image.version"
         ]
       },
       "x-aviary-note": "The run section shared by every kind. Each key carries the levels of 13.4 that may set it; a key set at another level is refused after the schema pass."
+    },
+    "auto": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/autoLevel",
+          "default": "off",
+          "x-aviary-note": "What Aviary does with advice on the context: the MCP servers a run needs, the autocompact mark, when to hand off to a fresh run.",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-spec": "amendment C45"
+        },
+        "memory": {
+          "$ref": "#/$defs/autoLevel",
+          "default": "off",
+          "x-aviary-note": "What Aviary does with advice on memory: the files imported from the Mac, large files, skills never used.",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-spec": "amendment C45"
+        },
+        "model": {
+          "$ref": "#/$defs/autoLevel",
+          "default": "off",
+          "x-aviary-note": "What Aviary does with advice on the model and effort level, chosen only from the agent definition's lists.",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-spec": "amendment C45"
+        },
+        "provider": {
+          "type": "string",
+          "enum": [
+            "rules",
+            "local-model"
+          ],
+          "default": "rules",
+          "x-aviary-note": "What makes the advice: rules, or the local model on the Mac, which falls back to rules when it is not available. Version 1 refuses local-model until it is built (amendment C45).",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-spec": "amendment C45"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-spec": "amendment C45",
+      "x-aviary-note": "The auto level of each advice domain (context plan section 10 B). The highest level that sets a key wins."
     },
     "image": {
       "type": "object",

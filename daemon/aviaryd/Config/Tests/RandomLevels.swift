@@ -238,6 +238,11 @@ enum RandomLevels {
         case "run.agent.args": return strings(args, max: 3)
         case "run.security.exclude": return strings(excludePatterns, max: 3)
         case "run.image.version": return .int(Int.random(in: 1...5, using: &rng))
+        case "run.context.size":
+            return .string(rng.pick(["auto", "100000", "200000", "1000000"]))
+        case "run.context.warnAt": return .int(Int.random(in: 50...95, using: &rng))
+        case "run.context.actAt": return .int(Int.random(in: 60...99, using: &rng))
+        case "run.context.atAct": return .string(rng.pick(["notify", "compact", "pause"]))
         case "app.terminalApp": return .string(rng.pick(["terminal", "iterm2"]))
         case "images.maxAgeDays", "storage.keepRunsDays":
             return .int(Int.random(in: 0...60, using: &rng))

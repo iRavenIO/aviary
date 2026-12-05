@@ -103,7 +103,7 @@ import Testing
                 "F:5:5: error: run.network.mdoe: unknown key `mdoe`; did you mean `mode`\n"
                     + "  hint: rename it to `mode`, or remove it",
                 "F:6:3: error: run.colour: unknown key `colour`\n"
-                    + "  hint: remove it; the keys allowed here are agent, changes, env, "
+                    + "  hint: remove it; the keys allowed here are agent, changes, context, env, "
                     + "filesystem, guest, image, network, ports, profile, security, vm",
             ])
         #expect(

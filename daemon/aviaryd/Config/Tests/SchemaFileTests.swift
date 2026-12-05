@@ -106,6 +106,11 @@ import Testing
         "run.ports": ["P", "R"],
         "run.network.blockAddresses": ["G", "A", "P", "R"],
         "run.network.blockCountries": ["G", "A", "P", "R"],
+        // Amendment C45 (context plan, stage 1).
+        "run.context.size": ["G", "P", "R"],
+        "run.context.warnAt": ["G", "P"],
+        "run.context.actAt": ["G", "P"],
+        "run.context.atAct": ["G", "P", "R"],
     ]
 
     /// Keys of the 13.4 fixture whose levels an amendment changed, with their levels now.

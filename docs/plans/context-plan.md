@@ -39,6 +39,47 @@ Guesses, each to be checked in a VM with the pinned Claude Code (2.1.332) before
   other than `env`, and the environment variables for compaction.
 - A subagent's request can be the "newest" context event and move the meter.
 
+### CTX-0 result (5 December 2026)
+
+Checked against the Claude Code documentation (code.claude.com/docs/en) and `claude --help`
+of 2.1.326 on the Mac. No session was started. Nothing below was exercised in a VM yet; the
+owner's test plan names what a real run must show.
+
+- `/compact [instructions]` and `/clear [name]` are ordinary commands of the prompt. Typed
+  while a turn runs they are queued and run when the turn ends. So typing them cannot break
+  a turn; ruling X6 (only when the turn ended) stays, for a plain result.
+- `--autocompact <auto|tokens>` exists since 2.1.221 (the VM pins 2.1.332). It takes 100000
+  or more and is capped at the model's window. `auto` is 400000 on models with a native 1M
+  window and 200000 on the older ones. The environment variable
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` beats the flag; Aviary does not set it, so the flag
+  decides.
+- `[1m]` asks for the 1M window on `sonnet` and `opus` and changes nothing on a model that
+  has 1M natively. Such a model still compacts at 400000 unless the size is raised.
+- The hook events `PreCompact`, `PostCompact`, `PreToolUse`, `PostToolUse`, `SubagentStop`
+  and `Stop` exist (34 events in all). A `PostToolUse` hook may replace a tool's output
+  (`updatedToolOutput`). Hook input carries no context numbers.
+- Managed settings on Linux: `/etc/claude-code/managed-settings.json`, with the keys `env`,
+  `hooks`, `autoCompactWindow`, `allowedMcpServers`, `deniedMcpServers`. The flag beats a
+  managed `autoCompactWindow`.
+- `--strict-mcp-config` with `--mcp-config` loads only the named servers. The file holds one
+  `mcpServers` object keyed by server name.
+- Every request carries the header `x-claude-code-request-class` (`main`, `subagent`,
+  `workflow`, `compaction`, `auxiliary`) on a direct connection to the Anthropic API. The
+  guest reaches the API through the gateway without a changed base URL, so the header should
+  be there; a real run must show it.
+
+What this changes in the design:
+
+- The meter's full mark is the compaction window, not the model's window: the size the run
+  was started with, or for `auto` the default the definition names per model (`windows`
+  gets a field `autoCompact`). This is where the agent compacts, so it is the number the
+  person cares about.
+- The gateway reads the request class (a closed list; any other value is `unknown`) and puts
+  it on the `context` event. The meter and the thresholds use the newest `main` request, so
+  a subagent's request no longer moves them. New task CTX-GW-1 (boundary builder, reviewed).
+- Without the header (an older agent, another agent) every request counts as `main`, as
+  today.
+
 Two rules stand in the way and need the owner's word (section 7):
 
 - Ruling H5 (`docs/trace-contract.md:49-53`): the sizes carry no names and "must never

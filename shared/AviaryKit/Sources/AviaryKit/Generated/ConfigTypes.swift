@@ -189,6 +189,57 @@ public struct ConfigAgent: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// The auto level of each advice domain (context plan section 10 B). The highest level that sets a
+/// key wins.
+///
+/// Schema: defs-v1.schema.json#/$defs/auto.
+public struct ConfigAuto: Codable, Sendable, Equatable, Hashable {
+    /// What Aviary does with advice on the context: the MCP servers a run needs, the autocompact
+    /// mark, when to hand off to a fresh run.
+    public var context: ConfigAutoLevel?
+    /// What Aviary does with advice on memory: the files imported from the Mac, large files, skills
+    /// never used.
+    public var memory: ConfigAutoLevel?
+    /// What Aviary does with advice on the model and effort level, chosen only from the agent
+    /// definition's lists.
+    public var model: ConfigAutoLevel?
+    /// What makes the advice: rules, or the local model on the Mac, which falls back to rules when
+    /// it is not available. Version 1 refuses local-model until it is built (amendment C45).
+    public var provider: ConfigAuto.Provider?
+
+    public init(
+        context: ConfigAutoLevel? = nil,
+        memory: ConfigAutoLevel? = nil,
+        model: ConfigAutoLevel? = nil,
+        provider: ConfigAuto.Provider? = nil
+    ) {
+        self.context = context
+        self.memory = memory
+        self.model = model
+        self.provider = provider
+    }
+
+    /// What makes the advice: rules, or the local model on the Mac, which falls back to rules when
+    /// it is not available. Version 1 refuses local-model until it is built (amendment C45).
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/auto/properties/provider.
+    public enum Provider: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+        case rules
+        case localModel = "local-model"
+    }
+}
+
+/// off: Aviary shows data only. suggest: Aviary shows a suggestion and nothing changes without a
+/// click. apply: Aviary applies it with one-click undo; version 1 refuses apply until its own
+/// amendment (amendment C45).
+///
+/// Schema: defs-v1.schema.json#/$defs/autoLevel.
+public enum ConfigAutoLevel: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+    case off
+    case suggest
+    case apply
+}
+
 /// A BaseImage file, ~/.aviary/bases/<base-name>.yaml: a base definition shared by several
 /// projects, which name it in image.base. Every key is a build setting. Version 1 refuses this kind
 /// (ADR 0006). Spec is silent on which keys of image are the provisioning keys; read as the keys of
@@ -286,6 +337,9 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
     /// One entry per agent id, such as claude-code, codex or droid.
     public var agents: [String: ConfigGlobal.AgentsEntry]?
     public var app: ConfigGlobal.App?
+    /// The auto level of each advice domain (context plan section 10 B). The highest level that
+    /// sets a key wins.
+    public var auto: ConfigAuto?
     public var images: ConfigGlobal.Images?
     public var integrations: ConfigGlobal.Integrations?
     public var kind: String?
@@ -302,6 +356,7 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
         advanced: ConfigGlobal.Advanced? = nil,
         agents: [String: ConfigGlobal.AgentsEntry]? = nil,
         app: ConfigGlobal.App? = nil,
+        auto: ConfigAuto? = nil,
         images: ConfigGlobal.Images? = nil,
         integrations: ConfigGlobal.Integrations? = nil,
         kind: String? = nil,
@@ -314,6 +369,7 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
         self.advanced = advanced
         self.agents = agents
         self.app = app
+        self.auto = auto
         self.images = images
         self.integrations = integrations
         self.kind = kind
@@ -729,6 +785,9 @@ public struct ConfigProject: Codable, Sendable, Equatable, Hashable {
     /// One entry per agent id: the Project level for that agent only (13.3 level 5), with the run
     /// keys the Project level may set. Version 1 refuses this section (amendment B13).
     public var agents: [String: ConfigProject.AgentsEntry]?
+    /// The auto level of each advice domain (context plan section 10 B). The highest level that
+    /// sets a key wins.
+    public var auto: ConfigAuto?
     /// Build settings, set only in a Project or BaseImage file.
     public var image: ConfigImage?
     public var kind: String?
@@ -743,6 +802,7 @@ public struct ConfigProject: Codable, Sendable, Equatable, Hashable {
 
     public init(
         agents: [String: ConfigProject.AgentsEntry]? = nil,
+        auto: ConfigAuto? = nil,
         image: ConfigImage? = nil,
         kind: String? = nil,
         project: ConfigProject.Project? = nil,
@@ -750,6 +810,7 @@ public struct ConfigProject: Codable, Sendable, Equatable, Hashable {
         schema: Int? = nil
     ) {
         self.agents = agents
+        self.auto = auto
         self.image = image
         self.kind = kind
         self.project = project
@@ -862,6 +923,7 @@ public struct ConfigRule: Codable, Sendable, Equatable, Hashable {
 public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     public var agent: ConfigRun.Agent?
     public var changes: ConfigRun.Changes?
+    public var context: ConfigRun.Context?
     /// Merged; never secrets, which belong in credential slots.
     public var env: [String: String]?
     public var filesystem: ConfigRun.Filesystem?
@@ -880,6 +942,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     public init(
         agent: ConfigRun.Agent? = nil,
         changes: ConfigRun.Changes? = nil,
+        context: ConfigRun.Context? = nil,
         env: [String: String]? = nil,
         filesystem: ConfigRun.Filesystem? = nil,
         guest: ConfigRun.Guest? = nil,
@@ -892,6 +955,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     ) {
         self.agent = agent
         self.changes = changes
+        self.context = context
         self.env = env
         self.filesystem = filesystem
         self.guest = guest
@@ -984,6 +1048,45 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
                 self.maxDeletions = maxDeletions
                 self.maxFiles = maxFiles
             }
+        }
+    }
+
+    /// Schema: defs-v1.schema.json#/$defs/run/properties/context.
+    public struct Context: Codable, Sendable, Equatable, Hashable {
+        /// The percent of the context window at which Aviary acts as run.context.atAct says. Above
+        /// run.context.warnAt after the fold (amendment C45).
+        public var actAt: Int?
+        /// What Aviary does at run.context.actAt. Version 1 refuses compact and pause until they
+        /// are built (amendment C45).
+        public var atAct: ConfigRun.Context.AtAct?
+        /// The agent's context window in tokens, or auto for the agent's own choice. It reaches the
+        /// agent as the launch argument its definition names; an agent whose definition names none
+        /// has no such control (amendment C45).
+        public var size: String?
+        /// The percent of the context window at which Aviary warns. Below run.context.actAt
+        /// (amendment C45).
+        public var warnAt: Int?
+
+        public init(
+            actAt: Int? = nil,
+            atAct: ConfigRun.Context.AtAct? = nil,
+            size: String? = nil,
+            warnAt: Int? = nil
+        ) {
+            self.actAt = actAt
+            self.atAct = atAct
+            self.size = size
+            self.warnAt = warnAt
+        }
+
+        /// What Aviary does at run.context.actAt. Version 1 refuses compact and pause until they
+        /// are built (amendment C45).
+        ///
+        /// Schema: defs-v1.schema.json#/$defs/run/properties/context/properties/atAct.
+        public enum AtAct: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+            case notify
+            case compact
+            case pause
         }
     }
 
@@ -1303,6 +1406,41 @@ public enum ConfigKeyTable {
             levels: [.global, .project],
             defaultValue: "run-end",
             hint: "use run-end"
+        ),
+        ConfigKeyInfo(
+            path: "run.context",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.actAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 90,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.atAct",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "notify",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.size",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "auto",
+            hint: "write auto, or 100000 to 1000000 tokens in quotes, such as \"200000\""
+        ),
+        ConfigKeyInfo(
+            path: "run.context.warnAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 70,
+            hint: nil
         ),
         ConfigKeyInfo(
             path: "run.env",
@@ -1668,6 +1806,35 @@ public enum ConfigKeyTable {
             defaultValue: "terminal",
             hint: "use terminal or iterm2"
         ),
+        ConfigKeyInfo(path: "auto", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
+        ConfigKeyInfo(
+            path: "auto.context",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "off",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "auto.memory",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "off",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "auto.model",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "off",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "auto.provider",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "rules",
+            hint: nil
+        ),
         ConfigKeyInfo(path: "images", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(
             path: "images.autoRebuild",
@@ -1830,6 +1997,41 @@ public enum ConfigKeyTable {
             levels: [.global, .project],
             defaultValue: "run-end",
             hint: "use run-end"
+        ),
+        ConfigKeyInfo(
+            path: "run.context",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.actAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 90,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.atAct",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "notify",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.size",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "auto",
+            hint: "write auto, or 100000 to 1000000 tokens in quotes, such as \"200000\""
+        ),
+        ConfigKeyInfo(
+            path: "run.context.warnAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 70,
+            hint: nil
         ),
         ConfigKeyInfo(
             path: "run.env",
@@ -2297,6 +2499,41 @@ public enum ConfigKeyTable {
             hint: "use run-end"
         ),
         ConfigKeyInfo(
+            path: "agents.*.run.context",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.context.actAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 90,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.context.atAct",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "notify",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.context.size",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "auto",
+            hint: "write auto, or 100000 to 1000000 tokens in quotes, such as \"200000\""
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.context.warnAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 70,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "agents.*.run.env",
             keyClass: .run,
             levels: [.agent, .project, .run],
@@ -2535,6 +2772,35 @@ public enum ConfigKeyTable {
             levels: [.global, .agent, .project, .run],
             defaultValue: "standard",
             hint: "use a profile name from vm.profiles, such as small, standard or large"
+        ),
+        ConfigKeyInfo(path: "auto", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
+        ConfigKeyInfo(
+            path: "auto.context",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "off",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "auto.memory",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "off",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "auto.model",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "off",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "auto.provider",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: "rules",
+            hint: nil
         ),
         ConfigKeyInfo(path: "image", keyClass: .image, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(
@@ -2818,6 +3084,41 @@ public enum ConfigKeyTable {
             levels: [.global, .project],
             defaultValue: "run-end",
             hint: "use run-end"
+        ),
+        ConfigKeyInfo(
+            path: "run.context",
+            keyClass: .run,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.actAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 90,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.atAct",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "notify",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.context.size",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: "auto",
+            hint: "write auto, or 100000 to 1000000 tokens in quotes, such as \"200000\""
+        ),
+        ConfigKeyInfo(
+            path: "run.context.warnAt",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: 70,
+            hint: nil
         ),
         ConfigKeyInfo(
             path: "run.env",

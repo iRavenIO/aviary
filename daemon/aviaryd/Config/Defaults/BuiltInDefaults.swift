@@ -159,6 +159,26 @@ public enum BuiltInDefaults {
                             ("importSettings", .bool(false)),
                         ])
                     ),
+                    // Amendment C45: the context window and its marks.
+                    (
+                        "context",
+                        .map([
+                            ("size", .string("auto")),
+                            ("warnAt", .int(70)),
+                            ("actAt", .int(90)),
+                            ("atAct", .string("notify")),
+                        ])
+                    ),
+                ])
+            ),
+            // Amendment C45: every advice domain is off, and rules make the advice.
+            (
+                "auto",
+                .map([
+                    ("context", .string("off")),
+                    ("memory", .string("off")),
+                    ("model", .string("off")),
+                    ("provider", .string("rules")),
                 ])
             ),
             (

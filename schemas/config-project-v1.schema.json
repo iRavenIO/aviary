@@ -50,6 +50,9 @@
     "run": {
       "$ref": "defs-v1.schema.json#/$defs/run"
     },
+    "auto": {
+      "$ref": "defs-v1.schema.json#/$defs/auto"
+    },
     "agents": {
       "type": "object",
       "x-aviary-key-pattern": "^[a-z][a-z0-9-]*$",
