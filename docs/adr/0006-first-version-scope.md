@@ -38,3 +38,11 @@ This limits decisions D3 (guest OS), D5 (filesystem access), D6 (change applicat
 - Spike 3 of ADR 0005 (replacing a running VM's share) is dropped, because warm VMs and Direct mount are deferred.
 - The schemas and the daemon must still not assume a single agent, a single guest system or a single guest user in their data model, so the deferred options can return. The assumption lives in validation ("other values are refused in this version"), not in the types.
 - Everything deferred is listed in the v1 amendments so it is not mistaken for a gap.
+
+## Amendment (6 December 2026, premium plan phase E)
+
+The Images row changes. In v1: one base image per agent; a project image built from
+`image.packages`, `image.steps` and `image.verify`; golden images made by hand per project
+path and agent, with versions and a tag. Version pins by tag are in v1. The rest of the
+deferred list stays. Details and the MC-2 wording: amendment C58 in
+[the v1 amendments](../v1-amendments.md).

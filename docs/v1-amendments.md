@@ -1256,3 +1256,42 @@ fields of the request are accepted, as in the other requests.
 
 Reason: a delete of a secret cannot be undone, and the app asks before the same step. A
 script that removed a credential before must now pass `--yes`.
+
+### C58. Images per agent and golden images made by hand (spec 8.2, 8.9, 13.10, MC-2; premium plan E)
+
+Found: rulings G6 and G7 ask for one base image per agent and for golden images that the
+person prepares by hand in a VM, per project path and agent. The code already uses "golden
+image" for the project image built from the `image` section, and MC-2 gives a build VM no
+share.
+
+Change:
+
+- Every base image belongs to one agent. Old base rows without an agent get `claude-code`
+  (migration 8); no image is rebuilt.
+- A new kind of image, called "golden image" on screen and `CustomImage` (`cimg_`) in code:
+  table `custom_images`, folder `images/custom/<id>/`, versions `v0.MINOR.PATCH` from
+  `v0.0.1`, one optional tag per minor series (`^[a-z0-9][a-z0-9._-]{0,31}$`, no `..`), at
+  most 20 versions per project and agent, deleted only by hand.
+- A golden image is used only when the run's project id and the project's canonical path
+  both match the image. Order at run start: `--image-tag`, the version pin, the project's
+  choice (newest, a tag or none), then the project image, then the base.
+- A new VM role, the image session. It is a build VM that may have a share: the isolated
+  workspace copy of the project, mounted at the project path. MC-2 now reads: a build VM has
+  no share, except an image session, whose share is a copy that is never applied back and is
+  unmounted and checked absent before the disk is sealed.
+- In an image session the shell runs as `root` and no agent starts. Runs still use `agent`.
+- Before the seal the guest lists known credential files by path and checks that `agent` has
+  no sudo and that no other user has uid 0. Found files block the save until the person
+  confirms; a sudo fault always blocks it.
+- XPC protocol 26: `listCustomImages`, `startImageSession`, `imageSessionStatus`,
+  `openImageSessionShell`, `createCustomImage`, `cancelImageSession`, `renameCustomImageTag`,
+  `deleteCustomImage`, `setCustomImageChoice`; `StartRunRequest.imageTag`. The guest protocol
+  version is raised for `configureSession`.
+- CLI: `aviary image golden new|edit|list|tag|delete` and `aviary run --image-tag`.
+
+Reason: the owner asked for tools set up once per project without a config file. A copy on a
+share, never on the disk, keeps the project out of the image.
+
+Known limits: the credential check knows a fixed list of paths and cannot find a secret
+elsewhere. One session at a time. The choice is kept in the daemon database, not in the
+project's config file.
