@@ -75,6 +75,12 @@ struct SignInWayRows: View {
 
     private func isCommand(_ way: SignInWay) -> Bool { SignInSetupModel.canRun(way) }
 
+    /// The way links to a sign-in another program keeps on this Mac.
+    private func isLink(_ way: SignInWay) -> Bool {
+        if case .hostKeychain = way.setup { return true }
+        return false
+    }
+
     /// The terminal is open or its token is being stored.
     private func signInActive(_ way: SignInWay) -> Bool {
         guard terminalWayId == way.id else { return false }
@@ -121,7 +127,9 @@ struct SignInWayRows: View {
             }
             .frame(minHeight: Tokens.RowHeight.tableRow)
             if terminalWayId == way.id { signInArea(way) }
-            if model.way?.id == way.id {
+            if isLink(way) {
+                linkArea(way)
+            } else if model.way?.id == way.id {
                 form(way)
             } else if isCommand(way), way.state != .stored, !signInActive(way) {
                 Button("Paste a token instead") { openPaste(way) }
@@ -151,7 +159,19 @@ struct SignInWayRows: View {
                 .disabled(model.isBusy)
                 .accessibilityLabel("Sign out of \(way.title)")
         } else {
-            if !signInEndedWithoutSuccess(way) {
+            if model.linkingWayId == way.id {
+                HStack(spacing: Tokens.Spacing.s) {
+                    ProgressView().controlSize(.small)
+                    note("Reading the sign-in.")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Reading the sign-in of \(way.title)")
+            } else if isLink(way) {
+                // No paste field: the daemon reads the sign-in this Mac keeps (ruling G5).
+                Button("Use this sign-in") { Task { await model.link(way) } }
+                    .disabled(model.isBusy)
+                    .accessibilityLabel("Use the sign-in of \(way.title)")
+            } else if !signInEndedWithoutSuccess(way) {
                 if case .hostCommand(let argv, _) = way.setup {
                     Button("Sign in") { startSignIn(way) }
                         .disabled(model.isBusy)
@@ -191,6 +211,25 @@ struct SignInWayRows: View {
             retry(way, "The command ended with status \(code). No token was stored.")
         case .failed(let text):
             retry(way, text)
+        }
+    }
+
+    /// Under a link way: the daemon's note in the warning style, and before the first use the
+    /// line about macOS's question.
+    @ViewBuilder private func linkArea(_ way: SignInWay) -> some View {
+        if let text = model.note(of: way.id) {
+            Label {
+                Text(text).avStyle("caption").foregroundStyle(Color.av.textPrimary)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(Color.av.degraded)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Warning: \(text)")
+        }
+        if way.state != .stored {
+            note("macOS may ask once to let Aviary read this item.")
         }
     }
 

@@ -228,6 +228,109 @@ extension RunWorld {
         #expect(sets(world).isEmpty)
     }
 
+    // MARK: The link to this Mac's sign-in (premium plan A4b)
+
+    static let note = "Open Claude Code on this Mac once, then try again."
+
+    static func mac(_ state: SignInWayState, note: String? = nil) -> SignInWay {
+        SignInWay(
+            credential: "anthropic", id: "claude-code-mac", title: "Claude Code on this Mac",
+            hint: "Uses the sign-in Claude Code keeps on this Mac.",
+            setup: .hostKeychain(service: "Claude Code-credentials", tokenPrefix: "sk-ant-oat01-"),
+            slot: "anthropic-claude-code-mac", header: "authorization",
+            format: "Bearer {secret}", hosts: ["api.anthropic.com"], state: state, note: note)
+    }
+
+    private func linkWorld() throws -> RunWorld {
+        let world = try RunWorld()
+        world.setWays([Self.apiKey, Self.mac(.empty)])
+        return world
+    }
+
+    private func asked(_ world: RunWorld) -> [SignInWaysRequest] {
+        world.daemon.eventsFake.withLock { $0.signInWaysAsked }
+    }
+
+    @Test func aLinkWaySendsTheLinkAndAsksForNoSecret() async throws {
+        let world = try linkWorld()
+        world.daemon.eventsFake.withLock {
+            $0.signInLinkReply = SignInWaysReply(
+                ways: [Self.apiKey, Self.mac(.stored)], current: "claude-code-mac")
+        }
+        let ran = Ran()
+        let read = Mutex(0)
+        let command = try #require(
+            try AviaryCommand.parseAsRoot(["sign-in", "--way", "claude-code-mac"])
+                as? SignInCommand)
+        let services = SignInServices(
+            credential: CredentialServices(
+                launcher: world.launcher(),
+                readSecret: { _ throws(SecretInputError) in
+                    read.withLock { $0 += 1 }
+                    return Self.secret
+                }),
+            atTerminal: { true },
+            runProgram: { argv in
+                ran.argvs.withLock { $0.append(argv) }
+                return .exited(0)
+            },
+            choose: { _ in nil })
+        #expect(await command.perform(in: world.context, services: services) == 0)
+        #expect(
+            asked(world) == [
+                SignInWaysRequest(agentId: "claude-code"),
+                SignInWaysRequest(agentId: "claude-code", link: "claude-code-mac"),
+            ])
+        #expect(read.withLock { $0 } == 0)
+        #expect(ran.argvs.withLock { $0.isEmpty })
+        #expect(sets(world).isEmpty)
+        #expect(
+            world.stdout.contains(
+                "Aviary now uses the Claude Code sign-in of this Mac. It reads it at each run "
+                    + "start and keeps no copy."))
+        #expect(!world.stderr.contains("Which way"))
+    }
+
+    @Test func aLinkChosenInTheMenuIsSentToo() async throws {
+        let world = try linkWorld()
+        world.daemon.eventsFake.withLock {
+            $0.signInLinkReply = SignInWaysReply(ways: [Self.apiKey, Self.mac(.stored)])
+        }
+        #expect(try await world.signIn([], menu: .picked(1)) == 0)
+        #expect(asked(world).last?.link == "claude-code-mac")
+        #expect(sets(world).isEmpty)
+    }
+
+    @Test func aLinkThatIsNotUsablePrintsTheNote() async throws {
+        let world = try linkWorld()
+        world.daemon.eventsFake.withLock {
+            $0.signInLinkReply = SignInWaysReply(
+                ways: [Self.apiKey, Self.mac(.empty, note: Self.note + "\u{1B}[31m")])
+        }
+        let status = try await world.signIn(["--way", "claude-code-mac"])
+        #expect(status != 0)
+        #expect(world.stderr.contains(Self.note))
+        #expect(!world.stderr.contains("\u{1B}"))
+        #expect(!world.stdout.contains("Aviary now uses"))
+        #expect(sets(world).isEmpty)
+    }
+
+    @Test func aDaemonErrorOnTheLinkIsCleaned() async throws {
+        let world = try linkWorld()
+        world.daemon.eventsFake.withLock {
+            $0.signInLinkError = AviaryError(
+                .internal, message: "Open Claude Code\u{1B}[2J on this Mac\u{07} once.")
+        }
+        let status = try await world.signIn(["--way", "claude-code-mac"])
+        #expect(status != 0)
+        #expect(world.stderr.contains("Open Claude Code"))
+        #expect(!world.stderr.contains("\u{1B}"))
+        #expect(!world.stderr.contains("\u{07}"))
+        #expect(!world.stdout.contains("Aviary now uses"))
+        #expect(asked(world).last?.link == "claude-code-mac")
+        #expect(sets(world).isEmpty)
+    }
+
     @Test func hostProgramResolutionNeverUsesAShell() throws {
         #expect(
             HostProgram.run(["definitely-not-a-program-xyz"], path: "/usr/bin:/bin") == .notFound)

@@ -75,7 +75,9 @@ struct SignInCommand: ContextCommand {
             Without --way at a terminal, the command lists the ways and asks which one to set \
             up. When the way has a command that gets a token and you are at a terminal, the \
             command runs in this terminal and its output is not read; then you paste the secret at a prompt that \
-            does not echo, or pipe it in on standard input. A run takes the way set with \
+            does not echo, or pipe it in on standard input. When the way links to a sign-in \
+            kept on this Mac, nothing is pasted: the daemon reads that sign-in at each run \
+            start and keeps no copy, and macOS may ask once to let Aviary read it. A run takes the way set with \
             `aviary run --sign-in <way>`, else the one in the settings, else the one that \
             holds a secret.
             """)
@@ -176,6 +178,11 @@ struct SignInCommand: ContextCommand {
         if let hint = chosen.hint, !hint.isEmpty {
             context.print(SafeText.block(hint, indent: ""))
         }
+        // A link way: the daemon reads the sign-in this Mac keeps. Nothing is pasted and no
+        // command runs (premium plan ruling G5).
+        if case .hostKeychain = chosen.setup {
+            return await link(chosen, connection: connection, in: context)
+        }
         // Only at a terminal: a piped secret must not reach the command's standard input.
         if case .hostCommand(let argv, _) = chosen.setup, services.atTerminal() {
             context.print("Running: " + argv.map(ImageText.safe).joined(separator: " "))
@@ -219,6 +226,38 @@ struct SignInCommand: ContextCommand {
         } catch {
             return ImageClient.fail(error, context: context)
         }
+    }
+
+    /// What a successful link prints.
+    static let linkedText =
+        "Aviary now uses the Claude Code sign-in of this Mac. It reads it at each run start and "
+        + "keeps no copy."
+
+    /// Chooses a link way: the request carries its id, the daemon reads the item once (macOS
+    /// may ask then) and stores only the fact that the way is chosen.
+    private func link(
+        _ chosen: SignInWay, connection: DaemonConnection, in context: CLIContext
+    ) async -> Int32 {
+        let reply: SignInWaysReply
+        do {
+            reply = try await connection.signInWays(
+                SignInWaysRequest(agentId: agent, link: chosen.id))
+        } catch {
+            return ImageClient.fail(error, context: context)
+        }
+        guard let linked = reply.ways.first(where: { $0.id == chosen.id }),
+            linked.state == .stored
+        else {
+            // Spec is silent on the status of a link the daemon answered as not usable; 70, as
+            // for any failure that is not the command line or the configuration.
+            let note =
+                reply.ways.first(where: { $0.id == chosen.id })?.note
+                ?? "the sign-in of this Mac could not be read; nothing was stored."
+            context.printError(RunText.prefix + SafeText.clean(note, keepNewlines: false))
+            return ExitStatus.failure
+        }
+        context.print(Self.linkedText)
+        return ExitStatus.valid
     }
 
     static func stateWords(_ way: SignInWay) -> String {

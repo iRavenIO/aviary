@@ -23,6 +23,10 @@ struct EventsFake {
     var signInWaysReply = SignInWaysReply(ways: [])
     var signInWaysError: AviaryError?
     var signInWaysAsked: [SignInWaysRequest] = []
+    /// What a `signInWays` request with `link` answers, when set, and the error it answers with
+    /// when set; else the two above.
+    var signInLinkReply: SignInWaysReply?
+    var signInLinkError: AviaryError?
     /// What `contextFiles` and `readContextFile` answer, per entry id and number for a file, the
     /// error each answers with when set, and what they were asked.
     var contextListing = ContextFilesReply(entries: [])
@@ -136,6 +140,12 @@ extension FakeDaemon {
         let decoded = try! XPCEnvelope.decode(SignInWaysRequest.self, from: request)
         let (answer, error) = eventsFake.withLock { fake -> (SignInWaysReply, AviaryError?) in
             fake.signInWaysAsked.append(decoded)
+            if decoded.link != nil {
+                return (
+                    fake.signInLinkReply ?? fake.signInWaysReply,
+                    fake.signInLinkError ?? fake.signInWaysError
+                )
+            }
             return (fake.signInWaysReply, fake.signInWaysError)
         }
         if let error {

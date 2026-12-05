@@ -29,6 +29,8 @@ public final class CredentialsModel: SignInTokenSink {
     /// One sentence, or nil.
     public private(set) var errorText: String?
     public private(set) var isBusy = false
+    /// The id of the link way being chosen while its call runs, or nil (premium plan A4b).
+    public private(set) var linkingWayId: String?
     /// Calls that wait for the running one to end (premium plan A3: a found token waits).
     @ObservationIgnored private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private let client: (any CredentialsClient)?
@@ -151,6 +153,45 @@ public final class CredentialsModel: SignInTokenSink {
             errorText = text
             return text
         }
+    }
+
+    /// Chooses a way that links to a sign-in kept on this Mac (premium plan ruling G5). The
+    /// daemon reads the linked item once, so macOS may ask now, and stores only the fact that
+    /// the way is chosen. No secret passes through the app. The reply is the new list; a failed
+    /// read leaves its sentence as the way's `note`. A second call while one runs does nothing.
+    public func link(_ way: SignInWay) async {
+        guard case .hostKeychain = way.setup, let waysClient, !isBusy else { return }
+        // Choosing the link closes any open paste form.
+        secret = ""
+        self.way = nil
+        errorText = nil
+        isBusy = true
+        linkingWayId = way.id
+        defer {
+            linkingWayId = nil
+            setIdle()
+        }
+        do {
+            let reply = try await waysClient.signInWays(
+                SignInWaysRequest(agentId: agentId, link: way.id))
+            ways = reply.ways
+            currentWayId = reply.current
+            if let client, let listed = try? await client.listCredentials() {
+                credentials = listed
+            }
+        } catch {
+            let text = Self.sentence(error, redacting: nil)
+            // The daemon keeps the sentence of a failed read as the way's note: list again so
+            // the row shows it, and do not repeat it under the rows.
+            await refresh()
+            errorText = note(of: way.id) == text ? nil : text
+        }
+    }
+
+    /// The note of a way as last listed: one plain sentence when the last read of a linked
+    /// sign-in failed, else nil. Never a secret.
+    public func note(of wayId: String) -> String? {
+        ways.first { $0.id == wayId }?.note
     }
 
     /// Returns once no call is running. Several waiters take turns: each one checks again.

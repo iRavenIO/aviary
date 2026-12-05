@@ -18,6 +18,13 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
     private(set) var removed: [String] = []
     /// What `signInWays` answers; nil makes the call fail.
     var waysReply: SignInWaysReply?
+    /// What `signInWays` answers to a request with `link`; nil answers `waysReply`.
+    var linkReply: SignInWaysReply?
+    /// The error a request with `link` fails with, when set.
+    var failLink: AviaryError?
+    /// Runs inside a `signInWays` call with `link`, to see the model while the call is open.
+    var duringLink: (@Sendable () async -> Void)?
+    private(set) var waysRequests: [SignInWaysRequest] = []
 
     func listCredentials() async throws -> [CredentialSummary] {
         try lock.withLock {
@@ -57,7 +64,17 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
 
 extension FakeCredentialsClient: SignInWaysClient {
     func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
-        guard let reply = waysReply else { throw AviaryError(.internal, message: "No ways.") }
+        lock.withLock { waysRequests.append(request) }
+        if request.link != nil {
+            await duringLink?()
+            let (failure, answer) = lock.withLock { (failLink, linkReply ?? waysReply) }
+            if let failure { throw failure }
+            guard let answer else { throw AviaryError(.internal, message: "No ways.") }
+            return answer
+        }
+        guard let reply = lock.withLock({ waysReply }) else {
+            throw AviaryError(.internal, message: "No ways.")
+        }
         return reply
     }
 }
@@ -248,6 +265,94 @@ struct CredentialsModelTests {
         model.openWay(nil)
         #expect(model.secret.isEmpty)
         #expect(model.way == nil)
+    }
+
+    // MARK: The link to this Mac's sign-in (premium plan A4b)
+
+    private static let note = "Open Claude Code on this Mac once, then try again."
+
+    private static func macWay(
+        _ state: SignInWayState = .empty, note: String? = nil
+    ) -> SignInWay {
+        SignInWay(
+            credential: "anthropic", id: "claude-code-mac", title: "Claude Code on this Mac",
+            setup: .hostKeychain(service: "Claude Code-credentials", tokenPrefix: "sk-ant-oat01-"),
+            slot: "anthropic-claude-code-mac", header: "authorization",
+            format: "Bearer {secret}", hosts: ["api.anthropic.com"], state: state, note: note)
+    }
+
+    @Test func linkSendsTheWayIdAndTakesTheReply() async {
+        let client = FakeCredentialsClient()
+        client.waysReply = SignInWaysReply(ways: [Self.macWay()])
+        client.linkReply = SignInWaysReply(
+            ways: [Self.macWay(.stored)], current: "claude-code-mac")
+        let model = CredentialsModel(client: client)
+        await model.refresh()
+        await model.link(Self.macWay())
+        #expect(
+            client.waysRequests.last
+                == SignInWaysRequest(agentId: "claude-code", link: "claude-code-mac"))
+        #expect(model.ways.first?.state == .stored)
+        #expect(model.currentWayId == "claude-code-mac")
+        #expect(model.note(of: "claude-code-mac") == nil)
+        #expect(model.errorText == nil)
+        #expect(!model.isBusy)
+        #expect(model.linkingWayId == nil)
+        // No secret is sent for this way.
+        #expect(client.sets.isEmpty)
+    }
+
+    @Test func aNoteFromTheDaemonIsShown() async {
+        let client = FakeCredentialsClient()
+        client.linkReply = SignInWaysReply(ways: [Self.macWay(.empty, note: Self.note)])
+        let model = CredentialsModel(client: client)
+        await model.link(Self.macWay())
+        #expect(model.note(of: "claude-code-mac") == Self.note)
+        #expect(model.ways.first?.state == .empty)
+        #expect(model.errorText == nil)
+    }
+
+    @Test func aThrownErrorIsShownAsItsMessage() async {
+        let client = FakeCredentialsClient()
+        client.waysReply = SignInWaysReply(ways: [Self.macWay()])
+        client.failLink = AviaryError(.internal, message: "The link could not be made.")
+        let model = CredentialsModel(client: client)
+        await model.link(Self.macWay())
+        #expect(model.errorText == "The link could not be made.")
+        #expect(!model.isBusy)
+        #expect(model.linkingWayId == nil)
+    }
+
+    @Test func aThrownNoteIsShownOnceInTheRow() async {
+        let client = FakeCredentialsClient()
+        client.waysReply = SignInWaysReply(ways: [Self.macWay(.empty, note: Self.note)])
+        client.failLink = AviaryError(.internal, message: Self.note)
+        let model = CredentialsModel(client: client)
+        await model.link(Self.macWay())
+        #expect(model.note(of: "claude-code-mac") == Self.note)
+        #expect(model.errorText == nil)
+    }
+
+    @Test func aSecondTapWhileBusyDoesNothing() async {
+        let client = FakeCredentialsClient()
+        client.linkReply = SignInWaysReply(ways: [Self.macWay(.stored)])
+        let model = CredentialsModel(client: client)
+        let seen = FieldBox()
+        client.duringLink = {
+            await MainActor.run { seen.set(model.linkingWayId ?? "none") }
+            await model.link(Self.macWay())
+        }
+        await model.link(Self.macWay())
+        #expect(seen.value == "claude-code-mac")
+        #expect(client.waysRequests.filter { $0.link != nil }.count == 1)
+    }
+
+    @Test func aWayThatIsNotALinkIsNotSent() async {
+        let client = FakeCredentialsClient()
+        client.waysReply = SignInWaysReply(ways: [Self.subscriptionWay])
+        let model = CredentialsModel(client: client)
+        await model.link(Self.subscriptionWay)
+        #expect(client.waysRequests.isEmpty)
     }
 
     @Test func wipeEmptiesTheBytes() {
