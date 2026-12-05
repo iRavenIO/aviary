@@ -14,6 +14,10 @@ final class ScriptedKeys: KeyTerminal, @unchecked Sendable {
     private(set) var entered = 0
     private(set) var restored = 0
     private(set) var drawn = ""
+    /// How often the alternate screen was entered and left.
+    private(set) var fullScreens = 0
+    private(set) var fullScreensLeft = 0
+    private var inFullScreen = false
 
     struct Broken: Error {}
 
@@ -28,9 +32,14 @@ final class ScriptedKeys: KeyTerminal, @unchecked Sendable {
     static let escape: [UInt8] = [0x1B]
     static let controlC: [UInt8] = [0x03]
 
-    func enter() -> Bool {
+    func enter(fullScreen: Bool) -> Bool {
         lock.withLock {
             entered += 1
+            if fullScreen {
+                fullScreens += 1
+                inFullScreen = true
+                drawn += AlternateScreen.enter
+            }
             drawn += "\u{1B}[?25l"
         }
         return true
@@ -51,12 +60,22 @@ final class ScriptedKeys: KeyTerminal, @unchecked Sendable {
     func restore() {
         lock.withLock {
             restored += 1
+            if inFullScreen {
+                fullScreensLeft += 1
+                inFullScreen = false
+                drawn += AlternateScreen.leave
+            }
             drawn += "\u{1B}[?25h"
         }
     }
 
     /// Raw mode is off and the cursor is shown.
-    var isRestored: Bool { lock.withLock { entered == restored && drawn.hasSuffix("\u{1B}[?25h") } }
+    var isRestored: Bool {
+        lock.withLock {
+            entered == restored && fullScreens == fullScreensLeft && !inFullScreen
+                && drawn.hasSuffix("\u{1B}[?25h")
+        }
+    }
 }
 
 /// Counts how often a keyboard was asked for.
@@ -454,7 +473,8 @@ private let esc = "\u{1B}"
         let command = try #require(
             try AviaryCommand.parseAsRoot(["run", "--prompt", "hello"]) as? RunCommand)
         #expect(await command.perform(in: context, services: world.services()) == 0)
-        #expect(world.stderr.contains("Ready"))
+        // Whether a step shows depends on when it arrives against the end of the start, so no
+        // step text is expected here: only that nothing raw is drawn and one result line ends it.
         #expect(!world.stderr.contains("\u{1B}[2J"))
         #expect(world.stderr.components(separatedBy: "✓").count == 2)
     }

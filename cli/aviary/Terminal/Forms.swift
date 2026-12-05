@@ -6,36 +6,54 @@ import Foundation
 /// error; tests inject scripted keys and record what was drawn and whether the terminal was put
 /// back.
 protocol KeyTerminal: AnyObject {
-    /// Raw mode on and the cursor hidden. False when the terminal cannot be put in raw mode;
-    /// nothing is changed then.
-    func enter() -> Bool
+    /// Raw mode on and the cursor hidden, and with `fullScreen` the alternate screen entered.
+    /// False when the terminal cannot be put in raw mode; nothing is changed then.
+    func enter(fullScreen: Bool) -> Bool
     /// One byte. With a timeout, nil means nothing came; without one, nil means the input
     /// ended. A thrown error ends the form as Esc does.
     func readByte(timeoutTenths: UInt8?) throws -> UInt8?
     func write(_ text: String)
-    /// Raw mode off and the cursor shown. Called once on every path after a successful `enter`.
+    /// The alternate screen left (when `enter` entered it), raw mode off and the cursor shown.
+    /// Called once on every path after a successful `enter`.
     func restore()
+}
+
+extension KeyTerminal {
+    /// Raw mode on and the cursor hidden, on the normal screen: what a form uses.
+    func enter() -> Bool { enter(fullScreen: false) }
+}
+
+/// The sequences of the alternate screen, the full-screen view of `aviary` with no words.
+enum AlternateScreen {
+    static let enter = "\u{1B}[?1049h"
+    static let leave = "\u{1B}[?1049l"
 }
 
 /// The live terminal: descriptor 0 for keys, standard error for drawing.
 final class LiveKeyTerminal: KeyTerminal {
     private var saved = termios()
     private var guardian: TerminalGuard?
+    private var fullScreen = false
 
-    func enter() -> Bool {
+    func enter(fullScreen: Bool) -> Bool {
         guard tcgetattr(STDIN_FILENO, &saved) == 0 else { return false }
         var raw = saved
         cfmakeraw(&raw)
         raw.c_cc.16 = 1  // VMIN (index 16 on macOS)
         raw.c_cc.17 = 0  // VTIME (index 17 on macOS)
-        // A terminating signal from outside still puts the terminal back and shows the cursor.
-        let guardian = TerminalGuard(descriptor: STDIN_FILENO, original: saved, showsCursor: true)
+        // A terminating signal from outside still puts the terminal back, leaves the alternate
+        // screen and shows the cursor.
+        let guardian = TerminalGuard(
+            descriptor: STDIN_FILENO, original: saved, showsCursor: true,
+            leavesAlternateScreen: fullScreen)
         guardian.arm()
         guard tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0 else {
             guardian.restore()
             return false
         }
         self.guardian = guardian
+        self.fullScreen = fullScreen
+        if fullScreen { write(AlternateScreen.enter) }
         write("\u{1B}[?25l")
         return true
     }
@@ -66,6 +84,8 @@ final class LiveKeyTerminal: KeyTerminal {
     }
 
     func restore() {
+        if fullScreen { write(AlternateScreen.leave) }
+        fullScreen = false
         write("\u{1B}[?25h")
         guardian?.restore()  // the saved settings back, the signal handlers of before
         guardian = nil

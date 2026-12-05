@@ -68,9 +68,11 @@ enum SecretInput {
 nonisolated(unsafe) private var savedDescriptor: Int32 = -1
 nonisolated(unsafe) private var savedTermios = termios()
 nonisolated(unsafe) private var savedShowCursor = false
+nonisolated(unsafe) private var savedLeaveAlternate = false
 
 private func restoreAndRaise(_ signalNumber: Int32) {
     if savedDescriptor >= 0 { tcsetattr(savedDescriptor, TCSANOW, &savedTermios) }
+    if savedLeaveAlternate { _ = Darwin.write(STDERR_FILENO, "\u{1B}[?1049l", 8) }
     if savedShowCursor { _ = Darwin.write(STDERR_FILENO, "\u{1B}[?25h", 6) }
     _ = Darwin.write(STDERR_FILENO, "\n", 1)
     signal(signalNumber, SIG_DFL)
@@ -84,17 +86,24 @@ final class TerminalGuard {
     private var previous: [(Int32, sigaction)] = []
     /// Whether a signal also shows the cursor again on standard error (a menu hides it).
     private let showsCursor: Bool
+    /// Whether a signal also leaves the alternate screen (the full-screen home enters it).
+    private let leavesAlternateScreen: Bool
 
-    init(descriptor: Int32, original: termios, showsCursor: Bool = false) {
+    init(
+        descriptor: Int32, original: termios, showsCursor: Bool = false,
+        leavesAlternateScreen: Bool = false
+    ) {
         self.descriptor = descriptor
         self.original = original
         self.showsCursor = showsCursor
+        self.leavesAlternateScreen = leavesAlternateScreen
     }
 
     func arm() {
         savedDescriptor = descriptor
         savedTermios = original
         savedShowCursor = showsCursor
+        savedLeaveAlternate = leavesAlternateScreen
         for number in [SIGINT, SIGTERM, SIGHUP] {
             var action = sigaction()
             action.__sigaction_u.__sa_handler = restoreAndRaise
@@ -112,5 +121,6 @@ final class TerminalGuard {
         previous = []
         savedDescriptor = -1
         savedShowCursor = false
+        savedLeaveAlternate = false
     }
 }

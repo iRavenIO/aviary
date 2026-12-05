@@ -157,9 +157,11 @@ enum AviaryCLI {
     /// Runs `aviary` with `arguments` (without the program name) in `context` and returns the
     /// exit status: 0 valid, 78 invalid configuration, 64 usage, 70 any other failure.
     /// `completion` is the source of live values for the shell's completion call; nil is the
-    /// daemon of `context`.
+    /// daemon of `context`. `home` serves `aviary` with no words at a terminal; nil is the live
+    /// daemon.
     static func run(
-        arguments: [String], context: CLIContext, completion: CompletionSource? = nil
+        arguments: [String], context: CLIContext, completion: CompletionSource? = nil,
+        home: HomeServices? = nil
     ) async -> Int32 {
         // The shell's completion call: quiet, fast, and status 0 whatever happens.
         if CompletionValues.isCompletionCall(arguments) {
@@ -188,6 +190,14 @@ enum AviaryCLI {
         }
         if let command = command as? any ContextCommand {
             return await command.perform(in: context)
+        }
+        // `aviary` with no words at a terminal that allows forms: the full-screen home. Piped,
+        // plain or with no keyboard, the help as before.
+        if arguments.isEmpty, command is AviaryCommand, context.formsAllowed,
+            let status = await HomeScreen.run(
+                context: context, services: home ?? .live(context: context))
+        {
+            return status
         }
         // `aviary` or `aviary config` alone: the parser's own behaviour, which shows the help.
         do {
