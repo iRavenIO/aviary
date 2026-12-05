@@ -608,3 +608,39 @@ compiled probe on this Mac (macOS 27.2.1, build 26B131).
 | A second model | The SDK also has `PrivateCloudComputeLanguageModel` (macOS 27). It sends data off the Mac. Aviary must never name it. |
 
 The design follows: stage 4 is planned in `docs/plans/context-stage4-plan.md`.
+
+### Stage 4 state (5 December 2026)
+
+Built: ADV-0, ADV-1-D, ADV-2-D, ADV-APP, ADV-CLI, the independent review and its fix round.
+Plan and rulings: `docs/plans/context-stage4-plan.md`. Amendment C50. XPC protocol 23.
+
+Choices made while building, where the plan was silent:
+
+- The applied record is kept also when its event cannot be written. Undo works past the 200
+  steps of a run.
+- A cut event list of the earlier run applies nothing; the read stops at 20,000 events.
+- The rules read the earlier run at the level `apply`, so a run that started at `off` or
+  `suggest` still gives its numbers.
+- The CLI asks for an order only with two or more suggestions. The app asks once per set of
+  ids and clears the old order until the answer comes.
+- A second undo answers "nothing to undo" and exits 70 in the CLI.
+
+The review (`.build/adv-review.md`, not committed): no high finding, 4 medium, 7 low.
+Fixed: M1 (both clients took the act at the act mark for an applied size), M2 (the applied
+size now holds from run to run), M3 (the model is asked outside the run's ledger hold), M4
+(undo lowers the level only from `apply`), L1 (a size switch in the person's agent arguments
+counts as a size a person set), L2 (a resumed run gets nothing applied), L4 (the limit of
+20,000 events).
+
+Left from the review:
+
+- L3: the agent can cause a larger size for the next run through its own compactions. The
+  size stays in the agent's range; said in C50.
+- L5: a model call that fell back is kept for the run and its ids until the daemon
+  restarts, also when the cause was the deadline.
+- L6: a call counts as a step when the model is not available; said in C50.
+- L7: `rankAdvice` reads the run's rule events before it looks in its cache.
+
+Not exercised: the real app and daemon, a real VM, the write of the project file by undo
+(a stand-in was used), a Mac without the model (a stand-in was used). The real model was
+asked three times through `LocalModelRanker` and picked a suggestion each time.

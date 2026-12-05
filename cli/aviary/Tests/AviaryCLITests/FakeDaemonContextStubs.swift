@@ -30,6 +30,13 @@ struct EventsFake {
     var contextFilesError: AviaryError?
     var contextFilesAsked: [ContextFilesRequest] = []
     var contextFileAsked: [ContextFileRequest] = []
+    /// What `rankAdvice` answers (nil: an error), and what `rankAdvice` and `undoAdvice` were
+    /// asked. `undoReplies` are used in turn; the last one repeats.
+    var rankReply: RankAdviceReply?
+    var rankAsked: [RankAdviceRequest] = []
+    var undoReplies: [UndoAdviceReply] = [UndoAdviceReply(undone: true)]
+    var undoError: AviaryError?
+    var undoAsked: [UndoAdviceRequest] = []
 }
 
 extension FakeDaemon {
@@ -89,6 +96,34 @@ extension FakeDaemon {
             fake -> (TypeContextCommandReply, AviaryError?) in
             fake.typeAsked.append(decoded)
             return (fake.typeReply, fake.typeError)
+        }
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        reply(try! XPCEnvelope.encode(answer), nil)
+    }
+
+    func answerRankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(RankAdviceRequest.self, from: request)
+        let answer = eventsFake.withLock { fake -> RankAdviceReply? in
+            fake.rankAsked.append(decoded)
+            return fake.rankReply
+        }
+        guard let answer else {
+            reply(nil, try! XPCEnvelope.encode(AviaryError(.internal, message: "No rank.")))
+            return
+        }
+        reply(try! XPCEnvelope.encode(answer), nil)
+    }
+
+    func answerUndoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(UndoAdviceRequest.self, from: request)
+        let (answer, error) = eventsFake.withLock { fake -> (UndoAdviceReply, AviaryError?) in
+            fake.undoAsked.append(decoded)
+            let next =
+                fake.undoReplies.count > 1 ? fake.undoReplies.removeFirst() : fake.undoReplies[0]
+            return (next, fake.undoError)
         }
         if let error {
             reply(nil, try! XPCEnvelope.encode(error))

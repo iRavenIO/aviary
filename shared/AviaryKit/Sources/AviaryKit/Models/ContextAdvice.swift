@@ -6,7 +6,10 @@ public enum AdviceLevel: String, Sendable, Codable, CaseIterable {
     case off
     /// Aviary shows a suggestion; nothing changes without a click.
     case suggest
-    /// Not built: it is read as `suggest`, and nothing is ever applied.
+    /// As `suggest`, and at the start of a run the daemon may set the run's context size by
+    /// itself from the rules on the newest completed run of the same project and agent
+    /// (rulings B1 to B5 of `context-stage4-plan.md`). It records the step, and a person can
+    /// undo it. The rules themselves still only list.
     case apply
 }
 
@@ -15,7 +18,7 @@ public enum AdviceDomain: String, Sendable, Codable, CaseIterable {
     case context, memory, model
 }
 
-/// Who gave a suggestion. Only `rules` exists in this version.
+/// Who gave a suggestion: the rules, or the local model that ordered them (stage 4).
 public enum AdviceProvider: String, Sendable, Codable, CaseIterable {
     case rules
     case localModel = "local-model"
@@ -63,6 +66,9 @@ public enum AdviceSignalName: String, Sendable, Codable, CaseIterable {
     case fixedPercent, requests, toolResultsPercent, compactions, turnSpan, peakTokens
     case peakPercent, compactAt, cacheReadPercent, usedTokens, usedPercent, warnAt, actAt
     case markTokens
+    /// The context size the daemon set at the start of a run (ruling B4 of
+    /// `context-stage4-plan.md`); only in the record of an applied suggestion.
+    case appliedSize
 }
 
 /// One number that caused a suggestion.
@@ -209,7 +215,8 @@ public enum ContextAdvice {
     }
 
     /// The suggestions for a run. Empty when `auto.context` is `off`. `apply` is read as
-    /// `suggest`: this function never acts, it only lists.
+    /// `suggest`: this function never acts, it only lists. `applyCandidate` picks what the
+    /// daemon may apply.
     public static func suggestions(events: [Event], settings: ContextAdviceSettings)
         -> [ContextSuggestion]
     {
@@ -223,6 +230,23 @@ public enum ContextAdvice {
         if let s = lowCacheReuse(requests) { out.append(s) }
         if let s = passedWarnMark(requests, settings) { out.append(s) }
         return out
+    }
+
+    /// Ruling B1 of `context-stage4-plan.md`: the suggestion the daemon may apply at the start
+    /// of the next run, and its size. The first of the rules' suggestions whose action sets
+    /// the context size to a number inside `settings.sizeRange`. Nil without a range (the
+    /// agent has no size control) and when no suggestion sets a size. It reads the rules only,
+    /// never a model's order (ruling B6).
+    public static func applyCandidate(events: [Event], settings: ContextAdviceSettings)
+        -> (suggestion: ContextSuggestion, tokens: Int)?
+    {
+        guard let range = settings.sizeRange else { return nil }
+        for suggestion in suggestions(events: events, settings: settings) {
+            if case .setContextSize(let tokens)? = suggestion.action, range.contains(tokens) {
+                return (suggestion, tokens)
+            }
+        }
+        return nil
     }
 
     /// The compactions of a run: the requests of class `compaction` or the drops of the

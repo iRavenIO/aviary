@@ -1034,3 +1034,58 @@ S10. It closes the "Limit" of C46.
 Reason: point 6 of the owner's notes (to open each part of the context), and a limit on MCP
 servers that the agent can change is not a limit. The agent's own hook and settings layers
 are used, so no request is rewritten (X13).
+
+## C50. The model on this Mac orders suggestions, and the `apply` level (5 December 2026)
+
+Stage 4 of `docs/plans/context-plan.md` (section 10, part B) and the rulings A1 to A8 and B1
+to B7 of `docs/plans/context-stage4-plan.md`. It opens two values that C45 kept refused.
+
+- The version gate accepts `auto.provider = local-model` and `auto.context = apply`.
+  `auto.memory = apply` and `auto.model = apply` stay refused: those domains have no rules.
+- `auto.provider = local-model`: the language model that macOS ships (Foundation Models,
+  macOS 26 or later) picks which of the rules' suggestions is shown first. It does nothing
+  else. It writes no text that Aviary shows, sets no value and never applies anything.
+- The model gets ids and numbers only: the ids of the suggestions the rules gave and their
+  signals, at most 2000 bytes. No task text, no file, no path, no secret, no tool output.
+- The model answers with one value of a closed list (the suggestion ids and `none`). The
+  daemon checks the answer against the ids it sent. A wrong answer, an error, a model that
+  is not available, or no answer within 8 seconds gives the order of the rules.
+- Nothing leaves the Mac. The daemon uses the on-device model only and never names a cloud
+  model.
+- The daemon asks once per run and set of ids, at most 20 times per run; each call counts in
+  the run's 200 advice steps.
+- One `advisor` event per model call: provider `local-model`, the model version (the macOS
+  version and build), the bytes sent, the time taken, the id picked, and the result `shown`
+  or `fellBack`.
+- `auto.context = apply`: at the start of a run the daemon may set the context size of that
+  run. It reads the rules on the newest completed run of the same project and agent and
+  takes the first suggestion that sets a size inside the agent's range.
+- It applies only when all of this holds: the level resolves to `apply`; no person set
+  `run.context.size` to a number at any level or in the start request; the agent has a size
+  control; the person passed no size switch in the agent's arguments; the run is not a
+  resumed one. It applies before the agent starts, never to a running agent. Anything that
+  cannot be read, or an earlier run with more than 20,000 events to read, applies nothing
+  and never fails the start.
+- An applied size holds: when the earlier run started with an applied size that was not
+  undone and its rules give no new size, the new run gets the same size again. Without
+  this the size would flip between the applied one and the agent's own from run to run.
+- The agent in the VM can cause a larger size for the next run, because the rules count the
+  agent's own compactions. The size stays inside the agent's range and is at most twice the
+  size the agent compacted at. The effect is cost, not access.
+- An applied size is recorded: an `advisor` event with the result `applied` and a record in
+  the advice ledger with the size. The app and the CLI show it with Undo.
+- Undo works only on a size the daemon applied. It writes the result `undone` and, when
+  `auto.context` is `apply` for the project now, sets it to `suggest` for the project. A
+  level the person changed since then stays. The running agent keeps its size until it
+  ends. The daemon's act at the act mark (C47) cannot be undone this way.
+- A call of the model counts as a step also when the model is not available; the event then
+  says `fellBack`.
+- XPC protocol 23: `rankAdvice` (a run id in; the order, the provider and whether it fell
+  back out) and `undoAdvice` (a run id, a suggestion id and a domain in; whether it was
+  undone out). The CLI has `aviary context <run> undo <suggestion id>`.
+- Left: `apply` for memory and the model, applying anything during a run, and a model that
+  writes advice text.
+
+Reason: the owner granted the `apply` level with the limits of section 10, part B, and asked
+for the local model as a provider. A model's output is untrusted, so it only orders what the
+rules already gave, and only the rules can change a run.

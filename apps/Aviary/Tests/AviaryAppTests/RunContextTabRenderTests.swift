@@ -19,7 +19,7 @@ private final class ContextSettingsClient: RunSettingsClient, @unchecked Sendabl
                 RunSettingRow(
                     key: "auto.context", value: level, level: .project, savable: true,
                     limits: RunSettingLimits(
-                        choices: ["off", "suggest", "apply"], unavailable: ["apply"])))
+                        choices: ["off", "suggest", "apply"])))
         }
         return RunSettingsReply(runId: runId, rows: rows)
     }
@@ -65,12 +65,26 @@ private final class TypingDaemon: ContextCommandClient, @unchecked Sendable {
 
 /// A daemon that takes every advice step.
 private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
+    let reply: RankAdviceReply
+
+    init(reply: RankAdviceReply = RankAdviceReply(order: [], provider: .rules, fellBack: false)) {
+        self.reply = reply
+    }
+
     func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
         -> ReportAdviceStepReply
     { ReportAdviceStepReply(recorded: true) }
 
     func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply {
         AdviceRecordsReply(jsonLines: "")
+    }
+
+    func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
+        reply
+    }
+
+    func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
+        UndoAdviceReply(undone: false)
     }
 }
 
@@ -244,6 +258,51 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
         )
         .padding(16)
         try write(view, name: "runs-context-suggestions", scheme: scheme, height: 1_900)
+    }
+
+    /// ADV-APP: the order caption of the local model and the applied size with Undo.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func appliedAndOrdered(scheme: ColorScheme) async throws {
+        let model = await settings(refused: false, level: "suggest")
+        var events = Self.fullEvents
+        var last = events.removeLast()
+        if case .object(var attrs)? = last.attrs {
+            attrs[TraceKeys.stopReason] = .string("end_turn")
+            last.attrs = .object(attrs)
+        }
+        events.append(last)
+        events[0] = Event(
+            runId: Self.rawRunId, id: 1, ts: ModelFixture.ago(4_100), kind: .lifecycle,
+            source: .hostVM, trust: .host, summary: "Run started", status: .ok,
+            attrs: .object([
+                "state": .string("running"), "contextSize": .string("600000"),
+                "compactAt": .int(400_000),
+            ]))
+        var step = try #require(
+            AdvisorStep(domain: .context, suggestionId: .compactsOften, result: .applied)
+                .event(runId: Self.rawRunId, at: ModelFixture.ago(4_090)))
+        step.id = 900
+        events.append(step)
+        let found = ContextAdvice.suggestions(
+            events: events,
+            settings: ContextAdviceInputs.settings(
+                rows: model.rows, compactAt: 400_000, runState: .running))
+        #expect(!found.isEmpty)
+        let advice = ContextSuggestionsModel(
+            runId: Self.rawRunId.rawValue,
+            client: AcceptingAdvice(
+                reply: RankAdviceReply(
+                    order: found.map(\.id).reversed(), provider: .localModel, fellBack: false)))
+        await advice.rank(found)
+        #expect(advice.orderCaption == ContextSuggestionText.modelOrdered)
+        let applied = try #require(
+            ContextAppliedSize.read(events: events, startSize: "600000"))
+        #expect(!applied.undone)
+        let view = RunContextTab(
+            events: events, loaded: true, settings: model, runState: .running, advice: advice
+        )
+        .padding(16)
+        try write(view, name: "runs-context-applied-ordered", scheme: scheme, height: 1_900)
     }
 
     /// CTX-APP-2: suggestions off, an ended run: the buttons are off with the reason.

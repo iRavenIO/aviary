@@ -593,15 +593,51 @@ with the real Claude Code. Every image is Outdated and is rebuilt at the next ru
 `homeFiles` in `ControlMessage.swift` still compares names as Swift strings (host values
 only); change it to bytes when that part is touched.
 
+Context plan stage 4 (5 December 2026): built, reviewed, fixed and committed. XPC protocol
+23, amendment C50: `auto.provider = local-model` (the model on this Mac orders the
+suggestions, with the fallback to the rules), `auto.context = apply` (the daemon sets the
+context size of a run at its start, within the limits of section 10 part B), `rankAdvice`
+and `undoAdvice`. The state, the rulings A1 to A8 and B1 to B7 and what the review left are
+in `docs/plans/context-plan.md`, "Stage 4 state"; what the owner checks is section 28 of
+`docs/owner-test-plan.md`. One full gate (`zsh .build/w6-gate.sh adv`): gateway Go tests 0,
+build 0, AviaryKitTests 240, AviaryConfigTests 362, AviaryGatewayTests 140,
+AviaryStorageTests 161, AviaryRunsTests 444, AviaryWorkspaceTests 249, AviarydTests 315,
+AviaryChangesTests 386, AviaryImagesTests 299, AviaryAppCoreTests 806,
+AviaryDesignSystemTests 61, AviaryCLITests 416, lint 0, `make test-xcode` 0, `make app` 0.
+AviaryTelemetryTests hung in that gate and was run again by itself after the fix below:
+229 tests, 16 runs in a row green, 5 of them with 12 busy processes beside it. Nothing of
+stage 4 ran in a VM or with the real Claude Code; the model on this Mac was called for real
+in ADV-0 and in `LocalModelRankerRealTests` only.
+
+Two defects of older stages were found and fixed with stage 4:
+
+- AviaryConfigTests was missing from the gate script, and `run.agent.hookSet` (stage 3) was
+  missing from `SchemaFileTests`. The gate now runs the suite.
+- The Telemetry tests waited in `poll` on threads of the shared pool (`GuestEnd.readFrame`,
+  `waitForEndOfStream`, `staysOpen`, `readTerminal`). With many tests at once the pool ran
+  dry, every wait ran out, and `aTerminalThatFallsBehindIsClosedAloneWithASentence` then
+  looped for ever; one gate hung for three hours. These reads are now `async` and run on a
+  thread of their own (`onOwnThread` in `FakeGuest.swift`); a caller that has its own thread
+  uses the `blocking...` form. The waits are `testWait` (60 s), and the fan-out and relay
+  writers stop when their reader has ended. Rule for the next session: never wait for a gate
+  without looking at it; a suite that runs longer than two minutes is hung.
+
+The owner decided on 5 December 2026: he tests the current build first. The design refresh
+(`docs/plans/design-refresh-plan.md`) comes next, before waves 15 and 16, and only after his
+answer; points 1, 2 and 4 of its section 5 are open.
+
 Next steps, in order:
 
-1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 54% in the fix
-   round of stage 3).
-2. Context plan stage 4: ADV-0 (the FoundationModels facts, checked in the SDK), ADV-1 (the
-   local-model provider behind the availability check), ADV-2 (the `apply` level, its
-   amendment, an independent review).
-3. Waves 15 and 16 of `docs/plans/roadmap-after-wave10.md`. L7 and L8 fit wave 15 or 16
+1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 56% at the end
+   of stage 4).
+2. Wait for the owner's test of the installed preview (`make install-preview`, then
+   `docs/owner-test-plan.md`). Fix what he reports.
+3. The design refresh, stages D1 to D6, once he says so.
+4. Waves 15 and 16 of `docs/plans/roadmap-after-wave10.md`. L7 and L8 fit wave 15 or 16
    where they touch the same files.
+
+Measured for stage 4: 6 agents, about 579,000 tokens and 52 minutes of agent time, 318 tool
+calls; one gate (hung, see above) and the Telemetry fix by the managing session.
 
 Measured for wave 14 with the structure fixes: 12 agents, about 1,080,000 tokens and 74
 minutes of agent time, 426 tool calls; one gate of about 6 minutes. The largest task

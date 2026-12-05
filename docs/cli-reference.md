@@ -562,17 +562,18 @@ run.network.blockCountries (ISO 3166 two-letter codes, at most 250), run.network
 (bypass hosts), run.filesystem.volumes (folders, at most 8), run.ports (guestPort or
 macPort:guestPort, Mac port 1024 or above, at most 16), run.context.size (auto, or 100000 to
 1000000 tokens), run.context.warnAt (50 to 95, default 70), run.context.actAt (60 to 99 and above
-warnAt, default 90), run.context.atAct (notify, compact, pause), auto.context (off, suggest,
-apply), auto.memory (off, suggest, apply), auto.model (off, suggest, apply), auto.provider (rules,
-local-model), run.agent.mcp.allow (MCP server names of the project's .mcp.json, at most 32),
-run.agent.signIn (a sign-in way of the agent, see `aviary sign-in`), run.agent.hookSet (none, or a
-hook set of the agent's definition). For run.network.blockCountries the value none alone saves an
-empty list, so no country is blocked for the project and the default KP is lifted; for
-run.agent.mcp.allow it saves an empty list, so the agent loads no MCP server. unset removes the
-key, so the default applies again. At the act mark (run.context.atAct, amendments C45 and C47)
-Aviary tells you, types the agent's compact command, or pauses the run. `aviary settings list`
-shows what each key accepts. The daemon checks the key and the values before it changes the file,
-and its refusal is shown as it is.
+warnAt, default 90), run.context.atAct (notify, compact, pause), auto.context (off, suggest, apply.
+apply: Aviary sets the context size of a new run from the last completed run and shows it, with
+undo), auto.memory (off, suggest, apply), auto.model (off, suggest, apply), auto.provider (rules,
+local-model. local-model: the model on this Mac orders the suggestions; it never changes a run),
+run.agent.mcp.allow (MCP server names of the project's .mcp.json, at most 32), run.agent.signIn (a
+sign-in way of the agent, see `aviary sign-in`), run.agent.hookSet (none, or a hook set of the
+agent's definition). For run.network.blockCountries the value none alone saves an empty list, so no
+country is blocked for the project and the default KP is lifted; for run.agent.mcp.allow it saves
+an empty list, so the agent loads no MCP server. unset removes the key, so the default applies
+again. At the act mark (run.context.atAct, amendments C45 and C47) Aviary tells you, types the
+agent's compact command, or pauses the run. `aviary settings list` shows what each key accepts. The
+daemon checks the key and the values before it changes the file, and its refusal is shown as it is.
 
 USAGE: aviary settings set <run> <key> <value> ...
 
@@ -627,6 +628,13 @@ the start of one of these files (number 0 when left out), at most 256 KiB. When 
 standard error says how much is shown. Control characters other than newline and tab are shown as
 U+FFFD. The run must be running. With --json the answer is an object.
 
+"aviary context <run> undo <suggestion id>" undoes a context size that Aviary set at the start of
+the run (auto.context apply). The setting of the project goes back to suggest. The run keeps its
+size until it ends. When it was undone before, the answer says so and the exit status is 70.
+
+When auto.provider is local-model, the model on this Mac orders the suggestions and one line says
+so. It never changes a run.
+
 "aviary context <run> export" prints the run's suggestion records as JSON lines (one record per
 line) to standard output, or with -o to a new file. The records hold the signals as names and
 numbers, the proposal, the person's choice and the run's outcome; no task text and no answer text.
@@ -639,16 +647,18 @@ while the run is Running, no turn is open and no typed input waits unsent in the
 When it does not type, its reason is shown and the exit status is 70. With --json the answer is an
 object with the keys typed and reason.
 
-USAGE: aviary context <run> [<action>] [<entry [number]> ...] [--output <path>] [--json]
+USAGE: aviary context <run> [<action>] [<entry [number] | suggestion> ...] [--output <path>] [--json]
 
 ARGUMENTS:
   <run>                   The id of the run.
-  <action>                export: print the run's suggestion records as JSON lines. compact or
-                          clear: ask the daemon to type the agent's compact or clear command.
-                          Default: none, the context of the run is shown. (values: export, compact,
-                          clear, files, show)
-  <entry [number]>        With show: the id of the entry, then the number of the file in the entry
-                          (default 0), both as aviary context <run> files lists them.
+  <action>                export: print the run's suggestion records as JSON lines. undo: undo an
+                          applied size. compact or clear: ask the daemon to type the agent's
+                          compact or clear command. Default: none, the context of the run is shown.
+                          (values: export, compact, clear, files, show, undo)
+  <entry [number] | suggestion>
+                          With show: the id of the entry, then the number of the file in the entry
+                          (default 0), both as aviary context <run> files lists them. With undo:
+                          the id of the suggestion.
 
 OPTIONS:
   -o, --output <path>     With export: write the records to this new file instead of standard

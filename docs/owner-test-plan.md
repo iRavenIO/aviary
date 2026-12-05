@@ -1629,3 +1629,54 @@ Not verified, and known limits:
   the installed app finds the file was not checked. Step 5 shows it.
 - The sheet's layout was seen only in a render image, where the text sits lower than the
   header; look at it in the real window.
+
+## 28. Context plan, stage 4: the model on this Mac orders suggestions, and the apply level (5 December 2026)
+
+Install the new preview first. The XPC protocol is 23, so the app, the CLI and the daemon
+must all be the new ones. The model on this Mac was asked for real in a test (it picked a
+suggestion three times; the first call took about 3.5 seconds, the next about 0.6). Nothing
+else in this section was run in the real app, with the real daemon or in a real VM.
+
+The model orders the suggestions:
+
+1. `aviary settings set <project> auto.provider local-model`. Expected: accepted (it was
+   refused before).
+2. Start a run and work until the Context tab shows two or more suggestions (for example
+   pass the warn mark while tool output fills the context). Expected: under the suggestions
+   the line "Ordered by the model on this Mac." The suggestions and their texts are the same
+   as with `rules`; only the order can differ.
+3. `aviary context <run>`. Expected: the same order and the same line. With `--json`:
+   `orderedBy` is `local-model` and `orderFellBack` is `false`.
+4. Open the Trace of the run. Expected: one `advisor` event per call of the model, with the
+   provider `local-model`, the model version (like `macOS-27.2.1-26B131`), the bytes sent
+   and the time taken. No task text and no file content in it.
+5. Turn Apple Intelligence off in System Settings and look at the Context tab of a new run
+   with suggestions. Expected: "The model on this Mac gave no order. This is the order of
+   the rules." Turn it on again afterwards.
+6. Set `auto.provider` back to `rules`. Expected: no line under the suggestions.
+
+The apply level:
+
+7. `aviary settings set <project> auto.context apply`. Expected: accepted.
+   `auto.memory apply` and `auto.model apply` are still refused.
+8. Make sure `run.context.size` is not set to a number at any level. Run the agent in the
+   project until a suggestion offers a context size (for example "the run never came near
+   its limit"), and let the run complete.
+9. Start a new run of the same project and agent. Expected: the Context tab shows "Aviary
+   set the context size of this run to N tokens, from the numbers of the last completed
+   run." with an Undo button, and the run's size is N. `aviary context <run>` prints the
+   same line with the undo command.
+10. Press Undo (or `aviary context <run> undo <suggestion id>`). Expected: "Undone";
+    `aviary settings get <project> auto.context` gives `suggest`; this run keeps its size
+    until it ends; the next run starts with the size you set or the agent's own.
+11. Undo again from the CLI. Expected: "Nothing to undo: this was undone before."
+12. Set `run.context.size` to a number for the project, set `auto.context` to `apply` again
+    and start a run. Expected: your number is used and nothing is applied.
+13. Start a run of an agent without a size control. Expected: nothing is applied.
+
+To ask the real model again in the tests:
+`AVIARY_REAL_MODEL=1 swift test --filter LocalModelRankerRealTests`.
+
+Not verified: steps 1 to 13 in the real app and daemon; the write of the project file by
+Undo (tested with a stand-in for the settings writer); a Mac without Apple Intelligence
+(the fallback was tested with a stand-in for the model).

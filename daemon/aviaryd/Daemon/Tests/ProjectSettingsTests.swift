@@ -1362,8 +1362,9 @@ extension ProjectSettingsTests {
         // Amendment C47: compact and pause are no longer refused.
         #expect(limits("run.context.atAct")?.unavailable == [])
         #expect(limits("run.context.atAct")?.choices == ["notify", "compact", "pause"])
-        #expect(limits("auto.context")?.unavailable == ["apply"])
-        #expect(limits("auto.provider")?.unavailable == ["local-model"])
+        // Stage 4, ruling B7: apply of the context and local-model are no longer refused.
+        #expect(limits("auto.context")?.unavailable == [])
+        #expect(limits("auto.provider")?.unavailable == [])
         #expect(limits("run.vm.cpus") == nil)
         #expect(rows.first { $0.key == "run.context.size" }?.savable == true)
     }
@@ -1436,8 +1437,7 @@ extension ProjectSettingsTests {
         defer { Task { await s.close() } }
         let before = try s.text()
         for (key, value) in [
-            ("auto.context", "apply"), ("auto.memory", "apply"), ("auto.model", "apply"),
-            ("auto.provider", "local-model"),
+            ("auto.memory", "apply"), ("auto.model", "apply"),
         ] {
             await expectRefused(s, key, value, mentioning: "not available in this version")
         }

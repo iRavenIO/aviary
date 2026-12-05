@@ -204,7 +204,7 @@ public struct ConfigAuto: Codable, Sendable, Equatable, Hashable {
     /// definition's lists.
     public var model: ConfigAutoLevel?
     /// What makes the advice: rules, or the local model on the Mac, which falls back to rules when
-    /// it is not available. Version 1 refuses local-model until it is built (amendment C45).
+    /// it is not available.
     public var provider: ConfigAuto.Provider?
 
     public init(
@@ -220,7 +220,7 @@ public struct ConfigAuto: Codable, Sendable, Equatable, Hashable {
     }
 
     /// What makes the advice: rules, or the local model on the Mac, which falls back to rules when
-    /// it is not available. Version 1 refuses local-model until it is built (amendment C45).
+    /// it is not available.
     ///
     /// Schema: defs-v1.schema.json#/$defs/auto/properties/provider.
     public enum Provider: String, Codable, Sendable, Equatable, Hashable, CaseIterable {

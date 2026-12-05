@@ -115,6 +115,8 @@ import Testing
         "run.agent.mcp.allow": ["P", "R"],
         // Wave 14 ruling N6: the run's sign-in way.
         "run.agent.signIn": ["G", "A", "P", "R"],
+        // Amendment C49 (context plan, stage 3).
+        "run.agent.hookSet": ["G", "P"],
     ]
 
     /// Keys of the 13.4 fixture whose levels an amendment changed, with their levels now.

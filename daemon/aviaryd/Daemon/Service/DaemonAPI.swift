@@ -1006,6 +1006,41 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Advice order and undo (rulings A5 and B5 of the stage 4 plan). Protocol 23.
+
+    func rankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> RankAdviceReply in
+            // It may ask the model and write an `advisor` event: refused during a shutdown.
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked: RankAdviceRequest
+            do {
+                checked = try XPCEnvelope.decode(RankAdviceRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            return try await services.advice.rank(checked)
+        }
+    }
+
+    func undoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> UndoAdviceReply in
+            // Ruling B5: it writes a project setting and an `advisor` event, so it is refused
+            // during a shutdown. The service checks the run and its record.
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked: UndoAdviceRequest
+            do {
+                checked = try XPCEnvelope.decode(UndoAdviceRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            return try await services.advice.undo(checked)
+        }
+    }
+
     // MARK: Context commands (amendment C47). Protocol 20.
 
     func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

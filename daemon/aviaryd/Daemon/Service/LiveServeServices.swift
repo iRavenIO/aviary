@@ -322,6 +322,9 @@ enum LiveServeServices {
         // A diff cut short by a crash leaves copies of file content: remove them.
         history.sweepStaleWork()
 
+        // Amendment C45, C47: one ledger for the advice steps of clients and the daemon's acts,
+        // and (stage 4, ruling B4) the sizes the daemon applied at a run's start.
+        let adviceLedger = AdviceLedger(folder: LiveAdvice.folder(setup.folder))
         let actMarkBox = ActMarkForgetting.Box()
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
@@ -357,10 +360,11 @@ enum LiveServeServices {
 
         var standbyParts = parts
         standbyParts.standby = standby
+        // Stage 4, rulings B1 to B4: the apply level of auto.context at a run's start.
+        standbyParts.contextApply = LiveContextApply(
+            database: database, ledger: adviceLedger, now: { Date().epochMicroseconds })
         let coordinator = RunCoordinator(parts: standbyParts)
 
-        // Amendment C45, C47: one ledger for the advice steps of clients and the daemon's acts.
-        let adviceLedger = AdviceLedger(folder: LiveAdvice.folder(setup.folder))
         let adviceSizeRange: @Sendable (String) -> ClosedRange<Int>? = { id in
             (try? resources.definition(id))?.modelOptions.contextSizeRange
         }
@@ -406,6 +410,21 @@ enum LiveServeServices {
         watches.start()
 
         await cleanCredentials(credentials, setup: setup)
+
+        let allow = LiveAllowRules(
+            store: store, root: setup.configRoot, gateways: runGateways, database: database,
+            log: { [log = setup.log] line in log.write(line) },
+            agentOptions: { id in
+                (try? resources.definition(id))?.modelOptions ?? .none
+            },
+            agentSignInWays: { id in
+                (try? resources.definition(id)).map {
+                    RunSignIn.wayIds(RunAgentCredential.from($0))
+                } ?? []
+            },
+            agentHookSets: { id in
+                (try? resources.definition(id))?.context?.hookSets ?? []
+            })
 
         return ServeServices(
             runs: coordinator, reader: StoredRunReader(database: database),
@@ -480,25 +499,27 @@ enum LiveServeServices {
                 (try? resources.definition(id)).map { RunAgentCredential.from($0) }
             },
             credentials: StoredCredentials(store: credentials),
-            allow: LiveAllowRules(
-                store: store, root: setup.configRoot, gateways: runGateways, database: database,
-                log: { [log = setup.log] line in log.write(line) },
-                agentOptions: { id in
-                    (try? resources.definition(id))?.modelOptions ?? .none
-                },
-                agentSignInWays: { id in
-                    (try? resources.definition(id)).map {
-                        RunSignIn.wayIds(RunAgentCredential.from($0))
-                    } ?? []
-                },
-                agentHookSets: { id in
-                    (try? resources.definition(id))?.context?.hookSets ?? []
-                }),
+            allow: allow,
             changes: changes,
             events: StoredEvents(database: database),
             advice: LiveAdvice(
                 database: database, ledger: adviceLedger, sizeRange: adviceSizeRange,
-                now: { Date().epochMicroseconds }),
+                now: { Date().epochMicroseconds }, ranker: LocalModelRanker(),
+                // Ruling B5: undo sets auto.context through the Settings tab's own path.
+                setProjectSetting: { (request, run) async throws(AviaryError) in
+                    try await allow.setProjectSetting(request, run: run)
+                },
+                // Review M4: the level the project resolves to now, as a new run's start
+                // resolves it (without the run level).
+                projectLevel: { run in
+                    guard let project = try? await records.find(id: run.projectId),
+                        let resolved = try? resolver.resolve(
+                            loader.load(), projectFolder: project.path),
+                        let tree = try? JSONDecoder().decode(
+                            RecordJSON.self, from: resolved.config.canonicalJSON)
+                    else { return nil }
+                    return ContextApply.level(of: tree)
+                }),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },

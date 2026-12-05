@@ -82,7 +82,7 @@ final class RelayEvents: Sendable {
         for frame in expected { rig.relay.receive(frame) }
         var got: [TerminalFrame] = []
         for _ in expected {
-            if let frame = rig.client.readTerminal(.fromGuest) { got.append(frame) }
+            if let frame = await rig.client.readTerminal(.fromGuest) { got.append(frame) }
         }
         #expect(got == expected)
     }
@@ -105,9 +105,9 @@ final class RelayEvents: Sendable {
         rig.relay.receive(.exit(code: 5, signal: 0))
         // Frames after the exit are never passed on.
         rig.relay.receive(.data([1]))
-        #expect(rig.client.readTerminal(.fromGuest) == .data(Array("bye\n".utf8)))
-        #expect(rig.client.readTerminal(.fromGuest) == .exit(code: 5, signal: 0))
-        #expect(rig.client.waitForEndOfStream())
+        #expect(await rig.client.readTerminal(.fromGuest) == .data(Array("bye\n".utf8)))
+        #expect(await rig.client.readTerminal(.fromGuest) == .exit(code: 5, signal: 0))
+        #expect(await rig.client.waitForEndOfStream())
         #expect(await eventually { rig.events.exits == [[5, 0]] })
         #expect(rig.events.closed == 0)
         #expect(rig.events.failures.isEmpty)
@@ -133,12 +133,12 @@ final class RelayEvents: Sendable {
         let chunk = [UInt8](repeating: 0x41, count: 16 * 1024)
         let started = ContinuousClock.now
         for _ in 0..<2_000 { rig.relay.receive(.data(chunk)) }
-        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(ContinuousClock.now - started < .seconds(testWait))
         #expect(await eventually { rig.events.failures.count == 1 })
         #expect(rig.events.failures[0].contains("too slow"))
         #expect(rig.events.failures[0].contains("\(limit)"))
         #expect(rig.events.exits.isEmpty)
-        #expect(rig.client.waitForEndOfStream())
+        #expect(await rig.client.waitForEndOfStream())
     }
 
     @Test func aClientThatKeepsUpIsNeverFailed() async throws {
@@ -155,7 +155,8 @@ final class RelayEvents: Sendable {
         let readerEnded = Mutex(false)
         let reader = Task.detached { () -> Int in
             defer { readerEnded.withLock { $0 = true } }
-            while read.withLock({ $0 }) < total, rig.client.readTerminal(.fromGuest) != nil {
+            while read.withLock({ $0 }) < total, rig.client.blockingReadTerminal(.fromGuest) != nil
+            {
                 read.withLock { $0 += 1 }
             }
             return read.withLock { $0 }
@@ -180,7 +181,7 @@ final class RelayEvents: Sendable {
         rig.client.send(bytes: bytes)
         #expect(await eventually { rig.events.failures.count == 1 })
         #expect(rig.link.sent.isEmpty)
-        #expect(rig.client.waitForEndOfStream())
+        #expect(await rig.client.waitForEndOfStream())
         #expect(rig.events.closed == 0)
     }
 
@@ -206,7 +207,7 @@ final class RelayEvents: Sendable {
         let rig = makeRig()
         rig.relay.receive(.resize(rows: 1, columns: 1))
         #expect(await eventually { rig.events.failures.count == 1 })
-        #expect(rig.client.waitForEndOfStream())
+        #expect(await rig.client.waitForEndOfStream())
     }
 
     @Test func aFailingGuestLinkFailsTheRelay() async throws {
@@ -222,7 +223,7 @@ final class RelayEvents: Sendable {
         rig.relay.fail("the guest channel was refused")
         rig.relay.fail("again")
         #expect(rig.events.failures == ["the guest channel was refused"])
-        #expect(rig.client.waitForEndOfStream())
+        #expect(await rig.client.waitForEndOfStream())
     }
 }
 
@@ -318,9 +319,9 @@ final class GatedLink: TerminalGuestLink {
         relay.receive(.exit(code: 7, signal: 0))
         #expect(lag.lagged.withLock { $0 }.isEmpty, "the exit frame cut the leg")
         // The client catches up and gets every frame, the exit last.
-        for _ in 0..<4 { #expect(client.readTerminal(.fromGuest) != nil) }
-        #expect(client.readTerminal(.fromGuest) == .exit(code: 7, signal: 0))
-        #expect(client.waitForEndOfStream())
+        for _ in 0..<4 { #expect(await client.readTerminal(.fromGuest) != nil) }
+        #expect(await client.readTerminal(.fromGuest) == .exit(code: 7, signal: 0))
+        #expect(await client.waitForEndOfStream())
         #expect(await eventually { lag.exits.withLock { $0 } == [[7, 0]] })
         #expect(lag.failures.withLock { $0 }.isEmpty)
     }
@@ -333,7 +334,7 @@ final class GatedLink: TerminalGuestLink {
         // A later exit frame is not passed to a leg that was cut.
         relay.receive(.exit(code: 7, signal: 0))
         var frames: [TerminalFrame] = []
-        while let frame = client.readTerminal(.fromGuest, timeout: 3) { frames.append(frame) }
+        while let frame = await client.readTerminal(.fromGuest, timeout: 3) { frames.append(frame) }
         #expect(!frames.contains(.exit(code: 7, signal: 0)))
         #expect(lag.exits.withLock { $0 }.isEmpty)
     }

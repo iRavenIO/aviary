@@ -153,6 +153,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerReadContextFile(request: request, reply: reply)
     }
 
+    func rankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerRankAdvice(request: request, reply: reply)
+    }
+
+    func undoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerUndoAdvice(request: request, reply: reply)
+    }
+
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

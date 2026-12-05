@@ -1053,7 +1053,7 @@
             "local-model"
           ],
           "default": "rules",
-          "x-aviary-note": "What makes the advice: rules, or the local model on the Mac, which falls back to rules when it is not available. Version 1 refuses local-model until it is built (amendment C45).",
+          "x-aviary-note": "What makes the advice: rules, or the local model on the Mac, which falls back to rules when it is not available.",
           "x-aviary-levels": [
             "G",
             "P"

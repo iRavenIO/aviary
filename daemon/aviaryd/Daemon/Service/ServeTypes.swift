@@ -330,10 +330,22 @@ protocol AdviceReporting: Sendable {
     /// Review F1: whether the newest `context` event of the run is the main agent's turn end.
     /// False when unsure; throws for a run that does not exist.
     func mainTurnEnded(_ run: RunID) async throws(AviaryError) -> Bool
+    /// Rulings A2 to A7 of the stage 4 plan: the rules' suggestions of a run in the order to
+    /// show them. Throws `notFound` for a run that does not exist.
+    func rank(_ request: RankAdviceRequest) async throws(AviaryError) -> RankAdviceReply
+    /// Ruling B5 of the stage 4 plan: undoes a context size the daemon applied at a run's
+    /// start. Throws for a run that does not exist or a suggestion that was not applied.
+    func undo(_ request: UndoAdviceRequest) async throws(AviaryError) -> UndoAdviceReply
 }
 
 extension AdviceReporting {
     func forgetIfGone(_ run: RunID) async {}
+    func rank(_ request: RankAdviceRequest) async throws(AviaryError) -> RankAdviceReply {
+        throw UnavailableAdvice.error
+    }
+    func undo(_ request: UndoAdviceRequest) async throws(AviaryError) -> UndoAdviceReply {
+        throw UnavailableAdvice.error
+    }
     /// Without the run's events the daemon cannot tell: it does not type (fail closed).
     func mainTurnEnded(_ run: RunID) async throws(AviaryError) -> Bool { false }
 }

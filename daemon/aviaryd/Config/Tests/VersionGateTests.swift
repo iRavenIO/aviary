@@ -93,7 +93,8 @@ import Testing
     @Test func theAcceptedFixturesExist() {
         #expect(
             Self.fixtureNames("accepted") == [
-                "context-compact", "context-pause", "global-v1", "project-v1", "tls-passthrough",
+                "auto-context-apply", "auto-provider-local-model", "context-compact",
+                "context-pause", "global-v1", "project-v1", "tls-passthrough",
             ])
     }
 

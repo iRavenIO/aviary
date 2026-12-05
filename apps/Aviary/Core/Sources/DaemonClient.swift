@@ -468,9 +468,23 @@ public protocol AdviceClient: Sendable {
     func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
         -> ReportAdviceStepReply
     func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply
+    /// The rules' suggestions of a run in the order to show them (protocol 23, ruling A5).
+    func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply
+    /// Undoes an applied suggestion (protocol 23, ruling B5).
+    func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply
 }
 
 extension LiveDaemonClient: AdviceClient {
+    public func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
+        // Not tried again: each call may ask the local model and write an `advisor` event.
+        try await perform(retry: false) { try await $0.rankAdvice(request) }
+    }
+
+    public func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
+        // Not tried again: a repeat would be a second step.
+        try await perform(retry: false) { try await $0.undoAdvice(request) }
+    }
+
     @discardableResult
     public func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
         -> ReportAdviceStepReply

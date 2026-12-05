@@ -51,6 +51,9 @@ public struct RunCoordinatorParts: Sendable {
     /// given the project's root. The live value is the root itself; a test points it at a
     /// temporary folder, so the real reader still runs.
     public var mcpFolder: @Sendable (String) -> String = { $0 }
+    /// The apply level of `auto.context` (rulings B1 to B4 of `context-stage4-plan.md`): the
+    /// candidate size from an earlier run and its record. Nil: nothing is ever applied.
+    public var contextApply: (any RunContextApplying)?
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -277,9 +280,18 @@ public actor RunCoordinator {
         // the definition's. A number the agent cannot take is refused only when the start
         // request set it (the Run level wins the fold, so a request value is the resolved one);
         // from the Global or Project level it is noted and not passed.
-        let context = try launch.contextStart(
+        var context = try launch.contextStart(
             size: config.contextSize, model: config.agentModel,
             fromRun: request.contextSize != nil)
+        // Rulings B1 to B3 of the stage 4 plan: under `auto.context = apply`, with no size from
+        // any level, the rules on the newest completed run of this project and agent may set
+        // the size for this run only. Any failure there starts the run as without apply.
+        // Review L2: a resumed run continues a conversation and is not a new run, so it gets
+        // no applied size.
+        let applied = await ContextApply.choose(
+            config: config, request: request, launch: launch, projectId: project.id,
+            source: request.resumeOf == nil ? parts.contextApply : nil)
+        if let applied { context = applied.start }
         // Amendment C46: the person's own arguments are checked against the MCP switches and
         // the project's `.mcp.json` is read now, so a refusal comes before a run exists.
         let mcp = try launch.mcpStart(
@@ -350,6 +362,9 @@ public actor RunCoordinator {
         }
         try await parts.records.insert(row)
         try? await parts.records.touchProject(project.id, at: parts.now())
+        // Ruling B4: the record of the size applied, once the run exists. It never fails the
+        // start.
+        if let applied { await parts.contextApply?.recordApplied(applied.choice, run: id) }
         sessions[id] = session
         session.driveTask = Task { await self.drive(session) }
 

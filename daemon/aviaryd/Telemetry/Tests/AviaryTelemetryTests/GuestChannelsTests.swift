@@ -82,8 +82,8 @@ import Testing
         {
             try await channels.waitForHello()
         }
-        #expect(control.waitForEndOfStream())
-        #expect(events.waitForEndOfStream())
+        #expect(await control.waitForEndOfStream())
+        #expect(await events.waitForEndOfStream())
         #expect(recorder.contains(.incompatibleGuest(GuestProtocol.olderGuestMessage)))
         let status = await channels.status()
         #expect(status.incompatibleGuest == GuestProtocol.olderGuestMessage)
@@ -107,7 +107,7 @@ import Testing
         {
             try await channels.waitForHello()
         }
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
     }
 
     // MARK: Refusals
@@ -129,7 +129,7 @@ import Testing
             UInt8(length & 0xFF), MessageFrameType.json,
         ])
 
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { recorder.refusal(on: .control) != nil })
         #expect(recorder.refusal(on: .control)?.contains("\(Frame.maxPayloadLength + 1)") == true)
         let status = await channels.status()
@@ -153,7 +153,7 @@ import Testing
         let guest = try #require(await connector.nextGuest(.events))
         guest.send(bytes: [0, 0, 0, 2, 0x07, 0x7B, 0x7D])
 
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { recorder.refusal(on: .events) != nil })
         #expect(recorder.refusal(on: .events)?.contains("unknown frame type 0x7") == true)
         #expect(await channels.status().refused[.events] != nil)
@@ -172,7 +172,7 @@ import Testing
         let payload = Array(#"{"code":0,"signal":0,"type":"agentExited"}"#.utf8)
         guest.send(bytes: try Frame(type: MessageFrameType.json, payload: payload).encoded())
 
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { recorder.refusal(on: .control) != nil })
         #expect(recorder.refusal(on: .control)?.contains("agentExited") == true)
     }
@@ -185,7 +185,7 @@ import Testing
 
         let guest = try #require(await connector.nextGuest(.control))
         try guest.send(.ready)
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         await #expect(throws: AviaryError.self) {
             try await channels.waitForHello()
         }
@@ -202,7 +202,7 @@ import Testing
         try guest.send(.hello(Fixture.hello()))
         _ = try await channels.waitForHello()
         try guest.send(.hello(Fixture.hello()))
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { recorder.refusal(on: .control) != nil })
     }
 
@@ -257,8 +257,8 @@ import Testing
         let waiter = Task { try await channels.waitForHello() }
         await channels.close()
 
-        #expect(control.waitForEndOfStream())
-        #expect(events.waitForEndOfStream())
+        #expect(await control.waitForEndOfStream())
+        #expect(await events.waitForEndOfStream())
         await #expect(throws: AviaryError.self) { try await waiter.value }
         try await Task.sleep(for: .milliseconds(100))
         #expect(connector.attempts(.control) == 1)
@@ -291,7 +291,7 @@ import Testing
         try guest.send(.hello(Fixture.hello()))
         _ = try await channels.waitForHello()
         try await channels.send(message)
-        let frame = try #require(guest.readFrame())
+        let frame = try #require(await guest.readFrame())
         #expect(frame == (try message.frame()))
         #expect(try HostControlMessage.decode(frame: frame) == message)
     }
@@ -330,7 +330,7 @@ import Testing
         #expect(await channels.status().response == .noResponse(.noHello))
 
         // Nothing was closed: the guest's connection is still open, and a late hello is taken.
-        #expect(guest.staysOpen(for: 0.1))
+        #expect(await guest.staysOpen(for: 0.1))
         #expect(!recorder.records.contains(.disconnected(.control)))
         try guest.send(.hello(Fixture.hello()))
         _ = try await channels.waitForHello()
@@ -347,14 +347,16 @@ import Testing
         defer { Task { await channels.close() } }
 
         let guest = try #require(await connector.nextGuest(.control))
+        // Taken before the hello is sent: the silence counts from the hello, and a loaded Mac
+        // may give this test its turn late.
+        let helloAt = ContinuousClock.now
         try guest.send(.hello(Fixture.hello()))
         _ = try await channels.waitForHello()
-        let helloAt = ContinuousClock.now
 
         #expect(await eventually { recorder.contains(.noResponse(.heartbeatSilent)) })
         let reportedAt = try #require(recorder.noResponseAt)
         #expect(helloAt.duration(to: reportedAt) >= .milliseconds(200))
-        #expect(guest.staysOpen(for: 0.05))
+        #expect(await guest.staysOpen(for: 0.05))
 
         try guest.send(.heartbeat(GuestHeartbeat(sequence: 1, time: 2)))
         #expect(await eventually { recorder.contains(.responding) })
@@ -375,14 +377,14 @@ import Testing
         try guest.send((1...70).map { Fixture.output($0) })
 
         // After 64 messages at once.
-        #expect(guest.readAcknowledgement() == EventAcknowledgement(sequence: 64))
+        #expect(await guest.readAcknowledgement() == EventAcknowledgement(sequence: 64))
         #expect(await eventually { await channels.status().lastEventSequence == 70 })
         // The other six wait for the 100 ms, which have not passed on the host's clock.
-        #expect(guest.readFrame(timeout: 0.2) == nil)
+        #expect(await guest.readFrame(timeout: 0.2) == nil)
         clock.advance(by: .milliseconds(99))
-        #expect(guest.readFrame(timeout: 0.1) == nil)
+        #expect(await guest.readFrame(timeout: 0.1) == nil)
         clock.advance(by: .milliseconds(1))
-        #expect(guest.readAcknowledgement() == EventAcknowledgement(sequence: 70))
+        #expect(await guest.readAcknowledgement() == EventAcknowledgement(sequence: 70))
 
         #expect(
             recorder.outputs
@@ -408,7 +410,7 @@ import Testing
         #expect(await eventually { await channels.status().lastEventSequence == 8 })
         // A timed acknowledgement may come between the frames; the last one confirms 8.
         var acknowledged = 0
-        while acknowledged < 8, let acknowledgement = second.readAcknowledgement() {
+        while acknowledged < 8, let acknowledgement = await second.readAcknowledgement() {
             acknowledged = acknowledgement.sequence
         }
         #expect(acknowledged == 8)
@@ -448,7 +450,7 @@ import Testing
         #expect(await eventually { await channels.status().lastEventSequence == 1 })
 
         await channels.reconnectEvents()
-        #expect(first.waitForEndOfStream())
+        #expect(await first.waitForEndOfStream())
         let second = try #require(await connector.nextGuest(.events))
         #expect(await eventually { await channels.status().eventsConnections == 2 })
         try second.send([Fixture.output(1), Fixture.output(2)])
@@ -516,7 +518,7 @@ import Testing
             try second.send(.hello(Fixture.hello()))
             _ = try await channels.waitForHello()
             try await channels.send(.collectManifest)
-            #expect(second.readFrame() == (try HostControlMessage.collectManifest.frame()))
+            #expect(await second.readFrame() == (try HostControlMessage.collectManifest.frame()))
         } else {
             try second.send([Fixture.output(1)])
             #expect(await eventually { await channels.status().lastEventSequence == 1 })
@@ -560,7 +562,7 @@ import Testing
             recorder.outputs.map { String(decoding: $0.data, as: UTF8.self) }
                 == (1...3).map { "first \($0)\n" } + (1...3).map { "second \($0)\n" })
         var acknowledged = 0
-        while acknowledged < 3, let acknowledgement = events2.readAcknowledgement() {
+        while acknowledged < 3, let acknowledgement = await events2.readAcknowledgement() {
             acknowledged = acknowledgement.sequence
         }
         #expect(acknowledged == 3)
@@ -599,11 +601,11 @@ import Testing
         let early = try #require(await connector.nextGuest(.events))
         try early.send((1...2).map { Fixture.output($0, text: "second \($0)\n") })
         // The host has read them: it acknowledges with the old run's number.
-        #expect(early.readAcknowledgement()?.sequence == 3)
+        #expect(await early.readAcknowledgement()?.sequence == 3)
         #expect(recorder.outputs.count == 3)
 
         try control2.send(.hello(Fixture.hello(instance: "run2")))
-        #expect(early.waitForEndOfStream())
+        #expect(await early.waitForEndOfStream())
         let resend = try #require(await connector.nextGuest(.events))
         try resend.send((1...2).map { Fixture.output($0, text: "second \($0)\n") })
         #expect(await eventually { recorder.outputs.count == 5 })
@@ -634,7 +636,7 @@ import Testing
         }
         #expect(recorder.contains(.incompatibleGuest(GuestProtocol.newerGuestMessage)))
         #expect(recorder.refusal(on: .control) == nil)
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
     }
 
     /// R22-7: the guest sends an answer again after a reconnect when it has no sign that the
@@ -710,7 +712,7 @@ import Testing
             let guest = try #require(await connector.nextGuest(.control))
             try guest.send(.hello(Fixture.hello()))
             _ = try await channels.waitForHello()
-            #expect(guest.readFrame(timeout: 0.1) == nil)
+            #expect(await guest.readFrame(timeout: 0.1) == nil)
             guest.shutDown()
         }
     }
@@ -722,7 +724,7 @@ import Testing
         let (host, guest) = makeSocketPair()
         defer { host.close() }
         try await host.write([1, 2, 3])
-        #expect(guest.readFrame(timeout: 0.05) == nil)  // three bytes are not a frame
+        #expect(await guest.readFrame(timeout: 0.05) == nil)  // three bytes are not a frame
         guest.send(bytes: [9, 8])
         #expect(try await host.read(maxLength: 10) == [9, 8])
     }
@@ -733,7 +735,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(20))
         host.close()
         #expect(try await reader.value == [])
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(try await host.read(maxLength: 10) == [])
     }
 

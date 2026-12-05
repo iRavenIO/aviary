@@ -36,7 +36,7 @@ import Testing
         _ = try await channels.waitForHello()
         try guest.send(answer)
 
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { recorder.refusal(on: .control) != nil })
         #expect(recorder.refusal(on: .control)?.contains("from a build VM") == true)
     }
@@ -59,7 +59,7 @@ import Testing
         guest.send(
             bytes: try Frame(type: MessageFrameType.json, payload: Array(json.utf8)).encoded())
 
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { recorder.refusal(on: .control) != nil })
     }
 

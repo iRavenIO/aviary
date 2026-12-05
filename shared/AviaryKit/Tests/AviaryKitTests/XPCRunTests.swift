@@ -340,6 +340,22 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func rankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<RankAdviceReply, AviaryError>.success(
+                RankAdviceReply(
+                    order: [.passedWarnMark, .fixedOverhead], provider: .localModel,
+                    fellBack: false)))
+        reply(made.payload, made.error)
+    }
+
+    func undoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<UndoAdviceReply, AviaryError>.failure(
+                AviaryError(.invalidState, message: "not built")))
+        reply(made.payload, made.error)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"

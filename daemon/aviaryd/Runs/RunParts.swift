@@ -352,7 +352,7 @@ extension RunAgentLaunch {
         }
         for argument in personArguments {
             for name in context.mcpSwitches
-            where argument == name || argument.hasPrefix(name + "=") {
+            where AgentDefinition.Context.holdsSwitch([argument], of: [name]) {
                 throw AviaryError(
                     .invalidState,
                     message: "run.agent.mcp.allow is set, so the agent argument \(name) cannot "

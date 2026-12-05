@@ -257,26 +257,20 @@ public enum VersionGate {
             instead: "set false, or remove it",
             source: "ADR 0006 Network; spec 10.5"),
 
-        // Context and advice (amendment C45). The keys stay in the schema; these values wait
-        // for stage 4 and the amendment of apply (apply, local-model) of
-        // docs/plans/context-plan.md. run.context.atAct compact and pause are accepted since
-        // amendment C47; their fixtures moved to accepted/context-compact.json and
-        // accepted/context-pause.json.
-        row("auto-context-apply", both, "auto.context", .equals("apply"),
-            feature: "applying advice on the context is not built yet",
-            instead: "use suggest or off, or remove it",
-            source: "amendment C45; not in spec 13.4"),
+        // Context and advice (amendment C45). The keys stay in the schema. run.context.atAct
+        // compact and pause are accepted since amendment C47; their fixtures moved to
+        // accepted/context-compact.json and accepted/context-pause.json. auto.provider
+        // local-model and auto.context apply are accepted since stage 4 (rulings A1 and B7 of
+        // docs/plans/context-stage4-plan.md); their fixtures moved to
+        // accepted/auto-provider-local-model.json and accepted/auto-context-apply.json. Only
+        // the context domain has rules, so apply stays refused for memory and the model.
         row("auto-memory-apply", both, "auto.memory", .equals("apply"),
-            feature: "applying advice on memory is not built yet",
+            feature: "applying advice on memory; memory has no rules yet",
             instead: "use suggest or off, or remove it",
             source: "amendment C45; not in spec 13.4"),
         row("auto-model-apply", both, "auto.model", .equals("apply"),
-            feature: "applying advice on the model is not built yet",
+            feature: "applying advice on the model; the model has no rules yet",
             instead: "use suggest or off, or remove it",
-            source: "amendment C45; not in spec 13.4"),
-        row("auto-provider-local-model", both, "auto.provider", .equals("local-model"),
-            feature: "advice from the local model is not built yet",
-            instead: "use rules, or remove it",
             source: "amendment C45; not in spec 13.4"),
 
         // Supply chain

@@ -214,6 +214,7 @@ struct RunContextTab: View {
 
     private func suggestionsPart(_ series: ContextSeries) -> some View {
         section(ContextTabText.suggestions) {
+            appliedRow(series)
             suggestionList(series)
             commandRow(series)
             exportRow
@@ -237,8 +238,14 @@ struct RunContextTab: View {
                             suggestionRow(row, settings: settings, compact: compact)
                         }
                     }
+                    if !rows.isEmpty, let note = advice?.orderCaption {
+                        caption(note, color: Color.av.textSecondary)
+                    }
                     Color.clear.frame(height: 0)
-                        .task(id: found.map(\.id.rawValue)) { await advice?.show(found) }
+                        .task(id: found.map(\.id.rawValue)) {
+                            await advice?.rank(found)
+                            await advice?.show(found)
+                        }
                     if let note = advice?.reportNote { caption(note, color: Color.av.degraded) }
                     if let note = advice?.actionNote {
                         caption(note, color: Color.av.textSecondary)
@@ -249,6 +256,38 @@ struct RunContextTab: View {
             }
         } else {
             caption(ContextSuggestionText.noSettings, color: Color.av.textSecondary)
+        }
+    }
+
+    /// The size Aviary applied at the run's start, with Undo (rulings B4 and B5). It shows at
+    /// any level, also after the undo set `auto.context` to `suggest`.
+    @ViewBuilder private func appliedRow(_ series: ContextSeries) -> some View {
+        let source = ruleEvents?.advisorEvents ?? events
+        if let applied = ContextAppliedSize.read(events: source, startSize: series.startSize) {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                Text(verbatim: ContextSuggestionText.appliedLine(size: applied.size))
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if advice?.isUndone(applied) ?? applied.undone {
+                    caption(ContextSuggestionText.undoneLine, color: Color.av.textSecondary)
+                } else {
+                    if advice?.hasDaemon == true {
+                        Button(ContextSuggestionText.undoTitle) {
+                            Task { await advice?.undo(applied) }
+                        }
+                        .controlSize(.small)
+                    }
+                    caption(ContextSuggestionText.undoHint, color: Color.av.textSecondary)
+                }
+                if let note = advice?.undoNote {
+                    Text(verbatim: note)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.degraded)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .contain)
         }
     }
 

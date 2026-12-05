@@ -53,8 +53,8 @@ import Testing
         rig.fanOut.receive(.data(Array("shared".utf8)))
         rig.fanOut.receive(.stderr(Array("err".utf8)))
         for end in [a, b] {
-            #expect(await offPool({ end.readTerminal(.fromGuest) }) == .data(Array("shared".utf8)))
-            #expect(await offPool({ end.readTerminal(.fromGuest) }) == .stderr(Array("err".utf8)))
+            #expect(await end.readTerminal(.fromGuest) == .data(Array("shared".utf8)))
+            #expect(await end.readTerminal(.fromGuest) == .stderr(Array("err".utf8)))
         }
         try a.send(terminal: .data([1]), direction: .toGuest)
         #expect(await eventually { rig.link.sent.count == 1 })
@@ -84,13 +84,13 @@ import Testing
         let a = try terminal(rig)
         rig.fanOut.start()
         rig.fanOut.receive(.data(Array("early".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array("early".utf8)))
+        #expect(await a.readTerminal(.fromGuest) == .data(Array("early".utf8)))
         let late = try terminal(rig)
         rig.fanOut.receive(.data(Array("late".utf8)))
         // E76: the ring comes first, then live output, with no gap and no repeat.
-        #expect(await offPool({ late.readTerminal(.fromGuest) }) == .data(Array("early".utf8)))
-        #expect(await offPool({ late.readTerminal(.fromGuest) }) == .data(Array("late".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array("late".utf8)))
+        #expect(await late.readTerminal(.fromGuest) == .data(Array("early".utf8)))
+        #expect(await late.readTerminal(.fromGuest) == .data(Array("late".utf8)))
+        #expect(await a.readTerminal(.fromGuest) == .data(Array("late".utf8)))
     }
 
     @Test func theExitGoesToEveryTerminalAndIsReportedOnce() async throws {
@@ -100,8 +100,8 @@ import Testing
         rig.fanOut.start()
         rig.fanOut.receive(.exit(code: 3, signal: 0))
         for end in [a, b] {
-            #expect(await offPool({ end.readTerminal(.fromGuest) }) == .exit(code: 3, signal: 0))
-            #expect(await offPool({ end.waitForEndOfStream() }))
+            #expect(await end.readTerminal(.fromGuest) == .exit(code: 3, signal: 0))
+            #expect(await end.waitForEndOfStream())
         }
         #expect(await eventually { rig.events.exits == [[3, 0]] })
         #expect(rig.events.closed == 0)
@@ -126,7 +126,7 @@ import Testing
         // A terminal may join later and sees what was written meanwhile.
         rig.fanOut.receive(.data(Array("while away".utf8)))
         let back = try terminal(rig)
-        #expect(await offPool({ back.readTerminal(.fromGuest) }) == .data(Array("while away".utf8)))
+        #expect(await back.readTerminal(.fromGuest) == .data(Array("while away".utf8)))
     }
 
     @Test func theExitWithNoTerminalAttachedEndsTheRunOnce() async throws {
@@ -195,7 +195,7 @@ import Testing
         let expected = Array(all.suffix(TerminalFanOut.scrollbackLimit))
         var got: [UInt8] = []
         while got.count < expected.count {
-            guard case .data(let bytes)? = await offPool({ late.readTerminal(.fromGuest) })
+            guard case .data(let bytes)? = await late.readTerminal(.fromGuest)
             else { break }
             got += bytes
         }
@@ -209,7 +209,7 @@ import Testing
         rig.fanOut.start()
         for _ in 0..<64 { rig.fanOut.receive(.data([UInt8](repeating: 0x43, count: 16 * 1024))) }
         let late = try terminal(rig)
-        guard case .data(let first)? = await offPool({ late.readTerminal(.fromGuest) }) else {
+        guard case .data(let first)? = await late.readTerminal(.fromGuest) else {
             Issue.record("no replay")
             return
         }
@@ -229,7 +229,7 @@ import Testing
         for end in [a, b] {
             var got: [UInt8] = []
             while got.count < 6 {
-                guard case .data(let bytes)? = await offPool({ end.readTerminal(.fromGuest) })
+                guard case .data(let bytes)? = await end.readTerminal(.fromGuest)
                 else { break }
                 got += bytes
             }
@@ -247,7 +247,7 @@ import Testing
         #expect(await eventually { rig.link.sent.count == 2 })
         let late = try terminal(rig)
         rig.fanOut.receive(.data(Array("out".utf8)))
-        #expect(await offPool({ late.readTerminal(.fromGuest) }) == .data(Array("out".utf8)))
+        #expect(await late.readTerminal(.fromGuest) == .data(Array("out".utf8)))
     }
 
     @Test func noTerminalCanJoinAfterTheFanOutIsClosed() async throws {
@@ -285,7 +285,7 @@ import Testing
         #expect(rig.events.failures.isEmpty)
         #expect(rig.link.sent.isEmpty)
         rig.fanOut.receive(.data(Array("still here".utf8)))
-        #expect(await offPool({ b.readTerminal(.fromGuest) }) == .data(Array("still here".utf8)))
+        #expect(await b.readTerminal(.fromGuest) == .data(Array("still here".utf8)))
         try b.send(terminal: .data([7]), direction: .toGuest)
         #expect(await eventually { rig.link.sent == [.data([7])] })
     }
@@ -310,9 +310,9 @@ import Testing
         rig.fanOut.start()
         let query: [UInt8] = Array("a\u{1B}[c\u{1B}[6nb\u{1B}]52;c;?\u{7}c".utf8)
         rig.fanOut.receive(.data(query))
-        #expect(await offPool({ early.readTerminal(.fromGuest) }) == .data(query))
+        #expect(await early.readTerminal(.fromGuest) == .data(query))
         let late = try terminal(rig)
-        #expect(await offPool({ late.readTerminal(.fromGuest) }) == .data(Array("abc".utf8)))
+        #expect(await late.readTerminal(.fromGuest) == .data(Array("abc".utf8)))
     }
 
     @Test func aQuerySplitAtAChunkEdgeIsStillRemovedFromTheReplay() async throws {
@@ -324,7 +324,7 @@ import Testing
         rig.fanOut.receive(.data(Array("6".utf8)))
         rig.fanOut.receive(.data(Array("ny".utf8)))
         let late = try terminal(rig)
-        #expect(await offPool({ late.readTerminal(.fromGuest) }) == .data(Array("xy".utf8)))
+        #expect(await late.readTerminal(.fromGuest) == .data(Array("xy".utf8)))
     }
 
     // MARK: Negative tests: the terminal limit
@@ -360,17 +360,22 @@ import Testing
         let chunk = [UInt8](repeating: 0x41, count: 16 * 1024)
         let total = 400
         let read = Mutex(0)
+        let readerEnded = Mutex(false)
         let reader = Task {
             await offPool { () -> Int in
-                while read.withLock({ $0 }) < total, fast.readTerminal(.fromGuest) != nil {
+                defer { readerEnded.withLock { $0 = true } }
+                while read.withLock({ $0 }) < total, fast.blockingReadTerminal(.fromGuest) != nil {
                     read.withLock { $0 += 1 }
                 }
                 return read.withLock { $0 }
             }
         }
         // The fast terminal keeps up; the slow one never reads. 6.25 MiB in all.
-        for index in 0..<total {
-            while index - read.withLock({ $0 }) >= 8 { try await Task.sleep(for: .milliseconds(1)) }
+        // A reader that gave up early fails the test below; it must not leave this loop waiting.
+        for index in 0..<total where !readerEnded.withLock({ $0 }) {
+            while index - read.withLock({ $0 }) >= 8, !readerEnded.withLock({ $0 }) {
+                try await Task.sleep(for: .milliseconds(1))
+            }
             rig.fanOut.receive(.data(chunk))
         }
         #expect(await reader.value == total)
@@ -379,13 +384,13 @@ import Testing
         #expect(rig.events.closed == 0)
         // The slow terminal's stream ends with the sentence after what it had taken.
         var last: TerminalFrame?
-        while let frame = await offPool({ slow.readTerminal(.fromGuest, timeout: 3) }) {
+        while let frame = await slow.readTerminal(.fromGuest, timeout: 3) {
             last = frame
         }
         #expect(last == .data(Array(TerminalRelay.cutSentence(bufferLimit: limit).utf8)))
         // The run goes on for the other terminal.
         rig.fanOut.receive(.data(Array("still here".utf8)))
-        #expect(await offPool({ fast.readTerminal(.fromGuest) }) == .data(Array("still here".utf8)))
+        #expect(await fast.readTerminal(.fromGuest) == .data(Array("still here".utf8)))
     }
 
     @Test func whenEveryTerminalFallsBehindTheRunGoesOn() async throws {
@@ -401,7 +406,7 @@ import Testing
         #expect(await eventually { rig.fanOut.terminalCount == 0 })
         #expect(rig.events.closed == 0)
         #expect(rig.events.failures.isEmpty)
-        #expect(await offPool({ slow.waitForEndOfStream(timeout: 5) }))
+        #expect(await slow.waitForEndOfStream(timeout: 5))
     }
 
     // MARK: The recording tap
@@ -416,7 +421,7 @@ import Testing
         let a = try terminal(rig)
         rig.fanOut.start()
         rig.fanOut.receive(.data(Array("Password: ".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) != nil)
+        #expect(await a.readTerminal(.fromGuest) != nil)
         // What the user types is input: it reaches the guest but not the file.
         try a.send(terminal: .data(Array("hunter2-secret\r".utf8)), direction: .toGuest)
         try a.send(terminal: .resize(rows: 40, columns: 120), direction: .toGuest)
@@ -445,9 +450,9 @@ import Testing
         let a = try terminal(rig)
         rig.fanOut.start()
         rig.fanOut.receive(.data(Array("hello".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array("hello".utf8)))
+        #expect(await a.readTerminal(.fromGuest) == .data(Array("hello".utf8)))
         rig.fanOut.receive(.exit(code: 0, signal: 0))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .exit(code: 0, signal: 0))
+        #expect(await a.readTerminal(.fromGuest) == .exit(code: 0, signal: 0))
         #expect(await eventually { rig.events.exits == [[0, 0]] })
         #expect(rig.events.failures.isEmpty)
     }
@@ -467,8 +472,8 @@ import Testing
         fanOut.start()
         fanOut.receive(.data([0x61]))
         fanOut.receive(.data([0x62, 0x63]))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data([0x61]))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data([0x62, 0x63]))
+        #expect(await a.readTerminal(.fromGuest) == .data([0x61]))
+        #expect(await a.readTerminal(.fromGuest) == .data([0x62, 0x63]))
         await fanOut.recordingClosed()
         #expect(events.failures.isEmpty)
         fanOut.close()
@@ -499,9 +504,9 @@ import Testing
         let a = try terminal(rig)
         rig.fanOut.start()
         rig.fanOut.receive(.data(Array("hello".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array("hello".utf8)))
+        #expect(await a.readTerminal(.fromGuest) == .data(Array("hello".utf8)))
         rig.fanOut.receive(.data(Array("more".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array("more".utf8)))
+        #expect(await a.readTerminal(.fromGuest) == .data(Array("more".utf8)))
         rig.fanOut.close()
         await rig.fanOut.recordingClosed()
         let given = reasons.all
@@ -534,7 +539,7 @@ import Testing
         rig.fanOut.start()
         for text in ["one", "two", "three"] {
             rig.fanOut.receive(.data(Array(text.utf8)))
-            #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array(text.utf8)))
+            #expect(await a.readTerminal(.fromGuest) == .data(Array(text.utf8)))
         }
         rig.fanOut.close()
         await rig.fanOut.recordingClosed()
@@ -552,7 +557,7 @@ import Testing
         let a = try terminal(rig)
         rig.fanOut.start()
         rig.fanOut.receive(.data(Array("fine".utf8)))
-        #expect(await offPool({ a.readTerminal(.fromGuest) }) == .data(Array("fine".utf8)))
+        #expect(await a.readTerminal(.fromGuest) == .data(Array("fine".utf8)))
         rig.fanOut.close()
         await rig.fanOut.recordingClosed()
         #expect(reasons.all.isEmpty)

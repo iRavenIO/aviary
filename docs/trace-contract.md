@@ -34,6 +34,14 @@ One kind is written by the host itself, not by an adapter (amendment C45):
 An `advisor` event carries no content: no task text, no answer text and no other free text.
 An event of this kind with any other key is refused. It has its own lane in the timeline.
 
+Since amendment C50 the daemon writes two more forms of it. One event per call of the model on
+this Mac: `provider` is `local-model`, `modelVersion` is the macOS version and build (like
+`macOS-27.2.1-26B131`), `inputBytes` is the size of what the model got, `durationMs` the time
+it took, `suggestionId` the suggestion shown first, and `result` is `shown` or `fellBack`.
+One event `applied` when the daemon set the context size of a run at its start, and one
+`undone` when a person undid it; both have the provider `rules`. The applied size is in the
+advice ledger and in the run's record, not in the event.
+
 The summary of every step is plain text of at most 200 characters. Long text lives in a blob
 (section 6). Trust and source follow amendment A3: what the adapter read from a request is
 "sent by the agent, seen by the host".

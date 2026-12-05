@@ -25,6 +25,15 @@ private actor FakeAdvice: AdviceClient {
         if failing { throw AviaryError(.internal, message: "no") }
         return AdviceRecordsReply(jsonLines: records)
     }
+
+    func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
+        if failing { throw AviaryError(.internal, message: "no") }
+        return RankAdviceReply(order: [], provider: .rules, fellBack: false)
+    }
+
+    func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
+        throw AviaryError(.invalidState, message: "not built")
+    }
 }
 
 @MainActor
@@ -86,7 +95,7 @@ private actor FakeAdvice: AdviceClient {
     @Test func suggestionsShowOnlyAtSuggest() {
         #expect(ContextAdviceInputs.showsSuggestions(.suggest))
         #expect(!ContextAdviceInputs.showsSuggestions(.off))
-        #expect(!ContextAdviceInputs.showsSuggestions(.apply))
+        #expect(ContextAdviceInputs.showsSuggestions(.apply))
         #expect(ContextAdviceInputs.level(rows: Self.rows(level: "suggest")) == .suggest)
         #expect(ContextAdviceInputs.level(rows: Self.rows(level: "off")) == .off)
         #expect(ContextAdviceInputs.level(rows: Self.rows(level: "nonsense")) == .off)
@@ -112,9 +121,9 @@ private actor FakeAdvice: AdviceClient {
             #expect(RunSettingGroup.of(key) == .advice)
         }
         let item = ContextSettingRows.item(
-            key: .autoContext,
+            key: .autoMemory,
             row: RunSettingRow(
-                key: "auto.context", value: "suggest", savable: true,
+                key: "auto.memory", value: "suggest", savable: true,
                 limits: RunSettingLimits(
                     choices: ["off", "suggest", "apply"], unavailable: ["apply"])),
             error: nil)

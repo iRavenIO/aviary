@@ -138,6 +138,40 @@ import Testing
         #expect(find(.compactsOften, trace, settings)?.action == nil)
     }
 
+    // MARK: The apply candidate (ruling B1 of context-stage4-plan.md)
+
+    @Test func theApplyCandidateIsTheFirstSizeInsideTheRange() throws {
+        let trace = compactions(turnsBetween: 2)
+        let settings = ContextAdviceSettings(
+            compactAt: 200_000, level: .suggest, sizeRange: 100_000...1_000_000)
+        let found = try #require(
+            ContextAdvice.applyCandidate(events: trace.events, settings: settings))
+        #expect(found.suggestion.id == .compactsOften)
+        #expect(found.tokens == 400_000)
+        #expect(found.suggestion.action == .setContextSize(400_000))
+    }
+
+    /// Security negative test: no range (no size control), level off, or no suggestion that
+    /// sets a size gives nothing to apply.
+    @Test func noApplyCandidateWithoutARangeOrASize() {
+        let trace = compactions(turnsBetween: 2)
+        var settings = ContextAdviceSettings(
+            compactAt: 200_000, level: .apply, sizeRange: nil)
+        #expect(ContextAdvice.applyCandidate(events: trace.events, settings: settings) == nil)
+        settings.sizeRange = 100_000...1_000_000
+        settings.level = .off
+        #expect(ContextAdvice.applyCandidate(events: trace.events, settings: settings) == nil)
+        // Only a compact suggestion: nothing sets a size.
+        let tools = Trace(run)
+        tools.request(results: 80)
+        settings.level = .suggest
+        #expect(ContextAdvice.suggestions(events: tools.events, settings: settings).count == 1)
+        #expect(ContextAdvice.applyCandidate(events: tools.events, settings: settings) == nil)
+        // The compaction size at the top of the range: the rule offers no bigger size.
+        settings.compactAt = 1_000_000
+        #expect(ContextAdvice.applyCandidate(events: trace.events, settings: settings) == nil)
+    }
+
     // MARK: Row 3: the peak stayed under 40% of the compaction size over a whole run
 
     @Test func neverNearLimitAtBelowAndAboveTheMark() {

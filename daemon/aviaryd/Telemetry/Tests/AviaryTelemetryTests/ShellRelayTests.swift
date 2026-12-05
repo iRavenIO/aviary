@@ -69,7 +69,7 @@ import Testing
 
         let connection = try await channels.openShell(rows: 30, columns: 100)
         let guest = try #require(await connector.nextGuest(.shell))
-        let first = try #require(guest.readFrame())
+        let first = try #require(await guest.readFrame())
         #expect(
             try TerminalFrame.decode(frame: first, direction: .toGuest)
                 == .resize(rows: 30, columns: 100))
@@ -77,17 +77,17 @@ import Testing
         let opened = try ShellRelay.open(guest: connection)
         let client = clientEnd(opened.client)
         guest.send(bytes: try frame(.data(Array("hi".utf8)), .fromGuest))
-        let out = try #require(client.readFrame())
+        let out = try #require(await client.readFrame())
         #expect(
             try TerminalFrame.decode(frame: out, direction: .fromGuest) == .data(Array("hi".utf8)))
         client.send(bytes: try frame(.data(Array("ls\n".utf8)), .toGuest))
-        let input = try #require(guest.readFrame())
+        let input = try #require(await guest.readFrame())
         #expect(
             try TerminalFrame.decode(frame: input, direction: .toGuest) == .data(Array("ls\n".utf8))
         )
         // A later resize past the bound is clamped, not refused.
         client.send(bytes: try frame(.resize(rows: 5000, columns: 2000), .toGuest))
-        let resize = try #require(guest.readFrame())
+        let resize = try #require(await guest.readFrame())
         #expect(
             try TerminalFrame.decode(frame: resize, direction: .toGuest)
                 == .resize(rows: 1000, columns: 1000))
@@ -153,13 +153,13 @@ import Testing
         }
         #expect(connector.attempts(.shell) == 8)
         open[0].close()
-        #expect(guests[0].waitForEndOfStream())
+        #expect(await guests[0].waitForEndOfStream())
         #expect(await channels.shellCount == 7)
         open[0] = try await channels.openShell(rows: 24, columns: 80)
         guests[0] = try #require(await connector.nextGuest(.shell))
 
         await channels.close()
-        for guest in guests { #expect(guest.waitForEndOfStream()) }
+        for guest in guests { #expect(await guest.waitForEndOfStream()) }
         #expect(await channels.shellCount == 0)
         await #expect(throws: AviaryError.self) {
             _ = try await channels.openShell(rows: 24, columns: 80)
@@ -172,7 +172,7 @@ import Testing
     @Test func theGuestClosingClosesTheClient() async throws {
         let (_, client, guest, closes) = try pairRelay()
         guest.shutDown()
-        #expect(client.waitForEndOfStream())
+        #expect(await client.waitForEndOfStream())
         #expect(await eventually { closes.withLock { $0 } == 1 })
     }
 
@@ -180,7 +180,7 @@ import Testing
     @Test func theClientClosingClosesTheGuest() async throws {
         let (relay, client, guest, closes) = try pairRelay()
         client.shutDown()
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { closes.withLock { $0 } == 1 })
         #expect(relay.hasEnded)
         relay.close()
@@ -203,11 +203,11 @@ import Testing
             // A frame of the wrong direction: a resize from the guest.
             guest.send(bytes: try frame(.resize(rows: 1, columns: 1), .toGuest))
         }
-        #expect(client.waitForEndOfStream())
-        #expect(guest.waitForEndOfStream())
+        #expect(await client.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         // The other shell goes on.
         otherGuest.send(bytes: try frame(.data([0x41]), .fromGuest))
-        let out = try #require(otherClient.readFrame())
+        let out = try #require(await otherClient.readFrame())
         #expect(try TerminalFrame.decode(frame: out, direction: .fromGuest) == .data([0x41]))
         #expect(otherCloses.withLock { $0 } == 0)
         other.close()
@@ -219,7 +219,7 @@ import Testing
         guest.send(
             bytes: try frame(.exit(code: 0, signal: 0), .fromGuest)
                 + frame(.data([0x41]), .fromGuest))
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(await eventually { closes.withLock { $0 } == 1 })
         withExtendedLifetime(client) {}
     }
@@ -236,7 +236,7 @@ import Testing
         }
         var received = 0
         while received < rounds * piece.count {
-            let next = try #require(client.readFrame())
+            let next = try #require(await client.readFrame())
             guard
                 case .data(let bytes) = try TerminalFrame.decode(frame: next, direction: .fromGuest)
             else {
@@ -278,10 +278,10 @@ import Testing
         #expect(sent.withLock { $0 } == held)
         clock.advance(by: .seconds(2))
         #expect(await eventually { closes.withLock { $0 } == 1 })
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         await writer.value
         otherGuest.send(bytes: try frame(.data([0x42]), .fromGuest))
-        let out = try #require(otherClient.readFrame())
+        let out = try #require(await otherClient.readFrame())
         #expect(try TerminalFrame.decode(frame: out, direction: .fromGuest) == .data([0x42]))
         other.close()
         withExtendedLifetime(client) {}
@@ -320,7 +320,7 @@ import Testing
         // go on and reach the client's end of stream without the close watch.
         #expect(await eventually(timeout: 2) { closes.withLock { $0 } == 1 })
         #expect(relay.hasEnded)
-        #expect(guest.waitForEndOfStream(timeout: 2))
+        #expect(await guest.waitForEndOfStream(timeout: 2))
     }
 
     /// Review L1: the guest's refusal sentence (one stderr frame, then close) reaches the client.
@@ -329,9 +329,9 @@ import Testing
         let sentence = Array("Too many shell terminals.".utf8)
         guest.send(bytes: try frame(.stderr(sentence), .fromGuest))
         guest.shutDown()
-        let out = try #require(client.readFrame())
+        let out = try #require(await client.readFrame())
         #expect(try TerminalFrame.decode(frame: out, direction: .fromGuest) == .stderr(sentence))
-        #expect(client.waitForEndOfStream())
+        #expect(await client.waitForEndOfStream())
         #expect(await eventually { closes.withLock { $0 } == 1 })
     }
 
@@ -340,11 +340,11 @@ import Testing
         let (_, client, guest, closes) = try pairRelay()
         guest.send(bytes: try frame(.exit(code: 3, signal: 0), .fromGuest))
         guest.shutDown()
-        let out = try #require(client.readFrame())
+        let out = try #require(await client.readFrame())
         #expect(
             try TerminalFrame.decode(frame: out, direction: .fromGuest) == .exit(code: 3, signal: 0)
         )
-        #expect(client.waitForEndOfStream())
+        #expect(await client.waitForEndOfStream())
         #expect(await eventually { closes.withLock { $0 } == 1 })
     }
 

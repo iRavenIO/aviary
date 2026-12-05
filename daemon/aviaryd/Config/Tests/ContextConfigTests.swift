@@ -298,10 +298,8 @@ import Testing
     // MARK: Version gate
 
     static let gated: [(id: String, json: String, value: String)] = [
-        ("auto-context-apply", #""auto": {"context": "apply"}"#, "apply"),
         ("auto-memory-apply", #""auto": {"memory": "apply"}"#, "apply"),
         ("auto-model-apply", #""auto": {"model": "apply"}"#, "apply"),
-        ("auto-provider-local-model", #""auto": {"provider": "local-model"}"#, "local-model"),
     ]
 
     @Test func eachGatedValueIsRefusedWithItsMessage() throws {
@@ -314,7 +312,7 @@ import Testing
             #expect(
                 found.first?.problem
                     == "\"\(value)\" is \(VersionGate.notAvailable) (\(rule.feature))", "\(id)")
-            #expect(rule.feature.hasSuffix("is not built yet"), "\(id)")
+            #expect(rule.feature.hasSuffix("has no rules yet"), "\(id)")
             #expect(found.first?.hint == rule.instead)
         }
     }
@@ -324,11 +322,15 @@ import Testing
             uniqueKeysWithValues: VersionGate.rules.map { ($0.id, $0.feature) })
         #expect(messages["context-compact"] == nil)
         #expect(messages["context-pause"] == nil)
-        #expect(messages["auto-context-apply"] == "applying advice on the context is not built yet")
-        #expect(messages["auto-memory-apply"] == "applying advice on memory is not built yet")
-        #expect(messages["auto-model-apply"] == "applying advice on the model is not built yet")
+        // Stage 4, rulings A1 and B7: apply is accepted for the context only.
+        #expect(messages["auto-context-apply"] == nil)
         #expect(
-            messages["auto-provider-local-model"] == "advice from the local model is not built yet")
+            messages["auto-memory-apply"] == "applying advice on memory; memory has no rules yet")
+        #expect(
+            messages["auto-model-apply"]
+                == "applying advice on the model; the model has no rules yet")
+        // Stage 4, ruling B7: local-model is accepted.
+        #expect(messages["auto-provider-local-model"] == nil)
     }
 
     @Test func theAcceptedValuesPassTheGate() throws {

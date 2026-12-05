@@ -390,6 +390,26 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// The rules' suggestions of a run in the order to show them (ruling A5). Protocol 23.
+    public func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.rankAdvice(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Undoes an applied suggestion of a run (ruling B5). Protocol 23.
+    public func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.undoAdvice(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Asks the daemon to type the agent's compact or clear command (amendment C47).
     /// Protocol 20.
     public func typeContextCommand(_ request: TypeContextCommandRequest) async throws

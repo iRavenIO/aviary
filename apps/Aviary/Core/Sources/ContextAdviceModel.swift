@@ -13,9 +13,9 @@ public enum ContextAdviceInputs {
         return value.flatMap { AdviceLevel(rawValue: $0) } ?? .off
     }
 
-    /// Whether the Context tab lists suggestions at `level`: only at `suggest`. `off` shows
-    /// one line instead; `apply` is refused by the daemon until it is built (amendment C45).
-    public static func showsSuggestions(_ level: AdviceLevel) -> Bool { level == .suggest }
+    /// Whether the Context tab lists suggestions at `level`: at `suggest` and at `apply`
+    /// (amendment C50: `apply` also lists them). `off` shows one line instead.
+    public static func showsSuggestions(_ level: AdviceLevel) -> Bool { level != .off }
 
     /// The settings of the rules for one run.
     public static func settings(rows: [RunSettingRow], compactAt: Int64?, runState: RunState)
@@ -44,6 +44,9 @@ public final class ContextRuleEvents {
 
     public let runId: String
     public private(set) var events: [Event] = []
+    /// The run's `advisor` events, kept apart from `events` so the rules never read them. The
+    /// applied size and its undo are read from these (ruling B4).
+    public private(set) var advisorEvents: [Event] = []
     public private(set) var hasLoaded = false
     public private(set) var loadFailed = false
     /// Where the agent compacts, from the run's first host `Run started` event, which copies
@@ -77,7 +80,7 @@ public final class ContextRuleEvents {
                 let page = try await client.events(
                     EventsRequest(
                         runId: runId, afterId: after, limit: EventsRequest.maxLimit,
-                        kinds: [.context, .user, .lifecycle]))
+                        kinds: [.context, .user, .lifecycle, .advisor]))
                 added += page.events
                 let newest = page.events.map(\.id).max() ?? page.lastId
                 guard page.hasMore, max(newest, page.lastId) > after else {
@@ -93,8 +96,14 @@ public final class ContextRuleEvents {
             return
         }
         loadFailed = false
-        let fresh = added.filter { $0.id > lastId }
-        lastId = max(after, fresh.map(\.id).max() ?? lastId)
+        let all = added.filter { $0.id > lastId }
+        let fresh = all.filter { $0.kind != .advisor }
+        let freshAdvisor = all.filter { $0.kind == .advisor }
+        lastId = max(after, all.map(\.id).max() ?? lastId)
+        if !freshAdvisor.isEmpty {
+            // The daemon allows 200 advisor steps per run; keep that many.
+            advisorEvents = Array((advisorEvents + freshAdvisor).suffix(200))
+        }
         if !fresh.isEmpty {
             let room = max(0, Self.maxEvents - events.count)
             events += fresh.prefix(room)
@@ -274,6 +283,13 @@ public final class ContextSuggestionsModel {
     public private(set) var accepted: Set<SuggestionID> = []
     /// The last failed report, in plain words; nil when none failed.
     public private(set) var reportNote: String?
+    /// The daemon's order of the suggestions and who gave it; nil before the reply or after a
+    /// failed call (ruling A5).
+    public private(set) var ranking: RankAdviceReply?
+    /// Applied suggestions the person undid in this app (ruling B5).
+    public private(set) var undone: Set<SuggestionID> = []
+    /// The daemon's message after a failed undo, as text; nil when none failed.
+    public private(set) var undoNote: String?
     /// The line after an action, for example "Context size ... saved".
     public var actionNote: String?
 
@@ -285,6 +301,9 @@ public final class ContextSuggestionsModel {
     public private(set) var choiceSent: Set<SuggestionID> = []
     /// An Apply in progress, so a second click does nothing.
     @ObservationIgnored private var applying: Set<SuggestionID> = []
+    /// The sorted ids of the set `rankAdvice` was last asked for: one call per set.
+    @ObservationIgnored private var rankedKey: [String]?
+    @ObservationIgnored private var undoing = false
 
     public init(runId: String, client: (any AdviceClient)?) {
         self.runId = runId
@@ -296,9 +315,80 @@ public final class ContextSuggestionsModel {
 
     /// The rows to draw: every suggestion that was not dismissed.
     public func rows(_ suggestions: [ContextSuggestion]) -> [ContextSuggestionRow] {
-        suggestions.filter { !dismissed.contains($0.id) }.map {
+        let visible = suggestions.filter { !dismissed.contains($0.id) }
+        return Self.ordered(visible, by: ranking?.order).map {
             ContextSuggestionText.row($0, applied: accepted.contains($0.id))
         }
+    }
+
+    /// `suggestions` in the order of `order`. Ids the reply does not hold keep the rules'
+    /// order after the others; an id of the reply that `suggestions` does not hold is ignored.
+    public static func ordered(_ suggestions: [ContextSuggestion], by order: [SuggestionID]?)
+        -> [ContextSuggestion]
+    {
+        guard let order, !order.isEmpty else { return suggestions }
+        var position: [SuggestionID: Int] = [:]
+        for (index, id) in order.enumerated() where position[id] == nil { position[id] = index }
+        return suggestions.enumerated().sorted { a, b in
+            switch (position[a.element.id], position[b.element.id]) {
+            case (let x?, let y?): x != y ? x < y : a.offset < b.offset
+            case (_?, nil): true
+            case (nil, _?): false
+            case (nil, nil): a.offset < b.offset
+            }
+        }.map(\.element)
+    }
+
+    /// Asks the daemon for the order, once per set of ids. A failed call keeps the rules'
+    /// order and shows nothing.
+    public func rank(_ suggestions: [ContextSuggestion]) async {
+        let key = suggestions.map(\.id.rawValue).sorted()
+        guard let client, !key.isEmpty, rankedKey != key else { return }
+        rankedKey = key
+        ranking = nil
+        do {
+            let reply = try await client.rankAdvice(RankAdviceRequest(runId: runId))
+            if rankedKey == key { ranking = reply }
+        } catch {
+            if rankedKey == key { ranking = nil }
+        }
+    }
+
+    /// The line under the suggestions; nil for the rules, and before or without a reply.
+    public var orderCaption: String? {
+        guard let ranking, ranking.provider == .localModel else { return nil }
+        return ranking.fellBack
+            ? ContextSuggestionText.modelFellBack : ContextSuggestionText.modelOrdered
+    }
+
+    /// Undo of the size Aviary applied at the run's start. Sets `undone` on success and
+    /// `undoNote` on failure.
+    public func undo(_ applied: ContextAppliedSize) async {
+        let id = applied.suggestionId
+        guard let client, !undoing, !applied.undone, !undone.contains(id) else { return }
+        undoing = true
+        defer { undoing = false }
+        undoNote = nil
+        do {
+            let reply = try await client.undoAdvice(
+                UndoAdviceRequest(runId: runId, suggestionId: id, domain: id.domain))
+            if reply.undone {
+                undone.insert(id)
+            } else {
+                undoNote = ContextSuggestionText.undoNotDone
+            }
+        } catch {
+            if let e = error as? AviaryError, !e.message.isEmpty {
+                undoNote = EventRows.safe(e.message, limit: 200)
+            } else {
+                undoNote = ContextSuggestionText.undoNoAnswer
+            }
+        }
+    }
+
+    /// Whether the person undid `applied` here or the record already says so.
+    public func isUndone(_ applied: ContextAppliedSize) -> Bool {
+        applied.undone || undone.contains(applied.suggestionId)
     }
 
     /// Reports `shown` for each visible suggestion not reported before.

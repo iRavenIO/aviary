@@ -16,6 +16,23 @@ struct LiveAdvice: AdviceReporting {
     /// The agent's `context.sizeRange`, or nil when it has no size control.
     let sizeRange: @Sendable (_ agentId: String) -> ClosedRange<Int>?
     let now: @Sendable () -> EpochMicroseconds
+    /// The model that orders the suggestions (ruling A2). The daemon passes
+    /// `LocalModelRanker`; without one every call falls back to the rules.
+    var ranker: any AdviceRanker = UnavailableRanker()
+    /// The end of the wait for the model (ruling A4); a test injects its own.
+    var deadline = AdviceRankDeadline.standard
+    /// The model's picks per run and per id set, and the count of calls (ruling A6).
+    var rankCache = AdviceRankCache()
+    /// Ruling B5: the save of one project setting, the path a click in the Settings tab uses.
+    /// Nil: undo is not available.
+    var setProjectSetting: SaveProjectSetting?
+    /// Review M4: what `auto.context` resolves to now for the run's project (the Global and
+    /// Project levels, no run level). Nil when it cannot be resolved. Nil closure: unknown.
+    var projectLevel: (@Sendable (Run) async -> AdviceLevel?)?
+
+    typealias SaveProjectSetting =
+        @Sendable (SetProjectSettingRequest, Run) async throws(AviaryError)
+        -> SetProjectSettingReply
 
     /// The ledger's folder inside the daemon's data folder.
     static func folder(_ data: DataFolder) -> URL {
@@ -117,12 +134,153 @@ struct LiveAdvice: AdviceReporting {
         return AdviceRecordsReply(jsonLines: try AdviceLedger.jsonLines(all))
     }
 
+    /// Rulings A2 to A7: the rules' suggestions of the run in the order to show them. With
+    /// `auto.provider = local-model` and two or more suggestions, the local model may pick the
+    /// first. The reply always holds exactly the rules' ids. Any doubt keeps the rules' order.
+    func rank(_ request: RankAdviceRequest) async throws(AviaryError) -> RankAdviceReply {
+        let id = try Self.runID(request.runId)
+        guard let run = try await runRow(id) else {
+            throw AviaryError(.notFound, message: "The run does not exist.")
+        }
+        let settings = Self.settings(of: run, sizeRange: sizeRange(run.agentId))
+        guard settings.level != .off else {
+            return RankAdviceReply(order: [], provider: .rules, fellBack: false)
+        }
+        let suggestions = ContextAdvice.suggestions(
+            events: try await Self.ruleEvents(id, database), settings: settings)
+        let ids = suggestions.map(\.id)
+        guard Self.provider(of: run) == .localModel, ids.count >= 2 else {
+            return RankAdviceReply(order: ids, provider: .rules, fellBack: false)
+        }
+        // Ruling A3: a prompt over 2000 bytes is not sent.
+        guard let prompt = AdviceRanking.prompt(suggestions) else {
+            return RankAdviceReply(order: ids, provider: .localModel, fellBack: true)
+        }
+        let first = await rankCache.pick(id, ids: ids) { [self] in
+            await callModel(id, prompt: prompt, ids: ids)
+        }
+        return RankAdviceReply(
+            order: AdviceRanking.order(ids, first: first), provider: .localModel,
+            fellBack: first == nil)
+    }
+
+    /// One model call under the ledger's cap, with its `advisor` event. Nil when the call did
+    /// not run, its answer was not used, or its event was not written.
+    private func callModel(_ run: RunID, prompt: String, ids: [SuggestionID]) async
+        -> SuggestionID?
+    {
+        let database = database
+        let time = now()
+        let ranker = ranker
+        let deadline = deadline
+        let step = await ledger.recordRank(
+            run: run, at: time,
+            rank: { () async -> ModelRankStep in
+                let clock = ContinuousClock()
+                let start = clock.now
+                let answer = await deadline.ask(ranker, prompt: prompt, ids: ids)
+                let picked = answer.flatMap { AdviceRanking.pick(answer: $0.text, among: ids) }
+                let ms: Int64
+                if let answer {
+                    ms = answer.durationMs
+                } else {
+                    let elapsed = start.duration(to: clock.now).components
+                    ms = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+                }
+                return ModelRankStep(
+                    modelVersion: answer?.modelVersion ?? ranker.modelVersion,
+                    inputBytes: Int64(prompt.utf8.count), durationMs: max(0, ms),
+                    suggestionId: picked ?? ids[0], used: picked != nil)
+            },
+            write: { (step: AdvisorStep) async throws(AviaryError) in
+                guard let event = step.event(runId: run, at: time) else {
+                    throw AviaryError(.internal, message: "The advice step could not be written.")
+                }
+                do {
+                    try await database.write { db in
+                        guard try db.run(id: run) != nil else {
+                            throw AviaryError(.notFound, message: "The run does not exist.")
+                        }
+                        _ = try db.appendEvent(event)
+                    }
+                } catch {
+                    throw (error as? AviaryError)
+                        ?? AviaryError(.internal, message: "The advice step could not be written.")
+                }
+            })
+        guard let step, step.used else { return nil }
+        return step.suggestionId
+    }
+
+    /// Ruling B5 of the stage 4 plan: undoes a context size the daemon applied at the run's
+    /// start. Only a record of that suggestion in that run whose choice is `applied` can be
+    /// undone. When the project resolves to `apply` now, `auto.context` is set to `suggest` for
+    /// the run's project first, through the Settings tab's path; when that fails, the call
+    /// fails and nothing is recorded. At any other level no setting is written. A second
+    /// undo returns false and changes nothing. The running agent keeps its size.
+    func undo(_ request: UndoAdviceRequest) async throws(AviaryError) -> UndoAdviceReply {
+        guard request.suggestionId.domain == request.domain else {
+            throw AviaryError(
+                .invalidState,
+                message: "The undo was refused: the suggestion is not of that domain.")
+        }
+        let id = try Self.runID(request.runId)
+        guard let run = try await runRow(id) else {
+            throw AviaryError(.notFound, message: "The run does not exist.")
+        }
+        guard let setProjectSetting else {
+            throw AviaryError(.invalidState, message: "Undoing advice is not available.")
+        }
+        let database = database
+        let time = now()
+        let projectLevel = projectLevel
+        let undone = try await ledger.recordUndo(
+            run: id, suggestionId: request.suggestionId, domain: request.domain, at: time,
+            setting: { () async throws(AviaryError) in
+                // Review M4: an undo only lowers the level. It writes `suggest` only while the
+                // project resolves to `apply` now; at `off`, `suggest` or an unknown level it
+                // writes nothing, and the undo is still recorded.
+                guard await projectLevel?(run) == .apply else { return }
+                _ = try await setProjectSetting(
+                    SetProjectSettingRequest(
+                        runId: id.rawValue, key: RunSettingKey.autoContext.rawValue,
+                        value: AdviceLevel.suggest.rawValue),
+                    run)
+            },
+            write: { (step: AdvisorStep) async throws(AviaryError) in
+                try await Self.appendStep(step, run: id, at: time, database)
+            })
+        return UndoAdviceReply(undone: undone)
+    }
+
+    /// Writes the `advisor` event of `step` in `run`, in the transaction that checks the run.
+    static func appendStep(
+        _ step: AdvisorStep, run: RunID, at time: EpochMicroseconds, _ database: AviaryDatabase
+    ) async throws(AviaryError) {
+        guard let event = step.event(runId: run, at: time) else {
+            throw AviaryError(.internal, message: "The advice step could not be written.")
+        }
+        do {
+            try await database.write { db in
+                guard try db.run(id: run) != nil else {
+                    throw AviaryError(.notFound, message: "The run does not exist.")
+                }
+                _ = try db.appendEvent(event)
+            }
+        } catch {
+            throw (error as? AviaryError)
+                ?? AviaryError(.internal, message: "The advice step could not be written.")
+        }
+    }
+
     func forget(_ run: RunID) async {
+        await rankCache.forget(run)
         try? await ledger.forget(run)
     }
 
     func forgetIfGone(_ run: RunID) async {
         guard (try? await runRow(run)) == .some(nil) else { return }
+        await rankCache.forget(run)
         try? await ledger.forget(run)
     }
 
@@ -210,6 +368,15 @@ struct LiveAdvice: AdviceReporting {
             settings.level = AdviceLevel(rawValue: level) ?? .off
         }
         return settings
+    }
+
+    /// `auto.provider` of the run's frozen configuration; `rules` when absent or unknown.
+    static func provider(of run: Run) -> AdviceProvider {
+        guard case .object(let root)? = run.effectiveConfig,
+            case .object(let auto)? = root["auto"],
+            case .string(let text)? = auto["provider"]
+        else { return .rules }
+        return AdviceProvider(rawValue: text) ?? .rules
     }
 
     /// `run.context.atAct` of the run's frozen configuration; `notify` when absent or unknown.

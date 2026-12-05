@@ -2,6 +2,31 @@ import AviaryKit
 import Darwin
 import Foundation
 
+/// What one call of the local model gave, for its `advisor` event (ruling A7 of
+/// `context-stage4-plan.md`). Names and numbers only.
+public struct ModelRankStep: Sendable, Equatable {
+    /// The model's version, such as `macOS-27.2.1-26B131`.
+    public var modelVersion: String
+    /// The prompt's bytes.
+    public var inputBytes: Int64
+    public var durationMs: Int64
+    /// The id shown first: the model's pick, or the rules' first when it fell back.
+    public var suggestionId: SuggestionID
+    /// True when the model's pick is used.
+    public var used: Bool
+
+    public init(
+        modelVersion: String, inputBytes: Int64, durationMs: Int64, suggestionId: SuggestionID,
+        used: Bool
+    ) {
+        self.modelVersion = modelVersion
+        self.inputBytes = inputBytes
+        self.durationMs = durationMs
+        self.suggestionId = suggestionId
+        self.used = used
+    }
+}
+
 /// The local record of advice (amendment C45, plan `context-plan.md` section 10 F): one record
 /// per suggestion per run, and the count of `advisor` steps of each run. One file per run,
 /// `<folder>/<run id>.json`, in the daemon's own state folder. Nothing leaves the Mac; the
@@ -136,6 +161,136 @@ public actor AdviceLedger {
         files[run] = file
         try? save(file, run)
         return result
+    }
+
+    /// Ruling A7 of `context-stage4-plan.md`: one call of the local model that orders a run's
+    /// suggestions. Under the run's hold it checks that the run is known and holds fewer than
+    /// `maxStepsPerRun` steps, counts the step, saves and releases the hold. It runs `rank`
+    /// outside the hold (review M3: the act at the act mark, a report, an export or a delete of
+    /// the run never waits for the model). It takes the hold again to call `write` with the
+    /// `advisor` step (provider `local-model`, `shown` when the model's pick is used, else
+    /// `fellBack`); a run forgotten meanwhile gets no event. The call counts toward the cap
+    /// also when its event cannot be written. It stores no record: the order is not a
+    /// suggestion. Returns the step, or nil when `rank` did not run or the event was not
+    /// written; the caller then keeps the order of the rules.
+    public func recordRank(
+        run: RunID, at time: EpochMicroseconds,
+        rank: @Sendable () async -> ModelRankStep,
+        write: @Sendable (AdvisorStep) async throws(AviaryError) -> Void
+    ) async -> ModelRankStep? {
+        await acquire(run)
+        guard !forgotten.contains(run), var file = try? current(run),
+            file.steps < Self.maxStepsPerRun
+        else {
+            release(run)
+            return nil
+        }
+        file.steps += 1
+        files[run] = file
+        try? save(file, run)
+        release(run)
+        let made = await rank()
+        await acquire(run)
+        defer { release(run) }
+        guard !forgotten.contains(run) else { return nil }
+        let step = AdvisorStep(
+            domain: made.suggestionId.domain, provider: .localModel,
+            modelVersion: made.modelVersion, inputBytes: made.inputBytes,
+            durationMs: made.durationMs, suggestionId: made.suggestionId,
+            result: made.used ? .shown : .fellBack)
+        // A daemon act is never the model's pick; a step out of bounds is not written.
+        var written = false
+        if !made.suggestionId.isDaemonAct, step.violation == nil {
+            written = (try? await write(step)) != nil
+        }
+        return written ? made : nil
+    }
+
+    /// True while a call holds `run`. For the tests of review M3.
+    func holds(_ run: RunID) -> Bool {
+        busy.contains(run)
+    }
+
+    /// Ruling B4 of `context-stage4-plan.md`: the daemon set the context size of `run` at its
+    /// start from `suggestion`. Under the run's hold, while the run is known and holds fewer
+    /// than `maxStepsPerRun` steps and has no record of that suggestion, it calls `write` with
+    /// the `advisor` step (provider `rules`, result `applied`) and stores a record with the
+    /// suggestion's signals, `appliedSize` and the choice `applied`. The size was applied, so
+    /// the record is stored (and can be undone) also when the event cannot be written. Returns
+    /// whether the record was stored. The result is fixed here: no client names it, and
+    /// `report` still refuses `applied` from a client.
+    public func recordApplied(
+        run: RunID, suggestion: ContextSuggestion, tokens: Int, at time: EpochMicroseconds,
+        write: @Sendable (AdvisorStep) async throws(AviaryError) -> Void
+    ) async -> Bool {
+        await acquire(run)
+        defer { release(run) }
+        guard !suggestion.id.isDaemonAct, case .setContextSize(let size)? = suggestion.action,
+            size == tokens, !forgotten.contains(run), var file = try? current(run),
+            file.steps < Self.maxStepsPerRun,
+            !file.records.contains(where: { $0.suggestionId == suggestion.id })
+        else { return false }
+        let step = AdvisorStep(
+            domain: suggestion.id.domain, suggestionId: suggestion.id, result: .applied)
+        file.steps += 1
+        _ = try? await write(step)
+        var record = AdviceRecord(runId: run.rawValue, suggestion: suggestion, shownAt: time)
+        record.signals.append(AdviceSignal(.appliedSize, Int64(tokens)))
+        record.choice = .applied
+        record.choiceAt = time
+        file.records.append(record)
+        guard !forgotten.contains(run) else { return false }
+        files[run] = file
+        try? save(file, run)
+        return true
+    }
+
+    /// Ruling B5 of `context-stage4-plan.md`: undoes a size the daemon applied. Allowed only
+    /// for a record of `suggestionId` in `run` whose choice is `applied` and that holds
+    /// `appliedSize` (so never the act at the act mark). Under the run's hold it calls
+    /// `setting` first (it sets `auto.context` to `suggest` for the project); when that throws,
+    /// the error is passed on and nothing changes. Then it calls `write` with the `advisor`
+    /// step `undone` and sets the record's choice to `undone`. Returns false, changing nothing,
+    /// when the record was already undone. Throws when the run has no such applied record.
+    /// The undo is not held back by `maxStepsPerRun`: a run has at most one per record.
+    public func recordUndo(
+        run: RunID, suggestionId: SuggestionID, domain: AdviceDomain,
+        at time: EpochMicroseconds,
+        setting: @Sendable () async throws(AviaryError) -> Void,
+        write: @Sendable (AdvisorStep) async throws(AviaryError) -> Void
+    ) async throws(AviaryError) -> Bool {
+        guard suggestionId.domain == domain else {
+            throw Self.refused("the suggestion is not of that domain")
+        }
+        guard !suggestionId.isDaemonAct else {
+            throw Self.refused("the act at the act mark cannot be undone")
+        }
+        await acquire(run)
+        defer { release(run) }
+        guard !forgotten.contains(run) else {
+            throw AviaryError(.notFound, message: "The run does not exist.")
+        }
+        var file = try current(run)
+        guard
+            let index = file.records.firstIndex(where: {
+                $0.suggestionId == suggestionId && $0.signals.contains { $0.name == .appliedSize }
+            })
+        else { throw Self.refused("the suggestion was not applied in this run") }
+        switch file.records[index].choice {
+        case .applied?: break
+        case .undone?: return false
+        default: throw Self.refused("the suggestion was not applied in this run")
+        }
+        try await setting()
+        file.steps += 1
+        let step = AdvisorStep(domain: domain, suggestionId: suggestionId, result: .undone)
+        _ = try? await write(step)
+        file.records[index].choice = .undone
+        file.records[index].choiceAt = time
+        guard !forgotten.contains(run) else { return true }
+        files[run] = file
+        try? save(file, run)
+        return true
     }
 
     /// The records of `run`, in the order they were shown; empty when it has none.

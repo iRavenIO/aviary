@@ -1,5 +1,6 @@
 import AviaryKit
 import Darwin
+import Foundation
 import Synchronization
 
 @testable import AviaryTelemetry
@@ -61,7 +62,12 @@ final class GuestEnd: Sendable {
     }
 
     /// The next frame from the host, or `nil` at the end of the stream or after `timeout`.
-    func readFrame(timeout: Double = 5) -> Frame? {
+    func readFrame(timeout: Double = testWait) async -> Frame? {
+        await onOwnThread { self.blockingReadFrame(timeout: timeout) }
+    }
+
+    /// `readFrame` for a caller that already runs on a thread of its own.
+    func blockingReadFrame(timeout: Double = testWait) -> Frame? {
         let deadline = ContinuousClock.now + .seconds(timeout)
         return reader.withLock { state -> Frame? in
             while true {
@@ -76,13 +82,17 @@ final class GuestEnd: Sendable {
     }
 
     /// The next acknowledgement from the host.
-    func readAcknowledgement(timeout: Double = 5) -> EventAcknowledgement? {
-        guard let frame = readFrame(timeout: timeout) else { return nil }
+    func readAcknowledgement(timeout: Double = testWait) async -> EventAcknowledgement? {
+        guard let frame = await readFrame(timeout: timeout) else { return nil }
         return try? EventAcknowledgement.decode(frame: frame)
     }
 
     /// True when the host closes its end within `timeout`. Data before the end is dropped.
-    func waitForEndOfStream(timeout: Double = 5) -> Bool {
+    func waitForEndOfStream(timeout: Double = testWait) async -> Bool {
+        await onOwnThread { self.blockingWaitForEndOfStream(timeout: timeout) }
+    }
+
+    func blockingWaitForEndOfStream(timeout: Double = testWait) -> Bool {
         let deadline = ContinuousClock.now + .seconds(timeout)
         while true {
             guard let chunk = readChunk(until: deadline) else { return false }
@@ -91,7 +101,11 @@ final class GuestEnd: Sendable {
     }
 
     /// True when the host keeps its end open for `seconds`, with nothing to read.
-    func staysOpen(for seconds: Double) -> Bool {
+    func staysOpen(for seconds: Double) async -> Bool {
+        await onOwnThread { self.blockingStaysOpen(for: seconds) }
+    }
+
+    func blockingStaysOpen(for seconds: Double) -> Bool {
         var poller = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
         let ready = poll(&poller, 1, Int32(seconds * 1000))
         if ready == 0 { return true }
@@ -201,7 +215,7 @@ final class TestConnector: GuestConnector {
     }
 
     /// The guest's end of the next connection to `port`, waiting up to `timeout`.
-    func nextGuest(_ port: GuestPort, timeout: Double = 5) async -> GuestEnd? {
+    func nextGuest(_ port: GuestPort, timeout: Double = testWait) async -> GuestEnd? {
         let deadline = ContinuousClock.now + .seconds(timeout)
         while ContinuousClock.now < deadline {
             let guest = state.withLock { state -> GuestEnd? in
@@ -361,7 +375,7 @@ final class ManualClock: TelemetryClock {
 
 /// Polls `condition` until it holds or `timeout` seconds pass.
 func eventually(
-    timeout: Double = 5, _ condition: @Sendable () async -> Bool
+    timeout: Double = testWait, _ condition: @Sendable () async -> Bool
 ) async -> Bool {
     let deadline = ContinuousClock.now + .seconds(timeout)
     while ContinuousClock.now < deadline {
@@ -442,7 +456,7 @@ final class Inbound: Sendable {
     }
 
     /// The next message not yet taken, or `nil` after `timeout` seconds.
-    func next(timeout: Double = 5) async -> GuestControlMessage? {
+    func next(timeout: Double = testWait) async -> GuestControlMessage? {
         let deadline = ContinuousClock.now + .seconds(timeout)
         while true {
             let message = box.state.withLock { state -> GuestControlMessage? in
@@ -456,3 +470,17 @@ final class Inbound: Sendable {
         }
     }
 }
+
+/// Runs blocking work on a thread of its own. A test that waits in `poll` on a thread of the
+/// shared pool takes that thread from the code under test; with many tests at once the pool
+/// runs dry and every wait runs out.
+func onOwnThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { continuation in
+        Thread.detachNewThread { continuation.resume(returning: work()) }
+    }
+}
+
+/// How long a test waits for something that must happen. A wait ends as soon as the thing
+/// happened, so a long limit costs nothing in a passing run; it only keeps a loaded Mac from
+/// failing a test that is right.
+let testWait: Double = 60

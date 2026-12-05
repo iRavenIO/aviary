@@ -130,7 +130,9 @@ extension RunSettingKey {
         case .autoContext:
             return RunSettingInfo(
                 title: "Advice on context", group: .advice, kind: .choice,
-                accepts: words(L.autoLevelValues))
+                accepts: words(L.autoLevelValues)
+                    + ". apply: Aviary sets the context size of a new run from the last "
+                    + "completed run and shows it, with undo")
         case .autoMemory:
             return RunSettingInfo(
                 title: "Advice on memory", group: .advice, kind: .choice,
@@ -142,7 +144,9 @@ extension RunSettingKey {
         case .autoProvider:
             return RunSettingInfo(
                 title: "Advice from", group: .advice, kind: .choice,
-                accepts: words(L.autoProviderValues))
+                accepts: words(L.autoProviderValues)
+                    + ". local-model: the model on this Mac orders the suggestions; it never "
+                    + "changes a run")
         case .agentMcpAllow:
             return RunSettingInfo(
                 title: "MCP servers", group: .agent, kind: .list,

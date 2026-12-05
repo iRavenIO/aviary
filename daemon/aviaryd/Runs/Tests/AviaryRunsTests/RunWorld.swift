@@ -52,7 +52,7 @@ final class World: Sendable {
         standbyClock: (any TelemetryClock)? = nil, standbyIdle: Duration = .seconds(60),
         standby: StandbyClocks? = nil, modelOptions: AgentModelOptions = .none,
         context: AgentDefinition.Context? = nil, mcpFolder: String? = nil,
-        hookSets: [String: Data] = [:]
+        hookSets: [String: Data] = [:], contextApply: (any RunContextApplying)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -94,6 +94,7 @@ final class World: Sendable {
         // Amendment C46: the folder whose `.mcp.json` the real reader reads, instead of the
         // project path, which does not exist.
         if let mcpFolder { parts.mcpFolder = { _ in mcpFolder } }
+        parts.contextApply = contextApply
         coordinator = RunCoordinator(parts: parts)
     }
 

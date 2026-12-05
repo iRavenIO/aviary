@@ -19,9 +19,16 @@ final class FrameCollector: TerminalReceiver {
 extension GuestEnd {
     /// The next terminal frame the host sent, read in the direction `direction`.
     func readTerminal(
-        _ direction: TerminalDirection = .toGuest, timeout: Double = 5
+        _ direction: TerminalDirection = .toGuest, timeout: Double = testWait
+    ) async -> TerminalFrame? {
+        await onOwnThread { self.blockingReadTerminal(direction, timeout: timeout) }
+    }
+
+    /// `readTerminal` for a caller that already runs on a thread of its own.
+    func blockingReadTerminal(
+        _ direction: TerminalDirection = .toGuest, timeout: Double = testWait
     ) -> TerminalFrame? {
-        guard let frame = readFrame(timeout: timeout) else { return nil }
+        guard let frame = blockingReadFrame(timeout: timeout) else { return nil }
         return try? TerminalFrame.decode(frame: frame, direction: direction)
     }
 
@@ -99,7 +106,7 @@ extension GuestEnd {
         guest.send(bytes: try TerminalFrame.endOfInput.frame(direction: .toGuest).encoded())
 
         #expect(await eventually { failures.withLock { $0.count } == 1 })
-        #expect(client.waitForEndOfStream())
+        #expect(await client.waitForEndOfStream())
     }
 
     @Test func aRunVMOpensThePort() async throws {
@@ -138,7 +145,7 @@ extension GuestEnd {
         connector.listen(.terminal)
         let guest = try #require(await connector.nextGuest(.terminal))
         try await sending.value
-        #expect(guest.readTerminal() == .data([7, 8]))
+        #expect(await guest.readTerminal() == .data([7, 8]))
     }
 
     @Test func aFrameForAChannelThatNeverOpensFailsAfterTheWait() async throws {
@@ -184,7 +191,7 @@ extension GuestEnd {
         ]
         for frame in sent { try await channels.sendTerminal(frame) }
         var got: [TerminalFrame] = []
-        for _ in sent { if let frame = guest.readTerminal() { got.append(frame) } }
+        for _ in sent { if let frame = await guest.readTerminal() { got.append(frame) } }
         #expect(got == sent)
     }
 
@@ -197,7 +204,7 @@ extension GuestEnd {
         await #expect(throws: AviaryError.self) {
             try await channels.sendTerminal(.exit(code: 0, signal: 0))
         }
-        #expect(guest.staysOpen(for: 0.1))
+        #expect(await guest.staysOpen(for: 0.1))
     }
 
     // MARK: Negative tests: the guest's bytes are untrusted
@@ -219,7 +226,7 @@ extension GuestEnd {
         #expect(await eventually { recorder.refusal(on: .terminal) != nil })
         let message = try #require(recorder.refusal(on: .terminal))
         #expect(message.contains(mentions), "message: \(message)")
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         #expect(collector.received == [.data([7])])
         let status = await channels.status()
         #expect(status.refused[.terminal] != nil)
@@ -284,7 +291,7 @@ extension GuestEnd {
         try guest.send(terminal: .exit(code: 3, signal: 0))
         #expect(await eventually { collector.received.count == 2 })
         #expect(collector.received.last == .exit(code: 3, signal: 0))
-        #expect(guest.waitForEndOfStream())
+        #expect(await guest.waitForEndOfStream())
         try await Task.sleep(for: .milliseconds(100))
         #expect(connector.connections(.terminal) == 1)
         #expect(recorder.refusal(on: .terminal) == nil)

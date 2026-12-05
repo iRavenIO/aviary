@@ -196,7 +196,25 @@ extension AgentDefinition {
         /// run has an MCP allowlist (amendment C46): every entry that starts with `-`, and the
         /// name part of `--name={file}`. Empty when the agent has no `mcpArgs`.
         public var mcpSwitches: [String] {
-            (mcpArgs ?? []).compactMap { entry in
+            Self.switches(of: mcpArgs)
+        }
+
+        /// The option names of `sizeArgs`, read as `mcpSwitches` reads `mcpArgs`. A person's
+        /// argument that holds one is the person's own size (review L1 of stage 4).
+        public var sizeSwitches: [String] {
+            Self.switches(of: sizeArgs)
+        }
+
+        /// True when one of `arguments` is a switch of `names`, in either form `--switch` or
+        /// `--switch=value` (amendment C46).
+        public static func holdsSwitch(_ arguments: [String], of names: [String]) -> Bool {
+            arguments.contains { argument in
+                names.contains { argument == $0 || argument.hasPrefix($0 + "=") }
+            }
+        }
+
+        private static func switches(of list: [String]?) -> [String] {
+            (list ?? []).compactMap { entry in
                 guard entry.hasPrefix("-") else { return nil }
                 if let equals = entry.firstIndex(of: "=") { return String(entry[..<equals]) }
                 return entry

@@ -70,6 +70,56 @@ struct ContextAdviceView: Sendable, Equatable {
     /// `auto.context`; nil when not known.
     var level: AdviceLevel?
     var suggestions: [ContextSuggestion]
+    /// Who ordered the suggestions (stage 4, ruling A2) and whether the model gave no order.
+    var provider: AdviceProvider = .rules
+    var fellBack = false
+    /// The suggestions Aviary applied to this run and did not undo, from the run's `advisor`
+    /// events (ruling B4), and those undone. `appliedSize` is the run's context size.
+    var applied: [SuggestionID] = []
+    var undone: [SuggestionID] = []
+    var appliedSize: String?
+
+    /// The suggestions in the order of `order`. An id the reply lacks keeps the rules' order
+    /// after the others; an id the rules did not give is ignored.
+    static func ordered(_ suggestions: [ContextSuggestion], by order: [SuggestionID])
+        -> [ContextSuggestion]
+    {
+        var rest = suggestions
+        var out: [ContextSuggestion] = []
+        for id in order {
+            if let index = rest.firstIndex(where: { $0.id == id }) {
+                out.append(rest.remove(at: index))
+            }
+        }
+        return out + rest
+    }
+
+    /// The suggestions applied and not undone, and those undone, from the `advisor` events in
+    /// the order they were recorded.
+    static func appliedState(_ events: [Event]) -> (applied: [SuggestionID], undone: [SuggestionID])
+    {
+        var applied: [SuggestionID] = []
+        var undone: [SuggestionID] = []
+        for event in events.sorted(by: { $0.id < $1.id }) {
+            // Review M1: the act at the act mark is also `applied`, but it is no size and
+            // cannot be undone.
+            guard let step = AdvisorStep(event: event), step.domain == .context,
+                !step.suggestionId.isDaemonAct
+            else { continue }
+            switch step.result {
+            case .applied:
+                undone.removeAll { $0 == step.suggestionId }
+                if !applied.contains(step.suggestionId) { applied.append(step.suggestionId) }
+            case .undone:
+                if applied.contains(step.suggestionId) {
+                    applied.removeAll { $0 == step.suggestionId }
+                    if !undone.contains(step.suggestionId) { undone.append(step.suggestionId) }
+                }
+            default: continue
+            }
+        }
+        return (applied, undone)
+    }
 
     static let unknown = ContextAdviceView(level: nil, suggestions: [])
 
@@ -119,6 +169,23 @@ struct ContextAdviceView: Sendable, Equatable {
 
     /// The lines after the reading. `run` is already cleaned for the terminal.
     func text(runId run: String) -> String {
+        let note = appliedLines(run: run)
+        let body = suggestionText(runId: run)
+        return note.isEmpty ? body : note.joined(separator: "\n") + "\n" + body
+    }
+
+    /// One line for each applied size that was not undone.
+    private func appliedLines(run: String) -> [String] {
+        let size = appliedSize.flatMap(Int64.init).map {
+            " to \(ContextUseCommand.number($0)) tokens"
+        }
+        return applied.map {
+            "Aviary set the context size of this run\(size ?? ""), from the numbers of the "
+                + "last completed run. Undo: aviary context \(run) undo \($0.rawValue)"
+        }
+    }
+
+    private func suggestionText(runId run: String) -> String {
         guard let level else {
             return "Suggestions: not shown, the run's auto.context could not be read."
         }
@@ -135,6 +202,12 @@ struct ContextAdviceView: Sendable, Equatable {
             lines.append("  \(index + 1). " + words.title)
             lines.append("     Measured: " + words.measured)
             lines.append("     Proposed: " + words.proposed)
+        }
+        if provider == .localModel {
+            lines.append(
+                fellBack
+                    ? "The model on this Mac gave no order. This is the order of the rules."
+                    : "Ordered by the model on this Mac.")
         }
         return lines.joined(separator: "\n")
     }

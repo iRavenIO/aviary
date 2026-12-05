@@ -31,6 +31,14 @@ struct ContextUseCommand: ContextCommand {
             error says how much is shown. Control characters other than newline and tab are \
             shown as U+FFFD. The run must be running. With --json the answer is an object.
 
+            "aviary context <run> undo <suggestion id>" undoes a context size that Aviary set \
+            at the start of the run (auto.context apply). The setting of the project goes back \
+            to suggest. The run keeps its size until it ends. When it was undone before, the \
+            answer says so and the exit status is 70.
+
+            When auto.provider is local-model, the model on this Mac orders the suggestions \
+            and one line says so. It never changes a run.
+
             "aviary context <run> export" prints the run's suggestion records as JSON lines \
             (one record per line) to standard output, or with -o to a new file. The records \
             hold the signals as names and numbers, the proposal, the person's choice and the \
@@ -58,6 +66,8 @@ struct ContextUseCommand: ContextCommand {
         case files
         /// Print one of those files (stage 3, rulings S6, S7, S9).
         case show
+        /// Undo a size Aviary applied (stage 4, ruling B5).
+        case undo
     }
 
     /// The most event pages read; a daemon that keeps saying "more" cannot hold the command.
@@ -68,8 +78,8 @@ struct ContextUseCommand: ContextCommand {
 
     @Argument(
         help: ArgumentHelp(
-            "export: print the run's suggestion records as JSON lines. compact or clear: ask "
-                + "the daemon to type the agent's compact or clear command. Default: none, the "
+            "export: print the run's suggestion records as JSON lines. undo: undo an applied "
+                + "size. compact or clear: ask the daemon to type the agent's compact or clear command. Default: none, the "
                 + "context of the run is shown.",
             valueName: "action"))
     var action: Action?
@@ -77,8 +87,9 @@ struct ContextUseCommand: ContextCommand {
     @Argument(
         help: ArgumentHelp(
             "With show: the id of the entry, then the number of the file in the entry (default "
-                + "0), both as aviary context <run> files lists them.",
-            valueName: "entry [number]"))
+                + "0), both as aviary context <run> files lists them. With undo: the id of the "
+                + "suggestion.",
+            valueName: "entry [number] | suggestion"))
     var rest: [String] = []
 
     @Option(
@@ -102,9 +113,9 @@ struct ContextUseCommand: ContextCommand {
                 RunText.prefix + "export always prints JSON lines; leave out --json")
             return ExitStatus.usage
         }
-        if action != .show, !rest.isEmpty {
+        if action != .show, action != .undo, !rest.isEmpty {
             context.printError(
-                RunText.prefix + "only show takes an entry and a file number after the action")
+                RunText.prefix + "only show and undo take words after the action")
             return ExitStatus.usage
         }
         if action != .export, output != nil {
@@ -124,6 +135,9 @@ struct ContextUseCommand: ContextCommand {
         if action == .show {
             return await showFile(connection: connection, context: context)
         }
+        if action == .undo {
+            return await undoSuggestion(connection: connection, context: context)
+        }
         if let command = action.flatMap(Self.typedCommand) {
             return await typeCommand(command, connection: connection, context: context)
         }
@@ -136,7 +150,7 @@ struct ContextUseCommand: ContextCommand {
                 let page = try await connection.events(
                     EventsRequest(
                         runId: runId, afterId: after, limit: EventsRequest.maxLimit,
-                        kinds: [.context, .lifecycle, .user]))
+                        kinds: [.context, .lifecycle, .user, .advisor]))
                 events += page.events
                 runState = page.state
                 guard page.hasMore, page.lastId > after else { break }
@@ -149,13 +163,24 @@ struct ContextUseCommand: ContextCommand {
         let settings = await RunContextSettings.read(runId: runId, connection: connection)
         let reading = ContextReading(
             events: events, warnAt: settings.warnAt, actAt: settings.actAt)
-        let advice = ContextAdviceView(
+        var advice = ContextAdviceView(
             level: settings.level,
             suggestions: settings.level == nil
                 ? []
                 : ContextAdvice.suggestions(
                     events: events,
                     settings: settings.adviceSettings(reading: reading, state: runState)))
+        if advice.suggestions.count > 1,
+            let reply = try? await connection.rankAdvice(RankAdviceRequest(runId: runId))
+        {
+            advice.suggestions = ContextAdviceView.ordered(advice.suggestions, by: reply.order)
+            advice.provider = reply.provider
+            advice.fellBack = reply.fellBack
+        }
+        let state = ContextAdviceView.appliedState(events)
+        advice.applied = state.applied
+        advice.undone = state.undone
+        advice.appliedSize = reading.contextSize
         context.print(
             json
                 ? Self.json(reading, runId: runId, advice: advice)
@@ -165,12 +190,51 @@ struct ContextUseCommand: ContextCommand {
         return ExitStatus.valid
     }
 
+    // MARK: Undo
+
+    /// `undo <suggestion id>` (ruling B5): asks the daemon to undo an applied suggestion. An id
+    /// the CLI does not know is refused before any call.
+    func undoSuggestion(connection: DaemonConnection, context: CLIContext) async -> Int32 {
+        let known = SuggestionID.allCases.filter { !$0.isDaemonAct }.map(\.rawValue)
+        guard rest.count == 1, let id = SuggestionID(rawValue: rest[0]), !id.isDaemonAct else {
+            context.printError(
+                RunText.prefix + "undo needs one suggestion id: aviary context <run> undo "
+                    + "<suggestion id>. The ids are " + known.joined(separator: ", ") + ".")
+            return ExitStatus.usage
+        }
+        let reply: UndoAdviceReply
+        do {
+            reply = try await connection.undoAdvice(
+                UndoAdviceRequest(runId: runId, suggestionId: id, domain: .context))
+        } catch {
+            return SettingsCommand.report(
+                error, what: "the suggestion could not be undone.", context: context)
+        }
+        let status = reply.undone ? ExitStatus.valid : ExitStatus.failure
+        if json {
+            context.print(ContextUseCommand.jsonObject(["undone": reply.undone]))
+        } else if reply.undone {
+            context.print(
+                "Undone. auto.context is now suggest for this project. This run keeps its size "
+                    + "until it ends.")
+        } else {
+            context.print("Nothing to undo: this was undone before.")
+        }
+        return status
+    }
+
+    static func jsonObject(_ value: [String: Bool]) -> String {
+        let data = try? JSONSerialization.data(
+            withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
+        return data.map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+
     // MARK: Compact and clear
 
     /// The command an action asks the daemon to type; nil for an action that types nothing.
     static func typedCommand(_ action: Action) -> AviaryKit.ContextCommand? {
         switch action {
-        case .export, .files, .show: nil
+        case .export, .files, .show, .undo: nil
         case .compact: .compact
         case .clear: .clear
         }
@@ -366,12 +430,18 @@ struct ContextUseCommand: ContextCommand {
         var adviceLevel: String?
         /// The suggestions of the shared rules; empty when `auto.context` is off or not known.
         var suggestions: [ContextAdviceView.Entry]
+        /// `rules` or `local-model`, and whether the model gave no order (stage 4, ruling A2).
+        var orderedBy: String
+        var orderFellBack: Bool
+        /// The suggestions Aviary applied and did not undo, and those undone (ruling B4).
+        var applied: [String]
+        var undone: [String]
 
         enum CodingKeys: String, CodingKey {
             case runId, hasContext, requests, mainRequests, model, tokens, window, compactAt
             case contextSize, fullMark, percent, warnAt, actAt, passedWarn, passedAct
             case compactions, partsEstimated, parts, fixedOverhead, mcpServers
-            case adviceLevel, suggestions
+            case adviceLevel, suggestions, orderedBy, orderFellBack, applied, undone
         }
 
         /// Encodes nil as null, so the keys never change.
@@ -399,6 +469,10 @@ struct ContextUseCommand: ContextCommand {
             try c.encode(mcpServers, forKey: .mcpServers)
             try c.encode(adviceLevel, forKey: .adviceLevel)
             try c.encode(suggestions, forKey: .suggestions)
+            try c.encode(orderedBy, forKey: .orderedBy)
+            try c.encode(orderFellBack, forKey: .orderFellBack)
+            try c.encode(applied, forKey: .applied)
+            try c.encode(undone, forKey: .undone)
         }
     }
 
@@ -421,7 +495,9 @@ struct ContextUseCommand: ContextCommand {
             mcpServers: reading.mcpServers.map {
                 Output.Server(server: $0.server, tools: $0.tools, bytes: $0.bytes)
             }, adviceLevel: advice.level?.rawValue,
-            suggestions: advice.suggestions.map(ContextAdviceView.entry))
+            suggestions: advice.suggestions.map(ContextAdviceView.entry),
+            orderedBy: advice.provider.rawValue, orderFellBack: advice.fellBack,
+            applied: advice.applied.map(\.rawValue), undone: advice.undone.map(\.rawValue))
     }
 
     /// Pretty JSON with sorted keys. JSON escapes every control character.

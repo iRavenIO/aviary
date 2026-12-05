@@ -436,6 +436,22 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Advice order and undo (rulings A5 and B5 of the stage 4 plan). Protocol 23.
+
+    /// `rankAdvice(RankAdviceRequest) -> RankAdviceReply`: the rules' suggestions of a run in
+    /// the order to show them. With `auto.provider = local-model` the local model may pick the
+    /// first; it cannot add, remove or change one.
+    func rankAdvice(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
+    /// `undoAdvice(UndoAdviceRequest) -> UndoAdviceReply`: undoes an applied suggestion.
+    func undoAdvice(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

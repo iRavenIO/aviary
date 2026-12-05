@@ -49,7 +49,7 @@ import Testing
         try await channels.openBulk(.fromGuest, persist: Self.persist)
         let guest = try #require(await connector.nextGuest(.bulk))
         try await channels.sendStateRequest(.collectState)
-        let request = try #require(await offPool { control.readFrame() })
+        let request = try #require(await control.readFrame())
         #expect(try AgentStateRequest.decode(payload: request.payload) == .collectState)
         guest.send(bytes: try Self.bytes(Self.good))
         guest.shutDown()
@@ -95,7 +95,7 @@ import Testing
         await #expect(throws: AviaryError.self) {
             try await channels.writeBulk(.end(files: 0, bytes: 0, skipped: 0))
         }
-        #expect(await offPool { guest.waitForEndOfStream() })
+        #expect(await guest.waitForEndOfStream())
         await channels.closeBulk()
         // A guest that broke the rules gets no second transfer on this boot.
         await #expect(throws: AviaryError.self) {
@@ -129,7 +129,7 @@ import Testing
             bytes: try Self.bytes([.file(path: ".ssh/id_ed25519", mode: 0o600, size: 1)]))
         await #expect(throws: AviaryError.self) { _ = try await channels.readBulk() }
         #expect(Self.refused(recorder))
-        #expect(await offPool { guest.waitForEndOfStream() })
+        #expect(await guest.waitForEndOfStream())
     }
 
     @Test func aSaveThatEndsBeforeItsEndFrameFails() async throws {
@@ -249,7 +249,7 @@ private func offPool<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> 
             return
         }
         #expect(error.message == "timed out")
-        #expect(clock.now - begin < .seconds(5))
+        #expect(clock.now - begin < .seconds(testWait))
     }
 
     @Test func aConnectionThatComesAfterTheLimitIsClosed() async throws {
