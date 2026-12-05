@@ -814,3 +814,49 @@ with North Korea blocked from the start.
 - A change holds from the next start or Resume.
 
 Reason: the owner asked on 4 December 2026 for a list of hosts that bypass the proxy.
+
+## C44. The context sizes may feed advice, and MCP servers are named (5 December 2026)
+
+- This changes ruling H5 of wave 8 ("no name of a tool reaches the event", "must never
+  decide anything").
+- The size keys of a `context` event may feed suggestions shown to the person. A
+  suggestion never becomes an action without a click, unless the `auto` level of its
+  domain is `apply`; `apply` gets an amendment of its own before it is built. The sizes
+  still never decide a limit, a policy or a cost. The warn and act marks use the exact
+  tokens.
+- A `context` event may carry, for each request, at most 32 entries: the MCP server name
+  (the part between `mcp__` and the next `__`, cut to 64 ASCII characters), the count of
+  its tool definitions and their bytes. Still not carried: any description, schema,
+  argument or content, and no name of a built-in tool.
+- "Tools called" is counted from the `tool` events the trace already holds, not from a
+  new field.
+
+Reason: the owner granted proposals P1 and P2 of `docs/plans/context-plan.md` on
+5 December 2026. A server name is what the person configured, and a tool call already
+carries its tool's name in the trace.
+
+## C45. Context settings, the auto levels and the `advisor` event (5 December 2026)
+
+- New keys: `run.context.size` (`auto` or 100000 to 1000000; levels G, P, R),
+  `run.context.warnAt` (50 to 95, default 70; G, P), `run.context.actAt` (60 to 99, above
+  `warnAt`, default 90; G, P), `run.context.atAct` (`notify`; G, P, R; `compact` and
+  `pause` are refused until they are built). The context size reaches the agent as a
+  launch argument that the agent definition names; an agent whose definition names none
+  has no such control.
+- New keys `auto.context`, `auto.memory`, `auto.model`: `off` (default) or `suggest`;
+  levels G and P. `apply` is in the schema and refused until its own amendment.
+  `auto.provider`: `rules` (default); `local-model` is refused until it is built.
+- A new event kind `advisor` (source the host, trust host) for each step of a suggestion:
+  `domain`, `provider`, `modelVersion`, `inputBytes`, `durationMs`, `suggestionId`,
+  `result` (`shown`, `accepted`, `dismissed`, `applied`, `undone`, `fellBack`). It carries
+  no content: no task text and no answer text.
+- The daemon keeps one local record per suggestion: the signals as names and numbers, the
+  candidate, the provider, the person's choice and the run's outcome. It never leaves the
+  Mac by itself; export is the person's own action.
+- "Compact now" and "Clear" type the agent's own command, named by the agent definition,
+  into the agent's terminal, only while the run is Running and the agent's turn has
+  ended.
+- CLI: `--context-size` has no short form (`-C` belongs to `--block-country`, C42).
+
+Reason: the owner's answers of 5 December 2026 to `docs/plans/context-plan.md` (its
+section 10).
