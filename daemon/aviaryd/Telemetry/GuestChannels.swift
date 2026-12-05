@@ -1244,12 +1244,16 @@ public actor GuestChannels {
         case .heartbeat(let beat):
             heartbeat.record(beat, now: now)
             markResponding()
-        case .ready, .status, .stepResult, .manifest, .agentExited, .flushed:
-            // `agentExited` and `flushed` are answers of a run VM. A build VM has no agent
-            // and no checkpoint.
+        case .ready, .status, .stepResult, .manifest, .agentExited, .flushed, .contextListed,
+            .contextData:
+            // `agentExited`, `flushed` and the context answers are answers of a run VM. A
+            // build VM has no agent, no checkpoint and no context entries. A run VM's context
+            // answers are numbered like every answer and go to `inbound`, where the run's
+            // reader hands them to its context gate (rulings S6, S9), which drops any answer
+            // to no pending request.
             if kind != .run {
                 switch message {
-                case .agentExited, .flushed:
+                case .agentExited, .flushed, .contextListed, .contextData:
                     throw Self.refusal(.control, "\(message.typeName) from a build VM")
                 default: break
                 }

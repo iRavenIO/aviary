@@ -22,6 +22,8 @@ struct RunContextTab: View {
     var advice: ContextSuggestionsModel? = nil
     /// Asks the daemon to type the agent's commands (amendment C47); nil with no daemon.
     var sender: ContextCommandSender? = nil
+    /// The agent's context files, read when the person asks (ruling S9); nil with no daemon.
+    var files: ContextFilesModel? = nil
     /// Called after the daemon typed a command, so the page shows the Terminal tab.
     var onCommand: (() -> Void)? = nil
     /// The whole run's events for the suggestion rules (review M3); nil in a preview.
@@ -150,6 +152,7 @@ struct RunContextTab: View {
             } else {
                 caption(ContextTabText.notMeasuredLong, color: Color.av.textSecondary)
             }
+            if let files { RunContextFiles(model: files) }
         }
     }
 

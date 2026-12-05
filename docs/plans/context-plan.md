@@ -507,3 +507,86 @@ fixed). Choices the review added, each with its reason:
 
 Not verified: G1 to G7, and whether the class `main` reaches the gateway from the real
 agent. Both are in section 25 of `docs/owner-test-plan.md`.
+
+### Stage 3 plan (5 December 2026)
+
+Findings from the code and facts from the Claude Code documentation
+(code.claude.com/docs/en: hooks, managed-settings, managed-mcp), checked on 5 December 2026.
+Nothing below ran in a VM.
+
+Checked facts:
+
+- A `PostToolUse` command hook replaces a tool's output with
+  `hookSpecificOutput.updatedToolOutput`. For Bash the value is the object
+  `{stdout, stderr, interrupted, isImage}`; for an MCP tool a string or a list of content
+  blocks. A value of the wrong shape leaves the original output. Hook input: `tool_name`,
+  `tool_input`, `tool_response`, `tool_use_id`. The `timeout` of a hook is in seconds.
+- Managed settings also load `/etc/claude-code/managed-settings.d/*.json`, after the main
+  file, in alphabetical order. Lists combine, single values are replaced.
+- `allowManagedHooksOnly: true` blocks user, project and local hooks.
+- `allowedMcpServers` holds entries `{"serverName": "<name>"}`. It also filters servers of
+  `--mcp-config`. `allowManagedMcpServersOnly: true` makes the managed list the only one.
+
+Rulings:
+
+| # | Ruling | Why |
+|---|---|---|
+| S1 | The guest protocol goes to 6. `ConfigureRun` gets `systemFiles` (root-owned files under `/etc`, at most 4, 8 KiB in all) and `contextFiles` (the entries of S6). An image with protocol 5 still starts; these parts are off for it. | The pattern of protocols 4 and 5; the guest stays agent-neutral (R1) |
+| S2 | The per-run managed settings are one drop-in file. The definition's `context.managedSettings` names it (`/etc/claude-code/managed-settings.d/50-aviary-run.json`). The daemon renders it and sends it at every start, with an empty object when nothing is set, so an old file never stays. The image's base file is not touched. | No merge in the guest; the checked drop-in folder |
+| S3 | The file holds `allowedMcpServers` and `allowManagedMcpServersOnly` when `run.agent.mcp.allow` is set, and `hooks` when a hook set is on. The strict config of stage 2 stays. | Closes the "Limit" of C46: the agent's user cannot change a root-owned file |
+| S4 | The hook set "aviary-context" has one hook in this stage: `PostToolUse` runs `/usr/local/libexec/aviary-guest hook cap-output`. It cuts Bash output and MCP text over 32 KiB to the first and last 12 KiB and a line that says how much was cut. Any other shape is left as it is. The hook's part of the settings file is a resource of the app, one file per agent and set. | The guest binary is already root-owned and in the image; no script, no interpreter; a wrong shape fails safe |
+| S5 | The hook set does not report compaction and subagent ends to the trace. | The gateway already gives both (the request class, the context drop). A report needs a new channel from the agent's user to the root guest |
+| S6 | P3 read: the definition's `context.files` names the entries (id, title, base `home` or `workspace`, a relative path, file or folder). The daemon sends them in `ConfigureRun`. A new request lists an entry (a folder: its regular files, three levels, at most 64, sorted) or reads one file by entry id and number. No path comes from the client. | The owner's answer to P3 |
+| S7 | A read returns at most 256 KiB of the file's start and the file's full size. | A control frame holds 1 MiB with its JSON and base64; the bulk channel carries one transfer and belongs to the start and the end of a run |
+| S8 | The guest reads as the agent's user, in a child process with the agent's uid and gid, with `O_NOFOLLOW` at every step, regular files only. | A link or a file the agent cannot read must not be read with root's rights |
+| S9 | The daemon treats the answer as untrusted: counts and sizes are checked against the limits, the text is decoded as UTF-8 with replacement. The app shows it as plain text and the CLI removes control characters. XPC protocol 22. | R3 |
+| S10 | `run.agent.hookSet` at G and P: `none` or a set the definition names. A set with an image of protocol 5 refuses the start and says to rebuild. | Section 3 |
+
+Tasks, in this order (S3-APP and S3-CLI together):
+
+| Task | Agent | Files |
+|---|---|---|
+| S3-PROTO | builder-boundary | `ControlMessage.swift`, `proto/{run,control,limits}.go`, the fixtures, the tests that pin 5 |
+| S3-GUEST | builder-boundary | `run/systemfiles.go`, `run/contextfiles.go`, the `hook cap-output` command, `agent/control.go`, tests |
+| S3-KEY | builder | the key `run.agent.hookSet`, the definition's `context.files`, `claude-code.json`, the hook resource |
+| S3-DAEMON | builder-boundary | the rendered file and `ConfigureRun`, `GuestChannels` request and answer, the XPC calls, protocol 22 |
+| S3-APP | builder | the files of the Parts section and their text view |
+| S3-CLI | builder | `aviary context <run> files` and `show` |
+| S3-REVIEW | independent review | the guest's writes and reads, the hook, the daemon's handling of the answer |
+
+### Stage 3 state (5 December 2026)
+
+Built: S3-PROTO, S3-KEY, S3-GUEST (in two parts: the system files and the hook; the read of
+the files), S3-DAEMON (in two parts: the rendered file; the read path and XPC 22), S3-APP,
+S3-CLI, the review and its fix round. Amendment C49. Guest protocol 6, XPC protocol 22.
+
+Choices made while building, where the plan was silent:
+
+- The system files of a start are at most 8 KiB in all (the plan's first number was 64 KiB),
+  so the largest `configureRun` stays inside one frame; the daemon's rendered file is at
+  most 6 KiB.
+- `managedSettings` must lie under `/etc/<agent id>/`. A hook set or agent name that starts
+  with `.` is refused.
+- File names are compared by their bytes on both sides, so two names that only differ in
+  their Unicode form are two files.
+- Invisible format characters are replaced like control characters. A joined emoji is
+  therefore shown as its parts.
+- A hook input over 16 MiB is passed on uncut: the hook must never fail a tool call.
+- `aviary context <run> show` replaces control characters itself and does not rest on the
+  daemon's cleaning.
+
+The independent review (`.build/ctx3-review.md`, not committed): no high finding, 1 medium,
+8 low. All fixed, each with a test that fails without its guard, except:
+
+- L7 (a request that could wait for ever) has its second guard and a comment, but no test:
+  the fakes cannot deliver an answer between the two steps.
+- L1 keeps a very small gap: the child is reaped and its exit is not yet taken.
+- A refused context answer closes the run's control channel for that boot. A test now
+  states this outcome; whether a dropped answer would be better is open.
+
+Not exercised: a real VM, the guest as root, the change to the agent's user, the real
+Claude Code (its reading of the drop-in folder, the MCP limit and the hook's output), the
+real app. Section 27 of the owner's test plan lists the steps.
+
+Measured: 13 agents, about 1,196,000 tokens, 737 tool calls and 102 minutes of agent time;
+one full gate.

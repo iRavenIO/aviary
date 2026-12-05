@@ -378,6 +378,9 @@ func (a *Agent) run(m proto.HostControl) {
 	case proto.CollectState:
 		a.collectState(ctx, m)
 		return
+	case proto.ContextList, proto.ContextRead:
+		a.contextRequest(m)
+		return
 	}
 	if !a.allowBuild(m) {
 		return
@@ -533,6 +536,19 @@ func (a *Agent) signalAgent(m proto.Signal) {
 	if err := a.cfg.Run.Signal(m.Name); err != nil {
 		a.logf("signal %s: %v", m.Name, err)
 	}
+}
+
+// contextRequest answers contextList and contextRead (rulings S6 to S8). It
+// never refuses and never changes the VM's kind: a VM that is not a
+// configured run VM answers notFound, and the runner answers every other
+// outcome with a status. The read runs on its own, so it does not hold the
+// queue of host messages.
+func (a *Agent) contextRequest(m proto.HostControl) {
+	if a.cfg.Run == nil || a.currentKind() != kindRun {
+		a.reply(run.ContextAnswer(m, proto.ContextStatusNotFound))
+		return
+	}
+	a.cfg.Run.Context(m, a.reply)
 }
 
 // flush freezes the run's processes and syncs the share before the host takes

@@ -518,6 +518,10 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 		f := newFields(members, typ, "token", "frozen", "synced")
 		m = Flushed{Token: f.string("token"), Frozen: f.integer("frozen"), Synced: f.boolean("synced")}
 		err = f.err
+	case "contextListed":
+		m, err = decodeContextListed(members, typ)
+	case "contextData":
+		m, err = decodeContextData(members, typ)
 	default:
 		return nil, unknownType(typ, contextGuestControl)
 	}
@@ -573,6 +577,13 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 	case "flush":
 		f := newFields(members, typ, "token")
 		m, err = Flush{Token: f.string("token")}, f.err
+	case "contextList":
+		f := newFields(members, typ, "request", "entry")
+		m, err = ContextList{Request: f.integer("request"), Entry: f.string("entry")}, f.err
+	case "contextRead":
+		f := newFields(members, typ, "request", "entry", "index")
+		m = ContextRead{Request: f.integer("request"), Entry: f.string("entry"), Index: f.integer("index")}
+		err = f.err
 	case "restoreState":
 		m, err = RestoreState{}, newFields(members, typ).err
 	case "collectState":
@@ -816,6 +827,8 @@ const (
 	// userName: a lowercase letter or '_', then lowercase letters, digits, '_'
 	// and '-'.
 	userName
+	// contextID: lowercase ASCII letters, digits and '-' (ruling S6).
+	contextID
 )
 
 type check struct {
@@ -960,6 +973,8 @@ func allowed(s string, class charClass) bool {
 		isLower := func(r rune) bool { return 'a' <= r && r <= 'z' }
 		return (isLower(first) || first == '_') &&
 			allRunes(s, func(r rune) bool { return isLower(r) || isDigit(r) || r == '_' || r == '-' })
+	case contextID:
+		return allRunes(s, func(r rune) bool { return ('a' <= r && r <= 'z') || isDigit(r) || r == '-' })
 	}
 	return false
 }

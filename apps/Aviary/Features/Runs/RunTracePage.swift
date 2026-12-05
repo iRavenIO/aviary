@@ -66,6 +66,7 @@ struct RunTracePage: View {
     /// The agent's commands of the Context tab, typed by the daemon (amendment C47); nil with
     /// no daemon.
     @State private var commandSender: ContextCommandSender?
+    @State private var contextFiles: ContextFilesModel?
     /// The agent's compact and clear commands, from its bundled definition.
     @State private var commands: ContextAgentCommands?
     /// The whole run's context, user and lifecycle events for the suggestion rules (review M3).
@@ -115,7 +116,10 @@ struct RunTracePage: View {
             commandSender: (changesClient as? any ContextCommandClient).map {
                 ContextCommandSender(runId: run.id, client: $0)
             },
-            ruleEvents: client.map { ContextRuleEvents(runId: run.id, client: $0) })
+            ruleEvents: client.map { ContextRuleEvents(runId: run.id, client: $0) },
+            contextFiles: (changesClient as? any ContextFilesClient).map {
+                ContextFilesModel(runId: run.id, client: $0)
+            })
     }
 
     /// For tests: models that are already loaded.
@@ -131,8 +135,10 @@ struct RunTracePage: View {
         fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
         settingsTab: RunSettingsModel? = nil, advice: ContextSuggestionsModel? = nil,
         commandSender: ContextCommandSender? = nil, commands: ContextAgentCommands? = nil,
-        markNotices: ContextMarkNotices = .shared, ruleEvents: ContextRuleEvents? = nil
+        markNotices: ContextMarkNotices = .shared, ruleEvents: ContextRuleEvents? = nil,
+        contextFiles: ContextFilesModel? = nil
     ) {
+        self._contextFiles = State(initialValue: contextFiles)
         self._ruleEvents = State(initialValue: ruleEvents)
         self._settingsTab = State(initialValue: settingsTab)
         self._advice = State(initialValue: advice)
@@ -391,7 +397,7 @@ struct RunTracePage: View {
                     RunContextTab(
                         events: feed.events, loaded: feed.hasLoaded, settings: settingsTab,
                         runState: run.state, commands: commands ?? .none, advice: advice,
-                        sender: commandSender, onCommand: { tab = .terminal },
+                        sender: commandSender, files: contextFiles, onCommand: { tab = .terminal },
                         ruleEvents: ruleEvents)
                 } else {
                     RunTabPlaceholder()

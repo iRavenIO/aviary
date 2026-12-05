@@ -271,6 +271,7 @@ import Testing
         // Amendment C46: the MCP allowlist reaches the run, never the image key.
         run("run.agent.mcp.allow", ["github"]),
         run("run.agent.signIn", "api-key"),
+        run("run.agent.hookSet", "aviary-context"),
         refused("run.changes.apply", "automatic"),
         refused("run.changes.limits.maxBytes", "10 MB"),
         refused("run.changes.limits.maxDeletionPercent", 10),

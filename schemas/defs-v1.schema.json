@@ -749,6 +749,17 @@
               "x-aviary-class": "run",
               "x-aviary-spec": "wave 14, ruling N6"
             },
+            "hookSet": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+              "x-aviary-note": "The hook set of the agent's definition (context.hookSets) that Aviary adds to the run, or none. Not set: none. The guest runs it as the agent's managed hooks (stage 3, ruling S4).",
+              "x-aviary-levels": [
+                "G",
+                "P"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "context plan, stage 3, rulings S2 and S4"
+            },
             "mcp": {
               "type": "object",
               "properties": {
@@ -902,6 +913,7 @@
           "run.vm.cpus",
           "run.vm.memory",
           "run.agent.signIn",
+          "run.agent.hookSet",
           "run.context.size",
           "run.context.warnAt",
           "run.context.actAt",
@@ -966,6 +978,7 @@
           "run.agent.effort",
           "run.agent.importSettings",
           "run.agent.signIn",
+          "run.agent.hookSet",
           "run.agent.mcp.allow",
           "run.context.size",
           "run.context.warnAt",

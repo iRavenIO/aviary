@@ -49,6 +49,19 @@
         "sizeRange": [100000, 1000000],
         "compactCommand": "/compact",
         "clearCommand": "/clear",
-        "mcpArgs": ["--strict-mcp-config", "--mcp-config={file}"]
+        "mcpArgs": ["--strict-mcp-config", "--mcp-config={file}"],
+        "hookSets": ["aviary-context"],
+        "managedSettings": "/etc/claude-code/managed-settings.d/50-aviary-run.json",
+        "files": [
+            { "id": "user-memory", "title": "User memory", "base": "home", "path": ".claude/CLAUDE.md" },
+            { "id": "project-memory", "title": "Project memory", "base": "workspace", "path": "CLAUDE.md" },
+            { "id": "project-memory-local", "title": "Local project memory", "base": "workspace", "path": "CLAUDE.local.md" },
+            { "id": "auto-memory", "title": "Auto memory", "base": "home", "path": ".claude/projects", "folder": true },
+            { "id": "project-mcp", "title": "Project MCP servers", "base": "workspace", "path": ".mcp.json" },
+            { "id": "user-settings", "title": "User settings", "base": "home", "path": ".claude/settings.json" },
+            { "id": "project-settings", "title": "Project settings", "base": "workspace", "path": ".claude/settings.json" },
+            { "id": "user-skills", "title": "User skills", "base": "home", "path": ".claude/skills", "folder": true },
+            { "id": "project-skills", "title": "Project skills", "base": "workspace", "path": ".claude/skills", "folder": true }
+        ]
     }
 }

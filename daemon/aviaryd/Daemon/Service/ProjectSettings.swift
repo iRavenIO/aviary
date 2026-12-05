@@ -59,6 +59,9 @@ extension LiveAllowRules {
         if key == .agentSignIn, case .string(let way)? = value {
             try ProjectSettingInput.checkSignIn(way, ways: agentSignInWays(run.agentId))
         }
+        if key == .agentHookSet, case .string(let name)? = value {
+            try ProjectSettingInput.checkHookSet(name, sets: agentHookSets(run.agentId))
+        }
         let steps = key.rawValue.split(separator: ".").map(String.init)
         await gate.acquire()
         defer { gate.release() }
@@ -209,6 +212,9 @@ enum ProjectSettingInput {
                             || CharacterSet.decimalDigits.contains($0) || $0 == "-")
                 })
             else { throw refuse() }
+        case .agentHookSet:
+            // The form of a name; `checkHookSet` checks it against the agent's definition.
+            guard AgentModelValue.isValid(value) else { throw refuse() }
         case .vmProfile, .vmMemory, .networkMode:
             // Letters, digits, '-' and one space before a unit: no quote, colon or '#'. The
             // schema decides the rest.
@@ -426,6 +432,17 @@ enum ProjectSettingInput {
                 .invalidState,
                 message: "run.agent.signIn was not saved: it must be one of the agent's sign-in "
                     + "ways: \(ways.joined(separator: ", ")).")
+        }
+    }
+
+    /// Refuses a hook set that is not `none` and not one of the run's agent's
+    /// `context.hookSets`, listing them (stage 3, ruling S4).
+    static func checkHookSet(_ name: String, sets: [String]) throws(AviaryError) {
+        guard name == "none" || sets.contains(name) else {
+            let listed = (["none"] + sets).joined(separator: ", ")
+            throw AviaryError(
+                .invalidState,
+                message: "run.agent.hookSet was not saved: it must be one of: \(listed).")
         }
     }
 

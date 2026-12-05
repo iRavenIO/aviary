@@ -77,7 +77,8 @@ private final class NoGateway: RunGatewayPushing {
     private func setup(
         effectiveConfig: RecordJSON? = nil, configOrigins: RecordJSON? = nil,
         imageId: AnyImageID? = nil, agentOptions: AgentModelOptions = Self.modelOptions,
-        autoRebuild: Bool = true, signInWays: [String] = ["api-key", "subscription"]
+        autoRebuild: Bool = true, signInWays: [String] = ["api-key", "subscription"],
+        hookSets: [String] = ["aviary-context"]
     ) throws -> Setup {
         // Every test that sets the table sets the same file, so tests running at once agree.
         ProjectSettingInput.countryTable.withLock { $0 = Self.repositoryCountryTable }
@@ -95,7 +96,7 @@ private final class NoGateway: RunGatewayPushing {
         services.allow = LiveAllowRules(
             store: services.config, root: ConfigRoot(path: fixture.box.sandbox.root),
             gateways: NoGateway(), database: database, agentOptions: { _ in agentOptions },
-            agentSignInWays: { _ in signInWays })
+            agentSignInWays: { _ in signInWays }, agentHookSets: { _ in hookSets })
         services.globalImageSettings = { ImageSettings(autoRebuild: autoRebuild) }
         return Setup(
             fixture: fixture, api: DaemonAPI(services: services, state: ServeState()), id: id,
@@ -244,7 +245,7 @@ private final class NoGateway: RunGatewayPushing {
         // Wave 14: `run.agent.signIn` has its own test below.
         let wave13: [RunSettingKey] = [
             .ports, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
-            .networkTLSPassthrough, .agentMcpAllow, .agentSignIn,
+            .networkTLSPassthrough, .agentMcpAllow, .agentSignIn, .agentHookSet,
         ]
         // Amendment C45: the context and advice keys have their own tests below.
         let context: [RunSettingKey] = [
@@ -339,6 +340,64 @@ private final class NoGateway: RunGatewayPushing {
         #expect(try s.text() == before)
         let rows = try await settings(s).get().rows
         #expect(rows.first { $0.key == "run.agent.signIn" }?.limits?.choices == [])
+    }
+
+    // MARK: run.agent.hookSet (stage 3, ruling S4)
+
+    @Test func aHookSetOfTheAgentAndNoneAreSaved() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        _ = try await save(s, "run.agent.hookSet", "aviary-context").get()
+        #expect(
+            try s.resolved().config.tree["run"]?["agent"]?["hookSet"]?.string == "aviary-context")
+        #expect(
+            try s.resolved().config.origins["run.agent.hookSet"]?.origin.level == .project)
+        _ = try await save(s, "run.agent.hookSet", "none").get()
+        #expect(try s.resolved().config.tree["run"]?["agent"]?["hookSet"]?.string == "none")
+        _ = try await save(s, "run.agent.hookSet").get()
+        #expect(try s.resolved().config.tree["run"]?["agent"]?["hookSet"] == nil)
+    }
+
+    @Test func aHookSetTheAgentDoesNotHaveIsRefusedWithTheList() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for value in ["other", "None", "x\nrun.vm.cpus: 9", "-x", "a b"] {
+            guard case .failure(let error) = await save(s, "run.agent.hookSet", value) else {
+                Issue.record("the hook set \(value.debugDescription) was saved")
+                continue
+            }
+            #expect(error.code == .invalidState)
+            #expect(!error.message.contains(value))
+        }
+        guard case .failure(let error) = await save(s, "run.agent.hookSet", "other") else {
+            Issue.record("an unknown hook set was saved")
+            return
+        }
+        #expect(error.message.contains("none, aviary-context"))
+        #expect(try s.text() == before)
+    }
+
+    @Test func anAgentWithoutHookSetsTakesOnlyNone() async throws {
+        let s = try setup(hookSets: [])
+        defer { Task { await s.close() } }
+        guard case .failure(let error) = await save(s, "run.agent.hookSet", "aviary-context") else {
+            Issue.record("a hook set was saved for an agent without any")
+            return
+        }
+        #expect(error.message.contains("none."))
+        _ = try await save(s, "run.agent.hookSet", "none").get()
+    }
+
+    @Test func theHookSetKeyHasLevelsGAndPOnly() throws {
+        let info = try #require(
+            ConfigKeyTable.keys(for: .project).first { $0.path == "run.agent.hookSet" })
+        #expect(info.levels.contains(.project))
+        #expect(!info.levels.contains(.agent))
+        #expect(!info.levels.contains(.run))
+        let global = try #require(
+            ConfigKeyTable.keys(for: .global).first { $0.path == "run.agent.hookSet" })
+        #expect(global.levels.contains(.global))
     }
 
     @Test func aStartRequestSignInReachesTheRunLevel() throws {

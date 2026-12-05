@@ -579,12 +579,27 @@ Not done, not verified:
 - Vault has a path `kv/platform/anthropic` (only its name was listed). A real run under R5
   could use it; no session has read it.
 
+Context plan stage 3 (5 December 2026, after wave 14): built, reviewed, fixed and
+committed. Guest protocol 6 (the host accepts 5 and 6), XPC protocol 22, amendment C49. The
+state, the choices and what the review left are in `docs/plans/context-plan.md`, "Stage 3
+state"; what the owner checks is section 27 of `docs/owner-test-plan.md`. One full gate
+(`zsh .build/w6-gate.sh ctx3`): gateway Go tests 0, build 0, AviaryKitTests 238,
+AviaryGatewayTests 140, AviaryStorageTests 161, AviaryRunsTests 433, AviaryWorkspaceTests
+249, AviaryTelemetryTests 219, AviarydTests 283, AviaryChangesTests 386, AviaryImagesTests
+299, AviaryAppCoreTests 795, AviaryDesignSystemTests 61, AviaryCLITests 408, lint 0,
+`make test-xcode` 0, `make app` 0. The gate script does not run the guest's Go tests; they
+and the Linux vet were run beside it and passed. Nothing of stage 3 ran in a VM, as root or
+with the real Claude Code. Every image is Outdated and is rebuilt at the next run start.
+`homeFiles` in `ControlMessage.swift` still compares names as Swift strings (host values
+only); change it to bytes when that part is touched.
+
 Next steps, in order:
 
-1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 51% at the end
-   of wave 14).
-2. Context plan stage 3 (the hook set, managed settings, P3 for reading), then stage 4
-   (ADV-0, ADV-1, ADV-2 with an independent review of the `apply` level).
+1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 54% in the fix
+   round of stage 3).
+2. Context plan stage 4: ADV-0 (the FoundationModels facts, checked in the SDK), ADV-1 (the
+   local-model provider behind the availability check), ADV-2 (the `apply` level, its
+   amendment, an independent review).
 3. Waves 15 and 16 of `docs/plans/roadmap-after-wave10.md`. L7 and L8 fit wave 15 or 16
    where they touch the same files.
 

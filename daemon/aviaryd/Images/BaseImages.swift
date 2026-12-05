@@ -742,19 +742,23 @@ public struct BaseImageResources: Sendable, Equatable {
     public var sandboxProfiles: URL
     /// `Contents/Resources/rules/`, the model API rules `av-proxy` reads.
     public var gatewayRules: URL
+    /// `Contents/Resources/hook-sets/`, one folder per agent, one `<set>.json` per hook set
+    /// (stage 3, ruling S4). Never read as an agent definition.
+    public var hookSets: URL
 
     /// `Contents/Helpers`, the folder with the image builder and the gateway helpers.
     public var helpers: URL { imageBuilder.deletingLastPathComponent() }
 
     public init(
         imageBuilder: URL, guestBinary: URL, guestUnit: URL, cloudInitTemplates: URL, agents: URL,
-        sandboxProfiles: URL? = nil, gatewayRules: URL? = nil
+        sandboxProfiles: URL? = nil, gatewayRules: URL? = nil, hookSets: URL? = nil
     ) {
         let resources = guestBinary.deletingLastPathComponent().deletingLastPathComponent()
         self.sandboxProfiles =
             sandboxProfiles ?? resources.appendingPathComponent("sandbox", isDirectory: true)
         self.gatewayRules =
             gatewayRules ?? resources.appendingPathComponent("rules", isDirectory: true)
+        self.hookSets = hookSets ?? resources.appendingPathComponent("hook-sets", isDirectory: true)
         self.imageBuilder = imageBuilder
         self.guestBinary = guestBinary
         self.guestUnit = guestUnit
@@ -780,6 +784,41 @@ public struct BaseImageResources: Sendable, Equatable {
             throw AviaryError(.notFound, message: "There is no agent \"\(id)\".")
         }
         return try AgentDefinition.load(contentsOf: agents.appendingPathComponent("\(id).json"))
+    }
+
+    /// The most bytes of a hook set file.
+    public static let maxHookSetBytes = 16 * 1024
+
+    /// The settings part of hook set `set` of agent `agent`, `hook-sets/<agent>/<set>.json`:
+    /// one JSON object of at most 16 KiB (stage 3, ruling S4). Both names must pass
+    /// `AgentModelValue.isValid` (no `/`) and must not start with `.` (so not `.` or `..`),
+    /// so neither can leave the folder.
+    public func hookSetSettings(agent: String, set: String) throws -> Data {
+        guard AgentModelValue.isValid(agent), AgentModelValue.isValid(set),
+            !agent.hasPrefix("."), !set.hasPrefix(".")
+        else {
+            throw AviaryError(.notFound, message: "There is no such hook set.")
+        }
+        let url = hookSets.appendingPathComponent(agent, isDirectory: true)
+            .appendingPathComponent("\(set).json")
+        let data: Data
+        do {
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            data = try handle.read(upToCount: Self.maxHookSetBytes + 1) ?? Data()
+        } catch {
+            throw AviaryError(
+                .notFound, message: "The hook set \(set) of agent \(agent) cannot be read.")
+        }
+        guard data.count <= Self.maxHookSetBytes else {
+            throw AviaryError(
+                .internal, message: "The hook set \(set) of agent \(agent) is over 16 KiB.")
+        }
+        guard (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+            throw AviaryError(
+                .internal, message: "The hook set \(set) of agent \(agent) is not a JSON object.")
+        }
+        return data
     }
 
     /// Throws `notFound` for a file or folder the build needs that is not there.

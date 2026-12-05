@@ -51,7 +51,8 @@ final class World: Sendable {
         continueArgs: [String]? = nil, cleanup: (any RunCleaning)? = nil,
         standbyClock: (any TelemetryClock)? = nil, standbyIdle: Duration = .seconds(60),
         standby: StandbyClocks? = nil, modelOptions: AgentModelOptions = .none,
-        context: AgentDefinition.Context? = nil, mcpFolder: String? = nil
+        context: AgentDefinition.Context? = nil, mcpFolder: String? = nil,
+        hookSets: [String: Data] = [:]
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -76,7 +77,8 @@ final class World: Sendable {
             config: config,
             agents: FakeAgents(
                 persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
-                continueArgs: continueArgs, modelOptions: modelOptions, context: context),
+                continueArgs: continueArgs, modelOptions: modelOptions, context: context,
+                hookSets: hookSets),
             images: images,
             workspaces: workspaces,
             vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },

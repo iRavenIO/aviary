@@ -31,6 +31,12 @@ protocol RunControlling: Sendable {
     func typeContextCommand(
         _ id: RunID, _ command: ContextCommand
     ) async throws(AviaryError) -> TypeContextCommandReply
+    /// Rulings S6, S9: the context entries of a Running run, each with the guest's listing.
+    func contextFiles(runId id: RunID) async throws(AviaryError) -> ContextFilesReply
+    /// Rulings S6, S7, S9: the start of one file of a context entry of a Running run.
+    func readContextFile(
+        runId id: RunID, entry: String, index: Int
+    ) async throws(AviaryError) -> ContextFileReply
     /// The runs that have not ended.
     var activeRuns: [RunID] { get async }
     /// Marks the runs a dead daemon left as Interrupted (R12). Returns them.
@@ -50,6 +56,17 @@ extension RunControlling {
         _ id: RunID, _ command: ContextCommand
     ) async throws(AviaryError) -> TypeContextCommandReply {
         TypeContextCommandReply(typed: false, reason: "The run cannot take a typed command.")
+    }
+
+    /// A run control without context files reads none.
+    func contextFiles(runId id: RunID) async throws(AviaryError) -> ContextFilesReply {
+        throw AviaryError(.invalidState, message: "The run's context files cannot be read.")
+    }
+
+    func readContextFile(
+        runId id: RunID, entry: String, index: Int
+    ) async throws(AviaryError) -> ContextFileReply {
+        throw AviaryError(.invalidState, message: "The run's context files cannot be read.")
     }
 
     /// A run control with no shells refuses one.

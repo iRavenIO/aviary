@@ -23,6 +23,13 @@ struct EventsFake {
     var signInWaysReply = SignInWaysReply(ways: [])
     var signInWaysError: AviaryError?
     var signInWaysAsked: [SignInWaysRequest] = []
+    /// What `contextFiles` and `readContextFile` answer, per entry id and number for a file, the
+    /// error each answers with when set, and what they were asked.
+    var contextListing = ContextFilesReply(entries: [])
+    var contextFileReplies: [String: ContextFileReply] = [:]
+    var contextFilesError: AviaryError?
+    var contextFilesAsked: [ContextFilesRequest] = []
+    var contextFileAsked: [ContextFileRequest] = []
 }
 
 extension FakeDaemon {
@@ -98,6 +105,39 @@ extension FakeDaemon {
         }
         if let error {
             reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        reply(try! XPCEnvelope.encode(answer), nil)
+    }
+
+    func answerContextFiles(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(ContextFilesRequest.self, from: request)
+        let (answer, error) = eventsFake.withLock { fake -> (ContextFilesReply, AviaryError?) in
+            fake.contextFilesAsked.append(decoded)
+            return (fake.contextListing, fake.contextFilesError)
+        }
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        reply(try! XPCEnvelope.encode(answer), nil)
+    }
+
+    func answerReadContextFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(ContextFileRequest.self, from: request)
+        let (answer, error) = eventsFake.withLock { fake -> (ContextFileReply?, AviaryError?) in
+            fake.contextFileAsked.append(decoded)
+            return (
+                fake.contextFileReplies["\(decoded.entry)/\(decoded.index)"],
+                fake.contextFilesError
+            )
+        }
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        guard let answer else {
+            reply(nil, try! XPCEnvelope.encode(AviaryError(.notFound, message: "No such entry.")))
             return
         }
         reply(try! XPCEnvelope.encode(answer), nil)

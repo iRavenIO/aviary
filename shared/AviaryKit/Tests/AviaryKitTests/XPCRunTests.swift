@@ -327,6 +327,19 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func contextFiles(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<ContextFilesReply, AviaryError>.success(
+                ContextFilesReply(entries: [XPCContextFilesTests.listing])))
+        reply(made.payload, made.error)
+    }
+
+    func readContextFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<ContextFileReply, AviaryError>.success(XPCContextFilesTests.file))
+        reply(made.payload, made.error)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"

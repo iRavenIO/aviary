@@ -167,3 +167,68 @@ func TestListenFailureClosesTheOthers(t *testing.T) {
 		}
 	}
 }
+
+// The hook command runs as the agent's user: it is reached before the banner,
+// the vsock listeners and the root-only setup, and answers from stdin alone.
+func TestHookCapOutputRunsBeforeAnySetup(t *testing.T) {
+	oldStdin, oldPrepare, oldListen := stdin, prepare, listen
+	t.Cleanup(func() { stdin, prepare, listen = oldStdin, oldPrepare, oldListen })
+	prepare = func(context.Context, io.Writer) func() {
+		t.Error("the hook ran the system setup")
+		return func() {}
+	}
+	listen = func(uint32) (net.Listener, error) {
+		t.Error("the hook opened a listener")
+		return nil, errors.New("no")
+	}
+	long := strings.Repeat("x", 40_000)
+	stdin = strings.NewReader(`{"hook_event_name":"PostToolUse","tool_name":"mcp__s__t","tool_response":"` + long + `"}`)
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"hook", "cap-output"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit code %d, stderr %q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), `{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":"xxx`) ||
+		!strings.Contains(out.String(), "[Aviary cut ") || errOut.Len() != 0 {
+		t.Errorf("stdout %.100q, stderr %q", out.String(), errOut.String())
+	}
+	// Not JSON: nothing, exit 0.
+	stdin = strings.NewReader("not json")
+	out.Reset()
+	if code := run(context.Background(), []string{"hook", "cap-output"}, &out, &errOut); code != 0 || out.Len() != 0 {
+		t.Errorf("exit code %d, stdout %q", code, out.String())
+	}
+	// Another hook name is a usage error.
+	if code := run(context.Background(), []string{"hook", "other"}, &out, &errOut); code != 2 {
+		t.Errorf("hook other: exit code %d", code)
+	}
+}
+
+// The context-read child runs as the agent's user too: no setup, no banner,
+// the answer on stdout alone.
+func TestContextReadRunsBeforeAnySetup(t *testing.T) {
+	oldStdin, oldPrepare, oldListen := stdin, prepare, listen
+	t.Cleanup(func() { stdin, prepare, listen = oldStdin, oldPrepare, oldListen })
+	prepare = func(context.Context, io.Writer) func() {
+		t.Error("the child ran the system setup")
+		return func() {}
+	}
+	listen = func(uint32) (net.Listener, error) {
+		t.Error("the child opened a listener")
+		return nil, errors.New("no")
+	}
+	base := t.TempDir()
+	stdin = strings.NewReader(`{"base":"` + base + `","path":"absent","folder":false,"op":"list","index":0}`)
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), []string{"context-read"}, &out, &errOut); code != 0 {
+		t.Fatalf("exit code %d, stderr %q", code, errOut.String())
+	}
+	if out.String() != `{"status":"notFound"}` || errOut.Len() != 0 {
+		t.Errorf("stdout %q, stderr %q", out.String(), errOut.String())
+	}
+	// A malformed request: exit 2, nothing written.
+	stdin = strings.NewReader(`{"base":"` + base + `","path":"../x","folder":false,"op":"list","index":0}`)
+	out.Reset()
+	if code := run(context.Background(), []string{"context-read"}, &out, &errOut); code != 2 || out.Len() != 0 {
+		t.Errorf("exit code %d, stdout %q", code, out.String())
+	}
+}

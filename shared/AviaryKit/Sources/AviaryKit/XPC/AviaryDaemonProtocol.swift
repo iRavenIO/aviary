@@ -420,6 +420,22 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Context files (rulings S6, S7, S9 of the context plan). Protocol 22.
+
+    /// `contextFiles(ContextFilesRequest) -> ContextFilesReply`: the context entries of a
+    /// Running run's agent definition, each with the guest's listing.
+    func contextFiles(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
+
+    /// `readContextFile(ContextFileRequest) -> ContextFileReply`: the start of one file of a
+    /// context entry, by the entry's id and the file's number in its listing.
+    func readContextFile(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

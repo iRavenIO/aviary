@@ -29,11 +29,21 @@ public enum GuestProtocol {
     /// run without them, and the field is sent only when the list is not empty. Protocol 5 adds
     /// port forwarding (port 1018 and `forwardPorts` in `configureRun`, ruling M1 of M5 wave
     /// 13); a guest of protocol 4 is still accepted and forwards nothing, and the field is sent
-    /// only when the list is not empty.
-    public static let current = 5
+    /// only when the list is not empty. Protocol 6 adds the root-owned system files and the
+    /// context entries (`systemFiles` and `contextFiles` in `configureRun`, the messages
+    /// `contextList`, `contextRead`, `contextListed` and `contextData`; rulings S1, S6, S7 of
+    /// the context plan); a guest of protocol 5 is still accepted and has neither, and both
+    /// fields are sent only when the list is not empty.
+    public static let current = 6
 
     /// The first protocol with port forwarding (ruling M1).
     public static let firstPortForwardProtocol = 5
+
+    /// The first protocol with `systemFiles` in `configureRun` (ruling S1).
+    public static let firstSystemFilesProtocol = 6
+
+    /// The first protocol with `contextFiles` and the context messages (rulings S1, S6).
+    public static let firstContextFilesProtocol = 6
 
     /// The words for a guest older than port forwarding.
     public static let noPortForwardMessage =
@@ -216,6 +226,26 @@ public enum GuestLimits {
     /// `frozen` in `flushed`: the most processes Linux can have (`PID_MAX_LIMIT` on a 64-bit
     /// kernel). The flush `token` is an identifier of at most `identifierBytes`.
     public static let frozen: ClosedRange<Int> = 0...4_194_304
+
+    // Context plan, stage 3 (rulings S1, S6, S7).
+
+    /// Entries of `systemFiles` in `configureRun`.
+    public static let systemFiles = 4
+    /// The bytes of all system files together, before base64. 8 KiB keeps the worst
+    /// `configureRun` within `Frame.maxPayloadLength - messageRoom`.
+    public static let systemFilesBytes = 8 * 1024
+    /// The absolute path of a system file, below `/etc/`.
+    public static let systemFilePathBytes = 256
+    /// Entries of `contextFiles` in `configureRun`.
+    public static let contextFiles = 16
+    /// The `id` of a context entry: lowercase ASCII letters, digits and `-`.
+    public static let contextIdBytes = 32
+    /// Files in one `contextListed`.
+    public static let contextListFiles = 64
+    /// `index` in `contextRead`: a file of the entry's listing.
+    public static let contextIndex: ClosedRange<Int> = 0...(contextListFiles - 1)
+    /// `data` in `contextData`, before base64: the start of the file (ruling S7).
+    public static let contextDataBytes = 256 * 1024
 }
 
 // MARK: Messages, guest to host
@@ -386,6 +416,8 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     case manifest(GuestManifest)
     case agentExited(AgentExited)
     case flushed(Flushed)
+    case contextListed(ContextListed)
+    case contextData(ContextData)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -398,7 +430,70 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
         case .manifest: "manifest"
         case .agentExited: "agentExited"
         case .flushed: "flushed"
+        case .contextListed: "contextListed"
+        case .contextData: "contextData"
         }
+    }
+}
+
+/// The outcome of a context request (ruling S6). Anything else is refused.
+public enum ContextStatus: String, Sendable, Equatable, Hashable, CaseIterable {
+    case ok
+    case notFound
+    case refused
+    case failed
+}
+
+/// One file of a `contextListed`: its path relative to the entry and its size in bytes.
+public struct ContextListedFile: Sendable, Equatable, Hashable {
+    /// Clean and relative, or empty when the entry is a file.
+    public var name: String
+    public var size: Int
+
+    public init(name: String, size: Int) {
+        self.name = name
+        self.size = size
+    }
+}
+
+/// `contextListed`, the guest's answer to `contextList` (ruling S6). It comes from the
+/// untrusted guest: the decode refuses anything over a limit.
+public struct ContextListed: Sendable, Equatable, Hashable {
+    /// The `request` of the `contextList` it answers.
+    public var request: Int
+    public var status: ContextStatus
+    /// Empty unless `status` is `ok`.
+    public var files: [ContextListedFile]
+
+    public init(request: Int, status: ContextStatus, files: [ContextListedFile]) {
+        self.request = request
+        self.status = status
+        self.files = files
+    }
+}
+
+/// `contextData`, the guest's answer to `contextRead` (ruling S7): the start of one file and
+/// its full size. It comes from the untrusted guest.
+public struct ContextData: Sendable, Equatable, Hashable {
+    /// The `request` of the `contextRead` it answers.
+    public var request: Int
+    public var status: ContextStatus
+    /// The file's full size in bytes; 0 unless `status` is `ok`.
+    public var size: Int
+    /// At most `GuestLimits.contextDataBytes` from the file's start; empty unless `status` is
+    /// `ok`. On the wire it is canonical base64.
+    public var data: [UInt8]
+    /// True exactly when `data` is shorter than `size`.
+    public var truncated: Bool
+
+    public init(
+        request: Int, status: ContextStatus, size: Int, data: [UInt8], truncated: Bool
+    ) {
+        self.request = request
+        self.status = status
+        self.size = size
+        self.data = data
+        self.truncated = truncated
     }
 }
 
@@ -519,6 +614,50 @@ public struct RunHomeFile: Sendable, Equatable, Hashable {
     }
 }
 
+/// One root-owned file the guest writes below `/etc/` before the agent starts (ruling S1).
+public struct RunSystemFile: Sendable, Equatable, Hashable {
+    /// Absolute, clean, below `/etc/`.
+    public var path: String
+    /// `0644` or `0600`.
+    public var mode: String
+    /// The content. On the wire it is canonical base64.
+    public var data: [UInt8]
+
+    /// The modes a system file may have.
+    public static let modes: Set<String> = ["0644", "0600"]
+
+    public init(path: String, mode: String, data: [UInt8]) {
+        self.path = path
+        self.mode = mode
+        self.data = data
+    }
+}
+
+/// The folder a context entry's path is relative to (ruling S6).
+public enum RunContextBase: String, Sendable, Equatable, Hashable, CaseIterable {
+    case home
+    case workspace
+}
+
+/// One context entry of `configureRun` (ruling S6): a file or a folder the host may list and
+/// read by `id`. No path comes from the client.
+public struct RunContextFile: Sendable, Equatable, Hashable {
+    /// Lowercase ASCII letters, digits and `-`, 1 to `GuestLimits.contextIdBytes` bytes.
+    public var id: String
+    public var base: RunContextBase
+    /// Clean and relative to `base`.
+    public var path: String
+    /// True for a folder, false for a file.
+    public var folder: Bool
+
+    public init(id: String, base: RunContextBase, path: String, folder: Bool) {
+        self.id = id
+        self.base = base
+        self.path = path
+        self.folder = folder
+    }
+}
+
 /// `configureRun`, the first message to a run VM (spec 14.3, 14.5; plan section 3).
 public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// The value `shareTag` must have.
@@ -552,6 +691,12 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
     /// The guest TCP ports the host may forward to (ruling M1); the guest refuses a forwarded
     /// connection to any other port. On the wire only when not empty (guest protocol 5).
     public var forwardPorts: [Int]
+    /// Root-owned files below `/etc/` (ruling S1). On the wire only when not empty (guest
+    /// protocol 6).
+    public var systemFiles: [RunSystemFile]
+    /// The context entries the host may list and read (ruling S6). On the wire only when not
+    /// empty (guest protocol 6).
+    public var contextFiles: [RunContextFile]
 
     /// At most this many further folders (ruling L5).
     public static let maxVolumes = 8
@@ -623,9 +768,12 @@ public struct ConfigureRun: Sendable, Equatable, Hashable {
         guestUser: RunGuestUser, workingFolder: String, environment: [String: String],
         argv: [String], caCertificate: String, vmLocalFolders: [String],
         homeFiles: [RunHomeFile], persist: [String] = [], volumes: [RunVolume] = [],
-        forwardPorts: [Int] = []
+        forwardPorts: [Int] = [], systemFiles: [RunSystemFile] = [],
+        contextFiles: [RunContextFile] = []
     ) {
         self.forwardPorts = forwardPorts
+        self.systemFiles = systemFiles
+        self.contextFiles = contextFiles
         self.volumes = volumes
         self.runId = runId
         self.filesystemMode = filesystemMode
@@ -734,6 +882,8 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
     case startAgent(StartAgent)
     case signal(RunSignal)
     case flush(Flush)
+    case contextList(ContextList)
+    case contextRead(ContextRead)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -747,7 +897,39 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
         case .startAgent: "startAgent"
         case .signal: "signal"
         case .flush: "flush"
+        case .contextList: "contextList"
+        case .contextRead: "contextRead"
         }
+    }
+}
+
+/// `contextList`: list the files of one context entry (ruling S6).
+public struct ContextList: Sendable, Equatable, Hashable {
+    /// A number the answer echoes. Spec is silent: its range; 0 to `maxSafeInteger`.
+    public var request: Int
+    /// The `id` of an entry of `configureRun`'s `contextFiles`.
+    public var entry: String
+
+    public init(request: Int, entry: String) {
+        self.request = request
+        self.entry = entry
+    }
+}
+
+/// `contextRead`: read the start of one file of a context entry, by its number in the
+/// entry's listing (rulings S6, S7).
+public struct ContextRead: Sendable, Equatable, Hashable {
+    /// A number the answer echoes.
+    public var request: Int
+    /// The `id` of an entry of `configureRun`'s `contextFiles`.
+    public var entry: String
+    /// The file's place in the listing, `GuestLimits.contextIndex`.
+    public var index: Int
+
+    public init(request: Int, entry: String, index: Int) {
+        self.request = request
+        self.entry = entry
+        self.index = index
     }
 }
 
@@ -866,6 +1048,24 @@ extension GuestControlMessage: GuestWireMessage {
                 Flushed(
                     token: try f.string("token"), frozen: try f.integer("frozen"),
                     synced: try f.bool("synced")))
+        case "contextListed":
+            let f = try WireFields(members, type, keys: ["request", "status", "files"])
+            message = .contextListed(
+                ContextListed(
+                    request: try f.integer("request"),
+                    status: try f.choice("status", ContextStatus.self),
+                    files: try f.contextListedFiles(
+                        "files", limit: GuestLimits.contextListFiles)))
+        case "contextData":
+            let f = try WireFields(
+                members, type, keys: ["request", "status", "size", "data", "truncated"])
+            message = .contextData(
+                ContextData(
+                    request: try f.integer("request"),
+                    status: try f.choice("status", ContextStatus.self),
+                    size: try f.integer("size"),
+                    data: try f.base64("data", limit: GuestLimits.contextDataBytes),
+                    truncated: try f.bool("truncated")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -925,6 +1125,19 @@ extension GuestControlMessage: GuestWireMessage {
             members["token"] = .string(flushed.token)
             members["frozen"] = WireJSON.integer(flushed.frozen)
             members["synced"] = .bool(flushed.synced)
+        case .contextListed(let listed):
+            members["request"] = WireJSON.integer(listed.request)
+            members["status"] = .string(listed.status.rawValue)
+            members["files"] = .array(
+                listed.files.map {
+                    .object(["name": .string($0.name), "size": WireJSON.integer($0.size)])
+                })
+        case .contextData(let answer):
+            members["request"] = WireJSON.integer(answer.request)
+            members["status"] = .string(answer.status.rawValue)
+            members["size"] = WireJSON.integer(answer.size)
+            members["data"] = .string(Data(answer.data).base64EncodedString())
+            members["truncated"] = .bool(answer.truncated)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -980,6 +1193,10 @@ extension GuestControlMessage: GuestWireMessage {
             try check.string(
                 flushed.token, "token", .identifier, GuestLimits.identifierBytes)
             try check.integer(flushed.frozen, "frozen", GuestLimits.frozen)
+        case .contextListed(let listed):
+            try check.contextListed(listed)
+        case .contextData(let answer):
+            try check.contextData(answer)
         }
     }
 }
@@ -1029,7 +1246,23 @@ extension HostControlMessage: GuestWireMessage {
             // Protocol 5: `forwardPorts` is present only when the list is not empty.
             let hasForward = members["forwardPorts"] != nil
             if hasForward { keys.insert("forwardPorts") }
+            // Protocol 6: `systemFiles` and `contextFiles` are present only when not empty.
+            let hasSystem = members["systemFiles"] != nil
+            if hasSystem { keys.insert("systemFiles") }
+            let hasContext = members["contextFiles"] != nil
+            if hasContext { keys.insert("contextFiles") }
             let f = try WireFields(members, type, keys: keys)
+            let systemFiles =
+                hasSystem ? try f.systemFiles("systemFiles", limit: GuestLimits.systemFiles) : []
+            if hasSystem && systemFiles.isEmpty {
+                throw GuestWireError.message(type, "\"systemFiles\" is present but empty")
+            }
+            let contextFiles =
+                hasContext
+                ? try f.contextFiles("contextFiles", limit: GuestLimits.contextFiles) : []
+            if hasContext && contextFiles.isEmpty {
+                throw GuestWireError.message(type, "\"contextFiles\" is present but empty")
+            }
             let volumes = hasVolumes ? try f.volumes("volumes", limit: ConfigureRun.maxVolumes) : []
             if hasVolumes && volumes.isEmpty {
                 throw GuestWireError.message(type, "\"volumes\" is present but empty")
@@ -1060,7 +1293,8 @@ extension HostControlMessage: GuestWireMessage {
                         "vmLocalFolders", limit: GuestLimits.vmLocalFolders),
                     homeFiles: try f.homeFiles("homeFiles", limit: GuestLimits.homeFiles),
                     persist: try f.strings("persist", limit: BulkLimits.persistEntries),
-                    volumes: volumes, forwardPorts: forwardPorts))
+                    volumes: volumes, forwardPorts: forwardPorts, systemFiles: systemFiles,
+                    contextFiles: contextFiles))
         case "startAgent":
             let f = try WireFields(
                 members, type, keys: ["columns", "rows", "term", "stdin", "stdout", "stderr"])
@@ -1077,6 +1311,16 @@ extension HostControlMessage: GuestWireMessage {
         case "flush":
             let f = try WireFields(members, type, keys: ["token"])
             message = .flush(Flush(token: try f.string("token")))
+        case "contextList":
+            let f = try WireFields(members, type, keys: ["request", "entry"])
+            message = .contextList(
+                ContextList(request: try f.integer("request"), entry: try f.string("entry")))
+        case "contextRead":
+            let f = try WireFields(members, type, keys: ["request", "entry", "index"])
+            message = .contextRead(
+                ContextRead(
+                    request: try f.integer("request"), entry: try f.string("entry"),
+                    index: try f.integer("index")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -1129,6 +1373,24 @@ extension HostControlMessage: GuestWireMessage {
             if !run.forwardPorts.isEmpty {
                 members["forwardPorts"] = .array(run.forwardPorts.map { WireJSON.integer($0) })
             }
+            if !run.systemFiles.isEmpty {
+                members["systemFiles"] = .array(
+                    run.systemFiles.map {
+                        .object([
+                            "path": .string($0.path), "mode": .string($0.mode),
+                            "data": .string(Data($0.data).base64EncodedString()),
+                        ])
+                    })
+            }
+            if !run.contextFiles.isEmpty {
+                members["contextFiles"] = .array(
+                    run.contextFiles.map {
+                        .object([
+                            "id": .string($0.id), "base": .string($0.base.rawValue),
+                            "path": .string($0.path), "folder": .bool($0.folder),
+                        ])
+                    })
+            }
             members["homeFiles"] = .array(
                 run.homeFiles.map {
                     .object([
@@ -1147,6 +1409,13 @@ extension HostControlMessage: GuestWireMessage {
             members["name"] = .string(signal.rawValue)
         case .flush(let flush):
             members["token"] = .string(flush.token)
+        case .contextList(let list):
+            members["request"] = WireJSON.integer(list.request)
+            members["entry"] = .string(list.entry)
+        case .contextRead(let read):
+            members["request"] = WireJSON.integer(read.request)
+            members["entry"] = .string(read.entry)
+            members["index"] = WireJSON.integer(read.index)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1191,6 +1460,13 @@ extension HostControlMessage: GuestWireMessage {
             break
         case .flush(let flush):
             try check.string(flush.token, "token", .identifier, GuestLimits.identifierBytes)
+        case .contextList(let list):
+            try check.integer(list.request, "request", 0...GuestLimits.maxSafeInteger)
+            try check.string(list.entry, "entry", .contextId, GuestLimits.contextIdBytes)
+        case .contextRead(let read):
+            try check.integer(read.request, "request", 0...GuestLimits.maxSafeInteger)
+            try check.string(read.entry, "entry", .contextId, GuestLimits.contextIdBytes)
+            try check.integer(read.index, "index", GuestLimits.contextIndex)
         }
     }
 }
@@ -1690,6 +1966,48 @@ struct WireFields {
         return result
     }
 
+    func systemFiles(_ key: String, limit: Int) throws(AviaryError) -> [RunSystemFile] {
+        var result: [RunSystemFile] = []
+        for f in try objects(key, limit: limit, keys: ["path", "mode", "data"]) {
+            result.append(
+                RunSystemFile(
+                    path: try f.string("path"), mode: try f.string("mode"),
+                    data: try f.base64("data", limit: GuestLimits.systemFilesBytes)))
+        }
+        return result
+    }
+
+    func contextFiles(_ key: String, limit: Int) throws(AviaryError) -> [RunContextFile] {
+        var result: [RunContextFile] = []
+        for f in try objects(key, limit: limit, keys: ["id", "base", "path", "folder"]) {
+            result.append(
+                RunContextFile(
+                    id: try f.string("id"), base: try f.choice("base", RunContextBase.self),
+                    path: try f.string("path"), folder: try f.bool("folder")))
+        }
+        return result
+    }
+
+    func contextListedFiles(_ key: String, limit: Int) throws(AviaryError)
+        -> [ContextListedFile]
+    {
+        var result: [ContextListedFile] = []
+        for f in try objects(key, limit: limit, keys: ["name", "size"]) {
+            result.append(
+                ContextListedFile(name: try f.string("name"), size: try f.integer("size")))
+        }
+        return result
+    }
+
+    /// `base64(key)` that refuses, before decoding, a text longer than `limit` bytes take.
+    func base64(_ key: String, limit: Int) throws(AviaryError) -> [UInt8] {
+        let text = try string(key)
+        guard text.utf8.count <= (limit + 2) / 3 * 4 else {
+            throw GuestWireError.message(context, "\"\(key)\" is more than \(limit) bytes")
+        }
+        return try base64(key)
+    }
+
     /// Strict base64: the standard alphabet with padding, no line breaks, and only the one
     /// encoding of each content.
     func base64(_ key: String) throws(AviaryError) -> [UInt8] {
@@ -1745,6 +2063,8 @@ struct WireCheck {
         case cleanRelativePath
         /// A Unix user name: a lowercase letter or `_`, then lowercase letters, digits, `_`, `-`.
         case userName
+        /// The id of a context entry: lowercase ASCII letters, digits and `-` (ruling S6).
+        case contextId
     }
 
     let context: String
@@ -1874,6 +2194,104 @@ struct WireCheck {
         try persist(run.persist)
         try volumes(run)
         try forwardPorts(run)
+        try systemFiles(run.systemFiles)
+        try contextFiles(run.contextFiles)
+    }
+
+    /// The `systemFiles` of `configureRun` (ruling S1): at most `GuestLimits.systemFiles`,
+    /// `GuestLimits.systemFilesBytes` in all; each path clean, absolute, below `/etc/`, at
+    /// most `GuestLimits.systemFilePathBytes`, none twice; each mode `0644` or `0600`.
+    func systemFiles(_ files: [RunSystemFile]) throws(AviaryError) {
+        try count(files.count, "systemFiles", GuestLimits.systemFiles)
+        var total = 0
+        // Compared by bytes, as the guest does: Swift's String equality is canonical, so two
+        // names that differ in bytes would count as one.
+        var seen: Set<[UInt8]> = []
+        for file in files {
+            try string(
+                file.path, "systemFiles", .cleanAbsolutePath, GuestLimits.systemFilePathBytes)
+            let parts = Self.components(file.path)
+            guard parts.count >= 2, parts[0] == "etc" else {
+                throw GuestWireError.message(context, "a \"systemFiles\" path is not below /etc/")
+            }
+            guard RunSystemFile.modes.contains(file.mode) else {
+                throw GuestWireError.message(
+                    context, "a \"systemFiles\" mode is not 0644 or 0600")
+            }
+            guard seen.insert(Array(file.path.utf8)).inserted else {
+                throw GuestWireError.message(context, "\"systemFiles\" names a path twice")
+            }
+            total += file.data.count
+        }
+        guard total <= GuestLimits.systemFilesBytes else {
+            throw GuestWireError.message(
+                context,
+                "\"systemFiles\" hold \(total) bytes, more than \(GuestLimits.systemFilesBytes)")
+        }
+    }
+
+    /// The `contextFiles` of `configureRun` (ruling S6): at most `GuestLimits.contextFiles`;
+    /// each id of `contextId` characters, none twice; each path clean and relative.
+    func contextFiles(_ files: [RunContextFile]) throws(AviaryError) {
+        try count(files.count, "contextFiles", GuestLimits.contextFiles)
+        var seen: Set<[UInt8]> = []  // by bytes, as the guest does
+        for file in files {
+            try string(file.id, "contextFiles id", .contextId, GuestLimits.contextIdBytes)
+            try string(
+                file.path, "contextFiles path", .cleanRelativePath, GuestLimits.relativePathBytes)
+            guard seen.insert(Array(file.id.utf8)).inserted else {
+                throw GuestWireError.message(context, "\"contextFiles\" names an id twice")
+            }
+        }
+    }
+
+    /// `contextListed` from the untrusted guest: at most `GuestLimits.contextListFiles`; each
+    /// name clean and relative or empty, none twice; each size not negative; no file unless
+    /// the status is `ok`.
+    func contextListed(_ listed: ContextListed) throws(AviaryError) {
+        try integer(listed.request, "request", 0...GuestLimits.maxSafeInteger)
+        try count(listed.files.count, "files", GuestLimits.contextListFiles)
+        guard listed.status == .ok || listed.files.isEmpty else {
+            throw GuestWireError.message(context, "\"files\" is not empty with a failed status")
+        }
+        // Spec is silent: names twice. They are refused, so a number names one file.
+        // Compared by bytes, as the guest does: two names that differ in bytes but are
+        // canonically equal are two files, and a String set would refuse the listing.
+        var seen: Set<[UInt8]> = []
+        for file in listed.files {
+            try string(
+                file.name, "files name", .cleanRelativePath, GuestLimits.relativePathBytes,
+                allowEmpty: true)
+            try integer(file.size, "files size", 0...GuestLimits.maxSafeInteger)
+            guard seen.insert(Array(file.name.utf8)).inserted else {
+                throw GuestWireError.message(context, "\"files\" names a file twice")
+            }
+        }
+    }
+
+    /// `contextData` from the untrusted guest: `data` at most `GuestLimits.contextDataBytes`
+    /// and not longer than `size`; `truncated` exactly when it is shorter; nothing but zeros
+    /// and no data unless the status is `ok`.
+    func contextData(_ answer: ContextData) throws(AviaryError) {
+        try integer(answer.request, "request", 0...GuestLimits.maxSafeInteger)
+        try integer(answer.size, "size", 0...GuestLimits.maxSafeInteger)
+        guard answer.data.count <= GuestLimits.contextDataBytes else {
+            throw GuestWireError.message(
+                context, "\"data\" is more than \(GuestLimits.contextDataBytes) bytes")
+        }
+        guard answer.status == .ok else {
+            guard answer.data.isEmpty, answer.size == 0, !answer.truncated else {
+                throw GuestWireError.message(context, "a failed status carries data")
+            }
+            return
+        }
+        guard answer.data.count <= answer.size else {
+            throw GuestWireError.message(context, "\"data\" is longer than \"size\"")
+        }
+        guard answer.truncated == (answer.data.count < answer.size) else {
+            throw GuestWireError.message(
+                context, "\"truncated\" does not match \"data\" and \"size\"")
+        }
     }
 
     /// The `volumes` of `configureRun` (ruling L5): at most `ConfigureRun.maxVolumes`; entry
@@ -1991,6 +2409,10 @@ struct WireCheck {
             func lower(_ s: Unicode.Scalar) -> Bool { (0x61...0x7A).contains(s.value) }
             guard let first = scalars.first, lower(first) || first == "_" else { return false }
             return scalars.allSatisfy { lower($0) || isDigit($0) || $0 == "_" || $0 == "-" }
+        case .contextId:
+            return scalars.allSatisfy {
+                (0x61...0x7A).contains($0.value) || isDigit($0) || $0 == "-"
+            }
         }
     }
 

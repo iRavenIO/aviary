@@ -413,6 +413,26 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// The context entries of a Running run with the guest's listings (ruling S6). Protocol 22.
+    public func contextFiles(_ request: ContextFilesRequest) async throws -> ContextFilesReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.contextFiles(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// The start of one file of a context entry (ruling S7). Protocol 22.
+    public func readContextFile(_ request: ContextFileRequest) async throws -> ContextFileReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.readContextFile(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Measures an ended run's real size (ruling E93). Protocol 10.
     public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
         try await call { proxy, call in

@@ -23,6 +23,14 @@ struct ContextUseCommand: ContextCommand {
             goes to standard error and the exit status stays 0. When auto.context is off, one \
             line says so.
 
+            "aviary context <run> files" lists the files the agent's definition names as its \
+            context: for each entry its id, title and state (ok, not there, refused or failed), \
+            and for an entry that is ok one line per file with its number, name and size. \
+            "aviary context <run> show <entry> [<number>]" prints the start of one of these \
+            files (number 0 when left out), at most 256 KiB. When the file is longer, standard \
+            error says how much is shown. Control characters other than newline and tab are \
+            shown as U+FFFD. The run must be running. With --json the answer is an object.
+
             "aviary context <run> export" prints the run's suggestion records as JSON lines \
             (one record per line) to standard output, or with -o to a new file. The records \
             hold the signals as names and numbers, the proposal, the person's choice and the \
@@ -46,6 +54,10 @@ struct ContextUseCommand: ContextCommand {
         case compact
         /// Ask the daemon to type the agent's clear command (amendment C47).
         case clear
+        /// List the context files the agent's definition names (stage 3, ruling S6).
+        case files
+        /// Print one of those files (stage 3, rulings S6, S7, S9).
+        case show
     }
 
     /// The most event pages read; a daemon that keeps saying "more" cannot hold the command.
@@ -61,6 +73,13 @@ struct ContextUseCommand: ContextCommand {
                 + "context of the run is shown.",
             valueName: "action"))
     var action: Action?
+
+    @Argument(
+        help: ArgumentHelp(
+            "With show: the id of the entry, then the number of the file in the entry (default "
+                + "0), both as aviary context <run> files lists them.",
+            valueName: "entry [number]"))
+    var rest: [String] = []
 
     @Option(
         name: [.customShort("o"), .long],
@@ -83,6 +102,11 @@ struct ContextUseCommand: ContextCommand {
                 RunText.prefix + "export always prints JSON lines; leave out --json")
             return ExitStatus.usage
         }
+        if action != .show, !rest.isEmpty {
+            context.printError(
+                RunText.prefix + "only show takes an entry and a file number after the action")
+            return ExitStatus.usage
+        }
         if action != .export, output != nil {
             context.printError(RunText.prefix + "-o is only for export")
             return ExitStatus.usage
@@ -93,6 +117,12 @@ struct ContextUseCommand: ContextCommand {
         if action == .export {
             return await ContextExport.perform(
                 runId: runId, path: output, connection: connection, context: context)
+        }
+        if action == .files {
+            return await listFiles(connection: connection, context: context)
+        }
+        if action == .show {
+            return await showFile(connection: connection, context: context)
         }
         if let command = action.flatMap(Self.typedCommand) {
             return await typeCommand(command, connection: connection, context: context)
@@ -140,7 +170,7 @@ struct ContextUseCommand: ContextCommand {
     /// The command an action asks the daemon to type; nil for an action that types nothing.
     static func typedCommand(_ action: Action) -> AviaryKit.ContextCommand? {
         switch action {
-        case .export: nil
+        case .export, .files, .show: nil
         case .compact: .compact
         case .clear: .clear
         }
@@ -275,7 +305,7 @@ struct ContextUseCommand: ContextCommand {
     }
 
     /// Columns padded to their widest cell, the last one left as it is.
-    private static func table(_ rows: [[String]]) -> [String] {
+    static func table(_ rows: [[String]]) -> [String] {
         let columns = rows.first?.count ?? 0
         let widths = (0..<columns).map { column in rows.map { $0[column].count }.max() ?? 0 }
         return rows.map { row in

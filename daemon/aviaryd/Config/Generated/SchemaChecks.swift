@@ -1152,6 +1152,11 @@ enum SchemaChecks {
                 c.string(
                     entry.value, child, pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
                     hint: nil)
+            case "hookSet":
+                guard c.permits(entry, child, [.global, .project]) else { continue }
+                c.string(
+                    entry.value, child, pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
+                    hint: nil)
             case "importSettings":
                 guard c.permits(entry, child, [.agent, .project]) else { continue }
                 c.boolean(entry.value, child, hint: nil)
@@ -1177,6 +1182,7 @@ enum SchemaChecks {
     static let keysDefsRunAgent: [String] = [
         "args",
         "effort",
+        "hookSet",
         "importSettings",
         "mcp",
         "model",

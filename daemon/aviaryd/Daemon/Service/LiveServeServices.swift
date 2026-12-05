@@ -327,9 +327,11 @@ enum LiveServeServices {
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
                 snapshot: { loader.load() }, resolver: resolver, imageSettings: imageSettings),
-            agents: DefinitionAgentCatalog(load: { (id: String) throws(AviaryError) in
-                try resources.definition(id)
-            }),
+            agents: DefinitionAgentCatalog(
+                load: { (id: String) throws(AviaryError) in
+                    try resources.definition(id)
+                },
+                hookSet: { try resources.hookSetSettings(agent: $0, set: $1) }),
             images: LiveRunImages(
                 store: ImageStore(folder: setup.folder), database: database, guest: guest,
                 build: build, base: runBase, failedBases: failedBases),
@@ -488,6 +490,9 @@ enum LiveServeServices {
                     (try? resources.definition(id)).map {
                         RunSignIn.wayIds(RunAgentCredential.from($0))
                     } ?? []
+                },
+                agentHookSets: { id in
+                    (try? resources.definition(id))?.context?.hookSets ?? []
                 }),
             changes: changes,
             events: StoredEvents(database: database),
@@ -622,6 +627,9 @@ struct LiveAllowRules: AllowRuleAdding {
     /// The sign-in way ids of an agent's definition, in its order (wave 14, ruling N6). Empty
     /// for an agent whose definition cannot be read or has no credentials block.
     var agentSignInWays: @Sendable (String) -> [String] = { _ in [] }
+    /// The `context.hookSets` of an agent's definition (stage 3, ruling S4). Empty for an agent
+    /// whose definition cannot be read or names none.
+    var agentHookSets: @Sendable (String) -> [String] = { _ in [] }
     /// One at a time: an add and a remove each read the project file, change the gateway and
     /// write the file, so two of them at once would lose one edit (review L6). Copies of this
     /// value share the gate.

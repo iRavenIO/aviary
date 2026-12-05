@@ -69,6 +69,9 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     /// block (wave 14, rulings N6, N7). Not set: the only way with a stored credential, or the
     /// first in the definition's order. Protocol 21.
     case agentSignIn = "run.agent.signIn"
+    /// The hook set of the agent's definition (`context.hookSets`) that Aviary adds to the
+    /// run, or `none` (context plan, stage 3, rulings S2, S4). Levels G and P.
+    case agentHookSet = "run.agent.hookSet"
 
     /// The keys `setProjectSetting` accepts (ruling L2): those the tab shows that have level P.
     public static let savable: [RunSettingKey] = [
@@ -76,6 +79,7 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
         .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
         .filesystemVolumes, .ports, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
         .autoContext, .autoMemory, .autoModel, .autoProvider, .agentMcpAllow, .agentSignIn,
+        .agentHookSet,
     ]
 
     /// The list keys (`values`, not `value`).

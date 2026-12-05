@@ -989,3 +989,48 @@ Wave 14, `docs/plans/m5-wave14-plan.md`, rulings N1 to N13. Asked by the owner o
 Reason: the owner asked that the person chooses the way to sign in, that Aviary runs the
 setup itself, and that the way can be changed in Settings, in the CLI and for one session.
 One slot with one header form could hold only one way at a time.
+
+## C49. Managed settings per run, the hook set and reading the agent's files (5 December 2026)
+
+Rulings X12 and P3 (reading only) of `docs/plans/context-plan.md`, stage 3, rulings S1 to
+S10. It closes the "Limit" of C46.
+
+- Guest protocol 6. The host accepts images of protocol 5 and 6. `ConfigureRun` gets
+  `systemFiles`: files the guest writes as root under `/etc`, at most 4 and 8 KiB in all,
+  not writable by the agent. It also gets `contextFiles`: the entries the run may read. A
+  new image is built at the next run start.
+- The agent definition's `context.managedSettings` names one file per run (for Claude Code
+  `/etc/claude-code/managed-settings.d/50-aviary-run.json`). The daemon renders it at every
+  start, also as an empty object, so an older file never stays in force.
+- With `run.agent.mcp.allow` set, the file holds `allowedMcpServers` and
+  `allowManagedMcpServersOnly`. The agent cannot change this layer. The file in the agent's
+  home of C46 stays as the agent's start argument.
+- A new key `run.agent.hookSet`: `none` or a set the agent's definition names in
+  `context.hookSets`. Levels G and P. Default `none`. The daemon refuses a name the
+  definition does not have, at the save and at the start. A set with an image of protocol 5
+  refuses the start.
+- The set `aviary-context` has one hook: after a tool call, output over 32 KiB is cut to its
+  first and last 12 KiB with the line `[Aviary cut N bytes of this output]` between them.
+  The hook is the guest program itself, runs as the agent and reports nothing to the trace.
+  The set's text ships with the app (`Resources/hook-sets/<agent>/<set>.json`); a project
+  cannot add a key to the root-owned file.
+- Reading the agent's files (P3, reading only): the definition's `context.files` lists the
+  entries (an id, a title, a base of `home` or `workspace`, a path, and whether it is a
+  folder). A client names a run, an entry id and a file number, never a path. The guest
+  reads in a child process with the agent's user, group and an empty environment, follows no
+  symbolic link, goes at most three levels into a folder, lists at most 64 files per entry,
+  and returns at most 256 KiB of a file together with its full size.
+- The daemon treats every answer as untrusted: it checks it against the request, shows it
+  as text only, removes control and direction characters, and puts no part of it in a log
+  or an error text.
+- XPC protocol 22: `contextFiles` (a run id in; the entries with their files and sizes out)
+  and `readContextFile` (a run id, an entry id and a number in; the text, the full size and
+  whether it was cut out). The app shows them in the Context tab; the CLI has
+  `aviary context files` and `aviary context show`.
+- Left: writing a file (P3 is granted for reading only), the report of compactions and
+  subagent ends to the trace that X12 named (ruling S5: the trace has them from the
+  gateway already).
+
+Reason: point 6 of the owner's notes (to open each part of the context), and a limit on MCP
+servers that the agent can change is not a limit. The agent's own hook and settings layers
+are used, so no request is rewritten (X13).

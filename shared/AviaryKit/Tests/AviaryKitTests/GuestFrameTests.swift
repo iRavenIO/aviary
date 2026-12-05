@@ -491,31 +491,34 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 5)
+        #expect(GuestProtocol.current == 6)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
-        // Protocol 5 added port forwarding (ruling M1); a guest of protocol 4 is the previous
-        // one and is still accepted, 3 and 6 are not (B13).
+        #expect(GuestProtocol.firstSystemFilesProtocol == 6)
+        #expect(GuestProtocol.firstContextFilesProtocol == 6)
+        // Protocol 6 added systemFiles, contextFiles and the context messages (rulings S1, S6,
+        // S7); a guest of protocol 5 is the previous one and is still accepted, 4 and 7 are not
+        // (B13).
+        #expect(GuestProtocol.accepts(6))
         #expect(GuestProtocol.accepts(5))
-        #expect(GuestProtocol.accepts(4))
-        #expect(!GuestProtocol.accepts(3))
-        #expect(!GuestProtocol.accepts(6))
+        #expect(!GuestProtocol.accepts(4))
+        #expect(!GuestProtocol.accepts(7))
+        try GuestProtocol.check(6)
         try GuestProtocol.check(5)
-        try GuestProtocol.check(4)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
-            try GuestProtocol.check(3)
+            try GuestProtocol.check(4)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(6)
+            try GuestProtocol.check(7)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
-        try GuestProtocol.check(5, current: 6)
-        try GuestProtocol.check(6, current: 6)
+        try GuestProtocol.check(6, current: 7)
+        try GuestProtocol.check(7, current: 7)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
-            try GuestProtocol.check(3, current: 5)
+            try GuestProtocol.check(4, current: 6)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(6, current: 5)
+            try GuestProtocol.check(7, current: 6)
         }
     }
 
@@ -543,7 +546,7 @@ import Testing
 
     @Test func fixturesAreFound() {
         // The Go side pins the same count (fixtures_test.go).
-        #expect(GuestFixtures.cases.count == 402)
+        #expect(GuestFixtures.cases.count == 522)
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseFrame })
         #expect(GuestFixtures.cases.contains { $0.expect == .refuseMessage })
     }
@@ -665,6 +668,14 @@ import Testing
             "portForward": Int(GuestPort.forward.rawValue),
             "forwardPorts": ConfigureRun.maxForwardPorts,
             "forwardOpenPayload": PortForwardFrame.openPayload,
+            "systemFiles": GuestLimits.systemFiles,
+            "systemFilesBytes": GuestLimits.systemFilesBytes,
+            "systemFilePathBytes": GuestLimits.systemFilePathBytes,
+            "contextFiles": GuestLimits.contextFiles,
+            "contextIdBytes": GuestLimits.contextIdBytes,
+            "contextListFiles": GuestLimits.contextListFiles,
+            "contextIndexMax": GuestLimits.contextIndex.upperBound,
+            "contextDataBytes": GuestLimits.contextDataBytes,
         ]
         #expect(limits == swift)
         #expect(GuestLimits.stepIndex.lowerBound == 0)
@@ -887,6 +898,6 @@ enum GuestFixtures {
                             data: [0x00, 0xFF, 0x1B, 0x5B, 0x33, 0x31, 0x6D, 0x0A])))),
             "ack": .ack(EventAcknowledgement(sequence: 64)),
             "ack-zero": .ack(EventAcknowledgement(sequence: 0)),
-        ].merging(runExpected) { $1 }
+        ].merging(runExpected) { $1 }.merging(contextExpected) { $1 }
     }()
 }

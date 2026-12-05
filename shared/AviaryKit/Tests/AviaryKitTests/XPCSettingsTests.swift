@@ -97,6 +97,7 @@ final class XPCSettingsTests: XCTestCase {
                 "run.image.version", "run.context.size", "run.context.warnAt",
                 "run.context.actAt", "run.context.atAct", "auto.context", "auto.memory",
                 "auto.model", "auto.provider", "run.agent.mcp.allow", "run.agent.signIn",
+                "run.agent.hookSet",
             ])
         XCTAssertEqual(
             RunSettingKey.savable.map(\.rawValue),
@@ -107,7 +108,7 @@ final class XPCSettingsTests: XCTestCase {
                 "run.network.tlsPassthrough", "run.filesystem.volumes", "run.ports",
                 "run.context.size", "run.context.warnAt", "run.context.actAt",
                 "run.context.atAct", "auto.context", "auto.memory", "auto.model",
-                "auto.provider", "run.agent.mcp.allow", "run.agent.signIn",
+                "auto.provider", "run.agent.mcp.allow", "run.agent.signIn", "run.agent.hookSet",
             ])
     }
 

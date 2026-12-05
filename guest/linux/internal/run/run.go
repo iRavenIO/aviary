@@ -99,6 +99,11 @@ type Config struct {
 	// constants (forward.go); zero keeps them.
 	ForwardFirstFrameWait time.Duration
 	ForwardDialWait       time.Duration
+	// ContextProgram is the program started, through Spawner, for a context
+	// read with the argument ContextCommand; empty means this binary
+	// (os.Executable). ContextWait overrides the constant ContextWait.
+	ContextProgram string
+	ContextWait    time.Duration
 }
 
 type state int
@@ -132,6 +137,8 @@ type Runner struct {
 
 	shells   shellSet
 	forwards forwardSet
+	// contextBusy is set while a context read runs (one at a time).
+	contextBusy bool
 }
 
 // New returns a Runner. Host, Terminals and a default for every other field
@@ -215,6 +222,9 @@ func (r *Runner) Configure(m proto.ConfigureRun) error {
 		return errors.New("this guest cannot set up a run")
 	}
 	if err := configure(r.cfg.Host, m, r.cfg.Log); err != nil {
+		return err
+	}
+	if err := WriteSystemFiles(systemRoot, m.SystemFiles); err != nil {
 		return err
 	}
 	if err := WriteHomeFiles(m.GuestUser.Home, int(m.GuestUser.UID), int(m.GuestUser.GID), homeFilesFor(m)); err != nil {

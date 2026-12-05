@@ -1052,6 +1052,43 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Context files (rulings S6, S7, S9 of the context plan). Protocol 22.
+
+    func contextFiles(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContextFilesReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked: ContextFilesRequest
+            do {
+                checked = try XPCEnvelope.decode(ContextFilesRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            let id = try Self.runID(checked.runId)
+            return try await services.runs.contextFiles(runId: id)
+        }
+    }
+
+    func readContextFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContextFileReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked: ContextFileRequest
+            do {
+                checked = try XPCEnvelope.decode(ContextFileRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            let id = try Self.runID(checked.runId)
+            // The entry and the number are checked against the run's entries in the
+            // coordinator; neither is echoed.
+            return try await services.runs.readContextFile(
+                runId: id, entry: checked.entry, index: checked.index)
+        }
+    }
+
     func runDiskUse(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

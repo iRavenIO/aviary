@@ -276,3 +276,80 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
         try write(view, name: "runs-context-notices", scheme: scheme, height: 120)
     }
 }
+
+/// The files group (ruling S9): a daemon that lists three entries and reads a file with
+/// Markdown and a link in it.
+private final class FilesDaemon: ContextFilesClient, @unchecked Sendable {
+    func contextFiles(_ request: ContextFilesRequest) async throws -> ContextFilesReply {
+        ContextFilesReply(entries: [
+            ContextEntryListing(
+                id: "memory", title: "Memory", base: .home, folder: true, status: .ok,
+                files: [
+                    ContextFileItem(name: "CLAUDE.md", size: 1_200),
+                    ContextFileItem(name: "notes/a.md", size: 48_000),
+                ]),
+            ContextEntryListing(
+                id: "rules", title: "Rules", base: .workspace, folder: false,
+                status: .notFound, files: []),
+            ContextEntryListing(
+                id: "link", title: "Linked", base: .home, folder: false, status: .refused,
+                files: []),
+        ])
+    }
+
+    func readContextFile(_ request: ContextFileRequest) async throws -> ContextFileReply {
+        ContextFileReply(
+            text: "# Title\n**bold** and [a](http://x)\n", size: 900_000, truncated: true)
+    }
+}
+
+extension RunContextTabRenderTests {
+    private static let filesRun = "run_01HZX3K5M7N9P2Q4R6S8T0V2W4"
+
+    private func writeFiles(_ view: some View, name: String, scheme: ColorScheme, height: CGFloat)
+        throws
+    {
+        var url = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { url.deleteLastPathComponent() }
+        url.appendPathComponent(".build/render", isDirectory: true)
+        let framed =
+            view
+            .frame(width: 900, height: height)
+            .background(Color(nsColor: scheme == .dark ? .black : .white))
+            .environment(\.colorScheme, scheme)
+            .environment(\.avStaticLayout, true)
+        let renderer = ImageRenderer(content: framed)
+        renderer.scale = 2
+        let image = try #require(renderer.nsImage)
+        let tiff = try #require(image.tiffRepresentation)
+        let rep = try #require(NSBitmapImageRep(data: tiff))
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        #expect(png.count > 1000)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try png.write(
+            to: url.appendingPathComponent("\(name)-\(scheme == .dark ? "dark" : "light").png"))
+    }
+
+    /// The group after "Load", and the sheet of an opened file whose text is shown literally.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func filesGroupAndSheet(scheme: ColorScheme) async throws {
+        let model = ContextFilesModel(runId: Self.filesRun, client: FilesDaemon())
+        await model.load()
+        guard case .loaded(let entries) = model.state else {
+            Issue.record("not loaded")
+            return
+        }
+        #expect(entries.count == 3)
+        try writeFiles(
+            RunContextFiles(model: model).padding(16), name: "runs-context-files",
+            scheme: scheme, height: 300)
+        await model.open(entry: entries[0], index: 0)
+        let file = try #require(model.opened)
+        #expect(file.text.contains("**bold**"))
+        #expect(file.text.contains("[a](http://x)"))
+        #expect(file.truncated)
+        try writeFiles(
+            ContextFileSheet(model: model), name: "runs-context-file-sheet", scheme: scheme,
+            height: 400)
+    }
+}

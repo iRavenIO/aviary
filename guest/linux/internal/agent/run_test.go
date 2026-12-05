@@ -20,12 +20,12 @@ import (
 // package run.
 type runHost struct{ mountErr error }
 
-func (h runHost) Mount(string, string, string, run.MountFlags) error           { return h.mountErr }
-func (runHost) Bind(string, string) error                      { return nil }
-func (runHost) MkdirAll(string, fs.FileMode) error             { return nil }
-func (runHost) MkdirOwned(string, fs.FileMode, int, int) error { return nil }
-func (runHost) ReadDir(string) ([]fs.DirEntry, error)          { return nil, nil }
-func (runHost) IsDir(string) (bool, error)                     { return false, nil }
+func (h runHost) Mount(string, string, string, run.MountFlags) error { return h.mountErr }
+func (runHost) Bind(string, string) error                            { return nil }
+func (runHost) MkdirAll(string, fs.FileMode) error                   { return nil }
+func (runHost) MkdirOwned(string, fs.FileMode, int, int) error       { return nil }
+func (runHost) ReadDir(string) ([]fs.DirEntry, error)                { return nil, nil }
+func (runHost) IsDir(string) (bool, error)                           { return false, nil }
 
 // plainSpawner starts the agent without the user switch, as the tests do not
 // run as root.
@@ -381,4 +381,39 @@ func TestBuildVMClosesTheShellPort(t *testing.T) {
 func TestShellPortRefusesAPeerThatIsNotTheHost(t *testing.T) {
 	f := newFixture(t, withRun(nil))
 	endedBeforeAnyByte(t, f.dial(proto.PortShell, agenttest.HostCID+1))
+}
+
+// A context request is answered with a status and never changes the VM's
+// kind: before configureRun it is notFound, and the VM can still become a run
+// VM; after it an unknown entry is notFound.
+func TestContextRequestsAnswerWithAStatus(t *testing.T) {
+	f := newFixture(t, withRun(nil))
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.ContextList{Request: 1, Entry: "memory"})
+	if m, ok := h.next().(proto.ContextListed); !ok || m.Request != 1 || m.Status != proto.ContextStatusNotFound {
+		t.Fatalf("got %#v", m)
+	}
+	h.send(proto.ContextRead{Request: 2, Entry: "memory", Index: 3})
+	if m, ok := h.next().(proto.ContextData); !ok || m.Request != 2 || m.Status != proto.ContextStatusNotFound {
+		t.Fatalf("got %#v", m)
+	}
+	h.send(runMessage(t, "/bin/true"))
+	if m, ok := h.next().(proto.Ready); !ok {
+		t.Fatalf("got %#v, want ready", m)
+	}
+	h.send(proto.ContextRead{Request: 3, Entry: "other", Index: 0})
+	if m, ok := h.next().(proto.ContextData); !ok || m.Request != 3 || m.Status != proto.ContextStatusNotFound {
+		t.Fatalf("got %#v", m)
+	}
+}
+
+func TestGuestWithoutRunSupportAnswersContextNotFound(t *testing.T) {
+	f := newFixture(t, nil)
+	h := f.connect(true)
+	h.hello()
+	h.send(proto.ContextList{Request: 9, Entry: "memory"})
+	if m, ok := h.next().(proto.ContextListed); !ok || m.Status != proto.ContextStatusNotFound {
+		t.Fatalf("got %#v", m)
+	}
 }

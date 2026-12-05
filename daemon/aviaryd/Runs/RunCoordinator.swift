@@ -216,6 +216,16 @@ public actor RunCoordinator {
     private var portStates: [RunID: AsyncStream<PortForwardState>.Continuation] = [:]
     /// The shell terminals of each run (ruling J2), from its first shell to its end.
     private var shellSlotsByRun: [RunID: ShellSlots<ShellRelay>] = [:]
+    /// Rulings S6, S7: the context request of each run and the call that waits for it.
+    private struct ContextReads {
+        var gate = ContextReadGate()
+        var waiter: CheckedContinuation<Result<GuestControlMessage, AviaryError>, Never>?
+        /// The request number `waiter` waits for.
+        var waiterRequest = 0
+        var timer: Task<Void, Never>?
+        var dropsLogged = 0
+    }
+    private var contextReads: [RunID: ContextReads] = [:]
     /// Spec is silent: how many finished runs the coordinator remembers for `banner` and
     /// `resultLine`.
     private static let reportLimit = 256
@@ -275,6 +285,15 @@ public actor RunCoordinator {
         let mcp = try launch.mcpStart(
             allow: config.mcpAllow, personArguments: config.agentArguments + request.arguments,
             projectRoot: parts.mcpFolder(project.path))
+        // Context plan, rulings S2, S3, S10: the per-run managed settings file, with the hook
+        // set read now, so a set the agent does not name is refused before a run exists.
+        let agents = parts.agents
+        let agentId = request.agentId
+        let managedFile = try launch.managedSettingsStart(
+            hookSet: config.agentHookSet, allow: config.mcpAllow,
+            loadHookSet: { (set: String) throws(AviaryError) -> Data in
+                try agents.hookSet(agentId: agentId, set: set)
+            })
         // E81: every refusal comes before a run exists.
         let resume = try await resumeCheck(request, project: project, launch: launch)
         // A rule the gateway cannot take is refused before a run exists.
@@ -311,6 +330,7 @@ public actor RunCoordinator {
         session.contextArgs = context.arguments
         session.mcpArgs = mcp.arguments
         session.mcpFile = mcp.file
+        session.managedFile = managedFile
         for warning in model.warnings + (context.note.map { [$0] } ?? []) + mcp.notes {
             session.warnings.append(warning)
             note(session, warning)
@@ -701,6 +721,202 @@ public actor RunCoordinator {
 
     private static func notTyped(_ reason: String) -> TypeContextCommandReply {
         TypeContextCommandReply(typed: false, reason: reason)
+    }
+
+    // MARK: Context files (rulings S6, S7, S9 of the context plan)
+
+    /// Lists every context entry of the run's agent definition, one request after the other.
+    /// An entry the guest answers `notFound`, `refused` or `failed` is returned with that
+    /// status. An answer that breaks a limit, no answer within 10 seconds, or the end of the
+    /// run fails the call.
+    public func contextFiles(runId id: RunID) async throws(AviaryError) -> ContextFilesReply {
+        let entries = try contextSession(id).0.launch.context?.files ?? []
+        var listings: [ContextEntryListing] = []
+        for entry in entries {
+            // Checked again for each entry: the run may have stopped or paused meanwhile.
+            let channels = try contextSession(id).1
+            let answer = try await askContext(
+                id, channels, .list, .contextList(ContextList(request: 0, entry: entry.id)))
+            guard case .contextListed(let listed) = answer else {
+                throw ContextAnswers.invalidAnswer
+            }
+            listings.append(try ContextAnswers.listing(entry, listed))
+        }
+        return ContextFilesReply(entries: listings)
+    }
+
+    /// Reads the start of file `index` of the listing of entry `entry` (ruling S7). The entry
+    /// must be one of the run's definition and the number in `GuestLimits.contextIndex`, or
+    /// nothing is asked. Neither is echoed in an error.
+    public func readContextFile(
+        runId id: RunID, entry: String, index: Int
+    ) async throws(AviaryError) -> ContextFileReply {
+        let (s, channels) = try contextSession(id)
+        guard let known = (s.launch.context?.files ?? []).first(where: { $0.id == entry }) else {
+            throw AviaryError(
+                .notFound, message: "The agent's definition names no context entry with that id.")
+        }
+        guard GuestLimits.contextIndex.contains(index) else {
+            throw AviaryError(
+                .invalidState,
+                message: "The file number must be from \(GuestLimits.contextIndex.lowerBound) "
+                    + "to \(GuestLimits.contextIndex.upperBound).")
+        }
+        let answer = try await askContext(
+            id, channels, .read,
+            .contextRead(ContextRead(request: 0, entry: known.id, index: index)))
+        guard case .contextData(let data) = answer else { throw ContextAnswers.invalidAnswer }
+        return try ContextAnswers.file(data)
+    }
+
+    /// The session and its guest channels when its files can be asked for: Running, not
+    /// stopping, not paused, with a VM whose guest speaks protocol 6 or later.
+    private func contextSession(
+        _ id: RunID
+    ) throws(AviaryError) -> (RunSession, any RunGuestChannels) {
+        guard let s = sessions[id] else {
+            if reports[id] != nil {
+                throw AviaryError(
+                    .invalidState,
+                    message: "The run has ended. Its VM is gone, so its files cannot be read.")
+            }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard s.phase == .running, !stoppingRuns.contains(id), !endWorkRuns.contains(id),
+            !s.vmStopped, let vm = s.vm
+        else {
+            throw AviaryError(
+                .invalidState, message: "The run has no running VM: it is not Running.")
+        }
+        guard !s.onStandby, s.standbyPause == nil, !pausedRuns.contains(id) else {
+            throw AviaryError(
+                .invalidState, message: "The run is paused. Wake it, then read its files again.")
+        }
+        guard (guestProtocols[id] ?? 0) >= GuestProtocol.firstContextFilesProtocol else {
+            throw AviaryError(.invalidState, message: Self.oldGuestContextMessage)
+        }
+        return (s, vm.channels)
+    }
+
+    static let oldGuestContextMessage =
+        "This run's image is older than reading the agent's files. Start the run again to "
+        + "rebuild it."
+
+    /// One request of a run and the wait for its answer. `message` gets the request's number.
+    private func askContext(
+        _ id: RunID, _ channels: any RunGuestChannels, _ kind: ContextReadGate.Kind,
+        _ message: HostControlMessage
+    ) async throws(AviaryError) -> GuestControlMessage {
+        var reads = contextReads[id] ?? ContextReads()
+        guard let number = reads.gate.begin(kind) else {
+            throw AviaryError(
+                .invalidState,
+                message: "Another read of the agent's files is in progress. Try again when it "
+                    + "has ended.")
+        }
+        contextReads[id] = reads
+        let numbered: HostControlMessage =
+            switch message {
+            case .contextList(let list):
+                .contextList(ContextList(request: number, entry: list.entry))
+            case .contextRead(let read):
+                .contextRead(ContextRead(request: number, entry: read.entry, index: read.index))
+            default: message
+            }
+        let sleep = parts.sleep
+        // No `await` may come between `begin` above and storing the waiter below: an answer
+        // taken in between would clear the gate with nobody to resume (stage 3 review, L7).
+        // `endContextRead` resumes the waiter of its own number even then, as a second guard.
+        let result = await withCheckedContinuation {
+            (waiter: CheckedContinuation<Result<GuestControlMessage, AviaryError>, Never>) in
+            contextReads[id]?.waiter = waiter
+            contextReads[id]?.waiterRequest = number
+            contextReads[id]?.timer = Task {
+                guard (try? await sleep(ContextReadGate.limit)) != nil else { return }
+                self.endContextRead(
+                    id, number,
+                    .failure(
+                        AviaryError(
+                            .invalidState, message: "The VM did not answer within 10 seconds.")))
+            }
+            Task {
+                do {
+                    try await channels.send(numbered)
+                } catch {
+                    self.endContextRead(
+                        id, number,
+                        .failure(
+                            AviaryError(
+                                .invalidState, message: "The request could not reach the VM.")))
+                }
+            }
+        }
+        return try result.get()
+    }
+
+    /// Ends request `number` of run `id` with `result` when it is still pending, or when its
+    /// waiter still waits although the gate no longer holds it (an answer taken before the
+    /// waiter was stored, stage 3 review, L7). `resumeContextRead` takes the waiter out, so a
+    /// waiter is resumed exactly once.
+    private func endContextRead(
+        _ id: RunID, _ number: Int, _ result: Result<GuestControlMessage, AviaryError>
+    ) {
+        guard var reads = contextReads[id] else { return }
+        let expired = reads.gate.expire(number)
+        let waits = reads.waiter != nil && reads.waiterRequest == number
+        guard expired || waits else { return }
+        if waits {
+            resumeContextRead(id, &reads, result)
+        } else {
+            contextReads[id] = reads
+        }
+    }
+
+    private func resumeContextRead(
+        _ id: RunID, _ reads: inout ContextReads,
+        _ result: Result<GuestControlMessage, AviaryError>
+    ) {
+        reads.timer?.cancel()
+        reads.timer = nil
+        let waiter = reads.waiter
+        reads.waiter = nil
+        contextReads[id] = reads
+        waiter?.resume(returning: result)
+    }
+
+    /// A `contextListed` or `contextData` of run `id`'s guest. Only the answer the gate takes
+    /// reaches the waiting call; anything else is dropped with a line that quotes nothing from
+    /// the guest.
+    func contextAnswer(_ id: RunID, _ message: GuestControlMessage) {
+        guard sessions[id] != nil else { return }
+        var reads = contextReads[id] ?? ContextReads()
+        switch reads.gate.take(message) {
+        case .accepted:
+            resumeContextRead(id, &reads, .success(message))
+        case .dropped(let why):
+            // Spec is silent: a guest that floods the channel with answers fills the log. The
+            // first lines are kept, then one line says the rest are not written.
+            if reads.dropsLogged < Self.contextDropLogLimit {
+                parts.log("Run \(id.rawValue): \(why)")
+            } else if reads.dropsLogged == Self.contextDropLogLimit {
+                parts.log(
+                    "Run \(id.rawValue): further dropped context answers are not logged.")
+            }
+            reads.dropsLogged += 1
+            contextReads[id] = reads
+        }
+    }
+
+    static let contextDropLogLimit = 16
+
+    /// Ends the pending request of a run that ends.
+    private func endContextReads(_ id: RunID) {
+        guard var reads = contextReads.removeValue(forKey: id) else { return }
+        reads.gate.cancel()
+        reads.timer?.cancel()
+        reads.waiter?.resume(
+            returning: .failure(
+                AviaryError(.invalidState, message: "The run ended before the VM answered.")))
     }
 
     /// True while run `id` is recorded Paused and on standby.
@@ -1098,6 +1314,10 @@ public actor RunCoordinator {
         {
             throw AviaryError(.invalidState, message: GuestProtocol.noVolumesMessage)
         }
+        // Ruling S10: a guest older than the system files cannot hold a hook set (protocol 6).
+        if s.config.agentHookSet != nil, !sendsSystemFiles(s) {
+            throw AviaryError(.invalidState, message: ManagedRunSettings.noHookSetMessage)
+        }
         setTimer(s, .readyTimeout, after: parts.timings.readyWait)
         try await vm.channels.send(.configureRun(configureRun(s, workspace)))
         try await awaitReady(s)
@@ -1410,6 +1630,7 @@ public actor RunCoordinator {
         failedRestores.remove(s.id)
         setAsideRestores.remove(s.id)
         guestProtocols[s.id] = nil
+        endContextReads(s.id)
         remember(
             s.id,
             Report(
@@ -1722,6 +1943,14 @@ public actor RunCoordinator {
         let inbox = s.inbox
         s.pump = Task {
             for await message in channels.inbound {
+                // Rulings S6, S9: a context answer goes to the call that waits for it, never
+                // to the run's events.
+                switch message {
+                case .contextListed, .contextData:
+                    self.contextAnswer(id, message)
+                    continue
+                default: break
+                }
                 guard inbox.postGuest(message) else {
                     self.deliver(id, .flood)
                     return
@@ -1914,7 +2143,21 @@ public actor RunCoordinator {
             // C46: the MCP allowlist's file, only when the list is set.
             homeFiles: s.mcpFile.map { [$0] } ?? [],
             persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
-            forwardPorts: forwardPorts(s))
+            forwardPorts: forwardPorts(s),
+            // Ruling S1: a guest before protocol 6 gets neither field; stage 2 still holds.
+            systemFiles: sendsSystemFiles(s) ? (s.managedFile.map { [$0] } ?? []) : [],
+            contextFiles: sendsContextFiles(s)
+                ? ManagedRunSettings.contextFiles(s.launch.context) : [])
+    }
+
+    /// Ruling S1: `systemFiles` reach a guest of protocol 6 or later only.
+    private func sendsSystemFiles(_ s: RunSession) -> Bool {
+        (guestProtocols[s.id] ?? 0) >= GuestProtocol.firstSystemFilesProtocol
+    }
+
+    /// Ruling S1: `contextFiles` reach a guest of protocol 6 or later only.
+    private func sendsContextFiles(_ s: RunSession) -> Bool {
+        (guestProtocols[s.id] ?? 0) >= GuestProtocol.firstContextFilesProtocol
     }
 
     /// Ruling M1: the guest ports the guest may dial, once each. A guest before protocol 5

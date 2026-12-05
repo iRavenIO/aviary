@@ -175,13 +175,14 @@ func expectedValues() map[string]Message {
 		"ack-zero": Ack{Sequence: 0},
 	}
 	maps.Copy(out, runExpectedValues())
+	maps.Copy(out, contextExpectedValues())
 	return out
 }
 
 func TestFixturesAreFound(t *testing.T) {
 	cases := loadCases(t)
-	if len(cases) != 402 {
-		t.Errorf("cases.json has %d cases, want 402", len(cases))
+	if len(cases) != 522 {
+		t.Errorf("cases.json has %d cases, want 522", len(cases))
 	}
 	counts := map[string]int{}
 	names := map[string]bool{}
@@ -459,6 +460,14 @@ func TestLimitsMatchTheSharedFixture(t *testing.T) {
 		"portForward":           int64(PortForward),
 		"forwardPorts":          MaxForwardPorts,
 		"forwardOpenPayload":    ForwardOpenPayload,
+		"systemFiles":           SystemFiles,
+		"systemFilesBytes":      SystemFilesBytes,
+		"systemFilePathBytes":   SystemFilePathBytes,
+		"contextFiles":          ContextFiles,
+		"contextIdBytes":        ContextIDBytes,
+		"contextListFiles":      ContextListFiles,
+		"contextIndexMax":       ContextIndexMax,
+		"contextDataBytes":      ContextDataBytes,
 	}
 	if !reflect.DeepEqual(limits, goSide) {
 		t.Errorf("limits.json %v\nGo side     %v", limits, goSide)

@@ -151,6 +151,10 @@ extension RunSettingKey {
             return RunSettingInfo(
                 title: "Sign-in", group: .agent, kind: .choice,
                 accepts: "a sign-in way of the agent, see `aviary sign-in`")
+        case .agentHookSet:
+            return RunSettingInfo(
+                title: "Hook set", group: .agent, kind: .text,
+                accepts: "none, or a hook set of the agent's definition")
         }
     }
 

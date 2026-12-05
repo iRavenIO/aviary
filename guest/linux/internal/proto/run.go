@@ -114,10 +114,109 @@ type ConfigureRun struct {
 	// M1 of M5 wave 13); the guest refuses a forwarded connection to any
 	// other port. On the wire only when not empty (protocol 5).
 	ForwardPorts []int64
+	// SystemFiles are root-owned files below /etc/ (ruling S1 of the context
+	// plan). On the wire only when not empty (protocol 6).
+	SystemFiles []SystemFile
+	// ContextFiles are the context entries the host may list and read
+	// (ruling S6). On the wire only when not empty (protocol 6).
+	ContextFiles []ContextFile
 }
 
 // MaxForwardPorts is the most forwarded ports a run has (ruling M1).
 const MaxForwardPorts = 16
+
+// SystemFile is one root-owned file the guest writes below /etc/ before the
+// agent starts (ruling S1).
+type SystemFile struct {
+	// Path is absolute, clean, below /etc/.
+	Path string
+	// Mode is SystemFileModeShared or SystemFileModePrivate.
+	Mode string
+	// Data is the content. On the wire it is canonical base64.
+	Data []byte
+}
+
+// The modes a system file may have.
+const (
+	SystemFileModeShared  = "0644"
+	SystemFileModePrivate = "0600"
+)
+
+// The folders a context entry's path is relative to (ruling S6).
+const (
+	ContextBaseHome      = "home"
+	ContextBaseWorkspace = "workspace"
+)
+
+// ContextFile is one context entry: a file or a folder the host may list and
+// read by ID (ruling S6). No path comes from the client.
+type ContextFile struct {
+	// ID is lowercase ASCII letters, digits and '-', 1 to ContextIDBytes.
+	ID string
+	// Base is ContextBaseHome or ContextBaseWorkspace.
+	Base string
+	// Path is clean and relative to Base.
+	Path string
+	// Folder is true for a folder, false for a file.
+	Folder bool
+}
+
+// The outcomes of a context request (ruling S6).
+const (
+	ContextStatusOK       = "ok"
+	ContextStatusNotFound = "notFound"
+	ContextStatusRefused  = "refused"
+	ContextStatusFailed   = "failed"
+)
+
+// ContextList asks the guest to list the files of one context entry.
+type ContextList struct {
+	// Request is a number the answer echoes, 0 to MaxSafeInteger.
+	Request int64
+	// Entry is the ID of an entry of ConfigureRun.ContextFiles.
+	Entry string
+}
+
+// ContextRead asks the guest for the start of one file of a context entry,
+// by its number in the entry's listing (rulings S6, S7).
+type ContextRead struct {
+	Request int64
+	Entry   string
+	// Index is 0 to ContextIndexMax.
+	Index int64
+}
+
+// ContextListedFile is one file of a ContextListed.
+type ContextListedFile struct {
+	// Name is clean and relative to the entry, or empty when the entry is a
+	// file.
+	Name string
+	Size int64
+}
+
+// ContextListed is the guest's answer to ContextList.
+type ContextListed struct {
+	Request int64
+	// Status is one of the ContextStatus constants.
+	Status string
+	// Files is empty unless Status is ContextStatusOK; at most
+	// ContextListFiles.
+	Files []ContextListedFile
+}
+
+// ContextData is the guest's answer to ContextRead: the start of one file
+// and its full size (ruling S7).
+type ContextData struct {
+	Request int64
+	Status  string
+	// Size is the file's full size; 0 unless Status is ContextStatusOK.
+	Size int64
+	// Data is at most ContextDataBytes of the file's start, never longer than
+	// Size; empty unless Status is ContextStatusOK.
+	Data []byte
+	// Truncated is true exactly when Data is shorter than Size.
+	Truncated bool
+}
 
 // Volume is one further folder of ConfigureRun: the share's sub-folder that
 // holds the copy, volumes/<n> with n from 1, and the guest path it is bound
@@ -226,19 +325,27 @@ type Flushed struct {
 	Synced bool
 }
 
-func (ConfigureRun) Type() string { return "configureRun" }
-func (StartAgent) Type() string   { return "startAgent" }
-func (Signal) Type() string       { return "signal" }
-func (AgentExited) Type() string  { return "agentExited" }
-func (Flush) Type() string        { return "flush" }
-func (Flushed) Type() string      { return "flushed" }
+func (ConfigureRun) Type() string  { return "configureRun" }
+func (StartAgent) Type() string    { return "startAgent" }
+func (Signal) Type() string        { return "signal" }
+func (AgentExited) Type() string   { return "agentExited" }
+func (Flush) Type() string         { return "flush" }
+func (Flushed) Type() string       { return "flushed" }
+func (ContextList) Type() string   { return "contextList" }
+func (ContextRead) Type() string   { return "contextRead" }
+func (ContextListed) Type() string { return "contextListed" }
+func (ContextData) Type() string   { return "contextData" }
 
-func (ConfigureRun) hostControl() {}
-func (StartAgent) hostControl()   {}
-func (Signal) hostControl()       {}
-func (AgentExited) guestControl() {}
-func (Flush) hostControl()        {}
-func (Flushed) guestControl()     {}
+func (ConfigureRun) hostControl()   {}
+func (StartAgent) hostControl()     {}
+func (Signal) hostControl()         {}
+func (AgentExited) guestControl()   {}
+func (Flush) hostControl()          {}
+func (Flushed) guestControl()       {}
+func (ContextList) hostControl()    {}
+func (ContextRead) hostControl()    {}
+func (ContextListed) guestControl() {}
+func (ContextData) guestControl()   {}
 
 func stringsValue(list []string) value {
 	out := make([]value, 0, len(list))
@@ -298,7 +405,62 @@ func (m ConfigureRun) members() map[string]value {
 		}
 		out["forwardPorts"] = arrayValue(list)
 	}
+	if len(m.SystemFiles) > 0 {
+		list := make([]value, 0, len(m.SystemFiles))
+		for _, f := range m.SystemFiles {
+			list = append(list, objectValue(map[string]value{
+				"path": stringValue(f.Path),
+				"mode": stringValue(f.Mode),
+				"data": stringValue(base64.StdEncoding.EncodeToString(f.Data)),
+			}))
+		}
+		out["systemFiles"] = arrayValue(list)
+	}
+	if len(m.ContextFiles) > 0 {
+		list := make([]value, 0, len(m.ContextFiles))
+		for _, f := range m.ContextFiles {
+			list = append(list, objectValue(map[string]value{
+				"id":     stringValue(f.ID),
+				"base":   stringValue(f.Base),
+				"path":   stringValue(f.Path),
+				"folder": {kind: kindBool, b: f.Folder},
+			}))
+		}
+		out["contextFiles"] = arrayValue(list)
+	}
 	return out
+}
+
+func (m ContextList) members() map[string]value {
+	return map[string]value{"request": intValue(m.Request), "entry": stringValue(m.Entry)}
+}
+
+func (m ContextRead) members() map[string]value {
+	return map[string]value{
+		"request": intValue(m.Request), "entry": stringValue(m.Entry), "index": intValue(m.Index),
+	}
+}
+
+func (m ContextListed) members() map[string]value {
+	files := make([]value, 0, len(m.Files))
+	for _, f := range m.Files {
+		files = append(files, objectValue(map[string]value{
+			"name": stringValue(f.Name), "size": intValue(f.Size),
+		}))
+	}
+	return map[string]value{
+		"request": intValue(m.Request), "status": stringValue(m.Status), "files": arrayValue(files),
+	}
+}
+
+func (m ContextData) members() map[string]value {
+	return map[string]value{
+		"request":   intValue(m.Request),
+		"status":    stringValue(m.Status),
+		"size":      intValue(m.Size),
+		"data":      stringValue(base64.StdEncoding.EncodeToString(m.Data)),
+		"truncated": {kind: kindBool, b: m.Truncated},
+	}
 }
 
 func (m StartAgent) members() map[string]value {
@@ -409,7 +571,161 @@ func (m ConfigureRun) Validate() error {
 	if err := m.validateVolumes(c); err != nil {
 		return err
 	}
-	return m.validateForwardPorts(c)
+	if err := m.validateForwardPorts(c); err != nil {
+		return err
+	}
+	if err := m.validateSystemFiles(c); err != nil {
+		return err
+	}
+	return m.validateContextFiles(c)
+}
+
+// validateSystemFiles checks the system files (ruling S1): at most
+// SystemFiles, SystemFilesBytes in all; each path clean, absolute, below
+// /etc/, at most SystemFilePathBytes, none twice; each mode 0644 or 0600.
+func (m ConfigureRun) validateSystemFiles(c check) error {
+	if err := c.count(len(m.SystemFiles), "systemFiles", SystemFiles); err != nil {
+		return err
+	}
+	total := 0
+	seen := map[string]bool{}
+	for _, f := range m.SystemFiles {
+		if err := c.str(f.Path, "systemFiles", cleanAbsolutePath, SystemFilePathBytes, false); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(f.Path, "/etc/") {
+			return refuse(c.context, `a "systemFiles" path is not below /etc/`)
+		}
+		if f.Mode != SystemFileModeShared && f.Mode != SystemFileModePrivate {
+			return refuse(c.context, `a "systemFiles" mode is not 0644 or 0600`)
+		}
+		if seen[f.Path] {
+			return refuse(c.context, `"systemFiles" names a path twice`)
+		}
+		seen[f.Path] = true
+		total += len(f.Data)
+	}
+	if total > SystemFilesBytes {
+		return refuse(c.context, `"systemFiles" hold %d bytes, more than %d`, total, SystemFilesBytes)
+	}
+	return nil
+}
+
+// validateContextFiles checks the context entries (ruling S6): at most
+// ContextFiles; each id of contextID characters, none twice; each base home
+// or workspace; each path clean and relative.
+func (m ConfigureRun) validateContextFiles(c check) error {
+	if err := c.count(len(m.ContextFiles), "contextFiles", ContextFiles); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, f := range m.ContextFiles {
+		if err := firstError(
+			c.str(f.ID, "contextFiles id", contextID, ContextIDBytes, false),
+			c.choice(f.Base, "contextFiles base", ContextBaseHome, ContextBaseWorkspace),
+			c.str(f.Path, "contextFiles path", cleanRelativePath, RelativePathBytes, false),
+		); err != nil {
+			return err
+		}
+		if seen[f.ID] {
+			return refuse(c.context, `"contextFiles" names an id twice`)
+		}
+		seen[f.ID] = true
+	}
+	return nil
+}
+
+// Validate checks the request number and the entry id.
+func (m ContextList) Validate() error {
+	c := newCheck(contextHostControl, m)
+	return firstError(
+		c.integer(m.Request, "request", 0, MaxSafeInteger),
+		c.str(m.Entry, "entry", contextID, ContextIDBytes, false),
+	)
+}
+
+// Validate checks the request number, the entry id and the index.
+func (m ContextRead) Validate() error {
+	c := newCheck(contextHostControl, m)
+	return firstError(
+		c.integer(m.Request, "request", 0, MaxSafeInteger),
+		c.str(m.Entry, "entry", contextID, ContextIDBytes, false),
+		c.integer(m.Index, "index", 0, ContextIndexMax),
+	)
+}
+
+func (c check) contextStatus(status string) error {
+	return c.choice(status, "status",
+		ContextStatusOK, ContextStatusNotFound, ContextStatusRefused, ContextStatusFailed)
+}
+
+// Validate checks the listing: at most ContextListFiles; each name clean and
+// relative or empty, none twice; each size not negative; no file unless the
+// status is ok.
+func (m ContextListed) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	if err := firstError(
+		c.integer(m.Request, "request", 0, MaxSafeInteger),
+		c.contextStatus(m.Status),
+		c.count(len(m.Files), "files", ContextListFiles),
+	); err != nil {
+		return err
+	}
+	if m.Status != ContextStatusOK && len(m.Files) > 0 {
+		return refuse(c.context, `"files" is not empty with a failed status`)
+	}
+	seen := map[string]bool{}
+	for _, f := range m.Files {
+		if err := firstError(
+			c.str(f.Name, "files name", cleanRelativePath, RelativePathBytes, true),
+			c.integer(f.Size, "files size", 0, MaxSafeInteger),
+		); err != nil {
+			return err
+		}
+		if seen[f.Name] {
+			return refuse(c.context, `"files" names a file twice`)
+		}
+		seen[f.Name] = true
+	}
+	return nil
+}
+
+// ValidContextName reports whether name may be the name of a listed file of a
+// folder entry: clean, relative, 1 to RelativePathBytes bytes. The guest skips
+// a file whose name fails it.
+func ValidContextName(name string) bool {
+	return newCheck(contextGuestControl, ContextListed{}).
+		str(name, "files name", cleanRelativePath, RelativePathBytes, false) == nil
+}
+
+// Validate checks the answer: data at most ContextDataBytes and not longer
+// than size; truncated exactly when it is shorter; nothing but zeros and no
+// data unless the status is ok.
+func (m ContextData) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	if err := firstError(
+		c.integer(m.Request, "request", 0, MaxSafeInteger),
+		c.contextStatus(m.Status),
+		c.integer(m.Size, "size", 0, MaxSafeInteger),
+	); err != nil {
+		return err
+	}
+	if len(m.Data) > ContextDataBytes {
+		return refuse(c.context, `"data" is more than %d bytes`, ContextDataBytes)
+	}
+	if m.Status != ContextStatusOK {
+		if len(m.Data) > 0 || m.Size != 0 || m.Truncated {
+			return refuse(c.context, "a failed status carries data")
+		}
+		return nil
+	}
+	if int64(len(m.Data)) > m.Size {
+		return refuse(c.context, `"data" is longer than "size"`)
+	}
+	if m.Truncated != (int64(len(m.Data)) < m.Size) {
+		return refuse(c.context, `"truncated" does not match "data" and "size"`)
+	}
+	return nil
 }
 
 // validateForwardPorts checks the forwarded ports: at most MaxForwardPorts,
@@ -579,6 +895,15 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 	if hasForward {
 		keys = append(keys, "forwardPorts")
 	}
+	// Protocol 6: systemFiles and contextFiles are present only when not empty.
+	_, hasSystem := members["systemFiles"]
+	if hasSystem {
+		keys = append(keys, "systemFiles")
+	}
+	_, hasContext := members["contextFiles"]
+	if hasContext {
+		keys = append(keys, "contextFiles")
+	}
 	f := newFields(members, typ, keys...)
 	var m ConfigureRun
 	m.RunID = f.string("runId")
@@ -613,7 +938,78 @@ func decodeConfigureRun(members map[string]value, typ string) (ConfigureRun, err
 			f.err = refuse(typ, `"forwardPorts" is present but empty`)
 		}
 	}
+	if hasSystem {
+		m.SystemFiles = f.systemFiles("systemFiles", SystemFiles)
+		if f.err == nil && len(m.SystemFiles) == 0 {
+			f.err = refuse(typ, `"systemFiles" is present but empty`)
+		}
+	}
+	if hasContext {
+		m.ContextFiles = f.contextFiles("contextFiles", ContextFiles)
+		if f.err == nil && len(m.ContextFiles) == 0 {
+			f.err = refuse(typ, `"contextFiles" is present but empty`)
+		}
+	}
 	return m, f.err
+}
+
+func (f *fields) systemFiles(key string, limit int) []SystemFile {
+	out := []SystemFile{}
+	f.objects(key, limit, []string{"path", "mode", "data"}, func(g *fields) {
+		path, mode := g.string("path"), g.string("mode")
+		data := g.base64Limit("data", SystemFilesBytes)
+		out = append(out, SystemFile{Path: path, Mode: mode, Data: data})
+	})
+	if f.err != nil {
+		return nil
+	}
+	return out
+}
+
+func (f *fields) contextFiles(key string, limit int) []ContextFile {
+	out := []ContextFile{}
+	f.objects(key, limit, []string{"id", "base", "path", "folder"}, func(g *fields) {
+		out = append(out, ContextFile{
+			ID: g.string("id"), Base: g.string("base"), Path: g.string("path"), Folder: g.boolean("folder"),
+		})
+	})
+	if f.err != nil {
+		return nil
+	}
+	return out
+}
+
+func decodeContextListed(members map[string]value, typ string) (ContextListed, error) {
+	f := newFields(members, typ, "request", "status", "files")
+	m := ContextListed{Request: f.integer("request"), Status: f.string("status")}
+	files := []ContextListedFile{}
+	f.objects("files", ContextListFiles, []string{"name", "size"}, func(g *fields) {
+		files = append(files, ContextListedFile{Name: g.string("name"), Size: g.integer("size")})
+	})
+	m.Files = files
+	return m, f.err
+}
+
+func decodeContextData(members map[string]value, typ string) (ContextData, error) {
+	f := newFields(members, typ, "request", "status", "size", "data", "truncated")
+	m := ContextData{Request: f.integer("request"), Status: f.string("status"), Size: f.integer("size")}
+	m.Data = f.base64Limit("data", ContextDataBytes)
+	m.Truncated = f.boolean("truncated")
+	return m, f.err
+}
+
+// base64Limit is base64 that refuses, before decoding, a text longer than
+// limit bytes take.
+func (f *fields) base64Limit(key string, limit int) []byte {
+	text := f.string(key)
+	if f.err != nil {
+		return nil
+	}
+	if len(text) > (limit+2)/3*4 {
+		f.err = refuse(f.context, "%q is more than %d bytes", key, limit)
+		return nil
+	}
+	return f.base64(key)
 }
 
 func (f *fields) volumes(key string, limit int) []Volume {

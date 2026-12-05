@@ -49,6 +49,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// `run.agent.signIn` as resolved (wave 14, ruling N6): the id of the sign-in way the run
     /// uses. Nil: the daemon picks by ruling N7 at the start.
     public var agentSignIn: String?
+    /// `run.agent.hookSet` as resolved (stage 3, ruling S4): the name of the hook set to add,
+    /// nil for `none` or not set. Not used yet.
+    public var agentHookSet: String?
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -79,10 +82,11 @@ public struct FrozenRunConfig: Sendable, Equatable {
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
         ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil,
-        agentSignIn: String? = nil
+        agentSignIn: String? = nil, agentHookSet: String? = nil
     ) {
         self.mcpAllow = mcpAllow
         self.agentSignIn = agentSignIn
+        self.agentHookSet = agentHookSet
         self.contextSize = contextSize
         self.ports = ports
         self.volumes = volumes
@@ -374,6 +378,17 @@ extension RunAgentLaunch {
 
 public protocol RunAgentCatalog: Sendable {
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch
+    /// The JSON object of hook set `set` of agent `agentId`, from the app's resources
+    /// (context plan, stage 3, ruling S4).
+    func hookSet(agentId: String, set: String) throws(AviaryError) -> Data
+}
+
+extension RunAgentCatalog {
+    /// A catalog that reads no hook set refuses every one.
+    public func hookSet(agentId: String, set: String) throws(AviaryError) -> Data {
+        throw AviaryError(
+            .notFound, message: "The hook set \(set) of agent \(agentId) is not there.")
+    }
 }
 
 /// One `credentials` entry of an agent definition (spec 12.1): the slot, and the variable that

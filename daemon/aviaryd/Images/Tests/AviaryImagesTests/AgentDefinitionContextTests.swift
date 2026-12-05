@@ -74,12 +74,12 @@ import Testing
                 context: #"""
                     {"mcpArgs": ["--strict-mcp-config", "--mcp-config", "{file}"],
                      "hookSets": ["aviary-context"],
-                     "managedSettings": "/etc/claude-code/managed-settings.json"}
+                     "managedSettings": "/etc/a/managed-settings.json"}
                     """#))
         let context = try #require(definition.context)
         #expect(context.mcpArgs == ["--strict-mcp-config", "--mcp-config", "{file}"])
         #expect(context.hookSets == ["aviary-context"])
-        #expect(context.managedSettings == "/etc/claude-code/managed-settings.json")
+        #expect(context.managedSettings == "/etc/a/managed-settings.json")
         // No sizeArgs: no size control.
         #expect(context.sizeArgs == nil)
         #expect(definition.modelOptions.contextSizeRange == nil)

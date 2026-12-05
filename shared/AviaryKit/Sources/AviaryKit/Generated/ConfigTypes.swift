@@ -974,6 +974,10 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         /// The agent's effort level, one of the agent definition's effortLevels; passed through its
         /// effortArgs.
         public var effort: String?
+        /// The hook set of the agent's definition (context.hookSets) that Aviary adds to the run,
+        /// or none. Not set: none. The guest runs it as the agent's managed hooks (stage 3, ruling
+        /// S4).
+        public var hookSet: String?
         /// Section 12.1.
         public var importSettings: Bool?
         public var mcp: ConfigRun.Agent.Mcp?
@@ -990,6 +994,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         public init(
             args: [String]? = nil,
             effort: String? = nil,
+            hookSet: String? = nil,
             importSettings: Bool? = nil,
             mcp: ConfigRun.Agent.Mcp? = nil,
             model: String? = nil,
@@ -998,6 +1003,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         ) {
             self.args = args
             self.effort = effort
+            self.hookSet = hookSet
             self.importSettings = importSettings
             self.mcp = mcp
             self.model = model
@@ -1326,6 +1332,13 @@ public enum ConfigKeyTable {
             path: "run.agent.effort",
             keyClass: .run,
             levels: [.agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.hookSet",
+            keyClass: .run,
+            levels: [.global, .project],
             defaultValue: nil,
             hint: nil
         ),
@@ -1942,6 +1955,13 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.agent.hookSet",
+            keyClass: .run,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.agent.importSettings",
             keyClass: .run,
             levels: [.agent, .project],
@@ -2459,6 +2479,13 @@ public enum ConfigKeyTable {
             path: "agents.*.run.agent.effort",
             keyClass: .run,
             levels: [.agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.hookSet",
+            keyClass: .run,
+            levels: [.global, .project],
             defaultValue: nil,
             hint: nil
         ),
@@ -3067,6 +3094,13 @@ public enum ConfigKeyTable {
             path: "run.agent.effort",
             keyClass: .run,
             levels: [.agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.hookSet",
+            keyClass: .run,
+            levels: [.global, .project],
             defaultValue: nil,
             hint: nil
         ),

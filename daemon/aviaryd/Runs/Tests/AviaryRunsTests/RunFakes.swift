@@ -184,6 +184,14 @@ struct FakeAgents: RunAgentCatalog {
     var continueArgs: [String]?
     var modelOptions: AgentModelOptions = .none
     var context: AgentDefinition.Context?
+    /// The hook sets' JSON objects by set name (context plan, stage 3).
+    var hookSets: [String: Data] = [:]
+    func hookSet(agentId: String, set: String) throws(AviaryError) -> Data {
+        guard let data = hookSets[set] else {
+            throw AviaryError(.notFound, message: "no hook set \(set)")
+        }
+        return data
+    }
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         RunAgentLaunch(
             displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"],
@@ -277,6 +285,8 @@ struct GuestScript: Sendable {
     var collectAnswer: String? = AgentStateStatus.collected
     /// Makes `openBulk` throw.
     var failOpenBulk = false
+    /// The guest's answers to a `contextList` or `contextRead`, posted at once. Nil: no answer.
+    var context: (@Sendable (HostControlMessage) -> [GuestControlMessage])?
 }
 
 final class FakeChannels: RunGuestChannels, Sendable {
@@ -401,6 +411,8 @@ final class FakeChannels: RunGuestChannels, Sendable {
             }
         case .signal(.term) where script.exitOnTerm:
             post(.agentExited(AgentExited(code: 0, signal: 15)))
+        case .contextList, .contextRead:
+            for answer in script.context?(message) ?? [] { post(answer) }
         default:
             break
         }

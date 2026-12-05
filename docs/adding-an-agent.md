@@ -37,7 +37,21 @@ for any definition the app ships. Everything below is checked against the files 
    sections 5 and 6 (the keys of each kind, captured requests and answers).
 8. **Hooks and turn end**, if the agent has them: the `hooks` and `turnEnd` keys of the
    definition.
-9. **Tests**: a definition that decodes (`daemon/aviaryd/Images/Tests`), a decoder test in Go,
+9. **Its context block** (`context`, `daemon/aviaryd/Images/AgentDefinitionContext.swift`).
+   Each key is optional; the app shows only what the agent offers.
+   - `windows`, `sizeArgs`, `sizeRange`, `compactCommand`, `clearCommand`, `mcpArgs`:
+     amendments C45 to C47.
+   - `managedSettings`: the root-owned file the daemon writes for each run. It must start
+     with `/etc/` and end with `.json` (amendment C49). The daemon renders it in
+     `daemon/aviaryd/Runs/ManagedRunSettings.swift`; that file knows the key names of
+     Claude Code's managed settings, so an agent with another format needs a second renderer.
+   - `hookSets`: the names of the hook sets the agent has. Each needs a file
+     `apps/Aviary/Resources/hook-sets/<agent id>/<set>.json` with the agent's own hook
+     settings. `run.agent.hookSet` switches one on.
+   - `files`: the files of the agent a person may read in a running VM. Each entry has an
+     `id`, a `title`, a `base` (`home` or `workspace`), a `path` under that base and
+     `folder: true` for a folder. No client ever sends a path.
+10. **Tests**: a definition that decodes (`daemon/aviaryd/Images/Tests`), a decoder test in Go,
    and a command line test with a second definition in a temporary folder
    (`cli/aviary/Tests/AviaryCLITests/AgentFormTests.swift` shows how).
 

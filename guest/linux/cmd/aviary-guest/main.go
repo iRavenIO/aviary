@@ -19,6 +19,7 @@ import (
 	"gitlab.com/koushamad/aviary/guest/linux/internal/clean"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/disk"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/health"
+	"gitlab.com/koushamad/aviary/guest/linux/internal/hook"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/manifest"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/proto"
 	"gitlab.com/koushamad/aviary/guest/linux/internal/provision"
@@ -42,6 +43,9 @@ var (
 // ports are the guest ports served, all below 1024 (A1, plan ruling Q3).
 var ports = []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, proto.PortBulk, proto.PortShell, proto.PortForward}
 
+// stdin is the input of a hook command. Tests replace it.
+var stdin io.Reader = os.Stdin
+
 // prepare readies the system before the channels open. Tests replace it.
 var prepare = prepareSystem
 
@@ -54,11 +58,19 @@ func banner() string {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch {
+	// A hook runs as the agent's user (ruling S4). It is matched first, before
+	// the banner and before any root-only setup (vsock, disk, mounts).
+	case len(args) == 2 && args[0] == "hook" && args[1] == "cap-output":
+		return hook.CapOutput(stdin, stdout)
+	// The child of a context read runs as the agent's user (ruling S8); it is
+	// matched first for the same reason.
+	case len(args) == 1 && args[0] == runvm.ContextCommand:
+		return runvm.ServeContextRead(stdin, stdout)
 	case len(args) == 1 && args[0] == "--version":
 		_, _ = fmt.Fprintln(stdout, banner())
 		return 0
 	case len(args) > 0:
-		_, _ = fmt.Fprintf(stderr, "usage: %s [--version]\n", name)
+		_, _ = fmt.Fprintf(stderr, "usage: %s [--version | hook cap-output | context-read]\n", name)
 		return 2
 	}
 	_, _ = fmt.Fprintln(stdout, banner())

@@ -236,15 +236,16 @@ public struct AgentDefinition: Sendable, Equatable {
             version: try string(block, "version", path: "install.version"),
             verify: try string(block, "verify", path: "install.verify")
         )
+        let id = try string(top, "id", path: "id")
         return AgentDefinition(
-            id: try string(top, "id", path: "id"),
+            id: id,
             name: try string(top, "name", path: "name"),
             command: try string(top, "command", path: "command"),
             install: install,
             launch: try launch(top["launch"]),
             persist: try persist(top["persist"]),
             rules: try top["rules"].map { try strings($0, path: "rules") } ?? [],
-            context: try contextBlock(top["context"]),
+            context: try contextBlock(top["context"], agent: id),
             credentials: try signInBlock(top["credentials"])
         )
     }

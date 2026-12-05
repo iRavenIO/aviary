@@ -33,6 +33,10 @@ public protocol DaemonClient: Sendable {
     func runDiskUse(_ runId: String) async throws -> RunDiskUseReply
     /// The sign-in ways of an agent with their state (wave 14, protocol 21). Never a secret.
     func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply
+    /// The context entries of a Running run with the guest's listings (protocol 22, ruling S6).
+    func contextFiles(_ request: ContextFilesRequest) async throws -> ContextFilesReply
+    /// The start of one file of a context entry as plain text (protocol 22, ruling S7).
+    func readContextFile(_ request: ContextFileRequest) async throws -> ContextFileReply
     /// Asks the daemon to build the base image of `agentId` (ruling K2). It works beside
     /// active runs. A build that is queued or running is joined (`joined` is true). A refusal by
     /// the disk rule or the memory budget is thrown as an `AviaryError` whose message is the
@@ -77,6 +81,16 @@ extension DaemonClient {
     /// A client that does not list sign-in ways refuses the call.
     public func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
         throw AviaryError(.internal, message: "This client cannot list sign-in ways.")
+    }
+
+    /// A client that does not read context files refuses the call.
+    public func contextFiles(_ request: ContextFilesRequest) async throws -> ContextFilesReply {
+        throw AviaryError(.internal, message: "This client cannot list context files.")
+    }
+
+    /// A client that does not read context files refuses the call.
+    public func readContextFile(_ request: ContextFileRequest) async throws -> ContextFileReply {
+        throw AviaryError(.internal, message: "This client cannot read context files.")
     }
 
     /// A client that does not support sizes refuses the call.
@@ -198,6 +212,24 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     public func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
         try await perform { try await $0.signInWays(request) }
     }
+
+    /// Protocol 22. The daemon waits up to 10 seconds for each answer of the guest and lists
+    /// the entries one after the other, so a call may take longer than a plain read. A read, so
+    /// a failed call does no harm, but it is not sent again: the wait would double.
+    public func contextFiles(_ request: ContextFilesRequest) async throws -> ContextFilesReply {
+        try await perform(limit: Self.contextLimit, retry: false) {
+            try await $0.contextFiles(request)
+        }
+    }
+
+    public func readContextFile(_ request: ContextFileRequest) async throws -> ContextFileReply {
+        try await perform(limit: Self.contextLimit, retry: false) {
+            try await $0.readContextFile(request)
+        }
+    }
+
+    /// Spec is silent: the time limit of a context call. 30 seconds.
+    static let contextLimit: TimeInterval = 30
 
     // MARK: Base image (ruling K2)
 

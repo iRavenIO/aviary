@@ -40,8 +40,11 @@ const (
 // (ruling L5 of M5 wave 12); the field is sent only when the list is not empty.
 // Protocol 5 adds port forwarding: PortForward and forwardPorts in
 // configureRun (ruling M1 of M5 wave 13); the field is sent only when the list
-// is not empty.
-const ProtocolNumber = 5
+// is not empty. Protocol 6 adds systemFiles and contextFiles in configureRun
+// and the messages contextList, contextRead, contextListed and contextData
+// (rulings S1, S6, S7 of the context plan); both fields are sent only when the
+// list is not empty.
+const ProtocolNumber = 6
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //
@@ -162,4 +165,26 @@ const (
 	// have (PID_MAX_LIMIT on a 64-bit kernel). A flush token is an
 	// identifier of at most IdentifierBytes.
 	FrozenMax int64 = 4_194_304
+
+	// Context plan, stage 3 (rulings S1, S6, S7).
+
+	// SystemFiles limits the entries of systemFiles in configureRun.
+	SystemFiles = 4
+	// SystemFilesBytes limits the content of all system files together,
+	// before base64. 8 KiB keeps the worst configureRun within
+	// MaxPayload-MessageRoom.
+	SystemFilesBytes = 8 * 1024
+	// SystemFilePathBytes limits the absolute path of a system file.
+	SystemFilePathBytes = 256
+	// ContextFiles limits the entries of contextFiles in configureRun.
+	ContextFiles = 16
+	// ContextIDBytes limits the id of a context entry.
+	ContextIDBytes = 32
+	// ContextListFiles limits the files of one contextListed.
+	ContextListFiles = 64
+	// ContextIndexMax bounds index in contextRead, from 0.
+	ContextIndexMax int64 = ContextListFiles - 1
+	// ContextDataBytes limits data in contextData, before base64: the start
+	// of the file (ruling S7).
+	ContextDataBytes = 256 * 1024
 )

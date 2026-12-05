@@ -639,9 +639,30 @@ public struct LiveRunRelays: RunRelayFactory {
 /// The agent's definition behind `RunAgentCatalog`.
 public struct DefinitionAgentCatalog: RunAgentCatalog {
     private let load: @Sendable (String) throws(AviaryError) -> AgentDefinition
+    /// Reads a hook set's JSON object by agent id and set (`BaseImageResources.hookSetSettings`).
+    private let loadHookSet: (@Sendable (String, String) throws -> Data)?
 
-    public init(load: @escaping @Sendable (String) throws(AviaryError) -> AgentDefinition) {
+    public init(
+        load: @escaping @Sendable (String) throws(AviaryError) -> AgentDefinition,
+        hookSet: (@Sendable (String, String) throws -> Data)? = nil
+    ) {
         self.load = load
+        self.loadHookSet = hookSet
+    }
+
+    public func hookSet(agentId: String, set: String) throws(AviaryError) -> Data {
+        guard let loadHookSet else {
+            throw AviaryError(
+                .notFound, message: "The hook set \(set) of agent \(agentId) is not there.")
+        }
+        do {
+            return try loadHookSet(agentId, set)
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(
+                .notFound, message: "The hook set \(set) of agent \(agentId) cannot be read.")
+        }
     }
 
     public func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
@@ -1016,7 +1037,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                 PortForwardEntry(macPort: $0.macPort, guestPort: $0.guestPort)
             },
             contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow,
-            agentSignIn: run.agent?.signIn)
+            agentSignIn: run.agent?.signIn,
+            agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 })
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`

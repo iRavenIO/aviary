@@ -5,6 +5,55 @@ import Foundation
 // X5, X6, amendment C45). Everything agent-specific about the context window comes from here;
 // an agent whose definition names no `sizeArgs` has no context size control.
 
+/// One entry of `context.files` (context plan, stage 3, ruling S6): a file or folder of the
+/// guest that Aviary may list or read for the owner, named by `id`. The path is relative to
+/// the agent's home folder or to the workspace.
+public struct AgentContextFile: Sendable, Equatable {
+    /// `home` or `workspace`.
+    public enum Base: String, Sendable, Equatable {
+        case home
+        case workspace
+    }
+
+    public let id: String
+    public let title: String
+    public let base: Base
+    /// Clean and relative: no empty part, `.`, `..`, NUL, leading or trailing `/`.
+    public let path: String
+    /// True for a folder (its regular files are listed), false for one file.
+    public let folder: Bool
+
+    public static let maxPathBytes = 512
+    public static let maxTitleCharacters = 64
+
+    public init(id: String, title: String, base: Base, path: String, folder: Bool = false) {
+        self.id = id
+        self.title = title
+        self.base = base
+        self.path = path
+        self.folder = folder
+    }
+
+    /// True when `id` is 1 to 32 characters of `a` to `z`, `0` to `9` and `-`.
+    public static func isValidId(_ id: String) -> Bool {
+        let bytes = Array(id.utf8)
+        return (1...32).contains(bytes.count)
+            && bytes.allSatisfy {
+                (0x61...0x7A).contains($0) || (0x30...0x39).contains($0) || $0 == 0x2D
+            }
+    }
+
+    /// True when `path` is a clean relative path of at most `maxPathBytes` bytes.
+    public static func isCleanRelative(_ path: String) -> Bool {
+        guard path.utf8.count <= maxPathBytes, !path.isEmpty, !path.utf8.contains(0) else {
+            return false
+        }
+        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
+            !$0.isEmpty && $0 != "." && $0 != ".."
+        }
+    }
+}
+
 extension AgentDefinition {
     /// The `context` block, read and checked when the definition is read.
     public struct Context: Sendable, Equatable {
@@ -51,6 +100,9 @@ extension AgentDefinition {
         public let hookSets: [String]
         /// Accepted and stored for a later stage (ruling X12); not used yet.
         public let managedSettings: String?
+        /// The files and folders of the guest that may be listed and read (stage 3, ruling
+        /// S6), at most `maxEntries`.
+        public let files: [AgentContextFile]
 
         /// The element of `sizeArgs` that the size replaces. The only placeholder.
         public static let sizePlaceholder = "{size}"
@@ -66,16 +118,18 @@ extension AgentDefinition {
         /// The keys of the block.
         public static let knownKeys: Set<String> = [
             "usage", "windows", "sizeArgs", "sizeRange", "compactCommand", "clearCommand",
-            "mcpArgs", "hookSets", "managedSettings",
+            "mcpArgs", "hookSets", "managedSettings", "files",
         ]
         /// The keys of one `windows` entry.
         public static let windowKeys: Set<String> = ["model", "tokens", "autoCompact"]
+        /// The keys of one `files` entry.
+        public static let fileKeys: Set<String> = ["id", "title", "base", "path", "folder"]
 
         public init(
             usage: String? = nil, windows: [Window] = [], sizeArgs: [String]? = nil,
             sizeRange: ClosedRange<Int>? = nil, compactCommand: String? = nil,
             clearCommand: String? = nil, mcpArgs: [String]? = nil, hookSets: [String] = [],
-            managedSettings: String? = nil
+            managedSettings: String? = nil, files: [AgentContextFile] = []
         ) {
             self.usage = usage
             self.windows = windows
@@ -86,6 +140,7 @@ extension AgentDefinition {
             self.mcpArgs = mcpArgs
             self.hookSets = hookSets
             self.managedSettings = managedSettings
+            self.files = files
         }
 
         /// The window entry for `model`: of the entries that match, the one with the most
@@ -250,7 +305,7 @@ extension AgentDefinition {
     }
 
     /// Reads and checks the `context` block. Every refusal names the key, never quotes the text.
-    static func contextBlock(_ value: Any?) throws -> Context? {
+    static func contextBlock(_ value: Any?, agent: String) throws -> Context? {
         guard let value else { return nil }
         guard let block = value as? [String: Any] else {
             throw invalid("\"context\" is not an object")
@@ -301,18 +356,71 @@ extension AgentDefinition {
         }
         var managedSettings: String?
         if let raw = block["managedSettings"] {
-            let parts = (raw as? String)?.split(separator: "/").map(String.init) ?? []
-            guard let text = raw as? String, text.hasPrefix("/"), text.utf8.count <= 256,
-                !parts.isEmpty, parts.allSatisfy({ $0 != ".." && Context.isSafeArgument($0) })
+            // The wire's clean-path rule (no empty, `.` or `..` part), and below the agent's
+            // own folder `/etc/<agent id>/` (stage 3 review, L6).
+            let text = raw as? String ?? ""
+            let parts = text.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+                .map(String.init)
+            guard text.hasPrefix("/"), text.utf8.count <= 256, text.hasSuffix(".json"),
+                parts.count >= 3, parts[0] == "etc", parts[1] == agent,
+                parts.allSatisfy({
+                    !$0.isEmpty && $0 != "." && $0 != ".." && Context.isSafeArgument($0)
+                })
             else {
-                throw invalid("\"context.managedSettings\" is not an absolute path of the guest")
+                throw invalid(
+                    "\"context.managedSettings\" is not a .json file under /etc/\(agent)/ of the "
+                        + "guest")
             }
             managedSettings = text
         }
         return Context(
             usage: usage, windows: windows, sizeArgs: sizeArgs, sizeRange: sizeRange,
             compactCommand: compact, clearCommand: clear, mcpArgs: mcpArgs, hookSets: hookSets,
-            managedSettings: managedSettings)
+            managedSettings: managedSettings, files: try contextFiles(block["files"]))
+    }
+
+    /// `files`: at most 16 entries of `Context.fileKeys`; ids unique (stage 3, ruling S6).
+    private static func contextFiles(_ value: Any?) throws -> [AgentContextFile] {
+        guard let value else { return [] }
+        guard let list = value as? [Any], list.count <= Context.maxEntries else {
+            throw invalid("\"context.files\" must be a list of at most \(Context.maxEntries)")
+        }
+        var seen: Set<String> = []
+        var files: [AgentContextFile] = []
+        for (index, raw) in list.enumerated() {
+            let place = "context.files[\(index)]"
+            guard let entry = raw as? [String: Any] else {
+                throw invalid("\"\(place)\" is not an object")
+            }
+            if let unknown = entry.keys.filter({ !Context.fileKeys.contains($0) }).sorted().first {
+                throw invalid("the key \"\(place).\(unknown)\" is not known")
+            }
+            guard let id = entry["id"] as? String, AgentContextFile.isValidId(id) else {
+                throw invalid("\"\(place).id\" is not 1 to 32 of a-z, 0-9 and -")
+            }
+            guard seen.insert(id).inserted else {
+                throw invalid("\"\(place).id\" repeats the id \"\(id)\"")
+            }
+            guard let title = entry["title"] as? String,
+                (1...AgentContextFile.maxTitleCharacters).contains(title.count)
+            else { throw invalid("\"\(place).title\" is not 1 to 64 characters") }
+            guard let baseText = entry["base"] as? String,
+                let base = AgentContextFile.Base(rawValue: baseText)
+            else { throw invalid("\"\(place).base\" is not home or workspace") }
+            guard let path = entry["path"] as? String, AgentContextFile.isCleanRelative(path)
+            else { throw invalid("\"\(place).path\" is not a clean relative path") }
+            var folder = false
+            if let raw = entry["folder"] {
+                guard let flag = raw as? Bool, CFGetTypeID(raw as CFTypeRef) == CFBooleanGetTypeID()
+                else {
+                    throw invalid("\"\(place).folder\" is not true or false")
+                }
+                folder = flag
+            }
+            files.append(
+                AgentContextFile(id: id, title: title, base: base, path: path, folder: folder))
+        }
+        return files
     }
 
     /// `sizeArgs`: 1 to 16 entries; one entry holds `{size}`, as the whole entry or as

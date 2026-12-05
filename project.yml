@@ -115,6 +115,10 @@ targets:
           mkdir -p "${app}/Resources/agents"
           rsync -a --exclude .gitkeep --include '*.json' --exclude '*' "${SRCROOT}/apps/Aviary/Resources/agents/" "${app}/Resources/agents/"
           rm -f "${app}/Resources/claude-code.json"
+          # The hook sets: Resources/hook-sets/<agent>/<set>.json, never read as a definition.
+          mkdir -p "${app}/Resources/hook-sets"
+          rsync -a --exclude .gitkeep "${SRCROOT}/apps/Aviary/Resources/hook-sets/" "${app}/Resources/hook-sets/"
+          for h in "${SRCROOT}"/apps/Aviary/Resources/hook-sets/*/*.json; do rm -f "${app}/Resources/$(basename "$h")"; done
           # The same for the rules: Xcode copies them flat; they belong in Resources/rules.
           for r in "${SRCROOT}"/apps/Aviary/Resources/rules/*.json; do rm -f "${app}/Resources/$(basename "$r")"; done
 

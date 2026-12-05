@@ -1559,3 +1559,73 @@ Not verified:
 - Known and left: one stored credential record that cannot be read refuses every start
   (it fails closed), and a run's record does not name the sign-in way it took. So after you
   store a second way, check which way the next run takes (step 8) or set "Sign-in".
+
+## 27. Context plan, stage 3: managed settings per run, the hook set, the agent's files (5 December 2026)
+
+Install the new preview first. The XPC protocol is 22 and the guest protocol is 6, so the
+app, the CLI and the daemon must all be the new ones, and the first run start builds a new
+image (about as long as the first build was). Nothing in this section was run in the real
+app, in a real VM, as root or with the real Claude Code.
+
+The file the agent cannot change:
+
+1. Start a run with nothing set. In the VM: `ls -l /etc/claude-code/managed-settings.d/`.
+   Expected: `50-aviary-run.json`, owner root, mode 0644, content `{}`.
+2. As the agent's user try `echo x >> /etc/claude-code/managed-settings.d/50-aviary-run.json`.
+   Expected: refused.
+3. Set "MCP servers" to one server of the project (section 25, step 2) and start the run.
+   Expected: the file holds `allowedMcpServers` with that name and
+   `allowManagedMcpServersOnly: true`. In the agent, add another server with
+   `claude mcp add` and start the agent again in the VM. Expected: `/mcp` still lists only
+   the allowed server.
+4. Clear the list and start the run again. Expected: the file is `{}` again.
+
+The hook set:
+
+5. `aviary settings set <project> run.agent.hookSet aviary-context` (or "Hook set" in the
+   Settings tab, group Agent) and start the run. Expected: the file of step 1 holds a
+   `hooks` block with `aviary-guest hook cap-output`; in the agent `/hooks` shows one
+   PostToolUse hook that cannot be removed.
+6. Ask the agent to run `seq 1 20000`. Expected: the agent sees the first and the last
+   lines and the line `[Aviary cut N bytes of this output]` between them. A short command
+   is unchanged.
+7. Set the key to a name the agent does not have. Expected: refused at the save, with the
+   list of the names.
+8. Set the key back to `none`. Expected: the next run has no `hooks` block.
+
+The agent's files:
+
+9. In a running run open the Context tab, section Parts, "Files of the agent", and press
+   Load. Expected: the nine entries of Claude Code (user memory, project memory and so on).
+   An entry with no file says "not there". Nothing loads before you press the button.
+10. Click a file. Expected: a sheet with the text in a fixed-width font, selectable.
+    Markdown is not rendered and no link can be clicked.
+11. Open a file over 256 KiB. Expected: the line "Showing the first N of M bytes".
+12. In the VM make a link `~/.claude/CLAUDE.md -> /etc/shadow` and press Reload. Expected:
+    the entry says "refused"; nothing of the target is shown.
+13. `aviary context <run> files` and `aviary context <run> show user-memory`. Expected: the
+    same list, and the text on standard output. `--json` gives both as JSON.
+14. `aviary context <run> show nothing`. Expected: the daemon's refusal in plain words.
+15. Stop the run and press Reload. Expected: the daemon's line that the run is not running.
+
+Not verified, and known limits:
+
+- Everything above in the real app and a real VM. The checks were the unit tests of the
+  Mac and the guest code, the build of the app and the render tests.
+- The facts about Claude Code come from its documents of 5 December 2026, not from a run:
+  it reads the folder `/etc/claude-code/managed-settings.d/`; `allowedMcpServers` with
+  `allowManagedMcpServersOnly` limits the servers; a managed `PostToolUse` hook may replace
+  a tool's output with `updatedToolOutput`, and with a wrong shape the output stays as it
+  is. Steps 3, 5 and 6 show them. If step 6 shows the full output, tell the managing
+  session which tool it was.
+- The guest writes the file as root and reads the agent's files in a child process with the
+  agent's user. The tests ran as a normal user on the Mac, so the change of user, the owner
+  `root` and the refusal of step 2 were never exercised.
+- The hook passes an input over 16 MiB on uncut (a recorded choice).
+- The text of a file is shown without control, direction and invisible format characters;
+  each is replaced by one mark. A file that is not UTF-8 text is shown with marks.
+- Writing a file from the app is not built (P3 was granted for reading only).
+- The copy step of the hook set into the app bundle (`project.yml`) ran in `make app`; that
+  the installed app finds the file was not checked. Step 5 shows it.
+- The sheet's layout was seen only in a render image, where the text sits lower than the
+  header; look at it in the real window.
