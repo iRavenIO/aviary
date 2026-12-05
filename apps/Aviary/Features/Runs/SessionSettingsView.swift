@@ -3,62 +3,88 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Session settings part of the right panel: the texts come from `SessionSettingsText`, the
-/// changes go through `SessionSettingsModel`. A picker shows the run's own value until the
-/// daemon has answered and the policy was read again.
-struct SessionSettingsView: View {
-    @Bindable var model: SessionSettingsModel
+/// The top block of the session panel (ruling G11 of the premium plan): the model with its
+/// picker and cost mark, the context meter and the effort as a level bar with its picker.
+/// Without settings (or before they are read) it shows the model the agent reported.
+struct SessionTopBlock: View {
+    let settings: SessionSettingsModel?
+    let meter: ContextMeter
+    /// The model the agent's events name; shown when no picker applies.
+    let reportedModel: String?
+    /// The agent's prices by model. Spec is silent: no agent definition holds prices yet, so
+    /// the caller passes none and no cost mark shows.
+    var prices: [String: Double] = [:]
 
     var body: some View {
-        if let policy = model.policy {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                panel(policy)
-                if let list = model.modelList { modelListRow(list) }
-            }
-            // Plan ruling I1: the list is read when the picker first shows; the catalog asks
-            // the agent once per start of the app.
-            .task(id: model.usesModelCatalog) { await model.loadModelList() }
-            .confirmationDialog(
-                "Switch the network mode?", isPresented: confirming, titleVisibility: .visible
-            ) {
-                if let mode = model.pendingNetworkMode {
-                    Button("Switch to \(SessionSettingsText.networkMode(mode))") {
-                        Task { await model.confirmNetworkMode() }
-                    }
-                }
-                Button("Cancel", role: .cancel) { model.cancelNetworkMode() }
-            } message: {
-                if let mode = model.pendingNetworkMode {
-                    Text(SessionSettingsText.networkConfirmation(for: mode))
-                }
-            }
-            .sheet(isPresented: enteringOther) { OtherModelForm(model: model) }
-        } else if let error = model.errorText {
-            Text(verbatim: error)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.errorWord)
+        if let settings, let policy = settings.policy {
+            SessionTopLive(
+                model: settings, policy: policy, meter: meter, reportedModel: reportedModel,
+                prices: prices)
+        } else {
+            SessionTopCard(
+                model: SessionTopModel(
+                    name: reportedModel.map { SessionSettingsText.agentValue($0) }
+                        ?? SessionText.notReported,
+                    costFactor: SessionSettingsText.modelCostFactor(
+                        model: reportedModel, prices: prices)),
+                meter: meter, effort: nil)
         }
     }
+}
 
-    private func panel(_ policy: RunPolicyReply) -> some View {
-        SessionSettingsPanel(
-            rows: SessionSettingsText.lines(policy).map {
-                KeyValueRow(key: $0.key, value: $0.value)
-            },
-            notes: notes(policy), pickers: pickers(policy),
-            rules: SessionSettingsText.mergedRules(policy.rules).map {
-                SettingsRule(
-                    ids: $0.ids, title: $0.title, detail: $0.detail,
-                    hasCredential: $0.hasCredential, addedDuringRun: $0.addedDuringRun,
-                    removable: $0.removable)
-            },
-            canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
-            hostInput: $model.hostInput,
-            onAllow: { Task { await model.addHost() } },
-            onRemove: { ids in Task { await model.remove(ruleIds: ids) } },
-            openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
-            onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil
-        )
+/// The top block once the policy is read: the Model and Effort pickers sit in it (ruling G3).
+private struct SessionTopLive: View {
+    @Bindable var model: SessionSettingsModel
+    let policy: RunPolicyReply
+    let meter: ContextMeter
+    let reportedModel: String?
+    let prices: [String: Double]
+
+    var body: some View {
+        SessionTopCard(
+            model: topModel, meter: meter, effort: topEffort,
+            note: model.canSetModel || model.canSetEffort
+                ? SessionSettingsText.modelNextStart : nil,
+            isBusy: model.isBusy
+        ) {
+            if let list = model.modelList { modelListRow(list) }
+        }
+        // Plan ruling I1: the list is read when the picker first shows; the catalog asks the
+        // agent once per start of the app.
+        .task(id: model.usesModelCatalog) { await model.loadModelList() }
+        .sheet(isPresented: enteringOther) { OtherModelForm(model: model) }
+    }
+
+    private var topModel: SessionTopModel {
+        guard policy.agentModels != nil else {
+            // No model can be set for this agent: the one its events name, as before.
+            return SessionTopModel(
+                name: reportedModel.map { SessionSettingsText.agentValue($0) }
+                    ?? SessionText.notReported,
+                costFactor: SessionSettingsText.modelCostFactor(
+                    model: reportedModel, prices: prices))
+        }
+        let factor = SessionSettingsText.modelCostFactor(
+            model: policy.agentModel ?? reportedModel, prices: prices)
+        let picker = SettingsPicker(
+            options: model.modelOptions, selection: model.modelSelection,
+            onPick: { id in Task { await model.pickModel(id) } })
+        let name = picker.selectedTitle
+        return SessionTopModel(
+            name: name.isEmpty ? SessionSettingsText.agentValue(policy.agentModel) : name,
+            picker: picker, costFactor: factor)
+    }
+
+    private var topEffort: SessionTopEffort? {
+        guard let levels = policy.agentEffortLevels else { return nil }
+        return SessionTopEffort(
+            level: SessionSettingsText.effortIndex(policy.agentEffort, levels: levels),
+            count: levels.count, word: SessionSettingsText.agentValue(policy.agentEffort),
+            picker: SettingsPicker(
+                options: SessionSettingsText.agentOptions(
+                    list: levels, current: policy.agentEffort),
+                selection: policy.agentEffort ?? "",
+                onPick: { id in Task { await model.setAgentEffort(id) } }))
     }
 
     /// Where the Model picker's list came from, with the reason in a tooltip, and Refresh,
@@ -77,22 +103,117 @@ struct SessionSettingsView: View {
             Button(SessionSettingsText.modelListRefresh) {
                 Task { await model.loadModelList(refresh: true) }
             }
-            .controlSize(.small)
+            .buttonStyle(.chip)
             .disabled(model.isReadingModelList)
             .accessibilityLabel("Refresh the model list")
         }
-    }
-
-    private var confirming: Binding<Bool> {
-        Binding(
-            get: { model.pendingNetworkMode != nil },
-            set: { if !$0 { model.cancelNetworkMode() } })
     }
 
     private var enteringOther: Binding<Bool> {
         Binding(
             get: { model.isEnteringOtherModel },
             set: { if !$0 { model.cancelOtherModel() } })
+    }
+}
+
+/// The Session settings part of the right panel: the texts come from `SessionSettingsText`, the
+/// changes go through `SessionSettingsModel`. A picker shows the run's own value until the
+/// daemon has answered and the policy was read again. The Model and Effort rows sit in the top
+/// block (`SessionTopBlock`); the rest sits in closed groups (ruling G11).
+struct SessionSettingsView: View {
+    @Bindable var model: SessionSettingsModel
+    /// The titles of the open groups; kept while the panel lives.
+    @State private var openGroups: Set<String>
+
+    init(model: SessionSettingsModel, openGroups: Set<String> = []) {
+        self.model = model
+        self._openGroups = State(initialValue: openGroups)
+    }
+
+    /// The titles of the closed groups. Spec is silent: new words, after the Settings tab's
+    /// own groups.
+    static let runGroup = "Run"
+    static let networkGroup = "Network"
+    static let agentGroup = "Agent"
+
+    var body: some View {
+        if let policy = model.policy {
+            panel(policy)
+                .confirmationDialog(
+                    "Switch the network mode?", isPresented: confirming,
+                    titleVisibility: .visible
+                ) {
+                    if let mode = model.pendingNetworkMode {
+                        Button("Switch to \(SessionSettingsText.networkMode(mode))") {
+                            Task { await model.confirmNetworkMode() }
+                        }
+                    }
+                    Button("Cancel", role: .cancel) { model.cancelNetworkMode() }
+                } message: {
+                    if let mode = model.pendingNetworkMode {
+                        Text(SessionSettingsText.networkConfirmation(for: mode))
+                    }
+                }
+        } else if let error = model.errorText {
+            Text(verbatim: error)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.errorWord)
+        }
+    }
+
+    private func panel(_ policy: RunPolicyReply) -> some View {
+        let lines = SessionSettingsText.lines(policy).filter {
+            $0.key != SessionSettingsText.modelKey && $0.key != SessionSettingsText.effortKey
+        }
+        let rules = SessionSettingsText.mergedRules(policy.rules)
+        return SessionSettingsPanel(
+            rows: lines.map { KeyValueRow(key: $0.key, value: $0.value) },
+            notes: notes(policy), pickers: pickers(policy),
+            rules: rules.map {
+                SettingsRule(
+                    ids: $0.ids, title: $0.title, detail: $0.detail,
+                    hasCredential: $0.hasCredential, addedDuringRun: $0.addedDuringRun,
+                    removable: $0.removable)
+            },
+            canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
+            hostInput: $model.hostInput,
+            onAllow: { Task { await model.addHost() } },
+            onRemove: { ids in Task { await model.remove(ruleIds: ids) } },
+            openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
+            onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil,
+            groups: Self.groups(lines: lines, policy: policy, ruleCount: rules.count),
+            openGroups: $openGroups
+        )
+    }
+
+    /// The groups and their one-line summaries: the run's fixed values, the network with its
+    /// rules, and the agent's permissions.
+    static func groups(lines: [SessionLine], policy: RunPolicyReply, ruleCount: Int)
+        -> [SettingsGroup]
+    {
+        let value = { (key: String) in lines.first { $0.key == key }?.value }
+        let runKeys = ["Profile", "Files", "Changes", "Credentials"]
+        let runSummary = ["Profile", "Files"].compactMap(value).joined(separator: " \u{00B7} ")
+        let mode = SessionSettingsText.networkMode(policy.networkMode)
+        let networkSummary =
+            policy.networkMode == .open
+            ? mode : "\(mode) \u{00B7} \(ruleCount) \(ruleCount == 1 ? "rule" : "rules")"
+        return [
+            SettingsGroup(title: runGroup, summary: runSummary, keys: runKeys),
+            SettingsGroup(
+                title: networkGroup, summary: networkSummary,
+                keys: [SessionSettingsText.networkKey], holdsRules: true),
+            SettingsGroup(
+                title: agentGroup,
+                summary: SessionSettingsText.agentPermissionMode(policy.agentPermissionMode),
+                keys: [SessionSettingsText.permissionsKey]),
+        ]
+    }
+
+    private var confirming: Binding<Bool> {
+        Binding(
+            get: { model.pendingNetworkMode != nil },
+            set: { if !$0 { model.cancelNetworkMode() } })
     }
 
     private func notes(_ policy: RunPolicyReply) -> [String: String] {
@@ -106,12 +227,6 @@ struct SessionSettingsView: View {
             out[SessionSettingsText.permissionsKey] =
                 SessionSettingsText.permissionsHelp + "\n"
                 + SessionSettingsText.permissionsNextStart
-        }
-        // One caption for the two pickers, under the last of them (ruling G3).
-        if model.canSetEffort {
-            out[SessionSettingsText.effortKey] = SessionSettingsText.modelNextStart
-        } else if model.canSetModel {
-            out[SessionSettingsText.modelKey] = SessionSettingsText.modelNextStart
         }
         return out
     }
@@ -141,19 +256,6 @@ struct SessionSettingsView: View {
                     }
                 })
         }
-        if policy.agentModels != nil {
-            out[SessionSettingsText.modelKey] = SettingsPicker(
-                options: model.modelOptions,
-                selection: model.modelSelection,
-                onPick: { id in Task { await model.pickModel(id) } })
-        }
-        if let levels = policy.agentEffortLevels {
-            out[SessionSettingsText.effortKey] = SettingsPicker(
-                options: SessionSettingsText.agentOptions(
-                    list: levels, current: policy.agentEffort),
-                selection: policy.agentEffort ?? "",
-                onPick: { id in Task { await model.setAgentEffort(id) } })
-        }
         return out
     }
 }
@@ -169,7 +271,7 @@ struct OtherModelForm: View {
             Text(SessionSettingsText.otherModelTitle)
                 .avStyle("title")
             TextField(SessionSettingsText.otherModelPrompt, text: $model.otherModelInput)
-                .textFieldStyle(.roundedBorder)
+                .aviaryField()
                 .onSubmit { Task { await model.submitOtherModel() } }
                 .accessibilityLabel("Model name")
             if let error = model.otherModelError {
@@ -180,12 +282,14 @@ struct OtherModelForm: View {
             }
             Text(SessionSettingsText.modelNextStart)
                 .avStyle("caption")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.av.textSecondary)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { model.cancelOtherModel() }
+                    .buttonStyle(.secondaryPill)
                     .keyboardShortcut(.cancelAction)
                 Button("Save") { Task { await model.submitOtherModel() } }
+                    .buttonStyle(.primaryPill)
                     .keyboardShortcut(.defaultAction)
                     .disabled(
                         model.isBusy

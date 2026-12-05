@@ -29,21 +29,194 @@ public struct SettingsRule: Identifiable, Equatable, Sendable {
 public struct SettingsPicker {
     public let options: [(id: String, title: String)]
     public let selection: String
+    /// Ids shown in the menu but not offered (greyed out).
+    public let unavailable: Set<String>
     public let onPick: (String) -> Void
 
     public init(
         options: [(id: String, title: String)], selection: String,
-        onPick: @escaping (String) -> Void
+        unavailable: Set<String> = [], onPick: @escaping (String) -> Void
     ) {
         self.options = options
         self.selection = selection
+        self.unavailable = unavailable
         self.onPick = onPick
+    }
+
+    /// The title of the option in force; empty when the options do not hold it.
+    public var selectedTitle: String {
+        options.first { $0.id == selection }?.title ?? ""
+    }
+}
+
+/// The sizes the menu picker and the closed groups read.
+enum SettingsMenuMetrics {
+    // Spec is silent: a small chevron pair, as the system's pop-up button shows.
+    static let chevronSize = 9.0
+    static let horizontalPadding = Tokens.Spacing.s
+    static let verticalPadding = Tokens.Spacing.xs
+    static let borderWidth = 1.0
+    static let disclosureSize = 10.0
+}
+
+/// A picker in the refresh's look (ruling G11): a menu behind a bordered capsule that shows the
+/// chosen option and a chevron, never a bare system picker on the ground colour. Choosing
+/// another option only asks, as `SettingsPicker` says.
+public struct SettingsMenu<Label: View>: View {
+    let title: String
+    let picker: SettingsPicker
+    let disabled: Bool
+    let label: Label
+
+    public init(
+        _ title: String, picker: SettingsPicker, disabled: Bool = false,
+        @ViewBuilder label: () -> Label
+    ) {
+        self.title = title
+        self.picker = picker
+        self.disabled = disabled
+        self.label = label()
+    }
+
+    public var body: some View {
+        Menu {
+            Picker(
+                title,
+                selection: Binding(
+                    get: { picker.selection },
+                    set: { if $0 != picker.selection { picker.onPick($0) } })
+            ) {
+                ForEach(picker.options, id: \.id) { option in
+                    Text(verbatim: option.title).tag(option.id)
+                        .disabled(picker.unavailable.contains(option.id))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: Tokens.Spacing.xs) {
+                label
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: SettingsMenuMetrics.chevronSize, weight: .semibold))
+                    .foregroundStyle(Color.av.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.av.textPrimary)
+            .padding(.horizontal, SettingsMenuMetrics.horizontalPadding)
+            .padding(.vertical, SettingsMenuMetrics.verticalPadding)
+            .background(Capsule().fill(Color.av.bgWindow))
+            .overlay(
+                Capsule().strokeBorder(
+                    Color.av.named(FieldMetrics.borderToken),
+                    lineWidth: SettingsMenuMetrics.borderWidth)
+            )
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(disabled)
+        .accessibilityLabel(title)
+        .accessibilityValue(picker.selectedTitle)
+    }
+}
+
+extension SettingsMenu where Label == Text {
+    /// The menu with the chosen option's title as its label.
+    public init(_ title: String, picker: SettingsPicker, disabled: Bool = false) {
+        self.init(title, picker: picker, disabled: disabled) {
+            Text(verbatim: picker.selectedTitle)
+                .font(Font.av(Tokens.textStyle("body")))
+        }
+    }
+}
+
+/// A closed group of the session panel (ruling G11): a row with the title, a one-line summary
+/// of its value and a disclosure chevron. A click opens the content in place.
+public struct SettingsGroupRow<Content: View>: View {
+    let title: String
+    let summary: String
+    @Binding var isOpen: Bool
+    let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(
+        _ title: String, summary: String, isOpen: Binding<Bool>,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.summary = summary
+        self._isOpen = isOpen
+        self.content = content()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.av(Tokens.Motion.hover, reduceMotion: reduceMotion)) {
+                    isOpen.toggle()
+                }
+            } label: {
+                HStack(spacing: Tokens.Spacing.s) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: SettingsMenuMetrics.disclosureSize, weight: .semibold))
+                        .foregroundStyle(Color.av.textTertiary)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .avTextStyle("bodyStrong")
+                        .foregroundStyle(Color.av.textPrimary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: Tokens.Spacing.s)
+                    if !isOpen {
+                        Text(verbatim: summary)
+                            .avTextStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                .rowCardFrame()
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(summary)
+            .accessibilityHint(isOpen ? "Closes the group" : "Opens the group")
+            .accessibilityAddTraits(.isButton)
+            if isOpen {
+                content
+                    .padding(.horizontal, RowCardMetrics.horizontalPadding)
+                    .padding(.bottom, Tokens.Spacing.s)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// One closed group of the Session settings part: its title, the one-line summary shown while
+/// it is closed, the keys of the rows it holds, and whether the allow rules sit in it.
+public struct SettingsGroup: Identifiable {
+    public var id: String { title }
+    public let title: String
+    public let summary: String
+    public let keys: [String]
+    public let holdsRules: Bool
+
+    public init(title: String, summary: String, keys: [String], holdsRules: Bool = false) {
+        self.title = title
+        self.summary = summary
+        self.keys = keys
+        self.holdsRules = holdsRules
     }
 }
 
 /// The "Session settings" part of the run's right panel: what the run may do, and while it is
 /// live, a field to allow one more host and a Remove button on the rules that can be removed.
-/// For an ended run `canChange` is false and no control is drawn.
+/// For an ended run `canChange` is false and no control is drawn. With `groups` the rows sit in
+/// closed groups (ruling G11); without, they are drawn one under the other.
 public struct SessionSettingsPanel: View {
     let rows: [KeyValueRow]
     /// A short note under the row with this key.
@@ -61,13 +234,17 @@ public struct SessionSettingsPanel: View {
     let openModeNote: String?
     /// The button "Allow all hosts" of allowlist mode; nil hides it.
     let onAllowAll: (() -> Void)?
+    let groups: [SettingsGroup]
+    /// The titles of the groups that are open.
+    @Binding var openGroups: Set<String>
 
     public init(
         rows: [KeyValueRow], notes: [String: String] = [:], pickers: [String: SettingsPicker] = [:],
         rules: [SettingsRule], canChange: Bool,
         isBusy: Bool = false, errorText: String? = nil, hostInput: Binding<String>,
         onAllow: @escaping () -> Void = {}, onRemove: @escaping ([String]) -> Void = { _ in },
-        openModeNote: String? = nil, onAllowAll: (() -> Void)? = nil
+        openModeNote: String? = nil, onAllowAll: (() -> Void)? = nil,
+        groups: [SettingsGroup] = [], openGroups: Binding<Set<String>> = .constant([])
     ) {
         self.rows = rows
         self.notes = notes
@@ -81,6 +258,8 @@ public struct SessionSettingsPanel: View {
         self.onRemove = onRemove
         self.openModeNote = openModeNote
         self.onAllowAll = onAllowAll
+        self.groups = groups
+        self._openGroups = openGroups
     }
 
     public var body: some View {
@@ -90,35 +269,13 @@ public struct SessionSettingsPanel: View {
                 .foregroundStyle(Color.av.textTertiary)
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
-            VStack(spacing: Tokens.Spacing.xs) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                        Text(verbatim: row.key)
-                            .font(Font.av(Tokens.textStyle("body")))
-                            .foregroundStyle(Color.av.textSecondary)
-                        Spacer(minLength: Tokens.Spacing.s)
-                        if let picker = pickers[row.key] {
-                            pickerView(row.key, picker)
-                        } else {
-                            Text(verbatim: row.value)
-                                .font(Font.av(Tokens.textStyle("body")))
-                                .foregroundStyle(Color.av.textPrimary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.trailing)
-                        }
-                    }
-                    .accessibilityElement(children: pickers[row.key] == nil ? .combine : .contain)
-                    // The note belongs to the Network row, so it sits right under it.
-                    if let note = notes[row.key] {
-                        Text(verbatim: note)
-                            .font(Font.av(Tokens.textStyle("caption")))
-                            .foregroundStyle(Color.av.textTertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+            if groups.isEmpty {
+                rowList(rows)
+                rulesList
+                if canChange { addField }
+            } else {
+                groupList
             }
-            rulesList
-            if canChange { addField }
             if let errorText {
                 Text(verbatim: errorText)
                     .font(Font.av(Tokens.textStyle("caption")))
@@ -129,21 +286,65 @@ public struct SessionSettingsPanel: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    private func pickerView(_ key: String, _ picker: SettingsPicker) -> some View {
-        Picker(
-            key,
-            selection: Binding(
-                get: { picker.selection },
-                set: { if $0 != picker.selection { picker.onPick($0) } })
-        ) {
-            ForEach(picker.options, id: \.id) { Text($0.title).tag($0.id) }
+    private var groupList: some View {
+        let shape = RoundedRectangle(cornerRadius: CardMetrics.radius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                if index > 0 { Divider().overlay(Color.av.separator) }
+                SettingsGroupRow(group.title, summary: group.summary, isOpen: open(group.title)) {
+                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                        rowList(rows.filter { group.keys.contains($0.key) })
+                        if group.holdsRules {
+                            rulesList
+                            if canChange { addField }
+                        }
+                    }
+                }
+            }
         }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .fixedSize()
-        .controlSize(.small)
-        .disabled(isBusy)
-        .accessibilityLabel(key)
+        .padding(Tokens.Spacing.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.av.bgCard, in: shape)
+        .overlay(shape.strokeBorder(Color.av.edgeGradient, lineWidth: CardMetrics.edgeWidth))
+    }
+
+    private func open(_ title: String) -> Binding<Bool> {
+        Binding(
+            get: { openGroups.contains(title) },
+            set: { isOpen in
+                if isOpen { openGroups.insert(title) } else { openGroups.remove(title) }
+            })
+    }
+
+    private func rowList(_ rows: [KeyValueRow]) -> some View {
+        VStack(spacing: Tokens.Spacing.xs) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                    Text(verbatim: row.key)
+                        .font(Font.av(Tokens.textStyle("body")))
+                        .foregroundStyle(Color.av.textSecondary)
+                    Spacer(minLength: Tokens.Spacing.s)
+                    if let picker = pickers[row.key] {
+                        SettingsMenu(row.key, picker: picker, disabled: isBusy)
+                    } else {
+                        Text(verbatim: row.value)
+                            .font(Font.av(Tokens.textStyle("body")))
+                            .foregroundStyle(Color.av.textPrimary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                .accessibilityElement(children: pickers[row.key] == nil ? .combine : .contain)
+                // The note belongs to the Network row, so it sits right under it.
+                if let note = notes[row.key] {
+                    Text(verbatim: note)
+                        .font(Font.av(Tokens.textStyle("caption")))
+                        .foregroundStyle(Color.av.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
     }
 
     @ViewBuilder private var rulesList: some View {
@@ -154,7 +355,7 @@ public struct SessionSettingsPanel: View {
             Spacer(minLength: Tokens.Spacing.xs)
             if let onAllowAll {
                 Button("Allow all hosts", action: onAllowAll)
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .disabled(isBusy)
                     .accessibilityHint("Switches this run to open network mode, after you confirm")
             }
@@ -202,7 +403,7 @@ public struct SessionSettingsPanel: View {
                 Spacer(minLength: Tokens.Spacing.xs)
                 if canChange && rule.removable {
                     Button("Remove") { onRemove(rule.ids) }
-                        .controlSize(.small)
+                        .buttonStyle(.chip)
                         .disabled(isBusy)
                         .accessibilityLabel("Remove the rule for \(rule.title)")
                 }
@@ -214,12 +415,11 @@ public struct SessionSettingsPanel: View {
     private var addField: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             TextField("Host, such as api.example.com", text: $hostInput)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
+                .aviaryField()
                 .onSubmit(onAllow)
                 .accessibilityLabel("Host to allow")
             Button("Allow host", action: onAllow)
-                .controlSize(.small)
+                .buttonStyle(.secondaryPill)
                 .disabled(isBusy || hostInput.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .padding(.top, Tokens.Spacing.xs)
@@ -236,13 +436,24 @@ public struct SessionSettingsPanel: View {
 
 private struct SessionSettingsGallery: View {
     @State private var host = ""
+    @State private var open: Set<String> = ["Network"]
 
     var body: some View {
         SessionSettingsPanel(
-            rows: [KeyValueRow(key: "Profile", value: "standard")],
-            notes: ["Profile": "Fixed for this run"],
+            rows: [
+                KeyValueRow(key: "Profile", value: "standard"),
+                KeyValueRow(key: "Network", value: "Allowlist"),
+            ],
+            notes: ["Network": "Fixed for this run"],
             rules: [SettingsRule(ids: ["a"], title: "api.example.com:443", removable: true)],
-            canChange: true, hostInput: $host
+            canChange: true, hostInput: $host,
+            groups: [
+                SettingsGroup(title: "Run", summary: "standard", keys: ["Profile"]),
+                SettingsGroup(
+                    title: "Network", summary: "Allowlist, 1 rule", keys: ["Network"],
+                    holdsRules: true),
+            ],
+            openGroups: $open
         )
         .frame(width: 260)
     }

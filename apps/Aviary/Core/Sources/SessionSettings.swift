@@ -324,6 +324,24 @@ public enum SessionSettingsText {
         }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
+
+    /// The price of `model` against the cheapest model of the agent's price table (ruling
+    /// G11): its price divided by the lowest price. Nil when the table is empty, does not hold
+    /// the model, or holds a price that is not a positive number; then no cost mark shows.
+    public static func modelCostFactor(model: String?, prices: [String: Double]) -> Double? {
+        guard let model, let price = prices[model],
+            prices.values.allSatisfy({ $0.isFinite && $0 > 0 }),
+            let lowest = prices.values.min()
+        else { return nil }
+        return price / lowest
+    }
+
+    /// The place of `effort` among the agent's effort levels, from 0 (ruling G11). Nil for
+    /// Default (no effort stored) and for a stored effort the list does not hold.
+    public static func effortIndex(_ effort: String?, levels: [String]) -> Int? {
+        guard let effort, !effort.isEmpty else { return nil }
+        return levels.firstIndex(of: effort)
+    }
 }
 
 /// What the Session settings part of one run shows and does. It reads the policy from the

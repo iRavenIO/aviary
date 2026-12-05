@@ -61,6 +61,169 @@ public struct SessionPanel: View {
     }
 }
 
+/// The model row of the session panel's top block: the name as shown, the picker behind it
+/// when the model can be set, and the factor of its price against the agent's cheapest model
+/// when the agent gives prices.
+public struct SessionTopModel {
+    public let name: String
+    public let picker: SettingsPicker?
+    public let costFactor: Double?
+
+    public init(name: String, picker: SettingsPicker? = nil, costFactor: Double? = nil) {
+        self.name = name
+        self.picker = picker
+        self.costFactor = costFactor
+    }
+}
+
+/// The effort row of the session panel's top block: the step of the run's effort among the
+/// agent's levels (nil for Default: no step is filled), the number of levels, the word shown
+/// beside the bar, and the picker behind it.
+public struct SessionTopEffort {
+    public let level: Int?
+    public let count: Int
+    public let word: String
+    public let picker: SettingsPicker?
+
+    public init(level: Int?, count: Int, word: String, picker: SettingsPicker? = nil) {
+        self.level = level
+        self.count = count
+        self.word = word
+        self.picker = picker
+    }
+}
+
+/// The top block of the session panel (ruling G11), always in view, in one card: the model
+/// with its cost mark, the context meter and the effort as a level bar. A view under the model
+/// (`modelFooter`) may say where the model list came from.
+public struct SessionTopCard<ModelFooter: View>: View {
+    let model: SessionTopModel
+    let meter: ContextMeter
+    let effort: SessionTopEffort?
+    let note: String?
+    let isBusy: Bool
+    let modelFooter: ModelFooter
+
+    public init(
+        model: SessionTopModel, meter: ContextMeter, effort: SessionTopEffort?,
+        note: String? = nil, isBusy: Bool = false,
+        @ViewBuilder modelFooter: () -> ModelFooter
+    ) {
+        self.model = model
+        self.meter = meter
+        self.effort = effort
+        self.note = note
+        self.isBusy = isBusy
+        self.modelFooter = modelFooter()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                modelRow
+                modelFooter
+            }
+            meter
+            if let effort { effortRow(effort) }
+            if let note {
+                Text(verbatim: note)
+                    .avTextStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .pageCard()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func key(_ text: String) -> some View {
+        Text(text)
+            .avTextStyle("bodyStrong")
+            .foregroundStyle(Color.av.textPrimary)
+    }
+
+    private var modelRow: some View {
+        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+            key("Model")
+            Spacer(minLength: Tokens.Spacing.s)
+            if let factor = model.costFactor { ModelCostMark(factor: factor) }
+            if let picker = model.picker {
+                SettingsMenu("Model", picker: picker, disabled: isBusy) {
+                    Text(verbatim: model.name)
+                        .font(Font.av(Tokens.textStyle("body")))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+            } else {
+                Text(verbatim: model.name)
+                    .avTextStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel("Model")
+                    .accessibilityValue(model.name)
+            }
+        }
+    }
+
+    private func effortRow(_ effort: SessionTopEffort) -> some View {
+        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+            key("Effort")
+            Spacer(minLength: Tokens.Spacing.s)
+            if let picker = effort.picker {
+                SettingsMenu("Effort", picker: picker, disabled: isBusy) { bar(effort) }
+            } else {
+                bar(effort)
+            }
+        }
+    }
+
+    @ViewBuilder private func bar(_ effort: SessionTopEffort) -> some View {
+        if let level = effort.level {
+            EffortBar(level: level, count: effort.count, label: effort.word)
+        } else {
+            EmptyEffortBar(count: effort.count, label: effort.word)
+        }
+    }
+}
+
+extension SessionTopCard where ModelFooter == EmptyView {
+    public init(
+        model: SessionTopModel, meter: ContextMeter, effort: SessionTopEffort?,
+        note: String? = nil, isBusy: Bool = false
+    ) {
+        self.init(
+            model: model, meter: meter, effort: effort, note: note, isBusy: isBusy
+        ) { EmptyView() }
+    }
+}
+
+/// The effort bar with no step filled: the agent's own default, whose step the definition does
+/// not name. It reads the sizes of `EffortBar`, so the two line up.
+struct EmptyEffortBar: View {
+    let count: Int
+    let label: String
+
+    var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            HStack(spacing: EffortBarMetrics.stepSpacing) {
+                ForEach(0..<EffortBar.steps(count), id: \.self) { _ in
+                    Capsule()
+                        .fill(Color.av.named(EffortBarMetrics.dimToken))
+                        .frame(
+                            width: EffortBarMetrics.stepWidth, height: EffortBarMetrics.stepHeight)
+                }
+            }
+            Text(label)
+                .avTextStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}
+
 #Preview("SessionPanel · Dark") {
     PreviewPanel(scheme: .dark) { SessionPanelGallery() }
 }
@@ -71,12 +234,18 @@ public struct SessionPanel: View {
 
 private struct SessionPanelGallery: View {
     var body: some View {
-        SessionPanel(
-            meter: ContextMeter(fraction: nil, detail: nil, percent: nil),
-            agentRows: [KeyValueRow(key: "Model", value: "Not reported")],
-            hostRows: [KeyValueRow(key: "Requests", value: "12")],
-            agentNote: "The agent's own numbers arrive with a later version."
-        )
+        VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
+            SessionTopCard(
+                model: SessionTopModel(name: "Opus 5.5", costFactor: 5),
+                meter: ContextMeter(fraction: 0.06, detail: "12.4K of 200K tokens", percent: "6%"),
+                effort: SessionTopEffort(level: 2, count: 5, word: "high"))
+            SessionPanel(
+                meter: ContextMeter(fraction: nil, detail: nil, percent: nil),
+                agentRows: [KeyValueRow(key: "Model", value: "Not reported")],
+                hostRows: [KeyValueRow(key: "Requests", value: "12")],
+                agentNote: "The agent's own numbers arrive with a later version."
+            )
+        }
         .frame(width: 260)
     }
 }

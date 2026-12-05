@@ -53,12 +53,12 @@ struct RunSettingListEditor: View {
                     Button(RunSettingsText.mcpAllowAll) {
                         Task { await model.allowAllMcpServers() }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .disabled(busy || model.row(key)?.projectValues == nil)
                     Button(RunSettingsText.mcpAllowNone) {
                         Task { await model.allowNoMcpServer() }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .disabled(busy || model.mcpAllowState == .noServer)
                 }
                 Text(RunSettingsText.mcpNote)
@@ -75,8 +75,8 @@ struct RunSettingListEditor: View {
                     prompt: Text(RunSettingsText.sameAsGuest)
                 )
                 .labelsHidden()
-                .textFieldStyle(.roundedBorder)
                 .font(Font.av(Tokens.textStyle("mono")))
+                .aviaryField()
                 .accessibilityLabel(RunSettingsText.macPort)
                 Text(verbatim: "\u{2192}")
                     .avStyle("body")
@@ -87,12 +87,12 @@ struct RunSettingListEditor: View {
                     prompt: Text(RunSettingsText.guestPort)
                 )
                 .labelsHidden()
-                .textFieldStyle(.roundedBorder)
                 .font(Font.av(Tokens.textStyle("mono")))
+                .aviaryField()
                 .onSubmit(addPort)
                 .accessibilityLabel(RunSettingsText.guestPort)
                 Button(RunSettingsText.add, action: addPort)
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .disabled(
                         busy || full || guestPort.trimmingCharacters(in: .whitespaces).isEmpty
                     )
@@ -105,7 +105,7 @@ struct RunSettingListEditor: View {
                     .foregroundStyle(Color.av.textTertiary)
             } else {
                 Button(RunSettingsText.addCountry) { choosing = true }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .disabled(busy || full)
                     .accessibilityLabel("Add a blocked country")
                     .popover(isPresented: $choosing, arrowEdge: .bottom) { countryPicker }
@@ -118,12 +118,12 @@ struct RunSettingListEditor: View {
         HStack(spacing: Tokens.Spacing.s) {
             TextField(title, text: $text, prompt: Text(prompt))
                 .labelsHidden()
-                .textFieldStyle(.roundedBorder)
                 .font(Font.av(Tokens.textStyle("mono")))
+                .aviaryField()
                 .onSubmit(add)
                 .accessibilityLabel("New entry for \(title)")
             Button(RunSettingsText.add, action: add)
-                .controlSize(.small)
+                .buttonStyle(.secondaryPill)
                 .disabled(busy || full || text.trimmingCharacters(in: .whitespaces).isEmpty)
                 .accessibilityLabel("Add to \(title)")
         }
@@ -148,7 +148,7 @@ struct RunSettingListEditor: View {
                 RunSettingsText.searchCountries, text: $query,
                 prompt: Text(RunSettingsText.searchCountries)
             )
-            .textFieldStyle(.roundedBorder)
+            .aviaryField()
             .labelsHidden()
             .accessibilityLabel(RunSettingsText.searchCountries)
             if shown.isEmpty {
@@ -239,7 +239,7 @@ struct RunSettingListEditor: View {
                     Spacer(minLength: Tokens.Spacing.s)
                     if entry.removable {
                         Button(RunSettingsText.remove) { remove(entry.value) }
-                            .controlSize(.small)
+                            .buttonStyle(.chip)
                             .disabled(busy())
                             .accessibilityLabel("Remove \(entry.title)")
                     }

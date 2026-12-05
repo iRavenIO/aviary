@@ -60,22 +60,33 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
             agentEffortLevels: ["low", "medium", "high"])
     }
 
+    /// The top block (model, meter, effort; ruling G11) above the Session settings part, with
+    /// the groups named in `open` open.
     private func render(
         model stored: String?, name: String, scheme: ColorScheme,
-        catalog: AgentModelCatalog? = nil
+        catalog: AgentModelCatalog? = nil, effort: String? = "high", open: Set<String> = [],
+        policy: RunPolicyReply? = nil
     ) async throws {
+        var reply = policy ?? Self.policy(model: stored)
+        if policy == nil { reply.agentEffort = effort }
         let settings = SessionSettingsModel(
-            client: PickerPolicyClient(policy: Self.policy(model: stored)), runId: "r",
-            catalog: catalog)
+            client: PickerPolicyClient(policy: reply), runId: "r", catalog: catalog)
         await settings.load()
         await settings.loadModelList()
         #expect(settings.canSetModel && settings.canSetEffort)
-        let framed = SessionSettingsView(model: settings)
-            .padding(Tokens.Spacing.m)
-            .frame(width: 320, height: 520, alignment: .topLeading)
-            .background(Color(nsColor: scheme == .dark ? .black : .white))
-            .environment(\.colorScheme, scheme)
-            .environment(\.avStaticLayout, true)
+        let framed = VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
+            SessionTopBlock(
+                settings: settings,
+                meter: ContextMeter(
+                    fraction: 0.42, detail: "84K of 200K tokens", percent: "42%"),
+                reportedModel: stored)
+            SessionSettingsView(model: settings, openGroups: open)
+        }
+        .padding(Tokens.Spacing.m)
+        .frame(width: 320, height: open.isEmpty ? 560 : 900, alignment: .topLeading)
+        .background(Color(nsColor: scheme == .dark ? .black : .white))
+        .environment(\.colorScheme, scheme)
+        .environment(\.avStaticLayout, true)
         let renderer = ImageRenderer(content: framed)
         renderer.scale = 2
         let image = try #require(renderer.nsImage)
@@ -93,6 +104,45 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func modelAndEffortPickers(scheme: ColorScheme) async throws {
         try await render(model: "model-two", name: "session-model-picker", scheme: scheme)
+    }
+
+    /// Ruling G11: no effort stored shows the bar with no step filled and the word Default.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func defaultEffort(scheme: ColorScheme) async throws {
+        try await render(
+            model: "model-one", name: "session-top-default-effort", scheme: scheme, effort: nil)
+    }
+
+    /// Ruling G11: the Claude Code levels, at the top step, and every group open.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func groupsOpen(scheme: ColorScheme) async throws {
+        var reply = Self.policy(model: "model-two")
+        reply.agentEffortLevels = ["low", "medium", "high", "xhigh", "max"]
+        reply.agentEffort = "max"
+        reply.rules.append(
+            RunPolicyRule(
+                id: "added", host: "registry.npmjs.org", port: 443, addedDuringRun: true,
+                removable: true))
+        let open: Set<String> = [
+            SessionSettingsView.runGroup, SessionSettingsView.networkGroup,
+            SessionSettingsView.agentGroup,
+        ]
+        try await render(
+            model: "model-two", name: "session-groups-open", scheme: scheme, open: open,
+            policy: reply)
+    }
+
+    /// The groups, their titles and their summaries (ruling G11).
+    @Test func groupSummaries() {
+        let reply = Self.policy(model: nil)
+        let groups = SessionSettingsView.groups(
+            lines: SessionSettingsText.lines(reply), policy: reply, ruleCount: 1)
+        #expect(groups.map(\.title) == ["Run", "Network", "Agent"])
+        #expect(
+            groups.map(\.summary) == [
+                "standard \u{00B7} Isolated", "Allowlist \u{00B7} 1 rule", "Ask each time",
+            ])
+        #expect(groups[1].holdsRules)
     }
 
     /// A stored model that the list does not hold is its own entry.

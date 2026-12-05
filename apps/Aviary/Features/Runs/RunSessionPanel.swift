@@ -3,8 +3,9 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The session panel of a run: the tokens, the context meter, the numbers and the settings. It
-/// reads the page's shared feed, so it stays live wherever it is drawn.
+/// The session panel of a run: the top block (model, context meter, effort; ruling G11), the
+/// tokens, the numbers and the settings. It reads the page's shared feed, so it stays live
+/// wherever it is drawn.
 struct RunSessionPanel: View {
     let run: RunSummary
     let now: Date
@@ -20,8 +21,9 @@ struct RunSessionPanel: View {
         let use = use
         return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
-                tokensPart(use)
+                SessionTopBlock(settings: settings, meter: meter, reportedModel: use.model)
                 contextPart(use)
+                tokensPart(use)
                 BackgroundTasksSection(
                     runId: feed?.runId ?? run.id, events: feed?.events ?? [],
                     runActive: Formatting.isActive(feed?.runState ?? run.state), loader: loader)
@@ -37,8 +39,8 @@ struct RunSessionPanel: View {
         .accessibilityLabel("Session")
     }
 
-    /// The Tokens group (ruling G1), above the context meter: the sums of every model call, then
-    /// one line per model when the run used more than one.
+    /// The Tokens group (ruling G1): the sums of every model call, then one line per model when
+    /// the run used more than one.
     private func tokensPart(_ use: SessionUse) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             Text("Tokens")
@@ -56,27 +58,29 @@ struct RunSessionPanel: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    /// The context meter, and under it the split by kind when the newest event carried one
-    /// (ruling H5); older runs show the meter alone.
-    ///
-    /// The meter follows the newest main request against the full mark, as the Context tab's
-    /// Now part does (`ContextSeries`; CTX-0 result of the context plan): a subagent's request
-    /// no longer moves it, and the full mark is where the agent compacts when the run knows it.
-    /// The fixed overhead shows under it (ruling X3).
-    /// The split follows the newest main request too, so a subagent's request does not change it.
-    private func contextPart(_ use: SessionUse) -> some View {
+    /// The context meter of the top block. It follows the newest main request against the full
+    /// mark, as the Context tab's Now part does (`ContextSeries`; CTX-0 result of the context
+    /// plan): a subagent's request no longer moves it, and the full mark is where the agent
+    /// compacts when the run knows it.
+    private var meter: ContextMeter {
+        let series = ContextSeries(events: feed?.events ?? [])
+        return ContextMeter(
+            fraction: series.fraction, detail: meterDetail(series),
+            percent: series.fraction.map(SessionText.percent))
+    }
+
+    /// Under the top block: the fixed overhead (ruling X3) and the split by kind when the newest
+    /// event carried one (ruling H5). The split follows the newest main request too, so a
+    /// subagent's request does not change it.
+    @ViewBuilder private func contextPart(_ use: SessionUse) -> some View {
         let series = ContextSeries(events: feed?.events ?? [])
         let newest = series.newestMainEvent.map { SessionUse(events: [$0]) } ?? use
         let split = newest.contextSplit
-        return VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-            ContextMeter(
-                fraction: series.fraction, detail: meterDetail(series),
-                percent: series.fraction.map(SessionText.percent))
-            if let overhead = series.parts?.overhead {
-                ContextOverheadLine(overhead: overhead)
-            }
-            if !split.isEmpty {
-                ContextSplitView(rows: split, free: newest.contextFree)
+        let overhead = series.parts?.overhead
+        if overhead != nil || !split.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+                if let overhead { ContextOverheadLine(overhead: overhead) }
+                if !split.isEmpty { ContextSplitView(rows: split, free: newest.contextFree) }
             }
         }
     }

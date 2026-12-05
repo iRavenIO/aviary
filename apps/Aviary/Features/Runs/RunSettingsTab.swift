@@ -179,16 +179,13 @@ struct RunSettingsTab: View {
         case .readOnly, .list:
             EmptyView()
         case .picker(let options, let selection):
-            Picker(item.title, selection: pick(item.key, selection, options)) {
-                ForEach(options) { option in
-                    Text(verbatim: option.title).tag(option.id).disabled(!option.available)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .disabled(busy)
-            .accessibilityLabel(item.title)
+            SettingsMenu(
+                item.title,
+                picker: SettingsPicker(
+                    options: options.map { ($0.id, $0.title) }, selection: selection,
+                    unavailable: Set(options.filter { !$0.available }.map(\.id)),
+                    onPick: pick(item.key, selection, options)),
+                disabled: busy)
         case .stepper(let range, let unit, let value, let changed):
             HStack(spacing: Tokens.Spacing.xs) {
                 Stepper(
@@ -201,14 +198,14 @@ struct RunSettingsTab: View {
                 .fixedSize()
                 .accessibilityLabel(item.title)
                 Button(RunSettingsText.save) { Task { await model.saveDraft(item.key) } }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill)
                     .disabled(busy || !changed)
             }
         case .folders:
             Button(RunSettingsText.addFolder) {
                 Task { await model.addFolders(using: picker) }
             }
-            .controlSize(.small)
+            .buttonStyle(.secondaryPill)
             .disabled(busy || model.projectFolders.count >= ProjectSettingLimits.maxVolumes)
         }
     }
@@ -216,16 +213,14 @@ struct RunSettingsTab: View {
     /// A pick saves at once; the picker shows the saved value after the rows are read again.
     /// A value the daemon marks unavailable is never saved.
     private func pick(_ key: RunSettingKey, _ selection: String, _ options: [RunSettingOption])
-        -> Binding<String>
+        -> (String) -> Void
     {
-        Binding(
-            get: { selection },
-            set: { id in
-                guard id != selection,
-                    options.first(where: { $0.id == id })?.available ?? true
-                else { return }
-                Task { await model.save(key, value: id.isEmpty ? nil : id) }
-            })
+        { id in
+            guard id != selection,
+                options.first(where: { $0.id == id })?.available ?? true
+            else { return }
+            Task { await model.save(key, value: id.isEmpty ? nil : id) }
+        }
     }
 
     /// The project's further folders, one per line, each with Remove.
@@ -248,7 +243,7 @@ struct RunSettingsTab: View {
                         Button(RunSettingsText.removeFolder) {
                             Task { await model.removeFolder(path) }
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.chip)
                         .disabled(model.savingKey != nil)
                         .accessibilityLabel("Remove \(path)")
                     }
