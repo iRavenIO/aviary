@@ -78,7 +78,7 @@ func TestShippedFiles(t *testing.T) {
 	}
 	for _, id := range s.IDs() {
 		sc := s.Schema(id)
-		if sc.CheckedOn != "2026-12-02" || sc.Method != "POST" {
+		if sc.CheckedOn != "2026-12-05" || sc.Method != "POST" {
 			t.Errorf("%s: checkedOn %s method %s", id, sc.CheckedOn, sc.Method)
 		}
 	}
@@ -101,6 +101,18 @@ func TestAllowValid(t *testing.T) {
 	}
 	if r := s.Check("anthropic-messages", nil, cred, []byte(`{"model":"m","max_tokens":1,"messages":[]}`)); !r.Allowed {
 		t.Fatalf("minimal body denied: %+v", r)
+	}
+	// The fields Claude Code 2.1 sends beside the first set (5 December 2026).
+	sent := msgBody(`,"context_management":{"edits":[{"type":"clear_tool_uses_20250919"}]},"temperature":1,"top_k":5,"top_p":0.9`)
+	if r := s.Check("anthropic-messages", nil, cred, []byte(sent)); !r.Allowed {
+		t.Fatalf("body with context_management denied: %+v", r)
+	}
+	count := `{"model":"m","messages":[],"context_management":{"edits":[]}}`
+	if r := s.Check("anthropic-count-tokens", h, cred, []byte(count)); !r.Allowed {
+		t.Fatalf("count body with context_management denied: %+v", r)
+	}
+	if r := s.Check("anthropic-messages", nil, cred, []byte(msgBody(`,"temperature":"hot"`))); r.Allowed {
+		t.Fatalf("a temperature that is not a number was allowed")
 	}
 }
 
@@ -129,7 +141,9 @@ func denyCases() []denyCase {
 		// Fields.
 		{"container", m, msgBody(`,"container":"c1"`), ReasonServerSideField, "container"},
 		{"container count", c, `{"model":"m","messages":[],"container":{"id":"c"}}`, ReasonServerSideField, "container"},
-		{"unknown field", m, msgBody(`,"mcp_servers":[]`), ReasonUnknownField, "mcp_servers"},
+		{"unknown field", m, msgBody(`,"made_up_field":[]`), ReasonUnknownField, "made_up_field"},
+		{"mcp servers", m, msgBody(`,"mcp_servers":[]`), ReasonServerSideField, "mcp_servers"},
+		{"mcp servers count", c, `{"model":"m","messages":[],"mcp_servers":[]}`, ReasonServerSideField, "mcp_servers"},
 		{"unknown field count", c, `{"model":"m","messages":[],"max_tokens":5}`, ReasonUnknownField, "max_tokens"},
 		{"case differs", m, msgBody(`,"Tools":[{"type":"web_search_20250305"}]`), ReasonUnknownField, "Tools"},
 		{"missing max_tokens", m, `{"model":"m","messages":[]}`, ReasonMissingField, "max_tokens"},

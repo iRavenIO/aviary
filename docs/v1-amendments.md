@@ -1118,3 +1118,19 @@ and C48 (sign-in per agent). Plan: `docs/plans/premium-plan.md`, phase A.
 Reason: the owner's first test of the stage 4 build. The person's confirm before a token is
 stored is replaced by the rule above, after an independent review: the command and the token
 prefix come from the agent's definition, and a cut or an example token must not be stored.
+
+### C52. The request schema follows Claude Code 2.1 (spec 7.9; C12)
+
+Found by the owner on 5 December 2026: a run in `allowlist` mode refused Claude Code 2.1.332
+with `field context_management (unknown field)`, which Claude Code shows as "Please run
+/login". The sign-in was not at fault.
+
+Change: `anthropic-messages` allows `context_management`, `temperature`, `top_k` and `top_p`
+(the last three as numbers); `anthropic-count-tokens` allows `context_management`. Both name
+`mcp_servers` as a denied field. `checkedOn` is 5 December 2026.
+
+Reason: `context_management` tells the model host which old tool results and thinking to
+drop; it names no host and starts no tool on the server. The sampling fields are numbers.
+`mcp_servers` makes the model host call a server the request names, a way out that passes no
+rule of Aviary, so it is refused by name and not as an unknown field. Amendment C12 (open
+mode) stays until the rule `anthropic-account` exists.

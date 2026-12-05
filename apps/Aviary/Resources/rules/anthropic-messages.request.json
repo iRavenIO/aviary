@@ -1,6 +1,6 @@
 {
   "id": "anthropic-messages",
-  "checkedOn": "2026-12-02",
+  "checkedOn": "2026-12-05",
   "method": "POST",
   "path": "/v1/messages",
   "fields": {
@@ -8,6 +8,7 @@
     "messages": { "type": ["array"], "required": true, "check": "messages" },
     "model": { "type": ["string"], "required": true },
     "cache_control": {},
+    "context_management": {},
     "diagnostics": {},
     "inference_geo": {},
     "metadata": {},
@@ -17,11 +18,14 @@
     "stop_sequences": { "type": ["array"], "items": "string" },
     "stream": { "type": ["boolean"] },
     "system": { "type": ["string", "array"], "check": "system" },
+    "temperature": { "type": ["number"] },
     "thinking": {},
     "tool_choice": {},
-    "tools": { "type": ["array"], "check": "tools" }
+    "tools": { "type": ["array"], "check": "tools" },
+    "top_k": { "type": ["number"] },
+    "top_p": { "type": ["number"] }
   },
-  "deniedFields": ["container"],
+  "deniedFields": ["container", "mcp_servers"],
   "contentBlocks": {
     "allowed": [
       "text",

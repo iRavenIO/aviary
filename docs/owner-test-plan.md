@@ -1698,7 +1698,10 @@ Install the new build first: `make install-preview`.
 | 29.9 | "Sign in", then "Cancel" while the command runs | The terminal closes. Nothing is stored |
 | 29.10 | Remove the app's preference and open Setup: `defaults delete com.iraven.aviary.preview aviary.setup.agent` (the bundle id of your install), then Aviary, Setup | The first step is "Choose your agent". The image step and the credential step say "Choose your agent first." until you press "Use Claude Code" |
 | 29.11 | Look at the sidebar | Dashboard, Runs, Review, Images, Settings. No "COMING SOON", no Gateway, no Timeline |
+| 29.12 | Quit Aviary, `make install-preview`, start a run without `--net open` (profile `strict`), type a prompt | Claude Code answers. No "Please run /login", no `field context_management (unknown field)` (amendment C52) |
 
 Not verified: every step above in the real app and a real terminal. The picker's key reading
 was tested as a state machine, not at a real terminal. `claude setup-token` was not run. The
-bundle id in step 29.10 was not checked against the installed preview.
+bundle id in step 29.10 was not checked against the installed preview. Step 29.12: the
+schema was tested with built bodies, not with a real request of Claude Code; another new
+field would be refused the same way, and the message names it.

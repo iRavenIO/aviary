@@ -1,12 +1,13 @@
 {
   "id": "anthropic-count-tokens",
-  "checkedOn": "2026-12-02",
+  "checkedOn": "2026-12-05",
   "method": "POST",
   "path": "/v1/messages/count_tokens",
   "fields": {
     "messages": { "type": ["array"], "required": true, "check": "messages" },
     "model": { "type": ["string"], "required": true },
     "cache_control": {},
+    "context_management": {},
     "output_config": {},
     "speed": {},
     "system": { "type": ["string", "array"], "check": "system" },
@@ -14,7 +15,7 @@
     "tool_choice": {},
     "tools": { "type": ["array"], "check": "tools" }
   },
-  "deniedFields": ["container"],
+  "deniedFields": ["container", "mcp_servers"],
   "contentBlocks": {
     "allowed": [
       "text",

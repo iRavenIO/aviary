@@ -90,6 +90,24 @@ before its phase starts.
   B fit under the mark. At the mark the work stops as the rules say, unless the owner raises
   the mark for this plan.
 
+- **G11 The owner's second look (5 December 2026).** Kept as they are: the rows of the
+  Timeline and the list of the Network tab. Changed in phase B:
+  - The map of the Network tab is Preen's map, with its style and its motion.
+  - The Terminal tab: the terminal fills its tab in one framed card; no loose strip around it.
+  - Every field has a border and a focus ring; no bare field on the ground colour (Settings
+    tab, session panel, "Allow host").
+  - The session panel shows nothing that the Settings tab already holds, or shows it as a
+    closed group. Always in view at the top: the model, the context use and the effort.
+  - Effort is a level bar of steps, green at the low end, blue at the normal step, red at
+    the high end.
+  - The model row carries a cost mark (a colour and a factor such as 2x or 10x against the
+    agent's cheapest model) when the agent's definition or API gives prices; no mark when it
+    does not.
+- **G12 Faults of the second look.** A6: "The Mac's copy changed after this run started" is
+  written again every few seconds; it becomes one row that is updated, and build output is
+  not counted. A7: "Remote managed settings failed to load (403)" is a call of Claude Code
+  with no rule; it waits for the rule `anthropic-account` (amendment B13).
+
 ## 3. Phases
 
 Each task is one package and about five files. A phase ends with its package tests, one full
@@ -103,6 +121,7 @@ gate, new render images where the app changed, the test plan section, and a repo
 | A2 | CLI choices by arrow keys with a highlighted row (the first part of the terminal module of D). Enter picks, Esc leaves; numbers still work; no terminal: the plain list of today |
 | A3 | App sign-in: one flow. "Sign in" runs the command; when a token is found it is stored at once, the terminal closes, and the row reads "Signed in with Claude subscription" with "Sign out". "Paste a token instead" is a link that opens the one field. No second pair of buttons |
 | A4 | The way "Use the Claude Code sign-in of this Mac" (G5) as a link to Claude Code's Keychain item: A4a the amendment and the daemon's reader with its refresh rule, A4b the way in the definition, the app and the CLI, A4c review and the owner's test of the macOS prompt |
+| A6 | The request schema follows Claude Code 2.1 (`context_management`; amendment C52), done 5 December. The notice of changed files on the Mac as one row (G12) |
 | A5 | Setup asks for the agent first (G6, the question only; one agent today, so the choice is shown and stored). Gateway and the "Coming soon" group leave the sidebar |
 
 ### Phase B: the look (9 tasks, 600,000 to 800,000 tokens)
@@ -113,6 +132,7 @@ Stages D1 to D6 of `docs/plans/design-refresh-plan.md`, with the sidebar of G2, 
 |---|---|
 | B+1 | One loading view and one progress view in the design system (G9), used by image build, run start, sign-in, apply, delete |
 | B+2 | A pass over every action of the app for G9: no button without a busy state and an end line |
+| B+3 | The run detail of G11: the Terminal tab's frame, fields with borders, the session panel with model, context use and the effort bar on top and the rest in closed groups, the cost mark of the model, Preen's map |
 
 ### Phase C: pages for all agents (6 tasks, about 500,000 tokens)
 
