@@ -95,25 +95,33 @@ struct DashboardPage: View {
             StatTileItem(
                 "Running", value: "\(runningCount)",
                 detail: startingCount > 0 ? "\(startingCount) starting" : nil,
-                tone: runningCount > 0 ? Color.av.stateRunning : nil),
+                tone: runningCount > 0 ? Color.av.stateRunning : nil, symbol: "play.fill",
+                tint: .teal),
             StatTileItem(
                 "On standby", value: "\(standbyCount)",
-                tone: standbyCount > 0 ? Color.av.statePaused : nil),
+                tone: standbyCount > 0 ? Color.av.statePaused : nil, symbol: "pause.fill",
+                tint: .indigo),
             StatTileItem(
                 "Changes to review", value: "\(changesToReview)",
                 detail: runsWithChanges.isEmpty ? nil : Self.inRuns(runsWithChanges.count),
-                tone: changesToReview > 0 ? Color.av.accentChart : nil),
+                tone: changesToReview > 0 ? Color.av.accentChart : nil,
+                symbol: "checkmark.circle", tint: .orange),
             StatTileItem(
-                "Free disk", value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown"
-            ),
+                "Free disk",
+                value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown",
+                symbol: "internaldrive", tint: .slate),
         ]
         if let used = runDiskBytes {
-            items.append(StatTileItem("Used by runs", value: Formatting.byteSize(used)))
+            items.append(
+                StatTileItem(
+                    "Used by runs", value: Formatting.byteSize(used), symbol: "externaldrive",
+                    tint: .brown))
         }
         items.append(
             StatTileItem(
                 "Runs", value: "\(model.runs.count)",
-                detail: endedCount > 0 ? "\(endedCount) ended" : nil))
+                detail: endedCount > 0 ? "\(endedCount) ended" : nil,
+                symbol: "square.stack.3d.up", tint: .violet))
         return items
     }
 
@@ -160,7 +168,9 @@ struct DashboardPage: View {
                 }
             }
         } accessory: {
-            if !model.runs.isEmpty { CardLink("Show all") { open(.runs) } }
+            if !model.runs.isEmpty {
+                Button("Show all") { open(.runs) }.buttonStyle(.chip)
+            }
         }
     }
 
@@ -185,14 +195,16 @@ struct DashboardPage: View {
             if runsWithChanges.isEmpty {
                 EmptyNote(Self.noChangesSentence)
             } else {
-                VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(runsWithChanges.prefix(Self.recentCount), id: \.run.id) { entry in
                         changeRow(entry.run, chip: entry.chip)
                     }
                 }
             }
         } accessory: {
-            if !runsWithChanges.isEmpty { CardLink("Open Review") { open(.review) } }
+            if !runsWithChanges.isEmpty {
+                Button("Open Review") { open(.review) }.buttonStyle(.chip)
+            }
         }
     }
 
@@ -215,7 +227,7 @@ struct DashboardPage: View {
                     RunsRowMapper.changeStatus(chip), toReview: chip.toReview,
                     applied: chip.applied)
             }
-            .contentShape(Rectangle())
+            .rowCardFrame()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
@@ -305,7 +317,7 @@ struct DashboardPage: View {
                     .readableLine()
                 if !baseImageRows.isEmpty { KeyValueTable(rows: baseImageRows) }
                 if let action = baseImageAction {
-                    CardLink(action) { open(.images) }
+                    Button(action) { open(.images) }.buttonStyle(.secondaryPill)
                 }
             }
         }
@@ -426,29 +438,37 @@ struct DashboardPage: View {
                     .foregroundStyle(Color.av.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .readableLine()
-                HStack(spacing: Tokens.Spacing.m) {
+                HStack(spacing: Tokens.Spacing.s) {
+                    // The command in a framed mono field, the copy pill beside it.
                     Text(model.displayCommand)
                         .avStyle("mono")
                         .foregroundStyle(Color.av.textPrimary)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Spacer(minLength: 0)
+                        .padding(.horizontal, Tokens.Spacing.s)
+                        .padding(.vertical, Tokens.Spacing.xs)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            Color.av.bgRaised,
+                            in: RoundedRectangle(
+                                cornerRadius: Tokens.Radius.row, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
+                                .strokeBorder(Color.av.separator, lineWidth: PageLayout.cardBorder)
+                        )
                     Button {
                         let board = NSPasteboard.general
                         board.clearContents()
                         board.setString(model.displayCommand, forType: .string)
                     } label: {
                         Label("Copy", systemImage: "doc.on.doc")
-                            .avStyle("bodyStrong")
-                            .foregroundStyle(Color.av.accentChart)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.secondaryPill)
+                    .fixedSize()
                     .accessibilityLabel("Copy the command")
                 }
-                .padding(Tokens.Spacing.s)
-                .background(
-                    Color.av.bgRaised, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
             }
         }
     }

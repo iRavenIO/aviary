@@ -1,19 +1,28 @@
 import SwiftUI
 
-/// One number of a page's first row (ruling G4): a label, the number in the `metric` style and
-/// an optional line under it. A tone colours a dot beside the label; the colour only repeats it.
+/// One number of a page's first row (ruling G4): a label, the number in the rounded bold
+/// `metric` style and an optional line under it. A tone colours a dot beside the label; the
+/// colour only repeats it. An optional icon tile (design refresh plan, section 3.4) shows what
+/// the number is about: its tint means a category, never a status.
 public struct StatTileItem: Identifiable, Sendable {
     public var id: String { label }
     public let label: String
     public let value: String
     public let detail: String?
     public let tone: Color?
+    public let symbol: String?
+    public let tint: CategoryTint?
 
-    public init(_ label: String, value: String, detail: String? = nil, tone: Color? = nil) {
+    public init(
+        _ label: String, value: String, detail: String? = nil, tone: Color? = nil,
+        symbol: String? = nil, tint: CategoryTint? = nil
+    ) {
         self.label = label
         self.value = value
         self.detail = detail
         self.tone = tone
+        self.symbol = symbol
+        self.tint = tint
     }
 
     /// What VoiceOver reads: "Running, 2" and the detail.
@@ -30,6 +39,9 @@ public struct StatTile: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             HStack(spacing: Tokens.Spacing.xs + ComponentMetrics.tightPadding) {
+                if let symbol = item.symbol, let tint = item.tint {
+                    IconTile(symbol: symbol, tint: tint, size: .small)
+                }
                 if let tone = item.tone {
                     Circle().fill(tone)
                         .frame(
@@ -90,10 +102,16 @@ public struct StatTileRow: View {
 private struct StatTileGallery: View {
     var body: some View {
         StatTileRow([
-            StatTileItem("Running", value: "2", tone: Color.av.stateRunning),
-            StatTileItem("On standby", value: "1", tone: Color.av.statePaused),
-            StatTileItem("Changes to review", value: "12", detail: "in 1 run"),
-            StatTileItem("Free disk", value: "57 GB"),
+            StatTileItem(
+                "Running", value: "2", tone: Color.av.stateRunning, symbol: "play.fill",
+                tint: .teal),
+            StatTileItem(
+                "On standby", value: "1", tone: Color.av.statePaused, symbol: "pause.fill",
+                tint: .indigo),
+            StatTileItem(
+                "Changes to review", value: "12", detail: "in 1 run", symbol: "checkmark.circle",
+                tint: .orange),
+            StatTileItem("Free disk", value: "57 GB", symbol: "internaldrive", tint: .slate),
         ])
     }
 }

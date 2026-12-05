@@ -87,7 +87,7 @@ struct DashboardRunTable: View {
             .padding(.horizontal, Tokens.Spacing.s)
             .padding(.vertical, Tokens.Spacing.xs)
             .frame(minHeight: Tokens.RowHeight.sidebarActiveRun)
-            .contentShape(Rectangle())
+            .modifier(DashboardRowHover())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -139,6 +139,22 @@ struct DashboardRunTable: View {
         if let size = run.diskBytes { parts.append(Formatting.byteSize(size) + " on disk") }
         parts.append(RunsRowMapper.changeText(chip))
         return parts.joined(separator: ", ")
+    }
+}
+
+/// A row of the table lights up under the pointer (design refresh plan, section 3.4) with
+/// the row card's quiet fill and radius, and keeps the table's own density.
+private struct DashboardRowHover: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
+        content
+            .background(hovered ? Color.av.rowHover : Color.clear, in: shape)
+            .contentShape(shape)
+            .onHover { hovered = $0 }
+            .animation(.av(Tokens.Motion.hover, reduceMotion: reduceMotion), value: hovered)
     }
 }
 

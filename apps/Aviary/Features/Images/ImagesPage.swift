@@ -24,12 +24,9 @@ struct ImagesPage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
             PageTitleRow("Images", subtitle: subtitle)
                 .padding(.bottom, Tokens.Spacing.s)
+            // Ruling G9: an action ends with one line that says what happened.
             if let error = model.actionError {
-                Text(error)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.errorWord)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                ResultLine(text: error, tone: .failure)
             }
             if showsEmptyState {
                 emptyState
@@ -38,7 +35,14 @@ struct ImagesPage: View {
                 baseCard
                 if model.isBuilding || !model.buildLog.isEmpty {
                     SectionCard("Build log") {
-                        BuildLogView(lines: model.buildLog)
+                        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+                            // Ruling G9: the build says what it is doing. The daemon sends
+                            // no list of steps, so a spinner with one sentence, not a bar.
+                            if model.isBuilding {
+                                LoadingStateView(sentence: Self.buildingSentence)
+                            }
+                            BuildLogView(lines: model.buildLog)
+                        }
                     }
                 }
                 projectList
@@ -46,6 +50,8 @@ struct ImagesPage: View {
         }
         .pageColumn()
     }
+
+    static let buildingSentence = "Building the base image."
 
     private var subtitle: String {
         "The Linux images that runs start from. Aviary builds a project image when a run needs one."
@@ -59,14 +65,18 @@ struct ImagesPage: View {
         return [
             StatTileItem(
                 "Base image", value: baseValue, detail: baseDetail,
-                tone: base.map { Color.av.tone(baseTone($0)) }),
+                tone: base.map { Color.av.tone(baseTone($0)) }, symbol: "shippingbox", tint: .blue),
             StatTileItem(
                 "Base image size",
-                value: base?.sizeBytes.map { Formatting.byteSize($0) } ?? "None"),
-            StatTileItem("Project images", value: "\(model.projectImages.count)"),
+                value: base?.sizeBytes.map { Formatting.byteSize($0) } ?? "None",
+                symbol: "scalemass", tint: .sky),
             StatTileItem(
-                "Free disk", value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown"
-            ),
+                "Project images", value: "\(model.projectImages.count)",
+                symbol: "square.stack.3d.up", tint: .indigo),
+            StatTileItem(
+                "Free disk",
+                value: model.freeDiskBytes.map { Formatting.byteSize($0) } ?? "Unknown",
+                symbol: "internaldrive", tint: .slate),
         ]
     }
 
@@ -92,18 +102,30 @@ struct ImagesPage: View {
 
     private var emptyState: some View {
         SectionCard("Base image") {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-                // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
+            VStack(spacing: Tokens.Spacing.s) {
                 if let state = model.baseState { BaseStateLabel(state: state) }
-                EmptyNote("No Linux base image yet. Aviary needs one to start runs.")
+                // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
+                EmptyStateView(
+                    symbol: "shippingbox", tint: .blue, title: "Base image",
+                    message: "No Linux base image yet. Aviary needs one to start runs.",
+                    actionTitle: "Build Image", busy: model.isBuilding,
+                    action: { Task { await model.buildBase() } }
+                )
+                .disabled(!model.isBuilding && !model.service.isRunning)
                 if model.showsAutoRebuildOff {
                     // Ruling L8: the app starts no base build by itself when the key is off.
                     Text(AppModel.autoRebuildOffText)
                         .avStyle("caption")
                         .foregroundStyle(Color.av.textSecondary)
+                        .multilineTextAlignment(.center)
                 }
-                buildControls(title: "Build Image")
+                if let free = model.freeDiskBytes {
+                    Text("\(Formatting.byteSize(free)) free")
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
             }
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -134,15 +156,12 @@ struct ImagesPage: View {
                 }
                 if let base = model.baseImage, base.version > 0 { imageTable(base) }
                 buildControls(title: baseButtonTitle)
+                // Ruling G9: the action ends with one line that says what happened.
                 if let error = model.baseBuildError {
-                    Text(error)
-                        .avStyle("body")
-                        .foregroundStyle(Color.av.errorWord)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ResultLine(text: error, tone: .failure)
                 }
-                if let text = lastBuildText {
-                    Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                if let ended = lastBuild {
+                    ResultLine(text: ended.text, tone: ended.tone)
                 }
             }
         }
@@ -158,10 +177,10 @@ struct ImagesPage: View {
     /// a second request would only join the running build.
     @ViewBuilder private func buildControls(title: String) -> some View {
         HStack(spacing: Tokens.Spacing.m) {
+            // A busy pill takes no second click and keeps its full colour.
             Button(title) { Task { await model.buildBase() } }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.av.accent)
-                .disabled(model.isBuilding || !model.service.isRunning)
+                .buttonStyle(.primaryPill(busy: model.isBuilding))
+                .disabled(!model.isBuilding && !model.service.isRunning)
             if let free = model.freeDiskBytes {
                 Text("\(Formatting.byteSize(free)) free")
                     .avStyle("caption")
@@ -170,9 +189,16 @@ struct ImagesPage: View {
         }
     }
 
-    private var lastBuildText: String? {
+    /// How the last build ended, with the tone of its result line.
+    private var lastBuild: (text: String, tone: ResultLine.Tone)? {
         guard !model.isBuilding, let build = model.baseBuild else { return nil }
-        return BaseBuildText.ended(build)
+        let tone: ResultLine.Tone
+        switch build.state {
+        case .succeeded: tone = .success
+        case .failed, .interrupted: tone = .failure
+        case .cancelled, .queued, .running: tone = .neutral
+        }
+        return (BaseBuildText.ended(build), tone)
     }
 
     // MARK: Project images
@@ -183,10 +209,8 @@ struct ImagesPage: View {
                 // Spec is silent: the text. Project images are built at run start (S8).
                 EmptyNote("Project images appear here after a run builds one.")
             } else {
-                VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-                    ForEach(Array(model.projectImages.enumerated()), id: \.offset) {
-                        index, image in
-                        if index > 0 { Divider().overlay(Color.av.separator) }
+                VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                    ForEach(Array(model.projectImages.enumerated()), id: \.offset) { _, image in
                         projectEntry(image)
                     }
                 }
@@ -206,6 +230,11 @@ struct ImagesPage: View {
             }
             imageTable(image)
         }
+        // A row card with its status chip; it takes no click, so it does not light up.
+        .rowCardFrame(interactive: false)
+        .background(
+            Color.av.bgRaised,
+            in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous))
     }
 
     // MARK: Shared pieces
