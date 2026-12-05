@@ -125,6 +125,14 @@ struct StoredEvents: EventReading {
         }
     }
 
+    func allEvents(_ request: AllEventsRequest) async throws(AviaryError) -> AllEventsPage {
+        do {
+            return try await database.read { try $0.allEventsPage(request) }
+        } catch {
+            throw Self.failure(error)
+        }
+    }
+
     func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage {
         do {
             guard

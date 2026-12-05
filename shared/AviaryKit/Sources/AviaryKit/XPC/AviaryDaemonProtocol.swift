@@ -379,6 +379,14 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ blob: Data?, _ error: Data?) -> Void
     )
 
+    /// `allEvents(AllEventsRequest) -> AllEventsPage`: one page of the events of all runs,
+    /// newest first, with totals per agent on a first page that asks for them. Read only.
+    /// Protocol 25.
+    func allEvents(
+        request: Data,
+        reply: @escaping @Sendable (_ page: Data?, _ error: Data?) -> Void
+    )
+
     /// `networkCoverage(runId) -> NetworkCoverage`: the counts of the coverage strip.
     func networkCoverage(
         runId: String,

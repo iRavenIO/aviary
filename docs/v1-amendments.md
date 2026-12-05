@@ -1217,3 +1217,32 @@ Reason: one frame for both apps; the content stays the product.
 
 Not exercised: the live window (materials, hover, motion, Reduce Motion, focus rings) and
 VoiceOver. They are in the owner's test plan.
+
+### C56. The call `allEvents`: the events of all runs (spec 10; premium plan C1)
+
+Found: the pages for all agents (Activity, Network) need the events of every run in one
+list. The protocol had the events of one run only.
+
+Change: protocol version 25 adds the read-only call `allEvents`.
+
+- Request `AllEventsRequest`, every filter optional: `from` and `to` (microseconds,
+  inclusive), `agentId`, `projectId` (1 to 128 bytes each), `kinds` (at most 32),
+  `networkOnly` (the kinds `net`, `dns`, `blocked`), `limit` (default 200, at most 500),
+  `cursor` (at most 256 bytes), `totals`.
+- Answer `AllEventsPage`: `items`, newest first, each with the `event` in the form of the
+  call `events` and the run's `agentId`, `projectId` and `title`; `nextCursor` or none;
+  `totals` on a first page that asks for them.
+- A total `AgentTotals`: `agentId`, `runs`, `requests` (the count of `net` events),
+  `inputTokens`, `outputTokens`, `costUsd` (sums over the `context` events; absent when no
+  event carried the value). Totals follow the time range, the agent and the project, not
+  `kinds` or `networkOnly`. Cache tokens are not part of them.
+- The cursor names the last event of a page and holds a fingerprint of the filters. A cursor
+  that does not parse, belongs to other filters or names no event is refused; the answer
+  does not echo it. An unknown agent or project gives an empty page.
+- The daemon checks the request again in the store, binds every value as a parameter and
+  keeps the byte cap of `events` for a page.
+
+Reason: one paged query in the daemon, not one call per run from each client.
+
+Known limits: the table has no index on the time of an event, so a page scans it. Unknown
+fields of the request are accepted, as in the other requests.

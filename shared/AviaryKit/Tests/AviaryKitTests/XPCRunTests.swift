@@ -301,6 +301,29 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    /// Answers one item and a cursor for a sound request; a request that breaks a rule is
+    /// refused with its violation.
+    func allEvents(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(AllEventsRequest.self, from: request)
+        let result: Result<AllEventsPage, AviaryError>
+        if let decoded, decoded.violation == nil {
+            let event = Event(
+                runId: RunID(ulid: ULID(value: 7)), id: 1, ts: 5, kind: .net,
+                source: .hostGateway, trust: .host, summary: "GET a", status: .ok)
+            result = .success(
+                AllEventsPage(
+                    items: [AllEventsItem(event: event, agentId: "a", projectId: "p")],
+                    nextCursor: "next",
+                    totals: decoded.totals ? [AgentTotals(agentId: "a", runs: 1, requests: 1)] : nil
+                ))
+        } else {
+            result = .failure(
+                decoded?.violation ?? AviaryError(.invalidState, message: "Bad request."))
+        }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
     func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let made = XPCEnvelope.reply(
             Result<ReportAdviceStepReply, AviaryError>.failure(

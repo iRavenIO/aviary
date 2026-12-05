@@ -371,6 +371,15 @@ protocol EventReading: Sendable {
     func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage
     func eventBlob(_ request: EventBlobRequest, run: RunID) async throws(AviaryError)
         -> EventBlobReply
+    /// One page of the events of all runs (premium plan task C1, protocol 25). `DaemonAPI`
+    /// has checked the request's fields; the store checks the cursor. Read only.
+    func allEvents(_ request: AllEventsRequest) async throws(AviaryError) -> AllEventsPage
+}
+
+extension EventReading {
+    func allEvents(_ request: AllEventsRequest) async throws(AviaryError) -> AllEventsPage {
+        throw UnavailableEvents.error
+    }
 }
 
 /// The Events methods before they are wired: each one answers that it is not available.

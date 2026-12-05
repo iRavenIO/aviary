@@ -1220,6 +1220,15 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // Checks: `EventRequests.allEvents`, then the cursor in the store. Read only. Protocol 25.
+    func allEvents(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> AllEventsPage in
+            let checked = try EventRequests.allEvents(request)
+            return try await services.events.allEvents(checked)
+        }
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> NetworkCoverage in

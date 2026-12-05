@@ -423,6 +423,18 @@ extension LiveDaemonClient: EventsClient {
     }
 }
 
+/// The query over the events of all runs, for the Activity and Network pages (premium plan
+/// task C1, protocol 25). Tests use a fake.
+public protocol AllEventsClient: Sendable {
+    func allEvents(_ request: AllEventsRequest) async throws -> AllEventsPage
+}
+
+extension LiveDaemonClient: AllEventsClient {
+    public func allEvents(_ request: AllEventsRequest) async throws -> AllEventsPage {
+        try await perform { try await $0.allEvents(request) }
+    }
+}
+
 /// The run's Settings tab (rulings L1, L2, protocol 16). Tests use a fake.
 public protocol RunSettingsClient: Sendable {
     /// The rows of one run, in the order of `RunSettingKey.allCases`.
