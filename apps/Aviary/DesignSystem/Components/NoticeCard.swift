@@ -1,7 +1,18 @@
 import SwiftUI
 
-/// A warning that stays on its page: a symbol, a title and a sentence, on a card whose edge
-/// takes the warning's colour. It has no close control.
+/// The sizes a notice reads (Preen's `Banner`).
+enum NoticeMetrics {
+    static let radius = Tokens.Radius.row
+    // Spec is silent: Preen's banner fills with 12% of its colour and edges with 40%.
+    static let fillOpacity = 0.12
+    static let edgeOpacity = 0.4
+    static let edgeWidth = 1.0
+    static let horizontalPadding = Tokens.Spacing.m
+    static let verticalPadding = Tokens.Spacing.s + ComponentMetrics.tightPadding
+}
+
+/// A warning that stays on its page: a symbol, a title and a sentence, on a banner with a
+/// faint fill and an edge in the warning's colour. It has no close control.
 public struct NoticeCard: View {
     let title: String
     let message: String
@@ -16,6 +27,7 @@ public struct NoticeCard: View {
     }
 
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: NoticeMetrics.radius, style: .continuous)
         HStack(alignment: .top, spacing: Tokens.Spacing.m) {
             Image(systemName: symbol)
                 .foregroundStyle(tone)
@@ -31,7 +43,19 @@ public struct NoticeCard: View {
                     .readableLine()
             }
         }
-        .pageCard(border: tone)
+        .padding(.horizontal, NoticeMetrics.horizontalPadding)
+        .padding(.vertical, NoticeMetrics.verticalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                shape.fill(Color.av.bgCard)
+                shape.fill(tone.opacity(NoticeMetrics.fillOpacity))
+            }
+        }
+        .overlay(
+            shape.strokeBorder(
+                tone.opacity(NoticeMetrics.edgeOpacity), lineWidth: NoticeMetrics.edgeWidth)
+        )
         .accessibilityElement(children: .combine)
     }
 }
