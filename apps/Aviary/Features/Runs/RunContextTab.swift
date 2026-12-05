@@ -63,17 +63,11 @@ struct RunContextTab: View {
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content)
         -> some View
     {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text(title)
-                .avStyle("bodyStrong")
-                .foregroundStyle(Color.av.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        SectionCard(title) {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 content()
             }
-            .padding(Tokens.Spacing.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
         }
     }
 
@@ -276,7 +270,7 @@ struct RunContextTab: View {
                         Button(ContextSuggestionText.undoTitle) {
                             Task { await advice?.undo(applied) }
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.secondaryPill)
                     }
                     caption(ContextSuggestionText.undoHint, color: Color.av.textSecondary)
                 }
@@ -287,6 +281,7 @@ struct RunContextTab: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .rowCardFrame(interactive: false)
             .accessibilityElement(children: .contain)
         }
     }
@@ -335,7 +330,7 @@ struct RunContextTab: View {
                                 }
                             }
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.primaryPill(busy: settings.savingKey == .contextSize))
                         .disabled(
                             advice == nil || settings.savingKey != nil || applyState != .enabled
                         )
@@ -345,7 +340,7 @@ struct RunContextTab: View {
                         Button(ContextSuggestionText.dismiss) {
                             Task { await advice?.dismiss(row.suggestion) }
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.secondaryPill)
                         .disabled(advice == nil)
                         .accessibilityLabel("\(ContextSuggestionText.dismiss): \(row.proposal)")
                     }
@@ -355,7 +350,7 @@ struct RunContextTab: View {
                 caption(reason, color: Color.av.textSecondary)
             }
         }
-        .padding(.vertical, Tokens.Spacing.xs)
+        .rowCardFrame(interactive: false)
     }
 
     /// The action of an accepted suggestion; true when it succeeded (review L1).
@@ -408,13 +403,13 @@ struct RunContextTab: View {
                     Button(ContextCommandText.compact) {
                         Task { await type(.compact, shown: command) }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill(busy: sending))
                     .disabled(compact != .enabled || sending)
                     .help(ContextCommandText.compactHelp(command))
                 }
                 if let command = commands.clear, clear != .hidden {
                     Button(ContextCommandText.clear) { confirmClear = true }
-                        .controlSize(.small)
+                        .buttonStyle(.secondaryPill)
                         .disabled(clear != .enabled || sending)
                         .confirmationDialog(
                             ContextCommandText.clearTitle, isPresented: $confirmClear
@@ -443,7 +438,7 @@ struct RunContextTab: View {
                 Button(ContextSuggestionText.exportTitle) {
                     Task { await export(advice) }
                 }
-                .controlSize(.small)
+                .buttonStyle(.secondaryPill)
                 .disabled(!advice.hasDaemon)
                 if let exportNote { caption(exportNote, color: Color.av.textSecondary) }
             }
@@ -534,8 +529,8 @@ struct RunContextTab: View {
                             get: { sizeDrafts[item.key] ?? current },
                             set: { sizeDrafts[item.key] = $0 })
                     )
-                    .textFieldStyle(.roundedBorder)
                     .font(Font.av(Tokens.textStyle("mono")))
+                    .aviaryField()
                     .frame(width: 120)
                     .accessibilityLabel(item.title)
                     Button(RunSettingsText.save) {
@@ -545,7 +540,7 @@ struct RunContextTab: View {
                             if model.rowErrors[item.key] == nil { sizeDrafts[item.key] = nil }
                         }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill(busy: model.savingKey == item.key))
                     .disabled(busy || value == nil || value == current)
                 }
             }
@@ -572,7 +567,7 @@ struct RunContextTab: View {
                         if model.rowErrors[item.key] == nil { percentDrafts[item.key] = nil }
                     }
                 }
-                .controlSize(.small)
+                .buttonStyle(.secondaryPill(busy: model.savingKey == item.key))
                 .disabled(busy || draft == current)
             }
         case .choice(let options, let selection):
@@ -616,10 +611,15 @@ struct ContextNowMeter: View {
                         .foregroundStyle(fill)
                 }
             }
-            bar
+            if let segments {
+                SegmentedMeterBar(segments: segments, limit: 1, marks: marks)
+            } else {
+                bar
+            }
             Text(verbatim: detail)
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
+            if let legend { MeterLegend(segments: legend) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Context in use")
@@ -630,6 +630,48 @@ struct ContextNowMeter: View {
         guard let tokens = series.tokens else { return SessionText.notReported }
         guard let mark = series.fullMark else { return SessionText.tokens(tokens) }
         return ContextTabText.detail(tokens: tokens, of: mark)
+    }
+
+    /// The warn and act marks, as parts of the bar, when the run knows its full mark.
+    private var marks: [Double] {
+        guard series.fullMark != nil else { return [] }
+        return [Double(series.marks.warnAt) / 100, Double(series.marks.actAt) / 100]
+    }
+
+    /// The segments of the bar (Preen's segmented bar, design refresh plan section 3.4): each
+    /// part of the newest request at its share of the context in use, so together they fill
+    /// the bar as far as the plain bar did. Nil without parts or without a full mark.
+    private var segments: [MeterSegment]? {
+        guard let rows = series.parts?.rows, !rows.isEmpty, let fraction = series.fraction
+        else { return nil }
+        return rows.map { row in
+            MeterSegment(
+                id: row.label, name: row.label, value: row.share * fraction,
+                tint: ContextSplitView.tint(row.kind), figure: figure(row))
+        }
+    }
+
+    /// The legend: every part with its figure, then the free space when it is known.
+    private var legend: [MeterSegment]? {
+        guard let rows = series.parts?.rows, !rows.isEmpty else { return nil }
+        var items = rows.map { row in
+            MeterSegment(
+                id: row.label, name: row.label, value: row.share,
+                tint: ContextSplitView.tint(row.kind), figure: figure(row))
+        }
+        if let tokens = series.tokens, let mark = series.fullMark, mark > tokens {
+            let free = ContextPart.Kind.free
+            items.append(
+                MeterSegment(
+                    id: free.label, name: free.label, value: 0, tint: nil,
+                    figure: SessionText.tokens(mark - tokens)))
+        }
+        return items
+    }
+
+    /// A part's figure: about its tokens when the request's tokens are known, else its share.
+    private func figure(_ row: ContextPartRow) -> String {
+        row.aboutTokens.map { "about " + SessionText.tokens($0) } ?? SessionText.percent(row.share)
     }
 
     private var spoken: String {

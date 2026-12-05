@@ -54,15 +54,17 @@ enum NetworkMapText {
 
 /// The map at the top of the Network tab: one dot per country, a line about the selected one, the
 /// count of connections that could not be placed, and the two captions. A click on a dot limits
-/// the table to that country; "Show all" clears it.
+/// the table to that country; "Show all" clears it. The section is one card, with Preen's map
+/// (ruling G11) inside; the map moves only while the run is live.
 struct NetworkMapSection: View {
     let model: RunNetworkModel
+    var live = false
     @State private var viewport = MapViewport()
     @State private var size = CGSize(width: 600, height: WorldMapView.height)
 
     var body: some View {
         let summary = model.map
-        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             let clusters = MapClustering.clusters(
                 dots: summary.dots, viewport: viewport, size: size)
             WorldMapView(
@@ -77,6 +79,7 @@ struct NetworkMapSection: View {
                 project: { [viewport] lon, lat, size in
                     viewport.project(longitude: lon, latitude: lat, in: size)
                 },
+                live: live,
                 onSelect: { id in
                     // A merged dot zooms in on its places; a single dot limits the table.
                     if let cluster = clusters.first(where: { $0.id == id }), !cluster.isSingle {
@@ -99,21 +102,23 @@ struct NetworkMapSection: View {
                 } label: {
                     Image(systemName: "plus")
                 }
+                .buttonStyle(.chip)
                 .accessibilityLabel("Zoom the map in")
                 Button {
                     viewport = viewport.zoomed(by: 0.5, in: size)
                 } label: {
                     Image(systemName: "minus")
                 }
+                .buttonStyle(.chip)
                 .accessibilityLabel("Zoom the map out")
                 Button("World") { viewport = MapViewport() }
+                    .buttonStyle(.chip)
                     .disabled(viewport.isWorld)
                 Text("Zoom changes only the view. Drag to move; Option and scroll to zoom.")
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textTertiary)
                 Spacer(minLength: 0)
             }
-            .controlSize(.small)
             if let chosen = summary.dots.first(where: { $0.code == model.placeFilter }) {
                 HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
                     Text(verbatim: NetworkMapText.detail(chosen))
@@ -121,7 +126,7 @@ struct NetworkMapSection: View {
                         .foregroundStyle(Color.av.textSecondary)
                         .textSelection(.enabled)
                     Button("Show all") { model.placeFilter = nil }
-                        .controlSize(.small)
+                        .buttonStyle(.secondaryPill)
                 }
             } else if summary.dots.isEmpty {
                 Text(NetworkMapText.empty)
@@ -159,5 +164,7 @@ struct NetworkMapSection: View {
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textTertiary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .pageCard()
     }
 }

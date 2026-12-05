@@ -16,7 +16,7 @@ struct RunContextFiles: View {
                     .foregroundStyle(Color.av.textPrimary)
                 Spacer(minLength: Tokens.Spacing.s)
                 Button(buttonTitle) { Task { await model.load() } }
-                    .controlSize(.small)
+                    .buttonStyle(.secondaryPill(busy: model.state == .loading))
                     .disabled(model.state == .loading)
             }
             content
@@ -76,7 +76,7 @@ struct RunContextFiles: View {
                 }
             }
         }
-        .padding(.vertical, Tokens.Spacing.xs)
+        .rowCardFrame(interactive: false)
     }
 
     private func fileRow(_ entry: ContextEntryListing, index: Int, file: ContextFileItem)
@@ -102,7 +102,7 @@ struct RunContextFiles: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.leading, Tokens.Spacing.m)
+        .rowCardFrame()
         .accessibilityLabel("\(name), \(SessionText.bytes(Int64(file.size)))")
     }
 
@@ -135,6 +135,7 @@ struct ContextFileSheet: View {
             HStack {
                 Spacer()
                 Button(ContextFilesText.close) { model.close() }
+                    .buttonStyle(.secondaryPill)
                     .keyboardShortcut(.cancelAction)
             }
         }

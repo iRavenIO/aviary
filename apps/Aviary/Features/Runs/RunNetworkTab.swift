@@ -29,7 +29,7 @@ struct RunNetworkTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             TraceRangeLine(range: trace?.timeRange, onShowAll: { trace?.clearRange() })
-            if model.hasMap { NetworkMapSection(model: model) }
+            if model.hasMap { NetworkMapSection(model: model, live: runActive) }
             AvScroll(.horizontal, showsIndicators: false) {
                 CoverageStrip(
                     counts: counts, selected: stripSelection,

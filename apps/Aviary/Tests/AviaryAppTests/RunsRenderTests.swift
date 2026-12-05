@@ -129,4 +129,37 @@ import Testing
         #expect(DiskUseText.caption(runs[2]) == nil)
         try render(rows, name: "runs-disk-use", scheme: scheme)
     }
+
+    /// The Network tab's map (ruling G11): Preen's land and points on Aviary's outline, in its
+    /// card, with an allowed place, a blocked place and a selected one. A still picture, so the
+    /// points are drawn at full breath and with no rings.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func networkMap(scheme: ColorScheme) async throws {
+        #expect(!GeoDataLoader.land.isEmpty)
+        let dots = [
+            WorldMapDot(
+                id: "US", longitude: -98, latitude: 39, weight: 1, hasBlocked: false,
+                label: "United States: 12 connections"),
+            WorldMapDot(
+                id: "DE", longitude: 10, latitude: 51, weight: 0.4, hasBlocked: false,
+                label: "Germany: 4 connections"),
+            WorldMapDot(
+                id: "RU", longitude: 60, latitude: 56, weight: 0.1, hasBlocked: true,
+                label: "Russia: 1 connection, 1 blocked"),
+            WorldMapDot(
+                id: "JP", longitude: 138, latitude: 36, weight: 0.2, hasBlocked: false,
+                label: "Japan: 2 connections"),
+        ]
+        let map = VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            WorldMapView(land: GeoDataLoader.land, dots: dots, selection: "DE", live: true)
+            Text(NetworkMapText.credit).avStyle("caption").foregroundStyle(Color.av.textTertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .pageCard()
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.av.bgWindow)
+        .environment(\.avStaticLayout, true)
+        try render(map, name: "network-map", scheme: scheme)
+    }
 }

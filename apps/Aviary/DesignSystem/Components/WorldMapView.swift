@@ -29,8 +29,9 @@ public struct WorldMapDot: Identifiable, Equatable, Sendable {
 public enum WorldMapGeometry {
     public static let minLatitude = -60.0
     public static let maxLatitude = 85.0
-    public static let minRadius = 3.5
-    public static let maxRadius = 16.0
+    /// Preen's point sizes (ruling G11): 2.5 pt for the smallest place, 10 pt for the largest.
+    public static let minRadius = 2.5
+    public static let maxRadius = 10.0
 
     /// The place of a point in a frame of `size`: the whole world fits, centred, with square
     /// degrees.
@@ -82,11 +83,89 @@ public enum WorldMapGeometry {
     }
 }
 
-/// A world map drawn from an outline, with one dot per country. About 220 pt high. A click on a
-/// dot calls `onSelect` with its id; the selected dot has a ring. Dots can be reached with
-/// VoiceOver, as a list of buttons.
+/// The motion of Preen's map (ruling G11), as pure functions of a dot's id and the time: each
+/// point breathes like a lamp on two slow sines of its own, and sends a soft ring at most every
+/// 4 seconds. Aviary's map has no time per request, so a live map rings each place in turn, at
+/// a period of 4 to 8 seconds from its id, instead of at each new request as Preen does.
+public enum WorldMapMotion {
+    /// The map redraws at most this often while it moves.
+    public static let frameInterval: TimeInterval = 1.0 / 30
+    /// The part of a point's radius that is always filled.
+    public static let core = 0.35
+    /// The glow: its radius over the point's, and its opacity.
+    public static let glowScale = 2.2
+    public static let glowOpacity = 0.18
+    /// A place sends at most one ring in this many seconds.
+    public static let ringEvery: TimeInterval = 4
+    /// A ring lives 1.4 to 2.2 seconds and grows to three times the point's radius.
+    public static let ringDurations: ClosedRange<Double> = 1.4...2.2
+    public static let ringGrowth = 3.0
+    public static let ringStartOpacity = 0.5
+
+    /// The FNV-1a hash (64 bits) of `key`'s UTF-8: stable from run to run, unlike `hashValue`.
+    public static func stableHash(_ key: String) -> UInt64 {
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in key.utf8 {
+            h ^= UInt64(b)
+            h = h &* 0x0000_0100_0000_01b3
+        }
+        return h
+    }
+
+    private static func part(_ hash: UInt64, _ shift: UInt64) -> Double {
+        Double((hash >> shift) & 0xFFFF) / 65535
+    }
+
+    /// How far a point has breathed in at `at`, 0 to 1: two slow sines whose periods (2.3 to
+    /// 3.7 and 5.1 to 7.9 seconds) and starts come from the key's hash, so no two points move
+    /// in step.
+    public static func breath(key: String, at: Date) -> Double {
+        let h = stableHash(key)
+        let p1 = 2.3 + 1.4 * part(h, 0)
+        let p2 = 5.1 + 2.8 * part(h, 16)
+        let s1 = 2 * Double.pi * part(h, 32)
+        let s2 = 2 * Double.pi * part(h, 48)
+        let t = at.timeIntervalSinceReferenceDate
+        let wave = 0.6 * sin(2 * .pi * t / p1 + s1) + 0.4 * sin(2 * .pi * t / p2 + s2)
+        return min(1, max(0, (wave + 1) / 2))
+    }
+
+    /// The radius a point is drawn at: `r · (0.45 + 0.55 · breath)`.
+    public static func drawnRadius(_ radius: Double, breath: Double) -> Double {
+        radius * (0.45 + 0.55 * min(1, max(0, breath)))
+    }
+
+    /// The ring of a place at `at`: its radius and opacity, or nil between two rings. The
+    /// period (4 to 8 seconds), the start and the life (1.4 to 2.2 seconds) come from the key.
+    public static func ring(key: String, radius: Double, at: Date) -> (
+        radius: Double, opacity: Double
+    )? {
+        guard radius > 0 else { return nil }
+        let h = stableHash(key)
+        let period = ringEvery * (1 + part(h, 8))
+        let life =
+            ringDurations.lowerBound
+            + (ringDurations.upperBound - ringDurations.lowerBound) * part(h, 24)
+        let shift = period * part(h, 40)
+        let t = (at.timeIntervalSinceReferenceDate + shift).truncatingRemainder(dividingBy: period)
+        let age = t < 0 ? t + period : t
+        guard age <= life else { return nil }
+        let progress = age / life
+        return (
+            radius + (radius * ringGrowth - radius) * progress, ringStartOpacity * (1 - progress)
+        )
+    }
+}
+
+/// Preen's world map (ruling G11), drawn from Aviary's outline: the land in a soft ink, and at
+/// each place a point that is brightest at its centre with a soft glow. While the map is live
+/// the points breathe and send soft rings; with Reduce Motion, in a still picture or when not
+/// live it stands still. A blocked place takes the warning colour. A click on a point calls
+/// `onSelect` with its id; the selected point has a ring. Pointing at a point shows its line.
+/// Points can be reached with VoiceOver, as a list of buttons.
 public struct WorldMapView: View {
     public static let height = 220.0
+    static let popoverWidth = 240.0
 
     let land: [[CGPoint]]
     let dots: [WorldMapDot]
@@ -98,14 +177,22 @@ public struct WorldMapView: View {
     let onZoom: (Double) -> Void
     /// A drag moves the view by this many points.
     let onPan: (CGSize) -> Void
+    /// True while the run is live: the points breathe and ring.
+    let live: Bool
     @State private var lastDrag = CGSize.zero
     @State private var hovering = false
     @State private var monitor: Any?
+    @State private var onScreen = false
+    @State private var pointing: WorldMapDot?
+    @State private var pointAt = CGPoint.zero
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.avStaticLayout) private var staticLayout
+    @Environment(\.colorScheme) private var scheme
 
     /// - Parameter land: rings of (longitude, latitude) points; filled with the even-odd rule.
     public init(
         land: [[CGPoint]], dots: [WorldMapDot], selection: String? = nil,
-        project: ((Double, Double, CGSize) -> CGPoint)? = nil,
+        project: ((Double, Double, CGSize) -> CGPoint)? = nil, live: Bool = false,
         onSelect: @escaping (String) -> Void = { _ in },
         onZoom: @escaping (Double) -> Void = { _ in }, onPan: @escaping (CGSize) -> Void = { _ in }
     ) {
@@ -113,40 +200,24 @@ public struct WorldMapView: View {
         self.dots = dots
         self.selection = selection
         self.project = project ?? { WorldMapGeometry.point(longitude: $0, latitude: $1, in: $2) }
+        self.live = live
         self.onSelect = onSelect
         self.onZoom = onZoom
         self.onPan = onPan
     }
 
+    /// Still with Reduce Motion, in a still picture, off screen, or when not live.
+    private var still: Bool { reduceMotion || staticLayout || !live || dots.isEmpty }
+
     public var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            Canvas { context, size in
-                var path = Path()
-                for ring in land where ring.count >= 3 {
-                    for (index, p) in ring.enumerated() {
-                        let place = project(p.x, p.y, size)
-                        if index == 0 { path.move(to: place) } else { path.addLine(to: place) }
-                    }
-                    path.closeSubpath()
-                }
-                // Map tokens of amendment C40 (ruling L12): the 1 pt border and the dot's
-                // full-colour stroke reach 3:1 against what is behind them in both modes.
-                context.fill(path, with: .color(Color.av.mapLand), style: FillStyle(eoFill: true))
-                context.stroke(path, with: .color(Color.av.mapBorder), lineWidth: 1)
-                for dot in dots {
-                    let center = project(dot.longitude, dot.latitude, size)
-                    let r = WorldMapGeometry.radius(weight: dot.weight)
-                    let rect = CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
-                    let colour = dot.hasBlocked ? Color.av.relaxed : Color.av.mapDot
-                    context.fill(Path(ellipseIn: rect), with: .color(colour.opacity(0.75)))
-                    context.stroke(Path(ellipseIn: rect), with: .color(colour), lineWidth: 1)
-                    if dot.id == selection {
-                        let ring = rect.insetBy(dx: -3, dy: -3)
-                        context.stroke(
-                            Path(ellipseIn: ring), with: .color(Color.av.textPrimary),
-                            lineWidth: 1.5)
-                    }
+            TimelineView(
+                .animation(
+                    minimumInterval: WorldMapMotion.frameInterval, paused: still || !onScreen)
+            ) { timeline in
+                Canvas { context, size in
+                    draw(in: context, size: size, now: timeline.date)
                 }
             }
             .contentShape(Rectangle())
@@ -171,7 +242,30 @@ public struct WorldMapView: View {
             )
             .gesture(MagnifyGesture().onEnded { onZoom($0.magnification) })
             .onHover { hovering = $0 }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    let hit = WorldMapGeometry.hit(
+                        location, dots: dots, in: size, project: { project($0, $1, size) })
+                    pointing = hit
+                    if let hit { pointAt = project(hit.longitude, hit.latitude, size) }
+                case .ended:
+                    pointing = nil
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let dot = pointing {
+                    popover(dot)
+                        .offset(
+                            x: min(max(0, pointAt.x + 12), max(0, size.width - Self.popoverWidth)),
+                            y: min(max(0, pointAt.y + 8), max(0, size.height - 60))
+                        )
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .onAppear {
+                onScreen = true
                 // A scroll with Option held over the map zooms it; a plain scroll is left alone.
                 monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
                     guard hovering, event.modifierFlags.contains(.option) else { return event }
@@ -180,6 +274,7 @@ public struct WorldMapView: View {
                 }
             }
             .onDisappear {
+                onScreen = false
                 if let monitor { NSEvent.removeMonitor(monitor) }
                 monitor = nil
             }
@@ -192,8 +287,92 @@ public struct WorldMapView: View {
             }
         }
         .frame(height: Self.height)
-        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.card))
+    }
+
+    /// Preen's land: a soft ink of the text colour, 6 percent in light and 11 in dark, with
+    /// no border.
+    private var landColour: Color {
+        Color.av.textPrimary.opacity(scheme == .dark ? 0.11 : 0.06)
+    }
+
+    private func draw(in context: GraphicsContext, size: CGSize, now: Date) {
+        var path = Path()
+        for ring in land where ring.count >= 3 {
+            for (index, p) in ring.enumerated() {
+                let place = project(p.x, p.y, size)
+                if index == 0 { path.move(to: place) } else { path.addLine(to: place) }
+            }
+            path.closeSubpath()
+        }
+        context.fill(path, with: .color(landColour), style: FillStyle(eoFill: true))
+        let moving = !still
+        for dot in dots {
+            let center = project(dot.longitude, dot.latitude, size)
+            let r = WorldMapGeometry.radius(weight: dot.weight)
+            let tint = dot.hasBlocked ? Color.av.relaxed : Color.av.mapDot
+            let breath = moving ? WorldMapMotion.breath(key: dot.id, at: now) : 1
+            spot(context, at: center, radius: r, breath: breath, tint: tint)
+            if moving, let ring = WorldMapMotion.ring(key: dot.id, radius: r, at: now) {
+                let rr = ring.radius
+                let circle = Path(
+                    ellipseIn: CGRect(
+                        x: center.x - rr, y: center.y - rr, width: 2 * rr, height: 2 * rr))
+                context.stroke(circle, with: .color(tint.opacity(ring.opacity)), lineWidth: 1.5)
+            }
+            if dot.id == selection {
+                let ring = CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)
+                    .insetBy(dx: -3, dy: -3)
+                context.stroke(
+                    Path(ellipseIn: ring), with: .color(Color.av.textPrimary), lineWidth: 1.5)
+            }
+        }
+    }
+
+    /// One point, as Preen draws it: a soft glow of 2.2 times its drawn radius, then the point
+    /// itself, lit to 35 percent of its radius and fading to clear at its drawn edge.
+    private func spot(
+        _ context: GraphicsContext, at c: CGPoint, radius: Double, breath: Double, tint: Color
+    ) {
+        guard radius > 0 else { return }
+        let drawn = WorldMapMotion.drawnRadius(radius, breath: breath)
+        let glow = drawn * WorldMapMotion.glowScale
+        context.fill(
+            Path(
+                ellipseIn: CGRect(x: c.x - glow, y: c.y - glow, width: glow * 2, height: glow * 2)),
+            with: .radialGradient(
+                Gradient(colors: [tint.opacity(WorldMapMotion.glowOpacity), tint.opacity(0)]),
+                center: c, startRadius: 0, endRadius: glow))
+        let core = min(drawn, radius * WorldMapMotion.core)
+        context.fill(
+            Path(
+                ellipseIn: CGRect(
+                    x: c.x - drawn, y: c.y - drawn, width: drawn * 2, height: drawn * 2)),
+            with: .radialGradient(
+                Gradient(stops: [
+                    .init(color: tint, location: 0),
+                    .init(color: tint, location: core / drawn),
+                    .init(color: tint.opacity(0), location: 1),
+                ]),
+                center: c, startRadius: 0, endRadius: drawn))
+    }
+
+    /// The small quiet box of the point pointed at: its line, as VoiceOver says it.
+    private func popover(_ dot: WorldMapDot) -> some View {
+        Text(verbatim: dot.label)
+            .font(Font.av(Tokens.textStyle("caption")))
+            .foregroundStyle(Color.av.textPrimary)
+            .lineLimit(3)
+            .padding(.horizontal, Tokens.Spacing.s)
+            .padding(.vertical, Tokens.Spacing.xs)
+            .frame(maxWidth: Self.popoverWidth, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.av.bgPopover)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.av.separator, lineWidth: 1))
     }
 }
 
@@ -214,7 +393,8 @@ public enum GeoResources {
                 WorldMapDot(
                     id: "DE", longitude: 10, latitude: 51, weight: 0.6, hasBlocked: false,
                     label: "Germany")
-            ]
+            ],
+            live: true
         )
         .frame(width: 520)
     }

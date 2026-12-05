@@ -26,22 +26,14 @@ struct ContextSplitView: View {
         .accessibilityLabel("Context by kind")
     }
 
+    /// Preen's segmented bar, one part per kind with the kind's category tint.
     private var bar: some View {
-        GeometryReader { proxy in
-            HStack(spacing: 0) {
-                ForEach(rows) { row in
-                    Rectangle()
-                        .fill(Self.color(row.kind))
-                        .frame(width: proxy.size.width * row.fraction)
-                }
-                Spacer(minLength: 0)
-            }
-            .frame(width: proxy.size.width, alignment: .leading)
-            .background(Color.av.bgRaised)
-            .clipShape(Capsule())
-        }
-        .frame(height: Tokens.Spacing.s)
-        .accessibilityHidden(true)
+        SegmentedMeterBar(
+            segments: rows.map {
+                MeterSegment(
+                    id: $0.label, name: $0.label, value: $0.fraction, tint: Self.tint($0.kind),
+                    figure: SessionText.percent($0.fraction))
+            }, limit: 1)
     }
 
     private func line(_ row: ContextShare) -> some View {
@@ -70,29 +62,26 @@ struct ContextSplitView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// The colour of a kind, from the design system: the timeline's colours where a kind matches
-    /// a timeline type, else the badge text colour of another type.
+    /// The colour of a kind: its category tint (a tint means a category, never a status), or
+    /// the bar's ground for the free space.
     static func color(_ kind: ContextPart.Kind) -> Color {
-        func type(_ word: String) -> Color {
-            guard let t = Tokens.timelineType(word: word) else { return Color.av.textTertiary }
-            return Color.av.lane(t) ?? Color.av.badgeText(t)
-        }
-        func badge(_ word: String) -> Color {
-            guard let t = Tokens.timelineType(word: word) else { return Color.av.textTertiary }
-            return Color.av.badgeText(t)
-        }
+        tint(kind).map { Color.av.tint($0) } ?? Color.av.bgRaised
+    }
+
+    /// The category tint of a kind; nil for the free space.
+    static func tint(_ kind: ContextPart.Kind) -> CategoryTint? {
         switch kind {
-        case .systemPrompt: return type("SYSTEM")
-        case .tools: return badge("PROCESS")
-        case .mcpTools: return badge("NET")
-        case .reminders: return type("CONTEXT")
-        case .userText: return type("USER")
-        case .agentText: return type("ASSISTANT")
-        case .toolCalls: return type("TOOL")
-        case .toolResults: return badge("FILE")
-        case .other: return badge("APPLY")
-        case .answer: return Color.av.accentChart
-        case .free: return Color.av.bgRaised
+        case .systemPrompt: .violet
+        case .tools: .blue
+        case .mcpTools: .cyan
+        case .reminders: .amber
+        case .userText: .pink
+        case .agentText: .brown
+        case .toolCalls: .orange
+        case .toolResults: .teal
+        case .other: .slate
+        case .answer: .indigo
+        case .free: nil
         }
     }
 }
