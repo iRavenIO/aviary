@@ -30,25 +30,17 @@ struct SignInServices: Sendable {
 }
 
 /// Runs a program of the daemon's reply in the person's terminal: found on PATH, never through
-/// a shell.
+/// a shell, in the terminal's foreground process group (`ForegroundProgram`), not with
+/// Foundation's `Process`, whose child is stopped when it uses the terminal.
 enum HostProgram {
     static func run(_ argv: [String], path: String?) -> HostProgramOutcome {
         guard let name = argv.first, !name.isEmpty,
             let executable = resolve(name, path: path)
         else { return .notFound }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = Array(argv.dropFirst())
-        process.standardInput = FileHandle.standardInput
-        process.standardOutput = FileHandle.standardOutput
-        process.standardError = FileHandle.standardError
-        do {
-            try process.run()
-        } catch {
-            return .failedToStart
-        }
-        process.waitUntilExit()
-        return .exited(process.terminationStatus)
+        // What the command printed so far must reach the terminal before the program draws.
+        fflush(stdout)
+        fflush(stderr)
+        return ForegroundProgram(executable: executable, arguments: Array(argv.dropFirst())).run()
     }
 
     static func resolve(_ name: String, path: String?) -> String? {
