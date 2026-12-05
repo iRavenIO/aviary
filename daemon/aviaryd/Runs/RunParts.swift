@@ -639,13 +639,17 @@ public struct RunGatewayHandlers: Sendable {
     /// A note for the run: an alert that blocked a request (ruling G5, C8). It names the kind,
     /// the host and the slot, never a secret or a placeholder.
     public var alert: @Sendable (String) -> Void
+    /// A notice of the daemon for the run's trace, such as a linked sign-in that ends soon.
+    public var notice: @Sendable (RunHostNotice) -> Void
 
     public init(
         stopped: @escaping @Sendable (String) -> Void,
-        alert: @escaping @Sendable (String) -> Void
+        alert: @escaping @Sendable (String) -> Void,
+        notice: @escaping @Sendable (RunHostNotice) -> Void = { _ in }
     ) {
         self.stopped = stopped
         self.alert = alert
+        self.notice = notice
     }
 }
 
@@ -778,6 +782,8 @@ public protocol RunRecords: Sendable {
     /// Records a state of a forwarded port (ruling M1), already checked. Nothing of a
     /// forwarded connection is ever recorded.
     func recordPortForwardState(_ id: RunID, _ state: PortForwardState) async throws(AviaryError)
+    /// Records a notice of the daemon about the run, for the trace.
+    func recordHostNotice(_ id: RunID, _ notice: RunHostNotice) async throws(AviaryError)
 }
 
 extension RunRecords {
@@ -795,6 +801,31 @@ extension RunRecords {
     public func recordPortForwardState(_ id: RunID, _ state: PortForwardState)
         async throws(AviaryError)
     {}
+    /// A store that keeps no history keeps no notice.
+    public func recordHostNotice(_ id: RunID, _ notice: RunHostNotice) async throws(AviaryError) {}
+}
+
+/// A notice of the daemon about a run, a `system` event of the trace. Its text is fixed by the
+/// daemon and never holds a secret.
+public enum RunHostNotice: Sendable, Equatable {
+    /// The linked Claude Code sign-in of this Mac ends soon and could not be read anew
+    /// (premium plan ruling G5).
+    case signInEndsSoon
+
+    /// The value of the event's `note` attribute.
+    public var note: String {
+        switch self {
+        case .signInEndsSoon: "sign-in-ends-soon"
+        }
+    }
+
+    /// The trace's summary line.
+    public var summary: String {
+        switch self {
+        case .signInEndsSoon:
+            "The Claude Code sign-in on this Mac ends soon. Open Claude Code on this Mac once."
+        }
+    }
 }
 
 /// A host lifecycle event of a run (E82), next to the moves between Running and Paused.

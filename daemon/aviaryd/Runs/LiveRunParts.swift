@@ -82,6 +82,19 @@ public struct StoredRunRecords: RunRecords {
         try await write { try $0.appendEvent(event) }
     }
 
+    /// A daemon notice is a `system` event of source `host.vm`, trust `host`, like the notice of
+    /// a changed Mac copy; `attrs.note` names it.
+    public func recordHostNotice(_ id: RunID, _ notice: RunHostNotice) async throws(AviaryError) {
+        let time = now()
+        try await write { db in
+            try db.appendEvent(
+                Event(
+                    runId: id, id: 0, ts: time, kind: .system, source: .hostVM, trust: .host,
+                    summary: Event.truncatedSummary(notice.summary), status: .ok,
+                    attrs: .object(["note": .string(notice.note)])))
+        }
+    }
+
     /// Ruling M1: a state of a forwarded port is a `system` event of the run. A state that
     /// breaks a limit of `PortForwardState` is refused, never cut.
     public func recordPortForwardState(_ id: RunID, _ state: PortForwardState)
@@ -1177,6 +1190,11 @@ public struct RunGatewayAccess: Sendable {
     public var policy: @Sendable (VMID) -> RunGateway.LivePolicy?
     /// Switches the VM's gateway to a mode and returns the mode it had.
     public var setMode: @Sendable (VMID, GatewayMode) throws(AviaryError) -> GatewayMode
+    /// Gives the VM's av-injector a new secret for a slot (premium plan ruling G5).
+    public var setCredential: @Sendable (VMID, String, Secret) throws(AviaryError) -> Void = {
+        _, _, _ throws(AviaryError) in
+        throw AviaryError(.invalidState, message: "The run's network gateway is not running.")
+    }
 
     public init(
         certificate: @escaping @Sendable (VMID) -> String?,
@@ -1202,7 +1220,7 @@ public struct RunGatewayAccess: Sendable {
 
     /// The gateways of `network`.
     public static func network(_ network: BuildNetwork) -> RunGatewayAccess {
-        RunGatewayAccess(
+        var access = RunGatewayAccess(
             certificate: { network.gateway(for: $0)?.caCertificatePEM },
             push: { vm, rule throws(AviaryError) in
                 guard let gateway = network.gateway(for: vm) else {
@@ -1227,6 +1245,14 @@ public struct RunGatewayAccess: Sendable {
                 }
                 return try gateway.push(setMode: mode)
             })
+        access.setCredential = { vm, slot, secret throws(AviaryError) in
+            guard let gateway = network.gateway(for: vm) else {
+                throw AviaryError(
+                    .invalidState, message: "The run's network gateway is not running.")
+            }
+            try gateway.push(setCredential: slot, secret: secret)
+        }
+        return access
     }
 }
 
@@ -1254,6 +1280,10 @@ public final class LiveRunGateways: RunGateways {
     private let minter: PlaceholderMinter
     private let records: any RunRecordBinding
     private let alerts = Mutex<[RunID: @Sendable (String) -> Void]>([:])
+    /// The refresher of each run with a slot read from a link (premium plan ruling G5).
+    private let refreshers = Mutex<[RunID: LinkedCredentialRefresher]>([:])
+    /// The clock of the refreshers; tests replace it.
+    let refreshClock = Mutex(LinkedCredentialRefresher.Clock.live)
     /// The country table `run.network.blockCountries` is read from (plan wave 13).
     private let countryTable: URL
     /// The links of ruling G5 (premium plan): a link way's token is read here at the start.
@@ -1301,6 +1331,7 @@ public final class LiveRunGateways: RunGateways {
                 try FirewallRanges.table(at: table, countries: plan.blockCountries)
             })
         var made: [GatewayCredential] = []
+        var linked: [LinkedCredentialRefresher.Slot] = []
         var environment: [String: String] = [:]
         do throws(AviaryError) {
             // Wave 14, rulings N5 to N8: the records of the slots, without a secret, for the
@@ -1326,9 +1357,19 @@ public final class LiveRunGateways: RunGateways {
                 // the item now, without a prompt, and lives only in this run's gateway plan,
                 // so it is wiped when the plan goes at the run's end. The VM still gets only
                 // the placeholder below. Any other slot that holds the marker is refused.
-                let secret = try RunHostKeychain.resolve(
-                    way?.choice, slot: slot.rawValue, stored: readSecret, links: links
-                ).secret
+                let resolved = try RunHostKeychain.resolve(
+                    way?.choice, slot: slot.rawValue, stored: readSecret, links: links)
+                let secret = resolved.secret
+                // The token of a link lives a few hours: the refresher reads it again before
+                // it ends (A4-R2). The gateway's slot is the rule's credential name.
+                if let expiresAt = resolved.expiresAt,
+                    let reread = RunHostKeychain.reader(
+                        way?.choice, slot: slot.rawValue, links: links)
+                {
+                    linked.append(
+                        LinkedCredentialRefresher.Slot(
+                            name: name, expiresAt: expiresAt, read: reread))
+                }
                 // A rule may send a slot's secret only to the hosts the slot names. Otherwise
                 // a project file could send the secret to any host.
                 for rule in plan.rules where rule.credential == name {
@@ -1386,7 +1427,29 @@ public final class LiveRunGateways: RunGateways {
             throw error
         }
         alerts.withLock { $0[run] = handlers.alert }
+        // Only a run with a slot read from a link gets a refresher; `release` cancels it. The
+        // plan entry's start token is never sent again, so a push need not update it: the
+        // entry is claimed once and its credentials are emptied then (`GatewayPlans.claim`,
+        // VM/GatewayPlans.swift:159-162), so the gateway cannot start a second time in one run.
+        // The refresher starts before the gateway runs; a push refused meanwhile is retried.
+        let notice = handlers.notice
+        let refresher = LinkedCredentialRefresher.start(
+            slots: linked, clock: refreshClock.withLock { $0 },
+            push: { [plans, access] name, secret throws(AviaryError) in
+                guard let vm = plans.vm(of: owner) else {
+                    throw AviaryError(
+                        .invalidState, message: "The run's network gateway is not running.")
+                }
+                try access.setCredential(vm, name, secret)
+            },
+            notice: { notice(.signInEndsSoon) })
+        if let refresher { refreshers.withLock { $0[run] = refresher } }
         return environment
+    }
+
+    /// Whether the run has a refresher of linked tokens, for tests.
+    func hasRefresher(run: RunID) -> Bool {
+        refreshers.withLock { $0[run] != nil }
     }
 
     /// The way whose slot is read for the rule's credential `name`, or nil for a name the
@@ -1502,6 +1565,8 @@ public final class LiveRunGateways: RunGateways {
     }
 
     public func release(run: RunID) async {
+        // The refresher ends with the run, before its gateway goes.
+        refreshers.withLock { $0.removeValue(forKey: run) }?.cancel()
         alerts.withLock { _ = $0.removeValue(forKey: run) }
         let vm = plans.remove(.run(run))
         minter.release(run: run.rawValue)

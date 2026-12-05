@@ -398,6 +398,9 @@ public enum GatewayControl: Sendable {
     /// `agentRules` are the agent's own rules for the new mode; the helpers replace the rules
     /// of the same ids at the same moment as the mode (ruling E44).
     case setMode(mode: GatewayMode, agentRules: [GatewayRule])
+    /// A new secret for a slot the run's `injector-config` named, for av-injector only
+    /// (premium plan ruling G5, amendment C53): a linked sign-in's token was renewed.
+    case setCredential(slot: String, secret: Secret)
     case stop(reason: String?)
     /// One part of the firewall ranges, for av-injector only (ruling M4).
     case blockRanges(GatewayBlockRanges)
@@ -409,6 +412,7 @@ public enum GatewayControl: Sendable {
         case .allowRule: return "allow-rule"
         case .removeRule: return "remove-rule"
         case .setMode: return "set-mode"
+        case .setCredential: return "set-credential"
         case .stop: return "stop"
         case .blockRanges: return "block-ranges"
         }
@@ -418,7 +422,8 @@ public enum GatewayControl: Sendable {
 /// The bytes of one frame. The storage is wiped when the last reference goes, since a frame
 /// may hold a secret. It never prints its bytes.
 public final class GatewayFrame: @unchecked Sendable, CustomStringConvertible {
-    // Unchecked: the storage is written once in `init` and only read afterwards.
+    // Unchecked: the storage is written once in `init` and only read afterwards, except by
+    // `wipe`, which its one sender calls after the last write.
     private let storage: UnsafeMutableBufferPointer<UInt8>
 
     init(storage: UnsafeMutableBufferPointer<UInt8>) {
@@ -426,10 +431,16 @@ public final class GatewayFrame: @unchecked Sendable, CustomStringConvertible {
     }
 
     deinit {
+        wipe()
+        storage.deallocate()
+    }
+
+    /// Zeroes the bytes now, for a frame that holds a secret and was sent. The frame must not
+    /// be sent again.
+    func wipe() {
         if let base = storage.baseAddress {
             _ = memset_s(base, storage.count, 0, storage.count)
         }
-        storage.deallocate()
     }
 
     /// The length prefix and the payload.
@@ -567,6 +578,14 @@ extension GatewayWire {
                 emit(rule, into: &sink)
             }
             sink.raw("]}")
+        case .setCredential(let slot, let secret):
+            // The secret is written straight into the frame's storage, as for
+            // `injector-config`; the frame wipes it when it goes.
+            sink.raw("{\"slot\":")
+            sink.string(slot)
+            sink.raw(",\"secret\":")
+            secret.withBytes { sink.string(bytes: $0) }
+            sink.raw("}")
         case .stop(let reason):
             if let reason, !reason.isEmpty {
                 sink.raw("{\"reason\":")
@@ -735,6 +754,13 @@ enum ControlCheck {
                 guard seen.insert(rule.id).inserted else {
                     throw invalid("agentRules[\(index)].id", "duplicate rule id")
                 }
+            }
+        case .setCredential(let slot, let secret):
+            // The same limits as a credential of `injector-config`. `Secret` already holds
+            // 1 to 16 KiB of printable ASCII.
+            try Check.identifier("slot", slot, required: true)
+            guard secret.count <= GatewayWire.maxCredentialBytes else {
+                throw invalid("secret", "longer than 16384 bytes")
             }
         case .stop(let reason):
             try Check.text("reason", reason ?? "", GatewayWire.maxReasonBytes, required: false)

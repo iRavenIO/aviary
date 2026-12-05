@@ -1,3 +1,4 @@
+import AviaryCredentials
 import AviaryKit
 import Darwin
 import Foundation
@@ -106,6 +107,9 @@ struct RunGatewayOptions: Sendable {
     var startCheck: Duration = RunGateway.startCheck
     /// Called with the helper of each control message, before it is written. For tests of order.
     var onControlSend: (@Sendable (GatewayHelper) -> Void)?
+    /// Called with the frame of a `set-credential` before it is sent, so a test can see that
+    /// its bytes are zeroed afterwards.
+    var onSetCredentialFrame: (@Sendable (GatewayFrame) -> Void)?
 }
 
 /// One VM's three gateway helpers.
@@ -149,6 +153,9 @@ public final class RunGateway: Sendable {
         var mode: GatewayMode = .allowlist
         /// The names of the plan's credential slots. Never a secret or a placeholder.
         var credentialSlots: [String] = []
+        /// The slots the injector-config named: the plan's credentials only, never a name only
+        /// a rule holds. Only these take `set-credential`.
+        var injectorSlots: Set<String> = []
         var modeRules = GatewayModeRules()
         /// The plan's bypass list (ruling M7). It does not change during the run.
         var bypass: [String] = []
@@ -274,6 +281,7 @@ public final class RunGateway: Sendable {
             state.rules = plan.start.policy.rules.map { LiveRule(rule: $0, addedDuringRun: false) }
             state.mode = plan.mode
             state.credentialSlots = Self.slotNames(plan)
+            state.injectorSlots = Set(plan.credentials.map(\.slot))
             state.modeRules = plan.modeRules
             state.bypass = plan.bypass
         }
@@ -697,6 +705,46 @@ public final class RunGateway: Sendable {
                 }
                 return old
             }
+        }
+    }
+
+    /// Gives av-injector a new secret for a slot of the run (premium plan ruling G5, amendment
+    /// C53): a linked sign-in's token was renewed during the run. It goes to av-injector only;
+    /// av-proxy and av-netstack refuse the message. Refused before anything is written: a
+    /// gateway that is not running (`invalidState`) and a slot the plan's credentials do not
+    /// name (`notFound`), a name only a rule holds too. The
+    /// frame's bytes are zeroed after the send, whatever its result. When av-injector does not
+    /// take the message the gateway fails closed. No error names the secret.
+    public func push(setCredential slot: String, secret: Secret) throws(AviaryError) {
+        let refusal: AviaryError? = state.withLock { state in
+            guard state.phase == .running else {
+                return AviaryError(
+                    .invalidState, message: "The network gateway of \(runID) is not running.")
+            }
+            guard state.injectorSlots.contains(slot) else {
+                return AviaryError(
+                    .notFound,
+                    message: "The network gateway of \(runID) has no credential slot with that "
+                        + "name, so no new credential was sent.")
+            }
+            return nil
+        }
+        if let refusal { throw refusal }
+        let frame: GatewayFrame
+        do {
+            frame = try GatewayWire.frame(.setCredential(slot: slot, secret: secret))
+        } catch {
+            // The error names a field and a limit, never a value.
+            throw AviaryError(
+                .invalidState, message: "The new credential for slot \(slot) was refused: \(error)")
+        }
+        options.onSetCredentialFrame?(frame)
+        defer { frame.wipe() }
+        do throws(AviaryError) {
+            try send(frame, to: .injector)
+        } catch {
+            fail("could not take a new credential (\(error.message))")
+            throw error
         }
     }
 

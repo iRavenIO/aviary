@@ -1259,7 +1259,10 @@ public actor RunCoordinator {
             agentCredentials: s.launch.credentials, signIn: s.config.agentSignIn,
             handlers: RunGatewayHandlers(
                 stopped: { message in Task { await self.gatewayStopped(id, message) } },
-                alert: { text in Task { await self.gatewayAlert(id, text) } }))
+                alert: { text in Task { await self.gatewayAlert(id, text) } },
+                notice: { [weak self] notice in
+                    Task { await self?.gatewayNotice(id, notice) }
+                }))
         try check(s)
 
         let vm = try await parts.vms.start(
@@ -1884,6 +1887,17 @@ public actor RunCoordinator {
     private func gatewayAlert(_ id: RunID, _ text: String) {
         guard let s = sessions[id] else { return }
         note(s, text)
+    }
+
+    /// Premium plan ruling G5: a notice of the run's gateway goes to the run's trace, as a
+    /// `system` event of the daemon.
+    private func gatewayNotice(_ id: RunID, _ notice: RunHostNotice) async {
+        guard sessions[id] != nil else { return }
+        do throws(AviaryError) {
+            try await parts.records.recordHostNotice(id, notice)
+        } catch {
+            parts.log("Run \(id.rawValue): a notice was not written: " + error.message)
+        }
     }
 
     /// Adds an allow rule to a live run's gateway (ruling G1). A run that is not live is

@@ -632,3 +632,49 @@ private func text(_ frame: GatewayFrame) -> String {
         #expect(bytes.reserve(bytes: 500) > .milliseconds(400))
     }
 }
+
+// Premium plan ruling G5, amendment C53: `set-credential`, for av-injector only.
+extension GatewayWireTests {
+    @Test func theSetCredentialFrameHasTheExactFormAndCarriesTheSecretOnlyInTheFrame() throws {
+        let secret = try Secret(text: secretMarker)
+        let message = GatewayControl.setCredential(slot: "anthropic", secret: secret)
+        let frame = try GatewayWire.frame(message)
+        #expect(
+            text(frame)
+                == #"{"version":1,"type":"set-credential","body":{"slot":"anthropic","secret":"\#(secretMarker)"}}"#
+        )
+        let payload = Array(text(frame).utf8)
+        #expect(frame.bytes == (try GatewayWire.frame(payload: payload)))
+        // Nothing that prints shows the secret.
+        for printed in ["\(frame)", "\(message)", String(reflecting: message)] {
+            #expect(!printed.contains(secretMarker))
+        }
+        // It is a control message, never a record.
+        #expect(throws: GatewayWireError.self) { try GatewayWire.decodeRecord(payload) }
+    }
+
+    /// Security: a sent frame is zeroed by `wipe`, so no copy of the token stays in memory.
+    @Test func aWipedFrameHoldsOnlyZeros() throws {
+        let frame = try GatewayWire.frame(
+            .setCredential(slot: "anthropic", secret: try Secret(text: secretMarker)))
+        #expect(text(frame).contains(secretMarker))
+        frame.wipe()
+        #expect(frame.bytes.allSatisfy { $0 == 0 })
+        #expect(frame.count > 4)
+    }
+
+    /// Security: a slot out of form is refused before a frame exists, and the error never
+    /// names the secret.
+    @Test func aSetCredentialOutsideTheLimitsIsNotSent() throws {
+        let secret = try Secret(text: secretMarker)
+        for slot in ["", "Upper", "a b", String(repeating: "a", count: 300)] {
+            do {
+                _ = try GatewayWire.frame(.setCredential(slot: slot, secret: secret))
+                Issue.record("sent slot \(slot)")
+            } catch {
+                #expect(error.kind == .invalid)
+                #expect(!"\(error)".contains(secretMarker))
+            }
+        }
+    }
+}

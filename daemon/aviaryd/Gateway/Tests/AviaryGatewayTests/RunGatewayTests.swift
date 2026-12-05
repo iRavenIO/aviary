@@ -622,3 +622,98 @@ private func identity(_ fd: Int32) -> (dev_t, ino_t)? {
         }
     }
 }
+
+// Premium plan ruling G5, amendment C53: a renewed linked token goes to av-injector only.
+extension RunGatewayTests {
+    private static func credentialPlan(_ fake: FakeGateway) throws -> GatewayPlan {
+        let credential = GatewayCredential(
+            slot: "anthropic", header: "authorization", prefix: "Bearer ",
+            placeholder: "avx_ph_anthropic_0123456789abcdef",
+            secret: try Secret(text: "sk-ant-oat01-FIRST-0123"))
+        let rule = GatewayRule(
+            id: "claude", host: "api.anthropic.com", port: 443, credential: "anthropic")
+        // A name only a rule holds: it is no slot of the injector-config.
+        let ruleOnly = GatewayRule(
+            id: "code", host: "api.github.com", port: 443, credential: "github")
+        return fake.plan(credentials: [credential], rules: [rule, ruleOnly])
+    }
+
+    @Test func aNewCredentialGoesToTheInjectorOnlyAndItsFrameIsZeroed() async throws {
+        let fake = try FakeGateway()
+        let plan = try Self.credentialPlan(fake)
+        let sentTo = Collector<GatewayHelper>()
+        let held = Collector<GatewayFrame>()
+        var options = FakeGateway.fastOptions
+        options.onControlSend = { sentTo.add($0) }
+        options.onSetCredentialFrame = { held.add($0) }
+        let (gateway, vm) = try await fake.start(plan, options: options)
+        defer { close(vm) }
+        let before = sentTo.all.count
+        try gateway.push(setCredential: "anthropic", secret: try Secret(text: secretMarker))
+        #expect(Array(sentTo.all.dropFirst(before)) == [.injector])
+        // Security: the frame the gateway sent holds only zeros once the push returns.
+        let frame = try #require(held.all.first)
+        #expect(frame.bytes.allSatisfy { $0 == 0 })
+        #expect(gateway.livePolicy() != nil)
+        await gateway.stop()
+
+        let injector = String(decoding: fake.contents(.injector, "control"), as: UTF8.self)
+        #expect(
+            injector.contains(
+                #"{"version":1,"type":"set-credential","body":{"slot":"anthropic","secret":"\#(secretMarker)"}}"#
+            ))
+        for helper in [GatewayHelper.proxy, .netstack] {
+            let control = String(decoding: fake.contents(helper, "control"), as: UTF8.self)
+            #expect(!control.contains("set-credential"))
+            #expect(!control.contains(secretMarker))
+        }
+    }
+
+    /// Security: a slot the plan does not name is refused before anything is written, and the
+    /// error never names the secret.
+    @Test func anUnknownSlotIsRefusedBeforeAnyWrite() async throws {
+        let fake = try FakeGateway()
+        let plan = try Self.credentialPlan(fake)
+        let sentTo = Collector<GatewayHelper>()
+        let held = Collector<GatewayFrame>()
+        var options = FakeGateway.fastOptions
+        options.onControlSend = { sentTo.add($0) }
+        options.onSetCredentialFrame = { held.add($0) }
+        let (gateway, vm) = try await fake.start(plan, options: options)
+        defer { close(vm) }
+        let before = sentTo.all.count
+        // Security: "github" is a slot name of the live policy, but only a rule holds it.
+        #expect(try #require(gateway.livePolicy()).credentialSlots.contains("github"))
+        for slot in ["github", "Anthropic", ""] {
+            let error = #expect(throws: AviaryError.self) {
+                try gateway.push(setCredential: slot, secret: try Secret(text: secretMarker))
+            }
+            #expect(error?.code == .notFound)
+            let message = error?.message ?? ""
+            #expect(!message.contains(secretMarker))
+        }
+        #expect(sentTo.all.count == before)
+        #expect(held.all.isEmpty)
+        #expect(gateway.livePolicy() != nil)
+        await gateway.stop()
+        let injector = String(decoding: fake.contents(.injector, "control"), as: UTF8.self)
+        #expect(!injector.contains("set-credential"))
+        #expect(!injector.contains(secretMarker))
+    }
+
+    /// Security: a gateway that is not running takes no new credential.
+    @Test func aGatewayThatIsNotRunningTakesNoCredential() async throws {
+        let fake = try FakeGateway()
+        let (gateway, vm) = try await fake.start(try Self.credentialPlan(fake))
+        defer { close(vm) }
+        await gateway.stop()
+        let error = #expect(throws: AviaryError.self) {
+            try gateway.push(setCredential: "anthropic", secret: try Secret(text: secretMarker))
+        }
+        #expect(error?.code == .invalidState)
+        let message = error?.message ?? ""
+        #expect(!message.contains(secretMarker))
+        let injector = String(decoding: fake.contents(.injector, "control"), as: UTF8.self)
+        #expect(!injector.contains("set-credential"))
+    }
+}
