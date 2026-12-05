@@ -58,6 +58,11 @@ const (
 	MaxAttrKeyBytes = 64
 	// MaxAttrValueBytes limits an attrs string value.
 	MaxAttrValueBytes = 1024
+	// MaxMCPServers limits the MCP server groups of a context event
+	// (amendment C44).
+	MaxMCPServers = 32
+	// MaxMCPServerNameBytes limits the name of an MCP server group.
+	MaxMCPServerNameBytes = 64
 	// MaxToolUseIDBytes limits a tool use id.
 	MaxToolUseIDBytes = 128
 	// MaxCaptureChunkBytes limits the decoded data of one capture record

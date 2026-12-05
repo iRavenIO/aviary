@@ -33,6 +33,13 @@ public enum TraceKeys {
     public static let remindersBytes = "remindersBytes"
     /// Blocks of other types: images, documents, redacted thinking.
     public static let otherBytes = "otherBytes"
+    /// The class of the model call (amendment C44): `main`, `subagent`, `workflow`,
+    /// `compaction` or `auxiliary`; absent counts as `main`. Read it with `Event.requestClass`.
+    public static let requestClass = "requestClass"
+    /// The MCP servers of the request (amendment C44): an array of objects with `server`,
+    /// `tools` and `bytes`, at most 32, summing to `mcpToolDefsBytes`. Read it with
+    /// `Event.mcpServers`.
+    public static let mcpServers = "mcpServers"
 
     // Keys of every step (contract section 5).
     public static let origin = "origin"

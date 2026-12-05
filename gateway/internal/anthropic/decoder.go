@@ -64,6 +64,23 @@ type Info struct {
 	Encoded bool
 	// Beta is the value of the anthropic-beta header, or "".
 	Beta string
+	// RequestClass is the value of the x-claude-code-request-class header
+	// as RequestClassOf gives it: one of wire.RequestClasses, or "".
+	RequestClass string
+}
+
+// RequestClassHeader names the request header of the request class. The
+// gateway reads it and passes it on unchanged.
+const RequestClassHeader = "x-claude-code-request-class"
+
+// RequestClassOf returns the request class of a request from the values of
+// its RequestClassHeader: the one value when there is exactly one and it is
+// in wire.RequestClasses, compared exactly; "" otherwise (amendment C44).
+func RequestClassOf(values []string) string {
+	if len(values) != 1 || !wire.IsRequestClass(values[0]) {
+		return ""
+	}
+	return values[0]
 }
 
 type respMode uint8
@@ -81,6 +98,7 @@ type Call struct {
 	d      *Decoder
 	start  time.Time
 	window int64
+	class  string // one of wire.RequestClasses, or ""
 	held   int64
 	closed bool
 	off    bool // nothing more is decoded
@@ -136,6 +154,9 @@ type blockState struct {
 // Begin starts a call. at is the time of the request.
 func (d *Decoder) Begin(info Info, at time.Time) *Call {
 	c := &Call{d: d, start: at, window: ContextWindow}
+	if wire.IsRequestClass(info.RequestClass) {
+		c.class = info.RequestClass
+	}
 	if strings.Contains(strings.ToLower(info.Beta), "context-1m") {
 		c.window = ContextWindowLong
 	}
@@ -382,6 +403,7 @@ type ev struct {
 	textCut                               bool
 	strs                                  map[string]string
 	ints                                  map[string]int64
+	mcp                                   []wire.MCPServer
 }
 
 func kv(pairs ...string) map[string]string {
@@ -410,6 +432,7 @@ func (c *Call) send(e ev, at time.Time, bypass bool) {
 	if w.Summary == "" {
 		return
 	}
+	w.MCPServers = e.mcp
 	text, cut := cutText(e.text)
 	w.Text, w.TextCut = text, cut || e.textCut
 	w.Attrs.Strings = map[string]string{}
@@ -910,6 +933,9 @@ func (c *Call) finishMessage(at time.Time) {
 	if c.stop != "" {
 		e.strs["stopReason"] = c.stop
 	}
+	if c.class != "" {
+		e.strs[wire.AttrRequestClass] = c.class
+	}
 	if ms := at.Sub(c.start).Milliseconds(); ms >= 0 {
 		e.ints["durationMs"] = ms
 	}
@@ -935,6 +961,7 @@ func (c *Call) finishMessage(at time.Time) {
 		e.summary += ": " + strconv.FormatInt(n, 10) + " tokens in the window"
 	}
 	c.sizes.put(e.ints)
+	e.mcp = c.sizes.mcpServers()
 	c.send(e, at, false)
 	if c.th != nil && c.tipOK && c.asstOK && c.asst != nil {
 		c.d.add(c, c.th, chainNext(c.tip, c.asst.sum()), at)

@@ -825,11 +825,22 @@ Reason: the owner asked on 4 December 2026 for a list of hosts that bypass the p
   still never decide a limit, a policy or a cost. The warn and act marks use the exact
   tokens.
 - A `context` event may carry, for each request, at most 32 entries: the MCP server name
-  (the part between `mcp__` and the next `__`, cut to 64 ASCII characters), the count of
-  its tool definitions and their bytes. Still not carried: any description, schema,
+  (the part between `mcp__` and the next `__`: ASCII letters, digits, hyphen and
+  underscore, at most 64 characters), the count of its tool definitions and their bytes.
+  A name with no second `__`, a longer name or a name with another character counts under
+  the fixed group `other`, and so do the groups after the 32 largest. A server that is
+  really named `other` shares that group. Still not carried: any description, schema,
   argument or content, and no name of a built-in tool.
 - "Tools called" is counted from the `tool` events the trace already holds, not from a
   new field.
+- A `context` event may carry `requestClass`: the value of the request header
+  `x-claude-code-request-class` when it is exactly one of `main`, `subagent`, `workflow`,
+  `compaction`, `auxiliary`; otherwise the key is absent. The gateway passes the header on
+  unchanged.
+- Both additions are what the agent says about itself. They are for display only. The warn
+  and act marks look at every request, whatever its class, so an agent cannot hold a mark
+  back by naming its requests differently. Nothing may drop or ignore an event because of
+  its class or its server names.
 
 Reason: the owner granted proposals P1 and P2 of `docs/plans/context-plan.md` on
 5 December 2026. A server name is what the person configured, and a tool call already

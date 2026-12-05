@@ -38,6 +38,93 @@ const (
 	CapturePartResponseBody    = "response-body"
 )
 
+// The request class of a model call (amendment C44, docs/plans/context-plan.md,
+// CTX-0): the value of the request header x-claude-code-request-class, put on
+// the context event under AttrRequestClass. Only these values are carried; an
+// event without the key counts as main.
+const (
+	AttrRequestClass = "requestClass"
+	// AttrMCPToolDefsBytes is the size key the MCP groups sum to.
+	AttrMCPToolDefsBytes = "mcpToolDefsBytes"
+)
+
+// RequestClasses is the closed list of request classes.
+var RequestClasses = []string{"main", "subagent", "workflow", "compaction", "auxiliary"}
+
+// IsRequestClass tells if s is one of RequestClasses, compared exactly.
+func IsRequestClass(s string) bool {
+	for _, c := range RequestClasses {
+		if s == c {
+			return true
+		}
+	}
+	return false
+}
+
+// MCPServer is the share of one MCP server in a request's tool definitions
+// (amendment C44): its name, the count of its tool definitions and their
+// size in bytes. It carries no description, schema or tool name.
+type MCPServer struct {
+	Server string `json:"server"`
+	Tools  int64  `json:"tools"`
+	Bytes  int64  `json:"bytes"`
+}
+
+// ValidMCPServerName tells if s is 1 to MaxMCPServerNameBytes bytes of ASCII
+// letters, digits, "-" and "_".
+func ValidMCPServerName(s string) bool {
+	if s == "" || len(s) > MaxMCPServerNameBytes {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// validateMCP checks the MCP groups of an event: only on a context event, at
+// most MaxMCPServers, valid unique names, at least one tool each, and bytes
+// that sum to the event's AttrMCPToolDefsBytes.
+func validateMCP(kind string, list []MCPServer, a Attrs) error {
+	if len(list) == 0 {
+		if list != nil {
+			return invalid("mcpServers", "empty")
+		}
+		return nil
+	}
+	if kind != EventKindContext {
+		return invalid("mcpServers", "only on a context event")
+	}
+	if err := checkList("mcpServers", len(list), MaxMCPServers); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(list))
+	var sum int64
+	for _, g := range list {
+		if !ValidMCPServerName(g.Server) {
+			return invalid("mcpServers", "a server name is not 1 to %d characters of A-Z, a-z, 0-9, - and _", MaxMCPServerNameBytes)
+		}
+		if seen[g.Server] {
+			return invalid("mcpServers", "duplicate server")
+		}
+		seen[g.Server] = true
+		if g.Tools < 1 || g.Bytes < 0 || g.Bytes > maxInt64-sum {
+			return invalid("mcpServers", "a count is out of range")
+		}
+		sum += g.Bytes
+	}
+	if total, ok := a.Ints[AttrMCPToolDefsBytes]; !ok || total != sum {
+		return invalid("mcpServers", "the bytes do not sum to %s", AttrMCPToolDefsBytes)
+	}
+	return nil
+}
+
+const maxInt64 = 1<<63 - 1
+
 // Attrs is the small object of an Event. A value is a string or a whole
 // number from 0 to 2^63-1. The Go shape keeps them apart in two maps, so no
 // interface{} holds an unchecked value. A key is in at most one map. On the
@@ -92,6 +179,12 @@ func (a Attrs) validate(field string) error {
 			return invalid(field, "a number is negative")
 		}
 	}
+	if _, ok := a.Ints[AttrRequestClass]; ok {
+		return invalid(field, "%s is not text", AttrRequestClass)
+	}
+	if c, ok := a.Strings[AttrRequestClass]; ok && !IsRequestClass(c) {
+		return invalid(field, "%s is not a known class", AttrRequestClass)
+	}
 	return nil
 }
 
@@ -117,6 +210,10 @@ type Event struct {
 	Attrs   Attrs  `json:"attrs,omitempty"`
 	Text    string `json:"text,omitempty"`
 	TextCut bool   `json:"textCut,omitempty"`
+	// MCPServers is the share of each MCP server in the request's tool
+	// definitions, only on a context event (amendment C44); nil when the
+	// request had none.
+	MCPServers []MCPServer `json:"mcpServers,omitempty"`
 }
 
 // Type returns TypeEvent.
@@ -157,6 +254,9 @@ func (m Event) Validate() error {
 	if err := m.Attrs.validate("attrs"); err != nil {
 		return err
 	}
+	if err := validateMCP(m.Kind, m.MCPServers, m.Attrs); err != nil {
+		return err
+	}
 	if len(m.Text) > MaxEventTextBytes {
 		return invalid("text", "longer than %d bytes", MaxEventTextBytes)
 	}
@@ -167,19 +267,20 @@ func (m Event) Validate() error {
 }
 
 type eventWire struct {
-	Ts        int64          `json:"ts"`
-	Kind      string         `json:"kind"`
-	Origin    string         `json:"origin"`
-	Status    string         `json:"status"`
-	ToolUseID string         `json:"toolUseId,omitempty"`
-	Summary   string         `json:"summary"`
-	Attrs     map[string]any `json:"attrs,omitempty"`
-	Text      string         `json:"text,omitempty"`
-	TextCut   bool           `json:"textCut,omitempty"`
+	Ts         int64          `json:"ts"`
+	Kind       string         `json:"kind"`
+	Origin     string         `json:"origin"`
+	Status     string         `json:"status"`
+	ToolUseID  string         `json:"toolUseId,omitempty"`
+	Summary    string         `json:"summary"`
+	Attrs      map[string]any `json:"attrs,omitempty"`
+	Text       string         `json:"text,omitempty"`
+	TextCut    bool           `json:"textCut,omitempty"`
+	MCPServers []MCPServer    `json:"mcpServers,omitempty"`
 }
 
 func (m Event) wireBody() any {
-	return eventWire{m.Ts, m.Kind, m.Origin, m.Status, m.ToolUseID, m.Summary, m.Attrs.object(), m.Text, m.TextCut}
+	return eventWire{m.Ts, m.Kind, m.Origin, m.Status, m.ToolUseID, m.Summary, m.Attrs.object(), m.Text, m.TextCut, m.MCPServers}
 }
 
 // Capture is one chunk of a captured part of an HTTP exchange (ruling E25).

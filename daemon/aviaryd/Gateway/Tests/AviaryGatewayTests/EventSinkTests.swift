@@ -396,4 +396,39 @@ extension EventSinkTests {
         #expect(try await refs.removeAll(for: other) == [sha])
         await f.remove()
     }
+
+    /// The class and the MCP groups of a `context` record (amendment C44) reach the stored
+    /// event, where `Event.requestClass` and `Event.mcpServers` read them. Security negative
+    /// test: an attr named `mcpServers` from the sender never stands in for the checked list.
+    @Test func theContextKeysOfC44AreStored() async throws {
+        let f = try Fixture()
+        f.sink.bind(vm: vm, run: run)
+        var e = event(
+            kind: "context", summary: "m",
+            attrs: [
+                "requestClass": .string("subagent"), "mcpToolDefsBytes": .int(30),
+                "contextWindow": .int(200_000),
+            ])
+        e.mcpServers = [
+            MCPServerUse(server: "github", tools: 2, bytes: 20),
+            MCPServerUse(server: "other", tools: 1, bytes: 10),
+        ]
+        f.send(.event(e))
+        f.send(
+            .event(
+                event(
+                    kind: "context", summary: "old",
+                    attrs: ["mcpServers": .string("forged"), "mcpToolDefsBytes": .int(0)])))
+        let rows = try await f.events()
+        #expect(rows.count == 2)
+        #expect(rows[0].requestClass == .subagent)
+        #expect(rows[0].mcpServers == e.mcpServers)
+        #expect(rows[1].requestClass == nil && rows[1].mcpServers.isEmpty)
+        if case .object(let attrs)? = rows[1].attrs {
+            #expect(attrs["mcpServers"] == nil)
+        } else {
+            Issue.record("no attrs")
+        }
+        await f.remove()
+    }
 }

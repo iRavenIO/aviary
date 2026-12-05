@@ -1,0 +1,1 @@
+{"version":1,"type":"event","body":{"ts":1,"kind":"context","origin":"response","status":"ok","summary":"m","attrs":{"contextWindow":200000,"mcpToolDefsBytes":300,"model":"m","requestClass":"subagent"},"mcpServers":[{"server":"github","tools":2,"bytes":200},{"server":"other","tools":1,"bytes":100}]}}

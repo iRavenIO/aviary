@@ -959,6 +959,9 @@ public struct GatewayEvent: Sendable, Equatable {
     public var attrs: [String: GatewayAttr]
     public var text: String
     public var textCut: Bool
+    /// The share of each MCP server in the request's tool definitions, only on a `context`
+    /// event (amendment C44); empty when the record has none.
+    public var mcpServers: [MCPServerUse] = []
 }
 
 /// One chunk of a captured part of an HTTP exchange (ruling E25). The bytes are inert: the
@@ -1362,6 +1365,7 @@ private enum RecordDecode {
             case "attrs": e.attrs = try r.attrs(path)
             case "text": e.text = try r.string(path)
             case "textCut": e.textCut = try r.bool(path)
+            case "mcpServers": e.mcpServers = try r.mcpServers(path)
             default: throw GatewayWireError(.schema, "$.body: unknown field")
             }
         }
@@ -1384,7 +1388,29 @@ private enum RecordDecode {
         guard e.text.utf8.count <= GatewayWire.maxEventTextBytes else {
             throw invalid("text", "longer than \(GatewayWire.maxEventTextBytes) bytes")
         }
+        try contextKeys(e, listSent: seen.contains("mcpServers"))
         return e
+    }
+
+    /// The keys of amendment C44, checked as `event.go` checks them: `requestClass` is text and
+    /// one of the classes; `mcpServers` only on a `context` event, within the bounds of
+    /// `MCPServerUse.violation`, summing to `mcpToolDefsBytes`.
+    static func contextKeys(_ e: GatewayEvent, listSent: Bool) throws(GatewayWireError) {
+        switch e.attrs[TraceKeys.requestClass] {
+        case nil: break
+        case .string(let text)?:
+            guard RequestClass(rawValue: text) != nil else {
+                throw invalid("attrs", "\(TraceKeys.requestClass) is not a known class")
+            }
+        case .int?: throw invalid("attrs", "\(TraceKeys.requestClass) is not text")
+        }
+        guard listSent else { return }
+        guard e.kind == "context" else { throw invalid("mcpServers", "only on a context event") }
+        var total: Int64?
+        if case .int(let n)? = e.attrs[TraceKeys.mcpToolDefsBytes] { total = n }
+        if let rule = MCPServerUse.violation(of: e.mcpServers, total: total) {
+            throw invalid("mcpServers", rule)
+        }
     }
 
     static func capture(_ r: inout StrictJSON) throws(GatewayWireError) -> GatewayCapture {
@@ -2126,6 +2152,39 @@ extension StrictJSON {
             } else {
                 throw GatewayWireError(.schema, "\(path): a value is not a string or a number")
             }
+        }
+        return out
+    }
+
+    /// The `mcpServers` array: at most `MCPServerUse.maxCount` objects of exactly `server` (a
+    /// string), `tools` and `bytes` (integers). The count is checked before an entry is read, so
+    /// a long list stops early. The bounds of the values are checked by `contextKeys`.
+    mutating func mcpServers(_ path: String) throws(GatewayWireError) -> [MCPServerUse] {
+        var out: [MCPServerUse] = []
+        var first = true
+        try openArray(path)
+        while try nextElement(first: &first) {
+            guard out.count < MCPServerUse.maxCount else {
+                throw GatewayWireError(
+                    .invalid, "mcpServers: more than \(MCPServerUse.maxCount) entries")
+            }
+            let at = "\(path)[\(out.count)]"
+            var group = MCPServerUse(server: "", tools: 0, bytes: 0)
+            var seen = Set<String>()
+            var firstKey = true
+            try openObject(at)
+            while let key = try nextKey(at, first: &firstKey, seen: &seen) {
+                switch key {
+                case "server": group.server = try string("\(at).server")
+                case "tools": group.tools = try int("\(at).tools")
+                case "bytes": group.bytes = try int("\(at).bytes")
+                default: throw GatewayWireError(.schema, "\(at): unknown field")
+                }
+            }
+            for name in ["server", "tools", "bytes"] where !seen.contains(name) {
+                throw GatewayWireError(.schema, "\(at): missing field \(name)")
+            }
+            out.append(group)
         }
         return out
     }

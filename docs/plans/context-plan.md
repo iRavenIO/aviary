@@ -75,8 +75,11 @@ What this changes in the design:
   gets a field `autoCompact`). This is where the agent compacts, so it is the number the
   person cares about.
 - The gateway reads the request class (a closed list; any other value is `unknown`) and puts
-  it on the `context` event. The meter and the thresholds use the newest `main` request, so
-  a subagent's request no longer moves them. New task CTX-GW-1 (boundary builder, reviewed).
+  it on the `context` event. The meter shows the newest `main` request, so a subagent's
+  request no longer moves it. The class is the agent's own word, so the warn and act marks
+  look at every request whatever its class (review of CTX-GW-1, finding M1): an agent
+  cannot hold a mark back by naming its requests `subagent`. Task CTX-GW-1 (boundary
+  builder, reviewed).
 - Without the header (an older agent, another agent) every request counts as `main`, as
   today.
 

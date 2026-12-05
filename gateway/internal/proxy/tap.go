@@ -453,7 +453,8 @@ func (t *tapper) begin(ex *exchange) *tap {
 	}
 	at := tp.now()
 	info := anthropic.Info{ContentLength: req.ContentLength, Encoded: encodedBody(req.Header),
-		Beta: strings.Join(req.Header.Values("anthropic-beta"), ",")}
+		Beta:         strings.Join(req.Header.Values("anthropic-beta"), ","),
+		RequestClass: anthropic.RequestClassOf(req.Header.Values(anthropic.RequestClassHeader))}
 	if req.ContentLength == httpcanon.UnknownLength {
 		info.ContentLength = -1
 	}

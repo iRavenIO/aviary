@@ -747,7 +747,18 @@ extension GRDB.Database {
             case .int(let number): attrs[key] = .int(number)
             }
         }
-        // The sink's own keys win over the sender's.
+        // The sink's own keys win over the sender's. The MCP groups (amendment C44) come only
+        // from the record's checked list, never from an attr of the same name.
+        attrs[TraceKeys.mcpServers] = nil
+        if !e.mcpServers.isEmpty {
+            attrs[TraceKeys.mcpServers] = .array(
+                e.mcpServers.map {
+                    .object([
+                        "server": .string($0.server), "tools": .int($0.tools),
+                        "bytes": .int($0.bytes),
+                    ])
+                })
+        }
         attrs["origin"] = .string(e.origin)
         if e.textCut { attrs["textCut"] = .int(1) }
         let event = Event(
