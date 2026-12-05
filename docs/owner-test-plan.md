@@ -1680,3 +1680,25 @@ To ask the real model again in the tests:
 Not verified: steps 1 to 13 in the real app and daemon; the write of the project file by
 Undo (tested with a stand-in for the settings writer); a Mac without Apple Intelligence
 (the fallback was tested with a stand-in for the model).
+
+## 29. Premium plan, phase A: the faults of the first test (5 December 2026)
+
+Install the new build first: `make install-preview`.
+
+| Step | Do | Expected |
+|---|---|---|
+| 29.1 | In Terminal: `aviary sign-in` | A list of the ways. The first row is marked with `>`. A line under it says how to move |
+| 29.2 | Press Down and Up, then Esc | The mark moves and wraps at the ends. Esc leaves with "no way was chosen; nothing was stored." The cursor is visible again |
+| 29.3 | `aviary sign-in` again, move to the subscription way, press Enter | "Running: claude setup-token", then Claude's own page in the terminal. It does not hang. After it ends Aviary reads the token and stores it |
+| 29.4 | `aviary sign-in`, press `1` | The first way is chosen at once |
+| 29.5 | `aviary sign-in | cat` | The plain list of before, no question |
+| 29.6 | In the app: Settings, Credentials, "Sign in" on the subscription way | A terminal with one "Cancel" button. No "Store", no "Secret" field |
+| 29.7 | Approve in the browser | The terminal closes by itself. The row reads "Signed in with Claude subscription" and has one "Sign out" button |
+| 29.8 | "Sign out", then "Paste a token instead" | One field with "Save" and "Cancel". The terminal is not shown with it |
+| 29.9 | "Sign in", then "Cancel" while the command runs | The terminal closes. Nothing is stored |
+| 29.10 | Remove the app's preference and open Setup: `defaults delete com.iraven.aviary.preview aviary.setup.agent` (the bundle id of your install), then Aviary, Setup | The first step is "Choose your agent". The image step and the credential step say "Choose your agent first." until you press "Use Claude Code" |
+| 29.11 | Look at the sidebar | Dashboard, Runs, Review, Images, Settings. No "COMING SOON", no Gateway, no Timeline |
+
+Not verified: every step above in the real app and a real terminal. The picker's key reading
+was tested as a state machine, not at a real terminal. `claude setup-token` was not run. The
+bundle id in step 29.10 was not checked against the installed preview.
