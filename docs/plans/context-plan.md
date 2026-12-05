@@ -590,3 +590,21 @@ real app. Section 27 of the owner's test plan lists the steps.
 
 Measured: 13 agents, about 1,196,000 tokens, 737 tool calls and 102 minutes of agent time;
 one full gate.
+
+### ADV-0 result (5 December 2026)
+
+Checked in the local SDK (macOS SDK 27.2, `FoundationModels.swiftinterface`) and with a small
+compiled probe on this Mac (macOS 27.2.1, build 26B131).
+
+| Fact | Result |
+|---|---|
+| Availability | `SystemLanguageModel.default.availability` is `available` or `unavailable(reason)`. The reasons are `deviceNotEligible`, `appleIntelligenceNotEnabled` and `modelNotReady`. The API needs macOS 26.0. |
+| On this Mac | `available`. So the provider can be exercised here. |
+| Context window | `contextSize` is 4096 tokens on this Mac. The SDK returns the fixed number 4096 before macOS 27 and the model's own number from macOS 27 on. The guess of 4k was right. |
+| Counting tokens | `tokenCount(for:)` exists from macOS 26.4 and is async. Aviary does not need it: it limits the prompt by bytes. |
+| Typed answer | `@Generable` on a Swift enum and `LanguageModelSession.respond(to:generating:)` give a value of that enum. The probe got one of three cases back. |
+| Time | 3.6 s for the first call, about 0.5 s for the next. |
+| Errors | `LanguageModelError` (macOS 27) and the older `LanguageModelSession.GenerationError`: context size exceeded, rate limited, guardrail violation, refusal, unsupported language, assets unavailable, decoding failure, concurrent requests. Each one means "fall back to the rules". |
+| A second model | The SDK also has `PrivateCloudComputeLanguageModel` (macOS 27). It sends data off the Mac. Aviary must never name it. |
+
+The design follows: stage 4 is planned in `docs/plans/context-stage4-plan.md`.
