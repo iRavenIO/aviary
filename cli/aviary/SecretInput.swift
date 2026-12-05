@@ -67,9 +67,11 @@ enum SecretInput {
 // The saved terminal state for the signal handler, which may use no Swift runtime.
 nonisolated(unsafe) private var savedDescriptor: Int32 = -1
 nonisolated(unsafe) private var savedTermios = termios()
+nonisolated(unsafe) private var savedShowCursor = false
 
 private func restoreAndRaise(_ signalNumber: Int32) {
     if savedDescriptor >= 0 { tcsetattr(savedDescriptor, TCSANOW, &savedTermios) }
+    if savedShowCursor { _ = Darwin.write(STDERR_FILENO, "\u{1B}[?25h", 6) }
     _ = Darwin.write(STDERR_FILENO, "\n", 1)
     signal(signalNumber, SIG_DFL)
     raise(signalNumber)
@@ -80,15 +82,19 @@ final class TerminalGuard {
     private let descriptor: Int32
     private let original: termios
     private var previous: [(Int32, sigaction)] = []
+    /// Whether a signal also shows the cursor again on standard error (a menu hides it).
+    private let showsCursor: Bool
 
-    init(descriptor: Int32, original: termios) {
+    init(descriptor: Int32, original: termios, showsCursor: Bool = false) {
         self.descriptor = descriptor
         self.original = original
+        self.showsCursor = showsCursor
     }
 
     func arm() {
         savedDescriptor = descriptor
         savedTermios = original
+        savedShowCursor = showsCursor
         for number in [SIGINT, SIGTERM, SIGHUP] {
             var action = sigaction()
             action.__sigaction_u.__sa_handler = restoreAndRaise
@@ -105,5 +111,6 @@ final class TerminalGuard {
         for (number, var old) in previous { sigaction(number, &old, nil) }
         previous = []
         savedDescriptor = -1
+        savedShowCursor = false
     }
 }

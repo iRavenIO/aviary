@@ -83,13 +83,19 @@ struct ImageBuildCommand: ContextCommand {
         }
         defer { signals.stop() }
 
+        // The log flows on standard output, so the loading line is written once, not redrawn.
+        let waiting = Waiting(
+            "Building the image \(ImageText.safe(id))", context: context, redraws: false)
+        defer { waiting.end() }
         do {
             var offset = 0
             var printer = ImageClient.LogPrinter()
             while true {
                 if interrupted.withLock({ $0 }) {
+                    waiting.end()
                     return await cancel(id, connection: connection, context: context)
                 }
+                waiting.tick()
                 let chunk = try await connection.readBuildLog(id, offset: offset)
                 context.writeOutput(printer.feed(chunk.bytes, final: chunk.ended))
                 let moved = chunk.nextOffset > offset
@@ -101,9 +107,11 @@ struct ImageBuildCommand: ContextCommand {
                 await ImageClient.pause(
                     services.pollInterval, until: { interrupted.withLock { $0 } })
             }
+            waiting.end()
             return try await result(of: id, connection: connection, root: root, context: context)
         } catch {
-            return ImageClient.fail(error, context: context)
+            waiting.end()
+            return ImageClient.failResult(error, context: context)
         }
     }
 
@@ -115,12 +123,14 @@ struct ImageBuildCommand: ContextCommand {
             let summary = try await connection.cancelBuild(id)
             if summary.keptForRun == true {
                 // Ruling T16, C-1: a run waits for this build, so the cancel did not stop it.
-                context.printError(
-                    RunText.prefix + "the build goes on for a run: \(ImageText.safe(id))")
+                context.result(.warning, "the build goes on for a run: \(ImageText.safe(id))")
+            } else {
+                context.result(.warning, "the build \(ImageText.safe(id)) was cancelled.")
             }
         } catch {
-            context.printError(
-                RunText.prefix + "the build could not be cancelled: "
+            context.result(
+                .failure,
+                "the build could not be cancelled: "
                     + SafeText.clean("\(error)", keepNewlines: false))
         }
         return ImageClient.stopped
@@ -132,19 +142,22 @@ struct ImageBuildCommand: ContextCommand {
     ) async throws -> Int32 {
         let builds = try await connection.listBuilds(
             BuildListRequest(projectRoot: root, agentId: agent, kind: .project))
+        let shown = ImageText.safe(id)
         guard let build = builds.first(where: { $0.id == id }) else {
             // Spec is silent: a build the list no longer shows. The log ended; call it done.
+            context.result(.success, "The build \(shown) ended.", toError: true)
             return ExitStatus.valid
         }
         switch build.state {
         case .succeeded:
+            context.result(.success, "The build \(shown) succeeded.", toError: true)
             return ExitStatus.valid
         case .queued, .running:
+            context.result(.success, "The build \(shown) goes on in the daemon.", toError: true)
             return ExitStatus.valid
         case .failed, .cancelled, .interrupted:
             let step = build.failedStep.map { " at step \"\(ImageText.safe($0))\"" } ?? ""
-            context.printError(
-                RunText.prefix + "the build \(ImageText.safe(id)) \(build.state.rawValue)\(step)")
+            context.result(.failure, "the build \(shown) \(build.state.rawValue)\(step)")
             return ImageClient.notBuilt
         }
     }

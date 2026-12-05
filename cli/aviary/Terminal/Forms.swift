@@ -1,0 +1,188 @@
+import AviaryKit
+import Darwin
+import Foundation
+
+/// The keyboard and screen of a form. The live one is descriptor 0 in raw mode and standard
+/// error; tests inject scripted keys and record what was drawn and whether the terminal was put
+/// back.
+protocol KeyTerminal: AnyObject {
+    /// Raw mode on and the cursor hidden. False when the terminal cannot be put in raw mode;
+    /// nothing is changed then.
+    func enter() -> Bool
+    /// One byte. With a timeout, nil means nothing came; without one, nil means the input
+    /// ended. A thrown error ends the form as Esc does.
+    func readByte(timeoutTenths: UInt8?) throws -> UInt8?
+    func write(_ text: String)
+    /// Raw mode off and the cursor shown. Called once on every path after a successful `enter`.
+    func restore()
+}
+
+/// The live terminal: descriptor 0 for keys, standard error for drawing.
+final class LiveKeyTerminal: KeyTerminal {
+    private var saved = termios()
+    private var guardian: TerminalGuard?
+
+    func enter() -> Bool {
+        guard tcgetattr(STDIN_FILENO, &saved) == 0 else { return false }
+        var raw = saved
+        cfmakeraw(&raw)
+        raw.c_cc.16 = 1  // VMIN (index 16 on macOS)
+        raw.c_cc.17 = 0  // VTIME (index 17 on macOS)
+        // A terminating signal from outside still puts the terminal back and shows the cursor.
+        let guardian = TerminalGuard(descriptor: STDIN_FILENO, original: saved, showsCursor: true)
+        guardian.arm()
+        guard tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0 else {
+            guardian.restore()
+            return false
+        }
+        self.guardian = guardian
+        write("\u{1B}[?25l")
+        return true
+    }
+
+    func readByte(timeoutTenths: UInt8?) throws -> UInt8? {
+        if let timeoutTenths {
+            var settings = termios()
+            guard tcgetattr(STDIN_FILENO, &settings) == 0 else { return nil }
+            var timed = settings
+            timed.c_cc.16 = 0
+            timed.c_cc.17 = timeoutTenths
+            tcsetattr(STDIN_FILENO, TCSANOW, &timed)
+            defer { tcsetattr(STDIN_FILENO, TCSANOW, &settings) }
+            var byte: UInt8 = 0
+            return read(STDIN_FILENO, &byte, 1) == 1 ? byte : nil
+        }
+        while true {
+            var byte: UInt8 = 0
+            let count = read(STDIN_FILENO, &byte, 1)
+            if count == 1 { return byte }
+            if count < 0 && errno == EINTR { continue }
+            return nil
+        }
+    }
+
+    func write(_ text: String) {
+        TerminalWriter.standardError.write(text)
+    }
+
+    func restore() {
+        write("\u{1B}[?25h")
+        guardian?.restore()  // the saved settings back, the signal handlers of before
+        guardian = nil
+    }
+}
+
+/// The forms of the CLI: a choice and the confirm of a delete. A form opens only when standard
+/// input and output are terminals and the output is styled; otherwise the caller keeps its
+/// behaviour of before (flags, a typed answer, or a refusal that names the flag).
+enum Forms {
+    /// The person's choice among `titles`, or nil when no form can open. Titles are cleaned
+    /// before they are drawn; a title from the daemon may hold anything.
+    static func choose(
+        _ question: String, titles: [String], selected: Int = 0, context: CLIContext
+    ) -> ChoiceMenuResult? {
+        guard context.formsAllowed, let terminal = context.keys() else { return nil }
+        return ChoiceMenu.run(
+            titles: titles, style: context.style, terminal: terminal, question: question,
+            selected: selected)
+    }
+
+    enum Confirmation: Equatable, Sendable {
+        /// Go ahead: the person chose Yes, or the flag was given.
+        case confirmed
+        /// No, Enter on the default, Esc or Ctrl-C.
+        case declined
+        /// No form could open and the flag was not given.
+        case cannotAsk
+    }
+
+    /// The titles of a confirm. No comes first and is the default, so Enter alone never deletes.
+    static let confirmTitles = ["No", "Yes"]
+
+    /// The shared confirm of every delete.
+    static func confirm(_ question: String, yes: Bool, context: CLIContext) -> Confirmation {
+        if yes { return .confirmed }
+        guard let result = choose(question, titles: confirmTitles, context: context) else {
+            return .cannotAsk
+        }
+        return result == .picked(1) ? .confirmed : .declined
+    }
+
+    /// Prints why nothing was deleted and returns the usage status.
+    static func refuse(
+        _ confirmation: Confirmation, what: String, flag: String = "--yes", context: CLIContext
+    ) -> Int32 {
+        switch confirmation {
+        case .cannotAsk:
+            context.printError(
+                RunText.prefix + "\(what) needs a confirmation and this is not a terminal; "
+                    + "run again with \(flag).")
+        case .declined, .confirmed:
+            context.printError(RunText.prefix + "nothing was changed.")
+        }
+        return ExitStatus.usage
+    }
+}
+
+/// The loading line of one action that waits (premium plan ruling G9): nothing for 300 ms, then
+/// a spinner with one sentence on standard error. `end` leaves nothing behind, and the command
+/// writes its one result line with `CLIContext.result`.
+final class Waiting: @unchecked Sendable {
+    private let view: SpinnerView
+    private var ticker: Task<Void, Never>?
+
+    /// `sentence` is the CLI's own text. `redraws` is false when other output flows below.
+    init(_ sentence: String, context: CLIContext, redraws: Bool = true) {
+        view = SpinnerView(
+            sentence: sentence, style: context.style, clock: context.clock,
+            writer: TerminalWriter { context.writeError($0) }, redraws: redraws)
+        view.start()
+        if context.liveTicks { ticker = view.startTicking() }
+    }
+
+    /// Checks the time: shows the line once it is due. Commands call it between steps, so the
+    /// line shows even where no ticker runs.
+    func tick() { view.tick() }
+
+    /// A new sentence; text from the daemon must pass `SafeText` first.
+    func update(_ sentence: String) { view.update(sentence: sentence) }
+
+    /// A lasting line above the spinner.
+    func note(_ line: String) { view.note(line) }
+
+    /// Ends the line: a last check of the time, then the line is erased.
+    func end() {
+        view.tick()
+        view.clear()
+        ticker?.cancel()
+        ticker = nil
+    }
+
+    deinit { ticker?.cancel() }
+}
+
+extension CLIContext {
+    /// Whether a form with arrow keys may open.
+    var formsAllowed: Bool { interactive && style.styled }
+
+    /// Writes the one result line of an action: a success on standard output (or on standard
+    /// error when standard output holds other data, `toError`), a failure or a warning on
+    /// standard error. `text` must already be safe for the terminal.
+    func result(_ outcome: TerminalStyle.Outcome, _ text: String, toError: Bool = false) {
+        let line = style.status(outcome, text)
+        if outcome == .success && !toError { print(line) } else { printError(line) }
+    }
+}
+
+extension ImageClient {
+    /// `fail` as the one result line of an action that waited: the same text and status, through
+    /// `TerminalStyle.status`.
+    static func failResult(_ error: any Error, context: CLIContext) -> Int32 {
+        if let error = error as? AviaryError {
+            context.result(.failure, SafeText.block(error.description, indent: "  "))
+            return RunExit.status(for: error)
+        }
+        context.result(.failure, "the daemon could not answer.")
+        return ExitStatus.failure
+    }
+}

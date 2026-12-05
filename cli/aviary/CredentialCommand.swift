@@ -285,27 +285,44 @@ extension CredentialCommand {
     /// `aviary credential remove <slot>`.
     struct Remove: ContextCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Remove a credential slot and its secret.")
+            abstract: "Remove a credential slot and its secret.",
+            discussion: """
+                At a terminal the command asks first, and No is the default. Without a \
+                terminal it removes nothing unless --yes is given.
+                """)
 
         @Argument(help: ArgumentHelp("The slot name to remove.", valueName: "slot"))
         var slot: String
+
+        @Flag(help: "Remove without asking. Needed when this is not a terminal.")
+        var yes = false
 
         func perform(in context: CLIContext) async -> Int32 {
             await perform(in: context, services: .live(context: context))
         }
 
         func perform(in context: CLIContext, services: CredentialServices) async -> Int32 {
+            let question =
+                "Remove the credential \(ImageText.safe(slot)) and its secret?"
+            let answer = Forms.confirm(question, yes: yes, context: context)
+            guard answer == .confirmed else {
+                return Forms.refuse(answer, what: "removing a credential", context: context)
+            }
             let (made, status) = await ImageClient.connect(
                 ImageServices(launcher: services.launcher, signals: { SystemSignalSource() }),
                 context: context)
             guard let connection = made else { return status }
             defer { connection.close() }
+            let waiting = Waiting("Removing the credential", context: context)
             do {
                 let removed = try await connection.removeCredential(slot)
-                context.print("Removed credential \(ImageText.safe(removed.slot)) and its secret.")
+                waiting.end()
+                context.result(
+                    .success, "Removed credential \(ImageText.safe(removed.slot)) and its secret.")
                 return ExitStatus.valid
             } catch {
-                return ImageClient.fail(error, context: context)
+                waiting.end()
+                return ImageClient.failResult(error, context: context)
             }
         }
     }

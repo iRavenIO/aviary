@@ -29,7 +29,7 @@ struct SignInServices: Sendable {
             credential: .live(context: context),
             atTerminal: { isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0 },
             runProgram: { HostProgram.run($0, path: environment["PATH"]) },
-            choose: { ChoiceMenu.run(titles: $0, environment: environment) })
+            choose: { Forms.choose(SignInCommand.wayQuestion, titles: $0, context: context) })
     }
 }
 
@@ -83,10 +83,19 @@ struct SignInCommand: ContextCommand {
             """)
 
     @Option(
-        name: .long,
-        help: ArgumentHelp("The agent to sign in to. Default: claude-code.", valueName: "id"),
+        name: .customLong("agent"),
+        help: ArgumentHelp(
+            "The agent to sign in to. Default: at a terminal, ask when there is more than one; "
+                + "else claude-code.",
+            valueName: "id"),
         completion: .agentIds)
-    var agent: String = "claude-code"
+    var agentOption: String?
+
+    /// The agent of the command: the option, else the default.
+    var agent: String { agentOption ?? AgentCatalog.defaultAgent }
+
+    static let wayQuestion = "Which way do you want to sign in with?"
+    static let agentQuestion = "Which agent do you want to sign in to?"
 
     @Option(
         name: .long,
@@ -103,6 +112,27 @@ struct SignInCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: SignInServices) async -> Int32 {
+        var command = self
+        if agentOption == nil, way == nil, !json, services.atTerminal() {
+            let ids = AgentCatalog.load(context).ids
+            if ids.count > 1 {
+                let start = ids.firstIndex(of: AgentCatalog.defaultAgent) ?? 0
+                switch Forms.choose(
+                    Self.agentQuestion, titles: ids, selected: start, context: context)
+                {
+                case .picked(let index) where ids.indices.contains(index):
+                    command.agentOption = ids[index]
+                case .picked, .left:
+                    return usage("no agent was chosen; nothing was stored.", context)
+                case nil:
+                    break  // No form: the default agent, as before.
+                }
+            }
+        }
+        return await command.performChosen(in: context, services: services)
+    }
+
+    private func performChosen(in context: CLIContext, services: SignInServices) async -> Int32 {
         if !RunCommand.isSignInForm(agent) {
             return usage(
                 "--agent must be an agent id: lowercase letters, digits and hyphens.", context)
@@ -217,15 +247,19 @@ struct SignInCommand: ContextCommand {
         let request = SetCredentialRequest(
             slot: chosen.slot, label: chosen.title, kind: .header, header: chosen.header,
             format: chosen.format, hosts: chosen.hosts, placeholderPrefix: nil)
+        let waiting = Waiting("Storing the secret in the Keychain", context: context)
         do {
             let saved = try await connection.setCredential(request, secret: secret)
             CredentialCommand.Set.wipe(&secret)
-            context.print(
+            waiting.end()
+            context.result(
+                .success,
                 "Stored credential \(ImageText.safe(saved.slot)) for the way "
                     + "\(ImageText.safe(chosen.id)).")
             return ExitStatus.valid
         } catch {
-            return ImageClient.fail(error, context: context)
+            waiting.end()
+            return ImageClient.failResult(error, context: context)
         }
     }
 
@@ -240,11 +274,14 @@ struct SignInCommand: ContextCommand {
         _ chosen: SignInWay, connection: DaemonConnection, in context: CLIContext
     ) async -> Int32 {
         let reply: SignInWaysReply
+        let waiting = Waiting("Reading the sign-in of this Mac", context: context)
         do {
             reply = try await connection.signInWays(
                 SignInWaysRequest(agentId: agent, link: chosen.id))
+            waiting.end()
         } catch {
-            return ImageClient.fail(error, context: context)
+            waiting.end()
+            return ImageClient.failResult(error, context: context)
         }
         guard let linked = reply.ways.first(where: { $0.id == chosen.id }),
             linked.state == .stored
@@ -254,10 +291,10 @@ struct SignInCommand: ContextCommand {
             let note =
                 reply.ways.first(where: { $0.id == chosen.id })?.note
                 ?? "the sign-in of this Mac could not be read; nothing was stored."
-            context.printError(RunText.prefix + SafeText.clean(note, keepNewlines: false))
+            context.result(.failure, SafeText.clean(note, keepNewlines: false))
             return ExitStatus.failure
         }
-        context.print(Self.linkedText)
+        context.result(.success, Self.linkedText)
         return ExitStatus.valid
     }
 

@@ -182,14 +182,67 @@ struct SettingsCommand: ParsableCommand {
 
         @Argument(
             help: ArgumentHelp(
-                "The value. A list key takes one or more values.", valueName: "value"))
-        var values: [String]
+                "The value. A list key takes one or more values. Left out at a terminal, a key "
+                    + "with a fixed list of values asks which.",
+                valueName: "value"))
+        var values: [String] = []
+
+        static func valueQuestion(_ key: String) -> String {
+            "Which value for " + SafeText.clean(key, keepNewlines: false) + "?"
+        }
 
         func perform(in context: CLIContext) async -> Int32 {
             await perform(in: context, services: .live(context: context))
         }
 
         func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+            guard values.isEmpty else { return await save(in: context, services: services) }
+            let full = SettingsCommand.fullKey(key)
+            guard context.formsAllowed else {
+                context.printError(
+                    "aviary: " + SafeText.clean(full, keepNewlines: false) + " needs a value; "
+                        + "give it after the key")
+                return ExitStatus.usage
+            }
+            // The form: the values the daemon lists for the key, when the list is fixed.
+            let (made, status) = await SettingsCommand.connect(services, context: context)
+            guard let connection = made else { return status }
+            let rows: [RunSettingRow]
+            do {
+                rows = try await connection.runSettings(RunSettingsRequest(runId: runId)).rows
+                connection.close()
+            } catch {
+                connection.close()
+                return SettingsCommand.report(
+                    error, what: "the settings could not be read.", context: context)
+            }
+            let row = rows.first { $0.key == full }
+            let unavailable = Swift.Set(row?.limits?.unavailable ?? [])
+            let choices = (row?.limits?.choices ?? []).filter { !unavailable.contains($0) }
+            // A fixed list: words only, no number range beside them.
+            guard let row, !(RunSettingKey(rawValue: full)?.isList ?? false), !choices.isEmpty,
+                row.limits?.minimum == nil, row.limits?.maximum == nil
+            else {
+                context.printError(
+                    "aviary: " + SafeText.clean(full, keepNewlines: false) + " has no fixed list "
+                        + "of values; give the value after the key")
+                return ExitStatus.usage
+            }
+            let start = row.value.flatMap { choices.firstIndex(of: $0) } ?? 0
+            switch Forms.choose(
+                Self.valueQuestion(full), titles: choices, selected: start, context: context)
+            {
+            case .picked(let index) where choices.indices.contains(index):
+                var chosen = self
+                chosen.values = [choices[index]]
+                return await chosen.save(in: context, services: services)
+            case .picked, .left, nil:
+                context.printError("aviary: no value was chosen; nothing was saved")
+                return ExitStatus.usage
+            }
+        }
+
+        private func save(in context: CLIContext, services: RunServices) async -> Int32 {
             let full = SettingsCommand.fullKey(key)
             let known = RunSettingKey(rawValue: full)
             let isList = known?.isList ?? false

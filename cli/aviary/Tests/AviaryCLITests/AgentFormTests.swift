@@ -9,7 +9,7 @@ import Testing
 @Suite(.serialized) struct AgentFormTests {
     /// A definitions folder with the given ids, each a full definition (a copy of the shipped
     /// one with its id changed), and extra raw files.
-    private func folder(_ ids: [String], extra: [String: String] = [:]) throws -> String {
+    func folder(_ ids: [String], extra: [String: String] = [:]) throws -> String {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-agents-\(UUID().uuidString)").path
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
@@ -23,7 +23,7 @@ import Testing
         return root
     }
 
-    private func definition(_ id: String) -> String {
+    func definition(_ id: String) -> String {
         """
         {
           "id": "\(id)", "name": "Agent \(id)", "command": "\(id)",

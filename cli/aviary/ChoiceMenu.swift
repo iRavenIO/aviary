@@ -93,12 +93,9 @@ struct ChoiceMenuState: Equatable, Sendable {
 enum ChoiceMenu {
     static let hint = "Up and down to move, Enter to choose, Esc to leave."
 
-    /// Whether colour may be used: not with `NO_COLOR` set (to anything non-empty) and not on a
-    /// dumb terminal.
+    /// Whether colour may be used. The rule is `TerminalStyle`'s; the menu keeps none of its own.
     static func colourAllowed(_ environment: [String: String]) -> Bool {
-        if let no = environment["NO_COLOR"], !no.isEmpty { return false }
-        let term = environment["TERM"] ?? ""
-        return !term.isEmpty && term != "dumb"
+        !TerminalStyle.plainRequested(environment)
     }
 
     /// The lines of the menu: one per title, then the hint. Titles are cleaned here.
@@ -124,79 +121,45 @@ enum ChoiceMenu {
         return text
     }
 
-    /// Shows the menu on standard error and reads keys from descriptor 0. Returns nil when the
-    /// terminal cannot be put in raw mode, so the caller can fall back to a typed prompt.
-    static func run(titles: [String], environment: [String: String]) -> ChoiceMenuResult? {
+    /// Shows the menu with `terminal` and reads its keys. Returns nil when the terminal cannot
+    /// be put in raw mode, so the caller can fall back to a typed prompt. The terminal is put
+    /// back (raw mode off, cursor shown) on every path once it was entered: a choice, Esc,
+    /// Ctrl-C, the end of the input and a thrown read error.
+    static func run(
+        titles: [String], style: TerminalStyle, terminal: any KeyTerminal,
+        question: String? = nil, selected: Int = 0
+    ) -> ChoiceMenuResult? {
         guard !titles.isEmpty else { return .left }
-        var saved = termios()
-        guard tcgetattr(STDIN_FILENO, &saved) == 0 else { return nil }
-        var raw = saved
-        cfmakeraw(&raw)
-        raw.c_cc.16 = 1  // VMIN (index 16 on macOS)
-        raw.c_cc.17 = 0  // VTIME (index 17 on macOS)
-        guard tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0 else { return nil }
-        defer { tcsetattr(STDIN_FILENO, TCSANOW, &saved) }
-        let colour = colourAllowed(environment)
-        write("\u{1B}[?25l")
-        defer { write("\u{1B}[?25h") }
-        var state = ChoiceMenuState(count: titles.count)
+        guard terminal.enter() else { return nil }
+        defer { terminal.restore() }
+        if let question {
+            let text = SafeText.clean(question, keepNewlines: false)
+            terminal.write("\r" + style.title(text) + "\r\n")
+        }
+        var state = ChoiceMenuState(count: titles.count, selected: selected)
         var drawn = false
-        while true {
-            write(
-                frame(
-                    lines(titles: titles, selected: state.selected, colour: colour),
-                    redraw: drawn))
-            drawn = true
-            guard let byte = readByte(timeoutTenths: nil) else { return .left }
-            var result = state.feed([byte])
-            while result == nil, state.inEscape {
-                // A lone ESC is told from an arrow by a short wait for the next byte.
-                if let next = readByte(timeoutTenths: 1) {
-                    result = state.feed([next])
-                } else {
-                    result = state.escapeTimedOut()
-                    break
+        do {
+            while true {
+                terminal.write(
+                    frame(
+                        lines(titles: titles, selected: state.selected, colour: style.styled),
+                        redraw: drawn))
+                drawn = true
+                guard let byte = try terminal.readByte(timeoutTenths: nil) else { return .left }
+                var result = state.feed([byte])
+                while result == nil, state.inEscape {
+                    // A lone ESC is told from an arrow by a short wait for the next byte.
+                    if let next = try terminal.readByte(timeoutTenths: 1) {
+                        result = state.feed([next])
+                    } else {
+                        result = state.escapeTimedOut()
+                        break
+                    }
                 }
+                if let result { return result }
             }
-            if let result { return result }
-        }
-    }
-
-    /// One byte from descriptor 0. With a timeout, nil means nothing came; without one, nil
-    /// means the input ended or failed.
-    private static func readByte(timeoutTenths: UInt8?) -> UInt8? {
-        var settings = termios()
-        if let timeoutTenths, tcgetattr(STDIN_FILENO, &settings) == 0 {
-            var timed = settings
-            timed.c_cc.16 = 0
-            timed.c_cc.17 = timeoutTenths
-            tcsetattr(STDIN_FILENO, TCSANOW, &timed)
-            defer { tcsetattr(STDIN_FILENO, TCSANOW, &settings) }
-            return readOne()
-        }
-        while true {
-            var byte: UInt8 = 0
-            let count = read(STDIN_FILENO, &byte, 1)
-            if count == 1 { return byte }
-            if count < 0 && errno == EINTR { continue }
-            return nil
-        }
-    }
-
-    private static func readOne() -> UInt8? {
-        var byte: UInt8 = 0
-        return read(STDIN_FILENO, &byte, 1) == 1 ? byte : nil
-    }
-
-    private static func write(_ text: String) {
-        let bytes = Array(text.utf8)
-        var done = 0
-        while done < bytes.count {
-            let count = bytes[done...].withUnsafeBytes {
-                Darwin.write(STDERR_FILENO, $0.baseAddress, $0.count)
-            }
-            if count <= 0 { return }
-            done += count
+        } catch {
+            return .left
         }
     }
 }

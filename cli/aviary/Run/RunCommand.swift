@@ -473,24 +473,35 @@ struct RunCommand: ContextCommand {
 
         let started: StartedRun
         let announced = Mutex(false)
+        // Styled: one spinner line that follows the daemon's steps. Plain: one line per step,
+        // as before.
+        let waiting = context.style.styled ? Waiting("Starting the run", context: context) : nil
         do {
             started = try await connection.startRun(request) { progress in
                 // M1: the id comes with the first line, so a run whose starter went away can be
                 // found and stopped.
                 if let id = progress.runId, Self.firstTime(announced) {
                     let shown = SafeText.clean(id, keepNewlines: false)
-                    context.printError(
+                    let line =
                         RunText.prefix + "run " + shown + " (stop it with: aviary stop " + shown
-                            + ")")
+                        + ")"
+                    if let waiting { waiting.note(line) } else { context.printError(line) }
                 }
-                context.printError(
-                    RunText.prefix + SafeText.clean(progress.text, keepNewlines: false))
+                let text = SafeText.clean(progress.text, keepNewlines: false)
+                if let waiting {
+                    waiting.update(text)
+                } else {
+                    context.printError(RunText.prefix + text)
+                }
             }
+            waiting?.end()
         } catch let error as AviaryError {
-            context.printError(RunText.prefix + SafeText.block(error.description, indent: "  "))
+            waiting?.end()
+            context.result(.failure, SafeText.block(error.description, indent: "  "))
             return RunExit.status(for: error)
         } catch {
-            context.printError(RunText.prefix + "the run could not start.")
+            waiting?.end()
+            context.result(.failure, "the run could not start.")
             return ExitStatus.failure
         }
 
@@ -507,6 +518,8 @@ struct RunCommand: ContextCommand {
             context.print(id)
             context.print("aviary attach \(id)")
             context.print("aviary stop \(id)")
+            // An attached run ends with the line of how it ended; a detached start ends here.
+            context.result(.success, "Run " + id + " started.", toError: true)
             return 0
         }
         guard let terminal = started.terminal else {

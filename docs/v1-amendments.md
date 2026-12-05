@@ -1246,3 +1246,13 @@ Reason: one paged query in the daemon, not one call per run from each client.
 
 Known limits: the table has no index on the time of an event, so a page scans it. Unknown
 fields of the request are accepted, as in the other requests.
+
+### C57. `aviary credential remove` asks before it removes (premium plan D3)
+
+- At a terminal the command shows a choice with No first, so Enter alone removes nothing.
+  Esc and Ctrl-C also remove nothing.
+- Without a terminal it removes nothing and names the flag. `--yes` removes without asking.
+- This is the one confirm for every delete of the CLI (`Forms.confirm`).
+
+Reason: a delete of a secret cannot be undone, and the app asks before the same step. A
+script that removed a credential before must now pass `--yes`.

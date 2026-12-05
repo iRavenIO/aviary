@@ -302,7 +302,7 @@ extension RunWorld {
     @Test func removeSaysWhatWasRemoved() async throws {
         let world = try RunWorld()
         seed(world)
-        let status = try await world.credential(["remove", "github"])
+        let status = try await world.credential(["remove", "github", "--yes"])
         #expect(status == 0)
         #expect(world.stdout.contains("Removed credential github"))
         #expect(world.daemon.credentials.withLock { $0.slots.map(\.slot) } == ["anthropic"])
@@ -310,7 +310,7 @@ extension RunWorld {
 
     @Test func removeOfAMissingSlotIsTheNotFoundStatus() async throws {
         let world = try RunWorld()
-        let status = try await world.credential(["remove", "nope"])
+        let status = try await world.credential(["remove", "nope", "--yes"])
         #expect(status == 64)
         #expect(world.stderr.contains("no credential slot"))
         #expect(world.stdout.isEmpty)

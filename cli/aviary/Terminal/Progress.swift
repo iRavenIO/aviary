@@ -7,6 +7,10 @@ struct TerminalClock: Sendable {
     let nanoseconds: @Sendable () -> UInt64
 
     static let live = TerminalClock { DispatchTime.now().uptimeNanoseconds }
+
+    /// A clock that never moves: nothing is ever due. The default of a test context, so no test
+    /// output depends on how fast the machine is.
+    static let frozen = TerminalClock { 0 }
 }
 
 /// Where the progress views write. The live writer is standard error, so standard output stays
@@ -67,13 +71,40 @@ final class SpinnerView: @unchecked Sendable {
     private var frameIndex = 0
     private var shown = false
     private var finished = false
+    /// False when other output flows below the line (a build log): a styled terminal then gets
+    /// the line once, with a line break, and no redraw in place.
+    private let redraws: Bool
 
     /// `sentence` is the CLI's own text; text from a run must pass `SafeText` first.
-    init(sentence: String, style: TerminalStyle, clock: TerminalClock, writer: TerminalWriter) {
+    init(
+        sentence: String, style: TerminalStyle, clock: TerminalClock, writer: TerminalWriter,
+        redraws: Bool = true
+    ) {
         self.sentence = sentence
         self.style = style
         self.clock = clock
         self.writer = writer
+        self.redraws = redraws
+    }
+
+    /// Ends with no result line: the drawn line is erased, so the caller writes the result
+    /// where it belongs (standard output for a success the command printed there before).
+    func clear() {
+        lock.withLock {
+            guard !finished else { return }
+            finished = true
+            if style.styled && shown && redraws { writer.write("\r\u{1B}[2K") }
+        }
+    }
+
+    /// Writes `line` as a lasting line above the spinner, which is drawn again below it.
+    func note(_ line: String) {
+        lock.withLock {
+            guard !finished else { return }
+            let clear = style.styled && shown && redraws ? "\r\u{1B}[2K" : ""
+            writer.write(clear + line + "\n")
+            if style.styled && shown && redraws { drawIfDue(changed: false) }
+        }
     }
 
     /// Notes the start time. Writes nothing.
@@ -100,7 +131,7 @@ final class SpinnerView: @unchecked Sendable {
         lock.withLock {
             guard !finished else { return }
             finished = true
-            let clear = style.styled && shown ? "\r\u{1B}[2K" : ""
+            let clear = style.styled && shown && redraws ? "\r\u{1B}[2K" : ""
             writer.write(clear + style.status(outcome, text) + "\n")
         }
     }
@@ -108,7 +139,11 @@ final class SpinnerView: @unchecked Sendable {
     private func drawIfDue(changed: Bool) {
         guard !finished, clock.nanoseconds() &- started >= ProgressTiming.showAfterNanoseconds
         else { return }
-        if style.styled {
+        if style.styled && !redraws {
+            if !shown || changed {
+                writer.write(Spinner.line(sentence: sentence, tick: 0, style: style) + "\n")
+            }
+        } else if style.styled {
             writer.write(
                 "\r\u{1B}[2K" + Spinner.line(sentence: sentence, tick: frameIndex, style: style))
             frameIndex += 1

@@ -53,10 +53,23 @@ struct CLIContext: Sendable {
     var readLine: @Sendable () -> String?
     /// The folder of the agent definition files (`<id>.json`), or nil for the built-in default.
     var agentsFolder: String?
+    /// Styled or plain output, built once from the process (`TerminalStyle.process`). Plain by
+    /// default, so a test context gets what a pipe gets.
+    var style: TerminalStyle = .plain
+    /// Whether standard input and standard output are both terminals: a form may only open then.
+    var interactive: Bool = false
+    /// The clock of the loading lines. Frozen by default, so no test depends on the wall clock.
+    var clock: TerminalClock = .frozen
+    /// Whether a loading line redraws on its own timer (the live process) or only when the
+    /// command checks it (tests).
+    var liveTicks: Bool = false
+    /// The keyboard of a form; nil when there is none.
+    var keys: @Sendable () -> (any KeyTerminal)? = { nil }
 
     /// The context of this process.
     static func live() -> CLIContext {
-        CLIContext(
+        let environment = ProcessInfo.processInfo.environment
+        var context = CLIContext(
             homeDirectory: NSHomeDirectory(),
             currentDirectory: FileManager.default.currentDirectoryPath,
             environment: ProcessInfo.processInfo.environment,
@@ -66,7 +79,25 @@ struct CLIContext: Sendable {
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },
             readLine: { Swift.readLine(strippingNewline: true) },
             agentsFolder: AgentCatalog.liveFolder(environment: ProcessInfo.processInfo.environment))
+        context.style = TerminalStyle.process(environment: environment)
+        context.interactive = isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
+        context.clock = .live
+        context.liveTicks = true
+        context.keys = { LiveKeyTerminal() }
+        return context
     }
+
+    /// `--plain` before any `--`: removed from the words, and the output made plain.
+    mutating func takePlainFlag(_ arguments: inout [String]) {
+        let end = arguments.firstIndex(of: "--") ?? arguments.endIndex
+        let before = arguments[..<end]
+        guard before.contains(Self.plainFlag) else { return }
+        arguments = before.filter { $0 != Self.plainFlag } + arguments[end...]
+        style = style.plainForm
+    }
+
+    /// The global flag for plain output, read before the command line is parsed.
+    static let plainFlag = "--plain"
 
     /// Writes `text` and a line break to standard output.
     func print(_ text: String) {
@@ -108,6 +139,8 @@ struct AviaryCommand: ParsableCommand {
             Start a run: aviary <agent> run [options] -- [agent arguments]
             For example: aviary claude-code run
             The older form, aviary run [--agent <agent>], does the same with the default agent.
+            Add --plain to any command for plain output: no colour, no motion and no form with \
+            arrow keys. NO_COLOR, AVIARY_PLAIN=1, TERM=dumb and a pipe do the same.
             """,
         version: "0.0.0",
         subcommands: [
@@ -138,6 +171,8 @@ enum AviaryCLI {
             return status
         }
         var arguments = arguments
+        var context = context
+        context.takePlainFlag(&arguments)
         switch AgentForm.rewrite(arguments, catalog: AgentCatalog.load(context)) {
         case .unchanged: break
         case .rewritten(let words): arguments = words

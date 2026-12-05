@@ -11,6 +11,8 @@ claude-code run`; `aviary run` uses the default agent.
 Start a run: aviary <agent> run [options] -- [agent arguments]
 For example: aviary claude-code run
 The older form, aviary run [--agent <agent>], does the same with the default agent.
+Add --plain to any command for plain output: no colour, no motion and no form with arrow keys.
+NO_COLOR, AVIARY_PLAIN=1, TERM=dumb and a pipe do the same.
 
 USAGE: aviary <subcommand>
 
@@ -484,12 +486,16 @@ OPTIONS:
 ```text
 OVERVIEW: Remove a credential slot and its secret.
 
-USAGE: aviary credential remove <slot>
+At a terminal the command asks first, and No is the default. Without a terminal it removes nothing
+unless --yes is given.
+
+USAGE: aviary credential remove <slot> [--yes]
 
 ARGUMENTS:
   <slot>                  The slot name to remove.
 
 OPTIONS:
+  --yes                   Remove without asking. Needed when this is not a terminal.
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -579,13 +585,14 @@ again. At the act mark (run.context.atAct, amendments C45 and C47) Aviary tells 
 agent's compact command, or pauses the run. `aviary settings list` shows what each key accepts. The
 daemon checks the key and the values before it changes the file, and its refusal is shown as it is.
 
-USAGE: aviary settings set <run> <key> <value> ...
+USAGE: aviary settings set <run> <key> [<value> ...]
 
 ARGUMENTS:
   <run>                   The id of the run.
   <key>                   The key, such as vm.cpus, agent.model or filesystem.volumes. `aviary
                           settings list` shows which keys can be saved.
-  <value>                 The value. A list key takes one or more values.
+  <value>                 The value. A list key takes one or more values. Left out at a terminal, a
+                          key with a fixed list of values asks which.
 
 OPTIONS:
   --version               Show the version.
@@ -688,7 +695,8 @@ the one that holds a secret.
 USAGE: aviary sign-in [--agent <id>] [--way <id>] [--json]
 
 OPTIONS:
-  --agent <id>            The agent to sign in to. Default: claude-code. (default: claude-code)
+  --agent <id>            The agent to sign in to. Default: at a terminal, ask when there is more
+                          than one; else claude-code.
   --way <id>              The way to set up. Default: list the ways, and at a terminal ask which.
   --json                  Print the ways as JSON and do not ask anything. Default: a table.
   --version               Show the version.

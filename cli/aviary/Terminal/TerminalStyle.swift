@@ -58,6 +58,18 @@ struct TerminalStyle: Equatable, Sendable {
             environment: environment, isTerminal: isTerminal, width: width, plainFlag: plainFlag)
     }
 
+    /// The style of this process, the one place the CLI builds it: styled only when standard
+    /// output and standard error are both terminals (the result lines go to the first, the
+    /// loading lines to the second) and the environment does not ask for plain output.
+    static func process(environment: [String: String], plainFlag: Bool = false) -> TerminalStyle {
+        let out = live(environment: environment, descriptor: STDOUT_FILENO, plainFlag: plainFlag)
+        guard isatty(STDERR_FILENO) == 1 else { return TerminalStyle(styled: false, width: nil) }
+        return out
+    }
+
+    /// This style with motion and colour off and the width kept: what `--plain` gives.
+    var plainForm: TerminalStyle { TerminalStyle(styled: false, width: width) }
+
     // MARK: Named styles
 
     /// A named style. Colour is never the only carrier of meaning: `success`, `warning` and
