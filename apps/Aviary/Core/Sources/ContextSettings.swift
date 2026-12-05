@@ -93,7 +93,7 @@ public enum ContextSettingRows {
         -> ContextSettingItem
     {
         if key == .agentMcpAllow { return mcpItem(row: row, error: error) }
-        let unit = key == .contextWarnAt || key == .contextActAt ? "%" : ""
+        let unit = key.info.unit
         func shown(_ text: String?) -> String {
             guard let text, !text.isEmpty else { return RunSettingsText.notSet }
             if key == .contextSize { return ContextTabText.size(text) }

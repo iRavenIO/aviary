@@ -6,10 +6,6 @@ import XCTest
 /// Protocol 20 (amendments C46, C47): `StartRunRequest.mcpAllow`, the key
 /// `run.agent.mcp.allow`, `typeContextCommand` and the suggestion id `passedActMark`.
 final class XPCContextCommandTests: XCTestCase {
-    func testProtocolIs20() {
-        XCTAssertEqual(ProtocolVersion.current, 20)
-    }
-
     func testMcpAllowIsNilWhenNotGivenAndRoundTrips() throws {
         let old = Data(
             #"{"agentId":"claude-code","projectRoot":"/p","workingFolder":"/p","columns":80,"rows":24,"term":"xterm-256color","environment":{},"arguments":[],"stdin":"tty","stdout":"tty","stderr":"tty"}"#

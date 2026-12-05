@@ -8,8 +8,8 @@ import Foundation
 /// command reads only the properties below.
 struct ContextReading: Sendable, Equatable {
     /// The default marks of `run.context.warnAt` and `run.context.actAt` (amendment C45).
-    static let defaultWarnAt = 70
-    static let defaultActAt = 90
+    static let defaultWarnAt = ProjectSettingLimits.contextWarnAtDefault
+    static let defaultActAt = ProjectSettingLimits.contextActAtDefault
 
     /// One part of the newest main request: its bytes, its share of all parts and its tokens
     /// estimated from that share (ruling X2: the split is measured in bytes).

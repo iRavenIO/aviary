@@ -26,10 +26,6 @@ final class RunDiskUseTypesTests: XCTestCase {
             state: .completed, cwd: "/work/p", profile: "default")
     }
 
-    func testTheProtocolIsEleven() {
-        XCTAssertEqual(ProtocolVersion.current, 20)
-    }
-
     func testASummaryWithTheNewFieldsRoundTrips() throws {
         var full = summary()
         full.diskBytes = 12

@@ -44,35 +44,7 @@ public enum RunSettingsText {
         }
     }
 
-    public static func title(for key: RunSettingKey) -> String {
-        switch key {
-        case .agentModel: "Model"
-        case .agentEffort: "Effort"
-        case .agentPermissions: "Permissions"
-        case .vmProfile: "Profile"
-        case .vmCpus: "CPUs"
-        case .vmMemory: "Memory"
-        case .networkMode: "Mode"
-        case .networkAllow: "Allowed hosts"
-        case .networkDeny: "Blocked domains"
-        case .networkBlockAddresses: "Blocked addresses"
-        case .networkBlockCountries: "Blocked countries"
-        case .networkTLSPassthrough: "Bypass hosts"
-        case .ports: "Ports"
-        case .filesystemMode: "Folder access"
-        case .filesystemVolumes: "Further folders"
-        case .image: "Image"
-        case .contextSize: "Context size"
-        case .contextWarnAt: "Warn at"
-        case .contextActAt: "Act at"
-        case .contextAtAct: "At the act mark"
-        case .autoContext: "Advice on context"
-        case .autoMemory: "Advice on memory"
-        case .autoModel: "Advice on the model"
-        case .autoProvider: "Advice from"
-        case .agentMcpAllow: "MCP servers"
-        }
-    }
+    public static func title(for key: RunSettingKey) -> String { key.info.title }
 
     /// Plain text cut in the middle to at most `limit` characters, so the start and the end of
     /// a long path both show.
@@ -100,19 +72,15 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
     public var id: String { rawValue }
 
     public static func of(_ key: RunSettingKey) -> RunSettingGroup {
-        switch key {
-        case .agentModel, .agentEffort, .agentPermissions, .agentMcpAllow: .agent
-        case .vmProfile, .vmCpus, .vmMemory: .virtualMachine
-        case .networkMode, .networkAllow: .network
-        case .networkDeny, .networkBlockAddresses, .networkBlockCountries,
-            .networkTLSPassthrough:
-            .firewall
+        switch key.info.group {
+        case .agent: .agent
+        case .virtualMachine: .virtualMachine
+        case .network: .network
+        case .firewall: .firewall
         case .ports: .ports
-        case .filesystemMode, .filesystemVolumes: .folders
+        case .folders: .folders
         case .image: .image
-        // Protocol 18 (amendment C45): shown with the agent; the Context tab edits them.
-        case .contextSize, .contextWarnAt, .contextActAt, .contextAtAct: .agent
-        case .autoContext, .autoMemory, .autoModel, .autoProvider: .advice
+        case .advice: .advice
         }
     }
 }

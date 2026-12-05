@@ -245,6 +245,10 @@ public enum ProjectSettingLimits {
     public static let contextWarnAtRange = 50...95
     /// `run.context.actAt`, percent of the window; above `warnAt`.
     public static let contextActAtRange = 60...99
+    /// The default of `run.context.warnAt`, percent (amendment C45).
+    public static let contextWarnAtDefault = 70
+    /// The default of `run.context.actAt`, percent (amendment C45).
+    public static let contextActAtDefault = 90
     /// The values of `run.context.atAct`; `compact` and `pause` since amendment C47.
     public static let contextAtActValues = ["notify", "compact", "pause"]
     /// The most entries of `run.agent.mcp.allow` (amendment C46; the daemon's

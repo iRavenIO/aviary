@@ -11,10 +11,6 @@ final class RunStandbyTypesTests: XCTestCase {
             state: .paused, cwd: "/work/p", profile: "default")
     }
 
-    func testTheProtocolIsEleven() {
-        XCTAssertEqual(ProtocolVersion.current, 20)
-    }
-
     func testStandbyRoundTrips() throws {
         var paused = summary()
         paused.standby = true

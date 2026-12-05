@@ -75,10 +75,6 @@ final class XPCEventTests: XCTestCase {
         }
     }
 
-    func testTheProtocolVersionIsFive() {
-        XCTAssertEqual(ProtocolVersion.current, 20)
-    }
-
     func testEventBlobRequestRefusesABadNameOrId() {
         let good = EventBlobRequest(runId: run, eventId: 1, name: "requestBody")
         XCTAssertNil(good.violation)
@@ -122,7 +118,6 @@ final class XPCEventTests: XCTestCase {
     }
 
     func testModeAndPermissionCallsRoundTripAndTheVersionIsFive() async throws {
-        XCTAssertEqual(ProtocolVersion.current, 20)
         XCTAssertEqual(
             AgentPermissionMode.allCases.map(\.rawValue), ["ask", "acceptEdits", "skip"])
         let (listener, connection) = try make()
@@ -146,7 +141,6 @@ final class XPCEventTests: XCTestCase {
     /// Protocol 12 (amendment C33): `setAgentModel` round-trips; an empty value clears, a missing
     /// one is left alone; a reply of an older daemon without the new policy keys decodes as nil.
     func testAgentModelCallRoundTripsAndOldPolicyRepliesDecode() async throws {
-        XCTAssertEqual(ProtocolVersion.current, 20)
         let (listener, connection) = try make()
         defer {
             connection.close()

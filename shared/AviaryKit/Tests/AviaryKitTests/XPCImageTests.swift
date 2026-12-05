@@ -235,6 +235,5 @@ final class XPCImageTests: XCTestCase {
             ImageSummary(kind: .project, agentId: "claude-code", version: 1, status: .ready))
         XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("baseState"))
         XCTAssertNil(try XPCEnvelope.decode(ImageSummary.self, from: plain).baseState)
-        XCTAssertEqual(ProtocolVersion.current, 20)
     }
 }

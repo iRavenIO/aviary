@@ -153,26 +153,16 @@ struct SettingsCommand: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Save a setting in the run's project file. It holds from the next start.",
             discussion: """
-                A list key takes one or more values; any other key takes one value. The list \
-                keys are run.filesystem.volumes (folders; a relative folder starts at the \
-                current folder), run.ports (guestPort or macPort:guestPort, Mac port 1024 or \
-                above, at most 16), run.network.deny (blocked domains), \
-                run.network.blockAddresses (blocked addresses and CIDR ranges), \
-                run.network.blockCountries (ISO 3166 two-letter codes) and \
-                run.network.tlsPassthrough (bypass hosts) and run.agent.mcp.allow (MCP server \
-                names of the project's .mcp.json, at most 32). For \
-                run.network.blockCountries the value none alone saves an empty list, so no \
-                country is blocked for the project and the default KP is lifted; for \
-                run.agent.mcp.allow it saves an empty list, so the agent loads no MCP server. \
-                unset removes the key, so the default applies again. The context keys \
-                (amendments C45 and C47): run.context.size (auto, or 100000 to 1000000 \
-                tokens), run.context.warnAt (50 to 95, default 70), run.context.actAt (60 to \
-                99 and above warnAt, default 90), run.context.atAct (notify, compact or pause: \
-                at the act mark Aviary tells you, types the agent's compact command, or pauses \
-                the run), auto.context, auto.memory and auto.model (off or suggest) and \
-                auto.provider (rules). `aviary settings list` shows what each key accepts. The \
-                daemon checks the key and the values before it changes the file, and its \
-                refusal is shown as it is.
+                A list key takes one or more values; any other key takes one value. A relative \
+                folder of run.filesystem.volumes starts at the current folder. The keys and what \
+                they accept: \(RunSettingKey.helpList()). For run.network.blockCountries the \
+                value none alone saves an empty list, so no country is blocked for the project \
+                and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, \
+                so the agent loads no MCP server. unset removes the key, so the default applies \
+                again. At the act mark (run.context.atAct, amendments C45 and C47) Aviary tells \
+                you, types the agent's compact command, or pauses the run. `aviary settings \
+                list` shows what each key accepts. The daemon checks the key and the values \
+                before it changes the file, and its refusal is shown as it is.
                 """)
 
         /// The word that saves an empty `run.network.blockCountries` (ruling M4), as

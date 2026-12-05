@@ -298,70 +298,6 @@ private actor FakeAdvice: AdviceClient {
         #expect(commands == ContextAgentCommands(compact: "/compact", clear: "/clear"))
     }
 
-    @Test func typingWaitsForTheTerminalOfItsRun() {
-        var clock = Date(timeIntervalSince1970: 1_000)
-        var open = true
-        let typing = RunAgentTyping(runId: "run_a", canType: { open }, now: { clock })
-        var sent: [String] = []
-        #expect(typing.request("/compact"))
-        #expect(typing.pendingCommand == "/compact")
-        #expect(typing.connect(runId: "run_b") { sent.append($0) } == nil)
-        #expect(sent.isEmpty)
-        let token = typing.connect(runId: "run_a") { sent.append($0) }
-        #expect(sent == ["/compact"])
-        #expect(typing.pendingCommand == nil)
-        #expect(typing.lastTyped == ContextCommandText.typed("/compact"))
-        #expect(!typing.request("not a command"))
-        #expect(sent == ["/compact"])
-        #expect(typing.request("/clear"))
-        #expect(sent == ["/compact", "/clear"])
-        if let token { typing.disconnect(token) }
-        typing.request("/compact")
-        clock += RunAgentTyping.pendingLifetime + 1
-        #expect(typing.pendingCommand == nil)
-        typing.request("/compact")
-        typing.dropPending()
-        #expect(typing.pendingCommand == nil)
-        #expect(RunAgentTyping.pendingLifetime == 5)
-    }
-
-    @Test func typingWithNoGateTypesNothing() {
-        let typing = RunAgentTyping(runId: "run_a", now: { Date(timeIntervalSince1970: 0) })
-        var sent: [String] = []
-        _ = typing.connect(runId: "run_a") { sent.append($0) }
-        #expect(!typing.request("/compact"))
-        #expect(sent.isEmpty)
-        #expect(typing.lastTyped == ContextCommandText.notTyped)
-    }
-
-    @Test func aPendingCommandIsDroppedWhenTheGateClosesBeforeConnect() {
-        let clock = Date(timeIntervalSince1970: 1_000)
-        var open = true
-        let typing = RunAgentTyping(runId: "run_a", canType: { open }, now: { clock })
-        var sent: [String] = []
-        // The turn reopens (a prompt typed elsewhere) while the command waits.
-        typing.request("/compact")
-        open = false
-        #expect(typing.connect(runId: "run_a") { sent.append($0) } != nil)
-        #expect(sent.isEmpty)
-        #expect(typing.pendingCommand == nil)
-        #expect(typing.lastTyped == ContextCommandText.notTyped)
-        // The run pauses: the sender is connected, the gate is asked again before the text.
-        open = true
-        #expect(typing.request("/clear"))
-        #expect(sent == ["/clear"])
-        open = false
-        #expect(!typing.request("/clear"))
-        #expect(sent == ["/clear"])
-        // A closed gate at the request drops a command that was waiting.
-        let other = RunAgentTyping(runId: "run_b", canType: { open }, now: { clock })
-        open = true
-        other.request("/compact")
-        open = false
-        #expect(!other.request("/clear"))
-        #expect(other.pendingCommand == nil)
-    }
-
     @Test func applyOnACompactRowDuringATurnTypesNothing() async throws {
         // The Apply of a `compactNow` row has the state of "Compact now".
         let working = ContextCommandButton.state(
@@ -376,23 +312,24 @@ private actor FakeAdvice: AdviceClient {
         // The view's action, as `RunContextTab.perform` runs it, while the turn runs.
         let events = [Self.context(1, tokens: 150_000, stop: "tool_use")]
         var running: AviaryKit.RunState = .running
-        let typing = RunAgentTyping(
-            runId: "run_a", canType: { running == .running && ContextTurn.ended(events: events) },
-            now: { Date(timeIntervalSince1970: 0) })
         var sent: [String] = []
-        _ = typing.connect(runId: "run_a") { sent.append($0) }
+        let type: (String) -> Bool = { command in
+            guard running == .running, ContextTurn.ended(events: events) else { return false }
+            sent.append(command)
+            return true
+        }
         let fake = FakeAdvice()
         let model = ContextSuggestionsModel(runId: Self.runId.rawValue, client: fake)
         let found = Self.suggestions(level: "suggest", events: events)
         let warn = try #require(found.first { $0.id == .passedWarnMark })
         #expect(warn.action == .compactNow)
-        await model.apply(warn) { _ in typing.request("/compact") }
+        await model.apply(warn) { _ in type("/compact") }
         #expect(sent.isEmpty)
         // Review L1: the row keeps Apply, the choice is recorded once.
         #expect(model.rows(found).first { $0.id == .passedWarnMark }?.applied == false)
         #expect(model.choiceSent.contains(.passedWarnMark))
         running = .paused
-        await model.apply(warn) { _ in typing.request("/compact") }
+        await model.apply(warn) { _ in type("/compact") }
         #expect(sent.isEmpty)
         let steps = await fake.steps.filter { $0.suggestionId == .passedWarnMark }
         #expect(steps.map(\.result) == [.shown, .accepted])

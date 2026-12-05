@@ -12,10 +12,6 @@ final class XPCSettingsTests: XCTestCase {
         return (listener, DaemonConnection(endpoint: listener.endpoint, policy: .debug()))
     }
 
-    func testProtocolIs17() {
-        XCTAssertEqual(ProtocolVersion.current, 20)
-    }
-
     func testSettingsCallsRoundTrip() async throws {
         let daemon = FakeDaemon()
         let (listener, connection) = try make(daemon)

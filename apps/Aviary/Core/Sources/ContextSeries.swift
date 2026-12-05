@@ -329,8 +329,8 @@ public enum ContextLevel: Sendable, Equatable {
 /// The warn and act marks in percent, from the settings rows; the defaults of amendment C45
 /// when a row is missing or not a number.
 public struct ContextMarks: Sendable, Equatable {
-    public static let defaultWarnAt = 70
-    public static let defaultActAt = 90
+    public static let defaultWarnAt = ProjectSettingLimits.contextWarnAtDefault
+    public static let defaultActAt = ProjectSettingLimits.contextActAtDefault
 
     public let warnAt: Int
     public let actAt: Int
