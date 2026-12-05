@@ -111,6 +111,11 @@ struct RootView: View {
                         case .images: ImagesPage(model: model)
                         case .settings: SettingsPage(model: model)
                         case .review: ReviewPage(model: model)
+                        case .activity:
+                            ActivityPage(model: model.activity) { runId in
+                                model.selectedRunID = runId
+                                navigation.page = .runs
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

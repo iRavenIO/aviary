@@ -1,0 +1,201 @@
+import AviaryAppCore
+import AviaryDesignSystem
+import AviaryKit
+import SwiftUI
+
+/// The Activity page (premium plan, task C2), top to bottom: the title row, the totals per
+/// agent as tiles, the filters by time, agent and project, then one list of the steps of all
+/// runs, newest first, with "Load more" at the end. A click on a row opens its run. The page
+/// asks for the first page when it appears; it has no timer.
+struct ActivityPage: View {
+    let model: ActivityModel
+    /// Opens a run on the Runs page, as the Dashboard's run table does.
+    var openRun: (String) -> Void = { _ in }
+
+    static let subtitle = "The steps of all runs, newest first."
+    static let loadingSentence = "Loading the steps of all runs."
+    static let emptyTitle = "No steps yet"
+    static let emptyMessage =
+        "No run has a step in this time. Start a run, or choose a longer time."
+    static let emptyFilteredMessage =
+        "No step matches these filters. Choose another agent, project or time."
+    /// The empty id of the "All" chip of the agent and project filters.
+    static let allId = ""
+    // Spec is silent: how many projects the filter offers as chips; the current one is kept.
+    static let projectChipCount = 8
+
+    var body: some View {
+        // No scroll view while the page fits: the render tests cannot draw one.
+        ViewThatFits(in: .vertical) {
+            content.frame(maxHeight: .infinity, alignment: .top)
+            ScrollView { content }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.av.bgWindow)
+        .task { await model.refresh() }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
+            PageTitleRow("Activity", subtitle: Self.subtitle) {
+                Button("Refresh") { Task { await model.refresh() } }
+                    .buttonStyle(.secondaryPill(busy: model.isLoading))
+                    .disabled(model.isLoading)
+            }
+            .padding(.bottom, Tokens.Spacing.s)
+            if !model.totalTexts.isEmpty {
+                StatTileRow(model.totalTexts.map(Self.tile))
+            }
+            filters
+            if let error = model.errorText {
+                ResultLine(text: error, tone: .failure)
+            }
+            list
+        }
+        .pageColumn()
+    }
+
+    // MARK: Totals
+
+    static func tile(_ total: ActivityTotalText) -> StatTileItem {
+        StatTileItem(
+            RunsRowMapper.agentName(total.agentId), value: total.value, detail: total.detail,
+            symbol: "person.crop.circle", tint: .pink)
+    }
+
+    // MARK: Filters
+
+    private var filters: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            FilterChips(
+                options: ActivityTimeRange.allCases.map { ($0, $0.title) },
+                selection: Binding(
+                    get: { model.timeRange },
+                    set: { choose(range: $0) }))
+            if !model.agentChoices.isEmpty {
+                FilterChips(
+                    options: [(Self.allId, "All agents")]
+                        + model.agentChoices.map { ($0, RunsRowMapper.agentName($0)) },
+                    selection: Binding(
+                        get: { model.agentFilter ?? Self.allId },
+                        set: { choose(agent: $0) }))
+            }
+            if !model.projectChoices.isEmpty {
+                FilterChips(
+                    options: [(Self.allId, "All projects")] + projectChips.map { ($0, $0) },
+                    selection: Binding(
+                        get: { model.projectFilter ?? Self.allId },
+                        set: { choose(project: $0) }))
+            }
+        }
+    }
+
+    private func choose(range: ActivityTimeRange) {
+        Task { await model.setTimeRange(range) }
+    }
+
+    private func choose(agent id: String) {
+        Task { await model.setAgent(id.isEmpty ? nil : id) }
+    }
+
+    private func choose(project id: String) {
+        Task { await model.setProject(id.isEmpty ? nil : id) }
+    }
+
+    /// The first projects by name, and the current one when it is not among them.
+    private var projectChips: [String] {
+        var chips = Array(model.projectChoices.prefix(Self.projectChipCount))
+        if let current = model.projectFilter, !chips.contains(current) { chips.append(current) }
+        return chips
+    }
+
+    // MARK: List
+
+    @ViewBuilder private var list: some View {
+        if model.rows.isEmpty {
+            if model.isLoading || !model.hasLoaded {
+                LoadingStateView(sentence: Self.loadingSentence)
+            } else if model.errorText == nil {
+                EmptyStateView(
+                    symbol: "waveform.path.ecg", tint: .pink, title: Self.emptyTitle,
+                    message: hasFilter ? Self.emptyFilteredMessage : Self.emptyMessage)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                ForEach(model.rows) { row in
+                    Button {
+                        openRun(row.runId)
+                    } label: {
+                        ActivityRowView(row: row)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if model.canLoadMore {
+                Button("Load more") { Task { await model.loadMore() } }
+                    .buttonStyle(.secondaryPill(busy: model.isLoadingMore))
+                    .disabled(model.isLoadingMore)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var hasFilter: Bool { model.agentFilter != nil || model.projectFilter != nil }
+}
+
+/// One step of the Activity list: the time, the step's type badge, the agent's badge, the
+/// step's text and, under it, the run's title and project.
+struct ActivityRowView: View {
+    let row: ActivityRow
+
+    private var type: TimelineType {
+        Tokens.timelineType(word: row.step.badgeType) ?? Tokens.timelineTypes[0]
+    }
+
+    /// The run's own name and the project, or the agent and project when it has no name.
+    var runLine: String {
+        let agent = RunsRowMapper.agentName(row.agentId)
+        guard let title = row.runTitle, !title.isEmpty else {
+            return RunTitle.title(agent: agent, project: row.projectId)
+        }
+        return title + " · " + row.projectId
+    }
+
+    var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Text(verbatim: row.timeText)
+                .avStyle("mono")
+                .foregroundStyle(Color.av.textSecondary)
+                .monospacedDigit()
+                .lineLimit(1)
+            TypeBadge(type, word: row.step.badgeWord)
+            AgentBadge(
+                RunsRowMapper.agentName(row.agentId),
+                colour: RunsRowMapper.agentColor(row.agentId))
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                Text(verbatim: row.step.summary)
+                    .avStyle("body")
+                    .foregroundStyle(
+                        row.step.isError ? Color.av.stateFailed : Color.av.textPrimary
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(verbatim: runLine)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+        }
+        .rowCardFrame()
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(row.timeText), \(RunsRowMapper.agentName(row.agentId)), "
+                + "\(row.step.badgeWord.lowercased()), \(row.step.summary). \(runLine)"
+        )
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Opens the run.")
+    }
+}

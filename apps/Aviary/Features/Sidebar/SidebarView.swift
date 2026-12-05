@@ -1,10 +1,11 @@
 import AviaryDesignSystem
 import SwiftUI
 
-/// The groups of the sidebar, top to bottom (premium plan G2). Phase C adds ALL AGENTS between
+/// The groups of the sidebar, top to bottom (premium plan G2). ALL AGENTS (phase C) sits between
 /// WORK and ENVIRONMENT. The footer has no header and is pinned to the bottom.
 enum SidebarGroup: CaseIterable, Hashable {
     case work
+    case allAgents
     case environment
     case footer
 
@@ -12,15 +13,17 @@ enum SidebarGroup: CaseIterable, Hashable {
     var title: String? {
         switch self {
         case .work: "Work"
+        case .allAgents: "All agents"
         case .environment: "Environment"
         case .footer: nil
         }
     }
 
-    /// The place of the group, top to bottom. Gaps leave room for the groups of phase C.
+    /// The place of the group, top to bottom. Gaps leave room for more groups.
     var order: Int {
         switch self {
         case .work: 10
+        case .allAgents: 20
         case .environment: 30
         case .footer: 100
         }
@@ -36,12 +39,13 @@ enum SidebarGroup: CaseIterable, Hashable {
     var pages: [SidebarPage] { SidebarPage.allCases.filter { $0.group == self } }
 }
 
-/// The pages of the sidebar, top to bottom (premium plan G2): Dashboard, Runs, Review, Images,
-/// Settings. All are real pages.
+/// The pages of the sidebar, top to bottom (premium plan G2 and C2): Dashboard, Runs, Review,
+/// Activity, Images, Settings. All are real pages.
 enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     case dashboard = "Dashboard"
     case runs = "Runs"
     case review = "Review"
+    case activity = "Activity"
     case images = "Images"
     case settings = "Settings"
 
@@ -56,12 +60,14 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .dashboard: return "square.grid.2x2"
         case .images: return "shippingbox"
         case .review: return "checkmark.circle"
+        case .activity: return "waveform.path.ecg"
         }
     }
 
     var group: SidebarGroup {
         switch self {
         case .dashboard, .runs, .review: .work
+        case .activity: .allAgents
         case .images: .environment
         case .settings: .footer
         }
@@ -74,6 +80,7 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .dashboard: .violet
         case .runs: .teal
         case .review: .orange
+        case .activity: .pink
         case .images: .blue
         case .settings: .slate
         }

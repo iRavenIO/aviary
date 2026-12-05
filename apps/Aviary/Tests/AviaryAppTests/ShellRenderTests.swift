@@ -71,8 +71,10 @@ import Testing
     /// Ruling G2: the pages come in groups, drawn in the groups' order; Settings is pinned at
     /// the bottom, and each page has a tile colour.
     @Test func sidebarGroupsAreData() {
-        #expect(SidebarGroup.ordered == [.work, .environment, .footer])
+        #expect(SidebarGroup.ordered == [.work, .allAgents, .environment, .footer])
         #expect(SidebarGroup.work.pages == [.dashboard, .runs, .review])
+        #expect(SidebarGroup.allAgents.pages == [.activity])
+        #expect(SidebarGroup.allAgents.title == "All agents")
         #expect(SidebarGroup.environment.pages == [.images])
         #expect(SidebarGroup.footer.pages == [.settings])
         #expect(SidebarGroup.work.title == "Work")
@@ -82,6 +84,7 @@ import Testing
         #expect(SidebarPage.dashboard.tint == .violet)
         #expect(SidebarPage.runs.tint == .teal)
         #expect(SidebarPage.review.tint == .orange)
+        #expect(SidebarPage.activity.tint == .pink)
         #expect(SidebarPage.images.tint == .blue)
         #expect(SidebarPage.settings.tint == .slate)
     }
@@ -197,7 +200,7 @@ import Testing
     @Test func sidebarGroups() {
         #expect(
             SidebarPage.allCases.map(\.title) == [
-                "Dashboard", "Runs", "Review", "Images", "Settings",
+                "Dashboard", "Runs", "Review", "Activity", "Images", "Settings",
             ])
     }
 }
