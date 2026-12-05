@@ -16,10 +16,41 @@ enum SetupWindowID {
 struct SetupWindow: View {
     let model: SetupModel
     let navigation: AppNavigation
+    /// The credential step's ways: the same rows as Settings, so the setup command runs here.
+    @State private var credentials: CredentialsModel
+    @State private var signIn: SignInSetupModel
     @Environment(\.openWindow) private var openWindow
     @AppStorage(SetupModel.hideAtLaunchKey) private var hideAtLaunch = false
 
+    init(model: SetupModel, navigation: AppNavigation) {
+        self.model = model
+        self.navigation = navigation
+        let made = model.makeCredentialsModel()
+        _credentials = State(initialValue: made)
+        _signIn = State(
+            initialValue: SignInSetupModel(host: LiveSignInHostCommand(), sink: made))
+    }
+
     var body: some View {
+        ScrollView {
+            content
+        }
+        .padding(Tokens.Spacing.contentPadding)
+        .frame(minWidth: 520, minHeight: 360, alignment: .topLeading)
+        .background(Color.av.bgWindow)
+        .task {
+            // Look again every few seconds while the window is open.
+            while !Task.isCancelled {
+                await model.refresh()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+            }
+        }
+        .task { await credentials.refresh() }
+        // A typed token is not kept when the window closes.
+        .onDisappear { credentials.discardForm() }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
             Text("Setup").avStyle("title").foregroundStyle(Color.av.textPrimary)
             Text(
@@ -35,16 +66,6 @@ struct SetupWindow: View {
                 Button("Check again") { Task { await model.refresh() } }
             }
         }
-        .padding(Tokens.Spacing.contentPadding)
-        .frame(minWidth: 520, minHeight: 360, alignment: .topLeading)
-        .background(Color.av.bgWindow)
-        .task {
-            // Look again every few seconds while the window is open.
-            while !Task.isCancelled {
-                await model.refresh()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-            }
-        }
     }
 
     private func row(_ step: SetupStep) -> some View {
@@ -55,7 +76,11 @@ struct SetupWindow: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 Text(step.title).avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
                 Text(step.sentence).avStyle("caption").foregroundStyle(Color.av.textSecondary)
-                action(step.action)
+                if step.id == .credential {
+                    SignInWayRows(model: credentials, signIn: signIn)
+                } else {
+                    action(step.action)
+                }
             }
             Spacer(minLength: 0)
         }

@@ -69,3 +69,37 @@ round and one full gate.
 
 After each task the tests of its package. One full gate at the end
 (`zsh .build/w6-gate.sh w14`).
+
+## Result (5 December 2026)
+
+Built: W14-DEF, W14-KEY (in two parts: the key and the slot of a way; the `signInWays`
+call), W14-APP (the Core, then the views), W14-CLI, the review and its fix round. Amendment
+C48. XPC protocol 21.
+
+Choices made while building, where the plan was silent:
+
+- A stored way slot with a header or format that is not its way's is refused even when no
+  way is named. A wrong record never makes the daemon fall back to another account.
+- With several credential slots in a definition, a way id that belongs to another slot
+  leaves this slot to the choice of N7.
+- The app's host command gets a short environment (`HOME`, `USER`, `LOGNAME`, `SHELL`,
+  `LANG`, `LC_*`, `TMPDIR`, `TERM`, `PATH`), only absolute PATH folders, and a program name
+  without `/`.
+- The token reader takes the longest run of token characters after the prefix (at least 20),
+  a newline or a cursor move ends a run, and the pseudo terminal is never under 200 columns,
+  so a token is not cut by the width.
+- `aviary sign-in` runs the host command only at a terminal. With a piped secret it does
+  not run it.
+
+The independent review (`.build/w14-review.md`, not committed): no high finding, 3 medium,
+8 low. Fixed: M1 to M3, L1 to L6. Left:
+
+- L7: `RunGateways` lists every stored record to find the ways' slots, so one record that
+  does not decode refuses every start of an agent with a sign-in block. It fails closed. The
+  fix needs a call in `daemon/aviaryd/Credentials` that reads one slot's metadata.
+- L8: the run's record does not name the way it took. With N7, storing an API key later
+  changes the account of the next run without a trace of it. To do with the trace contract
+  in a later wave: the way id on the `Run started` event.
+
+Not exercised: the real app, a real VM, a real credential, `claude setup-token` (G1 to G3).
+The views were compiled with `make app` and never opened.

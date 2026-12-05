@@ -16,6 +16,8 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
     private(set) var listCalls = 0
     private(set) var sets: [(request: SetCredentialRequest, secret: Data)] = []
     private(set) var removed: [String] = []
+    /// What `signInWays` answers; nil makes the call fail.
+    var waysReply: SignInWaysReply?
 
     func listCredentials() async throws -> [CredentialSummary] {
         try lock.withLock {
@@ -53,15 +55,33 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
     }
 }
 
+extension FakeCredentialsClient: SignInWaysClient {
+    func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
+        guard let reply = waysReply else { throw AviaryError(.internal, message: "No ways.") }
+        return reply
+    }
+}
+
 @MainActor
 @Suite("CredentialsModel")
 struct CredentialsModelTests {
     nonisolated private static let token = "sk-ant-oat01-SECRET-VALUE"
 
+    /// The two ways of the Claude Code definition, both under the slot `anthropic` here so the
+    /// tests of the model's mechanics keep one slot.
+    private static let subscriptionWay = SignInWay(
+        credential: "anthropic", id: "subscription", title: "Claude subscription",
+        setup: .paste, slot: "anthropic", header: "authorization", format: "Bearer {secret}",
+        hosts: ["api.anthropic.com"], state: .empty)
+    private static let apiKeyWay = SignInWay(
+        credential: "anthropic", id: "api-key", title: "Anthropic API key", setup: .paste,
+        slot: "anthropic", header: "x-api-key", format: "{secret}",
+        hosts: ["api.anthropic.com"], state: .empty)
+
     @Test func subscriptionSendsTheBearerRequest() async throws {
         let client = FakeCredentialsClient()
         let model = CredentialsModel(client: client)
-        model.open(.subscription)
+        model.openWay(Self.subscriptionWay)
         model.secret = Self.token
         await model.save()
         let sent = try #require(client.sets.first)
@@ -71,13 +91,13 @@ struct CredentialsModelTests {
         #expect(sent.request.format == "Bearer {secret}")
         #expect(sent.request.hosts == ["api.anthropic.com"])
         #expect(String(decoding: sent.secret, as: UTF8.self) == Self.token)
-        #expect(model.choice == nil)
+        #expect(model.way == nil)
     }
 
     @Test func apiKeySendsTheKeyHeaderRequest() async throws {
         let client = FakeCredentialsClient()
         let model = CredentialsModel(client: client)
-        model.open(.apiKey)
+        model.openWay(Self.apiKeyWay)
         model.secret = Self.token
         await model.save()
         let sent = try #require(client.sets.first)
@@ -90,7 +110,7 @@ struct CredentialsModelTests {
     @Test func pastedWhitespaceIsTrimmed() async throws {
         let client = FakeCredentialsClient()
         let model = CredentialsModel(client: client)
-        model.open(.apiKey)
+        model.openWay(Self.apiKeyWay)
         model.secret = "  \(Self.token)\n"
         await model.save()
         #expect(
@@ -102,7 +122,7 @@ struct CredentialsModelTests {
         let model = CredentialsModel(client: client)
         let box = FieldBox()
         client.duringSet = { box.set(await MainActor.run { model.secret }) }
-        model.open(.subscription)
+        model.openWay(Self.subscriptionWay)
         model.secret = Self.token
         await model.save()
         #expect(box.value == "")
@@ -116,27 +136,27 @@ struct CredentialsModelTests {
         let seen = FieldBox()
         client.duringSet = {
             await MainActor.run {
-                model.open(.apiKey)
-                model.open(nil)
-                seen.set(model.choice?.rawValue ?? "none")
+                model.openWay(Self.apiKeyWay)
+                model.openWay(nil)
+                seen.set(model.way?.id ?? "none")
             }
         }
-        model.open(.subscription)
+        model.openWay(Self.subscriptionWay)
         model.secret = Self.token
         await model.save()
         #expect(seen.value == "subscription")
         #expect(client.sets.first?.request.header == "authorization")
-        #expect(model.choice == nil)
+        #expect(model.way == nil)
         #expect(model.secret.isEmpty)
     }
 
     @Test func discardFormClearsTheSecretAndClosesTheForm() {
         let model = CredentialsModel(client: FakeCredentialsClient())
-        model.open(.apiKey)
+        model.openWay(Self.apiKeyWay)
         model.secret = Self.token
         model.discardForm()
         #expect(model.secret.isEmpty)
-        #expect(model.choice == nil)
+        #expect(model.way == nil)
         #expect(model.errorText == nil)
     }
 
@@ -145,7 +165,7 @@ struct CredentialsModelTests {
         client.failSet = AviaryError(
             .internal, message: "Could not store \(Self.token) in the Keychain.")
         let model = CredentialsModel(client: client)
-        model.open(.subscription)
+        model.openWay(Self.subscriptionWay)
         model.secret = Self.token
         await model.save()
         #expect(model.secret.isEmpty)
@@ -153,7 +173,7 @@ struct CredentialsModelTests {
         #expect(!text.isEmpty)
         #expect(!text.contains(Self.token))
         #expect(!text.contains("SECRET-VALUE"))
-        #expect(model.choice == .subscription)
+        #expect(model.way?.id == "subscription")
         #expect(!model.isBusy)
     }
 
@@ -169,7 +189,7 @@ struct CredentialsModelTests {
     @Test func emptySecretIsRefusedWithoutACall() async {
         let client = FakeCredentialsClient()
         let model = CredentialsModel(client: client)
-        model.open(.subscription)
+        model.openWay(Self.subscriptionWay)
         model.secret = "  \n "
         await model.save()
         #expect(client.sets.isEmpty)
@@ -180,7 +200,7 @@ struct CredentialsModelTests {
     @Test func successRefreshesTheList() async {
         let client = FakeCredentialsClient()
         let model = CredentialsModel(client: client)
-        model.open(.subscription)
+        model.openWay(Self.subscriptionWay)
         model.secret = Self.token
         await model.save()
         #expect(client.listCalls == 1)
@@ -191,7 +211,7 @@ struct CredentialsModelTests {
     @Test func removeAsksOnceThenRemoves() async {
         let client = FakeCredentialsClient()
         let model = CredentialsModel(client: client)
-        model.open(.apiKey)
+        model.openWay(Self.apiKeyWay)
         model.secret = Self.token
         await model.save()
         await model.confirmRemove()
@@ -223,11 +243,11 @@ struct CredentialsModelTests {
 
     @Test func closingTheFormClearsTheField() {
         let model = CredentialsModel(client: FakeCredentialsClient())
-        model.open(.apiKey)
+        model.openWay(Self.apiKeyWay)
         model.secret = Self.token
-        model.open(nil)
+        model.openWay(nil)
         #expect(model.secret.isEmpty)
-        #expect(model.choice == nil)
+        #expect(model.way == nil)
     }
 
     @Test func wipeEmptiesTheBytes() {

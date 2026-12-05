@@ -198,6 +198,11 @@ struct RunCommand: ContextCommand {
             valueName: "name"))
     var mcpAllow: [String] = []
     @Option(
+        name: .customLong("sign-in"),
+        help: ArgumentHelp(
+            "The way to sign in for this run. See `aviary sign-in`.", valueName: "way"))
+    var signIn: String?
+    @Option(
         name: .long,
         help: ArgumentHelp(
             "The image version to use. Not in this version.", valueName: "version"))
@@ -337,6 +342,10 @@ struct RunCommand: ContextCommand {
                 + "\(Self.contextSizes.upperBound), not \(shown(contextSize))"
         }
         if let problem = mcpAllowRefusal() { return problem }
+        if let signIn, !Self.isSignInForm(signIn) {
+            return "--sign-in must be a way id: lowercase letters, digits and hyphens, not "
+                + shown(signIn)
+        }
         if volumes.count > ProjectSettingLimits.maxVolumes {
             return "--volume can be given at most \(ProjectSettingLimits.maxVolumes) times, not "
                 + "\(volumes.count)"
@@ -731,6 +740,7 @@ struct RunCommand: ContextCommand {
         request.effort = effort
         request.contextSize = contextSize
         request.mcpAllow = mcpAllowList
+        request.signIn = signIn
         request.ports = ports.isEmpty ? nil : ports
         request.deny = deny.isEmpty ? nil : deny
         request.blockAddresses = block.isEmpty ? nil : block

@@ -2,62 +2,50 @@ import AviaryKit
 import Foundation
 import Observation
 
-/// The two ways Settings adds a credential (plan M6b, ruling P2).
-public enum CredentialChoice: String, Sendable, CaseIterable, Equatable {
-    case subscription
-    case apiKey
-
-    /// The slot both choices write to.
-    public static let slot = "anthropic"
-    /// The command that makes the subscription token.
-    public static let tokenCommand = "claude setup-token"
-
-    public var title: String {
-        switch self {
-        case .subscription: "Claude subscription"
-        case .apiKey: "Anthropic API key"
-        }
-    }
-
-    /// The record the daemon is asked to store. The secret is not part of it.
-    public var request: SetCredentialRequest {
-        switch self {
-        case .subscription:
-            SetCredentialRequest(
-                slot: Self.slot, label: title, kind: .header, header: "authorization",
-                format: "Bearer {secret}", hosts: ["api.anthropic.com"])
-        case .apiKey:
-            SetCredentialRequest(
-                slot: Self.slot, label: title, kind: .header, header: "x-api-key",
-                format: "{secret}", hosts: ["api.anthropic.com"])
-        }
-    }
-}
-
 /// The credentials of Settings. A secret typed in the app lives in `secret`, one field. `save`
 /// copies it into bytes, clears the field before the call, and wipes the bytes after it, on
 /// success and on failure (ruling P3). The secret is never logged, never put in an error text,
 /// never stored, and never read back: the list shows only whether a secret is stored.
+///
+/// The ways to sign in come from the daemon (`ways`, wave 14). A way is saved under its own
+/// slot with its own header, format and hosts, and removed by its own slot only.
 @MainActor @Observable
-public final class CredentialsModel {
+public final class CredentialsModel: SignInTokenSink {
     public private(set) var credentials: [CredentialSummary] = []
+    /// The agent whose ways are listed.
+    public let agentId: String
+    /// The agent's sign-in ways from the daemon, in the definition's order, each with its state.
+    public private(set) var ways: [SignInWay] = []
+    /// The id of the way a run takes with no value set, or nil.
+    public private(set) var currentWayId: String?
+    /// The way whose form is open, or nil.
+    public private(set) var way: SignInWay?
     /// The text of the secret field. Empty after every `save`.
     public var secret: String = ""
-    /// The choice whose form is open, or nil.
-    public var choice: CredentialChoice?
     /// The slot that waits for the one confirmation of a removal.
     public private(set) var pendingRemoval: String?
+    /// The way the removal question is about, or nil when it is about a bare slot.
+    public private(set) var pendingRemovalWay: SignInWay?
     /// One sentence, or nil.
     public private(set) var errorText: String?
     public private(set) var isBusy = false
     @ObservationIgnored private let client: (any CredentialsClient)?
+    @ObservationIgnored private let waysClient: (any SignInWaysClient)?
 
-    public init(client: (any CredentialsClient)?) { self.client = client }
+    /// - Parameters:
+    ///   - client: the credential calls. When it also lists sign-in ways (the live client does),
+    ///     the ways come from the daemon.
+    ///   - agentId: the agent whose ways are listed.
+    public init(client: (any CredentialsClient)?, agentId: String = "claude-code") {
+        self.client = client
+        self.waysClient = client as? any SignInWaysClient
+        self.agentId = agentId
+    }
 
     /// Whether a daemon client is available at all.
     public var isAvailable: Bool { client != nil }
 
-    /// Asks the daemon for the slots.
+    /// Asks the daemon for the slots and the ways.
     public func refresh() async {
         guard let client else { return }
         do {
@@ -65,15 +53,34 @@ public final class CredentialsModel {
         } catch {
             errorText = Self.sentence(error, redacting: nil)
         }
+        if let waysClient {
+            do {
+                let reply = try await waysClient.signInWays(SignInWaysRequest(agentId: agentId))
+                ways = reply.ways
+                currentWayId = reply.current
+            } catch {
+                // The slots still show; the ways keep their last answer.
+            }
+        }
     }
 
-    /// Opens or closes a form. The field is cleared either way. It does nothing while a call is
-    /// running, so a save cannot finish into a form the person opened meanwhile.
-    public func open(_ next: CredentialChoice?) {
+    /// The line a view shows for the state of a way.
+    public static func stateText(_ way: SignInWay) -> String {
+        switch way.state {
+        case .stored: "Stored."
+        case .storedInOldSlot:
+            "Stored in the old slot \(way.credential). Set it again to store it as \(way.slot)."
+        case .empty: "Not set."
+        }
+    }
+
+    /// Opens or closes the form of a way. The field is cleared either way. It does nothing while
+    /// a call is running, so a save cannot finish into a form the person opened meanwhile.
+    public func openWay(_ next: SignInWay?) {
         guard !isBusy else { return }
         secret = ""
         errorText = nil
-        choice = next
+        way = next
     }
 
     /// Clears the typed secret and closes the form. The view calls it when it goes away or the
@@ -83,12 +90,21 @@ public final class CredentialsModel {
     public func discardForm() {
         secret = ""
         errorText = nil
-        if !isBusy { choice = nil }
+        if !isBusy { way = nil }
     }
 
-    /// Stores the typed secret in the slot of the open choice.
+    /// The record the daemon is asked to store for a way. The secret is not part of it.
+    static func request(for way: SignInWay) -> SetCredentialRequest {
+        SetCredentialRequest(
+            slot: way.slot, label: way.title, kind: .header, header: way.header,
+            format: way.format, hosts: way.hosts)
+    }
+
+    /// Stores the typed secret under the open way's slot.
     public func save() async {
-        guard let client, let choice, !isBusy else { return }
+        guard let way else { return }
+        let request = Self.request(for: way)
+        guard let client, !isBusy else { return }
         let typed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else {
             secret = ""
@@ -105,23 +121,62 @@ public final class CredentialsModel {
             isBusy = false
         }
         do {
-            _ = try await client.setCredential(choice.request, secret: bytes)
-            self.choice = nil
+            _ = try await client.setCredential(request, secret: bytes)
+            self.way = nil
             await refresh()
         } catch {
             errorText = Self.sentence(error, redacting: typed)
         }
     }
 
-    /// Asks once. The view shows the question while `pendingRemoval` is set.
-    public func askRemove(_ slot: String) { pendingRemoval = slot }
+    /// Stores a token that the setup command printed, the way a pasted secret is stored. The
+    /// bytes are overwritten before this returns. Returns nil on success, else one sentence.
+    public func storeToken(_ token: inout Data, for way: SignInWay) async -> String? {
+        defer { Self.wipe(&token) }
+        guard let client else { return "The Aviary service is not available." }
+        guard !isBusy else { return "Wait for the running call to finish." }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await client.setCredential(Self.request(for: way), secret: token)
+            errorText = nil
+            if self.way?.id == way.id { self.way = nil }
+            await refresh()
+            return nil
+        } catch {
+            let text = Self.sentence(error, redactingBytes: token)
+            errorText = text
+            return text
+        }
+    }
 
-    public func cancelRemove() { pendingRemoval = nil }
+    /// Asks once. The view shows the question while `pendingRemoval` is set.
+    public func askRemove(_ slot: String) {
+        pendingRemoval = slot
+        pendingRemovalWay = nil
+    }
+
+    /// Asks once to remove a way's secret: its own slot, or the old slot when that is where it
+    /// is stored. Nothing is asked for a way that holds no secret.
+    public func askRemove(way: SignInWay) {
+        switch way.state {
+        case .stored: pendingRemoval = way.slot
+        case .storedInOldSlot: pendingRemoval = way.credential
+        case .empty: return
+        }
+        pendingRemovalWay = way
+    }
+
+    public func cancelRemove() {
+        pendingRemoval = nil
+        pendingRemovalWay = nil
+    }
 
     /// Removes the slot that was asked about.
     public func confirmRemove() async {
         guard let client, let slot = pendingRemoval, !isBusy else { return }
         pendingRemoval = nil
+        pendingRemovalWay = nil
         isBusy = true
         defer { isBusy = false }
         do {
@@ -148,6 +203,26 @@ public final class CredentialsModel {
         text = text.trimmingCharacters(in: .whitespaces)
         if text.isEmpty { text = "The Aviary service could not do that." }
         return text
+    }
+
+    /// The same sentence, with the secret taken out by comparing bytes, so no `String` copy of the
+    /// secret is made. The message itself came from the daemon and is not ours to wipe.
+    nonisolated static func sentence(_ error: Error, redactingBytes secret: Data) -> String {
+        guard !secret.isEmpty, let known = error as? AviaryError else {
+            return sentence(error, redacting: nil)
+        }
+        var message = Data(known.message.utf8)
+        let marker = Data("[removed]".utf8)
+        var start = message.startIndex
+        while start < message.endIndex,
+            let found = message.range(of: secret, in: start..<message.endIndex)
+        {
+            message.replaceSubrange(found, with: marker)
+            start = found.lowerBound + marker.count
+        }
+        return sentence(
+            AviaryError(known.code, message: String(decoding: message, as: UTF8.self)),
+            redacting: nil)
     }
 
     /// Overwrites the bytes and empties them, where the language allows.

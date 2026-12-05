@@ -3,30 +3,24 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-#if canImport(AppKit)
-    import AppKit
-#endif
-
-/// The Credentials card of Settings (plan M6b task 1). It lists the slots and has two ways to
-/// add one. The secret field has no echo and is cleared by the model after every save.
+/// The Credentials card of Settings (plan M6b task 1, wave 14 ruling N9). One row per sign-in way
+/// of the agent's definition. The secret field has no echo and is cleared by the model after
+/// every save.
 struct CredentialsSection: View {
     let model: CredentialsModel
+    @State private var signIn: SignInSetupModel
     @Environment(\.scenePhase) private var scenePhase
+
+    init(model: CredentialsModel) {
+        self.model = model
+        _signIn = State(
+            initialValue: SignInSetupModel(host: LiveSignInHostCommand(), sink: model))
+    }
 
     var body: some View {
         SectionCard("Credentials") {
             VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-                if !model.isAvailable {
-                    EmptyNote(
-                        "The Aviary service is not available, so credentials cannot be shown.")
-                } else {
-                    slotList
-                    chooser
-                    if let choice = model.choice { form(choice) }
-                    if let text = model.errorText {
-                        Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
-                    }
-                }
+                SignInWayRows(model: model, signIn: signIn)
             }
         }
         .task { await model.refresh() }
@@ -37,61 +31,99 @@ struct CredentialsSection: View {
             if phase != .active { model.discardForm() }
         }
     }
+}
+
+/// The rows of the agent's sign-in ways, in the definition's order. Settings and the Setup window
+/// both show them.
+struct SignInWayRows: View {
+    let model: CredentialsModel
+    let signIn: SignInSetupModel
+    /// The id of the way whose setup command is open in a terminal, or nil.
+    @State private var terminalWayId: String?
+    /// A new value builds a new terminal, so a second run starts on an empty screen.
+    @State private var runCount = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+            if !model.isAvailable {
+                EmptyNote("The Aviary service is not available, so credentials cannot be shown.")
+            } else if model.ways.isEmpty {
+                EmptyNote("No sign-in way is listed for this agent.")
+            } else {
+                ForEach(model.ways, id: \.id) { way in
+                    row(way)
+                }
+                if let text = model.errorText {
+                    Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                }
+            }
+        }
+        .onChange(of: model.way?.id) { _, _ in closeTerminal() }
+        .onDisappear { closeTerminal() }
+    }
 
     // MARK: Pieces
 
-    @ViewBuilder private var slotList: some View {
-        if model.credentials.isEmpty {
-            EmptyNote("No credential is stored. Add one below.")
-        } else {
-            ForEach(model.credentials, id: \.slot) { slot in
-                HStack(spacing: Tokens.Spacing.l) {
-                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                        Text(slot.label).avStyle("body").foregroundStyle(Color.av.textPrimary)
-                        Text("\(slot.slot) \u{2022} \(slot.hosts.joined(separator: ", "))")
-                            .avStyle("mono").foregroundStyle(Color.av.textSecondary)
-                        Text(slot.hasSecret ? "Secret stored" : "No secret stored")
-                            .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+    @ViewBuilder private func row(_ way: SignInWay) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            HStack(spacing: Tokens.Spacing.l) {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Text(way.title).avStyle("body").foregroundStyle(Color.av.textPrimary)
+                        if model.currentWayId == way.id {
+                            Text("Used by default").avStyle("caption")
+                                .foregroundStyle(Color.av.textSecondary)
+                        }
                     }
-                    Spacer(minLength: Tokens.Spacing.m)
-                    if model.pendingRemoval == slot.slot {
-                        Text("Remove it?").avStyle("caption")
-                            .foregroundStyle(Color.av.textSecondary)
-                        Button("Remove") { Task { await model.confirmRemove() } }
-                        Button("Cancel") { model.cancelRemove() }
-                    } else {
-                        Button("Remove") { model.askRemove(slot.slot) }
-                            .disabled(model.isBusy)
+                    if let hint = way.hint {
+                        Text(hint).avStyle("caption").foregroundStyle(Color.av.textSecondary)
                     }
+                    Text(CredentialsModel.stateText(way)).avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
                 }
-                .frame(minHeight: Tokens.RowHeight.tableRow)
+                Spacer(minLength: Tokens.Spacing.m)
+                actions(way)
+            }
+            .frame(minHeight: Tokens.RowHeight.tableRow)
+            if model.way?.id == way.id { form(way) }
+        }
+    }
+
+    @ViewBuilder private func actions(_ way: SignInWay) -> some View {
+        if model.pendingRemovalWay?.id == way.id {
+            Text(
+                way.state == .storedInOldSlot
+                    ? "Remove the secret in the old slot \(way.credential)?" : "Remove it?"
+            )
+            .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+            Button("Remove") { Task { await model.confirmRemove() } }
+            Button("Cancel") { model.cancelRemove() }
+        } else {
+            Button(model.way?.id == way.id ? "Close" : (way.state == .empty ? "Set" : "Change")) {
+                model.openWay(model.way?.id == way.id ? nil : way)
+            }
+            .disabled(model.isBusy)
+            if way.state != .empty {
+                Button("Remove") { model.askRemove(way: way) }
+                    .disabled(model.isBusy)
             }
         }
     }
 
-    private var chooser: some View {
-        HStack(spacing: Tokens.Spacing.s) {
-            ForEach(CredentialChoice.allCases, id: \.self) { choice in
-                Button(choice.title) {
-                    model.open(model.choice == choice ? nil : choice)
+    @ViewBuilder private func form(_ way: SignInWay) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            if case .hostCommand(let argv, _) = way.setup {
+                note("Run the command here, or run it in a terminal and paste the token below.")
+                Button("Run \(argv.joined(separator: " "))") {
+                    runCount += 1
+                    terminalWayId = way.id
                 }
                 .disabled(model.isBusy)
-            }
-        }
-    }
-
-    @ViewBuilder private func form(_ choice: CredentialChoice) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text(choice.title).avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
-            if choice == .subscription {
-                note("Run this command in a terminal, then paste the token it prints.")
-                HStack(spacing: Tokens.Spacing.s) {
-                    Text(CredentialChoice.tokenCommand).avStyle("mono")
-                        .foregroundStyle(Color.av.textPrimary).textSelection(.enabled)
-                    Button("Copy") { copy(CredentialChoice.tokenCommand) }
+                if terminalWayId == way.id {
+                    SignInTerminal(model: signIn, way: way).id(runCount)
                 }
             } else {
-                note("Paste an Anthropic API key.")
+                note("Paste the secret.")
             }
             @Bindable var bound = model
             SecureField("Secret", text: $bound.secret)
@@ -100,20 +132,18 @@ struct CredentialsSection: View {
             HStack(spacing: Tokens.Spacing.s) {
                 Button("Save") { Task { await model.save() } }
                     .disabled(model.isBusy)
-                Button("Cancel") { model.open(nil) }
+                Button("Cancel") { model.openWay(nil) }
                     .disabled(model.isBusy)
             }
         }
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+    private func closeTerminal() {
+        terminalWayId = nil
+        signIn.cancel()
     }
 
-    private func copy(_ text: String) {
-        #if canImport(AppKit)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        #endif
+    private func note(_ text: String) -> some View {
+        Text(text).avStyle("caption").foregroundStyle(Color.av.textSecondary)
     }
 }

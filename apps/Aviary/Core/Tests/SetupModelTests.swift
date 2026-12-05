@@ -158,4 +158,23 @@ import Testing
         try FileManager.default.copyItem(at: wrapper, to: link)
         #expect(!SetupModel.resolves(link: link, to: wrapper))  // a copy is not a link
     }
+
+    @MainActor @Test func theWindowGetsACredentialModelForTheSameAgentAndClient() async {
+        let creds = FakeCredentialsClient()
+        creds.waysReply = SignInWaysReply(
+            ways: [
+                SignInWay(
+                    credential: "anthropic", id: "api-key", title: "Key", setup: .paste,
+                    slot: "anthropic-api-key", header: "x-api-key", format: "{secret}",
+                    hosts: ["api.anthropic.com"], state: .empty)
+            ])
+        let setup = SetupModel(
+            app: makeModel(), client: creds, wrapper: nil,
+            link: URL(fileURLWithPath: "/nonexistent/aviary"))
+        let made = setup.makeCredentialsModel()
+        #expect(made.isAvailable)
+        #expect(made.agentId == SetupModel.agentId)
+        await made.refresh()
+        #expect(made.ways.map(\.id) == ["api-key"])
+    }
 }

@@ -141,6 +141,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerTypeContextCommand(request: request, reply: reply)
     }
 
+    func signInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerSignInWays(request: request, reply: reply)
+    }
+
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

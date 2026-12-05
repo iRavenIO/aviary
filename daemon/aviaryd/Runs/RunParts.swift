@@ -46,6 +46,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// `run.agent.mcp.allow` as resolved (amendment C46): the MCP server names the run keeps.
     /// Nil: not set, Aviary adds nothing. Empty: no MCP server at all.
     public var mcpAllow: [String]?
+    /// `run.agent.signIn` as resolved (wave 14, ruling N6): the id of the sign-in way the run
+    /// uses. Nil: the daemon picks by ruling N7 at the start.
+    public var agentSignIn: String?
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -75,9 +78,11 @@ public struct FrozenRunConfig: Sendable, Equatable {
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
-        ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil
+        ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil,
+        agentSignIn: String? = nil
     ) {
         self.mcpAllow = mcpAllow
+        self.agentSignIn = agentSignIn
         self.contextSize = contextSize
         self.ports = ports
         self.volumes = volumes
@@ -633,10 +638,12 @@ public struct RunGatewayHandlers: Sendable {
 public protocol RunGateways: RunGatewayPushing {
     /// Reads the secrets of `plan.slots`, mints a placeholder for each and registers the plan,
     /// before the VM boots. Returns the variables that carry the placeholders. Throws
-    /// `credentialMissing` naming the slot when a slot holds no secret.
+    /// `credentialMissing` naming the slot when a slot holds no secret. `signIn` is the run's
+    /// `run.agent.signIn` (wave 14, ruling N6): for a slot the agent's credentials name, the
+    /// sign-in way whose slot is read (`RunSignIn.pick`); nil picks by ruling N7.
     func prepare(
         _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
-        handlers: RunGatewayHandlers
+        signIn: String?, handlers: RunGatewayHandlers
     ) async throws(AviaryError) -> [String: String]
     /// The run CA certificate in PEM once the VM booted. Nil when this setup has no gateway;
     /// throws when the run should have one and its certificate is missing.
@@ -648,13 +655,24 @@ public protocol RunGateways: RunGatewayPushing {
     func release(run: RunID) async
 }
 
+extension RunGateways {
+    /// `prepare` with no `run.agent.signIn`: the way is picked by ruling N7.
+    public func prepare(
+        _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
+        handlers: RunGatewayHandlers
+    ) async throws(AviaryError) -> [String: String] {
+        try await prepare(
+            plan, run: run, agentCredentials: agentCredentials, signIn: nil, handlers: handlers)
+    }
+}
+
 /// No gateway of its own: the run VM gets the attacher's default, a closed network.
 public struct NoRunGateways: RunGateways {
     public init() {}
 
     public func prepare(
         _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
-        handlers: RunGatewayHandlers
+        signIn: String?, handlers: RunGatewayHandlers
     ) async throws(AviaryError) -> [String: String] { [:] }
 
     public func caCertificate(run: RunID) throws(AviaryError) -> String? { nil }

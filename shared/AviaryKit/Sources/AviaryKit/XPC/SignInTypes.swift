@@ -1,0 +1,112 @@
+import Foundation
+
+// Protocol 21 (wave 14, rulings N5, N7, N9): a client asks which ways an agent's definition gives
+// to sign in, and which of them hold a secret. Nothing here holds a secret, a placeholder or a
+// part of one.
+
+/// `signInWays(SignInWaysRequest) -> SignInWaysReply`.
+public struct SignInWaysRequest: Codable, Sendable, Equatable {
+    public var agentId: String
+
+    public init(agentId: String) {
+        self.agentId = agentId
+    }
+}
+
+/// How the person sets a way up (ruling N9), from the agent's definition.
+public enum SignInWaySetup: Codable, Sendable, Equatable {
+    /// The person pastes the secret.
+    case paste
+    /// The app runs `argv` on the Mac and reads a token that starts with `tokenPrefix`.
+    case hostCommand(argv: [String], tokenPrefix: String)
+
+    private enum Key: String, CodingKey {
+        case kind, argv, tokenPrefix
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Key.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "paste":
+            self = .paste
+        case "hostCommand":
+            self = .hostCommand(
+                argv: try container.decode([String].self, forKey: .argv),
+                tokenPrefix: try container.decode(String.self, forKey: .tokenPrefix))
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind, in: container, debugDescription: "Unknown setup kind.")
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .paste:
+            try container.encode("paste", forKey: .kind)
+        case .hostCommand(let argv, let tokenPrefix):
+            try container.encode("hostCommand", forKey: .kind)
+            try container.encode(argv, forKey: .argv)
+            try container.encode(tokenPrefix, forKey: .tokenPrefix)
+        }
+    }
+}
+
+/// Whether a way holds a secret, and where.
+public enum SignInWayState: String, Codable, Sendable, Equatable {
+    /// The way's own slot has a secret.
+    case stored
+    /// The bare slot counts for this way (ruling N5).
+    case storedInOldSlot
+    case empty
+}
+
+/// One way to sign in to an agent.
+public struct SignInWay: Codable, Sendable, Equatable {
+    /// The definition's slot, for example `anthropic`.
+    public var credential: String
+    /// The way's id, for example `api-key`.
+    public var id: String
+    public var title: String
+    public var hint: String?
+    public var setup: SignInWaySetup
+    /// The name to store this way under: `<credential>-<id>`.
+    public var slot: String
+    /// The header the agent's request carries, lower case.
+    public var header: String
+    /// `<prefix>{secret}`.
+    public var format: String
+    public var hosts: [String]
+    public var state: SignInWayState
+
+    public init(
+        credential: String, id: String, title: String, hint: String? = nil,
+        setup: SignInWaySetup, slot: String, header: String, format: String, hosts: [String],
+        state: SignInWayState
+    ) {
+        self.credential = credential
+        self.id = id
+        self.title = title
+        self.hint = hint
+        self.setup = setup
+        self.slot = slot
+        self.header = header
+        self.format = format
+        self.hosts = hosts
+        self.state = state
+    }
+}
+
+/// The reply of `signInWays`.
+public struct SignInWaysReply: Codable, Sendable, Equatable {
+    /// Every way of the agent, in the definition's order.
+    public var ways: [SignInWay]
+    /// The id of the way a run takes with no value set (ruling N7). Nil when no way holds a
+    /// secret or the daemon would refuse the pick.
+    public var current: String?
+
+    public init(ways: [SignInWay], current: String? = nil) {
+        self.ways = ways
+        self.current = current
+    }
+}

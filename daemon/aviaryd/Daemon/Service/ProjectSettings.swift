@@ -23,6 +23,10 @@ extension LiveAllowRules {
         let rows = RunSettingKey.allCases.map { key in
             var row = ProjectSettingRows.row(key, run: run)
             row.limits = ProjectSettingRows.limits(key, agent: agent)
+            if key == .agentSignIn {
+                // Wave 14 ruling N6: the ways of the run's agent, in the definition's order.
+                row.limits = RunSettingLimits(choices: agentSignInWays(run.agentId))
+            }
             if key.isSavable, let projectText {
                 let steps = key.rawValue.split(separator: ".").map(String.init)
                 let node = AgentPermissionFile.node(
@@ -51,6 +55,9 @@ extension LiveAllowRules {
             agent: agentOptions(run.agentId))
         if key == .vmProfile, case .string(let name)? = value {
             try ProjectSettingInput.checkProfile(name, run: run)
+        }
+        if key == .agentSignIn, case .string(let way)? = value {
+            try ProjectSettingInput.checkSignIn(way, ways: agentSignInWays(run.agentId))
         }
         let steps = key.rawValue.split(separator: ".").map(String.init)
         await gate.acquire()
@@ -192,6 +199,16 @@ enum ProjectSettingInput {
                         + "\(VersionGate.notAvailable) (\(rule.feature)); \(rule.instead).")
             }
             return .string(value)
+        case .agentSignIn:
+            // Wave 14 ruling N6: the form of a way id; `checkSignIn` checks it against the
+            // agent's definition.
+            guard value.utf8.count <= 32,
+                value.unicodeScalars.allSatisfy({
+                    $0.isASCII
+                        && (CharacterSet.lowercaseLetters.contains($0)
+                            || CharacterSet.decimalDigits.contains($0) || $0 == "-")
+                })
+            else { throw refuse() }
         case .vmProfile, .vmMemory, .networkMode:
             // Letters, digits, '-' and one space before a unit: no quote, colon or '#'. The
             // schema decides the rest.
@@ -396,6 +413,22 @@ enum ProjectSettingInput {
     /// Spec is silent: a profile may be defined in the Global file, which the check of the
     /// project file alone does not see. The name must be one of the profiles the run resolved
     /// at its start (built in and Global), so a save cannot break the next start.
+    /// Refuses a sign-in way the run's agent does not have, listing its ways (wave 14, ruling
+    /// N6). An agent without a credentials block refuses the key.
+    static func checkSignIn(_ way: String, ways: [String]) throws(AviaryError) {
+        guard !ways.isEmpty else {
+            throw AviaryError(
+                .invalidState,
+                message: "run.agent.signIn was not saved: the run's agent has no sign-in ways.")
+        }
+        guard ways.contains(way) else {
+            throw AviaryError(
+                .invalidState,
+                message: "run.agent.signIn was not saved: it must be one of the agent's sign-in "
+                    + "ways: \(ways.joined(separator: ", ")).")
+        }
+    }
+
     static func checkProfile(_ name: String, run: Run) throws(AviaryError) {
         guard
             case .object(let profiles)? = ProjectSettingRows.lookup(

@@ -147,6 +147,10 @@ extension RunSettingKey {
             return RunSettingInfo(
                 title: "MCP servers", group: .agent, kind: .list,
                 accepts: "MCP server names of the project's .mcp.json, at most \(L.maxMcpServers)")
+        case .agentSignIn:
+            return RunSettingInfo(
+                title: "Sign-in", group: .agent, kind: .choice,
+                accepts: "a sign-in way of the agent, see `aviary sign-in`")
         }
     }
 

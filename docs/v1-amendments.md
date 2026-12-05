@@ -940,3 +940,52 @@ Ruling X8 of `docs/plans/context-plan.md`, stage 2. It lifts the refusal of
 
 Reason: the owner's answer of 5 December 2026 (section 10 of the plan): the person chooses
 what happens at the mark; the default stays `notify`.
+
+## C48. Sign-in per agent (5 December 2026)
+
+Wave 14, `docs/plans/m5-wave14-plan.md`, rulings N1 to N13. Asked by the owner on
+4 December 2026.
+
+- The agent definition's `credentials` block (specification 12.1) is the one source of an
+  agent's sign-in ways. Each choice has an `id`, a `title`, a `setup` (`paste`, or
+  `hostCommand` with an argv and a `tokenPrefix`) and a `hint`; the slot has `hosts`. The
+  daemon no longer holds a copy in code.
+- Claude Code has two ways: `api-key` and `subscription` (the token of
+  `claude setup-token`). Both keep the secret on the Mac (MC-4).
+- Not built: the interactive login, a Console login, federation, Bedrock, Vertex and
+  Foundry (a refresh token or a cloud key would live in the VM, or the request is signed
+  over its body), and a gateway bearer token with another base address (it needs a model
+  host the definition does not name).
+- Each way has its own credential slot, `<slot>-<way id>`: `anthropic-api-key` and
+  `anthropic-subscription`. The old slot `anthropic` still counts for the way whose header
+  and format it has, while that way's own slot is empty. Nothing is moved or deleted.
+- A new key `run.agent.signIn` holds a way's id, at the levels G, A, P and R.
+  `aviary run --sign-in <way>` sets it for one run. The daemon refuses an id the agent's
+  definition does not have, at the save and at the start.
+- With no value the daemon takes the only way that has a secret; with several, the first in
+  the definition's order. A named way without a secret refuses the start and says how to
+  store one. A stored slot whose header or format is not its way's, or whose hosts are not
+  all hosts of the definition, is refused: a secret is never sent under a header the way
+  does not name.
+- The rule's credential name stays `anthropic`. At the start the daemon maps it to the slot
+  of the run's way. The placeholder, the rule host check and the injector do not change.
+  The guest gets one sign-in variable, the chosen way's.
+- XPC protocol 21: `StartRunRequest.signIn`, and `signInWays` (an agent id in; the ways with
+  their slot, header, format, hosts, setup and state, and the way a run takes by default,
+  out; never a secret or a placeholder). The guest protocol stays at 5.
+- The app lists the ways in Settings and in the setup step. For a `hostCommand` way it runs
+  the argv of the definition on the Mac in a pseudo terminal, never through a shell, with a
+  short list of environment variables, and finds the token in the output by the
+  `tokenPrefix` after terminal control codes are removed. The token stays in memory, goes to
+  the daemon the same way as a pasted secret, and is cleared. The output is not logged. The
+  paste field stays as the way back.
+- The CLI gets `aviary sign-in [--agent <id>] [--way <id>] [--json]`: it lists the ways,
+  runs the host command in the person's own terminal, reads nothing from its output, and
+  then asks for the secret with no echo (C9).
+- Left: the Test button of specification 12.7 (a new request path through the injector that
+  needs a real key), and the model list question of roadmap decision R4 (no way built here
+  is known to carry the account).
+
+Reason: the owner asked that the person chooses the way to sign in, that Aviary runs the
+setup itself, and that the way can be changed in Settings, in the CLI and for one session.
+One slot with one header form could hold only one way at a time.

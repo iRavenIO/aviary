@@ -543,54 +543,54 @@ Nothing of it was run in the real app or with a real VM; see section 24 of
 `docs/owner-test-plan.md`. Next: stage 2 (MCP allowlist, compact or pause at the act
 mark), then wave 14.
 
-#### Resume point: after stage 2 of the context plan (written 5 December 2026)
+#### Resume point: after wave 14 (written 5 December 2026)
 
 The owner clears the session and says "continue". Start here. Read
 `.claude/rules/project.md` first: its section "Cost, time and code quality" says how the
 managing session works (small tasks, one review per stage, one gate per stage).
 
-State. Stage 2 is built, reviewed, gated, committed and pushed (no tag): CTX2-CFG, CTX2-MCP,
-CTX2-ACT, CTX2-APP, CTX2-CLI and CTX2-FIX. The independent review is
-`.build/ctx2-review.md` (10 findings: 1 high, 3 medium, 6 low; all fixed, notes in
-`.build/ctx2-fix-notes.md`; `.build/` is not committed). What the review changed in
-behaviour is written in amendments C46 and C47. What the owner tests is section 25 of
-`docs/owner-test-plan.md`.
+State. Done, committed and pushed (no tag): stage 2 of the context plan; the structure
+fixes (the XPC protocol number asserted in one test, `SettingKeyTable.swift` read by the app
+and the CLI, a map per area in `docs/maps`, `RunAgentTyping` removed); wave 14, sign-in per
+agent (`docs/plans/m5-wave14-plan.md` with its Result, amendment C48, XPC protocol 21,
+section 26 of `docs/owner-test-plan.md`). A builder starts from `docs/maps/README.md`.
 
 Checked by the managing session on 5 December 2026, one full gate
-(`zsh .build/w6-gate.sh ctx2`): gateway Go tests with the race detector 0, build 0,
-AviaryKitTests 221, AviaryGatewayTests 140, AviaryStorageTests 161, AviaryRunsTests 374,
-AviaryWorkspaceTests 249, AviaryTelemetryTests 215, AviarydTests 273, AviaryChangesTests
-386, AviaryImagesTests 276, AviaryAppCoreTests 748, AviaryDesignSystemTests 61,
-AviaryCLITests 383, AviaryConfigTests 362 (12 known issues), lint 0 (with
-`cli-reference-check`), `make test-xcode` 0, `make app` 0, the guest's Go tests 0. After the
-gate three comments and one help text were reworded; build, AviaryCLITests, AviaryKitTests
-and lint were run again and passed.
+(`zsh .build/w6-gate.sh w14`): gateway Go tests 0, build 0, AviaryKitTests 227,
+AviaryGatewayTests 140, AviaryStorageTests 161, AviaryRunsTests 400, AviaryWorkspaceTests
+249, AviaryTelemetryTests 215, AviarydTests 279, AviaryChangesTests 386, AviaryAppCoreTests
+787, AviaryDesignSystemTests 61, AviaryCLITests 400, lint 0, `make test-xcode` 0,
+`make app` 0. AviaryImagesTests failed in the gate on one test (the new key
+`run.agent.signIn` was not in the list of `ImageKeyTests`); the key was added to the list
+and the package then passed with 288. The gate was not run again after that one line.
 
 Not done, not verified:
 
-- Nothing ran in the real app or a VM. Guessed facts G1 to G7 of the stage 2 plan stand.
-- The daemon acts only when the newest context event is a turn end of class `main`. If the
-  class header does not reach the gateway from the real agent, it never acts. The owner's
-  first real run decides; if it never acts, change `ActMark.mainTurnEnd` with an amendment.
-- Mutation checks: the fix builder took each of the five security fixes out and saw its
-  test fail (N1 twice, N3, N5, F1). The 13 older mutations of `.build/ctx2-mutate.py` that
-  were never run, and the one that hung, were not run again: the code under them changed.
-- `RunAgentTyping` and the Terminal tab's `typing:` parameter in `apps/Aviary` are unused
-  since Compact now and Clear go through the daemon. Remove them in step 1 below.
-- The standby event of a pause at the mark has no label of its own in the trace page.
+- Nothing of wave 14 ran in the real app, a VM or with a real credential. Aviary never ran
+  `claude setup-token`. Guessed facts G1 to G3 of the wave's plan stand; section 26 of the
+  test plan says what the owner checks.
+- Left from the review of wave 14 (`.build/w14-review.md`, not committed): L7 (one stored
+  record that does not decode refuses every start; the fix is a call in
+  `daemon/aviaryd/Credentials` that reads one slot's metadata) and L8 (the run's record does
+  not name the sign-in way; put the way id on the `Run started` event).
+- The Test button of specification 12.7 and the model list of roadmap decision R4.
+- The open points of stage 2 stand: nothing ran in the real app or a VM, and the daemon
+  acts at the act mark only if the class header reaches the gateway from the real agent.
+- Vault has a path `kv/platform/anthropic` (only its name was listed). A real run under R5
+  could use it; no session has read it.
 
 Next steps, in order:
 
-1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 48% at the
-   start of this session).
-2. Three structure fixes before wave 14: the XPC protocol number in one place (9 test files
-   assert it today), one table of setting keys that the app and the CLI both read, and a
-   short map file per area so builders do not search. With them, the unused code above.
-3. Wave 14, context stages 3 and 4, waves 15 and 16.
+1. `git status`, `git log -1`, `df -g /`, the weekly usage (mark 70%; it was 51% at the end
+   of wave 14).
+2. Context plan stage 3 (the hook set, managed settings, P3 for reading), then stage 4
+   (ADV-0, ADV-1, ADV-2 with an independent review of the `apply` level).
+3. Waves 15 and 16 of `docs/plans/roadmap-after-wave10.md`. L7 and L8 fit wave 15 or 16
+   where they touch the same files.
 
-Measured for the close of stage 2 in this session: four agents (review, CLI, app, fixes),
-about 514,000 tokens and 32 minutes of agent time, 260 tool calls; one gate of about 6
-minutes. No agent passed 80 tool calls.
+Measured for wave 14 with the structure fixes: 12 agents, about 1,080,000 tokens and 74
+minutes of agent time, 426 tool calls; one gate of about 6 minutes. The largest task
+(the key and the slot of a way) took 85 tool calls; cut such a task in two next time.
 
 ### Next steps, in order
 

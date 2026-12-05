@@ -72,6 +72,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// `ProjectSettingLimits.maxMcpServers`). It replaces the project's list; an empty list
     /// means no server. Nil leaves the files'. Protocol 20.
     public var mcpAllow: [String]?
+    /// `run.agent.signIn` for this run only (wave 14, ruling N6): the id of a sign-in way of the
+    /// agent's definition. The daemon refuses an id the definition does not name. Nil leaves
+    /// the files'. Protocol 21.
+    public var signIn: String?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -86,10 +90,11 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         volumes: [String]? = nil, model: String? = nil, effort: String? = nil,
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
         blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil,
-        mcpAllow: [String]? = nil
+        mcpAllow: [String]? = nil, signIn: String? = nil
     ) {
         self.contextSize = contextSize
         self.mcpAllow = mcpAllow
+        self.signIn = signIn
         self.ports = ports
         self.deny = deny
         self.blockAddresses = blockAddresses

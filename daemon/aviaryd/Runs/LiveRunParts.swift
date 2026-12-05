@@ -1015,7 +1015,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             ports: (run.ports ?? []).compactMap(PortChecks.parse).map {
                 PortForwardEntry(macPort: $0.macPort, guestPort: $0.guestPort)
             },
-            contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow)
+            contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow,
+            agentSignIn: run.agent?.signIn)
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`
@@ -1090,6 +1091,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                     [
                         ("model", request.model.map { node(.string($0)) }),
                         ("effort", request.effort.map { node(.string($0)) }),
+                        // Wave 14 ruling N6: the sign-in way of this run only.
+                        ("signIn", request.signIn.map { node(.string($0)) }),
                         // Amendment C46: the MCP allowlist of this run replaces the Project's.
                         // An empty list is kept: it means no MCP server.
                         section("mcp", [("allow", list(request.mcpAllow))]),
@@ -1257,7 +1260,7 @@ public final class LiveRunGateways: RunGateways {
 
     public func prepare(
         _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],
-        handlers: RunGatewayHandlers
+        signIn: String?, handlers: RunGatewayHandlers
     ) async throws(AviaryError) -> [String: String] {
         let owner = GatewayOwner.run(run)
         guard !plans.contains(owner) else {
@@ -1274,9 +1277,25 @@ public final class LiveRunGateways: RunGateways {
         var made: [GatewayCredential] = []
         var environment: [String: String] = [:]
         do throws(AviaryError) {
+            // Wave 14, rulings N5 to N8: the records of the slots, without a secret, for the
+            // slots the agent's definition names.
+            let named = plan.slots.contains { name in agentCredentials.contains { $0.slot == name }
+            }
+            let held = named ? try await storedSlots() : [:]
             for name in plan.slots {
-                let slot = try SlotName.checked(name)
+                let way = try Self.way(
+                    name, agentCredentials: agentCredentials, signIn: signIn, held: held)
+                let slot = try SlotName.checked(way?.slot ?? name)
                 let (stored, secret) = try await read(slot)
+                if let way {
+                    // The record read must still be the one the way was picked by.
+                    guard Self.stored(stored) == held[way.slot] else {
+                        throw AviaryError(
+                            .configInvalid,
+                            message: "The credential slot \(way.slot) changed during the start. "
+                                + "Start the run again.")
+                    }
+                }
                 // A rule may send a slot's secret only to the hosts the slot names. Otherwise
                 // a project file could send the secret to any host.
                 for rule in plan.rules where rule.credential == name {
@@ -1298,16 +1317,20 @@ public final class LiveRunGateways: RunGateways {
                 }
                 switch stored.kind {
                 case .header(let header, let format):
+                    // Ruling N8: the gateway's slot stays the rule's credential name.
                     made.append(
                         GatewayCredential(
                             slot: name, kind: .header, header: header.lowercased(),
                             prefix: stored.kind.formatPrefix, placeholder: placeholder,
                             secret: secret))
-                    // Spec is silent on a slot the agent definition does not name: no variable
-                    // carries its placeholder.
-                    if let variable = agentCredentials.first(where: { $0.slot == name })?
+                    if let way {
+                        // Only the chosen way's variable carries the placeholder.
+                        environment[way.choice.environment] = placeholder
+                    } else if let variable = agentCredentials.first(where: { $0.slot == name })?
                         .environment(header: header, format: format)
                     {
+                        // Spec is silent on a slot the agent definition does not name: no
+                        // variable carries its placeholder.
                         environment[variable] = placeholder
                     }
                 case .basicAuth:
@@ -1331,6 +1354,53 @@ public final class LiveRunGateways: RunGateways {
         }
         alerts.withLock { $0[run] = handlers.alert }
         return environment
+    }
+
+    /// The way whose slot is read for the rule's credential `name`, or nil for a name the
+    /// agent's definition does not name (today's path).
+    static func way(
+        _ name: String, agentCredentials: [RunAgentCredential], signIn: String?,
+        held: [String: RunSignIn.Stored]
+    ) throws(AviaryError) -> RunSignIn.Pick? {
+        guard let credential = agentCredentials.first(where: { $0.slot == name }) else {
+            return nil
+        }
+        // Spec is silent on an agent with several credentials: a way id of another of the
+        // agent's credentials leaves this one to ruling N7; an id no credential names is
+        // refused by `pick`.
+        var wanted = signIn
+        if let signIn, !credential.choices.contains(where: { $0.id == signIn }),
+            RunSignIn.wayIds(agentCredentials).contains(signIn)
+        {
+            wanted = nil
+        }
+        return try RunSignIn.pick(credential, wanted: wanted, stored: { held[$0] })
+    }
+
+    /// What a slot's record holds for `RunSignIn`, without its secret.
+    static func stored(_ slot: CredentialSlot) -> RunSignIn.Stored {
+        switch slot.kind {
+        case .header(let header, let format):
+            return RunSignIn.Stored(header: header, format: format, hosts: slot.hosts)
+        case .basicAuth:
+            return RunSignIn.Stored(header: nil, format: nil, hosts: slot.hosts)
+        }
+    }
+
+    /// The records that have a secret, by slot name. Spec is silent on a record without its
+    /// secret: it is not a credential, so it counts as empty.
+    private func storedSlots() async throws(AviaryError) -> [String: RunSignIn.Stored] {
+        do {
+            var held: [String: RunSignIn.Stored] = [:]
+            for listing in try await credentials.listWithSecretState() where listing.hasSecret {
+                held[listing.slot.name.rawValue] = Self.stored(listing.slot)
+            }
+            return held
+        } catch let error as AviaryError {
+            throw error
+        } catch {
+            throw AviaryError(.internal, message: "The credential slots could not be listed.")
+        }
     }
 
     private func read(_ slot: SlotName) async throws(AviaryError) -> (CredentialSlot, Secret) {

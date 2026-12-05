@@ -8,6 +8,7 @@ import Foundation
 // Protocol 18 (amendment C45): the keys `run.context.*` and `auto.*`, and each row's limits.
 // Protocol 20 (amendments C46, C47): the key `run.agent.mcp.allow`; `run.context.atAct`
 // accepts `compact` and `pause`.
+// Protocol 21 (wave 14, rulings N5 to N8): the key `run.agent.signIn`.
 
 /// The level a value of the effective configuration came from (spec 13.3, 4.6). The level
 /// `agents.<id>.run` of a project file shows as `project`.
@@ -64,13 +65,17 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     /// The MCP servers of the project's `.mcp.json` the agent may load (amendment C46). Not
     /// set: no change; an empty list: no server. Protocol 20.
     case agentMcpAllow = "run.agent.mcp.allow"
+    /// The sign-in way of the run's agent: the id of a way in its definition's credentials
+    /// block (wave 14, rulings N6, N7). Not set: the only way with a stored credential, or the
+    /// first in the definition's order. Protocol 21.
+    case agentSignIn = "run.agent.signIn"
 
     /// The keys `setProjectSetting` accepts (ruling L2): those the tab shows that have level P.
     public static let savable: [RunSettingKey] = [
         .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode, .networkDeny,
         .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
         .filesystemVolumes, .ports, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
-        .autoContext, .autoMemory, .autoModel, .autoProvider, .agentMcpAllow,
+        .autoContext, .autoMemory, .autoModel, .autoProvider, .agentMcpAllow, .agentSignIn,
     ]
 
     /// The list keys (`values`, not `value`).

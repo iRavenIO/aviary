@@ -19,6 +19,10 @@ struct EventsFake {
     var typeReply = TypeContextCommandReply(typed: true)
     var typeError: AviaryError?
     var typeAsked: [TypeContextCommandRequest] = []
+    /// What `signInWays` answers, the error it answers with when set, and what it was asked.
+    var signInWaysReply = SignInWaysReply(ways: [])
+    var signInWaysError: AviaryError?
+    var signInWaysAsked: [SignInWaysRequest] = []
 }
 
 extension FakeDaemon {
@@ -78,6 +82,19 @@ extension FakeDaemon {
             fake -> (TypeContextCommandReply, AviaryError?) in
             fake.typeAsked.append(decoded)
             return (fake.typeReply, fake.typeError)
+        }
+        if let error {
+            reply(nil, try! XPCEnvelope.encode(error))
+            return
+        }
+        reply(try! XPCEnvelope.encode(answer), nil)
+    }
+
+    func answerSignInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try! XPCEnvelope.decode(SignInWaysRequest.self, from: request)
+        let (answer, error) = eventsFake.withLock { fake -> (SignInWaysReply, AviaryError?) in
+            fake.signInWaysAsked.append(decoded)
+            return (fake.signInWaysReply, fake.signInWaysError)
         }
         if let error {
             reply(nil, try! XPCEnvelope.encode(error))

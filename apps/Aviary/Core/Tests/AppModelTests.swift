@@ -163,6 +163,19 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
         }
         return reply
     }
+    /// What `signInWays` answers, by agent id; an agent not here is unknown.
+    private var _signInWays: [String: SignInWaysReply] = [:]
+    var signInWaysReplies: [String: SignInWaysReply] {
+        get { lock.withLock { _signInWays } }
+        set { lock.withLock { _signInWays = newValue } }
+    }
+    func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
+        try check()
+        guard let reply = signInWaysReplies[request.agentId] else {
+            throw AviaryError(.notFound, message: "No such agent.")
+        }
+        return reply
+    }
     func buildBase(agentId: String) async throws -> BuildStartReply {
         lock.withLock { _baseBuildCalls.append(agentId) }
         try check()

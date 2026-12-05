@@ -736,6 +736,19 @@
               "x-aviary-class": "run",
               "x-aviary-spec": "13.4"
             },
+            "signIn": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,32}$",
+              "x-aviary-note": "The sign-in way of the run's agent: the id of a way in the credentials block of the agent's definition. Not set: the only way that has a stored credential, or the first in the definition's order when several have one (wave 14, rulings N6 and N7).",
+              "x-aviary-levels": [
+                "G",
+                "A",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "wave 14, ruling N6"
+            },
             "mcp": {
               "type": "object",
               "properties": {
@@ -888,6 +901,7 @@
           "run.vm.profile",
           "run.vm.cpus",
           "run.vm.memory",
+          "run.agent.signIn",
           "run.context.size",
           "run.context.warnAt",
           "run.context.actAt",
@@ -915,7 +929,8 @@
           "run.agent.skipPermissions",
           "run.agent.model",
           "run.agent.effort",
-          "run.agent.importSettings"
+          "run.agent.importSettings",
+          "run.agent.signIn"
         ],
         "P": [
           "run.profile",
@@ -950,6 +965,7 @@
           "run.agent.model",
           "run.agent.effort",
           "run.agent.importSettings",
+          "run.agent.signIn",
           "run.agent.mcp.allow",
           "run.context.size",
           "run.context.warnAt",
@@ -975,6 +991,7 @@
           "run.vm.memory",
           "run.env",
           "run.agent.args",
+          "run.agent.signIn",
           "run.agent.mcp.allow",
           "run.context.size",
           "run.context.atAct",

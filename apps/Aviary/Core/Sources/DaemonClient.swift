@@ -31,6 +31,8 @@ public protocol DaemonClient: Sendable {
     func resumeRun(_ run: RunSummary) async throws -> String
     /// Measures an ended run's real size, stores it and returns it (ruling E93).
     func runDiskUse(_ runId: String) async throws -> RunDiskUseReply
+    /// The sign-in ways of an agent with their state (wave 14, protocol 21). Never a secret.
+    func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply
     /// Asks the daemon to build the base image of `agentId` (ruling K2). It works beside
     /// active runs. A build that is queued or running is joined (`joined` is true). A refusal by
     /// the disk rule or the memory budget is thrown as an `AviaryError` whose message is the
@@ -70,6 +72,11 @@ extension DaemonClient {
     /// A client that does not support resume refuses the call.
     public func resumeRun(_ run: RunSummary) async throws -> String {
         throw AviaryError(.internal, message: "This client cannot resume runs.")
+    }
+
+    /// A client that does not list sign-in ways refuses the call.
+    public func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
+        throw AviaryError(.internal, message: "This client cannot list sign-in ways.")
     }
 
     /// A client that does not support sizes refuses the call.
@@ -186,6 +193,11 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
     }
 
     static let measureLimit: TimeInterval = 20
+
+    /// Wave 14, protocol 21. A read, so it is tried again like the other reads.
+    public func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
+        try await perform { try await $0.signInWays(request) }
+    }
 
     // MARK: Base image (ruling K2)
 

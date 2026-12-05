@@ -474,12 +474,20 @@ enum LiveServeServices {
                     hasDisk: { imageStore.hasDisk($0) })
             },
             images: images,
+            agentCredentials: { id in
+                (try? resources.definition(id)).map { RunAgentCredential.from($0) }
+            },
             credentials: StoredCredentials(store: credentials),
             allow: LiveAllowRules(
                 store: store, root: setup.configRoot, gateways: runGateways, database: database,
                 log: { [log = setup.log] line in log.write(line) },
                 agentOptions: { id in
                     (try? resources.definition(id))?.modelOptions ?? .none
+                },
+                agentSignInWays: { id in
+                    (try? resources.definition(id)).map {
+                        RunSignIn.wayIds(RunAgentCredential.from($0))
+                    } ?? []
                 }),
             changes: changes,
             events: StoredEvents(database: database),
@@ -611,6 +619,9 @@ struct LiveAllowRules: AllowRuleAdding {
     /// How an agent takes a model and an effort level, from its definition (amendment C33).
     /// `.none` for an agent whose definition cannot be read or names neither.
     var agentOptions: @Sendable (String) -> AgentModelOptions = { _ in .none }
+    /// The sign-in way ids of an agent's definition, in its order (wave 14, ruling N6). Empty
+    /// for an agent whose definition cannot be read or has no credentials block.
+    var agentSignInWays: @Sendable (String) -> [String] = { _ in [] }
     /// One at a time: an add and a remove each read the project file, change the gateway and
     /// write the file, so two of them at once would lose one edit (review L6). Copies of this
     /// value share the gate.

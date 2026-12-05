@@ -31,6 +31,7 @@ SUBCOMMANDS:
   settings                List a run's settings, and save or remove a setting for its project.
   context                 Show how full a run's context is, its parts, its MCP servers and
                           suggestions.
+  sign-in                 List the ways to sign in to an agent, and store the secret of one.
   reference               Print the reference of every command, or of one, as Markdown.
 
   See 'aviary help <subcommand>' for detailed help.
@@ -340,6 +341,7 @@ OPTIONS:
                           this run, and the agent loads no other MCP server. none alone loads no
                           MCP server. Default: the configured run.agent.mcp.allow, else the agent
                           loads what it has.
+  --sign-in <way>         The way to sign in for this run. See `aviary sign-in`.
   --image <version>       The image version to use. Not in this version.
   --wait-image            Wait while the image is built, instead of failing. Default: off, so a
                           missing image fails the start.
@@ -562,13 +564,14 @@ macPort:guestPort, Mac port 1024 or above, at most 16), run.context.size (auto, 
 1000000 tokens), run.context.warnAt (50 to 95, default 70), run.context.actAt (60 to 99 and above
 warnAt, default 90), run.context.atAct (notify, compact, pause), auto.context (off, suggest,
 apply), auto.memory (off, suggest, apply), auto.model (off, suggest, apply), auto.provider (rules,
-local-model), run.agent.mcp.allow (MCP server names of the project's .mcp.json, at most 32). For
-run.network.blockCountries the value none alone saves an empty list, so no country is blocked for
-the project and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, so the
-agent loads no MCP server. unset removes the key, so the default applies again. At the act mark
-(run.context.atAct, amendments C45 and C47) Aviary tells you, types the agent's compact command, or
-pauses the run. `aviary settings list` shows what each key accepts. The daemon checks the key and
-the values before it changes the file, and its refusal is shown as it is.
+local-model), run.agent.mcp.allow (MCP server names of the project's .mcp.json, at most 32),
+run.agent.signIn (a sign-in way of the agent, see `aviary sign-in`). For run.network.blockCountries
+the value none alone saves an empty list, so no country is blocked for the project and the default
+KP is lifted; for run.agent.mcp.allow it saves an empty list, so the agent loads no MCP server.
+unset removes the key, so the default applies again. At the act mark (run.context.atAct, amendments
+C45 and C47) Aviary tells you, types the agent's compact command, or pauses the run. `aviary
+settings list` shows what each key accepts. The daemon checks the key and the values before it
+changes the file, and its refusal is shown as it is.
 
 USAGE: aviary settings set <run> <key> <value> ...
 
@@ -641,6 +644,27 @@ OPTIONS:
   -o, --output <path>     With export: write the records to this new file instead of standard
                           output. An existing file is not replaced.
   --json                  Print the result as JSON with stable keys. Default: plain text.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary sign-in
+
+```text
+OVERVIEW: List the ways to sign in to an agent, and store the secret of one.
+
+Without --way at a terminal, the command lists the ways and asks which one to set up. When the way
+has a command that gets a token and you are at a terminal, the command runs in this terminal and
+its output is not read; then you paste the secret at a prompt that does not echo, or pipe it in on
+standard input. A run takes the way set with `aviary run --sign-in <way>`, else the one in the
+settings, else the one that holds a secret.
+
+USAGE: aviary sign-in [--agent <id>] [--way <id>] [--json]
+
+OPTIONS:
+  --agent <id>            The agent to sign in to. Default: claude-code. (default: claude-code)
+  --way <id>              The way to set up. Default: list the ways, and at a terminal ask which.
+  --json                  Print the ways as JSON and do not ask anything. Default: a table.
   --version               Show the version.
   -h, --help              Show help information.
 ```

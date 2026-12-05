@@ -1033,6 +1033,25 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    func signInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> SignInWaysReply in
+            let checked: SignInWaysRequest
+            do {
+                checked = try XPCEnvelope.decode(SignInWaysRequest.self, from: request)
+            } catch {
+                throw AviaryError(.invalidState, message: "The request is not valid.")
+            }
+            // Only the form of an agent id; any other text is an unknown agent and is not echoed.
+            guard let credentials = services.agentCredentials(checked.agentId) else {
+                throw AviaryError(.notFound, message: "The agent does not exist.")
+            }
+            // The store's listing holds no secret, only whether one exists.
+            let held = try await services.credentials.list()
+            return SignInWayList.reply(credentials, held: held)
+        }
+    }
+
     func runDiskUse(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state

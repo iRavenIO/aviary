@@ -1490,3 +1490,72 @@ Not verified, and known limits:
   Timeline shows the event's text.
 - The fixes that followed the review were checked by tests and read in part by the
   managing session (the typing gate of the clock), not by a second independent review.
+
+## 26. Wave 14: sign-in per agent (5 December 2026)
+
+Install the new preview first. The XPC protocol is 21, so the app, the CLI and the daemon
+must all be the new ones. Nothing in this section was run in the real app, with a real VM
+or with a real credential. The command `claude setup-token` was never run by Aviary; three
+facts about it are guesses (G1 to G3 below) and only your run can check them.
+
+Your stored credential: the slot `anthropic` is not moved or deleted. It counts for the way
+whose header it has until you store that way again.
+
+The ways, in the app:
+
+1. Open Settings, Credentials. Expected: two rows, "API key" and the subscription way, each
+   with its state. The way your old slot holds says it is stored in the old slot
+   `anthropic`, and it carries the mark of the way a run takes.
+2. Open the subscription way and press the Run button. Expected: a terminal under the row
+   runs `claude setup-token`; you follow its steps in the browser.
+3. G1 and G2: when the command prints the token, Expected: the line under the terminal says
+   a token was found, with its length, and offers Store and Cancel. If it says no token was
+   read, paste the token in the field beside it and tell the managing session what the
+   command printed around the token (not the token).
+4. Press Store. Expected: the way's state is "stored"; `aviary credential list` shows the
+   slot `anthropic-subscription`; the token appears in no log and not on the pasteboard.
+5. Open the API key way, paste a key, Save. Expected: both ways are stored together.
+6. Remove one way. Expected: a confirmation; only that way's slot goes.
+7. A fresh install (or after removing every way): the setup window's credential step shows
+   the same rows and is done once one way is stored.
+
+The way of a run:
+
+8. With both ways stored and nothing set, start a run. Expected: it takes the first way of
+   the definition (the API key). In the VM `env | grep -E 'ANTHROPIC_API_KEY|CLAUDE_CODE_OAUTH'`
+   shows one variable only, with a value that starts with `avx_ph_`.
+9. In a run's Settings tab, group Agent, set "Sign-in" to the subscription way and start
+   the run. Expected: the VM has only `CLAUDE_CODE_OAUTH_TOKEN`, and the agent answers.
+10. G3: at the first start with a changed way, Expected: Claude Code asks nothing new about
+    the login.
+11. `aviary run --sign-in api-key ...`. Expected: that run takes the API key; the setting
+    is not changed.
+12. `aviary run --sign-in nothing ...`. Expected: refused, with the list of the ways.
+13. Remove the subscription way and start a run that names it. Expected: refused; the text
+    names `aviary sign-in --way subscription`.
+14. Set `run.agent.signIn` at the global level (`aviary settings`) and start a run in
+    another project. Expected: it takes that way.
+
+The CLI:
+
+15. `aviary sign-in`. Expected: a table of the ways with their state and a mark on the
+    default, then the question which way.
+16. Choose the subscription way. Expected: `claude setup-token` runs in your terminal; after
+    it ends Aviary asks for the token with no echo; you paste it; it is stored.
+17. `aviary sign-in --json`. Expected: the ways as JSON, no secret, no question.
+18. `aviary sign-in --way api-key < keyfile`. Expected: stored from stdin, nothing echoed.
+
+Not verified:
+
+- Everything above in the real app and a real VM; the build and the unit tests only.
+- G1: `claude setup-token` prints the token in plain text with the prefix `sk-ant-oat01-`.
+  If the command wraps the token over two lines the app does not read it; the paste field
+  is the way back.
+- G2: the command works in Aviary's pseudo terminal with a short environment (`HOME`,
+  `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TMPDIR`, `TERM`, `PATH`), not a login shell.
+- G3: with one variable set, Claude Code asks nothing new.
+- A real request with either way through the gateway.
+- Left by ruling: the Test button of specification 12.7, the model list of R4.
+- Known and left: one stored credential record that cannot be read refuses every start
+  (it fails closed), and a run's record does not name the sign-in way it took. So after you
+  store a second way, check which way the next run takes (step 8) or set "Sign-in".

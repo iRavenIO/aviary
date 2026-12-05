@@ -1,4 +1,5 @@
 import AviaryConfig
+import AviaryCredentials
 import AviaryKit
 import AviaryStorage
 import AviaryTestSupport
@@ -1301,4 +1302,99 @@ final class RawClient: @unchecked Sendable {
 
 final class NullProgress: NSObject, RunProgressSink {
     func runProgress(_ line: Data) {}
+}
+
+/// A credential store that shows only what the daemon lists, and counts every other call: a
+/// call to `set` is the one way a secret could pass through it.
+final class FakeCredentialListing: CredentialManaging {
+    let summaries: [CredentialSummary]
+    let secretCalls = Shared(0)
+
+    init(_ summaries: [CredentialSummary]) { self.summaries = summaries }
+
+    func set(_ credential: CheckedCredential, secret: Secret) async throws(AviaryError)
+        -> CredentialSummary
+    {
+        secretCalls.withLock { $0 += 1 }
+        throw AviaryError(.internal, message: "not used")
+    }
+
+    func remove(_ slot: SlotName) async throws(AviaryError) {
+        secretCalls.withLock { $0 += 1 }
+    }
+
+    func list() async throws(AviaryError) -> [CredentialSummary] { summaries }
+}
+
+@Suite("signInWays API") struct SignInWaysAPITests {
+    static let secretText = "sk-ant-oat01-SECRETVALUE0123456789"
+
+    static let credential = RunAgentCredential(
+        slot: "anthropic", hosts: ["api.anthropic.com"],
+        choices: [
+            .init(
+                id: "api-key", title: "API key", environment: "ANTHROPIC_API_KEY",
+                header: "x-api-key", format: "{secret}"),
+            .init(
+                id: "subscription", title: "Claude subscription",
+                environment: "CLAUDE_CODE_OAUTH_TOKEN", header: "authorization",
+                format: "Bearer {secret}",
+                setup: .hostCommand(argv: ["claude", "setup-token"], tokenPrefix: "sk-ant-oat01-"),
+                hint: "Needs a plan"),
+        ])
+
+    static func summary(_ slot: String, header: String, prefix: String) -> CredentialSummary {
+        CredentialSummary(
+            slot: slot, label: "Anthropic", kind: .header, header: header, formatPrefix: prefix,
+            hosts: ["api.anthropic.com"], placeholderPrefix: "sk-ant-", hasSecret: true,
+            createdAt: 1)
+    }
+
+    func ask(_ services: ServeServices, agent: String) async -> (Data?, Data?) {
+        let api = DaemonAPI(services: services, state: ServeState())
+        let request = try! XPCEnvelope.encode(SignInWaysRequest(agentId: agent))
+        return await withCheckedContinuation { continuation in
+            api.signInWays(request: request) { payload, error in
+                continuation.resume(returning: (payload, error))
+            }
+        }
+    }
+
+    @Test func listsTheWaysWithTheirStateAndNeverASecret() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let store = FakeCredentialListing([
+            Self.summary("anthropic-subscription", header: "authorization", prefix: "Bearer ")
+        ])
+        var services = fixture.services
+        services.credentials = store
+        services.agentCredentials = { $0 == "claude-code" ? [Self.credential] : nil }
+
+        let reply = await ask(services, agent: "claude-code")
+        let decoded = try XPCEnvelope.decodeReply(
+            SignInWaysReply.self, payload: reply.0, error: reply.1)
+        #expect(decoded.current == "subscription")
+        #expect(decoded.ways.map(\.id) == ["api-key", "subscription"])
+        #expect(decoded.ways.map(\.state) == [.empty, .stored])
+        #expect(decoded.ways[1].slot == "anthropic-subscription")
+        #expect(
+            decoded.ways[1].setup
+                == .hostCommand(argv: ["claude", "setup-token"], tokenPrefix: "sk-ant-oat01-"))
+        #expect(decoded.ways[1].hint == "Needs a plan")
+        for part in [reply.0, reply.1].compactMap({ $0 }) {
+            #expect(part.range(of: Data(Self.secretText.utf8)) == nil)
+        }
+        #expect(store.secretCalls.withLock { $0 } == 0)
+    }
+
+    @Test func anUnknownAgentIsNotFound() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        var services = fixture.services
+        services.agentCredentials = { _ in nil }
+        let reply = await ask(services, agent: "nobody")
+        #expect(reply.0 == nil)
+        let error = try XPCEnvelope.decode(AviaryError.self, from: try #require(reply.1))
+        #expect(error.code == .notFound)
+    }
 }

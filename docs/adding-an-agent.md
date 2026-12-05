@@ -17,10 +17,15 @@ for any definition the app ships. Everything below is checked against the files 
    them (`daemon/aviaryd/Runs/RunCoordinator.swift`).
 3. **Its install steps**: the `install` block (`script`, `version`, `verify`). The script lives
    in the guest image build (`docs/installer-notes.md`).
-4. **Its credential slot**: the `credentials` block names each slot, the environment variable
-   that carries the placeholder, the header and the format. The slot itself is stored with
-   `aviary credential`. The daemon builds the placeholders in `RunGateways.prepare`
-   (`daemon/aviaryd/Runs/RunParts.swift`, `LiveRunParts.swift`).
+4. **Its sign-in ways**: the `credentials` block names each slot with its `hosts`, and under
+   it one choice per way to sign in: `id`, `title`, the environment variable that carries
+   the placeholder, the header, the format, the `setup` (`paste`, or `hostCommand` with an
+   argv and a `tokenPrefix`) and a `hint` (amendment C48). The daemon reads the block
+   (`daemon/aviaryd/Images/AgentDefinitionSignIn.swift`), stores each way in the slot
+   `<slot>-<way id>`, picks the run's way (`daemon/aviaryd/Runs/RunSignIn.swift`) and builds
+   the placeholder in `RunGateways.prepare` (`LiveRunParts.swift`). The app and
+   `aviary sign-in` list the ways from the daemon, so a new way needs no change there. A way
+   whose secret would have to live in the VM cannot be added (rule MC-4).
 5. **Its network rules**: the `rules` block lists rule ids. A rule id needs a rule behind it
    (`AgentRules.builtIn` in `daemon/aviaryd/Runs/RunParts.swift`) and, when the rule checks a
    request schema, a schema file in `apps/Aviary/Resources/rules/`.
@@ -41,10 +46,7 @@ for any definition the app ships. Everything below is checked against the files 
 These parts still name Claude Code or Anthropic in code. A new agent needs a change in each.
 They are not behind an interface yet.
 
-- `RunAgentCredential.builtIn(agentId:)`, `daemon/aviaryd/Runs/RunParts.swift`: returns the
-  credential choices only for `claude-code`. `AgentDefinition` does not read the `credentials`
-  block yet.
-- `AgentRules.builtIn(_:)`, same file: knows only the rule id `anthropic-messages`.
+- `AgentRules.builtIn(_:)`, `daemon/aviaryd/Runs/RunParts.swift`: knows only the rule id `anthropic-messages`.
 - The decoder is chosen by the host `api.anthropic.com`, not by the definition's `decoder` key:
   `gateway/internal/proxy/tap.go`, `gateway/internal/anthropic/`.
 - `BuiltInDefaults.builtInAgentIDs`, `daemon/aviaryd/Config/Defaults/BuiltInDefaults.swift`:

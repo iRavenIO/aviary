@@ -1162,6 +1162,8 @@ enum SchemaChecks {
                 c.string(
                     entry.value, child, pattern: "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
                     hint: nil)
+            case "signIn":
+                c.string(entry.value, child, pattern: "^[a-z0-9-]{1,32}$", hint: nil)
             case "skipPermissions":
                 guard c.permits(entry, child, [.agent, .project]) else { continue }
                 c.boolean(entry.value, child, hint: nil)
@@ -1178,6 +1180,7 @@ enum SchemaChecks {
         "importSettings",
         "mcp",
         "model",
+        "signIn",
         "skipPermissions",
     ]
 

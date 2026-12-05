@@ -77,7 +77,7 @@ private final class NoGateway: RunGatewayPushing {
     private func setup(
         effectiveConfig: RecordJSON? = nil, configOrigins: RecordJSON? = nil,
         imageId: AnyImageID? = nil, agentOptions: AgentModelOptions = Self.modelOptions,
-        autoRebuild: Bool = true
+        autoRebuild: Bool = true, signInWays: [String] = ["api-key", "subscription"]
     ) throws -> Setup {
         // Every test that sets the table sets the same file, so tests running at once agree.
         ProjectSettingInput.countryTable.withLock { $0 = Self.repositoryCountryTable }
@@ -94,7 +94,8 @@ private final class NoGateway: RunGatewayPushing {
         var services = fixture.services
         services.allow = LiveAllowRules(
             store: services.config, root: ConfigRoot(path: fixture.box.sandbox.root),
-            gateways: NoGateway(), database: database, agentOptions: { _ in agentOptions })
+            gateways: NoGateway(), database: database, agentOptions: { _ in agentOptions },
+            agentSignInWays: { _ in signInWays })
         services.globalImageSettings = { ImageSettings(autoRebuild: autoRebuild) }
         return Setup(
             fixture: fixture, api: DaemonAPI(services: services, state: ServeState()), id: id,
@@ -240,9 +241,10 @@ private final class NoGateway: RunGatewayPushing {
         #expect(
             tree["run"]?["filesystem"]?["volumes"]?.sequence?.map(\.string)
                 == ["/Users/test/lib", "/Users/test/docs"])
+        // Wave 14: `run.agent.signIn` has its own test below.
         let wave13: [RunSettingKey] = [
             .ports, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
-            .networkTLSPassthrough, .agentMcpAllow,
+            .networkTLSPassthrough, .agentMcpAllow, .agentSignIn,
         ]
         // Amendment C45: the context and advice keys have their own tests below.
         let context: [RunSettingKey] = [
@@ -280,6 +282,74 @@ private final class NoGateway: RunGatewayPushing {
         #expect(
             try s.resolved().config.tree["run"]?["filesystem"]?["volumes"]?.sequence?.map(\.string)
                 == ["/Users/test/new"])
+    }
+
+    // MARK: run.agent.signIn (wave 14, ruling N6)
+
+    @Test func aSignInWayOfTheAgentIsSavedAndItsRowListsTheWays() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let reply = try await save(s, "run.agent.signIn", "subscription").get()
+        #expect(reply.value == "subscription")
+        let tree = try s.resolved().config.tree
+        #expect(tree["run"]?["agent"]?["signIn"]?.string == "subscription")
+        #expect(
+            try s.resolved().config.origins["run.agent.signIn"]?.origin.level == .project)
+        let rows = try await settings(s).get().rows
+        let row = try #require(rows.first { $0.key == "run.agent.signIn" })
+        #expect(row.savable)
+        #expect(row.limits?.choices == ["api-key", "subscription"])
+        #expect(row.projectValue == "subscription")
+        _ = try await save(s, "run.agent.signIn").get()
+        #expect(try s.resolved().config.tree["run"]?["agent"]?["signIn"] == nil)
+    }
+
+    /// Security: a way the agent does not have is never written, and the message lists the
+    /// agent's ways without quoting the value.
+    @Test func aSignInWayTheAgentDoesNotHaveIsRefused() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for value in ["bedrock", "API-KEY", "api-key ", "api_key", "x\nrun.vm.cpus: 9"] {
+            let result = await save(s, "run.agent.signIn", value)
+            guard case .failure(let error) = result else {
+                Issue.record("the way \(value.debugDescription) was saved")
+                continue
+            }
+            #expect(error.code == .invalidState)
+            #expect(!error.message.contains(value))
+        }
+        guard case .failure(let error) = await save(s, "run.agent.signIn", "bedrock") else {
+            Issue.record("an unknown way was saved")
+            return
+        }
+        #expect(error.message.contains("api-key, subscription"))
+        #expect(try s.text() == before)
+    }
+
+    @Test func anAgentWithoutSignInWaysRefusesTheKey() async throws {
+        let s = try setup(signInWays: [])
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        guard case .failure(let error) = await save(s, "run.agent.signIn", "api-key") else {
+            Issue.record("the key was saved for an agent without sign-in ways")
+            return
+        }
+        #expect(error.message.contains("no sign-in ways"))
+        #expect(try s.text() == before)
+        let rows = try await settings(s).get().rows
+        #expect(rows.first { $0.key == "run.agent.signIn" }?.limits?.choices == [])
+    }
+
+    @Test func aStartRequestSignInReachesTheRunLevel() throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let request = StartRunRequest(
+            agentId: "claude-code", projectRoot: "/Users/test/Projects/web-app",
+            workingFolder: "/Users/test/Projects/web-app", signIn: "subscription")
+        let resolved = try s.resolved(request)
+        #expect(resolved.config.tree["run"]?["agent"]?["signIn"]?.string == "subscription")
+        #expect(resolved.config.origins["run.agent.signIn"]?.origin.level == .run)
     }
 
     // MARK: Refusals

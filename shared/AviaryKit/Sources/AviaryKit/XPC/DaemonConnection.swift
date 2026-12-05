@@ -403,6 +403,16 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// The sign-in ways of an agent with their state (wave 14). Protocol 21.
+    public func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.signInWays(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Measures an ended run's real size (ruling E93). Protocol 10.
     public func runDiskUse(_ runId: String) async throws -> RunDiskUseReply {
         try await call { proxy, call in

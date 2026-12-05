@@ -401,6 +401,9 @@ struct ServeServices: Sendable {
     }
     /// The image builds of ruling T14. The default answers "not available".
     var images: any ImageBuilding = UnavailableImageBuilds()
+    /// The credentials block of an agent's definition (wave 14, ruling N1), or nil for an agent
+    /// whose definition does not exist. The default knows no agent.
+    var agentCredentials: @Sendable (_ agentId: String) -> [RunAgentCredential]? = { _ in nil }
     /// The credential slots of ruling G14. The default answers "not available".
     var credentials: any CredentialManaging = UnavailableCredentials()
     /// Allow of ruling G1. The default answers "not available".

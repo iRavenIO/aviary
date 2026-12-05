@@ -113,6 +113,8 @@ import Testing
         "run.context.atAct": ["G", "P", "R"],
         // Amendment C46 (context plan, stage 2).
         "run.agent.mcp.allow": ["P", "R"],
+        // Wave 14 ruling N6: the run's sign-in way.
+        "run.agent.signIn": ["G", "A", "P", "R"],
     ]
 
     /// Keys of the 13.4 fixture whose levels an amendment changed, with their levels now.

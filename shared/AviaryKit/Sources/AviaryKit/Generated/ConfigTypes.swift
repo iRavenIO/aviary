@@ -980,6 +980,10 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         /// The agent's model, passed through the agent definition's modelArgs. Letters, digits,
         /// '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.
         public var model: String?
+        /// The sign-in way of the run's agent: the id of a way in the credentials block of the
+        /// agent's definition. Not set: the only way that has a stored credential, or the first in
+        /// the definition's order when several have one (wave 14, rulings N6 and N7).
+        public var signIn: String?
         /// Section 12.1.
         public var skipPermissions: Bool?
 
@@ -989,6 +993,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
             importSettings: Bool? = nil,
             mcp: ConfigRun.Agent.Mcp? = nil,
             model: String? = nil,
+            signIn: String? = nil,
             skipPermissions: Bool? = nil
         ) {
             self.args = args
@@ -996,6 +1001,7 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
             self.importSettings = importSettings
             self.mcp = mcp
             self.model = model
+            self.signIn = signIn
             self.skipPermissions = skipPermissions
         }
 
@@ -1348,6 +1354,13 @@ public enum ConfigKeyTable {
             path: "run.agent.model",
             keyClass: .run,
             levels: [.agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.signIn",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -1957,6 +1970,13 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.agent.signIn",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.agent.skipPermissions",
             keyClass: .run,
             levels: [.agent, .project],
@@ -2467,6 +2487,13 @@ public enum ConfigKeyTable {
             path: "agents.*.run.agent.model",
             keyClass: .run,
             levels: [.agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.agent.signIn",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),
@@ -3068,6 +3095,13 @@ public enum ConfigKeyTable {
             path: "run.agent.model",
             keyClass: .run,
             levels: [.agent, .project, .run],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.agent.signIn",
+            keyClass: .run,
+            levels: [.global, .agent, .project, .run],
             defaultValue: nil,
             hint: nil
         ),

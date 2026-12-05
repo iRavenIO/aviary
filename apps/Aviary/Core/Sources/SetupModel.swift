@@ -40,13 +40,16 @@ public struct SetupStep: Sendable, Equatable, Identifiable {
 /// initialiser, so tests use a temporary folder.
 @MainActor @Observable
 public final class SetupModel {
-    /// The slot a run needs (ruling P2).
-    nonisolated public static let credentialSlot = CredentialChoice.slot
+    /// The agent whose sign-in ways the credential step checks.
+    nonisolated public static let agentId = "claude-code"
 
     /// Whether `~/.local/bin/aviary` resolves to the wrapper, from the last `refresh`.
     public private(set) var commandLinked = false
     /// The slots from the last good `refresh`; nil before one.
     public private(set) var credentials: [CredentialSummary]?
+    /// The agent's sign-in ways from the last good `refresh`; nil before one, and nil when the
+    /// client cannot list ways.
+    public private(set) var ways: SignInWaysReply?
     /// True when the last credential call failed.
     public private(set) var credentialCheckFailed = false
     /// Set once the launch decision was taken, so Setup opens by itself at most once per launch.
@@ -57,6 +60,7 @@ public final class SetupModel {
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let client: (any CredentialsClient)?
+    @ObservationIgnored private let waysClient: (any SignInWaysClient)?
     @ObservationIgnored private let wrapper: URL?
     @ObservationIgnored private let link: URL
 
@@ -68,6 +72,7 @@ public final class SetupModel {
     public init(app: AppModel, client: (any CredentialsClient)?, wrapper: URL?, link: URL) {
         self.app = app
         self.client = client
+        self.waysClient = client as? any SignInWaysClient
         self.wrapper = wrapper
         self.link = link
     }
@@ -77,7 +82,13 @@ public final class SetupModel {
         Self.steps(
             service: app.service, baseImage: app.baseImage, credentials: credentials,
             commandLinked: commandLinked, commandText: linkCommand,
-            credentialCheckFailed: credentialCheckFailed)
+            credentialCheckFailed: credentialCheckFailed, ways: ways)
+    }
+
+    /// The credential model of the Setup window's credential step: the same client and agent as
+    /// the step's own check.
+    public func makeCredentialsModel() -> CredentialsModel {
+        CredentialsModel(client: client, agentId: Self.agentId)
     }
 
     /// Whether every step is done.
@@ -95,6 +106,9 @@ public final class SetupModel {
         guard let client, app.service.isRunning else { return }
         do {
             credentials = try await client.listCredentials()
+            if let waysClient {
+                ways = try await waysClient.signInWays(SignInWaysRequest(agentId: Self.agentId))
+            }
             credentialCheckFailed = false
         } catch {
             credentialCheckFailed = true
@@ -116,7 +130,8 @@ public final class SetupModel {
     /// The four rows for the given inputs.
     nonisolated public static func steps(
         service: ServiceState, baseImage: ImageSummary?, credentials: [CredentialSummary]?,
-        commandLinked: Bool, commandText: String?, credentialCheckFailed: Bool = false
+        commandLinked: Bool, commandText: String?, credentialCheckFailed: Bool = false,
+        ways: SignInWaysReply? = nil
     ) -> [SetupStep] {
         let serviceDone = service.isRunning
         let serviceSentence: String
@@ -140,14 +155,23 @@ public final class SetupModel {
         case .missing, nil: imageSentence = "No base image yet. Build one on the Images page."
         }
 
-        let stored = credentials?.contains { $0.slot == credentialSlot && $0.hasSecret } ?? false
+        // With the daemon's ways, the step is done when a run has a way it can take (ruling N7).
+        // Without them (a client that cannot list ways) the bare slot anthropic counts, as before.
+        let bareSlotStored =
+            credentials?.contains { $0.slot == "anthropic" && $0.hasSecret } ?? false
+        let stored = ways.map { $0.current != nil } ?? bareSlotStored
         let unchecked = !stored && credentialCheckFailed
+        let titles = ways.map { $0.ways.map(\.title) } ?? []
+        let named = titles.isEmpty ? "a way to sign in" : joined(titles)
+        let currentTitle = ways.flatMap { reply in
+            reply.ways.first { $0.id == reply.current }?.title
+        }
         let credentialSentence =
             stored
-            ? "A credential is stored in the slot \(credentialSlot)."
+            ? (currentTitle.map { "You can sign in with \($0)." } ?? "A credential is stored.")
             : unchecked
                 ? "Could not check the credentials. The service did not answer the question."
-                : "Store a Claude token or an API key in the slot \(credentialSlot), in Settings."
+                : "Set up \(named) in Settings."
 
         let commandSentence =
             commandLinked
@@ -170,6 +194,12 @@ public final class SetupModel {
                 id: .command, title: "Command", done: commandLinked, sentence: commandSentence,
                 action: commandLinked || commandText == nil ? .none : .command(commandText ?? "")),
         ]
+    }
+
+    /// "A", "A or B", "A, B or C".
+    nonisolated static func joined(_ titles: [String]) -> String {
+        guard let last = titles.last, titles.count > 1 else { return titles.first ?? "" }
+        return titles.dropLast().joined(separator: ", ") + " or " + last
     }
 
     /// `mkdir -p <dir> && ln -sf <wrapper> <link>`, each path quoted for `sh`. The home folder

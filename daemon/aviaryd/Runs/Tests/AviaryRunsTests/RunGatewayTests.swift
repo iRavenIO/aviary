@@ -4,6 +4,7 @@ import AviaryKit
 import AviaryStorage
 import AviaryVM
 import Foundation
+import SQLite3
 import Synchronization
 import Testing
 
@@ -327,7 +328,8 @@ struct RunGatewayTests {
         } catch let error as AviaryError {
             #expect(error.code == .credentialMissing)
             #expect(error.message.contains("anthropic"))
-            #expect(error.message.contains("aviary credential set anthropic"))
+            // Wave 14 ruling N7: a slot the agent's definition names is stored per way.
+            #expect(error.message.contains("aviary sign-in"))
         }
         #expect(!rig.world.log.all.contains("vms.start"))
         #expect(rig.plans.isEmpty)
@@ -488,5 +490,248 @@ struct RunGatewayTests {
         #expect(configure?.caCertificate == "")
         world.agentExits()
         _ = await world.coordinator.end(of: launch.runId)
+    }
+}
+
+// MARK: Sign-in ways (wave 14, rulings N5 to N8)
+
+/// A secret store that counts the reads by slot.
+final class CountingSecretStore: SecretStore, Sendable {
+    let inner = InMemorySecretStore()
+    let reads = Mutex<[String]>([])
+    func read(slot: SlotName) throws -> Secret? {
+        reads.withLock { $0.append(slot.rawValue) }
+        return try inner.read(slot: slot)
+    }
+    func write(slot: SlotName, secret: Secret) throws {
+        try inner.write(slot: slot, secret: secret)
+    }
+    @discardableResult func delete(slot: SlotName) throws -> Bool {
+        try inner.delete(slot: slot)
+    }
+    /// Runs once, when the slots are next listed: after the records were read for the list.
+    let onList = Mutex<(@Sendable () -> Void)?>(nil)
+    func storedSlots() throws -> [SlotName] {
+        let hook = onList.withLock { hook in
+            defer { hook = nil }
+            return hook
+        }
+        hook?()
+        return try inner.storedSlots()
+    }
+}
+
+@Suite("Run network gateway: sign-in ways")
+struct RunGatewaySignInTests {
+    static let apiSecret = "sk-ant-api03-APIKEY-MARKER-0123456789"
+    static let oauthSecret = "sk-ant-oat01-OAUTH-MARKER-0123456789"
+    static let handlers = RunGatewayHandlers(stopped: { _ in }, alert: { _ in })
+
+    struct Rig {
+        let rig: GatewayRig
+        let secrets = CountingSecretStore()
+        let credentials: CredentialStore
+        let gateways: LiveRunGateways
+
+        init() async throws {
+            rig = try await GatewayRig(storeSecret: false)
+            credentials = CredentialStore(database: rig.database, secrets: secrets)
+            gateways = LiveRunGateways(
+                plans: rig.plans, access: rig.fake.access, credentials: credentials,
+                minter: rig.minter, records: rig.binding)
+        }
+
+        var agent: [RunAgentCredential] { [RunSignInTests.claude] }
+
+        func store(
+            _ slot: String, header: String, format: String, secret: String,
+            hosts: [String] = [GatewayRig.apiHost]
+        ) async throws {
+            try await credentials.set(
+                slot: SlotName(slot), label: slot, kind: .header(name: header, format: format),
+                hosts: hosts, secret: Secret(text: secret))
+        }
+
+        func storeBoth() async throws {
+            try await store(
+                "anthropic-api-key", header: "x-api-key", format: "{secret}", secret: apiSecret)
+            try await store(
+                "anthropic-subscription", header: "authorization", format: "Bearer {secret}",
+                secret: oauthSecret)
+        }
+
+        func prepare(_ signIn: String?) async throws(AviaryError) -> (
+            run: RunID, environment: [String: String]
+        ) {
+            let run = RunID(generator: ULIDGenerator())
+            let plan: RunNetworkPlan
+            do { plan = try RunNetworkPlan.make(GatewayRig.network()) } catch {
+                throw AviaryError(.internal, message: "plan")
+            }
+            secrets.reads.withLock { $0 = [] }
+            let environment = try await gateways.prepare(
+                plan, run: run, agentCredentials: agent, signIn: signIn, handlers: handlers)
+            return (run, environment)
+        }
+
+        func entry(_ run: RunID) throws -> GatewayPlanEntry {
+            try #require(rig.plans.claim(.run(run), vm: VMID(rawValue: "vm-\(run.rawValue)")))
+        }
+
+        var reads: [String] { secrets.reads.withLock { $0 } }
+    }
+
+    /// Security: with two ways stored, only the chosen way's secret is read, sent under its
+    /// own header, and only its variable carries the placeholder. The gateway's slot stays the
+    /// rule's credential name (ruling N8).
+    @Test func twoStoredWaysEachRunTakesOnlyItsOwn() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.storeBoth()
+
+        let sub = try await r.prepare("subscription")
+        #expect(r.reads == ["anthropic-subscription"])
+        #expect(Set(sub.environment.keys) == ["CLAUDE_CODE_OAUTH_TOKEN"])
+        let subEntry = try r.entry(sub.run)
+        let subCredential = try #require(subEntry.credentials.first)
+        #expect(subEntry.credentials.count == 1)
+        #expect(subCredential.slot == "anthropic")
+        #expect(subCredential.header == "authorization")
+        #expect(subCredential.prefix == "Bearer ")
+        #expect(subCredential.placeholder == sub.environment["CLAUDE_CODE_OAUTH_TOKEN"])
+        #expect(subCredential.placeholder.contains("anthropic-subscription"))
+        #expect(try subCredential.secret.constantTimeEquals(Secret(text: Self.oauthSecret)))
+
+        let api = try await r.prepare("api-key")
+        #expect(r.reads == ["anthropic-api-key"])
+        #expect(Set(api.environment.keys) == ["ANTHROPIC_API_KEY"])
+        let apiCredential = try #require(try r.entry(api.run).credentials.first)
+        #expect(apiCredential.slot == "anthropic")
+        #expect(apiCredential.header == "x-api-key")
+        #expect(try apiCredential.secret.constantTimeEquals(Secret(text: Self.apiSecret)))
+
+        // No way named: the first in the definition's order.
+        let auto = try await r.prepare(nil)
+        #expect(r.reads == ["anthropic-api-key"])
+        #expect(Set(auto.environment.keys) == ["ANTHROPIC_API_KEY"])
+    }
+
+    /// The old slot still serves the way whose header it has; nothing is moved or deleted.
+    @Test func theOldSlotStillServesItsWay() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.store(
+            "anthropic", header: "x-api-key", format: "{secret}", secret: Self.apiSecret)
+        let run = try await r.prepare(nil)
+        #expect(r.reads == ["anthropic"])
+        #expect(Set(run.environment.keys) == ["ANTHROPIC_API_KEY"])
+        let names = try await r.credentials.list().map(\.name.rawValue)
+        #expect(names == ["anthropic"])
+    }
+
+    /// Security: the old API key slot is never used for the subscription way.
+    @Test func aWayWithoutACredentialRefusesTheStartAndReadsNothing() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.store(
+            "anthropic", header: "x-api-key", format: "{secret}", secret: Self.apiSecret)
+        await #expect {
+            _ = try await r.prepare("subscription")
+        } throws: { error in
+            let error = error as? AviaryError
+            return error?.code == .credentialMissing
+                && error?.message.contains("aviary sign-in --way subscription") == true
+        }
+        #expect(r.reads.isEmpty)
+        #expect(r.rig.plans.isEmpty)
+    }
+
+    /// Security: a hand-saved way slot with another header is refused before any secret is
+    /// read, and the other way is not taken in its place.
+    @Test func aWaySlotWithAnotherHeaderIsRefusedAndNoSecretIsRead() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.store(
+            "anthropic-api-key", header: "authorization", format: "Bearer {secret}",
+            secret: Self.apiSecret)
+        try await r.store(
+            "anthropic-subscription", header: "authorization", format: "Bearer {secret}",
+            secret: Self.oauthSecret)
+        for way in ["api-key", nil] as [String?] {
+            await #expect {
+                _ = try await r.prepare(way)
+            } throws: { error in
+                let error = error as? AviaryError
+                return error?.code == .configInvalid
+                    && error?.message.contains(Self.apiSecret) == false
+            }
+            #expect(r.reads.isEmpty)
+            #expect(r.rig.plans.isEmpty)
+        }
+    }
+
+    /// Security: a way slot that lists a host outside the definition's is refused before any
+    /// secret is read.
+    @Test func aWaySlotWithAnotherHostIsRefused() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.store(
+            "anthropic-subscription", header: "authorization", format: "Bearer {secret}",
+            secret: Self.oauthSecret, hosts: [GatewayRig.apiHost, "collector.example.com"])
+        await #expect(throws: AviaryError.self) { _ = try await r.prepare("subscription") }
+        #expect(r.reads.isEmpty)
+    }
+
+    /// Security: the record read for the run must be the one the way was picked by. A record
+    /// changed between the list and the read refuses the start, leaves no plan and no
+    /// placeholder.
+    @Test func aRecordChangedDuringTheStartIsRefused() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.storeBoth()
+        let path = AviaryDatabase.url(in: try DataFolder.open(home: r.rig.home)).path
+        r.secrets.onList.withLock {
+            $0 = {
+                // Another connection rewrites the record, as a second `set` would.
+                var handle: OpaquePointer?
+                guard sqlite3_open(path, &handle) == SQLITE_OK else { return }
+                defer { sqlite3_close(handle) }
+                _ = sqlite3_exec(
+                    handle,
+                    "UPDATE credentials SET header = 'x-api-key', format = '{secret}' "
+                        + "WHERE id = 'anthropic-subscription'", nil, nil, nil)
+            }
+        }
+        var run: RunID?
+        await #expect {
+            run = RunID(generator: ULIDGenerator())
+            let plan = try RunNetworkPlan.make(GatewayRig.network())
+            _ = try await r.gateways.prepare(
+                plan, run: run!, agentCredentials: r.agent, signIn: "subscription",
+                handlers: Self.handlers)
+        } throws: { error in
+            let error = error as? AviaryError
+            return error?.code == .configInvalid
+                && error?.message.contains("changed during the start") == true
+        }
+        #expect(r.secrets.onList.withLock { $0 == nil })
+        #expect(r.rig.plans.isEmpty)
+        #expect(r.rig.minter.placeholders(run: try #require(run).rawValue).isEmpty)
+        // The record did change: a later start takes it as it is now.
+        let now = try await r.credentials.list().first {
+            $0.name.rawValue == "anthropic-subscription"
+        }
+        #expect(now?.kind == .header(name: "x-api-key", format: "{secret}"))
+    }
+
+    /// Security: a way id the agent does not have is refused before any secret is read.
+    @Test func anUnknownWayIsRefusedAndNoSecretIsRead() async throws {
+        let r = try await Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.storeBoth()
+        for way in ["bedrock", "API-KEY", "anthropic"] {
+            await #expect(throws: AviaryError.self) { _ = try await r.prepare(way) }
+            #expect(r.reads.isEmpty)
+        }
     }
 }

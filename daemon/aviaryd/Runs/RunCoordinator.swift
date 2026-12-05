@@ -260,6 +260,9 @@ public actor RunCoordinator {
         try Self.refuseUnsupported(config)
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         let launch = try parts.agents.launch(agentId: request.agentId)
+        // Wave 14 ruling N6: the run's sign-in way, from any level, must be a way of the
+        // agent's definition. Refused before a run exists.
+        try RunSignIn.check(config.agentSignIn, credentials: launch.credentials)
         // Amendment C45: the size is checked again here against the configuration's range and
         // the definition's. A number the agent cannot take is refused only when the start
         // request set it (the Run level wins the fold, so a request value is the resolved one);
@@ -1022,7 +1025,7 @@ public actor RunCoordinator {
         let id = s.id
         s.gatewayEnvironment = try await parts.gateways.prepare(
             try RunNetworkPlan.make(s.config.network, agentRules: s.launch.rules), run: id,
-            agentCredentials: s.launch.credentials,
+            agentCredentials: s.launch.credentials, signIn: s.config.agentSignIn,
             handlers: RunGatewayHandlers(
                 stopped: { message in Task { await self.gatewayStopped(id, message) } },
                 alert: { text in Task { await self.gatewayAlert(id, text) } }))

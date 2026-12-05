@@ -411,6 +411,15 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Sign-in ways (wave 14). Protocol 21.
+
+    /// `signInWays(SignInWaysRequest) -> SignInWaysReply`: the ways the agent's definition gives
+    /// to sign in, each with whether it holds a secret. Never holds a secret.
+    func signInWays(
+        request: Data,
+        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).
