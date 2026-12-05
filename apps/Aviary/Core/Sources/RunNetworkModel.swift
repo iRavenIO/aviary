@@ -270,3 +270,7 @@ public final class RunNetworkModel {
         }
     }
 }
+
+extension RunNetworkModel: NetworkMapSource {
+    public var mapRows: [NetworkRowText] { rows }
+}

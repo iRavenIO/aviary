@@ -120,6 +120,8 @@ public final class AppModel {
     @ObservationIgnored public let shells: RunShells
     /// The Activity page over the steps of all runs (premium plan, task C2).
     public let activity: ActivityModel
+    /// The Network page over the requests of all runs (premium plan, task C3).
+    public let network: AllNetworkModel
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
     /// Set when a build the app started by itself failed or was refused: no other one starts
@@ -167,6 +169,7 @@ public final class AppModel {
         self.changes = RunChangesModel(client: changesClient)
         self.shells = RunShells(client: changesClient as? any ShellClient)
         self.activity = ActivityModel(client: changesClient as? any AllEventsClient, now: now)
+        self.network = AllNetworkModel(client: changesClient as? any AllEventsClient, now: now)
         self.appVersion = appVersion
         self.diskFree = diskFree
         self.fileExists = fileExists

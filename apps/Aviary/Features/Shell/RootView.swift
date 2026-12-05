@@ -116,6 +116,8 @@ struct RootView: View {
                                 model.selectedRunID = runId
                                 navigation.page = .runs
                             }
+                        case .network:
+                            AllNetworkPage(model: model.network) { navigation.page = $0 }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

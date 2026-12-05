@@ -73,7 +73,7 @@ import Testing
     @Test func sidebarGroupsAreData() {
         #expect(SidebarGroup.ordered == [.work, .allAgents, .environment, .footer])
         #expect(SidebarGroup.work.pages == [.dashboard, .runs, .review])
-        #expect(SidebarGroup.allAgents.pages == [.activity])
+        #expect(SidebarGroup.allAgents.pages == [.activity, .network])
         #expect(SidebarGroup.allAgents.title == "All agents")
         #expect(SidebarGroup.environment.pages == [.images])
         #expect(SidebarGroup.footer.pages == [.settings])
@@ -85,6 +85,7 @@ import Testing
         #expect(SidebarPage.runs.tint == .teal)
         #expect(SidebarPage.review.tint == .orange)
         #expect(SidebarPage.activity.tint == .pink)
+        #expect(SidebarPage.network.tint == .sky)
         #expect(SidebarPage.images.tint == .blue)
         #expect(SidebarPage.settings.tint == .slate)
     }
@@ -200,7 +201,8 @@ import Testing
     @Test func sidebarGroups() {
         #expect(
             SidebarPage.allCases.map(\.title) == [
-                "Dashboard", "Runs", "Review", "Activity", "Images", "Settings",
+                "Dashboard", "Runs", "Review", "Activity", "Network", "Images",
+                "Settings",
             ])
     }
 }

@@ -39,13 +39,14 @@ enum SidebarGroup: CaseIterable, Hashable {
     var pages: [SidebarPage] { SidebarPage.allCases.filter { $0.group == self } }
 }
 
-/// The pages of the sidebar, top to bottom (premium plan G2 and C2): Dashboard, Runs, Review,
-/// Activity, Images, Settings. All are real pages.
+/// The pages of the sidebar, top to bottom (premium plan G2, C2 and C3): Dashboard, Runs,
+/// Review, Activity, Network, Images, Settings. All are real pages.
 enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     case dashboard = "Dashboard"
     case runs = "Runs"
     case review = "Review"
     case activity = "Activity"
+    case network = "Network"
     case images = "Images"
     case settings = "Settings"
 
@@ -61,13 +62,14 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .images: return "shippingbox"
         case .review: return "checkmark.circle"
         case .activity: return "waveform.path.ecg"
+        case .network: return "globe"
         }
     }
 
     var group: SidebarGroup {
         switch self {
         case .dashboard, .runs, .review: .work
-        case .activity: .allAgents
+        case .activity, .network: .allAgents
         case .images: .environment
         case .settings: .footer
         }
@@ -81,6 +83,7 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .runs: .teal
         case .review: .orange
         case .activity: .pink
+        case .network: .sky
         case .images: .blue
         case .settings: .slate
         }

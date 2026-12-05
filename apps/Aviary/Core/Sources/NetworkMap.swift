@@ -221,3 +221,13 @@ public enum NetworkMapModel {
             total: total, precision: geo.hasCities ? .city : .country)
     }
 }
+
+/// What the map section draws from: the run's Network tab, or the Network page over all runs.
+@MainActor public protocol NetworkMapSource: AnyObject {
+    /// The dots of the map.
+    var map: NetworkMapSummary { get }
+    /// The place picked on the map: a country code or a city's id; nil for all.
+    var placeFilter: String? { get set }
+    /// The request rows whose newest start per place sends a ring while the map is live.
+    var mapRows: [NetworkRowText] { get }
+}

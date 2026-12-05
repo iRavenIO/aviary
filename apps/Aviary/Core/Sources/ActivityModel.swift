@@ -62,6 +62,8 @@ public final class ActivityModel {
     public static let maxKept = 5000
 
     public private(set) var rows: [ActivityRow] = []
+    /// The events behind `rows`, in the same order; the Network page groups them by host.
+    public private(set) var items: [AllEventsItem] = []
     public private(set) var totals: [AgentTotals] = []
     public private(set) var agentFilter: String?
     public private(set) var projectFilter: String?
@@ -163,6 +165,7 @@ public final class ActivityModel {
             let page = try await client.allEvents(request())
             guard mine == generation else { return }
             rows = []
+            items = []
             seenIds = []
             totals = page.totals ?? []
             absorb(page)
@@ -170,6 +173,7 @@ public final class ActivityModel {
         } catch {
             guard mine == generation else { return }
             rows = []
+            items = []
             seenIds = []
             totals = []
             cursor = nil
@@ -210,6 +214,7 @@ public final class ActivityModel {
             let row = Self.row(item, today: today, calendar: calendar)
             guard seenIds.insert(row.id).inserted else { continue }
             rows.append(row)
+            items.append(item)
             seenAgents.insert(item.agentId)
             seenProjects.insert(item.projectId)
         }
@@ -230,20 +235,25 @@ public final class ActivityModel {
     {
         let step = EventRows.timelineRow(
             item.event, runActive: false, timeZone: calendar.timeZone)
-        let date = Date(timeIntervalSince1970: TimeInterval(item.event.ts) / 1_000_000)
-        var timeText = step.time
-        if date < today {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_GB")
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "d MMM"
-            timeText = formatter.string(from: date) + " " + step.time
-        }
         return ActivityRow(
             id: item.event.runId.rawValue + "/" + String(item.event.id),
             runId: item.event.runId.rawValue,
             agentId: item.agentId, projectId: item.projectId, runTitle: item.title,
-            step: step, timeText: timeText)
+            step: step, timeText: timeText(item.event.ts, today: today, calendar: calendar))
+    }
+
+    /// "14:05:09" for a time of today, "3 Dec 14:05:09" for an older one.
+    public static func timeText(_ ts: EpochMicroseconds, today: Date, calendar: Calendar)
+        -> String
+    {
+        let time = EventRows.time(ts, timeZone: calendar.timeZone)
+        let date = Date(timeIntervalSince1970: TimeInterval(ts) / 1_000_000)
+        guard date < today else { return time }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "d MMM"
+        return formatter.string(from: date) + " " + time
     }
 
     /// "3 runs" and "12 requests · 84K tokens · $0.42".

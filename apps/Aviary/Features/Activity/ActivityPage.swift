@@ -161,17 +161,43 @@ struct ActivityRowView: View {
         return title + " · " + row.projectId
     }
 
+    /// The widest time: a day before today. The font is monospaced, so any day and month of
+    /// the same length is as wide.
+    static let timeForms = ["28 Dec 23:59:59"]
+    /// Every word a step's badge can show.
+    static let badgeWords = Array(Set(EventKind.allCases.map { EventRows.badge(for: $0).word }))
+        .sorted()
+    /// The names of the agents Aviary knows.
+    static let agentNames = ["claude-code", "codex", "droid"].map(RunsRowMapper.agentName)
+
+    /// The shown view over hidden copies of the other forms, so the column is as wide as the
+    /// widest of them (or as the shown one, when it is wider still).
+    static func column<Content: View>(
+        _ forms: [String], shown: String, @ViewBuilder content: @escaping (String) -> Content
+    ) -> some View {
+        ZStack(alignment: .leading) {
+            ForEach(forms, id: \.self) { content($0).hidden() }
+            content(shown)
+        }
+        .accessibilityHidden(true)
+    }
+
     var body: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            Text(verbatim: row.timeText)
-                .avStyle("mono")
-                .foregroundStyle(Color.av.textSecondary)
-                .monospacedDigit()
-                .lineLimit(1)
-            TypeBadge(type, word: row.step.badgeWord)
-            AgentBadge(
-                RunsRowMapper.agentName(row.agentId),
-                colour: RunsRowMapper.agentColor(row.agentId))
+            // The three columns are as wide as their widest form, so the rows line up.
+            Self.column(Self.timeForms, shown: row.timeText) { text in
+                Text(verbatim: text)
+                    .avStyle("mono")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            Self.column(Self.badgeWords, shown: row.step.badgeWord) { word in
+                TypeBadge(type, word: word)
+            }
+            Self.column(Self.agentNames, shown: RunsRowMapper.agentName(row.agentId)) { name in
+                AgentBadge(name, colour: RunsRowMapper.agentColor(row.agentId))
+            }
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 Text(verbatim: row.step.summary)
                     .avStyle("body")

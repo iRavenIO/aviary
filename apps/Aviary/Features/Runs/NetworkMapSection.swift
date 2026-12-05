@@ -58,7 +58,7 @@ enum NetworkMapText {
 /// (ruling G11) inside; the map moves only while the run is live. While live, a place sends a
 /// ring when a request to it newer than any seen before appears in the rows.
 struct NetworkMapSection: View {
-    let model: RunNetworkModel
+    let model: any NetworkMapSource
     var live = false
     @State private var viewport = MapViewport()
     @State private var size = CGSize(width: 600, height: WorldMapView.height)
@@ -97,7 +97,7 @@ struct NetworkMapSection: View {
     }
 
     private func lookAtRows() {
-        let newest = Self.newestRequests(rows: model.rows, dots: model.map.dots)
+        let newest = Self.newestRequests(rows: model.mapRows, dots: model.map.dots)
         rings = WorldMapMotion.ringStarts(seen: seen, newest: newest, rings: rings, now: Date())
         seen = newest
     }
@@ -139,7 +139,7 @@ struct NetworkMapSection: View {
                 size = $0
             }
             .onAppear { lookAtRows() }
-            .onChange(of: RowsMark(count: model.rows.count, first: model.rows.first?.id)) {
+            .onChange(of: RowsMark(count: model.mapRows.count, first: model.mapRows.first?.id)) {
                 lookAtRows()
             }
             HStack(spacing: Tokens.Spacing.s) {
