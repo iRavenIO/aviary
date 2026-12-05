@@ -57,6 +57,10 @@ The owner asked in words for every phase of `docs/plans/premium-plan.md` (A to F
 up to 80% of "Weekly, all models" at most. For that plan the mark is 80%, not 70%. At 80%
 stop as the usage rule above says and write the state in `docs/HANDOVER.md`.
 
+The owner tests the premium plan once, at the end, all phases together. Do not ask him to
+test between phases. Run the full gate once after phase A to C and once after D to F, not per
+phase; package tests after each task stay. Keep chat replies to him under about 120 words.
+
 ## Standing go-ahead for the context plan (owner, 5 December 2026)
 
 The owner answered `docs/plans/context-plan.md` (its section 10 holds his answers) and asked
