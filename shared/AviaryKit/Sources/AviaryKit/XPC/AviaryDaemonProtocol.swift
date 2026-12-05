@@ -71,7 +71,7 @@ public protocol AviaryDaemonProtocol {
     /// (`RunProgressSink`). The reply is `(StartRunReply, terminal, error)`. Protocol 17 (M5
     /// wave 13, rulings M1 to M4, M7): the request may carry `ports`, `deny`, `blockAddresses`,
     /// `blockCountries` and `bypass` for the run level; the run's events may carry
-    /// `PortForwardState`.
+    /// `PortForwardState`. Protocol 18 (amendment C45): the request may carry `contextSize`.
     func startRun(
         request: Data,
         progress: RunProgressSink,
@@ -267,6 +267,7 @@ public protocol AviaryDaemonProtocol {
     /// a fixed list in the run's project file; it holds from the next start or Resume, never for
     /// a running run (ruling L2, amendment C37). Protocol 16. Protocol 17 (M5 wave 13): the keys
     /// of ports, the firewall and the bypass list, each list key with its own form check.
+    /// Protocol 18 (amendment C45): the keys `run.context.*` and `auto.*`.
     func setProjectSetting(
         request: Data,
         reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void

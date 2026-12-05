@@ -180,12 +180,14 @@ struct FakeAgents: RunAgentCatalog {
     var resumeArgs: [String]?
     var continueArgs: [String]?
     var modelOptions: AgentModelOptions = .none
+    var context: AgentDefinition.Context?
     func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         RunAgentLaunch(
             displayName: "Claude Code", argv: ["claude"], environment: ["AGENT_VAR": "1"],
             persist: persist, credentials: credentials,
             skipPermissionsArgs: ["--dangerously-skip-permissions"],
-            resumeArgs: resumeArgs, continueArgs: continueArgs, modelOptions: modelOptions)
+            resumeArgs: resumeArgs, continueArgs: continueArgs, modelOptions: modelOptions,
+            context: context)
     }
 }
 

@@ -13,7 +13,7 @@ final class XPCSettingsTests: XCTestCase {
     }
 
     func testProtocolIs17() {
-        XCTAssertEqual(ProtocolVersion.current, 17)
+        XCTAssertEqual(ProtocolVersion.current, 18)
     }
 
     func testSettingsCallsRoundTrip() async throws {
@@ -98,7 +98,9 @@ final class XPCSettingsTests: XCTestCase {
                 "run.network.allow", "run.network.deny", "run.network.blockAddresses",
                 "run.network.blockCountries", "run.network.tlsPassthrough",
                 "run.filesystem.mode", "run.filesystem.volumes", "run.ports",
-                "run.image.version",
+                "run.image.version", "run.context.size", "run.context.warnAt",
+                "run.context.actAt", "run.context.atAct", "auto.context", "auto.memory",
+                "auto.model", "auto.provider",
             ])
         XCTAssertEqual(
             RunSettingKey.savable.map(\.rawValue),
@@ -107,6 +109,9 @@ final class XPCSettingsTests: XCTestCase {
                 "run.vm.memory", "run.network.mode", "run.network.deny",
                 "run.network.blockAddresses", "run.network.blockCountries",
                 "run.network.tlsPassthrough", "run.filesystem.volumes", "run.ports",
+                "run.context.size", "run.context.warnAt", "run.context.actAt",
+                "run.context.atAct", "auto.context", "auto.memory", "auto.model",
+                "auto.provider",
             ])
     }
 

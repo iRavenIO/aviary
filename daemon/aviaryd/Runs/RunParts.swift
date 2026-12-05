@@ -1,4 +1,5 @@
 import AviaryChanges
+import AviaryConfig
 import AviaryCredentials
 import AviaryGateway
 import AviaryImages
@@ -38,6 +39,10 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// checked again against the agent's definition at launch; a value that fails is not passed.
     public var agentModel: String?
     public var agentEffort: String?
+    /// `run.context.size` as the effective configuration holds it (amendment C45): `auto` or a
+    /// decimal number of tokens. Nil means `auto`. It is checked again at launch against the
+    /// configuration's range and the agent definition's `context.sizeRange`.
+    public var contextSize: String?
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -67,8 +72,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
-        ports: [PortForwardEntry] = []
+        ports: [PortForwardEntry] = [], contextSize: String? = nil
     ) {
+        self.contextSize = contextSize
         self.ports = ports
         self.volumes = volumes
         self.agentModel = agentModel
@@ -153,14 +159,17 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var continueArgs: [String]?
     /// How the agent takes a model and an effort level (amendment C33).
     public var modelOptions: AgentModelOptions
+    /// The definition's `context` block (amendment C45); nil when it has none.
+    public var context: AgentDefinition.Context?
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
         persist: [String] = [], credentials: [RunAgentCredential] = [],
         rules: [GatewayRule] = [], skipPermissionsArgs: [String] = [],
         resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
-        modelOptions: AgentModelOptions = .none
+        modelOptions: AgentModelOptions = .none, context: AgentDefinition.Context? = nil
     ) {
+        self.context = context
         self.modelOptions = modelOptions
         self.resumeArgs = resumeArgs
         self.continueArgs = continueArgs
@@ -211,6 +220,80 @@ extension RunAgentLaunch {
             }
         }
         return (arguments, warnings)
+    }
+}
+
+extension RunAgentLaunch {
+    /// What a run starts with for `run.context.size` (amendment C45).
+    public struct ContextStart: Sendable, Equatable {
+        /// The arguments that set the size; empty for `auto`.
+        public var arguments: [String]
+        /// The size the run started with: `auto` or the decimal number.
+        public var size: String
+        /// The tokens at which the agent compacts: the number, or for `auto` the definition's
+        /// `autoCompact` for the run's model when it can be known. Nil when not known.
+        public var compactAt: Int?
+        /// A plain note when a size from the Global or Project level was not passed.
+        public var note: String?
+    }
+
+    /// The arguments for the resolved `run.context.size`. `auto` (or nil) adds none. A number
+    /// must pass the configuration's check (`ContextChecks.sizeProblem`) and lie in the
+    /// definition's `context.sizeRange`; only the integer, formatted here, reaches the list.
+    ///
+    /// A number the agent cannot take (no `sizeArgs`, or outside its `sizeRange`) is refused
+    /// when `fromRun` is true: the person asked for it for this run. From the Global or Project
+    /// level it is a preference across agents, so it is not passed, the run starts with `auto`
+    /// and says so in `note`, as amendment C33 does for the model.
+    public func contextStart(size: String?, model: String?, fromRun: Bool) throws(AviaryError)
+        -> ContextStart
+    {
+        let text = size ?? ContextChecks.auto
+        if text == ContextChecks.auto { return autoContext(model: model, note: nil) }
+        guard ContextChecks.sizeProblem(text) == nil, let tokens = ContextChecks.tokens(text) else {
+            throw AviaryError(
+                .configInvalid,
+                message: "run.context.size must be auto or a number of tokens from "
+                    + "\(ContextChecks.minimumSize) to \(ContextChecks.maximumSize).")
+        }
+        guard let context, context.sizeArgs != nil, let range = context.sizeRange else {
+            if !fromRun {
+                return autoContext(
+                    model: model,
+                    note: "\(displayName) takes no context size setting, so run.context.size is "
+                        + "not passed.")
+            }
+            throw AviaryError(
+                .invalidState,
+                message: "\(displayName) has no context size setting, so run.context.size "
+                    + "\(tokens) cannot be used. Set run.context.size to auto, or remove it.")
+        }
+        guard range.contains(tokens) else {
+            if !fromRun {
+                return autoContext(
+                    model: model,
+                    note: "\(displayName) takes a context size from \(range.lowerBound) to "
+                        + "\(range.upperBound) tokens, so run.context.size \(tokens) is not "
+                        + "passed.")
+            }
+            throw AviaryError(
+                .invalidState,
+                message: "\(displayName) takes a context size from \(range.lowerBound) to "
+                    + "\(range.upperBound) tokens, so run.context.size \(tokens) cannot be used.")
+        }
+        guard let arguments = context.sizeArguments(tokens) else {
+            throw AviaryError(
+                .internal,
+                message: "The definition of \(displayName) has a sizeArgs entry that is not "
+                    + "safe to pass, so the run was not started.")
+        }
+        return ContextStart(arguments: arguments, size: String(tokens), compactAt: tokens)
+    }
+
+    private func autoContext(model: String?, note: String?) -> ContextStart {
+        ContextStart(
+            arguments: [], size: ContextChecks.auto,
+            compactAt: context?.window(forModel: model)?.autoCompact, note: note)
     }
 }
 

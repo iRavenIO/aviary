@@ -853,7 +853,11 @@ carries its tool's name in the trace.
   `warnAt`, default 90; G, P), `run.context.atAct` (`notify`; G, P, R; `compact` and
   `pause` are refused until they are built). The context size reaches the agent as a
   launch argument that the agent definition names; an agent whose definition names none
-  has no such control.
+  has no such control. The size is written as text: `auto` or the number in quotes. For an
+  agent without the control, a number from the Global or the Project level is ignored
+  with a note on the run (as C33); a number in the run's own request is refused. The
+  argument is always a number the daemon formats itself.
+- XPC protocol 18: `StartRunRequest.contextSize`, and limits on a row of the settings.
 - New keys `auto.context`, `auto.memory`, `auto.model`: `off` (default) or `suggest`;
   levels G and P. `apply` is in the schema and refused until its own amendment.
   `auto.provider`: `rules` (default); `local-model` is refused until it is built.

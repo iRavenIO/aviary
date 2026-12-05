@@ -63,6 +63,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// `run.network.tlsPassthrough` at the run level (ruling M7, the bypass list): host
     /// patterns, added to the other levels' (a union). Nil adds none. Protocol 17.
     public var bypass: [String]?
+    /// `run.context.size` for this run only (amendment C45): `auto` or the decimal number of
+    /// tokens, 100000 to 1000000 (`ProjectSettingLimits.contextSizeRange`). The daemon checks it
+    /// with the configuration's own check. Nil leaves the files'. Protocol 18.
+    public var contextSize: String?
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -76,8 +80,9 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil,
         volumes: [String]? = nil, model: String? = nil, effort: String? = nil,
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
-        blockCountries: [String]? = nil, bypass: [String]? = nil
+        blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil
     ) {
+        self.contextSize = contextSize
         self.ports = ports
         self.deny = deny
         self.blockAddresses = blockAddresses

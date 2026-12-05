@@ -16,7 +16,9 @@ import Testing
         let records: StoredRunRecords
         let run: RunID
 
-        init(clock: @escaping @Sendable () -> EpochMicroseconds = { 1 }) async throws {
+        init(
+            clock: @escaping @Sendable () -> EpochMicroseconds = { 1 }, stats: RecordJSON? = nil
+        ) async throws {
             home = FileManager.default.temporaryDirectory
                 .appendingPathComponent("aviary-run-events-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -26,7 +28,7 @@ import Testing
             let row = Run(
                 id: run, projectId: "p-abc123", agentId: "claude-code", state: .queued,
                 cwd: "/work/p", profile: "default", filesystemMode: .isolated,
-                guestUser: .agent, networkMode: .allowlist, changeApply: .manual)
+                guestUser: .agent, networkMode: .allowlist, changeApply: .manual, stats: stats)
             try await database.write { db in
                 try db.execute(
                     sql: """
@@ -152,6 +154,33 @@ import Testing
         try await f.move(.interrupted)
         try await other
         #expect(try await f.events().map(\.id) == Array(1...54))
+        await f.remove()
+    }
+
+    /// Amendment C45: the `Run started` event carries the context size and the compaction mark
+    /// from `runs.stats.context`; a resume does not repeat them.
+    @Test func theStartedEventCarriesTheContextSizeAndTheMark() async throws {
+        let stats: RecordJSON = .object([
+            "context": .object(["size": .string("auto"), "compactAt": .int(400_000)])
+        ])
+        let f = try await Fixture(stats: stats)
+        try await f.move(.starting)
+        try await f.move(.running)
+        try await f.moveWithoutTime(.paused)
+        try await f.moveWithoutTime(.running)
+        let list = try await f.events()
+        #expect(list.map(\.summary) == ["Run started", "Run paused", "Run resumed"])
+        guard case .object(let attrs)? = list.first?.attrs else {
+            Issue.record("no attrs")
+            await f.remove()
+            return
+        }
+        #expect(attrs["contextSize"] == .string("auto"))
+        #expect(attrs["compactAt"] == .int(400_000))
+        #expect(attrs["state"] == .string("running"))
+        if case .object(let resumed)? = list.last?.attrs {
+            #expect(resumed["contextSize"] == nil)
+        }
         await f.remove()
     }
 }

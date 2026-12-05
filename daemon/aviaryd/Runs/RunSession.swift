@@ -170,6 +170,8 @@ final class RunSession {
     /// The arguments that choose the agent's model and effort level, checked against the
     /// definition when the run was made (amendment C33). Empty when neither is set or valid.
     var modelArgs: [String] = []
+    /// The context size arguments (amendment C45), checked and formatted at the start.
+    var contextArgs: [String] = []
     var image: RunImage?
     var vm: RunVMHandle?
     var vmStopped = false

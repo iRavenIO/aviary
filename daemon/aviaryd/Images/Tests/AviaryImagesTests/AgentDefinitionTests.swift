@@ -71,6 +71,8 @@ import Testing
         let spec: Set<String> = [
             "id", "name", "command", "color", "install", "launch", "guests", "credentials",
             "rules", "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist",
+            // Amendment C45: the context block of docs/plans/context-plan.md section 4.
+            "context",
         ]
         #expect(Set(object.keys) == spec)
     }

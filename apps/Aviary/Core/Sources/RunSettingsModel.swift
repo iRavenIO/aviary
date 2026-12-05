@@ -62,6 +62,14 @@ public enum RunSettingsText {
         case .filesystemMode: "Folder access"
         case .filesystemVolumes: "Further folders"
         case .image: "Image"
+        case .contextSize: "Context size"
+        case .contextWarnAt: "Warn at"
+        case .contextActAt: "Act at"
+        case .contextAtAct: "At the act mark"
+        case .autoContext: "Advice on context"
+        case .autoMemory: "Advice on memory"
+        case .autoModel: "Advice on the model"
+        case .autoProvider: "Advice from"
         }
     }
 
@@ -99,6 +107,10 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
         case .ports: .ports
         case .filesystemMode, .filesystemVolumes: .folders
         case .image: .image
+        // Protocol 18 (amendment C45): shown with the agent until CTX-APP-1 gives them a place.
+        case .contextSize, .contextWarnAt, .contextActAt, .contextAtAct, .autoContext,
+            .autoMemory, .autoModel, .autoProvider:
+            .agent
         }
     }
 }

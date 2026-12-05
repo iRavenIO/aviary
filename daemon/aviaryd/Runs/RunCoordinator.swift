@@ -1,4 +1,5 @@
 import AviaryChanges
+import AviaryConfig
 import AviaryGateway
 import AviaryKit
 import AviaryTelemetry
@@ -254,6 +255,13 @@ public actor RunCoordinator {
         try Self.refuseUnsupported(config)
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         let launch = try parts.agents.launch(agentId: request.agentId)
+        // Amendment C45: the size is checked again here against the configuration's range and
+        // the definition's. A number the agent cannot take is refused only when the start
+        // request set it (the Run level wins the fold, so a request value is the resolved one);
+        // from the Global or Project level it is noted and not passed.
+        let context = try launch.contextStart(
+            size: config.contextSize, model: config.agentModel,
+            fromRun: request.contextSize != nil)
         // E81: every refusal comes before a run exists.
         let resume = try await resumeCheck(request, project: project, launch: launch)
         // A rule the gateway cannot take is refused before a run exists.
@@ -287,11 +295,13 @@ public actor RunCoordinator {
         // Amendment C33: checked again here; a stored value that fails is noted, never passed.
         let model = launch.modelArguments(model: config.agentModel, effort: config.agentEffort)
         session.modelArgs = model.arguments
-        for warning in model.warnings {
+        session.contextArgs = context.arguments
+        for warning in model.warnings + (context.note.map { [$0] } ?? []) {
             session.warnings.append(warning)
             note(session, warning)
         }
         var row = Self.row(session, state: phase == .queued ? .queued : .starting)
+        row.stats = Self.contextStats(context)
         if let source = resume?.source {
             // E81: title and pin carry over.
             row.resumeOf = source.id.rawValue
@@ -1686,6 +1696,14 @@ public actor RunCoordinator {
 
     /// R2: what v1 refuses. The CLI refuses these first; the daemon does not trust it.
     private static func refuseUnsupported(_ request: StartRunRequest) throws(AviaryError) {
+        // Amendment C45: the Run level's size passes the configuration's own check before
+        // anything else. The message never quotes the text of the request.
+        if let size = request.contextSize, ContextChecks.sizeProblem(size) != nil {
+            throw AviaryError(
+                .configInvalid,
+                message: "run.context.size must be auto or a number of tokens from "
+                    + "\(ContextChecks.minimumSize) to \(ContextChecks.maximumSize).")
+        }
         if let mode = request.filesystemMode, mode != .isolated {
             throw notInThisVersion("filesystem mode \(mode.rawValue)")
         }
@@ -1753,6 +1771,14 @@ public actor RunCoordinator {
         return String(cString: resolved)
     }
 
+    /// `runs.stats.context` (amendment C45): the size the run started with and, when known, the
+    /// tokens at which the agent compacts. The `Run started` event copies both.
+    static func contextStats(_ context: RunAgentLaunch.ContextStart) -> RecordJSON {
+        var members: [String: RecordJSON] = ["size": .string(context.size)]
+        if let compactAt = context.compactAt { members["compactAt"] = .int(Int64(compactAt)) }
+        return .object(["context": .object(members)])
+    }
+
     private static func row(_ s: RunSession, state: RunState) -> Run {
         let config = s.config
         return Run(
@@ -1796,8 +1822,10 @@ public actor RunCoordinator {
             environment: Self.environment(s).merging(s.gatewayEnvironment) { _, new in new },
             // E81: the resume arguments come after the agent's own, before the person's.
             // C33: the model and effort arguments come right after the agent's own.
+            // C45: the context size arguments come after them, before the resume arguments.
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
-                + s.modelArgs + s.resumeArgs + s.config.agentArguments + s.request.arguments,
+                + s.modelArgs + s.contextArgs + s.resumeArgs + s.config.agentArguments
+                + s.request.arguments,
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders, homeFiles: [],
             persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
             forwardPorts: forwardPorts(s))

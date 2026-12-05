@@ -244,7 +244,12 @@ private final class NoGateway: RunGatewayPushing {
             .ports, .networkDeny, .networkBlockAddresses, .networkBlockCountries,
             .networkTLSPassthrough,
         ]
-        for key in RunSettingKey.savable where !wave13.contains(key) {
+        // Amendment C45: the context and advice keys have their own tests below.
+        let context: [RunSettingKey] = [
+            .contextSize, .contextWarnAt, .contextActAt, .contextAtAct, .autoContext,
+            .autoMemory, .autoModel, .autoProvider,
+        ]
+        for key in RunSettingKey.savable where !wave13.contains(key) && !context.contains(key) {
             #expect(resolved.config.origins[key.rawValue]?.origin.level == .project, "\(key)")
         }
 
@@ -1099,5 +1104,205 @@ private final class NoGateway: RunGatewayPushing {
         let reply = decode(ImageListReply.self, await raw { api.listImages(reply: $0) })
         #expect(try reply.get().autoRebuild == false)
         #expect(ages.withLock { $0 } == [ImageSettings.defaultMaxAgeDays])
+    }
+}
+
+// MARK: Context and auto keys (amendment C45)
+
+extension ProjectSettingsTests {
+    private static let sizedOptions: AgentModelOptions = {
+        var options = modelOptions
+        options.contextSizeRange = 150_000...900_000
+        return options
+    }()
+
+    private func expectRefused(
+        _ s: Setup, _ key: String, _ value: String, mentioning text: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async {
+        guard case .failure(let error) = await save(s, key, value) else {
+            Issue.record("\(key) = \(value) was saved", sourceLocation: sourceLocation)
+            return
+        }
+        #expect(error.message.contains(text), "\(error.message)", sourceLocation: sourceLocation)
+    }
+
+    @Test func eachContextKeyIsWrittenAndReadBackByTheLoader() async throws {
+        let s = try setup(agentOptions: Self.sizedOptions)
+        defer { Task { await s.close() } }
+        let saves = [
+            ("run.context.size", "200000"), ("run.context.warnAt", "75"),
+            ("run.context.actAt", "85"), ("run.context.atAct", "notify"),
+            ("auto.context", "suggest"), ("auto.memory", "off"), ("auto.model", "suggest"),
+            ("auto.provider", "rules"),
+        ]
+        for (key, value) in saves {
+            let reply = try await save(s, key, value).get()
+            #expect(reply.value == value, "\(key)")
+        }
+        let tree = try s.resolved().config.tree
+        #expect(tree["run"]?["context"]?["size"]?.string == "200000")
+        #expect(tree["run"]?["context"]?["warnAt"]?.int == 75)
+        #expect(tree["run"]?["context"]?["actAt"]?.int == 85)
+        #expect(tree["run"]?["context"]?["atAct"]?.string == "notify")
+        #expect(tree["auto"]?["context"]?.string == "suggest")
+        #expect(tree["auto"]?["provider"]?.string == "rules")
+        // `auto` too, and the Run level's size reaches the resolved configuration.
+        _ = try await save(s, "run.context.size", "auto").get()
+        #expect(try s.resolved().config.tree["run"]?["context"]?["size"]?.string == "auto")
+        var request = StartRunRequest(
+            agentId: "claude-code", projectRoot: "/p", workingFolder: "/p", environment: [:],
+            arguments: [])
+        request.contextSize = "300000"
+        #expect(try s.resolved(request).config.tree["run"]?["context"]?["size"]?.string == "300000")
+    }
+
+    @Test func theRowsCarryTheLimitsAndTheUnavailableValues() async throws {
+        let s = try setup(agentOptions: Self.sizedOptions)
+        defer { Task { await s.close() } }
+        let rows = try await settings(s).get().rows
+        func limits(_ key: String) -> RunSettingLimits? { rows.first { $0.key == key }?.limits }
+        #expect(
+            limits("run.context.size")
+                == RunSettingLimits(minimum: 150_000, maximum: 900_000, choices: ["auto"]))
+        #expect(limits("run.context.warnAt") == RunSettingLimits(minimum: 50, maximum: 95))
+        #expect(limits("run.context.actAt") == RunSettingLimits(minimum: 60, maximum: 99))
+        #expect(limits("run.context.atAct")?.unavailable == ["compact", "pause"])
+        #expect(limits("auto.context")?.unavailable == ["apply"])
+        #expect(limits("auto.provider")?.unavailable == ["local-model"])
+        #expect(limits("run.vm.cpus") == nil)
+        #expect(rows.first { $0.key == "run.context.size" }?.savable == true)
+    }
+
+    /// Security negative test: a size the config's code refuses is not written, nor quoted.
+    @Test func aBadSizeIsRefusedAndNotWritten() async throws {
+        let s = try setup(agentOptions: Self.sizedOptions)
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for bad in [
+            "200 000", "+200000", "-200000", "200000.0", "0x30d40",
+            String(repeating: "9", count: 30), "auto ", "--foo", "1;rm", "99999", "1000001",
+            "149999", "900001", "Auto",
+        ] {
+            guard case .failure(let error) = await save(s, "run.context.size", bad) else {
+                Issue.record("\(bad.debugDescription) was saved")
+                continue
+            }
+            #expect(error.message.contains("run.context.size"))
+            if bad.count > 5, bad != "auto " { #expect(!error.message.contains(bad)) }
+        }
+        // An empty value removes the key, as for every other key.
+        #expect(try s.text() == before)
+    }
+
+    /// Security negative test: an agent with no size setting takes `auto` only.
+    @Test func anAgentWithoutASizeSettingRefusesANumber() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        await expectRefused(s, "run.context.size", "200000", mentioning: "no context size setting")
+        _ = try await save(s, "run.context.size", "auto").get()
+    }
+
+    /// Security negative test: actAt must stay above warnAt, in both orders of writing, and
+    /// against the default of the other mark.
+    @Test func actAtNotAboveWarnAtIsRefusedInBothOrders() async throws {
+        do {
+            let s = try setup()
+            defer { Task { await s.close() } }
+            _ = try await save(s, "run.context.warnAt", "80").get()
+            await expectRefused(s, "run.context.actAt", "80", mentioning: "not above")
+            _ = try await save(s, "run.context.actAt", "81").get()
+        }
+        do {
+            let s = try setup()
+            defer { Task { await s.close() } }
+            _ = try await save(s, "run.context.actAt", "75").get()
+            await expectRefused(s, "run.context.warnAt", "75", mentioning: "not above")
+            await expectRefused(s, "run.context.warnAt", "90", mentioning: "not above")
+            _ = try await save(s, "run.context.warnAt", "74").get()
+        }
+        do {
+            let s = try setup()
+            defer { Task { await s.close() } }
+            // The default warnAt is 70.
+            await expectRefused(s, "run.context.actAt", "65", mentioning: "not above")
+            // The default actAt is 90.
+            await expectRefused(s, "run.context.warnAt", "92", mentioning: "not above")
+            let before = try s.text()
+            await expectRefused(s, "run.context.warnAt", "49", mentioning: "run.context.warnAt")
+            await expectRefused(s, "run.context.actAt", "100", mentioning: "run.context.actAt")
+            await expectRefused(s, "run.context.actAt", "+95", mentioning: "run.context.actAt")
+            #expect(try s.text() == before)
+        }
+    }
+
+    /// Security negative test: each value the version gate refuses is refused at save too.
+    @Test func eachGatedValueIsRefused() async throws {
+        let s = try setup()
+        defer { Task { await s.close() } }
+        let before = try s.text()
+        for (key, value) in [
+            ("run.context.atAct", "compact"), ("run.context.atAct", "pause"),
+            ("auto.context", "apply"), ("auto.memory", "apply"), ("auto.model", "apply"),
+            ("auto.provider", "local-model"),
+        ] {
+            await expectRefused(s, key, value, mentioning: "not available in this version")
+        }
+        for (key, value) in [
+            ("run.context.atAct", "Notify"), ("auto.context", "on"), ("auto.provider", "x;y"),
+        ] {
+            await expectRefused(s, key, value, mentioning: key)
+        }
+        #expect(try s.text() == before)
+    }
+
+    /// Sets `run.context.<name>` in the sandbox's Global file, as a person would by hand.
+    private func setGlobal(_ s: Setup, _ name: String, _ value: Int) throws {
+        let path = s.sandbox.globalPath
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        let edited = try AgentPermissionFile.setting(
+            keys: ["run", "context", name], to: .int(value), in: text, path: path)
+        try edited.write(toFile: path, atomically: true, encoding: .utf8)
+    }
+
+    /// Review L2: the other mark is the one the next start folds, from the Global file as it
+    /// is on disk now, not a default or the run's stored value.
+    @Test func theOrderCheckReadsTheGlobalFileAsItIsNow() async throws {
+        do {
+            // Global actAt 80 is set after the run started: a Project warnAt of 85 is refused.
+            let s = try setup()
+            defer { Task { await s.close() } }
+            try setGlobal(s, "actAt", 80)
+            await expectRefused(s, "run.context.warnAt", "85", mentioning: "not above")
+            _ = try await save(s, "run.context.warnAt", "79").get()
+        }
+        do {
+            // Global warnAt 88: a Project actAt of 85 is refused, 89 is saved.
+            let s = try setup()
+            defer { Task { await s.close() } }
+            try setGlobal(s, "warnAt", 88)
+            await expectRefused(s, "run.context.actAt", "85", mentioning: "not above")
+            _ = try await save(s, "run.context.actAt", "89").get()
+        }
+        do {
+            // The review's input 1: removing the Project actAt falls back to Global 80, not 90.
+            let s = try setup()
+            defer { Task { await s.close() } }
+            try setGlobal(s, "actAt", 80)
+            _ = try await save(s, "run.context.actAt", "95").get()
+            _ = try await save(s, "run.context.warnAt", "85").get()
+            await expectRefused(s, "run.context.actAt", "", mentioning: "not above")
+            #expect(try s.text().contains("actAt: 95"))
+        }
+    }
+
+    /// Review L4: a key path of another shape is an error, not a crash.
+    @Test func theWriterRefusesAnUnsupportedKeyPath() {
+        for keys in [["image", "x"], ["run"], ["auto", "a", "b"], ["run", "a", "b", "c"]] {
+            #expect(throws: AviaryError.self) {
+                _ = try AgentPermissionFile.setting(
+                    keys: keys, to: .int(1), in: "", path: "/nonexistent/config.yaml")
+            }
+        }
     }
 }

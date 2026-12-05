@@ -5,6 +5,7 @@ import Foundation
 // file. A saved value holds from the next start or Resume, never for a running run.
 // Protocol 17 (M5 wave 13, rulings M1 to M4, M7): the keys of ports, the firewall and the
 // bypass list, each list key with its own form check.
+// Protocol 18 (amendment C45): the keys `run.context.*` and `auto.*`, and each row's limits.
 
 /// The level a value of the effective configuration came from (spec 13.3, 4.6). The level
 /// `agents.<id>.run` of a project file shows as `project`.
@@ -41,12 +42,30 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     case ports = "run.ports"
     /// The image the run booted. Read only.
     case image = "run.image.version"
+    /// The size at which the agent compacts: `auto` or a number of tokens (amendment C45).
+    /// Protocol 18.
+    case contextSize = "run.context.size"
+    /// The percent of the window at which Aviary warns. Protocol 18.
+    case contextWarnAt = "run.context.warnAt"
+    /// The percent of the window at which Aviary acts; above `warnAt`. Protocol 18.
+    case contextActAt = "run.context.actAt"
+    /// What Aviary does at the act mark. Protocol 18.
+    case contextAtAct = "run.context.atAct"
+    /// Advice on the context: `off` or `suggest`. Protocol 18.
+    case autoContext = "auto.context"
+    /// Advice on memory: `off` or `suggest`. Protocol 18.
+    case autoMemory = "auto.memory"
+    /// Advice on the model: `off` or `suggest`. Protocol 18.
+    case autoModel = "auto.model"
+    /// Who gives the advice: `rules`. Protocol 18.
+    case autoProvider = "auto.provider"
 
     /// The keys `setProjectSetting` accepts (ruling L2): those the tab shows that have level P.
     public static let savable: [RunSettingKey] = [
         .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode, .networkDeny,
         .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
-        .filesystemVolumes, .ports,
+        .filesystemVolumes, .ports, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
+        .autoContext, .autoMemory, .autoModel, .autoProvider,
     ]
 
     /// The list keys (`values`, not `value`).
@@ -94,12 +113,15 @@ public struct RunSettingRow: Codable, Sendable, Equatable {
     public var projectValue: String?
     /// The items of a list key as the project file holds them now; nil when not set.
     public var projectValues: [String]?
+    /// What the key accepts (protocol 18); nil for a key without fixed limits.
+    public var limits: RunSettingLimits?
 
     public init(
         key: String, value: String? = nil, values: [String]? = nil,
         level: RunSettingLevel = .default, savable: Bool = false, projectValue: String? = nil,
-        projectValues: [String]? = nil
+        projectValues: [String]? = nil, limits: RunSettingLimits? = nil
     ) {
+        self.limits = limits
         self.key = key
         self.value = value
         self.values = values
@@ -107,6 +129,28 @@ public struct RunSettingRow: Codable, Sendable, Equatable {
         self.savable = savable
         self.projectValue = projectValue
         self.projectValues = projectValues
+    }
+}
+
+/// What one key of the Settings tab accepts (protocol 18). A number lies in `minimum` to
+/// `maximum`; a word is one of `choices`; a value in `unavailable` is in the schema but refused
+/// in this version. The daemon enforces the same limits; the client may refuse early.
+public struct RunSettingLimits: Codable, Sendable, Equatable {
+    public var minimum: Int?
+    public var maximum: Int?
+    /// The words the key accepts besides a number, such as `auto`, or its whole list of values.
+    public var choices: [String]?
+    /// The values of `choices` refused in this version.
+    public var unavailable: [String]?
+
+    public init(
+        minimum: Int? = nil, maximum: Int? = nil, choices: [String]? = nil,
+        unavailable: [String]? = nil
+    ) {
+        self.minimum = minimum
+        self.maximum = maximum
+        self.choices = choices
+        self.unavailable = unavailable
     }
 }
 
@@ -184,6 +228,21 @@ public enum ProjectSettingLimits {
     public static let maxHostBytes = 253
     /// The longest entry of the ports, address or country lists, in bytes.
     public static let maxEntryBytes = 64
+    /// `run.context.size` as a number of tokens (amendment C45; `ContextChecks` of the daemon).
+    /// An agent's definition may narrow it with `context.sizeRange`.
+    public static let contextSizeRange = 100_000...1_000_000
+    /// The word of `run.context.size` that leaves the size to the agent.
+    public static let contextSizeAuto = "auto"
+    /// `run.context.warnAt`, percent of the window.
+    public static let contextWarnAtRange = 50...95
+    /// `run.context.actAt`, percent of the window; above `warnAt`.
+    public static let contextActAtRange = 60...99
+    /// The values of `run.context.atAct`.
+    public static let contextAtActValues = ["notify", "compact", "pause"]
+    /// The values of `auto.context`, `auto.memory` and `auto.model`.
+    public static let autoLevelValues = ["off", "suggest", "apply"]
+    /// The values of `auto.provider`.
+    public static let autoProviderValues = ["rules", "local-model"]
 
     /// True when `text` is a host pattern of the schema (`hostPattern`, spec 10.4): an exact
     /// host name, or `*.` and a host name, in ASCII letters, digits and `-`, labels of 1 to 63

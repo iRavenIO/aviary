@@ -465,7 +465,7 @@ final class XPCRunTests: XCTestCase {
             }
             XCTAssertEqual(daemon.shellSize.get(), [], "nothing was sent")
         }
-        XCTAssertEqual(ProtocolVersion.current, 17)
+        XCTAssertEqual(ProtocolVersion.current, 18)
     }
 
     /// Ruling I2, protocol 13: an array of file handles crosses XPC in order, each with its name.
@@ -490,7 +490,7 @@ final class XPCRunTests: XCTestCase {
             ImportFilesRequest(runId: "run-1", names: ["a", "b", "c"]), files: handles)
         XCTAssertEqual(reply.runId, "run-1")
         XCTAssertEqual(reply.paths, ["a=one", "b=two", "c=three"])
-        XCTAssertEqual(ProtocolVersion.current, 17)
+        XCTAssertEqual(ProtocolVersion.current, 18)
     }
 
     func testAttachRunWithNeitherTerminalNorErrorIsInternal() async throws {
@@ -592,7 +592,7 @@ final class XPCRunTests: XCTestCase {
         XCTAssertNil(SetRunLabelRequest.cleanTitle(" \t "))
         XCTAssertEqual(
             SetRunLabelRequest.cleanTitle(String(repeating: "x", count: 250))?.count, 200)
-        XCTAssertEqual(ProtocolVersion.current, 17)
+        XCTAssertEqual(ProtocolVersion.current, 18)
     }
 }
 
@@ -711,5 +711,44 @@ final class XPCPolicyTests: XCTestCase {
         XCTAssertFalse(AviaryError(.invalidState, message: "Other.").isDaemonStopping)
         XCTAssertFalse(
             AviaryError(.internal, message: AviaryError.daemonStoppingMessage).isDaemonStopping)
+    }
+}
+
+/// Protocol 18 (amendment C45): `contextSize` is optional, so a request from an older client
+/// still decodes, and the field survives the envelope.
+final class XPCContextSizeRequestTests: XCTestCase {
+    func testContextSizeSurvivesTheEnvelope() throws {
+        var request = StartRunRequest(agentId: "a", projectRoot: "/p", workingFolder: "/p")
+        XCTAssertNil(request.contextSize)
+        request.contextSize = "250000"
+        let data = try XPCEnvelope.encode(request)
+        XCTAssertEqual(
+            try XPCEnvelope.decode(StartRunRequest.self, from: data).contextSize, "250000")
+    }
+
+    func testARequestFromAnOlderClientDecodesWithNoContextSizeKey() throws {
+        let request = StartRunRequest(agentId: "a", projectRoot: "/p", workingFolder: "/p")
+        var object =
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
+            as! [String: Any]
+        object.removeValue(forKey: "contextSize")
+        XCTAssertNil(object["contextSize"])
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(StartRunRequest.self, from: data)
+        XCTAssertNil(decoded.contextSize)
+        XCTAssertEqual(decoded.agentId, "a")
+    }
+
+    func testARowFromAnOlderDaemonDecodesWithNoLimits() throws {
+        let json = #"""
+            {"key": "run.vm.cpus", "level": "default", "savable": true}
+            """#
+        let row = try JSONDecoder().decode(RunSettingRow.self, from: Data(json.utf8))
+        XCTAssertNil(row.limits)
+        var limited = row
+        limited.limits = RunSettingLimits(minimum: 1, maximum: 2, choices: ["auto"])
+        let back = try JSONDecoder().decode(
+            RunSettingRow.self, from: JSONEncoder().encode(limited))
+        XCTAssertEqual(back.limits, limited.limits)
     }
 }

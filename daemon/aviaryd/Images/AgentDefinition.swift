@@ -28,6 +28,9 @@ public struct AgentDefinition: Sendable, Equatable {
     /// The ids in `rules` of spec 12.1: the agent's own network rules. Empty when the
     /// definition has none.
     public let rules: [String]
+    /// The `context` block of `docs/plans/context-plan.md` section 4 (amendment C45). Nil when
+    /// the definition has none: the agent then has no context size control.
+    public let context: Context?
 
     /// The most `persist` entries (ruling T15).
     public static let maxPersistEntries = PersistEntry.maxEntries
@@ -42,7 +45,16 @@ public struct AgentDefinition: Sendable, Equatable {
     public static let knownKeys: Set<String> = [
         "id", "name", "command", "color", "install", "launch", "guests", "credentials", "rules",
         "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist", "serverTools",
+        "context",
     ]
+
+    /// How the agent takes a model, an effort level and a context size, for the checks of
+    /// `setProjectSetting` and the run start.
+    public var modelOptions: AgentModelOptions {
+        var options = launch?.modelOptions ?? .none
+        options.contextSizeRange = context?.sizeArgs == nil ? nil : context?.sizeRange
+        return options
+    }
 
     /// The `launch` object of spec 12.1.
     public struct Launch: Sendable, Equatable {
@@ -169,8 +181,9 @@ public struct AgentDefinition: Sendable, Equatable {
 
     public init(
         id: String, name: String, command: String, install: Install, launch: Launch? = nil,
-        persist: [String] = [], rules: [String] = []
+        persist: [String] = [], rules: [String] = [], context: Context? = nil
     ) {
+        self.context = context
         self.launch = launch
         self.persist = persist
         self.rules = rules
@@ -225,7 +238,8 @@ public struct AgentDefinition: Sendable, Equatable {
             install: install,
             launch: try launch(top["launch"]),
             persist: try persist(top["persist"]),
-            rules: try top["rules"].map { try strings($0, path: "rules") } ?? []
+            rules: try top["rules"].map { try strings($0, path: "rules") } ?? [],
+            context: try contextBlock(top["context"])
         )
     }
 
@@ -346,7 +360,7 @@ public struct AgentDefinition: Sendable, Equatable {
         return list
     }
 
-    private static func strings(_ value: Any?, path: String) throws -> [String] {
+    static func strings(_ value: Any?, path: String) throws -> [String] {
         guard let list = value as? [Any] else {
             throw invalid("\"\(path)\" is missing or not an array")
         }
@@ -369,7 +383,7 @@ public struct AgentDefinition: Sendable, Equatable {
         return value
     }
 
-    private static func invalid(_ reason: String) -> AviaryError {
+    static func invalid(_ reason: String) -> AviaryError {
         AviaryError(.internal, message: "The agent definition is not valid: \(reason).")
     }
 }
@@ -409,13 +423,17 @@ public struct AgentModelOptions: Sendable, Equatable {
     public var models: [String]
     public var effortArgs: [String]?
     public var effortLevels: [String]
+    /// The context sizes the agent's definition accepts (`context.sizeRange`), or nil when it
+    /// names no `context.sizeArgs`, so the agent takes no context size (amendment C45).
+    public var contextSizeRange: ClosedRange<Int>?
 
     public static let none = AgentModelOptions()
 
     public init(
         modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
-        effortLevels: [String] = []
+        effortLevels: [String] = [], contextSizeRange: ClosedRange<Int>? = nil
     ) {
+        self.contextSizeRange = contextSizeRange
         self.modelArgs = modelArgs
         self.models = models
         self.effortArgs = effortArgs

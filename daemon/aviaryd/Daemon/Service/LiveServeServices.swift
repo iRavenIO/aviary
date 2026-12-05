@@ -454,7 +454,7 @@ enum LiveServeServices {
                 store: store, root: setup.configRoot, gateways: runGateways, database: database,
                 log: { [log = setup.log] line in log.write(line) },
                 agentOptions: { id in
-                    (try? resources.definition(id))?.launch?.modelOptions ?? .none
+                    (try? resources.definition(id))?.modelOptions ?? .none
                 }),
             changes: changes,
             events: StoredEvents(database: database),
@@ -1108,7 +1108,15 @@ enum AgentPermissionFile {
     static func setting(
         keys: [String], to value: Scalar?, in text: String, path file: String
     ) throws(AviaryError) -> String {
-        precondition(keys.first == "run" && (2...3).contains(keys.count), "key path depth")
+        // `auto.<key>` (amendment C45) is a two-level key of its own top-level section. Any other
+        // shape is an error of the caller, refused rather than trapped (review L4).
+        guard
+            (keys.first == "run" && (2...3).contains(keys.count))
+                || (keys.first == "auto" && keys.count == 2)
+        else {
+            throw AviaryError(
+                .internal, message: "The setting cannot be written: its key path is not supported.")
+        }
         let key = keys[keys.count - 1]
         let last = keys.count - 1
         let dotted = keys.joined(separator: ".")

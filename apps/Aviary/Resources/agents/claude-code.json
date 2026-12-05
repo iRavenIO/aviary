@@ -35,5 +35,16 @@
         { "path": "/etc/claude-code/managed-settings.json", "template": "claude-code-managed.json", "owner": "root", "mode": "0644" }
     ],
     "importFromHost": ["~/.claude/CLAUDE.md", "~/.claude/settings.json", "~/.claude/commands", "~/.claude/agents", "~/.claude/skills"],
-    "persist": ["~/.claude/projects", "~/.claude/todos"]
+    "persist": ["~/.claude/projects", "~/.claude/todos"],
+    "context": {
+        "usage": "anthropic-messages",
+        "windows": [
+            { "model": "*", "tokens": 200000, "autoCompact": 200000 },
+            { "model": "*[1m]", "tokens": 1000000, "autoCompact": 400000 }
+        ],
+        "sizeArgs": ["--autocompact", "{size}"],
+        "sizeRange": [100000, 1000000],
+        "compactCommand": "/compact",
+        "clearCommand": "/clear"
+    }
 }
