@@ -123,11 +123,15 @@ struct RunsPage: View {
         }
     }
 
+    /// The run's title in the page title style and its state as a chip. The run's actions
+    /// (Play, Stop, Pause) are pills in the Terminal card's top bar; Stop and Review are also
+    /// pills in the list's disclosure.
     private func traceHeader(_ run: RunSummary) -> some View {
-        HStack(spacing: Tokens.Spacing.m) {
+        HStack(alignment: .center, spacing: Tokens.Spacing.m) {
             Text(RunsRowMapper.agentName(run.agentId))
-                .avStyle("title")
+                .avStyle("pageTitle")
                 .foregroundStyle(Color.av.textPrimary)
+                .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
             let state = AviaryDesignSystem.RunState(rawValue: run.state.rawValue) ?? .failed
             StatusPill(state: state, agent: RunsRowMapper.agentColor(run.agentId))

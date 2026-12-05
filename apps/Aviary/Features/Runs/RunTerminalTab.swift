@@ -47,21 +47,39 @@ struct RunTerminalTab: View {
         return TerminalToolbar.playEnabled(run.state, attached: attached) && model.hasDaemon
     }
 
+    /// Ruling G11: the terminal fills its tab in one framed card. The controls are the card's
+    /// top bar, the hint and the state line its bottom bar, and the shell terminals (ruling
+    /// K3) its lower part under a divider. One background, the terminal's own, under all of it.
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
             toolbar
+                .padding(.horizontal, Tokens.Spacing.m)
+                .padding(.vertical, Tokens.Spacing.s)
+            cardDivider
             terminals
-            if model.hasDaemon && preview == nil {
-                Text(clipboardNote.text ?? FileTerminalView.selectionHint)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
-            }
-            if let note = statusText {
-                Text(note)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
+            if showsHint || statusText != nil {
+                cardDivider
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    if showsHint {
+                        Text(clipboardNote.text ?? FileTerminalView.selectionHint)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                    }
+                    if let note = statusText {
+                        Text(note)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                    }
+                }
+                .padding(.horizontal, Tokens.Spacing.m)
+                .padding(.vertical, Tokens.Spacing.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity), in: shape)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.av.edgeGradient, lineWidth: PageLayout.cardBorder))
         .padding(.bottom, Tokens.Spacing.l)
         .alert("Stop this run?", isPresented: $confirmingStop) {
             Button("Stop", role: .destructive) { Task { await model.stop() } }
@@ -92,11 +110,10 @@ struct RunTerminalTab: View {
                 ? available * (shells?.share(of: run.id) ?? RunShells.defaultShare)
                 : 0
             VStack(spacing: 0) {
+                // The card draws the background; the screen adds none of its own.
                 screen
                     .frame(maxWidth: .infinity)
                     .frame(height: shellPartShown ? available - partHeight : total)
-                    .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity))
-                    .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.iconButton))
                 if shellPartShown, let shells {
                     ShellPartDivider(shells: shells, runId: run.id, available: available)
                     RunShellPanel(shells: shells, run: run, preview: preview != nil)
@@ -106,25 +123,50 @@ struct RunTerminalTab: View {
         }
     }
 
+    /// Whether the bottom bar shows the selection hint (or the clipboard note in its place).
+    private var showsHint: Bool { model.hasDaemon && preview == nil }
+
+    /// The hairline between the card's bars and the terminal.
+    private var cardDivider: some View {
+        Rectangle().fill(Color.av.separator).frame(height: ShellTerminalMetrics.dividerLine)
+    }
+
+    /// The card's top bar: the run's actions as icon pills (Stop destructive, the others
+    /// secondary), then the state words. The model has no in-flight state for them, so no
+    /// pill shows busy.
     private var toolbar: some View {
         HStack(spacing: Tokens.Spacing.s) {
-            IconButton(symbol: "play.fill", label: TerminalToolbar.playLabel(run.state)) {
+            Button {
                 if TerminalToolbar.playResumes(run.state) {
                     onResume?()
                 } else {
                     generation += 1
                 }
+            } label: {
+                Image(systemName: "play.fill")
             }
+            .buttonStyle(.secondaryPill)
             .disabled(!playEnabled)
             .help(TerminalToolbar.playLabel(run.state))
-            IconButton(symbol: "stop.fill", label: "Stop the run") { confirmingStop = true }
-                .disabled(!TerminalToolbar.stopEnabled(run.state) || !model.hasDaemon)
-                .help("Stop the run")
-            IconButton(symbol: "pause.fill", label: TerminalToolbar.pauseHelp) {
-                Task { await model.pause() }
+            .accessibilityLabel(TerminalToolbar.playLabel(run.state))
+            Button {
+                confirmingStop = true
+            } label: {
+                Image(systemName: "stop.fill")
             }
+            .buttonStyle(.destructivePill)
+            .disabled(!TerminalToolbar.stopEnabled(run.state) || !model.hasDaemon)
+            .help("Stop the run")
+            .accessibilityLabel("Stop the run")
+            Button {
+                Task { await model.pause() }
+            } label: {
+                Image(systemName: "pause.fill")
+            }
+            .buttonStyle(.secondaryPill)
             .disabled(!TerminalToolbar.pauseEnabled(run.state) || !model.hasDaemon)
             .help(TerminalToolbar.pauseHelp)
+            .accessibilityLabel(TerminalToolbar.pauseHelp)
             if let label = TerminalToolbar.stateLabel(run.state) {
                 Text(label)
                     .avStyle("body")
@@ -149,6 +191,9 @@ struct RunTerminalTab: View {
         } else if model.hasDaemon {
             TerminalScreen(model: model, run: run, fileDrop: fileDrop, note: clipboardNote)
                 .id(TerminalToolbar.screenIdentity(generation: generation, state: run.state))
+                // A small inset, so the text does not touch the card's edge.
+                .padding(.horizontal, Tokens.Spacing.s)
+                .padding(.vertical, Tokens.Spacing.xs)
         } else {
             RunTabPlaceholder().padding(Tokens.Spacing.m)
         }

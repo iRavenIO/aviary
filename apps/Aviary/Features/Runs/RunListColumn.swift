@@ -40,6 +40,7 @@ struct RunListColumn: View {
     @State private var deleting: RunSummary?
     /// The size the Delete confirmation names: the run's stored size, then the new one.
     @State private var deletingBytes: Int64?
+    @FocusState private var searchFocused: Bool
 
     init(
         runs: [RunSummary], openID: String?, now: Date, searchText: Binding<String>,
@@ -120,6 +121,8 @@ struct RunListColumn: View {
         return "\(RunsRowMapper.agentName(run.agentId)) run in \(run.projectId)"
     }
 
+    /// The search field in the field frame of the refresh (ruling G11): an inset fill, the
+    /// field border, and the focus ring while it has the keyboard focus.
     private var searchField: some View {
         HStack(spacing: Tokens.Spacing.s) {
             HStack(spacing: Tokens.Spacing.s) {
@@ -129,10 +132,11 @@ struct RunListColumn: View {
                     .textFieldStyle(.plain)
                     .avStyle("body")
                     .foregroundStyle(Color.av.textPrimary)
+                    .focused($searchFocused)
             }
             .padding(.horizontal, Tokens.Spacing.m)
             .frame(height: 32)
-            .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.pill))
+            .fieldFrame(focused: searchFocused)
             .accessibilityLabel("Search runs")
             sortMenu
         }
@@ -152,6 +156,7 @@ struct RunListColumn: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .iconChipFrame()
         .help("Sort by \(sort.label)")
         .accessibilityLabel("Sort runs, now by \(sort.label)")
         .onChange(of: sort) { _, new in new.store(in: defaults) }
@@ -237,9 +242,12 @@ struct RunCompactRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let draft {
                     TextField("Name", text: draft)
-                        .textFieldStyle(.roundedBorder)
+                        .textFieldStyle(.plain)
                         .avStyle("bodyStrong")
                         .focused($focused)
+                        .padding(.horizontal, Tokens.Spacing.s)
+                        .padding(.vertical, Tokens.Spacing.xs)
+                        .fieldFrame(focused: focused)
                         .onSubmit(onCommit)
                         .onExitCommand(perform: onCancel)
                         .onAppear { focused = true }
@@ -282,12 +290,9 @@ struct RunCompactRow: View {
                     disclosed.wrappedValue ? "Hide run details" : "Show run details")
             }
         }
-        .padding(.horizontal, Tokens.Spacing.s)
-        .padding(.vertical, Tokens.Spacing.s)
-        .background(
-            selected ? Color.av.accentMuted : Color.clear,
-            in: RoundedRectangle(cornerRadius: Tokens.Radius.pill)
-        )
+        // A row card (design refresh plan, section 3.4): the selection fill, and the hover
+        // light, since a click opens the run.
+        .rowCardFrame(selected: selected, interactive: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title(row)), \(row.projectName)")
     }
@@ -360,9 +365,11 @@ struct RunDisclosure: View {
         HStack(spacing: Tokens.Spacing.s) {
             if Formatting.isActive(run.state) {
                 Button("Stop", role: .destructive, action: onStop)
+                    .buttonStyle(.destructivePill)
             }
             if RunsRowMapper.hasChanges(chip) {
                 Button("Review", action: onReview)
+                    .buttonStyle(.secondaryPill)
                     .accessibilityLabel("Review changes of this run")
             }
             Menu {
@@ -372,11 +379,39 @@ struct RunDisclosure: View {
                 Button("Copy Run ID") { RunsFolder.copy(run.id) }
             } label: {
                 Image(systemName: "ellipsis")
+                    .foregroundStyle(Color.av.textSecondary)
             }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
+            .iconChipFrame()
             .accessibilityLabel("More actions")
         }
-        .controlSize(.small)
+    }
+}
+
+/// The frames of the list column's own controls (ruling G11), drawn here because a `Menu`
+/// takes no button style and the search field holds a symbol beside its text.
+extension View {
+    /// A field's frame: the inset fill, the field border, the focus ring while focused.
+    func fieldFrame(focused: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.field, style: .continuous)
+        return
+            self
+            .background(Color.av.bgWindow, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    focused ? Color.av.focusRing : Color.av.fieldBorder,
+                    lineWidth: focused ? 2 : PageLayout.cardBorder))
+    }
+
+    /// An icon chip: a small capsule with a quiet fill and a hairline, for a menu's symbol.
+    func iconChipFrame() -> some View {
+        self
+            .padding(.horizontal, Tokens.Spacing.s)
+            .padding(.vertical, Tokens.Spacing.xs)
+            .background(Color.av.bgRaised, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.av.separator, lineWidth: PageLayout.cardBorder))
+            .contentShape(Capsule())
     }
 }

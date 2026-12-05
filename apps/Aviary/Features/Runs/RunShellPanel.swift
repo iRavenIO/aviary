@@ -33,13 +33,14 @@ struct RunShellPanel: View {
         return list.first { $0.id == id }
     }
 
+    /// The lower part of the Terminal tab's card: it draws no background of its own, the
+    /// card's terminal background shows through.
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             tabRow
+                .padding(.horizontal, Tokens.Spacing.m)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity))
-                .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.iconButton))
         }
     }
 
@@ -56,11 +57,15 @@ struct RunShellPanel: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            IconButton(symbol: "plus", label: "Open a new shell") {
+            Button {
                 shells.addShell(runId: run.id)
+            } label: {
+                Image(systemName: "plus")
             }
+            .buttonStyle(.chip(selected: false))
             .disabled(run.state != .running || !shells.hasClient)
             .help("Open a new shell")
+            .accessibilityLabel("Open a new shell")
             Spacer(minLength: 0)
         }
     }
@@ -113,6 +118,9 @@ struct RunShellPanel: View {
                         .foregroundStyle(Color.av.textSecondary)
                 }
             }
+            // The same inset as the agent's terminal in the card.
+            .padding(.horizontal, Tokens.Spacing.s)
+            .padding(.vertical, Tokens.Spacing.xs)
         }
     }
 }
@@ -126,6 +134,13 @@ private struct ShellTab: View {
     let isRenaming: Bool
     @FocusState private var focused: Bool
     @Environment(\.avStaticLayout) private var staticLayout
+    @State private var hovered = false
+    @State private var closeHovered = false
+
+    private var chipFill: SwiftUI.Color {
+        if isSelected { return Color.av.accentSelected }
+        return hovered ? Color.av.rowHover : Color.clear
+    }
 
     private var stateText: String? {
         switch shell.state {
@@ -180,19 +195,25 @@ private struct ShellTab: View {
                     .font(.system(size: ShellTerminalMetrics.closeSymbolSize, weight: .semibold))
                     .foregroundStyle(isSelected ? Color.av.textPrimary : Color.av.textSecondary)
                     .padding(Tokens.Spacing.xs)
-                    .contentShape(Rectangle())
+                    .background(closeHovered ? Color.av.rowHover : Color.clear, in: Circle())
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .onHover { closeHovered = $0 }
             .help("Close \(shell.name) and end its shell")
             .accessibilityLabel("Close \(shell.name)")
         }
         .padding(.leading, Tokens.Spacing.m)
         .padding(.trailing, Tokens.Spacing.xs)
         .padding(.vertical, Tokens.Spacing.xs)
-        .background(
-            isSelected ? Color.av.accentSelected : Color.av.bgCard,
-            in: RoundedRectangle(cornerRadius: Tokens.Radius.tabPill)
+        // A chip (design refresh plan, section 3.4): the selected fill, a quiet light under
+        // the pointer, otherwise only a hairline.
+        .background(chipFill, in: Capsule())
+        .overlay(
+            Capsule().strokeBorder(
+                isSelected ? Color.clear : Color.av.separator, lineWidth: PageLayout.cardBorder)
         )
+        .onHover { hovered = $0 }
         .contextMenu {
             Button("Rename") { shells.beginRename(shell.id, runId: runId) }
             Button("Close") { shells.close(shell.id, runId: runId) }
@@ -202,13 +223,14 @@ private struct ShellTab: View {
     @ViewBuilder private var renameField: some View {
         if staticLayout {
             // A text field draws nothing in a picture: the render shows the typed name.
+            // The field has the focus while it is open, so the picture shows the focus ring.
             Text(shells.renameDraft(in: runId))
                 .avStyle("body")
                 .foregroundStyle(Color.av.textPrimary)
+                .padding(.horizontal, Tokens.Spacing.s)
+                .padding(.vertical, Tokens.Spacing.xs / 2)
                 .frame(width: ShellTerminalMetrics.renameFieldWidth, alignment: .leading)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Tokens.Radius.badge)
-                        .strokeBorder(Color.av.accentChart))
+                .fieldFrame(focused: true)
         } else {
             TextField(
                 "Name",
@@ -216,9 +238,12 @@ private struct ShellTab: View {
                     get: { shells.renameDraft(in: runId) },
                     set: { shells.setRenameDraft($0, runId: runId) })
             )
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.plain)
             .avStyle("body")
+            .padding(.horizontal, Tokens.Spacing.s)
+            .padding(.vertical, Tokens.Spacing.xs / 2)
             .frame(width: ShellTerminalMetrics.renameFieldWidth)
+            .fieldFrame(focused: focused)
             .focused($focused)
             .onSubmit { shells.commitRename(runId: runId) }
             .onExitCommand { shells.cancelRename(runId: runId) }
