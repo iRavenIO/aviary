@@ -157,9 +157,12 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         #expect(model.errorText == "The run is not running.")
         #expect(model.policy?.rules.count == 3)
         #expect(model.hostInput == "extra2.test")
+        #expect(model.failures == 1)
         await model.remove(ruleId: "added")
         #expect(model.policy?.rules.count == 3)
         #expect(model.errorText == "The run is not running.")
+        // The same failure again counts again, so its toast shows again.
+        #expect(model.failures == 2)
     }
 
     @Test func anEndedRunHasNoControls() async {

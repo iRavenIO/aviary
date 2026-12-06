@@ -26,6 +26,24 @@ private struct PickerPolicyClient: RunPolicyClient {
     { SetAgentModelReply(runId: runId, model: model, effort: effort) }
 }
 
+/// A daemon whose context size row takes 1K to 1M tokens and holds `size`.
+private struct SizeSettingsClient: RunSettingsClient {
+    let size: String
+    func runSettings(runId: String) async throws -> RunSettingsReply {
+        RunSettingsReply(
+            runId: runId,
+            rows: [
+                RunSettingRow(
+                    key: "run.context.size", value: size, level: .project, savable: true,
+                    projectValue: size,
+                    limits: RunSettingLimits(minimum: 1_000, maximum: 1_000_000))
+            ])
+    }
+    func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
+        async throws -> SetProjectSettingReply
+    { throw AviaryError(.invalidState, message: "not saved") }
+}
+
 /// A program that answers the `initialize` request with fixed models; it starts nothing.
 private struct PickerCatalogRunner: ModelCatalogProcessRunner {
     let line: String?
@@ -65,8 +83,17 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
     private func render(
         model stored: String?, name: String, scheme: ColorScheme,
         catalog: AgentModelCatalog? = nil, effort: String? = "high", open: Set<String> = [],
-        policy: RunPolicyReply? = nil, autoPick: ModelAutoPickNote? = nil
+        policy: RunPolicyReply? = nil, autoPick: ModelAutoPickNote? = nil,
+        contextSize: String? = nil, usedWindow: Int64? = nil
     ) async throws {
+        var runSettings: RunSettingsModel?
+        if let contextSize {
+            let model = RunSettingsModel(
+                runId: "r", projectPath: "/Users/someone/app",
+                client: SizeSettingsClient(size: contextSize))
+            await model.load()
+            runSettings = model
+        }
         var reply = policy ?? Self.policy(model: stored)
         if policy == nil { reply.agentEffort = effort }
         let settings = SessionSettingsModel(
@@ -78,8 +105,9 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
             SessionTopBlock(
                 settings: settings,
                 meter: ContextMeter(
-                    fraction: 0.42, detail: "84K of 200K tokens", percent: "42%"),
-                reportedModel: stored, autoPick: autoPick)
+                    fraction: 0.42, detail: "84K tokens", percent: "42%"),
+                reportedModel: stored, autoPick: autoPick, runSettings: runSettings,
+                usedWindow: usedWindow)
             SessionSettingsView(model: settings, openGroups: open)
         }
         .padding(Tokens.Spacing.m)
@@ -158,14 +186,15 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
         let note = ModelAutoPickNote(model: "claude-sonnet-5-5", reason: .middleDefault)
         try await render(
             model: "claude-sonnet-5-5", name: "owner-panel-auto", scheme: scheme,
-            policy: Self.claudePolicy(model: "auto"), autoPick: note)
+            policy: Self.claudePolicy(model: "auto"), autoPick: note, contextSize: "auto",
+            usedWindow: 200_000)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func claudeModelSet(scheme: ColorScheme) async throws {
         try await render(
             model: "claude-fable-5-2", name: "owner-panel-fable", scheme: scheme,
-            policy: Self.claudePolicy(model: "claude-fable-5-2"))
+            policy: Self.claudePolicy(model: "claude-fable-5-2"), contextSize: "600000")
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

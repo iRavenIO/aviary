@@ -801,6 +801,9 @@ public enum Tokens {
         /// excluded: the card's inner width less the picker's chrome, for the row that puts the
         /// picker under its key. The word is cut with an ellipsis past it.
         public static let effortMaxWidth = 132.0
+        /// The width of the word in the session panel's menu boxes (Model, Effort, Context
+        /// size), so the three boxes are one size; a longer word is cut in the middle.
+        public static let menuWordWidth = 54.0
         /// The least width a run's Context and Settings tabs are laid out at (task G-3). In a
         /// narrower page they scroll sideways inside their own place, instead of cutting text.
         public static let leastTabWidth = 440.0

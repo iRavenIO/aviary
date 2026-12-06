@@ -83,8 +83,16 @@ Fable.
 **Left:** a real run in the app that shows "Auto chose Sonnet" for a first run and "Auto chose
 Fable" for a design task (owner test plan, section 44).
 
+## 5. Session panel: five steps in each menu (6 December 2026, later requests)
+
+**Done:** Model, Effort and Context size each show five coloured steps inside their menu box,
+in that order under the context meter. Under Auto the model box says only "Auto"; the steps show
+the model it chose. Context size steps are 200K, 400K, 600K, 800K and 1M; under Auto the steps
+show the window the run reports. The session panel and golden image failures are toasts now.
+
 ## 4. Environment and Remote Control block (recorded earlier)
 
 At the top of the sidebar: machine, project folder and path, git branch, and a Remote Control
-toggle, for Claude Code and Codex; agents without remote control do not show it. Recorded in
+toggle. Owner, 6 December 2026: Remote Control is for Claude Code only; other agents do not
+show it. The owner will see its plan before it is built. Recorded in
 `docs/plans/coming-features-plan.md`. Not planned or built.

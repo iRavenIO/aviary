@@ -42,6 +42,8 @@ struct RunSettingsTab: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task(id: model.runId) { await model.load() }
+        // A golden image failure rises from the bottom (owner's request, 6 December 2026).
+        .toast(model.goldenError, token: model.goldenFailures)
         .sheet(isPresented: $otherModelShown) {
             RunSettingsOtherModelForm(model: model, isShown: $otherModelShown)
         }
@@ -204,12 +206,6 @@ struct RunSettingsTab: View {
                 Text(verbatim: line)
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let error = model.goldenError {
-                Text(verbatim: error)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.errorWord)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

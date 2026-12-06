@@ -81,7 +81,8 @@ public enum SessionSettingsText {
 
     /// The model as a step on a ladder of the agent's models, cheapest first (owner's request,
     /// 6 December 2026). Models of the same price share a step; a model with no price is left
-    /// off. `level` is nil when `current` is not on the ladder. Nil with fewer than two steps.
+    /// off. The ladder is drawn on `modelSteps` steps. `level` is nil when `current` is not on
+    /// the ladder. Nil with fewer than two prices.
     public static func modelLadder(models: [String], current: String?)
         -> (level: Int?, count: Int)?
     {
@@ -90,18 +91,32 @@ public enum SessionSettingsText {
         guard steps.count >= 2 else { return nil }
         let level = current.flatMap { ModelPrices.price(model: $0)?.output }
             .flatMap { steps.firstIndex(of: $0) }
-        return (level, steps.count)
+            .map { modelStep($0, of: steps.count) }
+        return (level, modelSteps)
+    }
+
+    /// The steps the model bar always has, like the effort bar (owner's request, 6 December
+    /// 2026).
+    public static let modelSteps = 5
+
+    /// Price step `index` of `count` placed on the `modelSteps` steps: the cheapest model fills
+    /// one step and the costliest fills all of them.
+    static func modelStep(_ index: Int, of count: Int) -> Int {
+        guard count > 1 else { return modelSteps - 1 }
+        let scaled = Double(index * (modelSteps - 1)) / Double(count - 1)
+        return Int(scaled.rounded())
     }
 
     /// The model's name in the panel (owner's request, 6 December 2026): a set model by its
-    /// short name ("Fable 5.2"); Auto and Default with the model the run uses ("Auto · Sonnet
-    /// 5.5", "Default · Opus 5.5"), or the word alone before the run names one. `running` is a
-    /// short name already.
+    /// short name ("Fable 5.2"); Auto as the word alone, since the steps show the model it
+    /// chose; Default with the model the run uses ("Default · Opus 5.5"), or the word alone
+    /// before the run names one. `running` is a short name already.
     public static func modelShownName(setting: String?, running: String?) -> String {
         let word: String
         if let setting, !setting.isEmpty {
             guard setting == autoModelId else { return ModelName.short(setting) }
-            word = "Auto"
+            // Auto is the word alone: the steps show which model it chose (owner's request).
+            return "Auto"
         } else {
             word = defaultChoice
         }
@@ -435,7 +450,11 @@ public enum SessionSettingsText {
 public final class SessionSettingsModel {
     public private(set) var policy: RunPolicyReply?
     /// The error of the last failed load or change, as one sentence; nil when there is none.
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { if errorText != nil { failures += 1 } }
+    }
+    /// How many failures were set, so the same one twice shows its toast again.
+    public private(set) var failures = 0
     public private(set) var isBusy = false
     /// The text of the host field.
     public var hostInput = ""
@@ -943,18 +962,20 @@ public enum ContextSizeChoices {
     /// the advice in view and changes nothing without a click.
     public static let leaveApplyLevel = "suggest"
 
-    /// The sizes the session panel's ladder offers (owner's request, 6 December 2026): the
-    /// common context windows inside `range`, smallest first.
-    public static let ladderSizes = [100_000, 200_000, 400_000, 1_000_000]
+    /// The sizes the session panel's ladder offers (owner's request, 6 December 2026): five
+    /// steps from 200K to 1M, like the effort, smallest first.
+    public static let ladderSizes = [200_000, 400_000, 600_000, 800_000, 1_000_000]
 
-    /// The steps of the ladder inside `range`; a saved number between steps adds its own step.
+    /// The steps of the ladder inside `range`. A saved number between steps fills the step at
+    /// or under it (`ladderLevel`), so the ladder keeps its five steps.
     public static func ladderSteps(range: ClosedRange<Int>, current: ContextSizeChoice?) -> [Int] {
-        var steps = ladderSizes.filter { range.contains($0) }
-        if case .tokens(let n) = current, range.contains(n), !steps.contains(n) {
-            steps.append(n)
-            steps.sort()
-        }
-        return steps
+        ladderSizes.filter { range.contains($0) }
+    }
+
+    /// The step of `tokens` on `steps`: the biggest step at or under it, else the first.
+    public static func ladderLevel(_ tokens: Int, steps: [Int]) -> Int? {
+        guard !steps.isEmpty else { return nil }
+        return steps.lastIndex { $0 <= tokens } ?? 0
     }
 
     /// The step and word of `choice` on the ladder: a number fills its step; Agent default and
@@ -963,7 +984,7 @@ public enum ContextSizeChoices {
         -> (level: Int?, word: String)
     {
         switch choice {
-        case .tokens(let n): (steps.firstIndex(of: n), SessionText.compact(Int64(n)))
+        case .tokens(let n): (ladderLevel(n, steps: steps), SessionText.compact(Int64(n)))
         case .aviaryDecides: (nil, "Auto")
         case .agentDefault, nil: (nil, "Default")
         }

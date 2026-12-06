@@ -31,7 +31,8 @@ struct RunSessionPanel: View {
                     autoPick: ModelAutoPickNote(events: feed?.events ?? []),
                     runSettings: runSettings,
                     usedEffort: ContextSeries(events: feed?.events ?? []).newestMainEvent
-                        .flatMap { EventRows.textAttr($0, "effort") })
+                        .flatMap { EventRows.textAttr($0, "effort") },
+                    usedWindow: ContextSeries(events: feed?.events ?? []).newestMain?.window)
                 subagentsPart
                 contextPart(use)
                 tokensPart(use)
@@ -47,6 +48,10 @@ struct RunSessionPanel: View {
             .padding(.bottom, Tokens.Spacing.l)
         }
         .accessibilityLabel("Session")
+        // A failed change rises from the bottom (owner's request, 6 December 2026); a failed
+        // first read stays in place of the settings.
+        .toast(
+            settings?.policy == nil ? nil : settings?.errorText, token: settings?.failures ?? 0)
     }
 
     /// The subagents the run started, live (owner's request, 6 December 2026). A subagent
@@ -136,9 +141,10 @@ struct RunSessionPanel: View {
         }
     }
 
+    /// Only the tokens in use: the size is the Context size box under it (owner's request,
+    /// 6 December 2026), so the meter does not name a second size beside it.
     private func meterDetail(_ series: ContextSeries) -> String? {
-        guard let used = series.tokens, let mark = series.fullMark else { return nil }
-        return ContextTabText.detail(tokens: used, of: mark)
+        series.tokens.map(SessionText.tokens)
     }
 
     /// A group of key and value rows, drawn as `SessionPanel` draws its Agent and Host groups

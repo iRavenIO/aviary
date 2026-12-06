@@ -134,16 +134,16 @@ public struct SessionTopCard<ModelFooter: View>: View {
     }
 
     public var body: some View {
-        // Owner's request, 6 December 2026: the context first, then the model with the effort
-        // right under it.
+        // Owner's requests, 6 December 2026: the context meter first, then the model, the
+        // effort and the context size, each a menu with five steps.
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
             meter
-            if let contextSize { ladderRow("Context size", contextSize) }
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 modelRow
                 modelFooter
             }
             if let effort { ladderRow("Effort", effort) }
+            if let contextSize { ladderRow("Context size", contextSize) }
             if let note {
                 Text(verbatim: note)
                     .avTextStyle("caption")
@@ -201,41 +201,61 @@ public struct SessionTopCard<ModelFooter: View>: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// The model's full name beside the key, never cut to a letter (owner's request, 6 December
-    /// 2026), and the steps by price on the line under it.
+    /// The model's full name beside the key, never cut to a letter, with its steps by price
+    /// inside the same menu box, as the effort shows its own (owner's requests, 6 December
+    /// 2026). When the box does not fit beside the key it sits under it.
     private func modelLadderRow(_ ladder: SessionTopEffort) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+        ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: Tokens.Spacing.s) {
                 key("Model")
                 Spacer(minLength: Tokens.Spacing.s)
-                if let factor = model.costFactor { ModelCostMark(factor: factor) }
-                if let picker = ladder.picker {
-                    SettingsMenu("Model", picker: picker, disabled: isBusy) { modelNameText }
-                } else {
-                    modelNameText
-                }
+                modelValue(ladder)
             }
-            Group {
-                if let level = ladder.level {
-                    EffortBar(level: level, count: ladder.count)
-                } else {
-                    EmptyEffortBar(count: ladder.count, label: nil)
-                }
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                key("Model")
+                modelValue(ladder)
             }
-            .accessibilityLabel("Model price step")
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .help(model.help ?? model.name)
     }
 
-    private var modelNameText: some View {
-        Text(verbatim: model.name)
-            .font(Font.av(Tokens.textStyle("body")))
-            .foregroundStyle(Color.av.textPrimary)
-            .lineLimit(1)
-            .truncationMode(.middle)
+    @ViewBuilder private func modelValue(_ ladder: SessionTopEffort) -> some View {
+        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+            if let factor = model.costFactor { ModelCostMark(factor: factor) }
+            if let picker = ladder.picker {
+                SettingsMenu("Model", picker: picker, disabled: isBusy) { modelSteps(ladder) }
+            } else {
+                modelSteps(ladder)
+            }
+        }
+    }
+
+    private func modelSteps(_ ladder: SessionTopEffort) -> some View {
+        menuValue(level: ladder.level, count: ladder.count, word: model.name)
             .accessibilityLabel("Model")
             .accessibilityValue(model.name)
+    }
+
+    /// The steps and the word of a menu box. The word has one fixed width, so the Model,
+    /// Effort and Context size boxes are all the same size (owner's request, 6 December 2026).
+    private func menuValue(level: Int?, count: Int, word: String) -> some View {
+        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+            Group {
+                if let level {
+                    EffortBar(level: level, count: count)
+                } else {
+                    EmptyEffortBar(count: count, label: nil)
+                }
+            }
+            .fixedSize()
+            Text(verbatim: word)
+                .avTextStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: Tokens.Panel.menuWordWidth, alignment: .trailing)
+        }
     }
 
     /// The key and the effort beside it; when the steps and the word do not fit beside the key
@@ -266,16 +286,10 @@ public struct SessionTopCard<ModelFooter: View>: View {
         }
     }
 
-    /// The steps and the word, never wider than the panel's token: past it the word is cut.
+    /// The steps and the word, as wide as every other menu box of the card.
     private func bar(_ effort: SessionTopEffort) -> some View {
-        Group {
-            if let level = effort.level {
-                EffortBar(level: level, count: effort.count, label: effort.word)
-            } else {
-                EmptyEffortBar(count: effort.count, label: effort.word)
-            }
-        }
-        .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
+        menuValue(level: effort.level, count: effort.count, word: effort.word)
+            .accessibilityElement(children: .combine)
     }
 }
 

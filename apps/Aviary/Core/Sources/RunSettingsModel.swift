@@ -190,7 +190,11 @@ public final class RunSettingsModel {
     /// The choice saved from this window. Nil until one is saved: no call reads the saved
     /// choice back (premium plan E6c).
     public private(set) var goldenChoice: CustomImageChoice?
-    public private(set) var goldenError: String?
+    public private(set) var goldenError: String? {
+        didSet { if goldenError != nil { goldenFailures += 1 } }
+    }
+    /// How many golden image failures were set, so the same one twice shows its toast again.
+    public private(set) var goldenFailures = 0
     public private(set) var goldenSaving = false
 
     @ObservationIgnored private let client: any RunSettingsClient

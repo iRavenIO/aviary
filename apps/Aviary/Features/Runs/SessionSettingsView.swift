@@ -20,13 +20,15 @@ struct SessionTopBlock: View {
     var runSettings: RunSettingsModel? = nil
     /// The effort the newest main request used, read by the gateway (amendment C76).
     var usedEffort: String? = nil
+    /// The context window the newest main request reported, in tokens.
+    var usedWindow: Int64? = nil
 
     var body: some View {
         if let settings, let policy = settings.policy {
             SessionTopLive(
                 model: settings, policy: policy, meter: meter, reportedModel: reportedModel,
                 prices: prices, autoPick: autoPick, runSettings: runSettings,
-                usedEffort: usedEffort)
+                usedEffort: usedEffort, usedWindow: usedWindow)
         } else {
             SessionTopCard(
                 model: SessionTopModel(
@@ -65,6 +67,7 @@ private struct SessionTopLive: View {
     let autoPick: ModelAutoPickNote?
     let runSettings: RunSettingsModel?
     let usedEffort: String?
+    let usedWindow: Int64?
 
     private var isAuto: Bool { policy.agentModel == SessionSettingsText.autoModelId }
 
@@ -145,8 +148,10 @@ private struct SessionTopLive: View {
         let choice = runSettings.contextSizeChoice
         let steps = ContextSizeChoices.ladderSteps(range: range, current: choice)
         guard !steps.isEmpty else { return nil }
+        // Under Auto Aviary picks the size; the steps show the window the run reports.
         if isAuto, choice?.kind != .number {
-            return SessionTopEffort(level: nil, count: steps.count, word: "Auto")
+            let level = usedWindow.flatMap { ContextSizeChoices.ladderLevel(Int($0), steps: steps) }
+            return SessionTopEffort(level: level, count: steps.count, word: "Auto")
         }
         let step = ContextSizeChoices.ladderStep(choice, steps: steps)
         var options: [(id: String, title: String)] = [
@@ -156,6 +161,9 @@ private struct SessionTopLive: View {
             options.append(("auto", ContextSizeChoices.aviaryDecidesTitle))
         }
         options += steps.map { (String($0), SessionText.tokens(Int64($0))) }
+        if case .tokens(let n) = choice, !steps.contains(n) {
+            options.append((String(n), SessionText.tokens(Int64(n))))
+        }
         let picker =
             runSettings.canSaveContextSize
             ? SettingsPicker(
@@ -273,7 +281,7 @@ struct SessionSettingsView: View {
                     hasCredential: $0.hasCredential, addedDuringRun: $0.addedDuringRun,
                     removable: $0.removable)
             },
-            canChange: model.canChange, isBusy: model.isBusy, errorText: model.errorText,
+            canChange: model.canChange, isBusy: model.isBusy, errorText: nil,
             hostInput: $model.hostInput,
             onAllow: { Task { await model.addHost() } },
             onRemove: { ids in Task { await model.remove(ruleIds: ids) } },

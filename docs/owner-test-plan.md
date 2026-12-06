@@ -2082,7 +2082,9 @@ Not verified by hand: the motion itself; the tests check that the pages still bu
 ## 44. Auto picks the model, the panel names it, drop errors as a toast (6 December 2026)
 
 1. New project, model Auto, prompt "fix the typo in README". Expected: the panel says
-   "Auto · Sonnet …" and "Auto chose Sonnet: the middle model, as no earlier run tells more."
+   "Auto" with two coloured steps, and "Auto chose Sonnet: this project has no earlier run,
+   so Aviary starts at the middle price. It moves up when a run does not finish and down
+   after light runs."
 2. Same project, prompt "design the sync layer". Expected: "Auto chose Fable: the task asks
    for design or complex work."
 3. Session panel order: Context window, then Model with the full name beside it (never one
