@@ -65,6 +65,13 @@ Fable mark raised (owner, 6 December 2026): the owner was told that "Weekly, Fab
 90% and answered "Raise the mark". He named no number; the managing session reads it as 95%
 until he names one. "Weekly, all models" stays at 80%.
 
+First test fixes (owner, 6 December 2026): the owner asked in words for every point of
+`docs/plans/first-test-fixes-plan.md` (1 to 21) to be built now, by the stronger model
+(Opus). For that plan the mark is 85% of "Weekly, all models". The managing session may
+spend 1 to 3 points of "Weekly, Fable" on it, so its turns stay few and each builder takes
+a group of tasks. The coming features (`docs/plans/coming-features-plan.md`) are not part
+of this.
+
 Phase G (owner, 5 December 2026): after phase F, one phase that looks for graphic faults and
 fixes them (`docs/plans/premium-plan.md`, phase G). The second full gate and the signed
 package come after it.
