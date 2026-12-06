@@ -153,7 +153,9 @@ extension View {
             case .runList:
                 frame(width: RunsLayout.sideColumnWidth)
             case .trailing:
-                frame(width: ShellPanelMetrics.idealWidth)
+                // Task G-1: one fixed width from the token; content that is wider is cut here and
+                // never pushes into the run's page.
+                frame(width: Tokens.Panel.width).clipped()
             case .bottom:
                 // The shell terminals' part takes a share of the tab's height, not a width.
                 self

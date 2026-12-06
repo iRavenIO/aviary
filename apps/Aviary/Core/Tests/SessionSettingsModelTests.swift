@@ -555,7 +555,8 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
 
     @Test func theModelPickerHasLabelsAndOtherLast() {
         let list = ["opus", "haiku", "claude-opus-5-5", "claude-fable-5-2", "my-model"]
-        let options = SessionSettingsText.modelOptions(list: list, current: nil)
+        let options = SessionSettingsText.modelOptions(
+            entries: SessionSettingsText.modelEntries(list: list), current: nil)
         #expect(options.map(\.id) == [""] + list + [SessionSettingsText.otherModelId])
         #expect(
             options.map(\.title) == [
@@ -565,14 +566,16 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
 
     @Test func aStoredNameOutsideTheListShowsAsItselfBeforeOther() {
         let options = SessionSettingsText.modelOptions(
-            list: ["opus"], current: "claude-opus-4-1[1m]")
+            entries: SessionSettingsText.modelEntries(list: ["opus"]),
+            current: "claude-opus-4-1[1m]")
         #expect(
             options.map(\.id) == [
                 "", "opus", "claude-opus-4-1[1m]", SessionSettingsText.otherModelId,
             ])
-        #expect(options[2].title == "claude-opus-4-1[1m]")
+        #expect(options[2].title == "Opus 4.1 1M")
         // A stored name that the list holds is not repeated.
-        let inList = SessionSettingsText.modelOptions(list: ["opus"], current: "opus")
+        let inList = SessionSettingsText.modelOptions(
+            entries: SessionSettingsText.modelEntries(list: ["opus"]), current: "opus")
         #expect(inList.map(\.id) == ["", "opus", SessionSettingsText.otherModelId])
     }
 
@@ -708,7 +711,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         // Ruling K1: the agent's own name, with its own value beside it.
         #expect(
             model.modelOptions.map(\.title) == [
-                "Default", "Mythos 5.2 (claude-mythos-5-2)", "Opus (opus)", "Other",
+                "Default", "Mythos 5.2", "Opus", "Other",
             ])
         #expect(
             SessionSettingsText.modelListCaption(model.modelList!.source)
@@ -804,8 +807,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.loadModelList()
         #expect(
             model.modelOptions.map(\.title) == [
-                "Default", "Opus 5.5 (1M context) (claude-opus-5-5)",
-                "Haiku 4.5 (claude-haiku-4-5)", "fable", "Other",
+                "Default", "Opus 5.5", "Haiku 4.5", "fable", "Other",
             ])
         #expect(
             SessionSettingsText.modelListCaption(model.modelList!)

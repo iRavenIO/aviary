@@ -23,10 +23,10 @@ struct SessionTopBlock: View {
         } else {
             SessionTopCard(
                 model: SessionTopModel(
-                    name: reportedModel.map { SessionSettingsText.agentValue($0) }
-                        ?? SessionText.notReported,
+                    name: reportedModel.map(ModelName.short) ?? SessionText.notReported,
                     costFactor: SessionSettingsText.modelCostFactor(
-                        model: reportedModel, prices: prices)),
+                        model: reportedModel, prices: prices),
+                    help: reportedModel.map { EventRows.safe($0, limit: 64) }),
                 meter: meter, effort: nil)
         }
     }
@@ -59,10 +59,10 @@ private struct SessionTopLive: View {
         guard policy.agentModels != nil else {
             // No model can be set for this agent: the one its events name, as before.
             return SessionTopModel(
-                name: reportedModel.map { SessionSettingsText.agentValue($0) }
-                    ?? SessionText.notReported,
+                name: reportedModel.map(ModelName.short) ?? SessionText.notReported,
                 costFactor: SessionSettingsText.modelCostFactor(
-                    model: reportedModel, prices: prices))
+                    model: reportedModel, prices: prices),
+                help: reportedModel.map { EventRows.safe($0, limit: 64) })
         }
         let factor = SessionSettingsText.modelCostFactor(
             model: policy.agentModel ?? reportedModel, prices: prices)
@@ -70,9 +70,11 @@ private struct SessionTopLive: View {
             options: model.modelOptions, selection: model.modelSelection,
             onPick: { id in Task { await model.pickModel(id) } })
         let name = picker.selectedTitle
+        // The help text holds the full id; Default has none.
+        let full = policy.agentModel.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
         return SessionTopModel(
-            name: name.isEmpty ? SessionSettingsText.agentValue(policy.agentModel) : name,
-            picker: picker, costFactor: factor)
+            name: name.isEmpty ? SessionSettingsText.modelValue(policy.agentModel) : name,
+            picker: picker, costFactor: factor, help: full)
     }
 
     private var topEffort: SessionTopEffort? {

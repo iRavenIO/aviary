@@ -138,14 +138,16 @@ public struct RunSettingChoices: Equatable, Sendable {
     /// The built-in profiles (spec 8.11).
     public static let builtInProfiles = ["small", "standard", "large"]
 
-    public var models: [String]
+    /// The models, from `SessionSettingsModel.modelEntries`: the session panel's own list
+    /// (task G-4 of the premium plan).
+    public var models: [AgentModelEntry]
     public var efforts: [String]
     public var profiles: [String]
     /// The countries the blocked-countries picker offers, from the country table's names.
     public var countries: [RunSettingCountry]
 
     public init(
-        models: [String] = [], efforts: [String] = [],
+        models: [AgentModelEntry] = [], efforts: [String] = [],
         profiles: [String] = RunSettingChoices.builtInProfiles,
         countries: [RunSettingCountry] = []
     ) {
@@ -664,7 +666,9 @@ public final class RunSettingsModel {
             if let mode = NetworkMode(rawValue: value) {
                 return SessionSettingsText.networkMode(mode)
             }
-        case .agentModel, .agentEffort:
+        case .agentModel:
+            return SessionSettingsText.modelValue(value)
+        case .agentEffort:
             return SessionSettingsText.agentValue(value)
         case .contextAtAct:
             return AtActText.word(value)
@@ -706,7 +710,7 @@ public final class RunSettingsModel {
         let current = row.projectValue ?? row.value
         switch key {
         case .agentModel:
-            return agentPicker(list: choices.models, current: current)
+            return modelPicker(entries: choices.models, current: current)
         case .agentEffort:
             return agentPicker(list: choices.efforts, current: current)
         case .vmProfile:
@@ -771,6 +775,17 @@ public final class RunSettingsModel {
             options: SessionSettingsText.agentOptions(list: list, current: current).map {
                 RunSettingOption(id: $0.id, title: $0.title)
             },
+            selection: current ?? "")
+    }
+
+    /// The Model picker: the session panel's options (task G-4), without "Other", whose form
+    /// belongs to the panel.
+    private func modelPicker(entries: [AgentModelEntry], current: String?) -> RunSettingControl {
+        guard !entries.isEmpty else { return .readOnly }
+        return .picker(
+            options: SessionSettingsText.modelOptions(entries: entries, current: current)
+                .filter { $0.id != SessionSettingsText.otherModelId }
+                .map { RunSettingOption(id: $0.id, title: $0.title) },
             selection: current ?? "")
     }
 

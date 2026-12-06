@@ -96,7 +96,9 @@ private struct NoFolders: FolderPicking {
             model.rowErrors[.vmProfile] == "run.vm.profile was not saved: the value is not valid.")
         let view = RunSettingsTab(
             model: model,
-            choices: RunSettingChoices(models: ["opus", "sonnet"], efforts: ["low", "high"]),
+            choices: RunSettingChoices(
+                models: SessionSettingsText.modelEntries(list: ["opus", "sonnet"]),
+                efforts: ["low", "high"]),
             picker: NoFolders()
         )
         .padding(16)

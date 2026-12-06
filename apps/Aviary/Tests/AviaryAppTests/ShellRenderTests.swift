@@ -40,7 +40,7 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sidebar(scheme: ColorScheme) throws {
         try Self.render(
-            SidebarView(selection: .constant(.runs), activeRunCount: 2, plainBackground: true),
+            SidebarView(selection: .constant(.runs), activeRunCount: 2),
             name: "sidebar", scheme: scheme, width: 240, height: 680)
     }
 
@@ -48,7 +48,7 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sidebarRail(scheme: ColorScheme) throws {
         try Self.render(
-            SidebarRail(selection: .constant(.runs), activeRunCount: 2, plainBackground: true),
+            SidebarRail(selection: .constant(.runs), activeRunCount: 2),
             name: "sidebar-rail", scheme: scheme, width: Tokens.RowHeight.sidebarRail,
             height: 680)
     }
@@ -58,7 +58,7 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sidebarClosedShell(scheme: ColorScheme) throws {
         let view = HStack(spacing: 0) {
-            SidebarRail(selection: .constant(.images), plainBackground: true)
+            SidebarRail(selection: .constant(.images))
             Color.av.bgWindow
         }
         .safeAreaInset(edge: .top, spacing: 0) {

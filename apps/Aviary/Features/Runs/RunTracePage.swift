@@ -184,7 +184,7 @@ struct RunTracePage: View {
             if showsPanel {
                 separator
                 panel
-                    .frame(width: ShellPanelMetrics.idealWidth)
+                    .shellPanelWidth(.trailing)
                     .frame(maxHeight: .infinity, alignment: .topLeading)
             }
         }
@@ -396,25 +396,42 @@ struct RunTracePage: View {
                 }
             case .context:
                 if let feed {
-                    RunContextTab(
-                        events: feed.events, loaded: feed.hasLoaded, settings: settingsTab,
-                        runState: run.state, commands: commands ?? .none, advice: advice,
-                        sender: commandSender, files: contextFiles, onCommand: { tab = .terminal },
-                        ruleEvents: ruleEvents)
+                    wideEnough {
+                        RunContextTab(
+                            events: feed.events, loaded: feed.hasLoaded, settings: settingsTab,
+                            runState: run.state, commands: commands ?? .none, advice: advice,
+                            sender: commandSender, files: contextFiles,
+                            onCommand: { tab = .terminal }, ruleEvents: ruleEvents)
+                    }
                 } else {
                     RunTabPlaceholder()
                 }
             case .settings:
                 if let settingsTab {
-                    RunSettingsTab(
-                        model: settingsTab,
-                        choices: RunSettingChoices(
-                            models: settings?.policy?.agentModels ?? [],
-                            efforts: settings?.policy?.agentEffortLevels ?? []),
-                        events: feed?.events ?? [])
+                    wideEnough {
+                        RunSettingsTab(
+                            model: settingsTab,
+                            choices: RunSettingChoices(
+                                models: settings?.modelEntries ?? [],
+                                efforts: settings?.policy?.agentEffortLevels ?? []),
+                            events: feed?.events ?? [])
+                    }
                 } else {
                     RunTabPlaceholder()
                 }
+            }
+        }
+    }
+
+    /// Task G-3: a tab whose rows need more width than the page gives is laid out at its least
+    /// width and scrolls sideways inside its own place; it keeps its own vertical scroll.
+    private func wideEnough<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        let content = content()
+        return GeometryReader { geometry in
+            AvScroll(.horizontal) {
+                content.frame(
+                    width: max(geometry.size.width, Tokens.Panel.leastTabWidth),
+                    height: geometry.size.height, alignment: .topLeading)
             }
         }
     }

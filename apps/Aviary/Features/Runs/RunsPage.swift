@@ -63,8 +63,15 @@ struct RunsPage: View {
                         .frame(maxHeight: .infinity, alignment: .topLeading)
                     columnSeparator
                 }
+                // Task G-3: the run takes what the columns leave, never more; its tabs scroll or
+                // wrap inside it, so a long value cannot push it under the right panel.
                 runArea
                     .padding(.leading, runListShown ? Tokens.Spacing.l : 0)
+                    .frame(
+                        minWidth: 0, maxWidth: .infinity, maxHeight: .infinity,
+                        alignment: .topLeading
+                    )
+                    .clipped()
                 if rightPanelShown {
                     columnSeparator
                     // The panel's content pads itself.

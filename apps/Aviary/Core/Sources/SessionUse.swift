@@ -421,7 +421,7 @@ extension SessionUse {
             SessionLine(key: key, value: value ?? SessionText.notReported)
         }
         var lines = [
-            line("Model", model),
+            line("Model", model.map(ModelName.short)),
             line("Turns", turns.map { String($0) }),
             line("Tool calls", toolCalls.map { String($0) }),
         ]
@@ -444,10 +444,20 @@ extension SessionUse {
         ]
     }
 
-    /// One line per model with its total, only when the run used more than one model.
+    /// One line per model with its total, only when the run used more than one model. A model
+    /// shows by its short name (task G-2); two models of one short name keep their ids, so each
+    /// line stays its own.
     public var modelTokenLines: [SessionLine] {
         guard modelTokens.count > 1 else { return [] }
-        return modelTokens.map { SessionLine(key: $0.model, value: SessionText.compact($0.total)) }
+        let names = modelTokens.map { ModelName.short($0.model) }
+        return zip(modelTokens, names).map { tokens, name in
+            let shared = names.filter { $0 == name }.count > 1
+            return SessionLine(
+                key: shared
+                    ? RunSettingsText.middleCut(tokens.model, limit: ModelName.unknownLimit)
+                    : name,
+                value: SessionText.compact(tokens.total))
+        }
     }
 
     /// The lines of the Host group. `duration` is the run's duration as text, when known.

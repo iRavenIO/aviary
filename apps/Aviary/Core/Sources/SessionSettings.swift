@@ -66,22 +66,10 @@ public enum SessionSettingsText {
         "A model name has 1 to 64 letters, digits, '.', '-', '_', '[' or ']' and does not "
         + "start with '-'."
 
-    /// The options of the Model picker: Default, the definition's names with readable labels,
-    /// the stored name as itself when the list does not hold it, and "Other" last (ruling H2).
-    public static func modelOptions(
-        list: [String], current: String?
-    ) -> [(id: String, title: String)] {
-        var out: [(id: String, title: String)] = [("", defaultChoice)]
-        var seen: Set<String> = [""]
-        for name in list where !name.isEmpty && !seen.contains(name) {
-            seen.insert(name)
-            out.append((name, modelLabel(name)))
-        }
-        if let current, !current.isEmpty, !seen.contains(current) {
-            out.append((current, agentValue(current)))
-        }
-        out.append((otherModelId, otherChoice))
-        return out
+    /// The entries of a definition's plain list of names, each with its short name
+    /// (`ModelName`). Both pickers of a model read this, through `modelOptions(entries:)`.
+    public static func modelEntries(list: [String]) -> [AgentModelEntry] {
+        list.map { AgentModelEntry(value: $0, label: ModelName.short($0)) }
     }
 
     /// The options of the Model picker from a read list (plan rulings I1 and K1): Default, the
@@ -98,18 +86,27 @@ public enum SessionSettingsText {
             out.append((entry.value, modelEntryTitle(entry)))
         }
         if let current, !current.isEmpty, !seen.contains(current) {
-            out.append((current, agentValue(current)))
+            out.append((current, modelValue(current)))
         }
         out.append((otherModelId, otherChoice))
         return out
     }
 
-    /// One entry as the picker shows it (plan ruling K1): its label with the agent's own value
-    /// beside it in brackets, or the value alone when the label is the value. The label is
-    /// already plain text and the value passed the name pattern.
+    /// A stored model as shown: its short name (task G-2), or Default when none is stored.
+    public static func modelValue(_ value: String?) -> String {
+        guard let value, !value.isEmpty else { return defaultChoice }
+        return ModelName.short(value)
+    }
+
+    /// One entry as the picker shows it (task G-2 of the premium plan, which replaces the value
+    /// in brackets of ruling K1): the short name when the value is a model id with a version,
+    /// else the agent's label, else the short name of the value. The label is already plain
+    /// text and the value passed the name pattern.
     public static func modelEntryTitle(_ entry: AgentModelEntry) -> String {
-        if entry.label.isEmpty || entry.label == entry.value { return entry.value }
-        return entry.label + " (" + entry.value + ")"
+        if ModelName.hasVersion(entry.value) || entry.label.isEmpty {
+            return ModelName.short(entry.value)
+        }
+        return entry.label
     }
 
     /// Whether a text is a model name by the daemon's own pattern (amendment C33): 1 to 64
@@ -173,23 +170,6 @@ public enum SessionSettingsText {
         case .builtIn(.failed):
             "Claude Code on this Mac could not be asked."
         }
-    }
-
-    /// A readable label for a model name of the list. The definition keeps plain names (no
-    /// schema change), so the label is made here: `opus` gives "Opus", `claude-opus-5-5` gives
-    /// "Opus 5.5". Any other name shows as itself.
-    public static func modelLabel(_ name: String) -> String {
-        let parts = name.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-        let isWord = { (s: String) in !s.isEmpty && s.allSatisfy { $0.isASCII && $0.isLowercase } }
-        let isNumber = { (s: String) in !s.isEmpty && s.allSatisfy { $0.isASCII && $0.isNumber } }
-        if parts.count == 1, isWord(name) { return name.prefix(1).uppercased() + name.dropFirst() }
-        if parts.count >= 3, parts[0] == "claude", isWord(parts[1]),
-            parts.dropFirst(2).allSatisfy(isNumber)
-        {
-            let family = parts[1].prefix(1).uppercased() + parts[1].dropFirst()
-            return family + " " + parts.dropFirst(2).joined(separator: ".")
-        }
-        return agentValue(name)
     }
 
     public static func agentPermissionMode(_ mode: AgentPermissionMode) -> String {
@@ -257,7 +237,7 @@ public enum SessionSettingsText {
             SessionLine(
                 key: permissionsKey, value: agentPermissionMode(policy.agentPermissionMode)))
         if policy.agentModels != nil {
-            out.append(SessionLine(key: modelKey, value: agentValue(policy.agentModel)))
+            out.append(SessionLine(key: modelKey, value: modelValue(policy.agentModel)))
         }
         if policy.agentEffortLevels != nil {
             out.append(SessionLine(key: effortKey, value: agentValue(policy.agentEffort)))
@@ -402,8 +382,14 @@ public final class SessionSettingsModel {
             return SessionSettingsText.modelOptions(
                 entries: modelList.entries, current: policy?.agentModel)
         }
-        return SessionSettingsText.modelOptions(
-            list: policy?.agentModels ?? [], current: policy?.agentModel)
+        return SessionSettingsText.modelOptions(entries: modelEntries, current: policy?.agentModel)
+    }
+
+    /// The one list of models (task G-4): the list read from the agent when the catalog applies,
+    /// else the definition's own names. The session panel and the run's Settings tab both offer
+    /// this list.
+    public var modelEntries: [AgentModelEntry] {
+        modelList?.entries ?? SessionSettingsText.modelEntries(list: policy?.agentModels ?? [])
     }
 
     /// Asks the catalog for the list. The catalog asks the agent once per start of the app and

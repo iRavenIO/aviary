@@ -204,7 +204,7 @@ public actor AgentModelCatalog {
     public nonisolated func fallback(_ reason: AgentModelListFallback) -> AgentModelList {
         AgentModelList(
             entries: fallbackModels.map {
-                AgentModelEntry(value: $0, label: SessionSettingsText.modelLabel($0))
+                AgentModelEntry(value: $0, label: ModelName.short($0))
             },
             source: .builtIn(reason))
     }
@@ -441,7 +441,7 @@ public actor AgentModelCatalog {
             out.append(
                 AgentModelEntry(
                     value: value,
-                    label: label.isEmpty ? SessionSettingsText.modelLabel(value) : label,
+                    label: label.isEmpty ? ModelName.short(value) : label,
                     description: plainText(model.description ?? "")))
             if out.count == maxEntries { break }
         }

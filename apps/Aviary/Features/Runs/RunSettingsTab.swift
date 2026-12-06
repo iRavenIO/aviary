@@ -124,6 +124,8 @@ struct RunSettingsTab: View {
                     .foregroundStyle(Color.av.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .layoutPriority(1)
+                    .help(item.value)
                 LevelTag(text: item.level)
                 Spacer(minLength: Tokens.Spacing.s)
                 control(item)
@@ -224,13 +226,23 @@ struct RunSettingsTab: View {
         case .readOnly, .list:
             EmptyView()
         case .picker(let options, let selection):
+            let title = options.first { $0.id == selection }?.title ?? item.value
+            // Task G-3: a long title is cut, so the value beside it keeps its room.
             SettingsMenu(
                 item.title,
                 picker: SettingsPicker(
                     options: options.map { ($0.id, $0.title) }, selection: selection,
                     unavailable: Set(options.filter { !$0.available }.map(\.id)),
                     onPick: pick(item.key, selection, options)),
-                disabled: busy)
+                disabled: busy
+            ) {
+                Text(verbatim: title)
+                    .font(Font.av(Tokens.textStyle("body")))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: Tokens.Panel.valueMaxWidth, alignment: .trailing)
+            }
+            .help(title)
         case .stepper(let range, let unit, let value, let changed):
             HStack(spacing: Tokens.Spacing.xs) {
                 Stepper(
@@ -309,6 +321,7 @@ struct LevelTag: View {
             .foregroundStyle(Color.av.textTertiary)
             .padding(.horizontal, Tokens.Spacing.xs)
             .overlay(Capsule().strokeBorder(Color.av.separator, lineWidth: 1))
+            .fixedSize()
             .accessibilityLabel("From \(text)")
     }
 }

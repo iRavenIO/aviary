@@ -772,6 +772,18 @@ public enum Tokens {
         public static let maximumWidth = 300.0
     }
 
+    /// The session panel at the right of a run (task G-1 of the premium plan): one fixed width,
+    /// whatever its values hold. A value that does not fit is cut with an ellipsis.
+    public enum Panel {
+        public static let width = 240.0
+        /// The widest a picker's label in the panel's top block may grow, chevron excluded: the
+        /// panel's width less its paddings, the key and the picker's own chrome.
+        public static let valueMaxWidth = 88.0
+        /// The least width a run's Context and Settings tabs are laid out at (task G-3). In a
+        /// narrower page they scroll sideways inside their own place, instead of cutting text.
+        public static let leastTabWidth = 440.0
+    }
+
     public enum Spacing {
         /// The steps: 4, 8, 12, 16, 24 pt.
         public static let steps: [Double] = [4, 8, 12, 16, 24]

@@ -73,7 +73,9 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
             memoryRange: 1...64)
     }
 
-    private let choices = RunSettingChoices(models: ["opus", "sonnet"], efforts: ["low", "high"])
+    private let choices = RunSettingChoices(
+        models: SessionSettingsText.modelEntries(list: ["opus", "sonnet"]),
+        efforts: ["low", "high"])
 
     @Test func rowsAreGroupedWithTheirLevels() async {
         let model = model(FakeRunSettingsClient(rows: sampleSettingRows()))
@@ -123,6 +125,8 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
             return
         }
         #expect(models.map(\.id) == ["", "opus", "sonnet"])
+        // Task G-4: the titles are the session panel's, and "Other" stays in the panel.
+        #expect(models.map(\.title) == ["Default", "Opus", "Sonnet"])
         // With no list from the run, the model row is read-only: never free text.
         let bare = model.sections(choices: RunSettingChoices()).flatMap(\.items)
         #expect(bare.first { $0.key == .agentModel }?.control == .readOnly)

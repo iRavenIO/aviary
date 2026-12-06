@@ -68,11 +68,18 @@ public struct SessionTopModel {
     public let name: String
     public let picker: SettingsPicker?
     public let costFactor: Double?
+    /// The full text behind the name, such as the model's id, shown as the help text; nil
+    /// shows the name itself.
+    public let help: String?
 
-    public init(name: String, picker: SettingsPicker? = nil, costFactor: Double? = nil) {
+    public init(
+        name: String, picker: SettingsPicker? = nil, costFactor: Double? = nil,
+        help: String? = nil
+    ) {
         self.name = name
         self.picker = picker
         self.costFactor = costFactor
+        self.help = help
     }
 }
 
@@ -140,6 +147,8 @@ public struct SessionTopCard<ModelFooter: View>: View {
         Text(text)
             .avTextStyle("bodyStrong")
             .foregroundStyle(Color.av.textPrimary)
+            // Task G-1: the key keeps its one line; the value beside it gives way.
+            .fixedSize()
     }
 
     private var modelRow: some View {
@@ -148,22 +157,28 @@ public struct SessionTopCard<ModelFooter: View>: View {
             Spacer(minLength: Tokens.Spacing.s)
             if let factor = model.costFactor { ModelCostMark(factor: factor) }
             if let picker = model.picker {
+                // Task G-1: the label never grows past its token, so the panel keeps its width.
                 SettingsMenu("Model", picker: picker, disabled: isBusy) {
                     Text(verbatim: model.name)
                         .font(Font.av(Tokens.textStyle("body")))
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: Tokens.Panel.valueMaxWidth, alignment: .trailing)
                 }
+                .help(model.help ?? model.name)
             } else {
                 Text(verbatim: model.name)
                     .avTextStyle("body")
                     .foregroundStyle(Color.av.textPrimary)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: Tokens.Panel.valueMaxWidth, alignment: .trailing)
+                    .help(model.help ?? model.name)
                     .accessibilityLabel("Model")
                     .accessibilityValue(model.name)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func effortRow(_ effort: SessionTopEffort) -> some View {

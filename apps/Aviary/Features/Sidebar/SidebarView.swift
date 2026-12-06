@@ -90,22 +90,12 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// The sidebar's ground: the system material with Aviary's tint over it. `plain` puts the
-/// opaque sidebar colour under the tint instead, for pictures, where materials do not render.
+/// The sidebar's ground (task G-5 of the premium plan): the window's own colour, opaque, in
+/// light and dark, so the open sidebar and the rail fit the rest of the window. The system's
+/// material is not used: it took its colour from what lay behind the window.
 private struct SidebarGround: View {
-    var plain: Bool
-    /// The split view's sidebar column draws the material itself; the rail draws its own.
-    var drawsMaterial: Bool
-
     var body: some View {
-        ZStack {
-            if plain {
-                Color.av.bgSidebar
-            } else if drawsMaterial {
-                Rectangle().fill(.ultraThinMaterial)
-            }
-            Color.av.sidebarTint
-        }
+        Color.av.bgWindow.ignoresSafeArea()
     }
 }
 
@@ -115,7 +105,6 @@ private struct SidebarGround: View {
 struct SidebarView: View {
     @Binding var selection: SidebarPage
     var activeRunCount: Int = 0
-    var plainBackground = false
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -144,7 +133,7 @@ struct SidebarView: View {
         .animation(.av(Tokens.Motion.hover, reduceMotion: reduceMotion), value: selection)
         .padding(Tokens.Spacing.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SidebarGround(plain: plainBackground, drawsMaterial: false))
+        .background(SidebarGround())
     }
 
     /// A group draws nothing when it has no pages.
@@ -175,7 +164,6 @@ struct SidebarView: View {
 struct SidebarRail: View {
     @Binding var selection: SidebarPage
     var activeRunCount: Int = 0
-    var plainBackground = false
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -203,7 +191,7 @@ struct SidebarRail: View {
         .padding(.vertical, Tokens.Spacing.s)
         .frame(width: Tokens.RowHeight.sidebarRail)
         .frame(maxHeight: .infinity)
-        .background(SidebarGround(plain: plainBackground, drawsMaterial: true))
+        .background(SidebarGround())
         .overlay(alignment: .trailing) {
             Rectangle().fill(Color.av.separator).frame(width: 1)
         }
