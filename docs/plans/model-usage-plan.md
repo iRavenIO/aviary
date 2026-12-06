@@ -44,3 +44,57 @@ Recorded, not planned, not built.
 
 Exists today: the `aviary-context` hook set (`apps/Aviary/Resources/hook-sets/claude-code/`)
 adds only a hook that cuts long tool output; nothing tells the agent where it runs.
+
+## Research result (6 December 2026)
+
+Sources: code.claude.com/docs/en/costs, /best-practices, /sub-agents, /claude-md,
+/model-config, /env-vars; Claude Code issues 10993, 57718, 85592 on GitHub. Not exercised in
+a VM.
+
+Habits that cut tokens, from the official docs:
+
+- Give simple side work (finding files, checking links, reading logs, running tests) to a
+  subagent on a smaller model (`model: haiku` in the subagent's definition). Its long output
+  stays in the subagent's context; only a short summary comes back.
+- Ask subagents for a short summary. Write long output to a file and read only the lines
+  needed (Read with offset and limit, or grep).
+- Keep the standing instructions short (under about 200 lines); put rare workflows in skills,
+  which load only when used.
+- Clear the context between unrelated tasks; every request resends the whole conversation.
+- Lower effort for routine work; be specific in prompts so the agent reads fewer files.
+- Agent teams cost more than subagents.
+
+Subagent model: `CLAUDE_CODE_SUBAGENT_MODEL` sets the model of subagents that name none.
+Since 2.1.251 the order is: the model passed for one call, then the subagent's own `model`,
+then this variable, then the main model. Older versions and some reports treat it as a hard
+override. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` makes it win over all. It can be set in the
+`env` block of the managed settings. The VM pins 2.1.332, so the documented order should hold;
+a real run must show it.
+
+Hooks: a hook runs outside the model. A hook that prints nothing costs no tokens. A hook that
+returns `additionalContext` (SessionStart, UserPromptSubmit) adds its text to the context
+once; that text is then cached. Aviary already sets hooks through the managed settings
+(`/etc/claude-code/managed-settings.json`, keys `env` and `hooks`).
+
+## Design (proposal, to be built after the owner's go-ahead)
+
+- **D1. Sandbox note, every Claude Code run.** A SessionStart hook in the `aviary-context` set
+  returns a short note (under 15 lines) as `additionalContext`: the agent runs in an Aviary
+  VM; the network goes through Aviary's gateway and only allowed hosts answer; the project
+  folder is shared with the Mac; what is blocked shows on the person's Network page; ask the
+  person instead of working around a block. One time, cached, about 300 tokens.
+- **D2. Token habits, only with Auto.** When `run.agent.model` is `auto`, the same hook adds
+  the habits above (under 20 lines). Without Auto nothing is added, so a person who picked a
+  model keeps a clean context.
+- **D3. Subagent model with Auto.** When Auto is on, the daemon writes
+  `CLAUDE_CODE_SUBAGENT_MODEL` into the run's managed `env` (no FORCE, so a subagent that
+  names its model keeps it). The model comes from Auto's pick for the run, one step smaller
+  (an Opus run gives Sonnet subagents, a Sonnet run gives Haiku). A schema key
+  `auto.subagentModel` (`off`, `smaller`, `same`) lets the person change it; default
+  `smaller`.
+- **D4. No new hook that speaks.** The existing cap-output hook already cuts long output. Any
+  new hook must print nothing unless it has to, so it costs no tokens.
+
+Amendment needed: D1 to D3 change what the agent is told and its subagent model. Each is a
+line in `docs/v1-amendments.md`. Size: one guest file (the hook's text), one daemon change
+(the env value and the key), tests; about two small tasks.
