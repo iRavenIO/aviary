@@ -73,7 +73,8 @@ public struct NetworkRowContent: Identifiable, Equatable, Sendable {
 /// Received, Duration and Rule. There is no Process column (no sensor in this version), no Allow
 /// button and no bodies. Rows are lazy, so thousands stay smooth. The table is wider than the
 /// run pane, so it scrolls sideways. Rows come newest first and the Time column is the time
-/// rail (ruling L13).
+/// rail (ruling L13). Hovering a row highlights it and reports its id through `onHover`, nil
+/// when the pointer leaves (C64, point 13); a click still selects.
 public struct NetworkTable: View {
     struct Column: Identifiable {
         let id: String
@@ -124,16 +125,40 @@ public struct NetworkTable: View {
     @Binding var selection: Int?
     let newCount: Int
     let onFollowing: (Bool) -> Void
+    let onHover: (Int?) -> Void
     @State private var available = 0.0
+    /// The row under the pointer, or nil.
+    @State private var hovered: Int?
 
+    /// - Parameter hovered: the row drawn as hovered at first; a render passes it, since a
+    ///   render has no pointer.
     public init(
         rows: [NetworkRowContent], selection: Binding<Int?>, newCount: Int = 0,
-        onFollowing: @escaping (Bool) -> Void = { _ in }
+        hovered: Int? = nil, onFollowing: @escaping (Bool) -> Void = { _ in },
+        onHover: @escaping (Int?) -> Void = { _ in }
     ) {
         self.rows = rows
         self._selection = selection
         self.newCount = newCount
         self.onFollowing = onFollowing
+        self.onHover = onHover
+        self._hovered = State(initialValue: hovered)
+    }
+
+    /// The fill of a row: the selection, else the hover, else none.
+    static func fill(selected: Bool, hovered: Bool) -> Color {
+        if selected { return Color.av.accentMuted }
+        return hovered ? Color.av.rowHover : Color.clear
+    }
+
+    private func hover(_ id: Int, _ inside: Bool) {
+        if inside {
+            hovered = id
+            onHover(id)
+        } else if hovered == id {
+            hovered = nil
+            onHover(nil)
+        }
     }
 
     /// The rows whose rail shows no time: the row above has the same second.
@@ -165,6 +190,7 @@ public struct NetworkTable: View {
                                 line(row, widths, showsTime: !repeated.contains(row.id))
                             }
                             .buttonStyle(.plain)
+                            .onHover { hover(row.id, $0) }
                             .accessibilityLabel(spoken(row))
                             .accessibilityAddTraits(
                                 selection == row.id ? [.isButton, .isSelected] : .isButton)
@@ -219,7 +245,7 @@ public struct NetworkTable: View {
         .padding(.horizontal, Tokens.Spacing.s)
         .frame(height: Tokens.RowHeight.tableRow)
         .background(
-            selection == row.id ? Color.av.accentMuted : Color.clear,
+            Self.fill(selected: selection == row.id, hovered: hovered == row.id),
             in: RoundedRectangle(cornerRadius: Tokens.Radius.badge)
         )
         .contentShape(Rectangle())
@@ -267,6 +293,7 @@ private struct NetworkTableGallery: View {
     @State private var selection: Int? = 2
 
     var body: some View {
+        // Row 1 is drawn hovered, row 2 selected.
         NetworkTable(
             rows: [
                 NetworkRowContent(
@@ -276,7 +303,7 @@ private struct NetworkTableGallery: View {
                 NetworkRowContent(
                     id: 2, time: "10:15:31", proto: "https", host: "evil.test",
                     reason: "not on the allowlist", isBlocked: true, isError: true),
-            ], selection: $selection
+            ], selection: $selection, hovered: 1
         )
         .frame(width: 520, height: 300)
     }

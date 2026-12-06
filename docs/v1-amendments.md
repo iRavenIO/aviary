@@ -1448,5 +1448,13 @@ either path.
 - The review window names the project. After a full apply it closes, and a notice with Undo
   and "Open review" stays for 30 s; the Review row keeps Undo.
 
-The other rulings of the plan (Setup's "Connect agents" step, Settings tabs, the Run Network
-hover, live sets in Review) are added here when they are built.
+- Setup has three steps and builds no base image; the first run of an agent builds its image.
+  The step "Connect agents" lists every agent of the catalog. The person connects one, several
+  or none; connecting is where the sign-in way is chosen (first test, points 1 and 22).
+- Settings has four tabs: General, Credentials, Network, Data. Credentials holds one
+  collapsible group per agent, with "Connect", and "Disconnect" that asks first (point 9).
+- An Activity row looks like a Timeline row and opens the same detail (point 10).
+- In a run's Network tab, hovering a row highlights it and rings its place on the map without
+  moving the map (point 13).
+
+Live sets in Review are added here when they are built.

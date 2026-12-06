@@ -18,6 +18,8 @@ public final class CredentialsModel: SignInTokenSink {
     public private(set) var ways: [SignInWay] = []
     /// The id of the way a run takes with no value set, or nil.
     public private(set) var currentWayId: String?
+    /// True once a `refresh` read the ways from the daemon.
+    public private(set) var hasListedWays = false
     /// The way whose form is open, or nil.
     public private(set) var way: SignInWay?
     /// The text of the secret field. Empty after every `save`.
@@ -72,10 +74,26 @@ public final class CredentialsModel: SignInTokenSink {
                 let reply = try await waysClient.signInWays(SignInWaysRequest(agentId: agentId))
                 ways = reply.ways
                 currentWayId = reply.current
+                hasListedWays = true
             } catch {
                 // The slots still show; the ways keep their last answer.
             }
         }
+    }
+
+    /// Whether the agent is connected (C64, point 22): a run has a way it can take.
+    public var isConnected: Bool { currentWayId != nil }
+
+    /// The way a run takes now, as last listed, or nil.
+    public var currentWay: SignInWay? { ways.first { $0.id == currentWayId } }
+
+    /// "Disconnect" (point 22): asks once to remove the secret of the way a run takes now, with
+    /// the same question and removal as "Sign out". Returns false, and asks nothing, when that
+    /// way holds no secret.
+    @discardableResult public func askDisconnect() -> Bool {
+        guard let way = currentWay, way.state != .empty, !isBusy else { return false }
+        askRemove(way: way)
+        return pendingRemoval != nil
     }
 
     /// The line a view shows for the state of a way.

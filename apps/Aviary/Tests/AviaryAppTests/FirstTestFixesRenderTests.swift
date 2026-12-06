@@ -74,4 +74,42 @@ import Testing
             ReviewPage(model: model, list: list, now: { ModelFixture.now }),
             name: "review-row-undo", scheme: scheme, width: 1040, height: 700)
     }
+
+    /// C64, point 22: the "Connect agents" step with two agents, before either is connected.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func setupConnectAgents(scheme: ColorScheme) async throws {
+        let app = try await ModelFixture.model(images: [])
+        let suite = "aviary.render.connect.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(true, forKey: SetupModel.commandSkippedKey)
+        let agents = [
+            SetupAgent(id: "claude-code", title: "Claude Code", slots: ["anthropic"]),
+            SetupAgent(id: "codex", title: "Codex", slots: ["openai"]),
+        ]
+        let setup = SetupModel(
+            app: app, client: nil, command: nil, agents: agents, defaults: defaults)
+        #expect(setup.agents.count == 2)
+        #expect(setup.steps.map(\.id) == [.service, .command, .signIn])
+        try ShellRenderTests.render(
+            SetupWindow(model: setup, navigation: AppNavigation()).content
+                .padding(Tokens.Spacing.contentPadding)
+                .background(Color.av.bgWindow),
+            name: "setup-connect-agents", scheme: scheme, width: 560, height: 900)
+    }
+
+    /// C64, point 9: each tab of Settings.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func settingsTabs(scheme: ColorScheme) async throws {
+        let model = try await ModelFixture.model(configFileExists: true)
+        let suite = "aviary.render.tabs.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        for tab in SettingsTab.allCases {
+            try ShellRenderTests.render(
+                SettingsPage(
+                    model: model, loginItem: FakeLoginItem(), defaults: defaults, tab: tab),
+                name: "settings-tab-\(tab.rawValue)", scheme: scheme, width: 900, height: 900)
+        }
+    }
 }

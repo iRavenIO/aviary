@@ -76,10 +76,9 @@ struct ReviewWindowRoot: View {
         // open too.
         .task(id: review?.appliedNotice) {
             guard let notice = review?.appliedNotice else { return }
-            try? await Task.sleep(for: .seconds(AppliedNotice.closeDelaySeconds))
-            guard !Task.isCancelled, review?.appliedNotice == notice else { return }
-            AppliedNotices.shared.show(notice)
-            dismiss()
+            if await AppliedNotices.shared.handOver(notice, stillHeld: { review?.appliedNotice }) {
+                dismiss()
+            }
         }
     }
 }

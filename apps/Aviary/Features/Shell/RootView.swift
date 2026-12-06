@@ -80,21 +80,6 @@ enum AppWindow {
     }
 }
 
-/// The notice of a full apply that the Review window hands to the main window (C64). One at a
-/// time; a newer one replaces it.
-@MainActor @Observable final class AppliedNotices {
-    static let shared = AppliedNotices()
-
-    private(set) var current: AppliedNotice?
-
-    func show(_ notice: AppliedNotice) { current = notice }
-
-    /// Clears `notice` if it is still the one shown.
-    func clear(_ notice: AppliedNotice) {
-        if current == notice { current = nil }
-    }
-}
-
 /// The card of a full apply (C64): "Applied 2 files to my-project." with Undo and "Open
 /// review". Undo shows only while the apply can be undone; a failed Undo shows its sentence.
 struct AppliedNoticeCard: View {
@@ -204,9 +189,7 @@ struct RootView: View {
             guard let notice = notices.current else { return }
             undoingNotice = false
             noticeFailure = nil
-            try? await Task.sleep(for: .seconds(AppliedNotice.shownSeconds))
-            guard !Task.isCancelled else { return }
-            notices.clear(notice)
+            await notices.expire(notice)
         }
     }
 
@@ -271,7 +254,10 @@ struct RootView: View {
         case .settings: SettingsPage(model: model)
         case .review: ReviewPage(model: model)
         case .activity:
-            ActivityPage(model: model.activity) { runId in
+            ActivityPage(
+                model: model.activity, events: model.changesClient as? any EventsClient,
+                loader: model.changesClient as? any EventBlobLoading
+            ) { runId in
                 model.selectedRunID = runId
                 navigation.page = .runs
             }

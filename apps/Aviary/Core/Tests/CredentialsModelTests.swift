@@ -20,6 +20,8 @@ final class FakeCredentialsClient: CredentialsClient, @unchecked Sendable {
     private(set) var removed: [String] = []
     /// What `signInWays` answers; nil makes the call fail.
     var waysReply: SignInWaysReply?
+    /// What `signInWays` answers for one agent, before `waysReply`.
+    var waysByAgent: [String: SignInWaysReply] = [:]
     /// What `signInWays` answers to a request with `link`; nil answers `waysReply`.
     var linkReply: SignInWaysReply?
     /// The error a request with `link` fails with, when set.
@@ -75,7 +77,7 @@ extension FakeCredentialsClient: SignInWaysClient {
             guard let answer else { throw AviaryError(.internal, message: "No ways.") }
             return answer
         }
-        guard let reply = lock.withLock({ waysReply }) else {
+        guard let reply = lock.withLock({ waysByAgent[request.agentId] ?? waysReply }) else {
             throw AviaryError(.internal, message: "No ways.")
         }
         return reply
@@ -505,4 +507,84 @@ private final class FieldBox: @unchecked Sendable {
     private var stored: String?
     var value: String? { lock.withLock { stored } }
     func set(_ new: String) { lock.withLock { stored = new } }
+}
+
+@MainActor
+@Suite("CredentialsGroups")
+struct CredentialsGroupsTests {
+    private let claude = SetupAgent(id: "claude-code", title: "Claude Code", slots: ["anthropic"])
+    private let codex = SetupAgent(id: "codex", title: "Codex", slots: ["openai"])
+
+    private func reply(stored: Bool) -> SignInWaysReply {
+        SignInWaysReply(
+            ways: [
+                SignInWay(
+                    credential: "x", id: "api-key", title: "API key", setup: .paste, slot: "x",
+                    header: "x-api-key", format: "{secret}", hosts: ["api.example.com"],
+                    state: stored ? .stored : .empty)
+            ], current: stored ? "api-key" : nil)
+    }
+
+    @Test func oneModelPerAgentInCatalogOrder() {
+        let groups = CredentialsGroups(client: FakeCredentialsClient(), agents: [codex, claude])
+        #expect(groups.groups.map(\.id) == ["codex", "claude-code"])
+        #expect(groups.groups.map(\.model.agentId) == ["codex", "claude-code"])
+        #expect(groups.groups.map(\.agent.title) == ["Codex", "Claude Code"])
+    }
+
+    @Test func aCatalogReadFailureGivesTheDefaultAgent() {
+        let empty = CredentialsGroups(client: nil, agents: [])
+        #expect(empty.groups.map(\.id) == [SetupModel.agentId])
+        let unread = CredentialsGroups(
+            client: nil, agents: SetupModel.builtInAgents(folder: nil))
+        #expect(unread.groups.map(\.id) == [SetupModel.agentId])
+    }
+
+    @Test func groupsWithoutAStoredWayStartOpenOnceAfterTheFirstRead() async {
+        let client = FakeCredentialsClient()
+        client.waysByAgent = ["claude-code": reply(stored: true), "codex": reply(stored: false)]
+        let groups = CredentialsGroups(client: client, agents: [claude, codex])
+        #expect(!groups.settled)
+        #expect(!groups.isOpen("codex"))
+        await groups.refresh()
+        #expect(groups.settled)
+        #expect(groups.isOpen("codex"))
+        #expect(!groups.isOpen("claude-code"))
+        #expect(groups.group("claude-code")?.model.isConnected == true)
+        // The person's open state is kept on a later read.
+        groups.setOpen("codex", false)
+        groups.setOpen("claude-code", true)
+        groups.setOpen("gone", true)
+        client.waysByAgent["claude-code"] = reply(stored: false)
+        await groups.refresh()
+        #expect(!groups.isOpen("codex"))
+        #expect(groups.isOpen("claude-code"))
+        #expect(!groups.isOpen("gone"))
+    }
+
+    @Test func withoutADaemonEveryGroupStartsOpen() async {
+        let groups = CredentialsGroups(client: nil, agents: [claude, codex])
+        await groups.refresh()
+        #expect(groups.openIds == ["claude-code", "codex"])
+    }
+
+    @Test func disconnectAsksFirstThenRemovesTheCurrentWay() async {
+        let client = FakeCredentialsClient()
+        client.waysReply = reply(stored: true)
+        let model = CredentialsModel(client: client, agentId: "codex")
+        #expect(!model.askDisconnect())
+        await model.refresh()
+        #expect(model.isConnected)
+        #expect(model.askDisconnect())
+        #expect(model.pendingRemoval == "x")
+        #expect(client.removed.isEmpty)
+        model.cancelRemove()
+        #expect(client.removed.isEmpty)
+        #expect(model.askDisconnect())
+        client.waysReply = reply(stored: false)
+        await model.confirmRemove()
+        #expect(client.removed == ["x"])
+        #expect(!model.isConnected)
+        #expect(!model.askDisconnect())
+    }
 }

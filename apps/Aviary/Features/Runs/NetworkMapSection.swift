@@ -60,6 +60,9 @@ enum NetworkMapText {
 struct NetworkMapSection: View {
     let model: any NetworkMapSource
     var live = false
+    /// The table row under the pointer (C64, point 13): its place is ringed, and the map does
+    /// not move. Nil when no row is hovered.
+    var hoveredRow: Int?
     @State private var viewport = MapViewport()
     @State private var size = CGSize(width: 600, height: WorldMapView.height)
     /// Per place, the start (microseconds) of its newest request at the last look; nil before
@@ -96,10 +99,28 @@ struct NetworkMapSection: View {
         return out
     }
 
+    /// The place of row `id`, by the same rule as `newestRequests`; nil when the row is not
+    /// listed or has no place on the map.
+    static func place(ofRow id: Int, rows: [NetworkRowText], dots: [MapDot]) -> String? {
+        guard let row = rows.first(where: { $0.id == id }) else { return nil }
+        if let place = row.place, dots.contains(where: { $0.code == place }) { return place }
+        let host = row.host.lowercased()
+        return dots.first { $0.hostNames.contains(host) }?.code
+    }
+
     private func lookAtRows() {
         let newest = Self.newestRequests(rows: model.mapRows, dots: model.map.dots)
         rings = WorldMapMotion.ringStarts(seen: seen, newest: newest, rings: rings, now: Date())
         seen = newest
+    }
+
+    /// The id of the drawn dot that holds the hovered row's place: the place itself, or the
+    /// merged dot it sits in.
+    private func hoveredPlace(_ clusters: [MapCluster]) -> String? {
+        guard let hoveredRow,
+            let code = Self.place(ofRow: hoveredRow, rows: model.mapRows, dots: model.map.dots)
+        else { return nil }
+        return clusters.first { $0.dots.contains { $0.code == code } }?.id
     }
 
     var body: some View {
@@ -117,7 +138,9 @@ struct NetworkMapSection: View {
                         lastRequestAt: live
                             ? cluster.dots.compactMap { rings[$0.code] }.max() : nil)
                 },
-                selection: model.placeFilter,
+                // A hovered row rings its place in place of the chosen one, and only while
+                // the pointer stays on the row.
+                selection: hoveredPlace(clusters) ?? model.placeFilter,
                 project: { [viewport] lon, lat, size in
                     viewport.project(longitude: lon, latitude: lat, in: size)
                 },

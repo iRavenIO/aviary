@@ -6,11 +6,36 @@ import SwiftUI
     import AppKit
 #endif
 
+/// The tabs of Settings (C64, point 9).
+enum SettingsTab: String, Hashable, Sendable, CaseIterable {
+    case general, credentials, network, data
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .credentials: "Credentials"
+        case .network: "Network"
+        case .data: "Data"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .credentials: "key"
+        case .network: "network"
+        case .data: "internaldrive"
+        }
+    }
+}
+
 /// The Settings page (plan M6, S13; ruling G4): where the files are and what the model knows,
-/// and since M6b the credentials, each in a card of its own. It has no control for the network.
+/// and since M6b the credentials. Since C64 (point 9) the cards sit on four tabs: General,
+/// Credentials (one group per agent), Network and Data. It has no control for the network.
 struct SettingsPage: View {
     let model: AppModel
-    @State private var credentials: CredentialsModel
+    @State private var credentials: CredentialsGroups
+    @State private var tab: SettingsTab
     private let loginItem: any LoginItemControl
     private let defaults: UserDefaults
     @State private var openAtLogin: Bool
@@ -23,9 +48,10 @@ struct SettingsPage: View {
     /// suite; the app uses the live control and the standard defaults.
     init(
         model: AppModel, loginItem: any LoginItemControl = LiveLoginItemControl(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard, tab: SettingsTab = .general
     ) {
         self.model = model
+        _tab = State(initialValue: tab)
         self.loginItem = loginItem
         self.defaults = defaults
         _openAtLogin = State(initialValue: loginItem.isEnabled)
@@ -33,7 +59,7 @@ struct SettingsPage: View {
         _hideFromDock = State(initialValue: AppPresence.hideFromDock(in: defaults))
         // The live client answers the credential calls too; a fake of the tests may not.
         _credentials = State(
-            initialValue: CredentialsModel(client: model.changesClient as? any CredentialsClient))
+            initialValue: CredentialsGroups(client: model.changesClient as? any CredentialsClient))
         // Ruling H6: the same delete the Runs page uses, one run at a time. The app model's
         // delete reports a refusal in `actionError`; it becomes the failure's text.
         _clearRuns = State(
@@ -59,47 +85,63 @@ struct SettingsPage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
             PageTitleRow("Settings", subtitle: "Aviary \(model.appVersion)")
                 .padding(.bottom, Tokens.Spacing.s)
-            StatTileRow(tiles)
-            SectionCard("General") {
-                generalRows
+            PillTabBar(
+                tabs: SettingsTab.allCases.map {
+                    PillTab(id: $0, title: $0.title, symbol: $0.symbol)
+                },
+                selection: $tab)
+            switch tab {
+            case .general: generalTab
+            case .credentials: CredentialsSection(groups: credentials)
+            case .network:
+                Text("Network settings arrive with a later step.")
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+            case .data: dataTab
             }
-            SectionCard("Files") {
-                VStack(alignment: .leading, spacing: 0) {
-                    fileRow(
-                        title: "config.yaml", path: model.configFilePath,
-                        note: model.configFileExists ? nil : "Not created yet",
-                        button: "Open", enabled: model.configFileExists
-                    ) { open(model.configFilePath) }
-                    Divider().overlay(Color.av.separator)
-                    fileRow(
-                        title: "Data folder", path: model.dataFolderPath, note: nil,
-                        button: "Show in Finder", enabled: true
-                    ) { reveal(model.dataFolderPath) }
-                }
-            }
-            CredentialsSection(model: credentials)
-            DataSection(runs: model.runs, clear: clearRuns)
-            SectionCard("Storage") {
-                VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                    KeyValueTable(rows: storageRows)
-                    // ADR 0007. The numbers are starting values, not settings. As sentences,
-                    // so they wrap at the window's smallest width.
-                    ForEach(Self.storageLimits, id: \.self) { line in
-                        Text(line)
-                            .avStyle("caption")
-                            .foregroundStyle(Color.av.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            SectionCard("About") {
-                KeyValueTable(rows: aboutRows)
-            }
-            Text("Network settings arrive with a later step.")
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
         }
         .pageColumn()
+    }
+
+    @ViewBuilder private var generalTab: some View {
+        StatTileRow(tiles)
+        SectionCard("General") {
+            generalRows
+        }
+        SectionCard("Files") {
+            VStack(alignment: .leading, spacing: 0) {
+                fileRow(
+                    title: "config.yaml", path: model.configFilePath,
+                    note: model.configFileExists ? nil : "Not created yet",
+                    button: "Open", enabled: model.configFileExists
+                ) { open(model.configFilePath) }
+                Divider().overlay(Color.av.separator)
+                fileRow(
+                    title: "Data folder", path: model.dataFolderPath, note: nil,
+                    button: "Show in Finder", enabled: true
+                ) { reveal(model.dataFolderPath) }
+            }
+        }
+        SectionCard("About") {
+            KeyValueTable(rows: aboutRows)
+        }
+    }
+
+    @ViewBuilder private var dataTab: some View {
+        DataSection(runs: model.runs, clear: clearRuns)
+        SectionCard("Storage") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                KeyValueTable(rows: storageRows)
+                // ADR 0007. The numbers are starting values, not settings. As sentences,
+                // so they wrap at the window's smallest width.
+                ForEach(Self.storageLimits, id: \.self) { line in
+                    Text(line)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 
     /// The numbers first (ruling G4): the service, free disk and whether the configuration file

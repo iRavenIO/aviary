@@ -13,13 +13,14 @@ enum SetupWindowID {
 }
 
 /// The first-launch setup (plan M6b, ruling P6; owner's review of 6 December 2026, B2): one
-/// short flow of four steps. Each step shows its state (done, doing, or failed with the reason
+/// short flow of three steps. It builds no image (C64, point 22): the first run of an agent does. Each step shows its state (done, doing, or failed with the reason
 /// and "Try again"), one sentence and the one action that completes it. Nothing asks for an
 /// administrator password.
 struct SetupWindow: View {
     let model: SetupModel
     let navigation: AppNavigation
-    /// The sign-in step's ways: the same rows as Settings, so the setup command runs here.
+    /// The ways of the agent the "Connect agents" step shows: the same rows as Settings, so the
+    /// setup command runs here.
     @State private var credentials: CredentialsModel
     @State private var signIn: SignInSetupModel
     @Environment(\.openWindow) private var openWindow
@@ -60,8 +61,12 @@ struct SetupWindow: View {
         .task { await credentials.refresh() }
         // A typed token is not kept when the window closes.
         .onDisappear { credentials.discardForm() }
-        // The sign-in step shows the ways of the chosen agent.
-        .onChange(of: model.chosenAgentId) {
+        // A way stored or removed here shows as the agent's done mark at once.
+        .onChange(of: credentials.currentWayId) {
+            Task { await model.refresh() }
+        }
+        // The step shows the ways of the agent picked in its list.
+        .onChange(of: model.signInAgentId) {
             credentials.discardForm()
             let made = model.makeCredentialsModel()
             credentials = made
@@ -82,7 +87,7 @@ struct SetupWindow: View {
                 Text(
                     model.allDone
                         ? "Everything is ready. You can start a run."
-                        : "Four short steps make this Mac ready for the first run."
+                        : "Three short steps make this Mac ready for the first run."
                 )
                 .avStyle("caption").foregroundStyle(Color.av.textSecondary)
                 .multilineTextAlignment(.center)
@@ -121,7 +126,6 @@ struct SetupWindow: View {
         switch id {
         case .service: "gearshape.2"
         case .command: "terminal"
-        case .baseImage: "shippingbox"
         case .signIn: "key"
         }
     }
@@ -130,7 +134,6 @@ struct SetupWindow: View {
         switch id {
         case .service: .blue
         case .command: .slate
-        case .baseImage: .teal
         case .signIn: .amber
         }
     }
@@ -174,13 +177,10 @@ struct SetupWindow: View {
             }
         case .installCommand:
             commandActions(step, current: current, failed: failed)
-        case .buildBaseImage:
-            baseActions(current: current, failed: failed)
         case .signIn:
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                if step.state != .done {
-                    SignInWayRows(model: credentials, signIn: signIn)
-                }
+                agentPicker
+                SignInWayRows(model: credentials, signIn: signIn)
                 if step.canSkip {
                     Button("Skip for now") { model.skipSignIn() }
                         .buttonStyle(.secondaryPill)
@@ -222,15 +222,32 @@ struct SetupWindow: View {
         }
     }
 
-    /// Step 3: the base image picker of B3, then the build button.
-    @ViewBuilder private func baseActions(current: Bool, failed: Bool) -> some View {
-        @Bindable var bound = model
-        BaseImagePicker(choices: model.baseChoices, selection: $bound.selectedAgentId)
-        pill(
-            failed ? SetupStateMark.tryAgain : "Build Base Image", primary: current,
-            busy: model.app.isBuilding
-        ) { Task { await model.buildSelectedBase() } }
-        .disabled(!model.app.isBuilding && !model.app.service.isRunning)
+    /// Step 3 (C64, point 22): every agent of the catalog, each with a done mark once
+    /// connected. Picking one shows its sign-in ways below.
+    private var agentPicker: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Tokens.Spacing.s) { agentChips }
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) { agentChips }
+        }
+    }
+
+    private var agentChips: some View {
+        ForEach(model.agents) { agent in
+            let connected = model.isConnected(agent.id)
+            Button {
+                model.pickSignInAgent(agent.id)
+            } label: {
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Image(systemName: connected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(
+                            connected ? Color.av.stateCompleted : Color.av.textSecondary)
+                    Text(agent.title)
+                }
+            }
+            .buttonStyle(.chip(selected: agent.id == model.signInAgentId))
+            .accessibilityLabel(
+                "\(agent.title), \(connected ? "connected" : "not connected")")
+        }
     }
 
     /// A path with `~` for the home folder.

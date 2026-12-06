@@ -5,14 +5,32 @@ import SwiftUI
 
 /// The Activity page (premium plan, task C2), top to bottom: the title row, the totals per
 /// agent as tiles, the filters by time, agent and project, then one list of the steps of all
-/// runs, newest first, with "Load more" at the end. A click on a row opens its run. The page
+/// runs, newest first, with "Load more" at the end. A row reads as a Timeline row and a click
+/// opens the same detail as the Timeline (C64, point 10); "Open Run" is in its menu. The page
 /// asks for the first page when it appears; it has no timer.
 struct ActivityPage: View {
     /// While the service is away, `ServiceNotice` speaks for the page.
     @Environment(\.serviceReachable) private var serviceReachable
     let model: ActivityModel
+    /// The run events, for the detail; nil when the app has no daemon to ask. A click then
+    /// opens the run.
+    var events: (any EventsClient)?
+    /// The detail's loader of requests and long text.
+    var loader: (any EventBlobLoading)?
     /// Opens a run on the Runs page, as the Dashboard's run table does.
     var openRun: (String) -> Void = { _ in }
+    /// The step whose detail is open.
+    @State private var detail: ActivityDetail?
+
+    init(
+        model: ActivityModel, events: (any EventsClient)? = nil,
+        loader: (any EventBlobLoading)? = nil, openRun: @escaping (String) -> Void = { _ in }
+    ) {
+        self.model = model
+        self.events = events
+        self.loader = loader
+        self.openRun = openRun
+    }
 
     static let subtitle = "The steps of all runs, newest first."
     static let loadingSentence = "Loading the steps of all runs."
@@ -34,6 +52,35 @@ struct ActivityPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task { await model.refresh() }
+        .sheet(isPresented: detailShown) { detailSheet }
+    }
+
+    // MARK: Detail
+
+    private var detailShown: Binding<Bool> {
+        Binding(get: { detail != nil }, set: { if !$0 { detail = nil } })
+    }
+
+    @ViewBuilder private var detailSheet: some View {
+        if let detail {
+            RunEventDetail(
+                feed: detail.feed, eventId: detail.eventId,
+                ids: model.rows.filter { $0.runId == detail.feed.runId }.map(\.step.id),
+                loader: loader, onSelect: { self.detail?.eventId = $0 },
+                onClose: { self.detail = nil })
+        }
+    }
+
+    /// Opens the step's detail, loaded from the events around it; without a daemon, its run.
+    private func open(_ row: ActivityRow) {
+        guard let events else {
+            openRun(row.runId)
+            return
+        }
+        let feed = EventFeed(
+            client: AroundEventClient(base: events, eventId: row.step.id), runId: row.runId)
+        detail = ActivityDetail(feed: feed, eventId: row.step.id)
+        Task { await feed.fetch() }
     }
 
     private var content: some View {
@@ -125,11 +172,14 @@ struct ActivityPage: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 ForEach(model.rows) { row in
                     Button {
-                        openRun(row.runId)
+                        open(row)
                     } label: {
                         ActivityRowView(row: row)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Open Run") { openRun(row.runId) }
+                    }
                 }
             }
             if model.canLoadMore {
@@ -144,13 +194,50 @@ struct ActivityPage: View {
     private var hasFilter: Bool { model.agentFilter != nil || model.projectFilter != nil }
 }
 
-/// One step of the Activity list (C64): the time, the step's type badge, then two chips, the
-/// agent kind in the agent's colour and the session name, then the step's text.
+/// The step whose detail is open, and the feed that holds it.
+struct ActivityDetail {
+    let feed: EventFeed
+    var eventId: Int
+}
+
+/// A client that answers a feed's first load with the events from a little before one event,
+/// so the detail finds an older step that the newest events would miss. Every later call goes
+/// to `base` unchanged.
+struct AroundEventClient: EventsClient {
+    let base: any EventsClient
+    let eventId: Int
+    /// Spec is silent: how many ids before the step the load starts, so a tool call's answer
+    /// and the steps just before it are there too.
+    static let before = 250
+
+    /// The request the first load becomes; any other request is kept.
+    static func request(_ request: EventsRequest, around eventId: Int) -> EventsRequest {
+        guard request.tail != nil else { return request }
+        return EventsRequest(
+            runId: request.runId, afterId: max(0, eventId - before),
+            limit: EventsRequest.maxLimit, kinds: request.kinds)
+    }
+
+    func events(_ request: EventsRequest) async throws -> EventsPage {
+        try await base.events(Self.request(request, around: eventId))
+    }
+
+    func networkCoverage(runId: String) async throws -> NetworkCoverage {
+        try await base.networkCoverage(runId: runId)
+    }
+}
+
+/// One step of the Activity list (C64): a Timeline row (the same content through
+/// `EventRowMapper.content`) with the two chips of F7 after the badge, the agent kind in the
+/// agent's colour and the session name. The time column also holds the day of an older step.
 struct ActivityRowView: View {
     let row: ActivityRow
 
+    /// The Timeline's content of the same step.
+    var content: TimelineRowContent { EventRowMapper.content(row.step) }
+
     private var type: TimelineType {
-        Tokens.timelineType(word: row.step.badgeType) ?? Tokens.timelineTypes[0]
+        Tokens.timelineType(word: content.badgeType) ?? Tokens.timelineTypes[0]
     }
 
     /// The session's name: the run's own title, or the agent and project when it has none.
@@ -201,9 +288,10 @@ struct ActivityRowView: View {
                     .monospacedDigit()
                     .lineLimit(1)
             }
-            Self.column(Self.badgeWords, shown: row.step.badgeWord) { word in
+            Self.column(Self.badgeWords, shown: content.badgeWord) { word in
                 TypeBadge(type, word: word)
             }
+            .opacity(content.isQuiet ? 0.6 : 1)
             Self.column(Self.agentNames, shown: RunsRowMapper.agentName(row.agentId)) { name in
                 AgentBadge(name, colour: RunsRowMapper.agentColor(row.agentId))
             }
@@ -211,24 +299,38 @@ struct ActivityRowView: View {
                 // As wide as the name needs, at most `sessionChipWidth`; a longer name is cut.
                 .frame(maxWidth: Self.sessionChipWidth, alignment: .leading)
                 .fixedSize(horizontal: true, vertical: false)
-            Text(verbatim: row.step.summary)
+            Text(verbatim: content.summary)
                 .avStyle("body")
-                .foregroundStyle(
-                    row.step.isError ? Color.av.stateFailed : Color.av.textPrimary
-                )
+                .foregroundStyle(content.isError ? Color.av.errorWord : Color.av.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(-1)
             Spacer(minLength: 0)
+            if let duration = content.durationText {
+                Text(verbatim: duration)
+                    .avStyle("mono")
+                    .foregroundStyle(Color.av.textTertiary)
+            }
+            if content.isRunning {
+                ProgressView().controlSize(.mini)
+            }
+            if let symbol = content.trust.symbol {
+                Image(systemName: symbol)
+                    .foregroundStyle(
+                        content.trust.hasExclamation ? Color.av.relaxed : Color.av.textTertiary
+                    )
+                    .help(content.trust.spokenText ?? "")
+            }
         }
         .rowCardFrame()
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(row.timeText), \(RunsRowMapper.agentName(row.agentId)), "
-                + "\(row.step.badgeWord.lowercased()), \(row.step.summary). \(sessionName)"
+                + "\(content.badgeWord.lowercased()), \(content.summary). \(sessionName)"
+                + (content.trust.spokenText.map { ". \($0)" } ?? "")
         )
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint("Opens the run.")
+        .accessibilityHint("Opens the details of this step.")
     }
 }

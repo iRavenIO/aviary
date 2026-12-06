@@ -5,10 +5,6 @@ import Testing
 @testable import AviaryAppCore
 
 @Suite struct SetupModelTests {
-    private func image(_ status: ImageDisplayState) -> ImageSummary {
-        ImageSummary(kind: .base, agentId: "claude", version: 1, status: status)
-    }
-
     private func slot(_ name: String, secret: Bool) -> CredentialSummary {
         CredentialSummary(
             slot: name, label: "x", kind: .header, header: "authorization",
@@ -29,16 +25,24 @@ import Testing
     }
 
     private func steps(
-        service: ServiceState? = nil, base: ImageSummary? = nil, building: Bool = false,
-        buildError: String? = nil, command: CommandStepInput? = nil,
+        service: ServiceState? = nil, command: CommandStepInput? = nil,
         creds: [CredentialSummary]? = nil, failed: Bool = false, skipped: Bool = false,
-        agent: SetupAgent? = nil, ways: SignInWaysReply? = nil
+        agents: [SetupAgent]? = nil, ways: [String: SignInWaysReply] = [:]
     ) -> [SetupStep] {
         SetupModel.steps(
-            agent: agent ?? claude, service: service ?? running, baseImage: base,
-            isBuilding: building, buildError: buildError,
+            agents: agents ?? [claude], service: service ?? running,
             command: command ?? CommandStepInput(available: true, installed: false),
             credentials: creds, credentialCheckFailed: failed, signInSkipped: skipped, ways: ways)
+    }
+
+    private func reply(current: String?) -> SignInWaysReply {
+        SignInWaysReply(
+            ways: [
+                SignInWay(
+                    credential: "anthropic", id: "api-key", title: "API key", setup: .paste,
+                    slot: "anthropic-api-key", header: "x-api-key", format: "{secret}",
+                    hosts: ["api.anthropic.com"], state: current == nil ? .empty : .stored)
+            ], current: current)
     }
 
     @MainActor private func isolatedDefaults() -> (UserDefaults, String) {
@@ -55,12 +59,15 @@ import Testing
             defaults: defaults)
     }
 
-    // MARK: The four steps and their states
+    // MARK: The three steps and their states
 
-    @Test func theFourStepsInOrder() {
+    @Test func theThreeStepsInOrderWithNoImageStep() {
         let rows = steps()
-        #expect(rows.map(\.id) == [.service, .command, .baseImage, .signIn])
+        #expect(rows.map(\.id) == [.service, .command, .signIn])
         #expect(rows.map(\.id) == SetupStepID.allCases)
+        // Point 22: Setup builds no image; the step says the first run does.
+        #expect(rows[2].title == "Connect agents")
+        #expect(rows[2].sentence.contains(SetupModel.imageLine))
     }
 
     @Test func serviceStates() {
@@ -106,56 +113,48 @@ import Testing
         #expect(none.state == .toDo)
     }
 
-    @Test func baseImageStates() {
-        for status in [ImageDisplayState.ready, .outdated, .inUse] {
-            #expect(steps(base: image(status))[2].state == .done)
-        }
-        #expect(steps(base: image(.building))[2].state == .doing)
-        #expect(steps(base: nil, building: true)[2].state == .doing)
-        #expect(steps(base: image(.buildFailed))[2].state == .failed("The last build failed."))
-        let refused = steps(base: nil, buildError: "Not enough disk.")[2]
-        #expect(refused.state == .failed("Not enough disk."))
-        #expect(refused.action == .buildBaseImage)
-        let missing = steps(base: image(.missing))[2]
-        #expect(missing.state == .toDo)
-        #expect(missing.action == .buildBaseImage)
-    }
-
-    @Test func signInStates() {
-        #expect(steps(creds: nil)[3].state == .toDo)
-        #expect(steps(creds: nil)[3].canSkip)
-        #expect(steps(creds: [slot("other", secret: true)])[3].state == .toDo)
-        #expect(steps(creds: [slot("anthropic", secret: false)])[3].state == .toDo)
-        #expect(steps(creds: [slot("anthropic", secret: true)])[3].state == .done)
-        #expect(steps(creds: [], skipped: true)[3].state == .skipped)
-        let unchecked = steps(creds: nil, failed: true)[3]
+    @Test func connectStates() {
+        #expect(steps(creds: nil)[2].state == .toDo)
+        #expect(steps(creds: nil)[2].canSkip)
+        #expect(steps(creds: nil)[2].action == .signIn)
+        #expect(steps(creds: [slot("other", secret: true)])[2].state == .toDo)
+        #expect(steps(creds: [slot("anthropic", secret: false)])[2].state == .toDo)
+        let done = steps(creds: [slot("anthropic", secret: true)])[2]
+        #expect(done.state == .done)
+        // The list stays, so more agents can be connected.
+        #expect(done.action == .signIn)
+        #expect(done.sentence.hasPrefix("Connected: Claude Code."))
+        #expect(steps(creds: [], skipped: true)[2].state == .skipped)
+        let unchecked = steps(creds: nil, failed: true)[2]
         #expect(unchecked.couldNotCheck)
         if case .failed = unchecked.state {} else { Issue.record("expected failed") }
         // A stored credential from an earlier good answer still counts.
-        #expect(steps(creds: [slot("anthropic", secret: true)], failed: true)[3].state == .done)
+        #expect(steps(creds: [slot("anthropic", secret: true)], failed: true)[2].state == .done)
     }
 
     @Test func skippedStepsCountAsDone() {
         let rows = steps(
-            base: image(.ready),
             command: CommandStepInput(available: true, installed: false, skipped: true),
             creds: [], skipped: true)
         #expect(rows.allSatisfy { $0.done })
-        #expect(!steps(base: image(.ready), creds: [], skipped: true).allSatisfy { $0.done })
+        #expect(!steps(creds: [], skipped: true).allSatisfy { $0.done })
     }
 
-    @Test func codexSignInAsksForTheOpenAIKey() {
-        let missing = steps(creds: [slot("anthropic", secret: true)], agent: codex)[3]
-        #expect(missing.state == .toDo)
-        #expect(missing.title == "Sign in to Codex")
-        #expect(steps(creds: [slot("openai", secret: true)], agent: codex)[3].state == .done)
-        let way = SignInWay(
-            credential: "openai", id: "api-key", title: "API key", setup: .paste,
-            slot: "openai", header: "Authorization", format: "Bearer {secret}",
-            hosts: ["api.openai.com"], state: .empty)
-        let asked = steps(creds: [], agent: codex, ways: SignInWaysReply(ways: [way]))[3]
-        #expect(asked.state == .toDo)
-        #expect(asked.sentence == "Set up API key so runs can use Codex.")
+    @Test func anyConnectedAgentCompletesTheStepAndEachIsNamed() {
+        let none = steps(creds: [], agents: [claude, codex])[2]
+        #expect(none.state == .toDo)
+        let codexOnly = steps(creds: [slot("openai", secret: true)], agents: [claude, codex])[2]
+        #expect(codexOnly.state == .done)
+        #expect(codexOnly.sentence.hasPrefix("Connected: Codex."))
+        let both = steps(
+            creds: [slot("openai", secret: true), slot("anthropic", secret: true)],
+            agents: [claude, codex])[2]
+        #expect(both.sentence.hasPrefix("Connected: Claude Code and Codex."))
+        // With the daemon's ways, only a current way counts, not a bare slot.
+        let ways = ["claude-code": reply(current: nil), "codex": reply(current: "api-key")]
+        let byWays = steps(
+            creds: [slot("anthropic", secret: true)], agents: [claude, codex], ways: ways)[2]
+        #expect(byWays.sentence.hasPrefix("Connected: Codex."))
     }
 
     // MARK: The model
@@ -206,10 +205,10 @@ import Testing
         first.skipCommand()
         first.skipSignIn()
         #expect(first.steps[1].state == .skipped)
-        #expect(first.steps[3].state == .skipped)
+        #expect(first.steps[2].state == .skipped)
         let again = setup(agents: [claude], defaults: defaults)
         #expect(again.commandSkipped && again.signInSkipped)
-        // The service and the base image still hold the setup open.
+        // The service still holds the setup open.
         #expect(!again.allDone)
         #expect(!defaults.bool(forKey: SetupModel.finishedKey))
     }
@@ -291,11 +290,69 @@ import Testing
         first.useSelectedAgent()
         #expect(first.chosenAgentId == "codex")
         #expect(defaults.string(forKey: SetupModel.chosenAgentKey) == "codex")
-        #expect(first.makeCredentialsModel().agentId == "codex")
-        #expect(first.baseChoices.first { $0.recommended }?.id == "codex")
         let again = setup(agents: [codex, claude], defaults: defaults)
         #expect(again.chosenAgentId == "codex")
         #expect(again.selectedAgentId == "codex")
+    }
+
+    @MainActor @Test func theConnectPickStartsAtTheRunAgentAndIsSeparateFromIt() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let fresh = setup(agents: [claude, codex], defaults: defaults)
+        #expect(fresh.signInAgentId == "claude-code")
+        defaults.set("codex", forKey: SetupModel.chosenAgentKey)
+        let model = setup(agents: [claude, codex], defaults: defaults)
+        #expect(model.signInAgentId == "codex")
+        #expect(model.makeCredentialsModel().agentId == "codex")
+        model.pickSignInAgent("claude-code")
+        #expect(model.signInAgentId == "claude-code")
+        #expect(model.makeCredentialsModel().agentId == "claude-code")
+        // Picking an agent to connect does not change the agent of new runs.
+        #expect(model.chosenAgentId == "codex")
+        model.pickSignInAgent("gone")
+        #expect(model.signInAgentId == "claude-code")
+        // A catalog without the default agent starts at its first agent.
+        let (other, otherName) = isolatedDefaults()
+        defer { other.removePersistentDomain(forName: otherName) }
+        #expect(setup(agents: [codex], defaults: other).signInAgentId == "codex")
+    }
+
+    @MainActor @Test func refreshReadsEveryAgentsWaysAndMarksTheConnectedOnes() async {
+        let creds = FakeCredentialsClient()
+        creds.waysReply = reply(current: "api-key")
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = makeModel()
+        await app.start()
+        let model = setup(agents: [claude, codex], defaults: defaults, app: app, client: creds)
+        #expect(model.connectedAgentIds.isEmpty)
+        await model.refresh()
+        #expect(Set(model.waysByAgent.keys) == ["claude-code", "codex"])
+        #expect(model.connectedAgentIds == ["claude-code", "codex"])
+        #expect(model.isConnected("codex"))
+        #expect(model.ways?.current == "api-key")
+        #expect(model.steps[2].state == .done)
+    }
+
+    @MainActor @Test func aConnectedAgentBecomesTheRunAgentOnlyWithoutAChoice() async {
+        let creds = FakeCredentialsClient()
+        creds.waysReply = nil
+        creds.slots = [slot("openai", secret: true)]
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = makeModel()
+        await app.start()
+        let model = setup(agents: [claude, codex], defaults: defaults, app: app, client: creds)
+        await model.refresh()
+        #expect(model.chosenAgentId == "codex")
+        #expect(app.agentId == "codex")
+        // A kept choice is never changed.
+        let (kept, keptName) = isolatedDefaults()
+        defer { kept.removePersistentDomain(forName: keptName) }
+        kept.set("claude-code", forKey: SetupModel.chosenAgentKey)
+        let other = setup(agents: [claude, codex], defaults: kept, app: app, client: creds)
+        await other.refresh()
+        #expect(other.chosenAgentId == "claude-code")
     }
 
     @MainActor @Test func aStoredChoiceForAnUnknownAgentCountsAsNoChoice() {

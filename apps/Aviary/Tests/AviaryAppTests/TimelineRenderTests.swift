@@ -168,4 +168,14 @@ private final class StaticEventsClient: EventsClient, @unchecked Sendable {
                 .frame(width: 960, height: 560),
             name: "network-blocked", scheme: scheme)
     }
+
+    /// C64, point 13: a hovered row is highlighted and rings its place; the map keeps its view.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func networkHovered(scheme: ColorScheme) async throws {
+        let model = await networkModel(Self.sample)
+        try render(
+            RunNetworkTab(model: model, runActive: false, hoveredRow: 5)
+                .frame(width: 960, height: 560),
+            name: "network-hovered", scheme: scheme)
+    }
 }

@@ -3,33 +3,132 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Credentials card of Settings (plan M6b task 1, wave 14 ruling N9). One row per sign-in way
-/// of the agent's definition. The secret field has no echo and is cleared by the model after
-/// every save.
+/// The Credentials tab of Settings (plan M6b task 1, wave 14 ruling N9; C64, points 9 and 22):
+/// one collapsible group per catalog agent. A group's header names the agent, says whether it
+/// is connected, and offers "Connect" or "Disconnect". Inside are the rows of the agent's sign-in
+/// ways. The secret field has no echo and is cleared by the model after every save.
 struct CredentialsSection: View {
-    let model: CredentialsModel
-    @State private var signIn: SignInSetupModel
+    let groups: CredentialsGroups
     @Environment(\.scenePhase) private var scenePhase
-
-    init(model: CredentialsModel) {
-        self.model = model
-        _signIn = State(
-            initialValue: SignInSetupModel(host: LiveSignInHostCommand(), sink: model))
-    }
 
     var body: some View {
         SectionCard("Credentials") {
             VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+                ForEach(groups.groups) { group in
+                    CredentialsAgentGroup(groups: groups, group: group)
+                }
+            }
+        }
+        .task { await groups.refresh() }
+        // The field's own String copy cannot be wiped, so do not keep a typed token around when
+        // the person leaves the page or the app.
+        .onDisappear { discardForms() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { discardForms() }
+        }
+    }
+
+    private func discardForms() {
+        for group in groups.groups { group.model.discardForm() }
+    }
+}
+
+/// One agent's group: a header with the agent, its state and "Connect" or "Disconnect", and,
+/// while open, the agent's sign-in ways. "Disconnect" asks first and then removes the stored
+/// sign-in of the way runs take, the same removal as "Sign out".
+struct CredentialsAgentGroup: View {
+    let groups: CredentialsGroups
+    let group: CredentialsGroups.Group
+    @State private var signIn: SignInSetupModel
+
+    init(groups: CredentialsGroups, group: CredentialsGroups.Group) {
+        self.groups = groups
+        self.group = group
+        _signIn = State(
+            initialValue: SignInSetupModel(host: LiveSignInHostCommand(), sink: group.model))
+    }
+
+    private var model: CredentialsModel { group.model }
+    private var open: Bool { groups.isOpen(group.id) }
+    private var name: String { group.agent.title }
+    /// The header holds the question of a "Disconnect".
+    private var asking: Bool { !open && model.pendingRemoval != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            header
+            if asking { question }
+            if open {
                 SignInWayRows(model: model, signIn: signIn)
             }
         }
-        .task { await model.refresh() }
-        // The field's own String copy cannot be wiped, so do not keep a typed token around when
-        // the person leaves the page or the app.
-        .onDisappear { model.discardForm() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { model.discardForm() }
+        .padding(Tokens.Spacing.m)
+        .background(
+            Color.av.bgRaised,
+            in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous))
+    }
+
+    private var header: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Button {
+                groups.setOpen(group.id, !open)
+            } label: {
+                HStack(spacing: Tokens.Spacing.s) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .accessibilityHidden(true)
+                    Text(name).avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(name)
+            .accessibilityValue(open ? "Open" : "Closed")
+            .accessibilityHint(open ? "Hides the sign-in ways" : "Shows the sign-in ways")
+            if model.isConnected {
+                StateBadge("Connected", tone: Color.av.stateCompleted)
+            } else {
+                StateBadge("Not connected", tone: Color.av.textSecondary)
+            }
+            Spacer(minLength: Tokens.Spacing.m)
+            if !asking {
+                if model.isConnected {
+                    Button("Disconnect") { disconnect() }
+                        .buttonStyle(.destructivePill)
+                        .disabled(model.isBusy || model.currentWay?.state == .empty)
+                        .accessibilityLabel("Disconnect \(name)")
+                } else if !open {
+                    Button("Connect") { groups.setOpen(group.id, true) }
+                        .buttonStyle(.secondaryPill)
+                        .accessibilityLabel("Connect \(name)")
+                }
+            }
         }
+        .frame(minHeight: Tokens.RowHeight.tableRow)
+    }
+
+    /// The one question before a "Disconnect".
+    private var question: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Text("Disconnect \(name)? Aviary removes its stored sign-in.")
+                .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Tokens.Spacing.s)
+            Button("Disconnect") { Task { await model.confirmRemove() } }
+                .buttonStyle(.destructivePill(busy: model.isBusy))
+                .accessibilityLabel("Confirm: disconnect \(name)")
+            Button("Cancel") { model.cancelRemove() }
+                .buttonStyle(.secondaryPill)
+                .disabled(model.isBusy)
+        }
+    }
+
+    /// Closes the group so the question shows once, in the header, then asks.
+    private func disconnect() {
+        model.openWay(nil)
+        signIn.cancel()
+        groups.setOpen(group.id, false)
+        model.askDisconnect()
     }
 }
 

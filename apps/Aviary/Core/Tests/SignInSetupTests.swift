@@ -803,23 +803,21 @@ struct SignInWaysModelTests {
     @Test func setupStepIsDoneWhenTheReplyHasACurrentWay() {
         let titles = reply([.empty, .empty])
         let open = SetupModel.steps(
-            service: .running(daemonVersion: "1", protocolVersion: 1), baseImage: nil,
+            service: .running(daemonVersion: "1", protocolVersion: 1),
             command: CommandStepInput(available: false, installed: false),
-            credentials: [], ways: titles
+            credentials: [], ways: [SetupModel.agentId: titles]
         ).first { $0.id == .signIn }!
         #expect(!open.done)
-        #expect(
-            open.sentence
-                == "Set up Title subscription or Title api-key so runs can use Claude Code.")
         #expect(!open.sentence.contains("anthropic"))
         let done = SetupModel.steps(
-            service: .running(daemonVersion: "1", protocolVersion: 1), baseImage: nil,
+            service: .running(daemonVersion: "1", protocolVersion: 1),
             command: CommandStepInput(available: false, installed: false),
-            credentials: [], ways: reply([.stored, .empty], current: "subscription")
+            credentials: [],
+            ways: [SetupModel.agentId: reply([.stored, .empty], current: "subscription")]
         ).first { $0.id == .signIn }!
         #expect(done.done)
-        #expect(done.sentence == "You can sign in with Title subscription.")
-        #expect(done.action == .none)
+        #expect(done.sentence.hasPrefix("Connected: Claude Code."))
+        #expect(done.action == .signIn)
     }
 
     @Test func setupModelAsksTheDaemonForTheWays() async {

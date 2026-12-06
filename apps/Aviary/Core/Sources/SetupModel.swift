@@ -3,15 +3,14 @@ import Foundation
 import Observation
 
 /// The steps of the first-launch setup (plan M6b, ruling P6; owner's review of 6 December 2026,
-/// B2): what a drag-and-drop install cannot do by itself.
+/// B2): what a drag-and-drop install cannot do by itself. Setup builds no image (first test
+/// fixes, point 22): the first run of an agent builds that agent's image.
 public enum SetupStepID: String, Sendable, CaseIterable, Equatable {
     /// The background service is registered and answers.
     case service
     /// The `aviary` command in the terminal: the shims and the PATH block.
     case command
-    /// The Linux base image, with the picker of B3.
-    case baseImage
-    /// Sign in to an agent; may be skipped.
+    /// Connect agents: one, several or none; may be skipped.
     case signIn
 }
 
@@ -36,9 +35,7 @@ public enum SetupAction: Sendable, Equatable {
     case retryService
     /// Write the shims and the block (only after the person presses the button).
     case installCommand
-    /// Build the base image chosen in the picker.
-    case buildBaseImage
-    /// The sign-in ways of the chosen agent.
+    /// The list of agents to connect, each with its sign-in ways.
     case signIn
 }
 
@@ -100,7 +97,7 @@ public struct CommandStepInput: Sendable, Equatable {
 }
 
 /// The steps a new Mac needs before the first run (ruling P6, B2). `steps(...)` is pure over its
-/// inputs. The model reads the app model for the service and the base image, asks the daemon
+/// inputs. The model reads the app model for the service, asks the daemon
 /// for the credentials, and asks `CommandSetup` about the command. Every path comes in through
 /// the initialiser, so tests use a temporary folder.
 @MainActor @Observable
@@ -124,10 +121,13 @@ public final class SetupModel {
 
     /// The agents Setup lists. Never empty.
     public let agents: [SetupAgent]
-    /// The agent the person chose, or nil before a choice.
+    /// The agent new runs use, or nil before a choice.
     public private(set) var chosenAgentId: String?
-    /// The agent the picker shows as selected: the choice, else the recommended one.
+    /// The agent `useSelectedAgent` keeps: the choice, else the recommended one.
     public var selectedAgentId: String
+    /// The agent whose sign-in ways the "Connect agents" step shows (C64, point 22). It starts at
+    /// the agent new runs use and is separate from it: connecting an agent does not pick it.
+    public private(set) var signInAgentId: String
 
     /// Whether the shims and the block are in place, from the last `refresh`.
     public private(set) var commandInstalled = false
@@ -141,9 +141,9 @@ public final class SetupModel {
     public private(set) var signInSkipped: Bool
     /// The slots from the last good `refresh`; nil before one.
     public private(set) var credentials: [CredentialSummary]?
-    /// The agent's sign-in ways from the last good `refresh`; nil before one, and nil when the
-    /// client cannot list ways.
-    public private(set) var ways: SignInWaysReply?
+    /// Each agent's sign-in ways from the last good `refresh`, by agent id; empty before one and
+    /// when the client cannot list ways.
+    public private(set) var waysByAgent: [String: SignInWaysReply] = [:]
     /// True when the last credential call failed.
     public private(set) var credentialCheckFailed = false
     /// True while `refresh` runs (premium plan ruling G9: a check shows that it is working).
@@ -178,6 +178,9 @@ public final class SetupModel {
         self.commandSkipped = defaults.bool(forKey: Self.commandSkippedKey)
         self.signInSkipped = defaults.bool(forKey: Self.signInSkippedKey)
         self.app = app
+        let listed = self.agents
+        let start = known ?? Self.agentId
+        self.signInAgentId = listed.contains { $0.id == start } ? start : listed[0].id
         if let known { app.agentId = known }
         self.client = client
         self.waysClient = client as? any SignInWaysClient
@@ -187,26 +190,33 @@ public final class SetupModel {
     /// The agent steps after the choice work for: the choice, else the built-in default.
     public var activeAgentId: String { chosenAgentId ?? Self.agentId }
 
-    /// The base images the picker offers, the chosen agent's recommended.
-    public var baseChoices: [BaseImageChoice] {
-        BaseImageChoice.choices(agents: agents, recommendedId: chosenAgentId)
-    }
-
-    /// Keeps the selected agent as the choice.
+    /// Keeps the selected agent as the agent new runs use.
     public func useSelectedAgent() {
         guard agents.contains(where: { $0.id == selectedAgentId }) else { return }
         chosenAgentId = selectedAgentId
         defaults.set(selectedAgentId, forKey: Self.chosenAgentKey)
         app.agentId = selectedAgentId
-        ways = nil
     }
 
-    /// Step 3: keeps the selected agent and builds its base image.
-    public func buildSelectedBase() async {
-        useSelectedAgent()
-        await app.buildBase(agentId: selectedAgentId)
-        await refresh()
+    /// The "Connect agents" step shows the sign-in ways of `agentId`. An unknown id does nothing.
+    public func pickSignInAgent(_ agentId: String) {
+        guard agents.contains(where: { $0.id == agentId }) else { return }
+        signInAgentId = agentId
     }
+
+    /// The sign-in ways of the agent the step shows, from the last good `refresh`.
+    public var ways: SignInWaysReply? { waysByAgent[signInAgentId] }
+
+    /// Whether the agent has a way a run can take: the daemon's current way, else (a client that
+    /// cannot list ways) a stored secret in one of the agent's slots.
+    public func isConnected(_ agentId: String) -> Bool {
+        Self.isConnected(
+            agents.first { $0.id == agentId }, credentials: credentials,
+            ways: waysByAgent[agentId])
+    }
+
+    /// The connected agents, in catalog order: each shows a done mark.
+    public var connectedAgentIds: [String] { agents.map(\.id).filter(isConnected) }
 
     /// Step 1: asks the background service again.
     public func retryService() async {
@@ -245,21 +255,19 @@ public final class SetupModel {
     /// The steps now.
     public var steps: [SetupStep] {
         Self.steps(
-            agent: agents.first { $0.id == activeAgentId },
-            service: app.service, baseImage: app.baseImage, isBuilding: app.isBuilding,
-            buildError: app.baseBuildError,
+            agents: agents, service: app.service,
             command: CommandStepInput(
                 available: command != nil, installed: commandInstalled,
                 installing: commandInstalling, error: commandError, skipped: commandSkipped,
                 startupFile: command?.startupFileShown ?? "~/.zshrc"),
             credentials: credentials, credentialCheckFailed: credentialCheckFailed,
-            signInSkipped: signInSkipped, ways: ways)
+            signInSkipped: signInSkipped, ways: waysByAgent)
     }
 
-    /// The credential model of the sign-in step: the same client and agent as the step's own
-    /// check.
+    /// The credential model of the "Connect agents" step: the same client as the step's own
+    /// check, for the agent the step shows.
     public func makeCredentialsModel() -> CredentialsModel {
-        CredentialsModel(client: client, agentId: activeAgentId)
+        CredentialsModel(client: client, agentId: signInAgentId)
     }
 
     /// Whether every step is done or skipped.
@@ -282,6 +290,7 @@ public final class SetupModel {
             chosenAgentId = kept
             selectedAgentId = kept
         }
+        defer { chooseAConnectedAgent() }
         if let command {
             commandInstalled = command.isInstalled()
             if !commandInstalled, commandPlan == nil {
@@ -292,12 +301,28 @@ public final class SetupModel {
         do {
             credentials = try await client.listCredentials()
             if let waysClient {
-                ways = try await waysClient.signInWays(SignInWaysRequest(agentId: activeAgentId))
+                var read: [String: SignInWaysReply] = [:]
+                for agent in agents {
+                    read[agent.id] = try await waysClient.signInWays(
+                        SignInWaysRequest(agentId: agent.id))
+                }
+                waysByAgent = read
             }
             credentialCheckFailed = false
         } catch {
             credentialCheckFailed = true
         }
+    }
+
+    /// Spec is silent: before any choice, when the default agent is not connected but another
+    /// one is, new runs use the first connected agent, so a first run does not start an agent
+    /// that cannot sign in. A kept choice is never changed.
+    private func chooseAConnectedAgent() {
+        guard chosenAgentId == nil, !isConnected(activeAgentId),
+            let first = connectedAgentIds.first
+        else { return }
+        selectedAgentId = first
+        useSelectedAgent()
     }
 
     /// Keeps "finished" once every step is done or skipped, for the launch rule.
@@ -307,20 +332,19 @@ public final class SetupModel {
 
     // MARK: Pure parts
 
-    /// The steps for the given inputs, in the order of `SetupStepID`. `agent` is the agent the
-    /// sign-in step is for.
+    /// The steps for the given inputs, in the order of `SetupStepID`. `agents` are the agents
+    /// the "Connect agents" step lists (the catalog's default agent when nil or empty); `ways`
+    /// holds each agent's sign-in ways by agent id.
     nonisolated public static func steps(
-        agent: SetupAgent? = nil, service: ServiceState, baseImage: ImageSummary?,
-        isBuilding: Bool = false, buildError: String? = nil, command: CommandStepInput,
+        agents: [SetupAgent]? = nil, service: ServiceState, command: CommandStepInput,
         credentials: [CredentialSummary]?, credentialCheckFailed: Bool = false,
-        signInSkipped: Bool = false, ways: SignInWaysReply? = nil
+        signInSkipped: Bool = false, ways: [String: SignInWaysReply] = [:]
     ) -> [SetupStep] {
         [
             serviceStep(service),
             commandStep(command),
-            baseImageStep(baseImage, isBuilding: isBuilding, buildError: buildError),
-            signInStep(
-                agent: agent, credentials: credentials, failed: credentialCheckFailed,
+            connectStep(
+                agents: agents ?? [], credentials: credentials, failed: credentialCheckFailed,
                 skipped: signInSkipped, ways: ways),
         ]
     }
@@ -377,81 +401,57 @@ public final class SetupModel {
             action: .installCommand, canSkip: !input.skipped)
     }
 
-    nonisolated static func baseImageStep(
-        _ base: ImageSummary?, isBuilding: Bool, buildError: String?
-    ) -> SetupStep {
-        let title = "Linux base image"
-        if isBuilding || base?.status == .building {
-            return SetupStep(
-                id: .baseImage, title: title, state: .doing,
-                sentence: "The base image is building. This takes a few minutes.", action: .none)
-        }
-        switch base?.status {
-        case .ready, .outdated, .inUse:
-            return SetupStep(
-                id: .baseImage, title: title, state: .done,
-                sentence: "Runs can start from the base image.", action: .none)
-        default:
-            break
-        }
-        if let buildError {
-            return SetupStep(
-                id: .baseImage, title: title, state: .failed(buildError),
-                sentence: "The base image was not built.", action: .buildBaseImage)
-        }
-        if base?.status == .buildFailed {
-            return SetupStep(
-                id: .baseImage, title: title, state: .failed("The last build failed."),
-                sentence: "The base image was not built.", action: .buildBaseImage)
-        }
-        return SetupStep(
-            id: .baseImage, title: title, state: .toDo,
-            sentence: "Runs start from a Linux base image. Choose one and build it.",
-            action: .buildBaseImage)
+    /// The line that says where the image is built now that Setup builds none (point 22).
+    nonisolated public static let imageLine =
+        "The first run of an agent builds its Linux image. This takes a few minutes."
+
+    /// Whether `agent` has a way a run can take. With the daemon's ways, a current way counts
+    /// (ruling N7); without them a stored secret in one of the agent's slots counts.
+    nonisolated static func isConnected(
+        _ agent: SetupAgent?, credentials: [CredentialSummary]?, ways: SignInWaysReply?
+    ) -> Bool {
+        if let ways { return ways.current != nil }
+        let slots = Set(agent?.slots ?? fallbackAgents[0].slots)
+        return credentials?.contains { slots.contains($0.slot) && $0.hasSecret } ?? false
     }
 
-    nonisolated static func signInStep(
-        agent: SetupAgent?, credentials: [CredentialSummary]?, failed: Bool, skipped: Bool,
-        ways: SignInWaysReply?
+    /// "Connect agents" (point 22): done once one agent is connected; the person may connect
+    /// more, or go on with none.
+    nonisolated static func connectStep(
+        agents: [SetupAgent], credentials: [CredentialSummary]?, failed: Bool, skipped: Bool,
+        ways: [String: SignInWaysReply]
     ) -> SetupStep {
-        // With the daemon's ways, the step is done when a run has a way it can take (ruling N7).
-        // Without them (a client that cannot list ways) a bare slot of the agent counts.
-        let slots = Set(agent?.slots ?? fallbackAgents[0].slots)
-        let bareSlotStored =
-            credentials?.contains { slots.contains($0.slot) && $0.hasSecret } ?? false
-        let stored = ways.map { $0.current != nil } ?? bareSlotStored
-        let name = agent?.title ?? fallbackAgents[0].title
-        let title = "Sign in to \(name)"
-        if stored {
-            let current = ways.flatMap { reply in
-                reply.ways.first { $0.id == reply.current }?.title
-            }
+        let listed = agents.isEmpty ? fallbackAgents : agents
+        let connected = listed.filter {
+            isConnected($0, credentials: credentials, ways: ways[$0.id])
+        }
+        let title = "Connect agents"
+        if !connected.isEmpty {
             return SetupStep(
                 id: .signIn, title: title, state: .done,
-                sentence: current.map { "You can sign in with \($0)." }
-                    ?? "A credential is stored.",
-                action: .none)
+                sentence: "Connected: \(joinedAll(connected.map(\.title))). \(imageLine)",
+                action: .signIn)
         }
         if skipped {
             return SetupStep(
                 id: .signIn, title: title, state: .skipped,
-                sentence: "Skipped. You can sign in later in Settings.", action: .signIn)
+                sentence: "Skipped. You can connect agents later in Settings.", action: .signIn)
         }
         if failed {
             return SetupStep(
                 id: .signIn, title: title,
                 state: .failed("The background service did not answer the question."),
-                sentence: "Could not check the sign-in.", action: .signIn, canSkip: true,
-                couldNotCheck: true)
+                sentence: "Could not check which agents are connected.", action: .signIn,
+                canSkip: true, couldNotCheck: true)
         }
-        let titles = ways.map { $0.ways.map(\.title) } ?? []
-        let named = titles.isEmpty ? "a way to sign in" : joined(titles)
         return SetupStep(
             id: .signIn, title: title, state: .toDo,
-            sentence: "Set up \(named) so runs can use \(name).", action: .signIn, canSkip: true)
+            sentence: "Connect the agents you want to use, or skip and do it later in Settings. "
+                + imageLine,
+            action: .signIn, canSkip: true)
     }
 
-    nonisolated private static let fallbackAgents = [
+    nonisolated static let fallbackAgents = [
         SetupAgent(id: agentId, title: "Claude Code", slots: ["anthropic"])
     ]
 
@@ -491,9 +491,10 @@ public final class SetupModel {
         return found.isEmpty ? fallbackAgents : found
     }
 
-    /// "A", "A or B", "A, B or C".
-    nonisolated static func joined(_ titles: [String]) -> String {
+    /// "A", "A and B", "A, B and C".
+    nonisolated static func joinedAll(_ titles: [String]) -> String {
         guard let last = titles.last, titles.count > 1 else { return titles.first ?? "" }
-        return titles.dropLast().joined(separator: ", ") + " or " + last
+        return titles.dropLast().joined(separator: ", ") + " and " + last
     }
+
 }
