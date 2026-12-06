@@ -61,6 +61,8 @@ public final class StandbyClock: Sendable {
         /// Review N7: the open tentative turn is the daemon's own typing. A line, a request, a
         /// turn end or the turn's expiry clears it.
         var typingClaimOpen = false
+        /// The turns that ended (amendment C66, tier 2: a live set's wait ends at the next).
+        var turnsEnded = 0
 
         /// A tentative turn older than `tentativeLimit` closes. Its end counts as activity, so
         /// the idle time starts then. A firm turn never closes here (E98).
@@ -205,8 +207,12 @@ public final class StandbyClock: Sendable {
             state.turn = .closed
             state.lastActivity = now
             state.typingClaimOpen = false
+            state.turnsEnded += 1
         }
     }
+
+    /// The number of turns that ended since the clock began.
+    public var turnsEnded: Int { state.withLock { $0.turnsEnded } }
 
     /// Amendment C47 (review N1): a terminal client sent input to the agent's terminal.
     /// `submitted` is true only when the input ends with a line submission; any other input
@@ -244,13 +250,16 @@ public final class StandbyClock: Sendable {
     /// was `/clear`). When the open turn is still the tentative one that typing opened, it
     /// closes now, so Pause and a later typing are not refused for `tentativeLimit`. A line,
     /// a request or a turn end since the claim leaves the turn as it is.
-    public func releaseTyping() {
+    /// Returns true when it closed the turn of the typing.
+    @discardableResult
+    public func releaseTyping() -> Bool {
         let now = clock.now()
-        state.withLock { state in
-            guard state.typingClaimOpen, case .tentative = state.turn else { return }
+        return state.withLock { state in
+            guard state.typingClaimOpen, case .tentative = state.turn else { return false }
             state.turn = .closed
             state.typingClaimOpen = false
             state.lastActivity = now
+            return true
         }
     }
 
@@ -436,7 +445,8 @@ public final class StandbyClocks: Sendable {
         guard let applyGate else { return nil }
         return StandbyTerminalGate.ApplyHold(
             admit: { submitting in await applyGate.admitInput(run: run, submitting: submitting) },
-            claimInput: { applyGate.claimInput(run: run) })
+            claimInput: { applyGate.claimTypedInput(run: run) },
+            undoInput: { applyGate.undoInput(run: run, $0) })
     }
 
     /// Lets the gateway's records of `sink` reach the clocks: each record is activity, and the
@@ -457,14 +467,33 @@ struct StandbyTerminalGate: TerminalStandbyGate {
         /// Returns when no apply holds the run. With true (the input submits a line) the run
         /// counts as working from then on, in the same step, so no apply can start between.
         let admit: @Sendable (Bool) async -> Void
-        /// The daemon types into the agent: false while an apply holds the run, else the run
+        /// The daemon types into the agent: refused while an apply holds the run, else the run
         /// counts as working from now. Returns at once.
-        let claimInput: @Sendable () -> Bool
+        let claimInput: @Sendable () -> LiveApplyGate.InputClaimOutcome
+        /// The daemon's typing started no turn: the run goes back to its state before the
+        /// claim (amendment C66, tier 2).
+        let undoInput: @Sendable (LiveApplyGate.InputClaim) -> Void
     }
 
     let clock: StandbyClock
     let wake: @Sendable () async throws(AviaryError) -> Void
     var applyHold: ApplyHold?
+    /// The apply gate's claim of the daemon's open typing, shared by the copies of this gate.
+    private let typingClaim = TypingClaim()
+
+    /// A box, so the copies of this gate share one claim.
+    final class TypingClaim: Sendable {
+        let value = Mutex<LiveApplyGate.InputClaim?>(nil)
+    }
+
+    init(
+        clock: StandbyClock, wake: @escaping @Sendable () async throws(AviaryError) -> Void,
+        applyHold: ApplyHold? = nil
+    ) {
+        self.clock = clock
+        self.wake = wake
+        self.applyHold = applyHold
+    }
 
     func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError) {
         // Amendment C68: input to the agent waits while an apply of its changes writes, so the
@@ -506,15 +535,25 @@ struct StandbyTerminalGate: TerminalStandbyGate {
         if let refused = clock.claimTyping() { return refused }
         // Amendment C68: the daemon does not type into the agent while an apply writes; typing
         // that goes on starts a turn, so an apply is refused from now.
-        if let applyHold, !applyHold.claimInput() {
-            clock.releaseTyping()
-            return "An apply of the agent's changes is in progress."
+        if let applyHold {
+            guard case .claimed(let claim) = applyHold.claimInput() else {
+                clock.releaseTyping()
+                return "An apply of the agent's changes is in progress."
+            }
+            typingClaim.value.withLock { $0 = claim }
         }
         return nil
     }
 
+    /// Amendment C66, tier 2 (review point 4): the release of the typing also undoes the apply
+    /// gate's claim, so the gate is back to its earlier working state and its last ended turn.
     func releaseTyping() {
-        clock.releaseTyping()
+        let claim = typingClaim.value.withLock { claim in
+            defer { claim = nil }
+            return claim
+        }
+        guard clock.releaseTyping(), let claim, let applyHold else { return }
+        applyHold.undoInput(claim)
     }
 
     func guestOutput() {

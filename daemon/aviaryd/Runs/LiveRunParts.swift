@@ -82,14 +82,16 @@ public struct StoredRunRecords: RunRecords {
         try await write { try $0.appendEvent(event) }
     }
 
-    /// A daemon notice is a `system` event of source `host.vm`, trust `host`, like the notice of
-    /// a changed Mac copy; `attrs.note` names it.
+    /// A daemon notice is a `system` event, like the notice of a changed Mac copy; `attrs.note`
+    /// names it. Its source and trust are the notice's: `host.vm` and `host` for the daemon's
+    /// own, `agent.hook` and `agent` for a mode the agent's hook reported.
     public func recordHostNotice(_ id: RunID, _ notice: RunHostNotice) async throws(AviaryError) {
         let time = now()
         try await write { db in
             try db.appendEvent(
                 Event(
-                    runId: id, id: 0, ts: time, kind: .system, source: .hostVM, trust: .host,
+                    runId: id, id: 0, ts: time, kind: .system, source: notice.source,
+                    trust: notice.trust,
                     summary: Event.truncatedSummary(notice.summary), status: .ok,
                     attrs: .object(["note": .string(notice.note)])))
         }

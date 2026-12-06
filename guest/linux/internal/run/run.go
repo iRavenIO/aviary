@@ -104,6 +104,13 @@ type Config struct {
 	// (os.Executable). ContextWait overrides the constant ContextWait.
 	ContextProgram string
 	ContextWait    time.Duration
+	// ModeSocket is the datagram socket the hook report-mode sends the
+	// agent's permission mode to (modereport.go); empty means no reports.
+	ModeSocket string
+	// ModeRepeatGap is the least time between two sends of the same mode
+	// (modereport.go). Zero means DefaultModeRepeatGap; a negative value
+	// sends every repeat (tests).
+	ModeRepeatGap time.Duration
 }
 
 type state int
@@ -125,7 +132,9 @@ type Runner struct {
 	st      state
 	conf    proto.ConfigureRun
 	onExit  func(proto.AgentExited)
-	pgid    int // the agent's process group: its pid
+	onMode  func(proto.PermissionMode)
+	modes   *modeReports // the permission mode socket, nil when not open
+	pgid    int          // the agent's process group: its pid
 	master  *os.File
 	input   *intake       // made when the run is configured
 	waiting chan struct{} // closed when the agent has been collected
@@ -270,6 +279,9 @@ func (r *Runner) Start(m proto.StartAgent) error {
 		r.agentTerm = m.Term
 		r.mu.Unlock()
 		err = r.start(conf, m)
+	}
+	if err == nil {
+		r.openModeReports(int(conf.GuestUser.UID), int(conf.GuestUser.GID))
 	}
 	if err != nil {
 		// No agent will read what was queued.
@@ -514,6 +526,7 @@ func (r *Runner) finish(proc Process, readers []*os.File, stdinW *os.File, in *i
 	case <-time.After(r.cfg.ExitWait):
 		r.cfg.Log("the exit frame did not reach the host in %s", r.cfg.ExitWait)
 	}
+	r.closeModeReports()
 	r.mu.Lock()
 	r.st = stateEnded
 	f := r.onExit
@@ -570,6 +583,7 @@ func (r *Runner) signal(sig syscall.Signal, all bool) error {
 // Stop kills the agent's groups and ends every shell, for poweroff. It does
 // not wait for the agent; it waits a bounded time for the shells.
 func (r *Runner) Stop() {
+	r.closeModeReports()
 	r.endShells()
 	r.endForwards()
 	r.mu.Lock()

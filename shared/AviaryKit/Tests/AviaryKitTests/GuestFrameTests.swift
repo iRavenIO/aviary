@@ -491,25 +491,29 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 7)
+        #expect(GuestProtocol.current == 8)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
         #expect(GuestProtocol.firstSystemFilesProtocol == 6)
         #expect(GuestProtocol.firstContextFilesProtocol == 6)
         #expect(GuestProtocol.firstImageSessionProtocol == 7)
-        // Protocol 7 added the image session (premium plan E, section 1.11); a guest of
-        // protocol 6 is the previous one and is still accepted, 5 and 8 are not (B13).
+        // Protocol 8 added permissionMode (amendment C66, tier 2); guests of protocol 6 and 7
+        // are still accepted (`oldestAccepted`), 5 and 9 are not (B13).
+        #expect(GuestProtocol.oldestAccepted == 6)
+        #expect(GuestProtocol.firstPermissionModeProtocol == 8)
+        #expect(GuestProtocol.accepts(8))
         #expect(GuestProtocol.accepts(7))
         #expect(GuestProtocol.accepts(6))
         #expect(!GuestProtocol.accepts(5))
-        #expect(!GuestProtocol.accepts(8))
+        #expect(!GuestProtocol.accepts(9))
+        try GuestProtocol.check(8)
         try GuestProtocol.check(7)
         try GuestProtocol.check(6)
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.olderGuestMessage)) {
             try GuestProtocol.check(5)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(8)
+            try GuestProtocol.check(9)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(6, current: 7)

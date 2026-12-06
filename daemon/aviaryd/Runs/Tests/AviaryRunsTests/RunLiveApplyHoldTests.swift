@@ -134,7 +134,30 @@ import Testing
 
         endTurn(2)
         #expect(terminal.claimTyping() == nil)
-        terminal.releaseTyping()
+        // While the typing is open, the run counts as working.
         #expect(throws: AviaryError.self) { try gate.claim(run: run, turn: 2) }
+        // Amendment C66, tier 2 (review point 4): the typing started no turn, so its release
+        // puts the gate back: idle at the end of turn 2.
+        terminal.releaseTyping()
+        #expect(gate.isIdle(run: run, turn: 2))
+        try gate.claim(run: run, turn: 2)
+        gate.release(run: run)
+
+        // A line submitted after the claim is a turn of the person: the release keeps the run
+        // working.
+        endTurn(3)
+        #expect(terminal.claimTyping() == nil)
+        clock.releaseTyping()
+        try await terminal.beforeFrame(.data([0x0D]))
+        terminal.releaseTyping()
+        #expect(!gate.isIdle(run: run, turn: 3))
+
+        // A turn that began and ended since the claim is not undone either.
+        endTurn(4)
+        #expect(terminal.claimTyping() == nil)
+        endTurn(5)
+        terminal.releaseTyping()
+        #expect(gate.isIdle(run: run, turn: 5))
+        #expect(!gate.isIdle(run: run, turn: 4))
     }
 }

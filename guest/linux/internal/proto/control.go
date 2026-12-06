@@ -611,6 +611,9 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 	case "agentExited":
 		f := newFields(members, typ, "code", "signal")
 		m, err = AgentExited{Code: f.integer("code"), Signal: f.integer("signal")}, f.err
+	case "permissionMode":
+		f := newFields(members, typ, "mode")
+		m, err = PermissionMode{Mode: f.string("mode")}, f.err
 	case "flushed":
 		f := newFields(members, typ, "token", "frozen", "synced")
 		m = Flushed{Token: f.string("token"), Frozen: f.integer("frozen"), Synced: f.boolean("synced")}

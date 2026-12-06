@@ -1247,10 +1247,18 @@ public actor GuestChannels {
             heartbeat.record(beat, now: now)
             markResponding()
         case .ready, .status, .stepResult, .manifest, .agentExited, .flushed, .contextListed,
-            .contextData, .sessionCleaned:
+            .contextData, .sessionCleaned, .permissionMode:
             // `sessionCleaned` is the answer of an image session, which is not a run VM.
             if kind == .run, case .sessionCleaned = message {
                 throw Self.refusal(.control, "\(message.typeName) from a run VM")
+            }
+            // Amendment C66, tier 2: a guest that said it speaks a protocol older than
+            // `permissionMode` cannot send one; such a message breaks its own hello.
+            if case .permissionMode = message,
+                (lastHello?.protocolNumber ?? 0) < GuestProtocol.firstPermissionModeProtocol
+            {
+                throw Self.refusal(
+                    .control, "\(message.typeName) from a guest of an older protocol")
             }
             // `agentExited`, `flushed` and the context answers are answers of a run VM. A
             // build VM has no agent, no checkpoint and no context entries. A run VM's context
@@ -1259,7 +1267,7 @@ public actor GuestChannels {
             // to no pending request.
             if kind != .run {
                 switch message {
-                case .agentExited, .flushed, .contextListed, .contextData:
+                case .agentExited, .flushed, .contextListed, .contextData, .permissionMode:
                     throw Self.refusal(.control, "\(message.typeName) from a build VM")
                 default: break
                 }

@@ -236,6 +236,22 @@ public enum SessionSettingsText {
         "Next start: " + agentPermissionMode(mode)
     }
 
+    /// The live mode the agent's hook reported last (amendment C66, tier 2).
+    public static func now(_ mode: AgentLiveMode) -> String {
+        "Now: " + mode.label
+    }
+
+    /// A live set typed its presses and no report has answered yet (amendment C66, tier 2).
+    /// It never claims the change worked.
+    public static func waiting(_ mode: AgentLiveMode) -> String {
+        "Asked for \(mode.label), waiting for the agent to confirm."
+    }
+
+    /// A live set was answered with another mode than the one asked for (review point 5).
+    public static func notTaken(_ mode: AgentLiveMode) -> String {
+        "The change did not take: the agent is in \(mode.label)."
+    }
+
     /// Why the mode shown can differ from the one the agent uses now (amendment C66).
     public static let permissionsShiftTab =
         "The agent can change its own mode with shift+tab in its terminal."
@@ -402,13 +418,41 @@ public final class SessionSettingsModel {
     public init(
         client: any RunPolicyClient, runId: String,
         catalog: AgentModelCatalog? = AgentModelCatalog.shared,
-        agentId: String? = nil, startPermissionMode: AgentPermissionMode? = nil
+        agentId: String? = nil, startPermissionMode: AgentPermissionMode? = nil,
+        permissionMode: AgentLiveMode? = nil, permissionModeAsked: AgentLiveMode? = nil
     ) {
         self.client = client
         self.runId = runId
         self.catalog = catalog
         self.agentId = agentId
         self.startPermissionMode = startPermissionMode
+        self.permissionMode = permissionMode
+        self.permissionModeAsked = permissionModeAsked
+    }
+
+    /// The live mode the agent's hook reported last (amendment C66, tier 2); nil when none
+    /// did, and the panel keeps the tier 1 wording.
+    public var permissionMode: AgentLiveMode?
+    /// The mode a live set asked for that no report answered yet.
+    public var permissionModeAsked: AgentLiveMode?
+    /// Why the last change did not move the agent's live mode; nil when it did or none was made.
+    public private(set) var liveRefusal: String?
+
+    /// The mode the last live set of this panel asked for, until the daemon's wait for it
+    /// ended.
+    private var liveAskedLast: AgentLiveMode?
+    /// The reported mode when the wait of the last live set ended on another mode than the
+    /// one asked for; nil otherwise.
+    public private(set) var liveNotTaken: AgentLiveMode?
+
+    /// Takes the live mode of a newer summary of the run. When the wait of the last live set
+    /// ended (a report, or the next turn's end) on another mode, the panel says so.
+    public func update(from run: RunSummary) {
+        permissionMode = run.permissionMode
+        permissionModeAsked = run.permissionModeAsked
+        guard run.permissionModeAsked == nil, let asked = liveAskedLast else { return }
+        liveAskedLast = nil
+        liveNotTaken = run.permissionMode.flatMap { $0 == asked ? nil : $0 }
     }
 
     /// The run's agent, for the Blocked option's title (amendment C65).
@@ -419,9 +463,15 @@ public final class SessionSettingsModel {
     /// The two permission facts the panel shows (amendment C66): what the agent was started
     /// with, when known, and what its next start takes, with the shift+tab note.
     public static func permissionFacts(
-        started: AgentPermissionMode?, next: AgentPermissionMode
+        started: AgentPermissionMode?, next: AgentPermissionMode,
+        now: AgentLiveMode? = nil, asked: AgentLiveMode? = nil,
+        notTaken: AgentLiveMode? = nil, refusal: String? = nil
     ) -> String {
         var out: [String] = []
+        if let now { out.append(SessionSettingsText.now(now)) }
+        if let asked { out.append(SessionSettingsText.waiting(asked)) }
+        if let notTaken { out.append(SessionSettingsText.notTaken(notTaken)) }
+        if let refusal { out.append(refusal) }
         if let started = SessionSettingsText.startedWith(started) { out.append(started) }
         out.append(SessionSettingsText.nextStart(next))
         out.append(SessionSettingsText.permissionsShiftTab)
@@ -643,7 +693,13 @@ public final class SessionSettingsModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            _ = try await client.setAgentPermissions(runId: runId, mode: mode)
+            let reply = try await client.setAgentPermissions(runId: runId, mode: mode)
+            liveRefusal = reply.liveRefusal
+            if let asked = reply.liveAsked {
+                permissionModeAsked = asked
+                liveAskedLast = asked
+                liveNotTaken = nil
+            }
         } catch {
             errorText = Self.describe(error, fallback: Self.changeFailed)
             return

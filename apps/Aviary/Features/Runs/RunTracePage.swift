@@ -100,7 +100,9 @@ struct RunTracePage: View {
             settings: policyClient.map {
                 SessionSettingsModel(
                     client: $0, runId: run.id, agentId: run.agentId,
-                    startPermissionMode: run.startPermissionMode)
+                    startPermissionMode: run.startPermissionMode,
+                    permissionMode: run.permissionMode,
+                    permissionModeAsked: run.permissionModeAsked)
             },
             tab: tab, changesToReview: changesToReview,
             changesTab: RunChangesTabModel(
@@ -194,6 +196,8 @@ struct RunTracePage: View {
         }
         .onAppear { feed?.show(runActive: runActive) }
         .onChange(of: PanelKey(run: run, now: now, inline: showsPanel), initial: true) {
+            // Amendment C66, tier 2: the live mode of a newer summary.
+            settings?.update(from: run)
             publishPanel()
         }
         .onDisappear { rightPanel?.clear(owner: panelOwner) }

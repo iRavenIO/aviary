@@ -852,3 +852,29 @@ the managing session may take "Weekly, Fable" to about 94%. Reading at this poin
 - Older open points: `ControlCheck` does not check the format of `agentRuleIds`
   (`GatewayWire.swift`, fails closed in Go); the token wipe in `SignInCommand.store` may clear
   only a copy; `make-package.sh` does not use `scripts/lib/sign-app.sh`.
+
+### First test fixes: closed on 6 December 2026 (newest; where it differs, this is right)
+
+- All points 1 to 22 of `docs/plans/first-test-fixes-plan.md` are built and pushed. Stage 4:
+  point 17 and 18 (C69, C70), point 19 (C71), point 20 (C72), point 8 tier 2 (C73). XPC
+  protocol 36, guest protocol 8, storage schema 10.
+- The owner tests by hand with sections 36 and 37 of `docs/owner-test-plan.md`. He runs the
+  removal and the install himself; the base image must be built again for guest protocol 8.
+- Spike S8 was not run: Vault holds no agent sign-in (`kv/platform/anthropic` is listed but
+  empty). C73 names the three guesses the live permission mode rests on.
+- Not built: the "Defaults" part of the Context page; a check that a copied stdio program
+  exists in the image; the coming features (`docs/plans/coming-features-plan.md`).
+- Test defects under load, all pass on a rerun: the AviaryCLITests hang (exit 142; candidate
+  `RawKeys.stop()` in `cli/aviary/SignInCapture.swift`); CLI tests with "daemon did not
+  answer in time"; `aProgramThatForksAllTheTimeLeavesNoMember`
+  (`apps/Aviary/Core/Tests/AgentModelCatalogTests.swift:727`, a 400 ms limit); the guest's
+  1 s repeat gap for mode reports reads the wall clock.
+- Doubts of the builders: MCP header placeholders are minted at start outside the run's
+  minter; a large agent state is read synchronously at run end; a Context page note about a
+  skipped server can attach to a same-named server of another source; added diff lines on
+  the Memory page are close to grey in dark mode; the Context page scope list uses run start
+  folders; the managed settings size bound is detected by matching error text.
+- Small older points: unused variables in `scripts/clean-reinstall.sh`; the list under
+  "First test fixes: state on 6 December 2026" above still holds for the live apply.
+- Usage at the close: about 81% of "Weekly, all models", 95% of "Weekly, Fable"; reset on
+  11 December 2026 06:00 UTC. Next work waits for the owner's test.

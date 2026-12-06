@@ -35,9 +35,20 @@ public enum GuestProtocol {
     /// the context plan); a guest of protocol 5 is still accepted and has neither, and both
     /// fields are sent only when the list is not empty. Protocol 7 adds the image session
     /// (`configureSession`, and `sessionCleaned` as the answer to `cleanImage` in a session;
-    /// premium plan E, section 1.11); a guest of protocol 6 is still accepted for builds and
-    /// runs and has no image session.
-    public static let current = 7
+    /// premium plan E, section 1.11); a guest of protocol 6 has no image session. Protocol 8
+    /// adds `permissionMode`, the agent's permission mode as a hook reported it (amendment
+    /// C66, tier 2); a guest of protocol 6 or 7 sends none and gets no `report-mode` hook, so
+    /// the panel keeps its tier 1 wording. Guests of protocol 6, 7 and 8 are accepted
+    /// (`oldestAccepted`).
+    public static let current = 8
+
+    /// The oldest guest protocol this build accepts. B13 accepts the current protocol and the
+    /// previous one; protocol 8 only adds a message the guest sends unasked, so a guest of
+    /// protocol 6, accepted before it, stays accepted for builds and runs.
+    public static let oldestAccepted = 6
+
+    /// The first protocol with `permissionMode` and the `report-mode` hook (amendment C66).
+    public static let firstPermissionModeProtocol = 8
 
     /// The first protocol with the image session (premium plan E, section 1.11).
     public static let firstImageSessionProtocol = 7
@@ -84,9 +95,12 @@ public enum GuestProtocol {
     // number decides which form applies, and a newer guest is told so instead of being refused
     // as a broken one (B13).
 
-    /// True when the host accepts `number`: the current protocol or the previous one (B13).
+    /// True when the host accepts `number`: the current protocol or the previous one (B13),
+    /// and, for this build's own current number, every protocol from `oldestAccepted` on.
     public static func accepts(_ number: Int, current: Int = GuestProtocol.current) -> Bool {
-        number >= 1 && (number == current || number == current - 1)
+        guard number >= 1, number <= current else { return false }
+        if number >= current - 1 { return true }
+        return current == GuestProtocol.current && number >= oldestAccepted
     }
 
     /// Throws unless the host accepts `number`. An older guest waits for an image rebuild.
@@ -438,6 +452,9 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     case contextListed(ContextListed)
     case contextData(ContextData)
     case sessionCleaned(SessionCleaned)
+    /// Guest protocol 8: the agent's permission mode, unasked, when it changed. Only a value
+    /// of `AgentLiveMode` decodes; any other is refused.
+    case permissionMode(AgentLiveMode)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -453,6 +470,7 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
         case .flushed: "flushed"
         case .contextListed: "contextListed"
         case .contextData: "contextData"
+        case .permissionMode: "permissionMode"
         }
     }
 }
@@ -1105,6 +1123,9 @@ extension GuestControlMessage: GuestWireMessage {
             let f = try WireFields(members, type, keys: ["code", "signal"])
             message = .agentExited(
                 AgentExited(code: try f.integer("code"), signal: try f.integer("signal")))
+        case "permissionMode":
+            let f = try WireFields(members, type, keys: ["mode"])
+            message = .permissionMode(try f.choice("mode", AgentLiveMode.self))
         case "flushed":
             let f = try WireFields(members, type, keys: ["token", "frozen", "synced"])
             message = .flushed(
@@ -1192,6 +1213,8 @@ extension GuestControlMessage: GuestWireMessage {
         case .agentExited(let exited):
             members["code"] = WireJSON.integer(exited.code)
             members["signal"] = WireJSON.integer(exited.signal)
+        case .permissionMode(let mode):
+            members["mode"] = .string(mode.rawValue)
         case .flushed(let flushed):
             members["token"] = .string(flushed.token)
             members["frozen"] = WireJSON.integer(flushed.frozen)
@@ -1263,6 +1286,9 @@ extension GuestControlMessage: GuestWireMessage {
         case .agentExited(let exited):
             try check.integer(exited.code, "code", GuestLimits.agentExitCode)
             try check.integer(exited.signal, "signal", GuestLimits.agentSignal)
+        case .permissionMode:
+            // The enum holds only known values.
+            break
         case .flushed(let flushed):
             try check.string(
                 flushed.token, "token", .identifier, GuestLimits.identifierBytes)

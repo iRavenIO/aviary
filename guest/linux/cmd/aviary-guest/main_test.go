@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -200,6 +201,48 @@ func TestHookCapOutputRunsBeforeAnySetup(t *testing.T) {
 	// Another hook name is a usage error.
 	if code := run(context.Background(), []string{"hook", "other"}, &out, &errOut); code != 2 {
 		t.Errorf("hook other: exit code %d", code)
+	}
+}
+
+// The hook report-mode runs as the agent's user too: no setup, nothing on
+// stdout or stderr, exit 0 also when the socket is missing.
+func TestReportModeHookRunsBeforeAnySetup(t *testing.T) {
+	oldStdin, oldPrepare, oldListen, oldSocket := stdin, prepare, listen, modeSocket
+	t.Cleanup(func() { stdin, prepare, listen, modeSocket = oldStdin, oldPrepare, oldListen, oldSocket })
+	prepare = func(context.Context, io.Writer) func() {
+		t.Error("the hook ran the system setup")
+		return func() {}
+	}
+	listen = func(uint32) (net.Listener, error) {
+		t.Error("the hook opened a listener")
+		return nil, errors.New("no")
+	}
+	modeSocket = t.TempDir() + "/none.sock"
+	// Negative: every outcome exits 0, so the agent's prompt hook never
+	// blocks: bad input, an empty one, a long one, a missing socket and extra
+	// arguments.
+	inputs := []string{
+		`{"permission_mode":"plan"}`, "not json", "", `{"permission_mode":"yolo"}`,
+		strings.Repeat("x", 1<<20),
+	}
+	for _, args := range [][]string{{"hook", "report-mode"}, {"hook", "report-mode", "extra", "--x"}} {
+		for _, in := range inputs {
+			stdin = strings.NewReader(in)
+			var out, errOut bytes.Buffer
+			if code := run(context.Background(), args, &out, &errOut); code != 0 ||
+				out.Len() != 0 || errOut.Len() != 0 {
+				t.Errorf("%q %.20q: exit code %d, stdout %q, stderr %q", args, in, code, out.String(), errOut.String())
+			}
+		}
+	}
+	// A socket that is a plain file, not a socket, is a send failure: still 0.
+	modeSocket = t.TempDir() + "/file"
+	if err := os.WriteFile(modeSocket, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin = strings.NewReader(`{"permission_mode":"plan"}`)
+	if code := run(context.Background(), []string{"hook", "report-mode"}, io.Discard, io.Discard); code != 0 {
+		t.Errorf("exit code %d with a file for the socket", code)
 	}
 }
 

@@ -977,11 +977,36 @@ public enum RunHostNotice: Sendable, Equatable {
     /// The linked Claude Code sign-in of this Mac ends soon and could not be read anew
     /// (premium plan ruling G5).
     case signInEndsSoon
+    /// The agent's hook reported a new permission mode (amendment C66, tier 2). The value is
+    /// one of a fixed list, so the summary holds no text of the agent's.
+    case permissionMode(AgentLiveMode)
+    /// The run reached `RunCoordinator.maxPermissionModeEvents`: further reported changes keep
+    /// the live value but write no event (amendment C66, tier 2).
+    case permissionModeUnrecorded
 
     /// The value of the event's `note` attribute.
     public var note: String {
         switch self {
         case .signInEndsSoon: "sign-in-ends-soon"
+        case .permissionMode: "permission-mode"
+        case .permissionModeUnrecorded: "permission-mode-unrecorded"
+        }
+    }
+
+    /// Who reported the fact. A permission mode comes from the agent's hook in the VM, which
+    /// the daemon does not trust; the daemon's own notices are of the host.
+    public var source: EventSource {
+        switch self {
+        case .signInEndsSoon: .hostVM
+        case .permissionMode, .permissionModeUnrecorded: .agentHook
+        }
+    }
+
+    /// The trust of the fact, as `source`.
+    public var trust: Trust {
+        switch self {
+        case .signInEndsSoon: .host
+        case .permissionMode, .permissionModeUnrecorded: .agent
         }
     }
 
@@ -990,6 +1015,10 @@ public enum RunHostNotice: Sendable, Equatable {
         switch self {
         case .signInEndsSoon:
             "The Claude Code sign-in on this Mac ends soon. Open Claude Code on this Mac once."
+        case .permissionMode(let mode):
+            "Permission mode: \(mode.label) (\(mode.rawValue)), as the agent reported it"
+        case .permissionModeUnrecorded:
+            "Further permission mode changes of this run are not recorded"
         }
     }
 }
@@ -1294,6 +1323,9 @@ public protocol RunRelay: TerminalReceiver {
     /// Amendment C47: the daemon types `frames` into the agent's terminal, with the check of
     /// `TerminalFanOut.type`. Nil when typed, else the plain reason.
     func typeCommand(_ frames: [[UInt8]]) async -> String?
+    /// The daemon's typing that `typeCommand` sent started no model request: the turn it
+    /// opened closes and the apply gate's claim is given back (review N7, amendment C66).
+    func releaseTyping()
 }
 
 extension RunRelay {
@@ -1305,6 +1337,9 @@ extension RunRelay {
     public func typeCommand(_ frames: [[UInt8]]) async -> String? {
         "The run's terminal cannot take a typed command."
     }
+
+    /// A relay that never takes the daemon's typing has nothing to release.
+    public func releaseTyping() {}
 }
 
 extension TerminalFanOut: RunRelay {

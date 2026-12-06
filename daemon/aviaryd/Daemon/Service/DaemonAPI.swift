@@ -712,8 +712,34 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             guard let run = try await services.reader.get(id) else {
                 throw Self.notFound(id.rawValue)
             }
-            return try await services.allow.setAgentPermissions(parsed.mode, run: run)
+            var answer = try await services.allow.setAgentPermissions(parsed.mode, run: run)
+            // Amendment C66, tier 2: the project file is written for the next start as before;
+            // a Running run is also asked to move its live mode.
+            if run.state == .running {
+                let live = await Self.setLivePermission(parsed.mode, run: run, services)
+                answer.liveAsked = live.asked
+                answer.liveRefusal = live.refusal
+            }
+            return answer
         }
+    }
+
+    /// The live part of `setAgentPermissions` for a Running run. Only Claude Code reports and
+    /// takes a live mode; Codex and any other agent are told the setting waits for the next
+    /// start. Spec is silent: the agent is known by its id `claude-code`.
+    static func setLivePermission(
+        _ setting: AgentPermissionMode, run: Run, _ services: ServeServices
+    ) async -> (asked: AgentLiveMode?, refusal: String?) {
+        guard run.agentId == "claude-code" else {
+            return (
+                nil,
+                "This agent has no live permission mode: the setting applies at the next start."
+            )
+        }
+        guard let target = AgentLiveMode(setting: setting) else {
+            return (nil, "This setting has no live mode: it applies at the next start.")
+        }
+        return await services.runs.setLivePermissionMode(run.id, target)
     }
 
     func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -1503,6 +1529,11 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         summary.notes = await services.notes(id)
         if run.state == .running || run.state == .paused { summary.ending = ending }
         if run.state == .paused { summary.standby = await services.runs.isStandby(id) }
+        if run.state == .running {
+            let live = await services.runs.livePermissionMode(id)
+            summary.permissionMode = live.reported
+            summary.permissionModeAsked = live.asked
+        }
         return summary
     }
 

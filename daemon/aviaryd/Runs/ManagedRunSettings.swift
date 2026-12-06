@@ -10,7 +10,9 @@ import Foundation
 // system file: `allowedMcpServers` and `allowManagedMcpServersOnly` when `run.agent.mcp.allow`
 // is set, the hook set's `hooks` when `run.agent.hookSet` names one, and `{}` when nothing is
 // set, so a file of an earlier run never stays. A guest of protocol 5 gets no system file and
-// no context entry; a hook set refuses the start with it.
+// no context entry; a hook set refuses the start with it. A guest of protocol 8 or later gets
+// the same file with the `report-mode` hook added (amendment C66, tier 2), so every Claude
+// Code run reports its permission mode; an older guest has no such command.
 
 /// Renders the drop-in file of a run's managed settings.
 public enum ManagedRunSettings {
@@ -91,6 +93,57 @@ public enum ManagedRunSettings {
         return RunSystemFile(path: path, mode: fileMode, data: bytes)
     }
 
+    // MARK: The report-mode hook (amendment C66, tier 2)
+
+    /// The guest's command that reports the agent's permission mode. It always exits 0.
+    public static let reportModeCommand = "/usr/local/libexec/aviary-guest hook report-mode"
+    /// The most seconds the agent waits for the report.
+    public static let reportModeTimeout = 5
+    /// The hook events that report: a prompt, each tool use and each turn's end. Spec is
+    /// silent: these three, so a live set is answered at the latest when the turn ends.
+    public static let reportModeEvents = ["PostToolUse", "Stop", "UserPromptSubmit"]
+    /// The run note when the report-mode hook does not fit in `maxBytes`.
+    public static let reportModeTooLongNote =
+        "The run's managed settings leave no room for the permission mode report, so the panel "
+        + "does not show the agent's live mode. Use a shorter run.agent.mcp.allow."
+
+    /// The hook set's object (`hookSet`, nil for none) with one `report-mode` hook added to
+    /// each event of `reportModeEvents` that does not run it yet. An event whose value is not
+    /// a list is left as it is. Nil when `hookSet` is not an object of the hook set's shape;
+    /// `render` refuses such a set anyway.
+    public static func addingReportMode(to hookSet: Data?) -> Data? {
+        var object: [String: Any] = [:]
+        if let hookSet {
+            guard let parsed = (try? JSONSerialization.jsonObject(with: hookSet)) as? [String: Any]
+            else { return nil }
+            object = parsed
+        }
+        guard var hooks = (object[hooksKey] ?? [String: Any]()) as? [String: Any] else {
+            return nil
+        }
+        let entry: [String: Any] = [
+            "type": "command", "command": reportModeCommand, "timeout": reportModeTimeout,
+        ]
+        for event in reportModeEvents {
+            guard var groups = (hooks[event] ?? [Any]()) as? [Any] else { continue }
+            let present = groups.contains { group in
+                guard let group = group as? [String: Any],
+                    let entries = group["hooks"] as? [Any]
+                else { return false }
+                return entries.contains {
+                    ($0 as? [String: Any])?["command"] as? String == reportModeCommand
+                }
+            }
+            if present { continue }
+            var group: [String: Any] = ["hooks": [entry]]
+            if event == "PostToolUse" { group["matcher"] = "*" }
+            groups.append(group)
+            hooks[event] = groups
+        }
+        object[hooksKey] = hooks
+        return try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+
     /// The definition's `context.files` as `configureRun` carries them (ruling S6).
     public static func contextFiles(_ context: AgentDefinition.Context?) -> [RunContextFile] {
         (context?.files ?? []).map {
@@ -128,6 +181,35 @@ extension RunAgentLaunch {
         }
         return try ManagedRunSettings.render(
             path: context?.managedSettings, allow: allow, hookSet: hookData)
+    }
+
+    /// Amendment C66, tier 2: the managed settings file with the `report-mode` hook added,
+    /// for a guest of protocol 8 or later, which has the command. Nil, with no note, when the
+    /// run has no managed settings to write (an agent with no managed settings file, such as
+    /// Codex). Nil with a note, never a refusal, when the hook does not fit in the limit.
+    /// Call it after `managedSettingsStart` took the same arguments without a refusal.
+    public func managedSettingsWithReport(
+        hookSet: String?, allow: [String]?,
+        loadHookSet: (String) throws(AviaryError) -> Data
+    ) -> (file: RunSystemFile?, note: String?) {
+        guard let path = context?.managedSettings else { return (nil, nil) }
+        var hookData: Data?
+        if let hookSet {
+            guard let data = try? loadHookSet(hookSet) else { return (nil, nil) }
+            hookData = data
+        }
+        guard let merged = ManagedRunSettings.addingReportMode(to: hookData) else {
+            return (nil, nil)
+        }
+        do {
+            let file = try ManagedRunSettings.render(path: path, allow: allow, hookSet: merged)
+            return (file, nil)
+        } catch {
+            guard error.code == .configInvalid,
+                error.message.hasPrefix("The run's managed settings are ")
+            else { return (nil, nil) }
+            return (nil, ManagedRunSettings.reportModeTooLongNote)
+        }
     }
 }
 

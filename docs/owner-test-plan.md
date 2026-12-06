@@ -1925,8 +1925,7 @@ Not verified by the build:
 ## 36. The fixes of your first test (6 December 2026)
 
 Install first: section 35, step 1 and 2. Steps 3 to 6 of section 35 are out of date: Setup now
-builds no image and has a "Connect agents" step. Points 17 to 20 of your list are not in this
-build.
+builds no image and has a "Connect agents" step. Points 17 to 20 and the live permission mode are in section 37.
 
 | # | Step | Expected |
 |---|------|----------|
@@ -1957,4 +1956,42 @@ Not verified by the build (tests ran against fakes only):
 - Apply at a turn end with a real agent: whether the turn end and the start of the next turn
   reach the daemon in time.
 - A submitted line that starts no turn keeps Apply off until the next turn ends (known limit).
-- Live sync of the permission mode (point 8) waits for a trial in a VM with a real agent.
+- Live sync of the permission mode (point 8): see section 37.
+
+## 37. Points 17 to 20 and the live permission mode (6 December 2026)
+
+Install the newest disk image first (section 35, step 1 and 2). The base image must be built
+again by this build: the live permission mode needs the new guest program. An older image
+still starts a run, without the live mode.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | In a run's settings choose the model "Auto" and start a run with a prompt. | The run starts. Its settings and one "advisor" event name the model Aviary picked and why. The model does not change inside the run (point 17). |
+| 2 | Open the context size control of a project. | Three choices: "Agent default", "Aviary decides (from the last run)" and a number. For Codex it says "Not available for this agent" (point 18). |
+| 3 | Open the Context page in the sidebar. | The MCP servers of this Mac show per source (Claude Code, Codex), names only, no secret. Each has a way: off, copy or connect (point 19). |
+| 4 | Set one http MCP server to "copy" and start a run. In the agent run `/mcp`. | The server is listed and answers. Its header is not readable inside the VM. |
+| 5 | Set an MCP server that listens on this Mac's loopback to "connect", start a run with network mode `agent-mcp`, and use the server from the agent. | The agent reaches it. The run's Network tab shows the exchanges under rule `mac-loopback-<port>`. In any other network mode the server is not reachable. |
+| 6 | Run `aviary mcp list`, then `aviary mcp set <name> off`. | The list matches the page. The server is gone from the next run. |
+| 7 | Open the Memory page after a run in which the agent wrote memory. | The project's agent memory shows, read-only (point 20). |
+| 8 | Link two projects on the Memory page and confirm each. Start a run in one, let the agent write memory, end the run. | A proposal shows on the Memory page. Accept writes it to the shared notebook; Refuse drops it; Undo takes an accepted one back. |
+| 9 | Start a run in the other linked project. | The agent sees the notebook as a read-only copy (only on Aviary's base image). |
+| 10 | Run `aviary memory list`, `aviary memory proposals`. | They match the page. |
+| 11 | Start a Claude Code run with no permission flag and send one prompt. | The run's settings show "Now: Allow all" (or the mode the agent reports) beside "Started with" and "Next start" (point 8). |
+| 12 | In the terminal press shift+tab once. Send a prompt. | "Now" follows the mode shown in the terminal, and one "Permission mode" event is in the trace. |
+| 13 | While the agent is idle, choose another mode in the run's settings. | The page says it waits for the agent to confirm, then shows the mode the agent reports. The terminal shows the same mode. |
+| 14 | Choose another mode while the agent works. | Refused with a short text. Nothing is typed. |
+| 15 | Start a run without the skip flag (mode "Ask") and choose "Allow all" live. | Refused: the mode is not in this session's cycle. It applies at the next start. |
+| 16 | Do step 13 for a Codex run. | Refused: "applies at the next start". |
+
+Not verified by the build (tests ran against fakes only):
+
+- Every step above in the running app, with a real VM, a real agent and a real daemon.
+- The real `~/.claude.json` and `~/.codex/config.toml` (their shapes come from fixtures), a
+  real MCP server, and a real run end with memory.
+- Step 11 to 13 rest on three guesses about Claude Code that no trial checked: the hook input
+  carries `permission_mode` (also at Stop), the shift+tab cycle is Ask, Accept edits, Plan
+  (then Allow all only with the skip flag), and a press while idle changes the mode. If "Now"
+  never shows, the first guess is wrong; if step 13 ends in another mode than you chose, the
+  second is. Please tell the managing session which.
+- Not built: the "Defaults" part of the Context page; a check that a copied stdio program
+  exists in the image.

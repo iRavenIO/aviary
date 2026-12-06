@@ -249,7 +249,9 @@ struct SessionSettingsView: View {
             out[SessionSettingsText.permissionsKey] =
                 SessionSettingsText.permissionsHelp + "\n"
                 + SessionSettingsModel.permissionFacts(
-                    started: model.startPermissionMode, next: policy.agentPermissionMode)
+                    started: model.startPermissionMode, next: policy.agentPermissionMode,
+                    now: model.permissionMode, asked: model.permissionModeAsked,
+                    notTaken: model.liveNotTaken, refusal: model.liveRefusal)
         }
         return out
     }

@@ -163,6 +163,16 @@ final class RunSession {
     let inbox: RunInbox
 
     var phase: Phase
+    /// Amendment C66, tier 2: the agent's permission mode as its last hook reported it, and
+    /// the mode a live set asked for that no report has answered yet.
+    var permissionMode: AgentLiveMode?
+    var permissionModeAsked: AgentLiveMode?
+    /// The standby clock's count of ended turns when the live set typed: the wait ends at the
+    /// next turn end even when no report comes.
+    var permissionModeAskedTurns: Int?
+    /// The "Permission mode" events written for this run, bounded by
+    /// `RunCoordinator.maxPermissionModeEvents`.
+    var permissionModeEvents = 0
     var pendingDecision: RunImageDecision?
     var warnings: [String] = []
     /// The arguments that resume an earlier run, already checked (ruling E81). Empty for a fresh run.
@@ -183,6 +193,11 @@ final class RunSession {
     /// The rendered managed settings file (context plan, rulings S2, S3). Nil when the
     /// definition names none. Sent only to a guest of protocol 6 or later.
     var managedFile: RunSystemFile?
+    /// Amendment C66, tier 2: `managedFile` with the `report-mode` hook, for a guest of
+    /// protocol 8 or later; nil when the run has none or the hook does not fit.
+    var managedFileWithReport: RunSystemFile?
+    /// The note when the hook did not fit; given once, when a guest of protocol 8 configures.
+    var managedReportNote: String?
     /// The notebook text of the pair's memory links (design C72). Nil without a link.
     var memoryNotebook: (text: String, cut: Bool)?
     /// True once the copy's note (design C72) was given, at start or, for a queued run, at

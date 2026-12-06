@@ -14,6 +14,8 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
     private(set) var permissions: [AgentPermissionMode] = []
     private(set) var agentModelCalls: [(model: String?, effort: String?)] = []
     private(set) var reads = 0
+    /// The live mode the daemon's reply says it asked for (amendment C66, tier 2).
+    var liveAsked: AgentLiveMode?
 
     init(_ policy: RunPolicyReply) { self.policy = policy }
 
@@ -52,7 +54,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
             if let refusal { throw refusal }
             permissions.append(mode)
             policy.agentPermissionMode = mode
-            return SetAgentPermissionsReply(runId: runId, mode: mode)
+            return SetAgentPermissionsReply(runId: runId, mode: mode, liveAsked: liveAsked)
         }
     }
 

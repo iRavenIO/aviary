@@ -31,6 +31,16 @@ protocol RunControlling: Sendable {
     func typeContextCommand(
         _ id: RunID, _ command: ContextCommand
     ) async throws(AviaryError) -> TypeContextCommandReply
+    /// Amendment C66, tier 2: the live mode the agent's hook reported and the mode a live set
+    /// waits for; both nil for a run that is not live.
+    func livePermissionMode(_ id: RunID) async -> (
+        reported: AgentLiveMode?, asked: AgentLiveMode?
+    )
+    /// Amendment C66, tier 2: shift+tab presses toward `target`; the mode asked for, or the
+    /// plain reason nothing was typed.
+    func setLivePermissionMode(_ id: RunID, _ target: AgentLiveMode) async -> (
+        asked: AgentLiveMode?, refusal: String?
+    )
     /// Rulings S6, S9: the context entries of a Running run, each with the guest's listing.
     func contextFiles(runId id: RunID) async throws(AviaryError) -> ContextFilesReply
     /// Rulings S6, S7, S9: the start of one file of a context entry of a Running run.
@@ -50,6 +60,16 @@ extension RunControlling {
     }
 
     func isStandby(_ id: RunID) async -> Bool { false }
+
+    /// A run control with no reports knows no live mode.
+    func livePermissionMode(_ id: RunID) async -> (
+        reported: AgentLiveMode?, asked: AgentLiveMode?
+    ) { (nil, nil) }
+
+    /// A run control that cannot type never types.
+    func setLivePermissionMode(_ id: RunID, _ target: AgentLiveMode) async -> (
+        asked: AgentLiveMode?, refusal: String?
+    ) { (nil, "The run cannot take the keys, so the setting applies at the next start.") }
 
     /// A run control that cannot type never types.
     func typeContextCommand(

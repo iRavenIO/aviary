@@ -72,6 +72,12 @@ spend 1 to 3 points of "Weekly, Fable" on it, so its turns stay few and each bui
 a group of tasks. The coming features (`docs/plans/coming-features-plan.md`) are not part
 of this.
 
+Point 8 (owner, 6 December 2026): the owner was told that "Weekly, Fable" was at 93% and that
+the live permission sync (point 8, tier 2) was left. He asked in words for it to be done to
+the end. The managing session reads that as leave to pass the Fable mark for point 8 and for
+closing the plan (gate, installer, test plan, handover). The 85% mark of "Weekly, all models"
+stays.
+
 Phase G (owner, 5 December 2026): after phase F, one phase that looks for graphic faults and
 fixes them (`docs/plans/premium-plan.md`, phase G). The second full gate and the signed
 package come after it.

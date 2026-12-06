@@ -1639,3 +1639,39 @@ Storage schema 10 (`memory_links`, `memory_proposals`). XPC protocol 35.
 
 Not exercised: a real VM, a real run end with a real agent's memory, the real daemon and the
 app on screen.
+
+### C73. Live permission mode of the agent (ruling C66, tier 2; first test, point 8)
+
+The run's page shows the permission mode the agent is in now, and a change in the page
+reaches a running Claude Code agent.
+
+- The guest has `aviary-guest hook report-mode`. It reads the hook input (bounded), takes
+  `permission_mode` and sends it to the daemon. It accepts only `default`, `acceptEdits`,
+  `plan` and `bypassPermissions`. Anything else sends nothing. It always exits 0, so it
+  never blocks the agent. Guest protocol 8; a guest of protocol 6 or 7 still starts a run,
+  without the report.
+- The daemon registers this one hook for every Claude Code run on a guest of protocol 8 or
+  later, also when `run.agent.hookSet` is `none`. It is left out silently when the run has
+  no managed settings to write, and with a run note when the settings would pass their size
+  bound. Codex gets nothing.
+- The daemon keeps the reported mode in the run's summary and writes a "Permission mode"
+  event when it changes. The events are marked as the agent's word, at most 64 per run, then
+  one event that says further changes are not recorded. A report from a stopped run, from a
+  guest of protocol 7 or lower, or with a value outside the four modes is refused. A report
+  never changes the project file or the mode of the next start.
+- A live set types only shift+tab (`ESC [ Z`), at most 3 presses, only while the agent is
+  idle, counted from the last reported mode along the cycle `default`, `acceptEdits`, `plan`
+  and, only when the session started with the skip flag, `bypassPermissions`. The daemon
+  never says the set worked: the page shows "waiting for the agent to confirm" until the
+  next report or turn end, then the mode the agent reports. Refused: while a turn runs,
+  before any report, while an earlier set still waits, a mode outside this session's cycle,
+  and Codex ("applies at the next start"). The project file is still written for the next
+  start.
+
+XPC protocol 36. Guest protocol 8.
+
+Not verified in a VM (spike S8 was not run, since no agent sign-in is in Vault): that the
+hook input carries `permission_mode` at every hook, also at Stop; the order of the shift+tab
+cycle with and without the skip flag; that a press while idle changes the mode. When one of
+these is wrong the page shows the tier 1 wording or the mode the agent really reports; it
+never types more or other bytes.

@@ -222,6 +222,9 @@ func New(cfg Config) (*Agent, error) {
 			a.logf("agent exited: code %d, signal %d", e.Code, e.Signal)
 			a.reply(e)
 		})
+		// permissionMode is unasked, like agentExited; the runner sends
+		// only a known value, and only when it changed.
+		cfg.Run.OnMode(func(m proto.PermissionMode) { a.reply(m) })
 	}
 	if a.steps == nil {
 		a.steps = &provision.Runner{}

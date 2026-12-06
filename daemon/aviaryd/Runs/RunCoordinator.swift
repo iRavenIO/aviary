@@ -359,6 +359,16 @@ public actor RunCoordinator {
             loadHookSet: { (set: String) throws(AviaryError) -> Data in
                 try agents.hookSet(agentId: agentId, set: set)
             })
+        // Amendment C66, tier 2: the same file with the report-mode hook, for a guest that has
+        // the command. Never a refusal.
+        let managedReport =
+            managedFile == nil
+            ? (file: nil, note: nil)
+            : launch.managedSettingsWithReport(
+                hookSet: config.agentHookSet, allow: mcpAllow,
+                loadHookSet: { (set: String) throws(AviaryError) -> Data in
+                    try agents.hookSet(agentId: agentId, set: set)
+                })
         // E81: every refusal comes before a run exists.
         let resume = try await resumeCheck(request, project: project, launch: launch)
         // A rule the gateway cannot take is refused before a run exists.
@@ -399,6 +409,8 @@ public actor RunCoordinator {
         session.mcpFile = mcp.file
         session.hostMcp = hostNetwork
         session.managedFile = managedFile
+        session.managedFileWithReport = managedReport.file
+        session.managedReportNote = managedReport.note
         // Design C72: the notebook of the pair's links, as a read-only copy. A failure to read
         // it does not stop the run; it is noted.
         let memory = await parts.memoryNotebook(project.id, request.agentId)
@@ -806,7 +818,7 @@ public actor RunCoordinator {
         }
         // Review N7: `/clear` sends no model request, so the turn its typing opened would
         // block Pause until it expires. It ends here.
-        if command == .clear { s.standby?.releaseTyping() }
+        if command == .clear { terminal.relay.releaseTyping() }
         return TypeContextCommandReply(typed: true)
     }
 
@@ -2061,6 +2073,11 @@ public actor RunCoordinator {
                 case .contextListed, .contextData:
                     self.contextAnswer(id, message)
                     continue
+                // Amendment C66, tier 2: a mode report is never one of the run's events, so
+                // no wait of the run reads it as an unexpected message.
+                case .permissionMode(let mode):
+                    await self.permissionModeReported(id, mode)
+                    continue
                 default: break
                 }
                 guard inbox.postGuest(message) else {
@@ -2308,7 +2325,7 @@ public actor RunCoordinator {
             forwardPorts: forwardPorts(s),
             // Ruling S1: a guest before protocol 6 gets neither field; stage 2 still holds.
             systemFiles: sendsSystemFiles(s)
-                ? (s.managedFile.map { [$0] } ?? []) + memoryCopy(s).system : [],
+                ? (managedFile(s).map { [$0] } ?? []) + memoryCopy(s).system : [],
             contextFiles: sendsContextFiles(s)
                 ? ManagedRunSettings.contextFiles(s.launch.context) : [])
     }
@@ -2316,7 +2333,7 @@ public actor RunCoordinator {
     /// Design C72: the read-only notebook copy of a linked pair.
     private func memoryCopy(_ s: RunSession) -> (system: [RunSystemFile], home: [RunHomeFile]) {
         let copy = RunMemoryCopy.files(
-            agentId: s.request.agentId, notebook: s.memoryNotebook, managed: s.managedFile,
+            agentId: s.request.agentId, notebook: s.memoryNotebook, managed: managedFile(s),
             systemFiles: sendsSystemFiles(s), ownImage: RunMemoryCopy.isOwnImage(s.image?.id))
         // A run that was queued for its image gets the copy's note now.
         if !s.memoryCopyNoted, let text = copy.note {
@@ -2324,6 +2341,21 @@ public actor RunCoordinator {
             restoreNote(s, text)
         }
         return (copy.system, copy.home)
+    }
+
+    /// The managed settings file this run's guest gets. Amendment C66, tier 2: a guest of
+    /// protocol 8 or later gets the file with the `report-mode` hook; an older guest has no
+    /// such command (it would exit 2, and a prompt hook that exits 2 blocks every prompt), so
+    /// it gets the file without it.
+    private func managedFile(_ s: RunSession) -> RunSystemFile? {
+        guard (guestProtocols[s.id] ?? 0) >= GuestProtocol.firstPermissionModeProtocol else {
+            return s.managedFile
+        }
+        if let text = s.managedReportNote {
+            s.managedReportNote = nil
+            restoreNote(s, text)
+        }
+        return s.managedFileWithReport ?? s.managedFile
     }
 
     /// Ruling S1: `systemFiles` reach a guest of protocol 6 or later only.
@@ -3060,4 +3092,116 @@ enum StateIO {
 private struct LoadBox: @unchecked Sendable {
     let load: AgentStateLoad
     init(_ load: AgentStateLoad) { self.load = load }
+}
+
+// Amendment C66, tier 2 (first test fixes plan, point 8, tasks P3 and P4): the agent's live
+// permission mode. The guest's hook reports the mode; the daemon keeps the last value of a
+// Running run and writes one trace event per change. A live set types shift+tab presses into
+// the agent's terminal while it is idle and never claims the change worked: the next report
+// shows what the agent did.
+
+extension RunCoordinator {
+    /// The most "Permission mode" events one run writes. The guest is not trusted: a hostile
+    /// one could switch modes without end. After the bound the live value still follows the
+    /// reports and one last event says further changes are not recorded.
+    public static let maxPermissionModeEvents = 64
+
+    /// A report of the guest's hook. A run that is not live (no session, or one that is ending)
+    /// is ignored. A value equal to the last one writes nothing, so a flood of reports writes
+    /// one event per change, at most `maxPermissionModeEvents` and the last notice. Any report,
+    /// also one that repeats the old mode, answers a live set that waits: the panel shows the
+    /// reported mode, whatever it is.
+    func permissionModeReported(_ id: RunID, _ mode: AgentLiveMode) async {
+        guard let s = sessions[id], s.phase < .ending else { return }
+        s.permissionModeAsked = nil
+        s.permissionModeAskedTurns = nil
+        guard s.permissionMode != mode else { return }
+        s.permissionMode = mode
+        let written = s.permissionModeEvents
+        guard written <= Self.maxPermissionModeEvents else { return }
+        s.permissionModeEvents = written + 1
+        let notice: RunHostNotice =
+            written < Self.maxPermissionModeEvents
+            ? .permissionMode(mode) : .permissionModeUnrecorded
+        try? await parts.records.recordHostNotice(id, notice)
+    }
+
+    /// The live mode of a Running run and the mode a live set waits for. Both nil for a run
+    /// that is not live. A wait ends when a turn ended since the live set typed.
+    public func livePermissionMode(_ id: RunID) -> (
+        reported: AgentLiveMode?, asked: AgentLiveMode?
+    ) {
+        guard let s = sessions[id], s.phase < .ending else { return (nil, nil) }
+        endStalePermissionWait(s)
+        return (s.permissionMode, s.permissionModeAsked)
+    }
+
+    /// Clears the mode a live set waits for once a turn ended after its presses: the presses
+    /// did nothing the hook could report, so the panel stops saying "waiting".
+    private func endStalePermissionWait(_ s: RunSession) {
+        guard s.permissionModeAsked != nil, let at = s.permissionModeAskedTurns,
+            let standby = s.standby, standby.turnsEnded > at
+        else { return }
+        s.permissionModeAsked = nil
+        s.permissionModeAskedTurns = nil
+    }
+
+    /// The words of a live set refused while an earlier one waits for its report.
+    public static let permissionWaitRefusal =
+        "Waiting for the agent to confirm the last change, so its live mode was not changed. "
+        + "Try again after the agent's next turn."
+
+    /// Types the shift+tab presses that move the agent's live mode from its last reported
+    /// mode to `target`. Returns the mode asked for, or the plain reason nothing was typed.
+    /// Only the bytes `ESC [ Z` are typed, at most `AgentLiveMode.maxPresses` presses, and
+    /// only when the run's terminal gate takes the daemon's typing: no turn open, no unsent
+    /// input, no apply in progress (`TerminalFanOut.type`, which asks the standby clock and
+    /// the turn gate of amendment C68).
+    public func setLivePermissionMode(_ id: RunID, _ target: AgentLiveMode) async -> (
+        asked: AgentLiveMode?, refusal: String?
+    ) {
+        guard let s = sessions[id], s.phase == .running, !stoppingRuns.contains(id),
+            !endWorkRuns.contains(id)
+        else { return (nil, "The run is not Running, so the setting applies at the next start.") }
+        guard !s.onStandby, s.standbyPause == nil, !pausedRuns.contains(id) else {
+            return (nil, "The run is paused, so its live mode was not changed.")
+        }
+        // Two sets with no report between would both count presses from the same old mode
+        // and could land on a mode nobody asked for.
+        endStalePermissionWait(s)
+        guard s.permissionModeAsked == nil else { return (nil, Self.permissionWaitRefusal) }
+        guard let from = s.permissionMode else {
+            return (
+                nil,
+                "The agent has not reported its mode yet, so its live mode was not changed. "
+                    + "The setting applies at the next start."
+            )
+        }
+        // Not verified in a VM: bypass is in the cycle only when the session started with the
+        // skip flag, that is with the setting on and the agent's skip arguments added.
+        let bypass = s.config.skipPermissions && !s.launch.skipPermissionsArgs.isEmpty
+        guard
+            let presses = AgentLiveMode.presses(from: from, to: target, bypassInCycle: bypass)
+        else {
+            return (
+                nil,
+                "\(target.label) is not in this session's shift+tab cycle: the agent started "
+                    + "without Allow all. It applies at the next start."
+            )
+        }
+        if presses == 0 { return (nil, nil) }
+        guard presses <= AgentLiveMode.maxPresses, let terminal = s.terminal else {
+            return (nil, "The run's terminal cannot take the keys.")
+        }
+        let frames = Array(repeating: AgentLiveMode.shiftTab, count: presses)
+        if let reason = await terminal.relay.typeCommand(frames) {
+            return (nil, "The live mode was not changed: \(reason)")
+        }
+        // Shift+tab sends no model request, so the turn its typing opened ends here (as for
+        // `/clear`, review N7). The relay's gate also gives back the apply gate's claim.
+        terminal.relay.releaseTyping()
+        s.permissionModeAsked = target
+        s.permissionModeAskedTurns = s.standby?.turnsEnded
+        return (target, nil)
+    }
 }

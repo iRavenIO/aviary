@@ -792,6 +792,63 @@ public enum AgentPermissionMode: String, Codable, Sendable, Equatable, CaseItera
     case skip
 }
 
+/// The agent's live permission mode as one of its hooks reported it (amendment C66, tier 2;
+/// guest protocol 8, XPC protocol 36). The raw values are Claude Code's own words in the hook
+/// input's `permission_mode`. Not verified in a VM: these four values (spike S8 was not run);
+/// any other value is refused by the guest and by the daemon.
+public enum AgentLiveMode: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+    case `default`
+    case acceptEdits
+    case plan
+    case bypassPermissions
+
+    /// The live mode a setting of the panel asks for: ask is `default`, skip is
+    /// `bypassPermissions`. Nil for `acceptEdits`, which the panel does not offer.
+    public init?(setting: AgentPermissionMode) {
+        switch setting {
+        case .ask: self = .default
+        case .skip: self = .bypassPermissions
+        case .acceptEdits: return nil
+        }
+    }
+
+    /// The words the panel shows.
+    public var label: String {
+        switch self {
+        case .default: "Ask"
+        case .acceptEdits: "Accept edits"
+        case .plan: "Plan"
+        case .bypassPermissions: "Allow all"
+        }
+    }
+
+    /// The most shift+tab presses one live set types.
+    public static let maxPresses = 3
+
+    /// The bytes of one shift+tab press: `ESC [ Z`, the only bytes a live set types.
+    public static let shiftTab: [UInt8] = [0x1B, 0x5B, 0x5A]
+
+    /// The shift+tab cycle of a session. Not verified in a VM: Claude Code moves `default`,
+    /// `acceptEdits`, `plan`, then `bypassPermissions` only when the session started with
+    /// the skip flag, then `default` again.
+    public static func cycle(bypassInCycle: Bool) -> [AgentLiveMode] {
+        bypassInCycle
+            ? [.default, .acceptEdits, .plan, .bypassPermissions] : [.default, .acceptEdits, .plan]
+    }
+
+    /// The presses from `from` to `to` in the cycle, nil when either is not in it. Zero when
+    /// they are the same mode.
+    public static func presses(from: AgentLiveMode, to: AgentLiveMode, bypassInCycle: Bool)
+        -> Int?
+    {
+        let cycle = cycle(bypassInCycle: bypassInCycle)
+        guard let a = cycle.firstIndex(of: from), let b = cycle.firstIndex(of: to) else {
+            return nil
+        }
+        return (b - a + cycle.count) % cycle.count
+    }
+}
+
 /// `setNetworkMode`: switch a live run's network mode for the run only.
 public struct SetNetworkModeRequest: Codable, Sendable, Equatable {
     public var runId: String
@@ -828,11 +885,24 @@ public struct SetAgentPermissionsReply: Codable, Sendable, Equatable {
     public var runId: String
     public var mode: AgentPermissionMode
     public var fixedByOpenMode: Bool
+    /// Amendment C66, tier 2: for a Running run, the mode shift+tab presses asked the agent
+    /// for. It never claims the change worked: the agent confirms it at its next hook, and
+    /// `RunSummary.permissionMode` shows what it reported. Nil when nothing was typed.
+    /// Protocol 36.
+    public var liveAsked: AgentLiveMode?
+    /// Why the live mode was not changed now; the setting still applies at the next start.
+    /// Nil when presses were typed or the run is not Running. Protocol 36.
+    public var liveRefusal: String?
 
-    public init(runId: String, mode: AgentPermissionMode, fixedByOpenMode: Bool = false) {
+    public init(
+        runId: String, mode: AgentPermissionMode, fixedByOpenMode: Bool = false,
+        liveAsked: AgentLiveMode? = nil, liveRefusal: String? = nil
+    ) {
         self.runId = runId
         self.mode = mode
         self.fixedByOpenMode = fixedByOpenMode
+        self.liveAsked = liveAsked
+        self.liveRefusal = liveRefusal
     }
 }
 

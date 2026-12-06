@@ -32,6 +32,26 @@ public final class LiveApplyGate: Sendable {
         var endedTurn: Int?
         var applying = false
         var waiters: [@Sendable () -> Void] = []
+        /// Counts every change of `working` by a turn or by input, so an undo of the daemon's
+        /// typing (`undoInput`) applies only when nothing happened since its claim.
+        var epoch = 0
+    }
+
+    /// The state of a run before the daemon's typing marked it working (amendment C66, tier
+    /// 2): `undoInput` puts it back when the typing started no turn.
+    public struct InputClaim: Sendable, Equatable {
+        let working: Bool
+        let endedTurn: Int?
+        let epoch: Int
+    }
+
+    /// The outcome of `claimTypedInput`.
+    public enum InputClaimOutcome: Sendable, Equatable {
+        /// An apply holds the gate: nothing changed.
+        case refused
+        /// The run counts as working from now; the claim undoes it, nil for a run the gate
+        /// does not know.
+        case claimed(InputClaim?)
     }
 
     private let state = Mutex<[RunID: RunState]>([:])
@@ -46,6 +66,7 @@ public final class LiveApplyGate: Sendable {
             var s = all[run] ?? RunState()
             s.working = true
             s.endedTurn = nil
+            s.epoch += 1
             all[run] = s
         }
     }
@@ -56,6 +77,7 @@ public final class LiveApplyGate: Sendable {
         state.withLock { all in
             guard var s = all[run] else { return }
             s.working = false
+            s.epoch += 1
             all[run] = s
         }
     }
@@ -157,6 +179,7 @@ public final class LiveApplyGate: Sendable {
                     if submitting {
                         s.working = true
                         s.endedTurn = nil
+                        s.epoch += 1
                         all[run] = s
                     }
                     return true
@@ -187,13 +210,36 @@ public final class LiveApplyGate: Sendable {
     /// the run counts as working from now. Returns false, and changes nothing, while an apply
     /// holds the gate.
     public func claimInput(run: RunID) -> Bool {
+        claimTypedInput(run: run) != .refused
+    }
+
+    /// As `claimInput`, and returns what `undoInput` needs to put the run back.
+    public func claimTypedInput(run: RunID) -> InputClaimOutcome {
         state.withLock { all in
-            guard var s = all[run] else { return true }
-            if s.applying { return false }
+            guard var s = all[run] else { return .claimed(nil) }
+            if s.applying { return .refused }
+            let claim = InputClaim(working: s.working, endedTurn: s.endedTurn, epoch: s.epoch + 1)
             s.working = true
             s.endedTurn = nil
+            s.epoch += 1
             all[run] = s
-            return true
+            return .claimed(claim)
+        }
+    }
+
+    /// Amendment C66, tier 2 (review point 4): the daemon's typing started no turn (shift+tab,
+    /// `/clear`, a failed send), so the run goes back to its state before `claim`: idle at the
+    /// end of the same turn when it was. Nothing changes when a turn, an input or another
+    /// typing came since the claim.
+    public func undoInput(run: RunID, _ claim: InputClaim) {
+        state.withLock { all in
+            guard var s = all[run], s.epoch == claim.epoch, s.working, s.endedTurn == nil else {
+                return
+            }
+            s.working = claim.working
+            s.endedTurn = claim.endedTurn
+            s.epoch += 1
+            all[run] = s
         }
     }
 

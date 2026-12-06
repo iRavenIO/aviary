@@ -299,6 +299,13 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// not the agent's live mode: the agent can change its own mode (shift+tab). Nil for a run
     /// recorded before protocol 29, and in a reply without the key. Protocol 29.
     public var startPermissionMode: AgentPermissionMode?
+    /// The agent's live permission mode as its last hook reported it (amendment C66, tier 2).
+    /// Nil when no report came: an agent without the hook, a guest older than protocol 8, a
+    /// run that is not Running, or a reply without the key. Protocol 36.
+    public var permissionMode: AgentLiveMode?
+    /// The mode a live set asked for with shift+tab and that no report has confirmed yet. Nil
+    /// when none waits. Protocol 36.
+    public var permissionModeAsked: AgentLiveMode?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -312,9 +319,12 @@ public struct RunSummary: Codable, Sendable, Equatable {
         diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
         diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil,
         standby: Bool? = nil, resumeOf: String? = nil, networkMode: NetworkMode? = nil,
-        startPermissionMode: AgentPermissionMode? = nil
+        startPermissionMode: AgentPermissionMode? = nil, permissionMode: AgentLiveMode? = nil,
+        permissionModeAsked: AgentLiveMode? = nil
     ) {
         self.startPermissionMode = startPermissionMode
+        self.permissionMode = permissionMode
+        self.permissionModeAsked = permissionModeAsked
         self.standby = standby
         self.resumeOf = resumeOf
         self.networkMode = networkMode
@@ -342,7 +352,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
         case outputFolder, notes, ending, title, pinned
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
-        case resumeOf, networkMode, startPermissionMode
+        case resumeOf, networkMode, startPermissionMode, permissionMode, permissionModeAsked
     }
 
     public init(from decoder: any Decoder) throws {
@@ -372,6 +382,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
         // As `networkMode`: a mode this version does not know reads as absent.
         startPermissionMode =
             (try? c.decodeIfPresent(AgentPermissionMode.self, forKey: .startPermissionMode)) ?? nil
+        permissionMode =
+            (try? c.decodeIfPresent(AgentLiveMode.self, forKey: .permissionMode)) ?? nil
+        permissionModeAsked =
+            (try? c.decodeIfPresent(AgentLiveMode.self, forKey: .permissionModeAsked)) ?? nil
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

@@ -42,7 +42,14 @@ final class FakeRecords: RunRecords, Sendable {
     /// The host events recorded, by summary, in order.
     let hostSummaries = Mutex<[String]>([])
 
+    /// The daemon's notices recorded, in order (amendment C66, tier 2: the permission mode).
+    let hostNotices = Mutex<[RunHostNotice]>([])
+
     init(log: CallLog) { self.log = log }
+
+    func recordHostNotice(_ id: RunID, _ notice: RunHostNotice) async throws(AviaryError) {
+        hostNotices.withLock { $0.append(notice) }
+    }
 
     func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {
         hostEvents.withLock { $0.append(event.name) }

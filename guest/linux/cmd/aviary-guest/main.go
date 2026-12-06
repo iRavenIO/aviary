@@ -46,6 +46,9 @@ var ports = []uint32{proto.PortControl, proto.PortTerminal, proto.PortEvents, pr
 // stdin is the input of a hook command. Tests replace it.
 var stdin io.Reader = os.Stdin
 
+// modeSocket is where the hook report-mode sends the mode. Tests replace it.
+var modeSocket = hook.ModeSocket
+
 // prepare readies the system before the channels open. Tests replace it.
 var prepare = prepareSystem
 
@@ -62,6 +65,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// the banner and before any root-only setup (vsock, disk, mounts).
 	case len(args) == 2 && args[0] == "hook" && args[1] == "cap-output":
 		return hook.CapOutput(stdin, stdout)
+	// report-mode exits 0 for every outcome, extra arguments too: a prompt
+	// hook that exits 2 would block every prompt of the agent.
+	case len(args) >= 2 && args[0] == "hook" && args[1] == "report-mode":
+		return hook.ReportMode(stdin, modeSocket)
 	// The child of a context read runs as the agent's user (ruling S8); it is
 	// matched first for the same reason.
 	case len(args) == 1 && args[0] == runvm.ContextCommand:
@@ -70,7 +77,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, banner())
 		return 0
 	case len(args) > 0:
-		_, _ = fmt.Fprintf(stderr, "usage: %s [--version | hook cap-output | context-read]\n", name)
+		_, _ = fmt.Fprintf(stderr, "usage: %s [--version | hook cap-output | hook report-mode | context-read]\n", name)
 		return 2
 	}
 	_, _ = fmt.Fprintln(stdout, banner())

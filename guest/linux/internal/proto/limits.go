@@ -45,8 +45,9 @@ const (
 // (rulings S1, S6, S7 of the context plan); both fields are sent only when the
 // list is not empty. Protocol 7 adds the image session: configureSession,
 // and sessionCleaned as the answer to cleanImage in a session (premium plan
-// E, section 1.11).
-const ProtocolNumber = 7
+// E, section 1.11). Protocol 8 adds permissionMode, the agent's permission mode
+// as a hook reported it (first test fixes plan, point 8, task P2).
+const ProtocolNumber = 8
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //

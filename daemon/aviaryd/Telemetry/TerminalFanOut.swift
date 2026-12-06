@@ -389,6 +389,13 @@ public final class TerminalFanOut: TerminalReceiver, Sendable {
         return failure
     }
 
+    /// Review N7 and amendment C66, tier 2: the daemon's typing that `type` sent started no
+    /// model request (`/clear`, shift+tab). The standby gate closes the turn it opened and
+    /// gives back the apply gate's claim.
+    public func releaseTyping() {
+        standby?.releaseTyping()
+    }
+
     /// A terminal's frame is about to go to the guest: it waits while the daemon types, then
     /// counts as under way until `frameDone`.
     fileprivate func admitFrame() async {
