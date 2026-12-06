@@ -187,4 +187,8 @@ public enum ModelPickReason: String, Sendable, Codable, CaseIterable {
     case chosenFromPrompt
     /// A resumed run keeps the model of the run it continues.
     case keptFromResumedRun
+    /// No earlier run: the middle model (Sonnet), not the costliest (amendment C78).
+    case middleDefault
+    /// The task text asks for design or complex work: the strongest model (amendment C78).
+    case designTask
 }

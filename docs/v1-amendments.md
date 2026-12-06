@@ -1747,3 +1747,18 @@ Auto. The habits of C74 no longer wait for Auto; every Claude Code run gets the 
 and the habits in its managed memory (about 300 tokens, read once and cached). The habits
 say to save tokens only where it costs no quality. The smaller subagent model stays an Auto
 feature.
+
+### C78. Auto starts on the middle model and gives design work the strongest (owner's answer, 6 December 2026)
+
+Reason: the owner answered "Sonnet, Fable for design". With no earlier run of the project and
+agent, the rules picked the first listed model, the costliest (Fable). Now:
+
+- No earlier run: the Sonnet model of the list, else the middle one (reason `middleDefault`).
+- Task text with design or complex words (design, architect, complex, trade-off, redesign,
+  "plan the", tarahi, memari, pichide, and the Persian words): the Fable model of the full
+  list, even after cheaper runs narrowed the candidates (reason `designTask`).
+- The rules read the task text in the daemon for these words, also with `auto.provider =
+  rules`. The on-device model is still asked only with `local-model`. The text never leaves
+  the daemon and the advisor step holds no task text.
+- The session panel names the model in full ("Fable 5.2", "Auto · Sonnet 5.5"); Model and
+  Effort stand together under the context meter; the Effort row shows only the effort.

@@ -25,6 +25,21 @@ import Testing
             SessionSettingsText.modelCostFactor(model: "a", prices: ["a": 1, "b": .nan]) == nil)
     }
 
+    /// Owner's request, 6 December 2026: the panel names the model in full, never a letter;
+    /// Auto and Default follow the model the run uses.
+    @Test func theModelIsShownByItsName() {
+        #expect(SessionSettingsText.modelShownName(setting: "claude-fable-5-2", running: nil)
+            == "Fable 5.2")
+        #expect(SessionSettingsText.modelShownName(setting: "fable", running: "Opus") == "Fable")
+        #expect(SessionSettingsText.modelShownName(
+            setting: SessionSettingsText.autoModelId, running: "Sonnet") == "Auto · Sonnet")
+        #expect(SessionSettingsText.modelShownName(
+            setting: SessionSettingsText.autoModelId, running: nil) == "Auto")
+        #expect(SessionSettingsText.modelShownName(setting: nil, running: "Opus 5.5")
+            == "Default · Opus 5.5")
+        #expect(SessionSettingsText.modelShownName(setting: "", running: nil) == "Default")
+    }
+
     /// Owner's request, 6 December 2026: models step by price, cheapest first; aliases price
     /// as their newest model; a model with no price is left off.
     @Test func theModelLadderFollowsThePrice() {

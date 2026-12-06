@@ -153,3 +153,8 @@ and "Weekly, Fable" at 97%, and answered "Yes, build now" for three changes to t
 panel: the model as a ladder by price in place of the menu, the context size as a ladder, and
 the effort a turn really used shown under Auto. The managing session builds them itself,
 keeping the use low.
+
+Screenshots before an installer (owner, 6 December 2026): before building an installer, run
+the app, open every changed screen and show the owner screenshots of it. A change is done only
+when it has been seen working in the running app. The open requests are in
+`docs/plans/owner-requests-2026-12-06.md`.

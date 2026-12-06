@@ -217,6 +217,7 @@ struct RunTracePage: View {
             }
         )
         .overlay { dropHighlight }
+        .toast(fileDrop?.failureText, token: fileDrop?.failures ?? 0)
         // Files taken while no terminal was attached: the Terminal tab types them.
         .onChange(of: fileDrop?.pendingText != nil) { _, waiting in
             if waiting { tab = .terminal }
@@ -263,14 +264,14 @@ struct RunTracePage: View {
         }
     }
 
-    /// The line under the tab bar: copying, a refusal, or text that waits for the terminal.
+    /// The line under the tab bar: copying, or text that waits for the terminal. A refusal
+    /// rises from the bottom as a toast (owner's request, 6 December 2026).
     @ViewBuilder private var fileDropLine: some View {
         if let fileDrop {
-            if let line = fileDrop.phase.line {
-                let failed = if case .failed = fileDrop.phase { true } else { false }
+            if fileDrop.failureText == nil, let line = fileDrop.phase.line {
                 Text(line)
                     .avStyle("caption")
-                    .foregroundStyle(failed ? Color.av.errorWord : Color.av.textSecondary)
+                    .foregroundStyle(Color.av.textSecondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else if fileDrop.pendingText != nil {

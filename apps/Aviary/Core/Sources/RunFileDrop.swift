@@ -29,7 +29,8 @@ import UniformTypeIdentifiers
         case text
     }
 
-    public static let notRunning = "The run is not running."
+    public static let notRunning =
+        "Files can be added only while the run is running. Press Play to resume it."
     public static let stillCopying = "Files are still being copied."
     public static let badAnswer = "The daemon gave an unexpected answer."
     /// The name a pasted picture gets.
@@ -40,6 +41,13 @@ import UniformTypeIdentifiers
     public static let maxGuestPathBytes = 120
 
     public private(set) var phase = Phase.idle
+    /// Counts the failures, so the same failure twice in a row shows its toast twice.
+    public private(set) var failures = 0
+    /// The newest failure, for the toast; nil while none or once a new drop starts.
+    public var failureText: String? {
+        if case .failed(let text) = phase { return text }
+        return nil
+    }
     /// True while a drag of files is over the page.
     public var isTargeted = false
     /// True from a drop or paste until its paths are typed or it failed.
@@ -648,6 +656,7 @@ import UniformTypeIdentifiers
                 .replacingOccurrences(of: "\n", with: " ")
                 .replacingOccurrences(of: "\r", with: " "))
         phase = .failed(line.trimmingCharacters(in: .whitespaces))
+        failures += 1
     }
 
     /// Types `text` now, or keeps it for the terminal of this run. A second text while one

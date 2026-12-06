@@ -98,14 +98,12 @@ private struct SessionTopLive: View {
         let picker = SettingsPicker(
             options: model.modelOptions, selection: model.modelSelection,
             onPick: { id in Task { await model.pickModel(id) } })
-        var name = picker.selectedTitle
-        // With Auto the label names the model it chose, not the long choice text.
-        if policy.agentModel == SessionSettingsText.autoModelId {
-            name = SessionSettingsText.autoModelLabel(chosen: shownModel)
-        }
+        // The model's own name, never the long choice text; with Auto or Default the model the
+        // run uses (owner's request, 6 December 2026).
+        let shownName = SessionSettingsText.modelShownName(
+            setting: policy.agentModel, running: shownModel)
         // The help text holds the full id; Default has none.
         let full = policy.agentModel.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
-        let shownName = name.isEmpty ? SessionSettingsText.modelValue(policy.agentModel) : name
         // The model as a ladder by price (owner's request, 6 December 2026); with Auto the step
         // is the model Auto chose.
         let isAuto = policy.agentModel == SessionSettingsText.autoModelId
@@ -128,8 +126,7 @@ private struct SessionTopLive: View {
             let used = usedEffort.flatMap { levels.contains($0) ? $0 : nil }
             return SessionTopEffort(
                 level: SessionSettingsText.effortIndex(used, levels: levels), count: levels.count,
-                word: SessionSettingsText.autoModelLabel(chosen: used),
-                modelName: shownModel)
+                word: SessionSettingsText.autoModelLabel(chosen: used))
         }
         return SessionTopEffort(
             level: SessionSettingsText.effortIndex(policy.agentEffort, levels: levels),
@@ -138,8 +135,7 @@ private struct SessionTopLive: View {
                 options: SessionSettingsText.agentOptions(
                     list: levels, current: policy.agentEffort),
                 selection: policy.agentEffort ?? "",
-                onPick: { id in Task { await model.setAgentEffort(id) } }),
-            modelName: shownModel)
+                onPick: { id in Task { await model.setAgentEffort(id) } }))
     }
 
     /// The context size as a ladder (owner's request, 6 December 2026). With the Auto model,

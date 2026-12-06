@@ -187,8 +187,9 @@ import Testing
         await drop.take([a], running: false)
         #expect(client.calls.isEmpty)
         #expect(typed().isEmpty)
-        #expect(drop.phase == .failed("The run is not running."))
-        #expect(drop.phase.line == "The run is not running.")
+        #expect(drop.phase == .failed(RunFileDrop.notRunning))
+        #expect(drop.phase.line == RunFileDrop.notRunning)
+        #expect(drop.failures == 1 && drop.failureText == RunFileDrop.notRunning)
     }
 
     @Test func anErrorOfTheClientShowsAsOneLineAndTypesNothing() async throws {

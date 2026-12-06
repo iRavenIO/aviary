@@ -27,7 +27,7 @@ import Testing
         ]
         let note = try #require(ModelAutoPickNote(events: events))
         #expect(note == ModelAutoPickNote(model: "sonnet", reason: .keptFromResumedRun))
-        #expect(note.line == "Auto chose sonnet: kept from the run this one resumes.")
+        #expect(note.line == "Auto chose Sonnet: kept from the run this one resumes.")
     }
 
     @Test func otherAdvisorStepsAndNoEventsGiveNothing() throws {

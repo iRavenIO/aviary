@@ -2197,11 +2197,11 @@ public actor RunCoordinator {
             return RunModelPick(model: model, reason: .keptFromResumedRun)
         }
         let valid = models.filter(AgentModelValue.isValid)
-        let prompt =
-            ModelAuto.provider(of: config.effectiveConfig) == .localModel ? request.prompt : nil
+        let askModel = ModelAuto.provider(of: config.effectiveConfig) == .localModel
         if let picker = parts.modelPick,
             let pick = await picker.pick(
-                projectId: projectId, agentId: request.agentId, models: valid, prompt: prompt),
+                projectId: projectId, agentId: request.agentId, models: valid,
+                prompt: request.prompt, askModel: askModel),
             valid.contains(pick.model)
         {
             return pick

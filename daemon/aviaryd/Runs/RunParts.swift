@@ -1468,8 +1468,11 @@ public protocol RunModelPicking: Sendable {
     /// `projectId` and `agentId`. `prompt` is given only when the run may ask the model on this
     /// Mac (`auto.provider = local-model`). Never throws: any failure gives the rule pick. A
     /// pick outside `models` is not used; the coordinator then takes the first model.
-    func pick(projectId: String, agentId: String, models: [String], prompt: RunPrompt?) async
-        -> RunModelPick?
+    /// `askModel` is false when only the rules may read the task text (`auto.provider =
+    /// rules`); the design words of amendment C78 are a rule and read it either way.
+    func pick(
+        projectId: String, agentId: String, models: [String], prompt: RunPrompt?, askModel: Bool
+    ) async -> RunModelPick?
     /// Writes the one `advisor` event of the pick in `run`. A failure is not thrown.
     func recordApplied(_ pick: RunModelPick, run: RunID) async
 }

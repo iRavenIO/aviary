@@ -141,6 +141,55 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
             model: "model-two", name: "session-model-auto-pick", scheme: scheme, autoPick: note)
     }
 
+    /// Amendment C78 and the owner's requests of 6 December 2026: real Claude models, Model
+    /// above Effort, the model's name beside its steps, the effort's word beside its own.
+    private static func claudePolicy(model: String?) -> RunPolicyReply {
+        var reply = policy(model: model)
+        reply.agentModels = [
+            "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+        ]
+        reply.agentEffortLevels = ["low", "medium", "high", "xhigh", "max"]
+        reply.agentEffort = "high"
+        return reply
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func claudeModelsUnderAuto(scheme: ColorScheme) async throws {
+        let note = ModelAutoPickNote(model: "claude-sonnet-5-5", reason: .middleDefault)
+        try await render(
+            model: "claude-sonnet-5-5", name: "owner-panel-auto", scheme: scheme,
+            policy: Self.claudePolicy(model: "auto"), autoPick: note)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func claudeModelSet(scheme: ColorScheme) async throws {
+        try await render(
+            model: "claude-fable-5-2", name: "owner-panel-fable", scheme: scheme,
+            policy: Self.claudePolicy(model: "claude-fable-5-2"))
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func dropToast(scheme: ColorScheme) throws {
+        let framed = ZStack(alignment: .bottom) {
+            Color(nsColor: scheme == .dark ? .black : .white)
+            ToastView(text: RunFileDrop.notRunning).padding(Tokens.Spacing.l)
+        }
+        .frame(width: 640, height: 200)
+        .environment(\.colorScheme, scheme)
+        .environment(\.avStaticLayout, true)
+        let renderer = ImageRenderer(content: framed)
+        renderer.scale = 2
+        let image = try #require(renderer.nsImage)
+        let tiff = try #require(image.tiffRepresentation)
+        let rep = try #require(NSBitmapImageRep(data: tiff))
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        try FileManager.default.createDirectory(
+            at: Self.renderDirectory, withIntermediateDirectories: true)
+        try png.write(
+            to: Self.renderDirectory.appendingPathComponent(
+                "owner-drop-toast-\(scheme == .dark ? "dark" : "light").png"))
+    }
+
     /// The groups, their titles and their summaries (ruling G11).
     @Test func groupSummaries() {
         let reply = Self.policy(model: nil)

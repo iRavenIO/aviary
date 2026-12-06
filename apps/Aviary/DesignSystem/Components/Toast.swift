@@ -47,13 +47,22 @@ public enum ToastTiming {
 extension View {
     /// Shows `text` as a toast at the bottom of this view each time it becomes a new message.
     public func toast(_ text: String?, tone: ResultLine.Tone = .failure) -> some View {
-        modifier(ToastHost(text: text, tone: tone))
+        modifier(ToastHost(text: text, tone: tone, token: 0))
+    }
+
+    /// As `toast(_:tone:)`, and shows the text again each time `token` changes, so the same
+    /// failure twice in a row is not silent.
+    public func toast(_ text: String?, tone: ResultLine.Tone = .failure, token: Int)
+        -> some View
+    {
+        modifier(ToastHost(text: text, tone: tone, token: token))
     }
 }
 
 private struct ToastHost: ViewModifier {
     let text: String?
     let tone: ResultLine.Tone
+    let token: Int
     @State private var shown: String?
     @State private var hide: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,6 +79,7 @@ private struct ToastHost: ViewModifier {
             }
             .animation(Animation.av(0.25, reduceMotion: reduceMotion), value: shown)
             .onChange(of: text, initial: true) { _, new in show(new) }
+            .onChange(of: token) { _, _ in show(text) }
             .onDisappear { hide?.cancel() }
     }
 

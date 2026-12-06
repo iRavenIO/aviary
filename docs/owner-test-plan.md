@@ -2078,3 +2078,17 @@ Not verified by hand: the motion itself; the tests check that the pages still bu
 7. Network page: open a host, click a request. Expected: "Loading the event." for a moment,
    then the detail; never "no longer kept in memory". Aviary deletes no event unless you
    delete its run.
+
+## 44. Auto picks the model, the panel names it, drop errors as a toast (6 December 2026)
+
+1. New project, model Auto, prompt "fix the typo in README". Expected: the panel says
+   "Auto · Sonnet …" and "Auto chose Sonnet: the middle model, as no earlier run tells more."
+2. Same project, prompt "design the sync layer". Expected: "Auto chose Fable: the task asks
+   for design or complex work."
+3. Session panel order: Context window, then Model with the full name beside it (never one
+   letter) and the price steps under it, then Effort directly under Model with only the
+   effort word ("High", "Auto · high"), no model name.
+4. Pick a model from the Model menu. Expected: the name beside Model changes to it.
+5. Open an interrupted run and drop a file on the page. Expected: no red line at the top; a
+   toast rises from the bottom: "Files can be added only while the run is running. Press
+   Play to resume it." Drop again. Expected: the toast shows again.

@@ -12,14 +12,20 @@ final class FakeModelPick: RunModelPicking, Sendable {
     /// The prompts the picks got, in order (nil when none was passed).
     let prompts = Mutex<[String?]>([])
     let models = Mutex<[[String]]>([])
+    /// Whether each pick could ask the on-device model.
+    let asks = Mutex<[Bool]>([])
     let applied = Mutex<[(RunModelPick, RunID)]>([])
 
     init(answer: String?) { self.answer = Mutex(answer) }
 
-    func pick(projectId: String, agentId: String, models list: [String], prompt: RunPrompt?)
+    func pick(
+        projectId: String, agentId: String, models list: [String], prompt: RunPrompt?,
+        askModel: Bool
+    )
         async -> RunModelPick?
     {
         prompts.withLock { $0.append(prompt?.text) }
+        asks.withLock { $0.append(askModel) }
         models.withLock { $0.append(list) }
         return answer.withLock { $0 }.map { RunModelPick(model: $0, reason: .chosenFromPrompt) }
     }
@@ -74,12 +80,15 @@ final class FakeModelPick: RunModelPicking, Sendable {
         w.agentExits()
     }
 
-    @Test func withTheRulesProviderThePickGetsNoTaskText() async throws {
+    /// Amendment C78: with the rules provider the pick reads the task text for the design
+    /// words, in this process, and may not ask the on-device model.
+    @Test func withTheRulesProviderThePickMayNotAskTheModel() async throws {
         let pick = FakeModelPick(answer: "opus")
         let w = Self.world(pick)
         w.config.set(Self.auto(provider: "rules"))
         _ = try await w.coordinator.start(Self.request(w, prompt: "fix it"))
-        #expect(pick.prompts.withLock { $0 } == [nil])
+        #expect(pick.prompts.withLock { $0 } == ["fix it"])
+        #expect(pick.asks.withLock { $0 } == [false])
         w.agentExits()
     }
 

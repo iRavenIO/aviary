@@ -28,8 +28,8 @@ public struct ModelAutoPickNote: Sendable, Equatable {
         self.init(model: model, reason: reason)
     }
 
-    /// The line under the model: "Auto chose sonnet: ...".
-    public var line: String { "Auto chose \(model): \(Self.text(reason))." }
+    /// The line under the model: "Auto chose Sonnet: ...", with the short name.
+    public var line: String { "Auto chose \(ModelName.short(model)): \(Self.text(reason))." }
 
     /// The reason in plain words.
     public static func text(_ reason: ModelPickReason) -> String {
@@ -40,6 +40,8 @@ public struct ModelAutoPickNote: Sendable, Equatable {
         case .steppedDown: "one step down, as the last runs were light"
         case .chosenFromPrompt: "the model on this Mac chose it from the task"
         case .keptFromResumedRun: "kept from the run this one resumes"
+        case .middleDefault: "the middle model, as no earlier run tells more"
+        case .designTask: "the task asks for design or complex work"
         }
     }
 }

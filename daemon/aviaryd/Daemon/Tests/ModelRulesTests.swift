@@ -69,7 +69,7 @@ private final class FakeModelRanker: AdviceRanker, @unchecked Sendable {
     @Test func theRulePickFollowsTheHistory() {
         let c = Self.models
         #expect(ModelRules.rulePick(candidates: [], history: []) == nil)
-        #expect(ModelRules.rulePick(candidates: c, history: [])! == ("opus", .firstListed))
+        #expect(ModelRules.rulePick(candidates: c, history: [])! == ("sonnet", .middleDefault))
         let unfinished = [Self.entry("sonnet", finished: false)]
         #expect(ModelRules.rulePick(candidates: c, history: unfinished)! == ("opus", .steppedUp))
         let light = Array(repeating: Self.entry("sonnet"), count: 3)
@@ -147,7 +147,7 @@ private final class FakeModelRanker: AdviceRanker, @unchecked Sendable {
         for (ranker, deadline) in cases {
             let got = await store.pick(ranker, deadline: deadline).pick(
                 projectId: "p", agentId: "a", models: Self.models, prompt: RunPrompt("x"))
-            #expect(got?.model == "opus" && got?.reason == .firstListed)
+            #expect(got?.model == "sonnet" && got?.reason == .middleDefault)
             #expect(got?.provider == .rules)
         }
         // An answer outside the narrowed candidates is refused too.
@@ -163,7 +163,7 @@ private final class FakeModelRanker: AdviceRanker, @unchecked Sendable {
         let ranker = FakeModelRanker(.answer("haiku"))
         let none = await store.pick(ranker).pick(
             projectId: "p", agentId: "a", models: Self.models, prompt: nil)
-        #expect(none?.model == "opus")
+        #expect(none?.model == "sonnet")
         let one = await store.pick(ranker).pick(
             projectId: "p", agentId: "a", models: ["opus"], prompt: RunPrompt("x"))
         #expect(one?.model == "opus")
@@ -182,11 +182,40 @@ private final class FakeModelRanker: AdviceRanker, @unchecked Sendable {
         await store.remove()
     }
 
-    @Test func anEmptyDatabaseGivesTheFirstModel() async throws {
+    @Test func anEmptyDatabaseGivesTheMiddleModel() async throws {
         let store = try Store()
         let live = LiveModelPick(database: store.database, now: { 42 })
         let got = await live.pick(projectId: "p", agentId: "a", models: Self.models, prompt: nil)
-        #expect(got?.model == "opus" && got?.reason == .firstListed)
+        #expect(got?.model == "sonnet" && got?.reason == .middleDefault)
+        // No Sonnet in the list: the middle of the list.
+        #expect(ModelRules.middle(["a", "b", "c"]) == "b")
+        #expect(ModelRules.middle([]) == nil)
+        await store.remove()
+    }
+
+    /// Amendment C78: design or complex work goes to the strongest model of the full list, even
+    /// after cheaper runs narrowed the candidates and even when the model is not asked.
+    @Test func designWorkGoesToTheStrongestModel() async throws {
+        let store = try Store()
+        let ranker = FakeModelRanker(.answer("haiku"))
+        let models = ["fable", "opus", "sonnet", "haiku"]
+        for text in ["Design the sync layer", "a complex refactor", "tarahi kon", "طراحی صفحه"] {
+            for ask in [true, false] {
+                let got = await store.pick(ranker, history: [Self.entry("haiku")]).pick(
+                    projectId: "p", agentId: "a", models: models, prompt: RunPrompt(text),
+                    askModel: ask)
+                #expect(got?.model == "fable" && got?.reason == .designTask)
+            }
+        }
+        #expect(ranker.seen.isEmpty)
+        // Plain work keeps the rules; without the model asked, the ranker is not read.
+        let plain = await store.pick(ranker).pick(
+            projectId: "p", agentId: "a", models: models, prompt: RunPrompt("fix the typo"),
+            askModel: false)
+        #expect(plain?.model == "sonnet" && plain?.reason == .middleDefault)
+        #expect(ranker.seen.isEmpty)
+        // Security negative test: an invalid name is never the strongest model.
+        #expect(ModelRules.strongest(["-fable", "opus"]) == "opus")
         await store.remove()
     }
 

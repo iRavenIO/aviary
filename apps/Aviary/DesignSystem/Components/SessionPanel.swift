@@ -95,18 +95,14 @@ public struct SessionTopEffort {
     public let count: Int
     public let word: String
     public let picker: SettingsPicker?
-    /// The model's short name, drawn small beside the bar (owner's request, 6 December 2026).
-    public let modelName: String?
 
-    public init(
-        level: Int?, count: Int, word: String, picker: SettingsPicker? = nil,
-        modelName: String? = nil
-    ) {
+    /// The word beside the bar is the effort's own; the model's name stands in the Model row
+    /// (owner's request, 6 December 2026).
+    public init(level: Int?, count: Int, word: String, picker: SettingsPicker? = nil) {
         self.level = level
         self.count = count
         self.word = word
         self.picker = picker
-        self.modelName = modelName
     }
 }
 
@@ -138,13 +134,15 @@ public struct SessionTopCard<ModelFooter: View>: View {
     }
 
     public var body: some View {
+        // Owner's request, 6 December 2026: the context first, then the model with the effort
+        // right under it.
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+            meter
+            if let contextSize { ladderRow("Context size", contextSize) }
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 modelRow
                 modelFooter
             }
-            meter
-            if let contextSize { ladderRow("Context size", contextSize) }
             if let effort { ladderRow("Effort", effort) }
             if let note {
                 Text(verbatim: note)
@@ -167,7 +165,7 @@ public struct SessionTopCard<ModelFooter: View>: View {
 
     @ViewBuilder private var modelRow: some View {
         if let ladder = model.ladder {
-            ladderRow("Model", ladder).help(model.help ?? model.name)
+            modelLadderRow(ladder)
         } else {
             modelMenuRow
         }
@@ -203,6 +201,43 @@ public struct SessionTopCard<ModelFooter: View>: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// The model's full name beside the key, never cut to a letter (owner's request, 6 December
+    /// 2026), and the steps by price on the line under it.
+    private func modelLadderRow(_ ladder: SessionTopEffort) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+                key("Model")
+                Spacer(minLength: Tokens.Spacing.s)
+                if let factor = model.costFactor { ModelCostMark(factor: factor) }
+                if let picker = ladder.picker {
+                    SettingsMenu("Model", picker: picker, disabled: isBusy) { modelNameText }
+                } else {
+                    modelNameText
+                }
+            }
+            Group {
+                if let level = ladder.level {
+                    EffortBar(level: level, count: ladder.count)
+                } else {
+                    EmptyEffortBar(count: ladder.count, label: nil)
+                }
+            }
+            .accessibilityLabel("Model price step")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(model.help ?? model.name)
+    }
+
+    private var modelNameText: some View {
+        Text(verbatim: model.name)
+            .font(Font.av(Tokens.textStyle("body")))
+            .foregroundStyle(Color.av.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .accessibilityLabel("Model")
+            .accessibilityValue(model.name)
+    }
+
     /// The key and the effort beside it; when the steps and the word do not fit beside the key
     /// in the panel's column, the effort sits under the key, so the row never makes the panel
     /// wider than its column.
@@ -233,24 +268,14 @@ public struct SessionTopCard<ModelFooter: View>: View {
 
     /// The steps and the word, never wider than the panel's token: past it the word is cut.
     private func bar(_ effort: SessionTopEffort) -> some View {
-        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-            Group {
-                if let level = effort.level {
-                    EffortBar(level: level, count: effort.count, label: effort.word)
-                } else {
-                    EmptyEffortBar(count: effort.count, label: effort.word)
-                }
-            }
-            .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
-            if let name = effort.modelName {
-                Text(verbatim: name)
-                    .font(Font.av(Tokens.textStyle("caption")))
-                    .foregroundStyle(Color.av.textTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .accessibilityLabel("Model \(name)")
+        Group {
+            if let level = effort.level {
+                EffortBar(level: level, count: effort.count, label: effort.word)
+            } else {
+                EmptyEffortBar(count: effort.count, label: effort.word)
             }
         }
+        .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
     }
 }
 
@@ -270,7 +295,7 @@ extension SessionTopCard where ModelFooter == EmptyView {
 /// not name. It reads the sizes of `EffortBar`, so the two line up.
 struct EmptyEffortBar: View {
     let count: Int
-    let label: String
+    let label: String?
 
     var body: some View {
         HStack(spacing: Tokens.Spacing.s) {
@@ -283,14 +308,16 @@ struct EmptyEffortBar: View {
                 }
             }
             .fixedSize()
-            Text(label)
-                .avTextStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if let label {
+                Text(label)
+                    .avTextStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        .accessibilityLabel(label ?? "Not set")
     }
 }
 

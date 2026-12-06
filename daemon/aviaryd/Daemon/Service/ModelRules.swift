@@ -54,8 +54,36 @@ enum ModelRules {
         return Array(list[top...])
     }
 
+    /// Words of a task that asks for design or complex work (amendment C78; owner, 6 December
+    /// 2026), in English, Persian and Persian in Latin letters, matched in lower case.
+    static let designWords = [
+        "design", "architect", "complex", "trade-off", "tradeoff", "redesign", "plan the",
+        "tarahi", "pichide", "memari", "طراحی", "معماری", "پیچیده",
+    ]
+
+    /// True when `text` names design or complex work.
+    static func asksForDesign(_ text: String) -> Bool {
+        let lower = excerpt(text).lowercased()
+        return designWords.contains { lower.contains($0) }
+    }
+
+    /// The strongest model of `models` (all valid models, not only the candidates, so a
+    /// project that ran cheaper models can still reach it): the Fable one, else the first.
+    static func strongest(_ models: [String]) -> String? {
+        let valid = models.filter(AgentModelValue.isValid)
+        return valid.first { $0.lowercased().contains("fable") } ?? valid.first
+    }
+
+    /// The model with no earlier run (amendment C78): the Sonnet candidate, else the middle
+    /// one of the list, so a first run does not start on the costliest model.
+    static func middle(_ candidates: [String]) -> String? {
+        guard !candidates.isEmpty else { return nil }
+        return candidates.first { $0.lowercased().contains("sonnet") }
+            ?? candidates[candidates.count / 2]
+    }
+
     /// The rule pick among `candidates` from `history` (newest first). No run of a candidate:
-    /// the first candidate. The newest run did not finish: one class costlier, when there is
+    /// the middle candidate (amendment C78). The newest run did not finish: one class costlier, when there is
     /// one. The newest `lightRunCount` runs were all of that model, finished, light and with no
     /// effort set: one class cheaper, when there is one. Otherwise the newest run's model.
     /// Spec is silent on the effort: a run with an effort set is never light, since the person
@@ -63,10 +91,10 @@ enum ModelRules {
     static func rulePick(candidates: [String], history: [ModelHistoryEntry])
         -> (model: String, reason: ModelPickReason)?
     {
-        guard let first = candidates.first else { return nil }
+        guard let middle = middle(candidates) else { return nil }
         let known = history.filter { candidates.contains($0.model) }
         guard let newest = known.first, let index = candidates.firstIndex(of: newest.model) else {
-            return (first, .firstListed)
+            return (middle, .middleDefault)
         }
         if !newest.finished {
             return index > 0
@@ -124,9 +152,16 @@ struct LiveModelPick: RunModelPicking {
     var readHistory:
         (@Sendable (_ projectId: String, _ agentId: String) async -> [ModelHistoryEntry])?
 
-    func pick(projectId: String, agentId: String, models: [String], prompt: RunPrompt?) async
-        -> RunModelPick?
-    {
+    func pick(
+        projectId: String, agentId: String, models: [String], prompt: RunPrompt?,
+        askModel: Bool = true
+    ) async -> RunModelPick? {
+        // Amendment C78: design or complex work goes to the strongest model, by rule.
+        if let prompt, ModelRules.asksForDesign(prompt.text),
+            let model = ModelRules.strongest(models)
+        {
+            return RunModelPick(model: model, reason: .designTask)
+        }
         let history: [ModelHistoryEntry]
         if let readHistory {
             history = await readHistory(projectId, agentId)
@@ -138,7 +173,7 @@ struct LiveModelPick: RunModelPicking {
             return nil
         }
         let rulePick = RunModelPick(model: rule.model, reason: rule.reason)
-        guard let prompt, candidates.count >= 2 else { return rulePick }
+        guard askModel, let prompt, candidates.count >= 2 else { return rulePick }
         let excerpt = ModelRules.excerpt(prompt.text)
         let text = ModelRules.localPrompt(excerpt: excerpt, candidates: candidates)
         guard let answer = await deadline.askModel(ranker, prompt: text, candidates: candidates),
