@@ -64,7 +64,7 @@ import Testing
                     "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events' AND name NOT LIKE 'sqlite_%' ORDER BY name"
             )
         }
-        #expect(indexes == ["events_runId_kind", "events_runId_ts"])
+        #expect(indexes == ["events_kind_ts", "events_runId_kind", "events_runId_ts"])
         // A kind outside the list is still refused by the store.
         await #expect(throws: (any Error).self) {
             try await second.write { db in

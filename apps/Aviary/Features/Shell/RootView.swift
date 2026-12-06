@@ -262,7 +262,10 @@ struct RootView: View {
                 navigation.page = .runs
             }
         case .network:
-            AllNetworkPage(model: model.network) { navigation.page = $0 }
+            AllNetworkPage(
+                model: model.network, events: model.changesClient as? any EventsClient,
+                loader: model.changesClient as? any EventBlobLoading
+            ) { navigation.page = $0 }
         }
     }
 }

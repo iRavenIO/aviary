@@ -54,11 +54,12 @@ private func run(
 
 private func summary(
     _ id: String, total: Int, state: ChangeSetState = .pending, created: EpochMicroseconds = 1,
-    stats: ChangeSetStats? = nil
+    stats: ChangeSetStats? = nil, checkpoint: Int = 1
 ) -> ChangeSetSummary {
     ChangeSetSummary(
         changeSet: ChangeSet(
-            id: id, runId: RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!, checkpointN: 1,
+            id: id, runId: RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!,
+            checkpointN: checkpoint,
             state: state, stats: stats, createdAt: created),
         total: total)
 }
@@ -93,14 +94,63 @@ private func summary(
         #expect(model.loaded)
     }
 
-    @Test func skipsActiveRunsAndEmptySets() async {
+    @Test func skipsEmptySetsAndRunningRunsWithoutALiveSet() async {
         let client = FakeListClient()
-        client.sets["live"] = [summary("cs1", total: 2)]
+        // A running run whose only set is not live, and one with an empty live set.
+        client.sets["going"] = [summary("cs1", total: 2)]
+        client.sets["empty"] = [summary("cs3", total: 0, checkpoint: 0)]
         client.sets["zero"] = [summary("cs2", total: 0)]
         let model = ReviewListModel(client: client)
-        await model.refresh(runs: [run("live", state: .running), run("zero", ended: 1)])
+        await model.refresh(runs: [
+            run("going", state: .running), run("empty", state: .running), run("zero", ended: 1),
+        ])
         #expect(model.items.isEmpty)
-        #expect(!client.asked.contains("live"))
+        #expect(model.live.isEmpty)
+        #expect(model.errorLine == nil)
+    }
+
+    @Test func aRunningRunWithALiveSetIsListedLive() async {
+        let client = FakeListClient()
+        let stats = ChangeSetStats(addedLines: 4, removedLines: 1)
+        client.sets["going"] = [summary("live1", total: 2, stats: stats, checkpoint: 0)]
+        client.sets["done"] = [summary("cs2", total: 1)]
+        let model = ReviewListModel(client: client)
+        await model.refresh(runs: [run("going", state: .running), run("done", ended: 1)])
+        #expect(model.live.map(\.id) == ["going"])
+        #expect(model.live[0].isLive && model.live[0].changeSetId == "live1")
+        #expect(model.live[0].liveText == "Changes so far")
+        #expect(model.live[0].linesText == "+4 -1")
+        // The live row is not among the sets waiting for a decision.
+        #expect(model.items.map(\.id) == ["done"])
+        #expect(model.groups.flatMap(\.items).allSatisfy { !$0.isLive })
+        // Once the run ends, its live row leaves the Live group.
+        client.sets["going"] = [summary("final", total: 2)]
+        await model.refresh(runs: [run("going", ended: 9), run("done", ended: 1)])
+        #expect(model.live.isEmpty)
+        #expect(model.items.first?.changeSetId == "final")
+    }
+
+    @Test func aFailedCallKeepsTheLiveRowLive() async {
+        let client = FakeListClient()
+        client.sets["going"] = [summary("live1", total: 2, checkpoint: 0)]
+        let model = ReviewListModel(client: client)
+        await model.refresh(runs: [run("going", state: .running)])
+        client.failing = ["going"]
+        await model.refresh(runs: [run("going", state: .running)])
+        #expect(model.live.map(\.id) == ["going"])
+        #expect(model.errorLine == "Could not read the changes of 1 run.")
+        // The run ended and its call failed: the live row is not kept as a final one.
+        await model.refresh(runs: [run("going", ended: 5)])
+        #expect(model.live.isEmpty && model.items.isEmpty)
+    }
+
+    @Test func liveTextNamesTheTurnWhenKnown() {
+        let item = ReviewListItem(
+            run: run("a", state: .running), changeSetId: "c", changeCount: 1, state: .pending,
+            isLive: true, liveTurn: 3)
+        #expect(item.liveText == "Changes so far (turn 3)")
+        let final = ReviewListItem(run: run("b"), changeSetId: "c", changeCount: 1, state: .pending)
+        #expect(final.liveText == nil)
     }
 
     @Test func usesTheNewestChangeSetOfARun() async {

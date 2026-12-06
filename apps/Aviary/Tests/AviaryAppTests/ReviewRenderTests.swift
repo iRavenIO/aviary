@@ -8,6 +8,8 @@ import Testing
 /// C5). Apply and the other writes are never called by a render.
 private struct TreeChangesClient: ChangesClient {
     static let runId = RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!
+    /// 0 for the live set of a running run.
+    var checkpoint = 1
     static let paths = [
         "apps/web/src/main.ts", "apps/web/src/api.ts", "apps/web/package.json", "README.md",
         "docs/guide/setup.md",
@@ -27,7 +29,7 @@ private struct TreeChangesClient: ChangesClient {
     private var summary: ChangeSetSummary {
         ChangeSetSummary(
             changeSet: ChangeSet(
-                id: "cs1", runId: Self.runId, checkpointN: 1, state: .pending,
+                id: "cs1", runId: Self.runId, checkpointN: checkpoint, state: .pending,
                 stats: ChangeSetStats(addedLines: 42, removedLines: 7),
                 createdAt: 1_796_205_600_000_000),
             total: Self.paths.count)
@@ -140,6 +142,47 @@ private struct TreeChangesClient: ChangesClient {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(Color.av.bgWindow),
             name: "review-list-tree", scheme: scheme, width: 380, height: 560)
+    }
+
+    /// Option B (C64): a live set in the window shows Apply off, the reason, and "Stop run and
+    /// review".
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func liveWindow(scheme: ColorScheme) async throws {
+        let review = ReviewModel(runId: "r", client: TreeChangesClient(checkpoint: 0))
+        await review.load()
+        review.liveTurn = 3
+        #expect(review.isLive && !review.canApply)
+        #expect(review.liveNote == "Changes so far (turn 3).")
+        #expect(review.applyBlockedReason == ReviewModel.liveApplyReason)
+        try ShellRenderTests.render(
+            ReviewView(
+                model: review, title: "Review changes", onLater: {}, onStopAndReview: {}),
+            name: "review-live-window", scheme: scheme, width: 1100, height: 760)
+    }
+
+    /// C64, point 15: the Live group above the projects.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func livePage(scheme: ColorScheme) async throws {
+        let model = try await PageFixture.fullModel()
+        let runs = PageFixture.fullRuns
+        var going = runs[3]
+        going.id = "r-live-0001"
+        going.state = .running
+        going.endedAt = nil
+        going.title = "Add the search box"
+        let live = [
+            ReviewListItem(
+                run: going, changeSetId: "live1", changeCount: 4, state: .pending,
+                addedLines: 61, removedLines: 3, isLive: true, liveTurn: 2)
+        ]
+        let items = [
+            ReviewListItem(run: runs[4], changeSetId: "cs2", changeCount: 3, state: .partial)
+        ]
+        let list = ReviewListModel(client: nil, items: items, live: live, loaded: true)
+        #expect(list.live.first?.liveText == "Changes so far (turn 2)")
+        try render(
+            ReviewPage(model: model, list: list, now: { ModelFixture.now }),
+            name: "review-live-page", scheme: scheme)
     }
 
     @Test func words() {

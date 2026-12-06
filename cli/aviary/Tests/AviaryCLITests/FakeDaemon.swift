@@ -246,6 +246,10 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerAllEvents(request: request, reply: reply)
     }
 
+    func networkHosts(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
     func startRun(
         request: Data, progress: RunProgressSink,
         reply: @escaping @Sendable (Data?, FileHandle?, Data?) -> Void

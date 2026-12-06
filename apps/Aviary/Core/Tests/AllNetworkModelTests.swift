@@ -4,20 +4,35 @@ import Testing
 
 @testable import AviaryAppCore
 
-/// A daemon that answers `allEvents` with the pages the test gives it, in order.
-private final class FakeNetworkClient: AllEventsClient, @unchecked Sendable {
+/// A daemon that answers `allEvents` and `networkHosts` with the pages the test gives it, in
+/// order.
+final class FakeNetworkClient: AllEventsClient, NetworkHostsClient, @unchecked Sendable {
     private let lock = NSLock()
     private var pages: [AllEventsPage] = []
+    private var hostPages: [Result<NetworkHostsPage, AviaryError>] = []
     private var seen: [AllEventsRequest] = []
+    private var seenHosts: [NetworkHostsRequest] = []
 
     func queue(_ page: AllEventsPage) { lock.withLock { pages.append(page) } }
+    func queueHosts(_ page: NetworkHostsPage) { lock.withLock { hostPages.append(.success(page)) } }
+    func failHosts(_ error: AviaryError) { lock.withLock { hostPages.append(.failure(error)) } }
     var requests: [AllEventsRequest] { lock.withLock { seen } }
+    var hostRequests: [NetworkHostsRequest] { lock.withLock { seenHosts } }
 
     func allEvents(_ request: AllEventsRequest) async throws -> AllEventsPage {
         lock.withLock {
             seen.append(request)
             return pages.isEmpty ? AllEventsPage(items: [], nextCursor: nil) : pages.removeFirst()
         }
+    }
+
+    func networkHosts(_ request: NetworkHostsRequest) async throws -> NetworkHostsPage {
+        let next: Result<NetworkHostsPage, AviaryError> = lock.withLock {
+            seenHosts.append(request)
+            return hostPages.isEmpty
+                ? .success(NetworkHostsPage(rows: [], nextCursor: nil)) : hostPages.removeFirst()
+        }
+        return try next.get()
     }
 }
 
@@ -61,15 +76,28 @@ struct AllNetworkModelTests {
         return AllEventsItem(event: event, agentId: agent, projectId: project)
     }
 
-    nonisolated static var sample: [AllEventsItem] {
-        [
-            item(5, host: "api.openai.com", run: r2, agent: "codex", secondsAgo: 10),
-            item(4, host: "API.openai.com", secondsAgo: 20),
-            item(3, host: "tracker.test", address: "20.0.0.1", kind: .blocked, secondsAgo: 30),
-            item(2, host: "api.openai.com", status: .blocked, secondsAgo: 40),
-            item(1, host: "api.openai.com", kind: .dns, secondsAgo: 50),
-            item(6, host: "old.test", address: nil, secondsAgo: 90_000),
-        ]
+    nonisolated static func host(
+        _ host: String, requests: Int = 1, blocked: Int = 0, addresses: [String] = ["8.8.8.8"],
+        secondsAgo: Int = 0, runs: Int = 1
+    ) -> NetworkHostSummary {
+        let ts = nowMicros - EpochMicroseconds(secondsAgo) * 1_000_000
+        var buckets = Array(repeating: 0, count: NetworkHostSummary.bucketCount)
+        buckets[23] = requests
+        return NetworkHostSummary(
+            host: host, runs: runs, requests: requests, blocked: blocked, bytesUp: 100,
+            bytesDown: 2048, firstTs: ts - 1_000_000, lastTs: ts, buckets: buckets,
+            addresses: addresses)
+    }
+
+    nonisolated static var sample: NetworkHostsPage {
+        NetworkHostsPage(
+            rows: [
+                host("api.openai.com", requests: 3, blocked: 1, secondsAgo: 10, runs: 2),
+                host(
+                    "tracker.test", requests: 1, blocked: 1, addresses: ["20.0.0.1"],
+                    secondsAgo: 30),
+                host("old.test", requests: 2, addresses: [], secondsAgo: 90_000),
+            ], nextCursor: nil, windowStart: 0, windowEnd: nowMicros, unplacedBlocked: 2)
     }
 
     private func model(_ client: FakeNetworkClient, geo: GeoData? = nil) -> AllNetworkModel {
@@ -78,47 +106,47 @@ struct AllNetworkModelTests {
 
     private func loaded(geo: GeoData? = nil) async -> AllNetworkModel {
         let client = FakeNetworkClient()
-        client.queue(AllEventsPage(items: Self.sample, nextCursor: nil))
+        client.queueHosts(Self.sample)
         let network = model(client, geo: geo)
         await network.refresh()
         return network
     }
 
-    @Test func asksForNetworkEventsOfAllKinds() async {
+    @Test func asksForTwentyHostsAndAShortPageOfEventsForTheChoices() async {
         let client = FakeNetworkClient()
         await model(client).refresh()
+        #expect(client.hostRequests.count == 1)
+        #expect(client.hostRequests.first?.limit == 20)
+        #expect(client.hostRequests.first?.cursor == nil)
         #expect(client.requests.count == 1)
         #expect(client.requests.first?.networkOnly == true)
-        #expect(client.requests.first?.kinds == nil)
+        #expect(client.requests.first?.limit == AllNetworkModel.choicePageSize)
     }
 
-    @Test func groupsByHostIgnoringCase() async {
+    @Test func rowsCarryTheDaemonsCounts() async {
         let network = await loaded()
         #expect(network.hosts.map(\.id) == ["api.openai.com", "tracker.test", "old.test"])
         let api = network.hosts[0]
-        // The `dns` lookup is not a request.
-        #expect(api.requests == 3)
-        #expect(api.requestsText == "3 requests")
-        #expect(api.lastMicros == Self.nowMicros - 10_000_000)
-        #expect(api.lastText == "10:15:20")
+        #expect(api.requests == 3 && api.requestsText == "3 requests")
+        #expect(api.runsText == "2 runs")
+        #expect(api.blockedText == "1 blocked" && api.allowed == 2)
+        #expect(api.bytesText == "2.0 KB down, 100 B up")
+        #expect(api.lastText == "10:15:20" && api.lastSeenText == "Last seen 10:15:20")
+        #expect(api.buckets.count == 24 && api.buckets[23] == 3)
         #expect(network.hosts[2].lastText == "2 Dec 09:15:30")
+        #expect(network.hosts[2].blockedText == nil)
     }
 
-    @Test func countsBlockedByKindAndStatus() async {
+    @Test func theUnplacedLineCountsOnlyBlockedRequestsWithoutAConnection() async {
         let network = await loaded()
-        let byId = Dictionary(uniqueKeysWithValues: network.hosts.map { ($0.id, $0) })
-        #expect(byId["api.openai.com"]?.blocked == 1)
-        #expect(byId["api.openai.com"]?.allowed == 2)
-        #expect(byId["api.openai.com"]?.blockedText == "1 blocked")
-        #expect(byId["tracker.test"]?.blocked == 1)
-        #expect(byId["old.test"]?.blocked == 0)
-        #expect(byId["old.test"]?.blockedText == nil)
-    }
-
-    @Test func hostSeenFromTwoAgentsListsBoth() async {
-        let network = await loaded()
-        #expect(network.hosts[0].agentIds == ["claude-code", "codex"])
-        #expect(network.hosts[1].agentIds == ["claude-code"])
+        #expect(network.unplacedBlocked == 2)
+        #expect(
+            network.unplacedBlockedText
+                == "2 blocked requests have no place: they were refused before any connection.")
+        #expect(
+            AllNetworkModel.unplacedText(1)
+                == "1 blocked request has no place: it was refused before any connection.")
+        #expect(AllNetworkModel.unplacedText(0) == nil)
     }
 
     @Test func chipFiltersAllowedAndBlocked() async {
@@ -138,27 +166,49 @@ struct AllNetworkModelTests {
         await network.setAgent("codex")
         await network.setProject("api")
         await network.setTimeRange(.lastHour)
-        let last = client.requests.last
-        #expect(client.requests.count == 3)
+        let last = client.hostRequests.last
+        #expect(client.hostRequests.count == 3)
         #expect(last?.agentId == "codex" && last?.projectId == "api")
         #expect(last?.from == Self.nowMicros - 3_600_000_000)
         #expect(network.agentFilter == "codex" && network.timeRange == .lastHour)
     }
 
-    @Test func mapPlacesAndPlaceFilter() async {
+    @Test func theMapShowsThePlacesOfTheLoadedRows() async {
         let network = await loaded(geo: Self.geo)
         #expect(network.hasMap)
         #expect(Set(network.map.dots.map(\.code)) == ["US", "DE"])
-        // Four connections had a public address; the one with none is not placed.
-        #expect(network.map.total == 5 && network.map.unlocated == 1)
+        // old.test has no address: its two allowed requests are not placed.
+        #expect(network.map.unlocated == 2)
+        #expect(network.hosts[0].places == ["US"])
         network.placeFilter = "DE"
         #expect(network.hosts.map(\.id) == ["tracker.test"])
         network.placeFilter = "US"
         #expect(network.hosts.map(\.id) == ["api.openai.com"])
-        network.hostFilter = .blocked
-        #expect(network.hosts.map(\.id) == ["api.openai.com"])
         network.placeFilter = nil
-        #expect(network.hosts.count == 2)
+        // The map follows the rows that pass the chip.
+        network.hostFilter = .allowed
+        #expect(Set(network.map.dots.map(\.code)) == ["US"])
+    }
+
+    @Test func aHostWithPlacesIsNeverAnEmptyMap() async {
+        let client = FakeNetworkClient()
+        client.queueHosts(
+            NetworkHostsPage(
+                rows: [Self.host("api.anthropic.com", requests: 25, addresses: ["8.8.4.4"])],
+                nextCursor: nil))
+        let network = model(client, geo: Self.geo)
+        await network.refresh()
+        #expect(network.map.dots.map(\.code) == ["US"])
+        #expect(network.map.dots.first?.connections == 25)
+    }
+
+    @Test func hoverGivesTheRowsPlaces() async {
+        let network = await loaded(geo: Self.geo)
+        #expect(network.hoveredPlaces.isEmpty)
+        network.hoveredHost = "tracker.test"
+        #expect(network.hoveredPlaces == ["DE"])
+        network.hoveredHost = "old.test"
+        #expect(network.hoveredPlaces.isEmpty)
     }
 
     @Test func noMapWithoutGeoData() async {
@@ -168,29 +218,50 @@ struct AllNetworkModelTests {
         #expect(network.mapRows.isEmpty)
     }
 
-    @Test func loadMoreAddsToTheHosts() async {
+    @Test func loadMoreAddsTheNextPageOnce() async {
         let client = FakeNetworkClient()
-        client.queue(AllEventsPage(items: [Self.item(2, host: "a.test")], nextCursor: "c1"))
-        client.queue(
-            AllEventsPage(
-                items: [Self.item(1, host: "a.test", agent: "codex", secondsAgo: 5)],
-                nextCursor: nil))
+        client.queueHosts(NetworkHostsPage(rows: [Self.host("a.test")], nextCursor: "h1"))
+        client.queueHosts(
+            NetworkHostsPage(
+                rows: [Self.host("a.test"), Self.host("b.test", secondsAgo: 5)], nextCursor: nil))
         let network = model(client)
         await network.refresh()
         #expect(network.canLoadMore)
-        #expect(network.hosts.first?.requests == 1)
         await network.loadMore()
+        #expect(client.hostRequests.last?.cursor == "h1")
         #expect(!network.canLoadMore)
-        #expect(network.hosts.first?.requests == 2)
-        #expect(network.hosts.first?.agentIds == ["claude-code", "codex"])
+        #expect(network.hosts.map(\.id) == ["a.test", "b.test"])
     }
 
-    @Test func emptyHostFallsBackToAddressThenUnknown() {
+    @Test func aRefusedCursorStartsAgain() async {
+        let client = FakeNetworkClient()
+        client.queueHosts(NetworkHostsPage(rows: [Self.host("a.test")], nextCursor: "h1"))
+        client.failHosts(AviaryError(.invalidState, message: "bad cursor"))
+        client.queueHosts(NetworkHostsPage(rows: [Self.host("c.test")], nextCursor: nil))
+        let network = model(client)
+        await network.refresh()
+        await network.loadMore()
+        #expect(network.hosts.map(\.id) == ["c.test"])
+        #expect(client.hostRequests.last?.cursor == nil)
+    }
+
+    @Test func emptyHostReadsUnknown() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = Self.utc
-        let rows = AllNetworkModel.hostRows(
-            [Self.item(1, host: "", address: "8.8.8.8"), Self.item(2, host: "", address: nil)],
-            geo: nil, today: calendar.startOfDay(for: Self.nowDate), calendar: calendar)
-        #expect(Set(rows.map(\.host)) == ["8.8.8.8", "Unknown host"])
+        let row = AllNetworkModel.row(
+            Self.host("", addresses: []), geo: nil,
+            today: calendar.startOfDay(for: Self.nowDate), calendar: calendar)
+        #expect(row.host == "Unknown host")
+    }
+
+    @Test func theSheetModelAsksForTheHostWithThePageFilters() async {
+        let client = FakeNetworkClient()
+        client.queueHosts(Self.sample)
+        let network = model(client)
+        await network.setAgent("codex")
+        let sheet = network.requestsModel(for: network.hosts[0])
+        #expect(sheet.request().host == "api.openai.com")
+        #expect(sheet.request().agentId == "codex")
+        #expect(sheet.request().limit == 50 && sheet.request().networkOnly)
     }
 }

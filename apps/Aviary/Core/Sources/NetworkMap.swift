@@ -146,6 +146,39 @@ public enum NetworkMapModel {
         }
     }
 
+    /// The connections of the Network page's host rows (amendment C67): a host's requests and
+    /// bytes are shared out over its public addresses, the first address taking what does not
+    /// divide. A host with no address adds its allowed requests as unplaced; its blocked ones
+    /// are the page's own line (they were refused before any connection).
+    public static func connections(fromHosts rows: [NetworkHostSummary]) -> [MapConnection] {
+        var out: [MapConnection] = []
+        for row in rows {
+            let requests = max(0, row.requests)
+            let blocked = min(max(0, row.blocked), requests)
+            let (sum, overflow) = max(0, row.bytesUp).addingReportingOverflow(max(0, row.bytesDown))
+            let bytes = overflow ? Int64.max : sum
+            guard !row.addresses.isEmpty else {
+                if requests - blocked > 0 {
+                    out.append(
+                        MapConnection(
+                            address: nil, name: row.host, connections: requests - blocked))
+                }
+                continue
+            }
+            let count = row.addresses.count
+            for (index, address) in row.addresses.enumerated() {
+                let first = index == 0
+                out.append(
+                    MapConnection(
+                        address: address, name: row.host,
+                        connections: requests / count + (first ? requests % count : 0),
+                        bytes: bytes / Int64(count) + (first ? bytes % Int64(count) : 0),
+                        blocked: blocked / count + (first ? blocked % count : 0)))
+            }
+        }
+        return out
+    }
+
     /// The events of a range, each given the address of the destination with the same host name
     /// (an event with a name no destination has is unplaced).
     public static func connections(

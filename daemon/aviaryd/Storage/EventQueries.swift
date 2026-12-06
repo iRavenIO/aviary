@@ -73,7 +73,12 @@ extension GRDB.Database {
                 lastId = events.last?.id ?? lastId
             }
         }
-        let refreshed = try eventRows(run: run, ids: request.refreshIds)
+        var refreshed = try eventRows(run: run, ids: request.refreshIds)
+        // The address of an exchange event comes from its connection (C67): one query for the
+        // page and its refreshed rows together.
+        let filled = try fillingAddresses(events + refreshed)
+        events = Array(filled.prefix(events.count))
+        refreshed = Array(filled.dropFirst(events.count))
         return EventsPage(
             events: events, refreshed: refreshed, lastId: lastId, hasMore: hasMore, state: state)
     }

@@ -45,8 +45,8 @@ import Testing
         model.liveTurn = 2
         #expect(
             model.liveNote
-                == "Changes so far, as of the end of turn 2. They can be applied when the run ends."
-        )
+                == "Changes so far (turn 2).")
+        #expect(model.applyBlockedReason == ReviewModel.liveApplyReason)
         // Ticked by default, and still no Apply or Discard.
         #expect(!model.selection.isEmpty)
         #expect(!model.canApply && !model.canDiscard)
@@ -54,12 +54,14 @@ import Testing
         await model.discard()
         #expect(model.isLive && model.rows.count == 1)
         model.liveTurn = nil
-        #expect(model.liveNote == "Changes so far. They can be applied when the run ends.")
+        #expect(
+            model.liveNote == "Changes so far.")
     }
 
     @Test func aFinalSetIsAsBefore() async {
         let (model, _) = await make(live: false, rows: [Self.row("a.txt")])
         #expect(!model.isLive && model.liveNote == nil && model.canApply && model.canDiscard)
+        #expect(model.applyBlockedReason == nil)
     }
 
     @Test func theDiffOfALiveSetAsksForCheckpointZero() async {

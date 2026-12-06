@@ -434,10 +434,20 @@ protocol EventReading: Sendable {
     /// One page of the events of all runs (premium plan task C1, protocol 25). `DaemonAPI`
     /// has checked the request's fields; the store checks the cursor. Read only.
     func allEvents(_ request: AllEventsRequest) async throws(AviaryError) -> AllEventsPage
+    /// One page of host rows (amendment C67, protocol 30). `DaemonAPI` has checked the
+    /// request's fields; the store checks the cursor. Read only.
+    func networkHosts(_ request: NetworkHostsRequest) async throws(AviaryError)
+        -> NetworkHostsPage
 }
 
 extension EventReading {
     func allEvents(_ request: AllEventsRequest) async throws(AviaryError) -> AllEventsPage {
+        throw UnavailableEvents.error
+    }
+
+    func networkHosts(_ request: NetworkHostsRequest) async throws(AviaryError)
+        -> NetworkHostsPage
+    {
         throw UnavailableEvents.error
     }
 }

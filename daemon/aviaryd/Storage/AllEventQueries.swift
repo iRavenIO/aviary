@@ -48,13 +48,15 @@ struct AllEventsCursor: Equatable {
         let agentId: String?
         let projectId: String?
         let kinds: [String]?
+        let host: String?
     }
 
     /// A short hash of the request's filters, so a cursor of other filters is refused.
     static func fingerprint(_ request: AllEventsRequest) -> String {
         let filters = Filters(
             from: request.from, to: request.to, agentId: request.agentId,
-            projectId: request.projectId, kinds: request.effectiveKinds?.map(\.rawValue))
+            projectId: request.projectId, kinds: request.effectiveKinds?.map(\.rawValue),
+            host: request.host)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = (try? encoder.encode(filters)) ?? Data()
@@ -123,6 +125,9 @@ extension GRDB.Database {
         }
         var more = items.count > limit
         if more { items.removeLast(items.count - limit) }
+        // The address of an exchange event comes from its connection (C67), one query a page.
+        let filled = try fillingAddresses(items.map(\.event))
+        for index in items.indices { items[index].event = filled[index] }
         // The byte cap of `events`: keep the newest items while they fit; at least one stays.
         var total = 0
         var kept = 0
@@ -185,7 +190,7 @@ extension GRDB.Database {
     }
 
     /// The conditions of the time range, agent and project, on `events e` joined to `runs r`.
-    private static func rangeConditions(_ request: AllEventsRequest)
+    static func rangeConditions(_ request: AllEventsRequest)
         -> ([String], StatementArguments)
     {
         var conditions = ["1 = 1"]
@@ -206,7 +211,17 @@ extension GRDB.Database {
             conditions.append("r.projectId = ?")
             arguments += [project]
         }
+        if let host = request.host {
+            conditions.append("\(attrText("host")) = ?")
+            arguments += [host]
+        }
         return (conditions, arguments)
+    }
+
+    /// The text at `$.key` of an event's attrs, NULL when the attrs are missing or not valid
+    /// JSON. `key` is fixed text of this code, never the caller's.
+    static func attrText(_ key: String) -> String {
+        "(CASE WHEN json_valid(e.attrs) THEN json_extract(e.attrs, '$.\(key)') END)"
     }
 
     /// The value at `$.key` of a `context` event's attrs when its JSON type is one of `types`
@@ -224,7 +239,7 @@ extension GRDB.Database {
         """
     }
 
-    private static func clampedInt64(_ value: Double) -> Int64 {
+    static func clampedInt64(_ value: Double) -> Int64 {
         if !value.isFinite || value >= 9.2e18 { return Int64.max }
         return Int64(max(value, 0))
     }

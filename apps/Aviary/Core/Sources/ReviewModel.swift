@@ -285,12 +285,19 @@ public final class ReviewModel {
     /// The turn whose end the live change set is as of; the Changes tab sets it from the trace.
     public var liveTurn: Int?
 
-    /// The line over a live change set, or nil for any other.
+    /// Why Apply is off for a live change set (C64, option B): the run must stop first.
+    public static let liveApplyReason = "This run is still going. Stop it to apply its changes."
+
+    /// The line over a live change set, or nil for any other. Why it cannot be applied is
+    /// beside the disabled Apply (`applyBlockedReason`).
     public var liveNote: String? {
         guard isLive else { return nil }
-        let when = liveTurn.map { ", as of the end of turn \($0)" } ?? ""
-        return "Changes so far\(when). They can be applied when the run ends."
+        let when = liveTurn.map { " (turn \($0))" } ?? ""
+        return "Changes so far\(when)."
     }
+
+    /// The reason under the disabled Apply of a live change set; nil for any other.
+    public var applyBlockedReason: String? { isLive ? Self.liveApplyReason : nil }
 
     /// "Turn 2" for a file whose first change was seen in a turn the daemon named.
     public static func turnText(_ row: ChangeRow) -> String? {

@@ -387,6 +387,13 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ page: Data?, _ error: Data?) -> Void
     )
 
+    /// `networkHosts(NetworkHostsRequest) -> NetworkHostsPage`: one page of the hosts of the
+    /// network requests of all runs, newest first. Read only. Protocol 30 (amendment C67).
+    func networkHosts(
+        request: Data,
+        reply: @escaping @Sendable (_ page: Data?, _ error: Data?) -> Void
+    )
+
     /// `networkCoverage(runId) -> NetworkCoverage`: the counts of the coverage strip.
     func networkCoverage(
         runId: String,

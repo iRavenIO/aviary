@@ -75,7 +75,7 @@ import Testing
         try await first.close()
 
         let second = try AviaryDatabase(folder: folder)
-        #expect(second.migration.toVersion == 8)
+        #expect(second.migration.toVersion == SchemaVersion.current)
         let agents = try await second.read { db in
             try [String: String?](
                 uniqueKeysWithValues: Row.fetchAll(db, sql: "SELECT id, agentId FROM images").map {

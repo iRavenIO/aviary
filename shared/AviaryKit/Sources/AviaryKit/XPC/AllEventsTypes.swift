@@ -16,6 +16,8 @@ public struct AllEventsRequest: Codable, Sendable, Equatable {
     public static let maxCursorBytes = 256
     /// The most kinds a request may name (there are 16).
     public static let maxKinds = 32
+    /// The longest host name of the `host` filter, in bytes (a DNS name is at most 253).
+    public static let maxHostBytes = 253
     /// The kinds that are network events.
     public static let networkKinds: [EventKind] = [.net, .dns, .blocked]
 
@@ -37,11 +39,15 @@ public struct AllEventsRequest: Codable, Sendable, Equatable {
     public var cursor: String?
     /// Ask for `totals` on the first page (no cursor). Ignored with a cursor.
     public var totals: Bool
+    /// Only events whose `host` attribute is exactly this name (amendment C67, protocol 30);
+    /// nil for every host. Optional on the wire: a request without it decodes.
+    public var host: String?
 
     public init(
         from: EpochMicroseconds? = nil, to: EpochMicroseconds? = nil, agentId: String? = nil,
         projectId: String? = nil, kinds: [EventKind]? = nil, networkOnly: Bool = false,
-        limit: Int = AllEventsRequest.defaultLimit, cursor: String? = nil, totals: Bool = false
+        limit: Int = AllEventsRequest.defaultLimit, cursor: String? = nil, totals: Bool = false,
+        host: String? = nil
     ) {
         self.from = from
         self.to = to
@@ -52,12 +58,20 @@ public struct AllEventsRequest: Codable, Sendable, Equatable {
         self.limit = limit
         self.cursor = cursor
         self.totals = totals
+        self.host = host
     }
 
     /// True when an id is not empty, within `maxIdBytes`, and has no control character.
     static func isValidId(_ text: String) -> Bool {
         !text.isEmpty && text.utf8.count <= maxIdBytes
             && !text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F }
+    }
+
+    /// True when a host name is not empty, within `maxHostBytes`, and has no control character
+    /// and no space.
+    public static func isValidHost(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= maxHostBytes
+            && !text.unicodeScalars.contains { $0.value <= 0x20 || $0.value == 0x7F }
     }
 
     /// The first rule the request breaks, as an `invalidState` error; nil when it is sound. It
@@ -85,6 +99,9 @@ public struct AllEventsRequest: Codable, Sendable, Equatable {
         if let kinds, kinds.count > Self.maxKinds {
             return AviaryError(
                 .invalidState, message: "kinds may hold at most \(Self.maxKinds) kinds.")
+        }
+        if let host, !Self.isValidHost(host) {
+            return AviaryError(.invalidState, message: "The host is not valid.")
         }
         if let cursor, cursor.isEmpty || cursor.utf8.count > Self.maxCursorBytes {
             return AviaryError(.invalidState, message: "The cursor is not valid.")

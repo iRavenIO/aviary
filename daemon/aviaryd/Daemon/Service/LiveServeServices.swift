@@ -133,6 +133,16 @@ struct StoredEvents: EventReading {
         }
     }
 
+    func networkHosts(_ request: NetworkHostsRequest) async throws(AviaryError)
+        -> NetworkHostsPage
+    {
+        do {
+            return try await database.read { try $0.networkHostsPage(request) }
+        } catch {
+            throw Self.failure(error)
+        }
+    }
+
     func networkCoverage(run: RunID) async throws(AviaryError) -> NetworkCoverage {
         do {
             guard

@@ -44,6 +44,11 @@ public struct ReviewListItem: Equatable, Sendable, Identifiable {
     public var removedLines: Int?
     /// The apply Undo would reverse, while the daemon names one (C64): the row keeps Undo.
     public var undoableApplyId: String?
+    /// The set is the live one of a run that is still going (C64, point 15): it can be read,
+    /// not applied.
+    public var isLive: Bool
+    /// The turn whose end the live set is as of, when known.
+    public var liveTurn: Int?
 
     public var id: String { run.id }
     public var runId: String { run.id }
@@ -59,8 +64,11 @@ public struct ReviewListItem: Equatable, Sendable, Identifiable {
 
     public init(
         run: RunSummary, changeSetId: String, changeCount: Int, state: ReviewListState,
-        addedLines: Int? = nil, removedLines: Int? = nil, undoableApplyId: String? = nil
+        addedLines: Int? = nil, removedLines: Int? = nil, undoableApplyId: String? = nil,
+        isLive: Bool = false, liveTurn: Int? = nil
     ) {
+        self.isLive = isLive
+        self.liveTurn = liveTurn
         self.undoableApplyId = undoableApplyId
         self.run = run
         self.changeSetId = changeSetId
@@ -72,6 +80,13 @@ public struct ReviewListItem: Equatable, Sendable, Identifiable {
 
     /// "1 file" or "N files".
     public var countText: String { changeCount == 1 ? "1 file" : "\(changeCount) files" }
+
+    /// "Changes so far (turn 3)" for a live set, "Changes so far" when its turn is not known,
+    /// nil for any other set.
+    public var liveText: String? {
+        guard isLive else { return nil }
+        return "Changes so far" + (liveTurn.map { " (turn \($0))" } ?? "")
+    }
 
     /// "+12 -3", or nil when the set has no line counts.
     public var linesText: String? {
@@ -98,6 +113,9 @@ public final class ReviewListModel {
     public nonisolated static let maxConcurrentCalls = 4
 
     public private(set) var items: [ReviewListItem]
+    /// The runs still going that have a live set with changes (C64, point 15), newest first.
+    /// They are not in `items`, so they count in no total of sets waiting for a decision.
+    public private(set) var live: [ReviewListItem] = []
     /// True after the first `refresh` has finished.
     public private(set) var loaded: Bool
     /// One line when calls failed on the last refresh, else nil.
@@ -106,10 +124,12 @@ public final class ReviewListModel {
     @ObservationIgnored private var generation = 0
 
     public init(
-        client: (any ChangesClient)?, items: [ReviewListItem] = [], loaded: Bool = false
+        client: (any ChangesClient)?, items: [ReviewListItem] = [], live: [ReviewListItem] = [],
+        loaded: Bool = false
     ) {
         self.client = client
         self.items = Self.ordered(items)
+        self.live = live
         self.loaded = loaded
     }
 
@@ -117,8 +137,9 @@ public final class ReviewListModel {
     /// newest row, then by name. Inside a group open rows come first, then the newest.
     public var groups: [ReviewListGroup] { Self.grouped(items) }
 
-    /// Asks about the newest ended runs. A run whose call fails keeps the row it had; the page
-    /// must not break because one call does. A refresh started later wins over this one.
+    /// Asks about the newest ended runs, and the runs still going for their live set. A run
+    /// whose call fails keeps the row it had; the page must not break because one call does. A
+    /// refresh started later wins over this one.
     public func refresh(runs: [RunSummary]) async {
         guard let client else {
             loaded = true
@@ -126,14 +147,15 @@ public final class ReviewListModel {
         }
         generation &+= 1
         let mine = generation
-        let ended = runs.filter { !Formatting.isActive($0.state) }
-            .sorted {
-                Self.time($0) != Self.time($1) ? Self.time($0) > Self.time($1) : $0.id < $1.id
-            }
-            .prefix(Self.maxRuns)
-        let answers = await Self.ask(client, Array(ended))
+        let newest = runs.sorted {
+            Self.time($0) != Self.time($1) ? Self.time($0) > Self.time($1) : $0.id < $1.id
+        }
+        let ended = newest.filter { !Formatting.isActive($0.state) }.prefix(Self.maxRuns)
+        let going = newest.filter { Formatting.isActive($0.state) }.prefix(Self.maxRuns)
+        let answers = await Self.ask(client, Array(ended) + Array(going))
         guard mine == generation else { return }
-        let before = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let before = Dictionary(
+            (items + live).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var found: [ReviewListItem] = []
         var failed = 0
         for run in ended {
@@ -152,10 +174,32 @@ public final class ReviewListModel {
                         undoableApplyId: latest.undoableApplyId))
             case .some(.failure), .none:
                 failed += 1
-                if let old = before[run.id] { found.append(old) }
+                if let old = before[run.id], !old.isLive { found.append(old) }
+            }
+        }
+        var liveFound: [ReviewListItem] = []
+        for run in going {
+            switch answers[run.id] {
+            case .some(.success(let sets)):
+                guard
+                    let set = sets.filter(\.changeSet.isLive)
+                        .max(by: { $0.changeSet.createdAt < $1.changeSet.createdAt }),
+                    set.total > 0
+                else { continue }
+                liveFound.append(
+                    ReviewListItem(
+                        run: run, changeSetId: set.changeSet.id, changeCount: set.total,
+                        state: ReviewListState(set.changeSet.state),
+                        addedLines: set.changeSet.stats?.addedLines,
+                        removedLines: set.changeSet.stats?.removedLines,
+                        isLive: true, liveTurn: before[run.id]?.liveTurn))
+            case .some(.failure), .none:
+                failed += 1
+                if let old = before[run.id], old.isLive { liveFound.append(old) }
             }
         }
         items = Self.ordered(found)
+        live = liveFound
         errorLine =
             failed == 0
             ? nil

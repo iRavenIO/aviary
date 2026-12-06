@@ -435,6 +435,14 @@ extension LiveDaemonClient: AllEventsClient {
     }
 }
 
+/// The host rows of the Network page (amendment C67, protocol 30); the protocol is in
+/// `AllNetworkModel.swift`.
+extension LiveDaemonClient: NetworkHostsClient {
+    public func networkHosts(_ request: NetworkHostsRequest) async throws -> NetworkHostsPage {
+        try await perform { try await $0.networkHosts(request) }
+    }
+}
+
 /// The run's Settings tab (rulings L1, L2, protocol 16). Tests use a fake.
 public protocol RunSettingsClient: Sendable {
     /// The rows of one run, in the order of `RunSettingKey.allCases`.

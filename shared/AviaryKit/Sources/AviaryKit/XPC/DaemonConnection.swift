@@ -699,6 +699,15 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    public func networkHosts(_ request: NetworkHostsRequest) async throws -> NetworkHostsPage {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.networkHosts(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     public func networkCoverage(runId: String) async throws -> NetworkCoverage {
         try await call { proxy, call in
             proxy.networkCoverage(runId: runId) { payload, error in

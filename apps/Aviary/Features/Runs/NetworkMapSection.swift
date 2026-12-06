@@ -63,6 +63,9 @@ struct NetworkMapSection: View {
     /// The table row under the pointer (C64, point 13): its place is ringed, and the map does
     /// not move. Nil when no row is hovered.
     var hoveredRow: Int?
+    /// The places of a hovered host or request (C67, point 11): the first drawn dot that holds
+    /// one of them is ringed. Empty when nothing is hovered.
+    var hoveredPlaces: Set<String> = []
     @State private var viewport = MapViewport()
     @State private var size = CGSize(width: 600, height: WorldMapView.height)
     /// Per place, the start (microseconds) of its newest request at the last look; nil before
@@ -117,10 +120,13 @@ struct NetworkMapSection: View {
     /// The id of the drawn dot that holds the hovered row's place: the place itself, or the
     /// merged dot it sits in.
     private func hoveredPlace(_ clusters: [MapCluster]) -> String? {
-        guard let hoveredRow,
+        if let hoveredRow,
             let code = Self.place(ofRow: hoveredRow, rows: model.mapRows, dots: model.map.dots)
-        else { return nil }
-        return clusters.first { $0.dots.contains { $0.code == code } }?.id
+        {
+            return clusters.first { $0.dots.contains { $0.code == code } }?.id
+        }
+        guard !hoveredPlaces.isEmpty else { return nil }
+        return clusters.first { $0.dots.contains { hoveredPlaces.contains($0.code) } }?.id
     }
 
     var body: some View {

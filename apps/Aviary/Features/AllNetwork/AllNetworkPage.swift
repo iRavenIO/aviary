@@ -3,17 +3,34 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Network page (premium plan, task C3), top to bottom: the title row with "Network
-/// rules", the map of the loaded requests, the filters by time, agent and project, the chips
-/// All, Allowed and Blocked, then the hosts, the newest request first, with "Load more" at the
-/// end. A click on a place of the map limits the hosts to it. The page asks for the first
-/// page when it appears; it has no timer and its map is not live.
+/// The Network page (premium plan, task C3; amendment C67, point 11), top to bottom: the title
+/// row with "Network rules", the map of the loaded hosts, the filters by time, agent and
+/// project, the chips All, Allowed and Blocked, then one row per host, the newest first, 20 a
+/// page with more on scroll. A click on a place of the map limits the hosts to it; a hovered
+/// host rings its places; a click on a host opens its requests (`HostDetailSheet`). The page
+/// asks for the first page when it appears; it has no timer and its map is not live.
 struct AllNetworkPage: View {
     /// While the service is away, `ServiceNotice` speaks for the page.
     @Environment(\.serviceReachable) private var serviceReachable
     let model: AllNetworkModel
+    /// The run events, for the detail of a request; nil when the app has no daemon to ask.
+    var events: (any EventsClient)?
+    /// The detail's loader of requests and long text.
+    var loader: (any EventBlobLoading)?
     /// Opens a page of the sidebar; "Network rules" opens Settings.
     var open: (SidebarPage) -> Void = { _ in }
+    /// The host whose requests are open.
+    @State private var openHost: HostRequestsModel?
+
+    init(
+        model: AllNetworkModel, events: (any EventsClient)? = nil,
+        loader: (any EventBlobLoading)? = nil, open: @escaping (SidebarPage) -> Void = { _ in }
+    ) {
+        self.model = model
+        self.events = events
+        self.loader = loader
+        self.open = open
+    }
 
     static let subtitle = "The hosts the runs of all agents reached, newest first."
     static let loadingSentence = "Loading the requests of all runs."
@@ -22,7 +39,6 @@ struct AllNetworkPage: View {
         "No run made a request in this time. Start a run, or choose a longer time."
     static let emptyFilteredMessage =
         "No host matches these filters. Choose another agent, project, time or place."
-    static let countNote = "Counts are of the requests loaded so far."
 
     var body: some View {
         // No scroll view while the page fits: the render tests cannot draw one.
@@ -34,6 +50,13 @@ struct AllNetworkPage: View {
         .task {
             if model.geo == nil { model.geo = GeoDataLoader.shared }
             await model.refresh()
+        }
+        .sheet(isPresented: hostShown) {
+            if let openHost {
+                HostDetailSheet(
+                    model: openHost, events: events, loader: loader,
+                    onClose: { self.openHost = nil })
+            }
         }
     }
 
@@ -48,7 +71,15 @@ struct AllNetworkPage: View {
                     .disabled(model.isLoading)
             }
             .padding(.bottom, Tokens.Spacing.s)
-            if model.hasMap { NetworkMapSection(model: model, live: false) }
+            if model.hasMap {
+                NetworkMapSection(model: model, live: false, hoveredPlaces: model.hoveredPlaces)
+            }
+            if let unplaced = model.unplacedBlockedText {
+                Text(verbatim: unplaced)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             filters
             if serviceReachable, let error = model.errorText {
                 ResultLine(text: error, tone: .failure)
@@ -121,13 +152,30 @@ struct AllNetworkPage: View {
                     message: hasFilter ? Self.emptyFilteredMessage : Self.emptyMessage)
             }
         } else {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                ForEach(model.hosts) { AllNetworkHostRowView(row: $0) }
+            LazyVStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                ForEach(model.hosts) { row in
+                    Button {
+                        openHost = model.requestsModel(for: row)
+                    } label: {
+                        HostRow(row: row)
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside {
+                            model.hoveredHost = row.id
+                        } else if model.hoveredHost == row.id {
+                            model.hoveredHost = nil
+                        }
+                    }
+                    .onAppear {
+                        // The last row on screen asks for the next page.
+                        if row.id == model.hosts.last?.id, model.canLoadMore {
+                            Task { await model.loadMore() }
+                        }
+                    }
+                }
             }
             if model.canLoadMore {
-                Text(Self.countNote)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textTertiary)
                 Button("Load more") { Task { await model.loadMore() } }
                     .buttonStyle(.secondaryPill(busy: model.isLoadingMore))
                     .disabled(model.isLoadingMore)
@@ -136,56 +184,12 @@ struct AllNetworkPage: View {
         }
     }
 
+    private var hostShown: Binding<Bool> {
+        Binding(get: { openHost != nil }, set: { if !$0 { openHost = nil } })
+    }
+
     private var hasFilter: Bool {
         model.agentFilter != nil || model.projectFilter != nil || model.hostFilter != .all
             || model.placeFilter != nil
-    }
-}
-
-/// One host of the Network page: the host, the badges of the agents that reached it, the
-/// count of requests, the count of blocked ones in the warning colour, and the time of the
-/// newest request.
-struct AllNetworkHostRowView: View {
-    let row: NetworkHostRow
-
-    var body: some View {
-        HStack(spacing: Tokens.Spacing.s) {
-            Text(verbatim: row.host)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            ForEach(row.agentIds, id: \.self) { id in
-                AgentBadge(RunsRowMapper.agentName(id), colour: RunsRowMapper.agentColor(id))
-            }
-            Spacer(minLength: Tokens.Spacing.s)
-            Text(verbatim: row.requestsText)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-                .monospacedDigit()
-                .lineLimit(1)
-            if let blocked = row.blockedText {
-                Text(verbatim: blocked)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.relaxed)
-                    .monospacedDigit()
-                    .lineLimit(1)
-            }
-            Text(verbatim: row.lastText)
-                .avStyle("mono")
-                .foregroundStyle(Color.av.textSecondary)
-                .monospacedDigit()
-                .lineLimit(1)
-        }
-        .rowCardFrame()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-    }
-
-    private var accessibilityText: String {
-        let agents = row.agentIds.map(RunsRowMapper.agentName).joined(separator: ", ")
-        var text = "\(row.host), \(agents), \(row.requestsText)"
-        if let blocked = row.blockedText { text += ", \(blocked)" }
-        return text + ", last at \(row.lastText)"
     }
 }

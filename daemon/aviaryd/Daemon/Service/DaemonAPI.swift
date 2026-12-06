@@ -1370,6 +1370,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // Checks: `EventRequests.networkHosts`, then the cursor in the store. Read only.
+    // Protocol 30 (amendment C67).
+    func networkHosts(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> NetworkHostsPage in
+            let checked = try EventRequests.networkHosts(request)
+            return try await services.events.networkHosts(checked)
+        }
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         respond(reply) { () async throws(AviaryError) -> NetworkCoverage in

@@ -1491,3 +1491,22 @@ panel changes the agent) is not built yet. It needs three facts from a real agen
 whether the hook input names the permission mode, how shift+tab cycles the modes with and
 without the skip flag, and what shows that the agent is idle. This amendment is extended when
 they are known; the guest protocol stays 7 until then.
+
+### C67. The Network page lists hosts, loads by page and fills the map (spec 13; first test, points 11, 12 and 15)
+
+The Network page of all agents shows the newest 20 rows first and loads more on scroll. A row
+is one host, with a small timeline, the total bytes, the count of requests and the last time
+seen. The map shows the places of the loaded rows; hovering a row rings its places. A click
+opens a sheet for the host: a map, every request of the host in pages, the detail of a
+request, and its place on hover.
+
+The map was empty because an exchange event carried no address. The daemon now fills the
+address of a request from the connection record of the same run and host.
+
+A change of a run that is still going shows in the Review list while the run goes on, marked
+Live, with Apply disabled and a short reason, until amendment C68 is built.
+
+The XPC protocol is now 30 (a request for hosts and for the requests of one host). The storage
+schema is now 9: one index, `events_kind_ts`. The guest protocol does not change.
+
+Not exercised: a real daemon, real scrolling and hover in the app.

@@ -325,6 +325,29 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    /// Answers one host row and a cursor for a sound request; a request that breaks a rule is
+    /// refused with its violation.
+    func networkHosts(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(NetworkHostsRequest.self, from: request)
+        let result: Result<NetworkHostsPage, AviaryError>
+        if let decoded, decoded.violation == nil {
+            let row = NetworkHostSummary(
+                host: "api.example.com", runs: 1, requests: 2, blocked: 0, bytesUp: 3,
+                bytesDown: 4, firstTs: 5, lastTs: 6,
+                buckets: Array(repeating: 0, count: NetworkHostSummary.bucketCount),
+                addresses: ["93.184.216.34"])
+            result = .success(
+                NetworkHostsPage(
+                    rows: [row], nextCursor: "next", windowStart: 5, windowEnd: 6,
+                    unplacedBlocked: decoded.cursor == nil ? 0 : nil))
+        } else {
+            result = .failure(
+                decoded?.violation ?? AviaryError(.invalidState, message: "Bad request."))
+        }
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
     func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let made = XPCEnvelope.reply(
             Result<ReportAdviceStepReply, AviaryError>.failure(

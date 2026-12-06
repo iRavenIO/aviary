@@ -57,15 +57,15 @@ struct ReviewPage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
             PageTitleRow("Review", subtitle: Self.subtitle)
                 .padding(.bottom, Tokens.Spacing.s)
-            if list.items.isEmpty && !list.loaded {
+            if list.items.isEmpty && list.live.isEmpty && !list.loaded {
                 LoadingStateView(sentence: Self.loadingSentence).pageCard()
-            } else if list.items.isEmpty {
+            } else if list.items.isEmpty && list.live.isEmpty {
                 EmptyStateView(
                     symbol: "doc.text.magnifyingglass", tint: .violet,
                     title: "Runs with changes", message: Self.emptyMessage
                 )
                 .pageCard()
-            } else {
+            } else if !list.items.isEmpty {
                 StatTileRow(tiles)
             }
             if serviceReachable, let line = list.errorLine {
@@ -73,6 +73,18 @@ struct ReviewPage: View {
             }
             if let undoFailure {
                 ResultLine(text: undoFailure, tone: .failure)
+            }
+            // C64, point 15: the runs still going, with their changes so far, above the rest.
+            if !list.live.isEmpty {
+                SectionCard(Self.liveTitle) {
+                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                        Text(Self.liveNote)
+                            .avStyle("caption")
+                            .foregroundStyle(Color.av.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(list.live, id: \.id) { item in row(item) }
+                    }
+                }
             }
             // One card per project, projects with open merge requests first (premium plan C4).
             ForEach(list.groups) { group in
@@ -103,6 +115,9 @@ struct ReviewPage: View {
         ]
     }
 
+    static let liveTitle = "Live"
+    static let liveNote =
+        "These runs are still going. Their changes can be read now and applied once the run stops."
     static let emptyMessage = "No run has changes to review."
     static let loadingSentence = "Reading the runs with changes."
 
@@ -117,9 +132,9 @@ struct ReviewPage: View {
             .accessibilityLabel(
                 "\(RunsRowMapper.agentName(item.agentId)), \(Self.heading(item)), "
                     + "\(item.countText)\(item.linesText.map { ", \($0) lines" } ?? ""), "
-                    + "\(item.state.title). Open the review.")
+                    + "\(item.liveText ?? item.state.title). Open the review.")
             // C64: the row keeps Undo while the daemon names an apply to undo.
-            if let applyId = item.undoableApplyId {
+            if let applyId = item.undoableApplyId, !item.isLive {
                 Button("Undo") { undo(item, applyId: applyId) }
                     .buttonStyle(.secondaryPill(busy: undoing == item.runId))
                     .disabled(undoing != nil)
@@ -140,7 +155,7 @@ struct ReviewPage: View {
                     .foregroundStyle(Color.av.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(verbatim: endedText(item))
+                Text(verbatim: item.liveText ?? endedText(item))
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
             }
@@ -154,8 +169,26 @@ struct ReviewPage: View {
                     .foregroundStyle(Color.av.textSecondary)
                     .monospacedDigit()
             }
-            stateChip(item)
+            if item.isLive {
+                liveChip
+            } else {
+                stateChip(item)
+            }
         }
+    }
+
+    /// The chip of a run still going, in the running colour.
+    private var liveChip: some View {
+        HStack(spacing: Tokens.Spacing.xs) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+            Text("Running")
+        }
+        .avStyle("caption")
+        .foregroundStyle(Color.av.stateRunning)
+        .padding(.horizontal, Tokens.Spacing.s)
+        .padding(.vertical, Tokens.Spacing.xs)
+        .background(Color.av.bgRaised, in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.av.separator, lineWidth: PageLayout.cardBorder))
     }
 
     private func undo(_ item: ReviewListItem, applyId: String) {

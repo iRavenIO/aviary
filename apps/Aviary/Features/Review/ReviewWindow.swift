@@ -45,7 +45,8 @@ struct ReviewWindowRoot: View {
                     model: review,
                     title: ReviewTitle.text(
                         run: appModel.runs.first { $0.id == runId }, runId: runId),
-                    onLater: { dismiss() })
+                    onLater: { dismiss() },
+                    onStopAndReview: { Task { await appModel.stop(run: runId) } })
             } else if runId == nil {
                 EmptyStateView(
                     symbol: "doc.text.magnifyingglass", tint: .violet, title: "Review changes",
@@ -61,15 +62,11 @@ struct ReviewWindowRoot: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.av.bgWindow)
         .frame(minWidth: 800, minHeight: 520)
-        .task(id: runId) {
-            guard let runId, let client = appModel.changesClient else { return }
-            let made = ReviewModel(
-                runId: runId, client: client,
-                projectName: appModel.runs.first { $0.id == runId }?.projectId)
-            let changes = appModel.changes
-            made.didChange = { changes.invalidate(runId) }
-            review = made
-            await made.load()
+        .task(id: runId) { await open() }
+        // Option B (C64): once a run with a live set has ended, as after "Stop run and review",
+        // the window opens again on the final set.
+        .task(id: runEnded) {
+            if runEnded, review?.isLive == true { await open() }
         }
         // C64: after a full apply the window closes by itself and the main window shows the
         // notice. A part apply keeps the window open. An Undo before the delay ends keeps it
@@ -80,6 +77,24 @@ struct ReviewWindowRoot: View {
                 dismiss()
             }
         }
+    }
+
+    /// The run is known and no longer active.
+    private var runEnded: Bool {
+        guard let run = appModel.runs.first(where: { $0.id == runId }) else { return false }
+        return !Formatting.isActive(run.state)
+    }
+
+    /// Reads the run's newest change set into a new model.
+    private func open() async {
+        guard let runId, let client = appModel.changesClient else { return }
+        let made = ReviewModel(
+            runId: runId, client: client,
+            projectName: appModel.runs.first { $0.id == runId }?.projectId)
+        let changes = appModel.changes
+        made.didChange = { changes.invalidate(runId) }
+        review = made
+        await made.load()
     }
 }
 
@@ -92,7 +107,11 @@ struct ReviewView: View {
     let onLater: () -> Void
     /// In a narrow place (the run's page) the file list sits above the diff, not beside it.
     var compact = false
+    /// Option B (C64): stops the run, and the window opens again on the final set. Nil where
+    /// the view has no window to open again (the run's page); the button is not shown there.
+    var onStopAndReview: (() -> Void)?
     @State private var confirmingDiscard = false
+    @State private var stopping = false
     /// Which action the model's one busy flag belongs to, so only that button shows a spinner.
     @State private var applying = false
     @State private var discarding = false
@@ -280,7 +299,22 @@ struct ReviewView: View {
         HStack(spacing: Tokens.Spacing.s) {
             // Apply and Discard carry their own spinner; any other wait shows this one.
             if model.isBusy && !applying && !discarding { ProgressView().controlSize(.small) }
+            if let reason = model.applyBlockedReason {
+                Text(verbatim: reason)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
+            if model.isLive, let onStopAndReview {
+                Button("Stop run and review") {
+                    stopping = true
+                    onStopAndReview()
+                }
+                .buttonStyle(.secondaryPill(busy: stopping))
+                .disabled(stopping)
+                .accessibilityHint("Stops the run, then shows its final changes here.")
+            }
             // The live change set of a running run can be read, not applied or discarded.
             if !model.isLive {
                 Button("Discard…") { confirmingDiscard = true }
@@ -292,6 +326,13 @@ struct ReviewView: View {
                 .buttonStyle(.secondaryPill)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Decide later")
+            // Option B (C64): a live set shows Apply, off, with the reason beside it.
+            if model.isLive {
+                Button(model.approveTitle ?? model.applyTitle) {}
+                    .buttonStyle(.primaryPill)
+                    .disabled(true)
+                    .accessibilityHint(ReviewModel.liveApplyReason)
+            }
             // C64: no primary button once nothing is left to apply.
             if !model.isLive, !model.isFullyApplied, let approveTitle = model.approveTitle {
                 Button(approveTitle) {

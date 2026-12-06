@@ -33,6 +33,17 @@ enum EventRequests {
         return request
     }
 
+    /// The `networkHosts` request, checked like `allEvents`: its size, its form and its fields.
+    /// The store checks the cursor against the filters. Nothing of the request is echoed.
+    static func networkHosts(_ data: Data) throws(AviaryError) -> NetworkHostsRequest {
+        guard data.count <= DaemonAPI.Limit.requestBytes else {
+            throw DaemonAPI.tooLarge("The request")
+        }
+        let request = try XPCEnvelope.decode(NetworkHostsRequest.self, from: data)
+        if let violation = request.violation { throw violation }
+        return request
+    }
+
     /// The request and its run id of `eventBlob`, both checked. A bad name or event id is an
     /// `invalidState` error that does not echo the request.
     struct CheckedBlob {
