@@ -167,8 +167,13 @@ struct ActivityRowView: View {
     /// Every word a step's badge can show.
     static let badgeWords = Array(Set(EventKind.allCases.map { EventRows.badge(for: $0).word }))
         .sorted()
-    /// The names of the agents Aviary knows.
-    static let agentNames = ["claude-code", "codex", "droid"].map(RunsRowMapper.agentName)
+    /// The names of the agents Aviary knows: the bundled catalog (premium plan F6b) and the
+    /// three the spec spells out (4.3), each once.
+    static let agentNames = Array(
+        Set(
+            (RunsRowMapper.catalog.map(\.id) + ["claude-code", "codex", "droid"])
+                .map(RunsRowMapper.agentName))
+    ).sorted()
 
     /// The shown view over hidden copies of the other forms, so the column is as wide as the
     /// widest of them (or as the shown one, when it is wider still).

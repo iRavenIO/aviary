@@ -2,6 +2,7 @@
     "id": "codex",
     "name": "Codex",
     "command": "codex",
+    "color": "#5198FB",
     "install": {
         "script": "/usr/local/libexec/aviary-install-codex ${version}",
         "version": "0.174.0",

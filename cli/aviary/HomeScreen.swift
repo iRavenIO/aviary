@@ -78,7 +78,8 @@ struct HomeUnavailable: Error {
 /// alternate screen, shows the cursor and turns raw mode off before anything else is printed.
 enum HomeScreen {
     static let newRunLine =
-        "Start a run with: aviary <agent> run, for example aviary claude-code run."
+        "Start a run with: aviary <agent> run, for example aviary claude-code run or "
+        + "aviary codex run."
     static let nothingStopped = "Nothing was stopped."
 
     /// Runs the home. Nil when no keyboard or raw mode is to be had; the caller then keeps the

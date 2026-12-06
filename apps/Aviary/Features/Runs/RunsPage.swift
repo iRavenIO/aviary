@@ -189,15 +189,24 @@ struct RunsPage: View {
         Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } })
     }
 
-    /// Spec 5.22: "No runs yet. Open Terminal, go to a project folder and run claude." When the
-    /// daemon does not answer, the list is empty for another reason, so the page says that.
+    /// Spec 5.22: "No runs yet. Open Terminal, go to a project folder and run claude." The
+    /// command words come from the bundled agent definitions (premium plan F6b), so with Codex
+    /// it reads "run claude or codex". When the daemon does not answer, the list is empty for
+    /// another reason, so the page says that.
     private var emptyMessage: Text {
         if case .unreachable(let reason) = model.service {
             return Text("Aviary's background service isn't running. \(reason)")
         }
-        return Text("No runs yet. Open Terminal, go to a project folder and run ")
-            + Text("claude").font(Font.av(Tokens.textStyle("mono")))
-            + Text(".")
+        let mono = Font.av(Tokens.textStyle("mono"))
+        let commands = RunsRowMapper.agentCommands
+        var text = Text("No runs yet. Open Terminal, go to a project folder and run ")
+        for (index, command) in commands.enumerated() {
+            if index > 0 {
+                text = text + Text(index == commands.count - 1 ? " or " : ", ")
+            }
+            text = text + Text(command).font(mono)
+        }
+        return text + Text(".")
     }
 
 }
@@ -248,9 +257,42 @@ enum RunsRowMapper {
             change: changeStatus(chip), toReview: chip.toReview, applied: chip.applied)
     }
 
-    // Spec spells out three agents (4.3); any other id is shown as it is.
-    static func agentName(_ id: String) -> String {
-        switch id {
+    /// The agents of the definitions bundled with the app (premium plan F6b). A name comes
+    /// from here first.
+    static let catalog = SetupModel.builtInAgents()
+
+    /// The `command` of each bundled definition, in file order: the words the empty list asks
+    /// the person to run. `claude` when the folder holds none.
+    static let agentCommands = commands(
+        definitionsIn: Bundle.main.resourceURL?.appendingPathComponent("agents"))
+
+    static func commands(definitionsIn folder: URL?) -> [String] {
+        let files =
+            folder.flatMap {
+                try? FileManager.default.contentsOfDirectory(
+                    at: $0, includingPropertiesForKeys: nil)
+            } ?? []
+        let found =
+            files
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { file -> String? in
+                guard let data = try? Data(contentsOf: file),
+                    let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                    let command = top["command"] as? String, !command.isEmpty
+                else { return nil }
+                return command
+            }
+        return found.isEmpty ? ["claude"] : found
+    }
+
+    static func agentName(_ id: String) -> String { agentName(id, catalog: catalog) }
+
+    /// The catalog's name of the agent; else the three agents the spec spells out (4.3); any
+    /// other id is shown as it is.
+    static func agentName(_ id: String, catalog: [SetupAgent]) -> String {
+        if let agent = catalog.first(where: { $0.id == id }) { return agent.title }
+        return switch id {
         case "claude-code": "Claude Code"
         case "codex": "Codex"
         case "droid": "Droid"

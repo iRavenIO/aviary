@@ -1856,3 +1856,30 @@ Not verified by the build:
 - Fish completion was not exercised.
 - The signal path (Ctrl-C and the restore of the terminal) was tested only with a fake
   terminal.
+
+## 34. Codex (premium plan, phase F)
+
+You need: an OpenAI API key with a small spend limit.
+
+1. In Setup, choose Codex. Paste the key. Setup says the key is stored.
+2. Build the Codex base image (Images page, or `aviary image build --agent codex`).
+   The build log ends with "codex-cli 0.174.0". If it fails at the download,
+   copy the refused host from the log: the GitHub asset host must be added.
+3. Start a run: `aviary codex run`. Codex opens without a sign-in prompt and
+   without a "trust this folder" prompt. If either shows, note its text.
+4. Ask it to list the files and make a one-line change. It asks before the
+   command (skip is off). Approve.
+5. Inside the run, `printenv OPENAI_API_KEY` starts with avx_ph_, not sk-.
+6. Activity page: the run shows requests to api.openai.com /v1/responses,
+   all allowed. Note every refused request: its host and path
+   (expected none; WebSocket, /v1/models or /compact means a change).
+7. Context tab: user, assistant, tool call and tool result appear, with token
+   counts. Note any "unrecognized" rows.
+8. Stop the run. Start it again with Resume. Codex goes on with the same
+   conversation.
+9. Set the effort to "high" in Settings and start a run. It starts; note an
+   error if the level is refused.
+10. Turn skip permissions on. Codex no longer asks.
+11. Ask Codex to search the web. The request is refused by Aviary with
+    a clear message, and Codex goes on.
+12. Check that Claude Code runs still work as before (one short run).

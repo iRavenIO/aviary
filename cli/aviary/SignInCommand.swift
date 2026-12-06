@@ -85,8 +85,8 @@ struct SignInCommand: ContextCommand {
     @Option(
         name: .customLong("agent"),
         help: ArgumentHelp(
-            "The agent to sign in to. Default: at a terminal, ask when there is more than one; "
-                + "else claude-code.",
+            "The agent to sign in to, such as claude-code or codex (an API key only). "
+                + "Default: at a terminal, ask when there is more than one; else claude-code.",
             valueName: "id"),
         completion: .agentIds)
     var agentOption: String?

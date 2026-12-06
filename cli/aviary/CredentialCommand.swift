@@ -73,10 +73,13 @@ extension CredentialCommand {
             abstract: "Store or replace the secret of a credential slot.",
             discussion: """
                 The secret is read from a prompt with no echo, or from one line of standard \
-                input when it is not a terminal. Example:
+                input when it is not a terminal. Examples:
 
                   printf '%s\\n' "$KEY" | aviary credential set anthropic \\
                     --header x-api-key --host api.anthropic.com
+
+                  printf '%s\\n' "$KEY" | aviary credential set openai \\
+                    --header Authorization --format 'Bearer {secret}' --host api.openai.com
                 """)
 
         @Argument(

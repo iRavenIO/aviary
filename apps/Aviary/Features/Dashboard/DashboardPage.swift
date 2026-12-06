@@ -412,9 +412,8 @@ struct DashboardPage: View {
 
     // MARK: Runs
 
-    static func agentName(_ id: String) -> String {
-        id == "claude-code" ? "Claude Code" : id
-    }
+    /// The name from the bundled agent catalog (premium plan F6b), as the Runs page shows it.
+    static func agentName(_ id: String) -> String { RunsRowMapper.agentName(id) }
 
     static func stateWord(_ state: AviaryKit.RunState) -> String {
         switch state {

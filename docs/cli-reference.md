@@ -6,10 +6,11 @@ This file is made by `make cli-reference` from the help of the `aviary` command 
 
 ```text
 OVERVIEW: The Aviary command. Start a run with `aviary <agent> run`, for example `aviary
-claude-code run`; `aviary run` uses the default agent.
+claude-code run` or `aviary codex run`; `aviary run` uses the default agent.
 
 Start a run: aviary <agent> run [options] -- [agent arguments]
-For example: aviary claude-code run
+For example: aviary claude-code run, or aviary codex run
+Codex signs in with an OpenAI API key only.
 The older form, aviary run [--agent <agent>], does the same with the default agent.
 Add --plain to any command for plain output: no colour, no motion and no form with arrow keys.
 NO_COLOR, AVIARY_PLAIN=1, TERM=dumb and a pipe do the same.
@@ -553,10 +554,13 @@ SUBCOMMANDS:
 OVERVIEW: Store or replace the secret of a credential slot.
 
 The secret is read from a prompt with no echo, or from one line of standard input when it is not a
-terminal. Example:
+terminal. Examples:
 
   printf '%s\n' "$KEY" | aviary credential set anthropic \
     --header x-api-key --host api.anthropic.com
+
+  printf '%s\n' "$KEY" | aviary credential set openai \
+    --header Authorization --format 'Bearer {secret}' --host api.openai.com
 
 USAGE: aviary credential set <slot> [--label <text>] [--kind <kind>] [--header <name>] [--format <text>] [--host <host> ...] [--placeholder-prefix <text>]
 
@@ -806,8 +810,8 @@ the one that holds a secret.
 USAGE: aviary sign-in [--agent <id>] [--way <id>] [--json]
 
 OPTIONS:
-  --agent <id>            The agent to sign in to. Default: at a terminal, ask when there is more
-                          than one; else claude-code.
+  --agent <id>            The agent to sign in to, such as claude-code or codex (an API key only).
+                          Default: at a terminal, ask when there is more than one; else claude-code.
   --way <id>              The way to set up. Default: list the ways, and at a terminal ask which.
   --json                  Print the ways as JSON and do not ask anything. Default: a table.
   --version               Show the version.

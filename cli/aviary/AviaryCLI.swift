@@ -134,10 +134,12 @@ struct AviaryCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "aviary",
         abstract: "The Aviary command. Start a run with `aviary <agent> run`, for example "
-            + "`aviary claude-code run`; `aviary run` uses the default agent.",
+            + "`aviary claude-code run` or `aviary codex run`; `aviary run` uses the default "
+            + "agent.",
         discussion: """
             Start a run: aviary <agent> run [options] -- [agent arguments]
-            For example: aviary claude-code run
+            For example: aviary claude-code run, or aviary codex run
+            Codex signs in with an OpenAI API key only.
             The older form, aviary run [--agent <agent>], does the same with the default agent.
             Add --plain to any command for plain output: no colour, no motion and no form with \
             arrow keys. NO_COLOR, AVIARY_PLAIN=1, TERM=dumb and a pipe do the same.
