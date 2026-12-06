@@ -45,12 +45,23 @@ pkg_id=$(sed -n 's/.*<bundle [^>]*id="\([^"]*\)"[^>]*path="\.\/Aviary\.app".*/\1
 [ -n "$pkg_id" ] || fail "no Aviary.app found in $pkg"
 say "the package holds $pkg_id"
 
-# Refuse while the app or its daemon runs from either installed copy.
-for app in "$user_app" "$system_app"; do
-  if pgrep -f "$app/Contents/" >/dev/null 2>&1; then
-    fail "Aviary is running from $app. Quit it, then run this again."
-  fi
-done
+# Refuse while any process runs from either installed copy: the app, its daemon, or a helper
+# left behind (for example `aviary sign-in`). Each one is named with its pid and the command
+# that ends it. The match is on the start of the command line, so /Applications/Aviary.app
+# does not match a process of ~/Applications/Aviary.app.
+running=""
+while read -r pid args; do
+  for app in "$user_app" "$system_app"; do
+    case "$args" in
+      "$app/Contents/"*) running+="  pid $pid: $args"$'\n'"    end it with: kill $pid"$'\n' ;;
+    esac
+  done
+done < <(ps -axww -o pid=,args=)
+if [ -n "$running" ]; then
+  printf '%s\n' "reinstall-from-package: these processes run from an installed Aviary:" >&2
+  printf '%s' "$running" >&2
+  fail "quit Aviary, end the processes above, then run this again."
+fi
 
 bundle_id() { /usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null || true; }
 stamp=$(date +%Y%m%d-%H%M%S)
@@ -72,9 +83,20 @@ for app in "$user_app" "$system_app"; do
   fi
   if to_trash "$app" 2>/dev/null; then
     say "moved $app to the Trash"
-  else
-    fail "could not move $app to the Trash. Drag it to the Trash in Finder, then run this again."
+    continue
   fi
+  # A shell without Full Disk Access may not write to ~/.Trash. Then the old copy goes to a
+  # dated folder in ~/Applications, under a name without .app, so LaunchServices no longer
+  # offers it and it cannot start a second background service.
+  if [ "$app" = "$user_app" ]; then
+    aside="$HOME/Applications/Aviary old $stamp.app.removed"
+    [ -e "$aside" ] && fail "$aside exists already"
+    if mv "$app" "$aside" 2>/dev/null; then
+      say "could not move $app to the Trash; moved it to $aside instead. Delete that folder in Finder when you like."
+      continue
+    fi
+  fi
+  fail "could not move $app to the Trash. Drag it to the Trash in Finder, then run this again."
 done
 
 if [ "$fresh" = yes ]; then
@@ -92,4 +114,5 @@ fi
 
 say "opening $pkg in Installer"
 /usr/bin/open "$pkg"
-say "after the install, open Aviary from /Applications"
+say "after the install, open Aviary from /Applications ($system_app). Do not open any other copy:"
+say "two copies share one background service, and one copy stops the other's."

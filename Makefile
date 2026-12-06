@@ -127,6 +127,10 @@ package:
 package-preview:
 	scripts/make-package.sh
 
+.PHONY: dmg-preview
+dmg-preview:
+	scripts/make-dmg.sh
+
 bootstrap:
 	@if [ -f project.yml ]; then xcodegen generate; else echo "no project.yml yet, nothing to generate"; fi
 

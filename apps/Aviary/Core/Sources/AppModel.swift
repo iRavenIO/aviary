@@ -136,6 +136,9 @@ public final class AppModel {
     @ObservationIgnored private var automaticBuildWaitsForCurrent = false
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var started = false
+    /// A sentence that names another installed copy of Aviary, added to the unreachable message
+    /// (see `OtherCopies`). Nil when there is none.
+    @ObservationIgnored public var otherCopyNote: @Sendable () -> String? = { nil }
 
     /// Makes a model.
     /// - Parameters:
@@ -227,10 +230,20 @@ public final class AppModel {
             roots: roots, bundleContents: contents,
             hello: { (try? await client.hello()) != nil })
         let data = roots.dataRoot
-        return AppModel(
+        let model = AppModel(
             supervisor: supervisor, client: client, roots: roots, home: home,
             appVersion: version, diskFree: { AppModel.availableBytes(at: data) },
             changesClient: client)
+        let bundleURL = bundle.bundleURL
+        let bundleId = bundle.bundleIdentifier ?? ""
+        model.otherCopyNote = {
+            let others = OtherCopies.find(
+                thisBundle: bundleURL, bundleId: bundleId,
+                candidates: OtherCopies.candidates(home: home),
+                bundleIdentifier: OtherCopies.identifier(of:))
+            return OtherCopies.sentence(thisBundle: bundleURL, others: others)
+        }
+        return model
     }
 
     private static func refused(_ text: String, home: URL, version: String) -> AppModel {
@@ -349,7 +362,7 @@ public final class AppModel {
         } catch {
             // A build asked for meanwhile owns the state now and starts the polling itself.
             guard !closed, case .starting = service else { return }
-            service = .unreachable(Self.describe(error))
+            service = .unreachable(unreachableText(error))
             startPolling()
             return
         }
@@ -423,8 +436,15 @@ public final class AppModel {
             }
         } catch {
             guard canPoll else { return }
-            service = .unreachable(Self.describe(error))
+            service = .unreachable(unreachableText(error))
         }
+    }
+
+    /// The unreachable message: the error, then the sentence about another copy, if any.
+    func unreachableText(_ error: Error) -> String {
+        let text = Self.describe(error)
+        guard let note = otherCopyNote() else { return text }
+        return text + " " + note
     }
 
     private func updateFiles() {

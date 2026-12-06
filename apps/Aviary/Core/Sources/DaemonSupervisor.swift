@@ -118,6 +118,7 @@ public actor DaemonSupervisor {
     private func startLocked() async throws {
         guard !closed else { throw SupervisorError.closed }
         try prepareFolders()
+        // A job left by a crash, or by another copy of Aviary: this copy takes the label over.
         if try await isLoaded() { try await bootout() }
         // The app may have begun to quit during the calls above.
         guard !closed else { throw SupervisorError.closed }
@@ -158,6 +159,11 @@ public actor DaemonSupervisor {
 
     private func stopLocked() async throws {
         guard registered else { return }
+        // Another copy of Aviary may have taken the label over since; its job is not ours.
+        if case .other = await jobOwner() {
+            registered = false
+            return
+        }
         try await bootout()
         registered = false
     }
@@ -169,12 +175,53 @@ public actor DaemonSupervisor {
         // Waits for a start in flight; it stops early once `closed` is set.
         await acquire()
         defer { release() }
-        // Ask launchd as well: a failed start can leave the job loaded.
-        let loaded = (try? await isLoaded()) ?? false
-        if registered || loaded {
+        // Ask launchd as well: a failed start can leave the job loaded. A job that runs the
+        // daemon of another copy of Aviary (the label is the same for every copy that uses
+        // this configuration root) belongs to that copy and is left alone.
+        switch await jobOwner() {
+        case .none:
+            if registered { try await bootout() }
+        case .this:
             try await bootout()
-            registered = false
+        case .other:
+            break
         }
+        registered = false
+    }
+
+    // MARK: Who owns the job
+
+    /// Whose daemon the loaded job runs.
+    public enum JobOwner: Sendable, Equatable {
+        /// No job with this label is loaded.
+        case none
+        /// The job runs this bundle's daemon, or launchd did not say which program it runs.
+        case this
+        /// The job runs the daemon at this path, which is not this bundle's.
+        case other(program: String)
+    }
+
+    /// The owner of the loaded job, from `launchctl print`.
+    public func jobOwner() async -> JobOwner {
+        guard
+            let result = try? await runner.run("/bin/launchctl", ["print", "gui/\(uid)/\(label)"]),
+            result.status == 0
+        else { return .none }
+        return Self.owner(printOutput: result.output, daemonPath: daemonPath)
+    }
+
+    /// The owner of a job from the text of `launchctl print`: the `program = <path>` line.
+    /// Without that line the job counts as this bundle's, as before the check existed.
+    nonisolated static func owner(printOutput: String, daemonPath: String) -> JobOwner {
+        for line in printOutput.split(separator: "\n") {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard text.hasPrefix("program = ") else { continue }
+            let program = String(text.dropFirst("program = ".count))
+            let mine = URL(fileURLWithPath: daemonPath).standardizedFileURL.path
+            let theirs = URL(fileURLWithPath: program).standardizedFileURL.path
+            return theirs == mine ? .this : .other(program: program)
+        }
+        return .this
     }
 
     /// `stop()` then `start()`.

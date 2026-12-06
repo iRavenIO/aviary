@@ -12,6 +12,8 @@ final class FakeRunner: ProcessRunning, @unchecked Sendable {
     var bootstrapStatus: Int32 = 0
     var childStatus: Int32 = 0
     var childLines: [String] = []
+    /// The `program = ` line `launchctl print` shows for a loaded job; nil prints no such line.
+    var loadedProgram: String?
     /// When true the child ends only after `cancel()`.
     var childWaitsForCancel = false
     private(set) var child: FakeChild?
@@ -23,7 +25,10 @@ final class FakeRunner: ProcessRunning, @unchecked Sendable {
     func run(_ executable: String, _ arguments: [String]) async throws -> ProcessResult {
         lock.withLock { _calls.append([executable] + arguments) }
         switch arguments.first {
-        case "print": return ProcessResult(status: lock.withLock { loaded } ? 0 : 113, output: "")
+        case "print":
+            let (isLoaded, program) = lock.withLock { (loaded, loadedProgram) }
+            let text = program.map { "gui/501/x = {\n\tactive count = 1\n\tprogram = \($0)\n}\n" }
+            return ProcessResult(status: isLoaded ? 0 : 113, output: text ?? "")
         case "bootout":
             lock.withLock { loaded = false }
             return ProcessResult(status: 0, output: "")
@@ -189,6 +194,66 @@ struct SupervisorTests {
         #expect(f.runner.loaded == false)
         await #expect(throws: SupervisorError.closed) { try await s.start() }
         #expect(f.runner.calls.filter { $0.contains("bootstrap") }.count == 1)
+    }
+
+    /// The fault of 6 December 2026: an older copy of Aviary in another folder quit and booted
+    /// out the job the new copy had registered under the same label. A job that runs another
+    /// copy's daemon is left alone at shutdown and at stop.
+    @Test func shutdownLeavesTheJobOfAnotherCopy() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let s = f.supervisor()
+        try await s.start()
+        f.runner.loadedProgram = "/Applications/Aviary.app/Contents/MacOS/aviaryd"
+        try await s.shutdown()
+        #expect(f.runner.loaded == true)
+        #expect(!f.runner.calls.contains { $0.dropFirst().first == "bootout" })
+    }
+
+    @Test func stopLeavesTheJobOfAnotherCopy() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let s = f.supervisor()
+        try await s.start()
+        f.runner.loadedProgram = "/Users/someone/Applications/Aviary.app/Contents/MacOS/aviaryd"
+        try await s.stop()
+        #expect(f.runner.loaded == true)
+        #expect(!f.runner.calls.contains { $0.dropFirst().first == "bootout" })
+    }
+
+    @Test func shutdownBootsOutItsOwnJobByProgramPath() async throws {
+        let f = try Fixture()
+        defer { f.remove() }
+        let s = f.supervisor()
+        try await s.start()
+        f.runner.loadedProgram = s.daemonPath
+        try await s.shutdown()
+        #expect(f.runner.loaded == false)
+    }
+
+    /// A crash of this copy can leave its job loaded; a new shutdown still removes it.
+    @Test func shutdownBootsOutALeftoverJobOfThisCopy() async throws {
+        let f = try Fixture(loaded: true)
+        defer { f.remove() }
+        f.runner.loadedProgram = f.contents.path + "/MacOS/../MacOS/aviaryd"
+        try await f.supervisor().shutdown()
+        #expect(f.runner.loaded == false)
+    }
+
+    @Test func ownerReadsTheProgramLine() {
+        let mine = "/Applications/Aviary.app/Contents/MacOS/aviaryd"
+        #expect(DaemonSupervisor.owner(printOutput: "x = {\n}\n", daemonPath: mine) == .this)
+        #expect(
+            DaemonSupervisor.owner(printOutput: "\tprogram = \(mine)\n", daemonPath: mine)
+                == .this)
+        let other = "/Users/u/Applications/Aviary.app/Contents/MacOS/aviaryd"
+        #expect(
+            DaemonSupervisor.owner(printOutput: "\tprogram = \(other)\n", daemonPath: mine)
+                == .other(program: other))
+        // A path that only starts like this copy's is another copy.
+        #expect(
+            DaemonSupervisor.owner(printOutput: "\tprogram = \(mine)2\n", daemonPath: mine)
+                == .other(program: mine + "2"))
     }
 
     /// Ruling K2: the daemon builds the base image, so the supervisor starts no child process

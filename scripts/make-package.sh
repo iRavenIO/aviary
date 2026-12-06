@@ -61,7 +61,11 @@ entitlements_of() {
     echo no
     return
   fi
-  /usr/bin/plutil -remove com.apple.security.get-task-allow "$dest" >/dev/null 2>&1 || true
+  # PlistBuddy, not plutil: plutil reads the dots of the key as a key path and removes nothing.
+  /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.get-task-allow' "$dest" >/dev/null 2>&1 || true
+  if grep -q 'get-task-allow' "$dest"; then
+    fail "could not remove get-task-allow from the entitlements of $bin"
+  fi
   if grep -q '<key>' "$dest"; then
     echo yes
   else
@@ -85,9 +89,13 @@ sign() {
   local path="$1" ident="$2" ents
   ents="$work/$(echo "$path" | shasum | cut -c1-12).plist"
   local args=(--force --sign "$app_identity" --options runtime --timestamp --identifier "$ident")
-  if [ "$(entitlements_of "$path" "$ents")" = yes ]; then
-    args+=(--entitlements "$ents")
-  fi
+  local has
+  has=$(entitlements_of "$path" "$ents") || exit 1
+  case "$has" in
+    yes) args+=(--entitlements "$ents") ;;
+    no) ;;
+    *) fail "could not read the entitlements of $path" ;;
+  esac
   say "signing ${path#"$root"/} as $ident"
   /usr/bin/codesign "${args[@]}" "$path"
 }
