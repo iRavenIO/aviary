@@ -1361,7 +1361,7 @@ public actor RunCoordinator {
         s.banner = RunBanner.lines(
             agent: s.launch.displayName, project: s.project.name, imageVersion: image.version,
             config: s.config, workspace: workspace, network: parts.network,
-            restoredState: restored
+            restoredState: restored, imageLabel: image.label
         ).joined(separator: "\n")
     }
 

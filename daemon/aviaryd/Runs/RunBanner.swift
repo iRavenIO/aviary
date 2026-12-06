@@ -32,10 +32,13 @@ public enum RunBanner {
     public static func lines(
         agent: String, project: String, imageVersion: Int?, config: FrozenRunConfig,
         workspace: RunWorkspaceOutcome, network: Network,
-        restoredState: AgentStateSummary? = nil, timeZone: TimeZone = .current
+        restoredState: AgentStateSummary? = nil, timeZone: TimeZone = .current,
+        imageLabel: String? = nil
     ) -> [String] {
         var parts = [agent]
-        parts.append("\(project) \(imageVersion.map { "image v\($0)" } ?? "base image")")
+        // A golden image has no whole-number version; its label names its version and tag.
+        let image = imageLabel ?? imageVersion.map { "image v\($0)" } ?? "base image"
+        parts.append("\(project) \(image)")
         parts.append("Linux")
         parts.append(
             config.filesystemMode == .isolated ? "copy of project" : "DIRECT: writes this folder")

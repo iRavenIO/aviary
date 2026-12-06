@@ -160,6 +160,29 @@ import Testing
         #expect(missing == .fail("No golden image has the tag gone for this project and agent."))
     }
 
+    /// E4e: the banner of a run on a golden image names its version and tag, not "base image".
+    @Test func theBannerNamesTheGoldenVersionAndTag() async throws {
+        let place = try await Place()
+        let tagged = try await place.golden(tag: "front")
+        let decision = try await place.choose(tag: "front")
+        await place.remove()
+        guard case .boot(let image, _) = decision else {
+            Issue.record("expected a boot, got \(decision)")
+            return
+        }
+        #expect(image.label == "golden image \(tagged.versionText) (front)")
+        let first = RunBanner.lines(
+            agent: "Claude Code", project: "p", imageVersion: image.version,
+            config: FrozenRunConfig(), workspace: .init(), network: .policy,
+            imageLabel: image.label)[0]
+        #expect(first.contains("p golden image \(tagged.versionText) (front)"))
+        #expect(!first.contains("base image"))
+        let base = RunBanner.lines(
+            agent: "Claude Code", project: "p", imageVersion: nil, config: FrozenRunConfig(),
+            workspace: .init(), network: .policy)[0]
+        #expect(base.contains("p base image"))
+    }
+
     @Test func thePinWinsOverTheChoiceAndTheTagWinsOverThePin() async throws {
         let place = try await Place()
         let tagged = try await place.golden(tag: "front")

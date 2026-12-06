@@ -282,6 +282,59 @@ public struct CustomImageStore: Sendable {
         }
     }
 
+    // MARK: Restart sweep (section 6, open after E5)
+
+    /// Removes the folders of `images/custom/` that have no row: a crash between the install and
+    /// the row insert leaves one. Returns the names removed. Every folder whose id has a row,
+    /// in any state, is kept. Never follows a link: `images` and `images/custom` must be real
+    /// folders, an entry whose name is not a custom image id is left alone, and an entry that is
+    /// not a real folder (a link among them) is never followed or removed.
+    public func sweepFoldersWithoutRow() async throws(AviaryError) -> [String] {
+        var info = stat()
+        for parent in [folder.images, folder.customImages] {
+            guard lstat(parent.path, &info) == 0 else {
+                if errno == ENOENT { return [] }
+                throw AviaryError(.internal, message: "Cannot look at \(parent.lastPathComponent).")
+            }
+            guard (info.st_mode & S_IFMT) == S_IFDIR else {
+                throw AviaryError(
+                    .invalidState,
+                    message: "\(parent.path) is not a real folder, so its golden images were not "
+                        + "swept.")
+            }
+        }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: folder.customImages.path)
+        } catch {
+            throw AviaryError(.internal, message: "Cannot read the golden image folders: \(error)")
+        }
+        let candidates = names.sorted().compactMap { name -> CustomImageID? in
+            guard let id = CustomImageID(rawValue: name), id.rawValue == name else { return nil }
+            let entry = folder.customImageFolder(id)
+            var entryInfo = stat()
+            guard lstat(entry.path, &entryInfo) == 0, (entryInfo.st_mode & S_IFMT) == S_IFDIR
+            else { return nil }
+            return id
+        }
+        guard !candidates.isEmpty else { return [] }
+        let known: Set<String>
+        do {
+            known = try await database.read { db in
+                Set(try String.fetchAll(db, sql: "SELECT id FROM custom_images"))
+            }
+        } catch {
+            throw ImageStore.mapped(error, "read the golden images")
+        }
+        var removed: [String] = []
+        for id in candidates where !known.contains(id.rawValue) {
+            // `deleteFolder` looks at the entry again without following it.
+            try DiskOps.deleteFolder(at: folder.customImageFolder(id))
+            removed.append(id.rawValue)
+        }
+        return removed
+    }
+
     /// Throws unless `target` is gone or a real folder whose `disk.raw`, when present, is a
     /// plain file.
     private static func requirePlainFolder(_ target: URL) throws(AviaryError) {

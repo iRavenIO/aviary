@@ -41,14 +41,22 @@ public protocol ImageSessionHost: Sendable {
         -> any ImageSessionVM
 }
 
-/// The project copy of a session (section 1.10, step 1). The daemon wires the isolated
-/// workspace copy of runs; a fake in tests.
+/// The project copy of a session (section 1.10, step 1). The daemon wires a copy with the
+/// rules of a run's workspace (`SessionCopy`); a fake in tests.
 public protocol ImageSessionWorkspace: Sendable {
     /// Opens the project root to share. The VM manager checks its identity just before it shares
     /// `vms/<vm-id>/share/`.
     func share(projectRoot: String) async throws(AviaryError) -> any VerifiedShareFolder
-    /// Copies the project into `vms/<vm>/share/` once the VM has started.
-    func copy(projectRoot: String, into vm: VMID) async throws(AviaryError)
+    /// Copies the project `share` opened into `vms/<vm>/share/workspace` once the VM has
+    /// started, through the build folder of `session` (never `runs/`).
+    func copy(_ project: any VerifiedShareFolder, session: BuildID, into vm: VMID)
+        async throws(AviaryError)
+    /// Lets go of the project root `share` opened, once the copy is made or the start failed.
+    func release(_ project: any VerifiedShareFolder)
+}
+
+extension ImageSessionWorkspace {
+    public func release(_ project: any VerifiedShareFolder) {}
 }
 
 /// The real host: the VM manager.
@@ -330,11 +338,14 @@ public final class ImageSessionDriver: Sendable {
         }
         let plan = session.plan
         let id = session.id
+        var opened: (any VerifiedShareFolder)?
+        defer { if let opened { workspace.release(opened) } }
         do throws(AviaryError) {
             try FreeSpace.checkBuild(freeBytes: try freeBytes())
             try gateways.register(plan.network, build: id)
             guard session.markRegistered() else { return }
             let share = try await workspace.share(projectRoot: plan.project.path)
+            opened = share
             let profile = BuildVMProfile.small
             let request = VMStartRequest(
                 role: .imageSession, imageId: plan.startImage, sourceDisk: plan.sourceDisk,
@@ -356,7 +367,9 @@ public final class ImageSessionDriver: Sendable {
                 await self.vmEnded(session)
             }
             session.set(pump: pump)
-            try await workspace.copy(projectRoot: plan.project.path, into: vm.vmID)
+            try await workspace.copy(share, session: id, into: vm.vmID)
+            workspace.release(share)
+            opened = nil
             let hello = try await vm.waitForHello()
             guard hello.protocolNumber >= GuestProtocol.firstImageSessionProtocol else {
                 throw AviaryError(

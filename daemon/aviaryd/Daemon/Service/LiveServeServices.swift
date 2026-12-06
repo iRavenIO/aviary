@@ -242,6 +242,60 @@ enum LiveServeServices {
                     progress: progress)
             })
 
+        // Premium plan E4e: golden images. The session driver takes turns with the builds on
+        // the build driver's queue; the store the calls use waits with a delete while a session
+        // clones the version.
+        let findProject: CustomImageStore.ProjectFinder = {
+            ProjectLookup.find(folder: $0, in: loader.load())?.projectID
+        }
+        let sessionDriver = ImageSessionDriver(
+            folder: setup.folder,
+            store: CustomImageStore(
+                folder: setup.folder, database: database, findProject: findProject),
+            host: VMManagerSessionHost(manager: live.manager),
+            workspace: LiveSessionWorkspace(
+                data: setup.folder,
+                forbidden: ForbiddenFolders(
+                    homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
+                    dataFolder: setup.folder.root.path),
+                rules: { (folder: String) throws(AviaryError) -> SessionCopyRules in
+                    let run = try resolver.resolve(loader.load(), projectFolder: folder).config.run
+                    return SessionCopyRules(
+                        vmLocalNames: run.filesystem?.vmLocal ?? CloneWalk.defaultVMLocalNames,
+                        exclude: run.security?.exclude ?? [])
+                }),
+            queue: live.driver.queue, gateways: LiveBuildGateways(network: live.network),
+            notes: { [log = setup.log] line in log.write(line) })
+        let goldenImages = LiveGoldenImages(
+            store: CustomImageStore(
+                folder: setup.folder, database: database, findProject: findProject,
+                sourceInUse: { sessionDriver.isSourceInUse($0) }),
+            driver: sessionDriver, database: database, folder: setup.folder,
+            guestVersion: guest.version,
+            agentVersion: { (id: String) throws(AviaryError) -> String in
+                try resources.definition(id).install.version
+            },
+            settings: { (folder: String) async throws(AviaryError) -> GoldenSessionSettings in
+                let resolved = try resolver.resolve(loader.load(), projectFolder: folder)
+                guard resolved.project?.document?.root["image"] != nil else {
+                    return GoldenSessionSettings(
+                        baseDefinition: EffectiveImage.linuxBase, network: .base)
+                }
+                let image = try EffectiveImage(resolved.config)
+                return GoldenSessionSettings(
+                    baseDefinition: image.base ?? EffectiveImage.linuxBase,
+                    network: try BuildNetworkPolicy(image))
+            })
+        // A crash between the install and the row insert leaves a golden image folder with no
+        // row. No session runs yet; folders with a row and links are never touched.
+        do {
+            for name in try await goldenImages.store.sweepFoldersWithoutRow() {
+                setup.log.write("Removed the golden image folder \(name), which had no row.")
+            }
+        } catch {
+            setup.log.write("The golden image folders could not be checked: \(error.message)")
+        }
+
         let workspaces = LiveRunWorkspaces(
             data: setup.folder,
             forbidden: ForbiddenFolders(
@@ -441,7 +495,7 @@ enum LiveServeServices {
                 (try? resources.definition(id))?.context?.hookSets ?? []
             })
 
-        return ServeServices(
+        var services = ServeServices(
             runs: coordinator, reader: StoredRunReader(database: database),
             config: store,
             effectiveConfig: { (projectId: String, agentId: String) async throws(AviaryError) in
@@ -546,6 +600,9 @@ enum LiveServeServices {
                 return await live.sweepStaging()
             },
             close: {
+                // Section 1.9: an open image session ends with the daemon; its VM stops and its
+                // folders go before the VM manager and the database close.
+                await goldenImages.endAll()
                 await watches.stop()
                 // Review M2: the clean-ups and measures stop, and the one in progress ends,
                 // before the database closes.
@@ -556,6 +613,8 @@ enum LiveServeServices {
                 await images.close()
                 await live.close()
             })
+        services.goldenImages = goldenImages
+        return services
     }
 }
 

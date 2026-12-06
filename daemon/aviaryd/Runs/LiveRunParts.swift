@@ -863,8 +863,18 @@ public struct LiveRunImages: RunImageSource {
     /// The decision to boot a golden image. It has no whole-number version.
     private static func boot(_ image: CustomImage, disk: URL) -> RunImageDecision {
         .boot(
-            RunImage(id: .custom(image.id), version: nil, digest: image.digest, disk: disk),
+            RunImage(
+                id: .custom(image.id), version: nil, digest: image.digest, disk: disk,
+                label: bannerLabel(image)),
             warning: nil)
+    }
+
+    /// The banner's name of a golden image: its version text and, when it has one, its tag.
+    /// The tag passed the tag rule (1.6), so it holds no terminal control.
+    static func bannerLabel(_ image: CustomImage) -> String {
+        var text = "golden image \(image.versionText)"
+        if let tag = image.tag { text += " (\(tag))" }
+        return text
     }
 
     /// `decision` with `note` added to the warning of a boot. Other decisions carry their own

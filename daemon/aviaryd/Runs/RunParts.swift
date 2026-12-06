@@ -719,12 +719,16 @@ public struct RunImage: Sendable, Equatable {
     public var digest: String?
     /// The sealed RAW disk to clone.
     public var disk: URL
+    /// What the banner names instead of a whole-number version: a golden image's version text
+    /// and tag (premium plan E4e). Nil for project and base images.
+    public var label: String?
 
-    public init(id: AnyImageID, version: Int?, digest: String?, disk: URL) {
+    public init(id: AnyImageID, version: Int?, digest: String?, disk: URL, label: String? = nil) {
         self.id = id
         self.version = version
         self.digest = digest
         self.disk = disk
+        self.label = label
     }
 }
 

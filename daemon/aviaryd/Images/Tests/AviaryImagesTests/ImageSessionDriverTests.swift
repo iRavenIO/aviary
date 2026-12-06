@@ -148,7 +148,9 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
     func share(projectRoot: String) async throws(AviaryError) -> any VerifiedShareFolder {
         FakeShare()
     }
-    func copy(projectRoot: String, into vm: VMID) async throws(AviaryError) {
+    func copy(_ project: any VerifiedShareFolder, session: BuildID, into vm: VMID)
+        async throws(AviaryError)
+    {
         do {
             try Data("x".utf8).write(
                 to: try folder.shareFolder(vm).appendingPathComponent("README"))
