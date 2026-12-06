@@ -75,6 +75,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     let allEventsFake = Mutex(AllEventsFake())
     /// The golden image methods' answers and record (`FakeDaemonGoldenStubs.swift`).
     let golden = Mutex(GoldenFake())
+    /// The MCP methods' answers and record (`FakeDaemonMcpStubs.swift`).
+    let mcp = Mutex(McpFake())
     private let listener: DaemonListener
 
     override init() {
@@ -209,11 +211,11 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func mcpServers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerMcpServers(request: request, reply: reply)
     }
 
     func setMcpServerWay(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerSetMcpServerWay(request: request, reply: reply)
     }
 
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

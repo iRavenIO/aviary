@@ -443,6 +443,18 @@ extension LiveDaemonClient: NetworkHostsClient {
     }
 }
 
+/// The MCP servers of the Context page (amendment C71, protocol 34); the protocol is in
+/// `ContextPageModel.swift`. The list is a read and is tried again; a way change is not.
+extension LiveDaemonClient: McpServersClient {
+    public func mcpServers(_ request: McpServersRequest) async throws -> McpServersReply {
+        try await perform { try await $0.mcpServers(request) }
+    }
+
+    public func setMcpServerWay(_ request: SetMcpServerWayRequest) async throws {
+        try await perform(retry: false) { try await $0.setMcpServerWay(request) }
+    }
+}
+
 /// The run's Settings tab (rulings L1, L2, protocol 16). Tests use a fake.
 public protocol RunSettingsClient: Sendable {
     /// The rows of one run, in the order of `RunSettingKey.allCases`.

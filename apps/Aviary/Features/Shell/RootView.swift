@@ -266,6 +266,10 @@ struct RootView: View {
                 model: model.network, events: model.changesClient as? any EventsClient,
                 loader: model.changesClient as? any EventBlobLoading
             ) { navigation.page = $0 }
+        case .context:
+            ContextPage(
+                model: ContextPageModel(client: model.changesClient as? any McpServersClient),
+                projects: Array(Set(model.runs.map(\.cwd))).sorted())
         }
     }
 }

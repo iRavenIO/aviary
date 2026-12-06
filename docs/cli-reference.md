@@ -39,6 +39,8 @@ SUBCOMMANDS:
   reference               Print the reference of every command, or of one, as Markdown.
   activity                List the events of all runs, newest first.
   network                 List the hosts the runs of all agents reached.
+  mcp                     List the MCP servers of this Mac and the project, and set how a run uses
+                          them.
   completion              Print or install the shell completion script for zsh, bash or fish.
 
   See 'aviary help <subcommand>' for detailed help.
@@ -870,6 +872,71 @@ OPTIONS:
   --json                  Print JSON in place of the table.
   --blocked               Only the hosts with at least one blocked request.
   --limit <n>             The most network events to read, 1 to 2000 (default 2000).
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary mcp
+
+```text
+OVERVIEW: List the MCP servers of this Mac and the project, and set how a run uses them.
+
+Each server has a way into a run:
+  off      the server stays on this Mac. The default.
+  copy     the server's entry goes into the VM and the server runs there.
+  connect  the agent in the VM reaches the server through Aviary's gateway. A server on this Mac's
+loopback needs network mode agent-mcp.
+
+USAGE: aviary mcp <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  list                    List the MCP servers and their ways. A secret is never shown.
+  set                     Set the way of one MCP server: off, copy or connect.
+
+  See 'aviary help mcp <subcommand>' for detailed help.
+```
+
+## aviary mcp list
+
+```text
+OVERVIEW: List the MCP servers and their ways. A secret is never shown.
+
+By default the list is for the project of the current folder: its .mcp.json and its overrides
+count. When no project is recorded for the folder, the list falls back to the servers of this Mac
+and the Global ways.
+
+USAGE: aviary mcp list [--global] [--json]
+
+OPTIONS:
+  --global                Only the servers of this Mac and the Global ways, without the project.
+  --json                  Print the servers and notes as JSON. Default: a table.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary mcp set
+
+```text
+OVERVIEW: Set the way of one MCP server: off, copy or connect.
+
+The way is written at the Global level, for every project, unless --project is given; then it is
+written for the project of the current folder only. It holds from the next run. Examples:
+
+  aviary mcp set github --way connect
+  aviary mcp set docs --way off --project
+
+USAGE: aviary mcp set <name> --way <way> [--project]
+
+ARGUMENTS:
+  <name>                  The server's name, as aviary mcp list shows it.
+
+OPTIONS:
+  --way <way>             off, copy or connect. (values: off, copy, connect)
+  --project               Write the way for the project of the current folder only. Default: Global.
   --version               Show the version.
   -h, --help              Show help information.
 ```

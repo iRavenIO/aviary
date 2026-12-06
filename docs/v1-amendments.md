@@ -1575,3 +1575,42 @@ its definition (Codex today) shows "Not available for this agent". Leaving "Avia
 sets `auto.context` to `suggest`.
 
 Not exercised: the app on screen.
+
+### C71. MCP servers of this Mac in a run, and a Context page (rulings C46, C48, C49, C53; first test, point 19)
+
+The owner granted three things: Aviary may read the MCP entries of the Claude Code user file
+and of the Codex user file on this Mac, a secret of a copied server may enter the VM, and
+the VM may reach an MCP server on the Mac's loopback.
+
+- Config: `mcp.servers` names a server and its way: `off` (the default), `copy` or
+  `connect`. The CLI is `aviary mcp list` and `aviary mcp set <name> --way`. The app has a
+  Context page in the sidebar, and Setup points to it.
+- Reading: the daemon reads only the MCP entries, with bounds (the Claude Code file up to
+  16 MiB, at most 64 servers per file, bounds per entry). A list shows names only: the
+  server, its kind, the command name, the host and port, the names of env keys and headers.
+  No value of an env key or a header leaves the daemon in a list, a log or an error.
+- `copy`: the entry goes into the run's MCP file in the VM. A header of an http server does
+  not enter the VM; the gateway injects it for that host. A server with more than one header
+  is refused, because a gateway rule carries one credential. Env values, arguments and a URL
+  query do enter the VM and every list marks them "visible to the agent".
+- `connect`: only for a server on the Mac's loopback. The VM reaches it as
+  `mac.aviary.internal:<port>`. The gateway forwards that name only in network mode
+  `agent-mcp`, only for the listed ports, as plain HTTP with no upgrade, under the rule
+  `mac-loopback-<port>`. It records each exchange, follows no redirect, bounds the request
+  and the answer, refuses ports under 1024, and closes these streams when the mode is left.
+  The rule id prefix `mac-loopback-` is reserved. Aviary never changes a run's network mode
+  by itself: a connected server outside `agent-mcp` gets a note and is not reachable.
+- The project's `.mcp.json` keeps the rule of C46: only the servers that
+  `run.agent.mcp.allow` names are added. With `allow` unset and a Mac server on, no server of
+  the project is added and a note says so. On a name clash the project's server stays and
+  the Mac's server is left out with a note.
+- A server the reader refuses does not stop the run; the run starts without it and names the
+  reason.
+- A start request's prompt is refused by the daemon when the guest would refuse it as an
+  argument (C69).
+
+XPC protocol 34.
+
+Not built: the "Defaults" part of the Context page, and a check that a copied program exists
+in the image. Not exercised: the real user files of Claude Code and Codex (their shape is
+assumed from fixtures), a real VM, a real agent, a real MCP server and the app on screen.

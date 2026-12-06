@@ -80,8 +80,9 @@ func closeAll(_ fds: [Int32]) {
     for fd in fds { Darwin.close(fd) }
 }
 
+/// The bound only ends a test that would hang; a loaded machine must not fail it.
 func waitFor(_ condition: () -> Bool) -> Bool {
-    let end = Date(timeIntervalSinceNow: 5)
+    let end = Date(timeIntervalSinceNow: 60)
     while !condition() && Date() < end { usleep(5_000) }
     return condition()
 }

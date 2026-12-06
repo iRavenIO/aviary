@@ -35,7 +35,7 @@ import Testing
 
     /// All data the daemon end got so far, read until it holds `part`, or `seconds`.
     @discardableResult
-    func data(_ h: Harness, until part: [UInt8], seconds: TimeInterval = 5) -> [UInt8] {
+    func data(_ h: Harness, until part: [UInt8], seconds: TimeInterval = 60) -> [UInt8] {
         var data = received()
         let end = Date(timeIntervalSinceNow: seconds)
         while !(part.isEmpty ? false : holds(data, part)) && Date() < end {

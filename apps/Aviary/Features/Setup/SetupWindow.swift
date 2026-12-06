@@ -181,6 +181,7 @@ struct SetupWindow: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 agentPicker
                 SignInWayRows(model: credentials, signIn: signIn)
+                mcpLine
                 if step.canSkip {
                     Button("Skip for now") { model.skipSignIn() }
                         .buttonStyle(.secondaryPill)
@@ -247,6 +248,24 @@ struct SetupWindow: View {
             .buttonStyle(.chip(selected: agent.id == model.signInAgentId))
             .accessibilityLabel(
                 "\(agent.title), \(connected ? "connected" : "not connected")")
+        }
+    }
+
+    static let mcpSentence =
+        "MCP servers of this Mac stay off until you choose Copy or Connect for one on the "
+        + "Context page."
+
+    /// Point 22 with point 19: the MCP choice of an agent is the way of each server, which
+    /// starts at Off. The daemon has no call to refuse reading the agent's MCP file, so Setup
+    /// points to the Context page, where each server's way is chosen.
+    private var mcpLine: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Text(Self.mcpSentence)
+                .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Open Context") { show(.context) }
+                .buttonStyle(.secondaryPill)
+                .accessibilityHint("Opens the Context page in the main window.")
         }
     }
 

@@ -73,7 +73,7 @@ import Testing
     @Test func sidebarGroupsAreData() {
         #expect(SidebarGroup.ordered == [.work, .allAgents, .environment, .footer])
         #expect(SidebarGroup.work.pages == [.dashboard, .runs])
-        #expect(SidebarGroup.allAgents.pages == [.review, .activity, .network])
+        #expect(SidebarGroup.allAgents.pages == [.review, .activity, .network, .context])
         #expect(SidebarGroup.allAgents.title == "All agents")
         #expect(SidebarGroup.environment.pages == [.images])
         #expect(SidebarGroup.footer.pages == [.settings])
@@ -225,7 +225,7 @@ import Testing
     @Test func sidebarGroups() {
         #expect(
             SidebarPage.allCases.map(\.title) == [
-                "Dashboard", "Runs", "Review", "Activity", "Network", "Images",
+                "Dashboard", "Runs", "Review", "Activity", "Network", "Context", "Images",
                 "Settings",
             ])
     }
