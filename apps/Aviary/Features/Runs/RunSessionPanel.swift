@@ -35,7 +35,8 @@ struct RunSessionPanel: View {
                 group("Host", rows: use.hostLines(duration: durationText).map(Self.row), note: nil)
                 settingsPart
             }
-            .padding(.horizontal, Tokens.Spacing.l)
+            // The content fills the column as the run list's rows do (owner's test, 6 December 2026).
+            .padding(.horizontal, Tokens.Spacing.xs)
             .padding(.bottom, Tokens.Spacing.l)
         }
         .accessibilityLabel("Session")
