@@ -21,10 +21,21 @@ import Synchronization
 public struct GatewayModeRules: Sendable, Equatable {
     public var allowlist: [GatewayRule]
     public var open: [GatewayRule]
+    /// The rule ids and Mac loopback ports of the run's MCP servers (amendment C71). Sent only
+    /// in mode `agent-mcp`; every other mode sends an empty set and the helpers clear theirs.
+    public var mcp: GatewayMcp
 
-    public init(allowlist: [GatewayRule] = [], open: [GatewayRule] = []) {
+    public init(
+        allowlist: [GatewayRule] = [], open: [GatewayRule] = [], mcp: GatewayMcp = GatewayMcp()
+    ) {
         self.allowlist = allowlist
         self.open = open
+        self.mcp = mcp
+    }
+
+    /// The MCP part for `mode`: the run's in `agent-mcp`, empty in every other mode.
+    func mcp(for mode: GatewayMode) -> GatewayMcp {
+        mode == .agentMcp ? mcp : GatewayMcp()
     }
 
     /// `blocked` (amendment C65) sends the plain rules: their ids are the only rules that hold.
@@ -96,11 +107,14 @@ public struct GatewayPlan: Sendable {
         let agentRuleIds =
             mode == .blocked || mode == .agentMcp
             ? modeRules.allowlist.map(\.id).filter { held.contains($0) } : []
+        // Amendment C71: the MCP ids the plan's rules do not hold are left out, as above.
+        var mcp = modeRules.mcp(for: mode)
+        mcp.ruleIds = mcp.ruleIds.filter { held.contains($0) }
         return GatewayStart(
             mode: mode, names: names,
             policy: GatewayPolicy(
                 rules: rules, deny: deny, allowPrivate: allowPrivate, bypass: bypass),
-            agentRuleIds: agentRuleIds)
+            agentRuleIds: agentRuleIds, mcp: mcp)
     }
 
     public var injectorConfig: GatewayInjectorConfig {
@@ -704,16 +718,17 @@ public final class RunGateway: Sendable {
     @discardableResult
     public func push(setMode mode: GatewayMode) throws(AviaryError) -> GatewayMode {
         try modeLock.withLock { _ throws(AviaryError) -> GatewayMode in
-            let rules: [GatewayRule]? = state.withLock { state in
-                state.phase == .running ? state.modeRules.rules(for: mode) : nil
+            let found: ([GatewayRule], GatewayMcp)? = state.withLock { state in
+                state.phase == .running
+                    ? (state.modeRules.rules(for: mode), state.modeRules.mcp(for: mode)) : nil
             }
-            guard let rules else {
+            guard let (rules, mcp) = found else {
                 throw AviaryError(
                     .invalidState, message: "The network gateway of \(runID) is not running.")
             }
             let frame: GatewayFrame
             do {
-                frame = try GatewayWire.frame(.setMode(mode: mode, agentRules: rules))
+                frame = try GatewayWire.frame(.setMode(mode: mode, agentRules: rules, mcp: mcp))
             } catch {
                 throw AviaryError(.invalidState, message: "The mode was refused: \(error)")
             }

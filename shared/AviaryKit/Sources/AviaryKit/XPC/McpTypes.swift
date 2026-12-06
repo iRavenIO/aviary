@@ -38,6 +38,11 @@ public enum McpLimits {
     /// the configuration's `mcp.servers.<name>.hosts`.
     public static let maxHosts = ProjectSettingLimits.maxMcpServers
 
+    /// The most notes of one reply, and the most bytes of one. Spec is silent: one note per
+    /// row and file, of a plain sentence.
+    public static let maxNotes = maxRows + 8
+    public static let maxNoteBytes = 512
+
     static let notValid = AviaryError(.invalidState, message: "The MCP request is not valid.")
 
     static func checkProjectRoot(_ root: String?) throws(AviaryError) {
@@ -115,17 +120,24 @@ public struct McpServersRequest: Codable, Sendable, Equatable {
 /// The reply of `mcpServers`.
 public struct McpServersReply: Codable, Sendable, Equatable {
     public var servers: [McpServerRow]
+    /// Protocol 34: one plain note per file or server that was left out, in the daemon's own
+    /// words. A note names a server only when its name is a safe id and never quotes a value.
+    public var notes: [String]
 
-    public init(servers: [McpServerRow]) {
+    public init(servers: [McpServerRow], notes: [String] = []) {
         self.servers = servers
+        self.notes = notes
     }
 
-    private enum CodingKeys: String, CodingKey { case servers }
+    private enum CodingKeys: String, CodingKey { case servers, notes }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         servers = try c.decodeIfPresent([McpServerRow].self, forKey: .servers) ?? []
-        guard servers.count <= McpLimits.maxRows else {
+        notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
+        guard servers.count <= McpLimits.maxRows, notes.count <= McpLimits.maxNotes,
+            notes.allSatisfy({ $0.utf8.count <= McpLimits.maxNoteBytes })
+        else {
             throw DecodingError.dataCorruptedError(
                 forKey: .servers, in: c, debugDescription: "Too many MCP server rows.")
         }

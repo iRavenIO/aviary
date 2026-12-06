@@ -537,12 +537,24 @@ func (s *Server) setMode(m wire.SetMode) error {
 	next.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
 	s.pol.Store(&next)
 	s.log.Info("mode changed", "mode", m.Mode)
-	if m.Mode != wire.ModeAllowlist && m.Mode != wire.ModeBlocked && m.Mode != wire.ModeAgentMcp {
+	// Amendment C71: leaving agent-mcp closes every stream to the Mac
+	// loopback forward, whatever the new mode, so no exchange to the Mac goes
+	// on after the mode that allowed it ended. Open mode sweeps nothing else.
+	leavingMcp := old.Mode == policy.ModeAgentMcp && m.Mode != wire.ModeAgentMcp
+	sweep := m.Mode == wire.ModeAllowlist || m.Mode == wire.ModeBlocked || m.Mode == wire.ModeAgentMcp
+	if !sweep && !leavingMcp {
 		return nil
 	}
 	s.mu.Lock()
 	var doomed []*stream
 	for st := range s.streams {
+		if leavingMcp && policy.IsLoopbackName(st.h.Name) {
+			doomed = append(doomed, st)
+			continue
+		}
+		if !sweep {
+			continue
+		}
 		// A bypass stream is decided once, so it closes when the new policy
 		// refuses its name: in mode blocked every one (amendment C65).
 		if !st.allowedBy(next) || (st.isBypass() && BypassRefusal(next, st.h.Name) != "") {

@@ -57,6 +57,11 @@ public enum GatewayWire {
     public static let maxRules = 1024
     /// The most Mac loopback ports of mode `agent-mcp`, as the Go `wire.MaxLoopbackPorts`.
     public static let maxLoopbackPorts = 32
+    /// The lowest Mac loopback port, as the Go `policy.MinLoopbackPort`.
+    public static let minLoopbackPort = 1024
+    /// The reserved start of the loopback forward's rule ids, as the Go
+    /// `policy.LoopbackRulePrefix`. No rule of the config or the agent may use it.
+    public static let loopbackRulePrefix = "mac-loopback-"
     public static let maxDenyEntries = 1024
     public static let maxBypassEntries = 1024
     public static let maxRanges = 256
@@ -862,6 +867,11 @@ enum ControlCheck {
         for (index, port) in mcp.loopbackPorts.enumerated() {
             let field = "loopbackPorts[\(index)]"
             guard (1...65535).contains(port) else { throw invalid(field, "not from 1 to 65535") }
+            // Review of group 1, point d: the gateway cannot check that a port belongs to an
+            // MCP server, so the system ports, which hold the Mac's own services, are refused.
+            guard port >= GatewayWire.minLoopbackPort else {
+                throw invalid(field, "a system port below \(GatewayWire.minLoopbackPort)")
+            }
             guard ports.insert(port).inserted else { throw invalid(field, "duplicate port") }
         }
     }
@@ -931,6 +941,11 @@ enum ControlCheck {
 
     private static func rule(_ field: String, _ rule: GatewayRule) throws(GatewayWireError) {
         try Check.identifier("\(field).id", rule.id, required: true)
+        // Review of group 1, point b: the ids of the Mac loopback forward are reserved, as in
+        // the Go `policy.LoopbackRulePrefix`.
+        guard !rule.id.hasPrefix(GatewayWire.loopbackRulePrefix) else {
+            throw invalid("\(field).id", "the prefix \(GatewayWire.loopbackRulePrefix) is reserved")
+        }
         try Check.text(
             "\(field).name", rule.name ?? "", GatewayWire.maxRuleNameBytes, required: false)
         guard rule.networkProtocol == "http" else {

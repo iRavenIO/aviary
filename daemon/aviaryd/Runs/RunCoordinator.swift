@@ -51,6 +51,9 @@ public struct RunCoordinatorParts: Sendable {
     /// given the project's root. The live value is the root itself; a test points it at a
     /// temporary folder, so the real reader still runs.
     public var mcpFolder: @Sendable (String) -> String = { $0 }
+    /// The Mac's MCP files (amendment C71): the live value reads the person's Claude Code and
+    /// Codex files; a test passes fixtures. The default reads nothing.
+    public var hostMcpRead: @Sendable () -> HostMcpRead = { HostMcpRead() }
     /// The apply level of `auto.context` (rulings B1 to B4 of `context-stage4-plan.md`): the
     /// candidate size from an earlier run and its record. Nil: nothing is ever applied.
     public var contextApply: (any RunContextApplying)?
@@ -323,22 +326,30 @@ public actor RunCoordinator {
         if let applied { context = applied.start }
         // Amendment C46: the person's own arguments are checked against the MCP switches and
         // the project's `.mcp.json` is read now, so a refusal comes before a run exists.
-        let mcp = try launch.mcpStart(
+        // Amendment C71: the Mac's servers whose way is connect or copy join the same file.
+        let readHost = parts.hostMcpRead
+        let host = HostMcpStart.make(
+            ways: config.mcpWays, mode: config.network.mode, read: { readHost() })
+        let (mcp, mcpAllow, hostAdded) = try launch.mcpStart(
             allow: config.mcpAllow, personArguments: config.agentArguments + request.arguments,
-            projectRoot: parts.mcpFolder(project.path))
+            projectRoot: parts.mcpFolder(project.path), host: host.members)
+        // Only the servers the file holds reach the gateway.
+        let hostNetwork = host.network(added: hostAdded)
         // Context plan, rulings S2, S3, S10: the per-run managed settings file, with the hook
         // set read now, so a set the agent does not name is refused before a run exists.
         let agents = parts.agents
         let agentId = request.agentId
         let managedFile = try launch.managedSettingsStart(
-            hookSet: config.agentHookSet, allow: config.mcpAllow,
+            hookSet: config.agentHookSet, allow: mcpAllow,
             loadHookSet: { (set: String) throws(AviaryError) -> Data in
                 try agents.hookSet(agentId: agentId, set: set)
             })
         // E81: every refusal comes before a run exists.
         let resume = try await resumeCheck(request, project: project, launch: launch)
         // A rule the gateway cannot take is refused before a run exists.
-        _ = try RunNetworkPlan.make(config.network, agentRules: launch.rules)
+        _ = try RunNetworkPlan.make(
+            config.network, agentRules: launch.rules,
+            mcp: (hostNetwork.rules, hostNetwork.loopbackPorts))
         let decision = try await parts.images.choose(
             projectId: project.id, agentId: request.agentId, settings: config.image)
 
@@ -371,8 +382,9 @@ public actor RunCoordinator {
         session.contextArgs = context.arguments
         session.mcpArgs = mcp.arguments
         session.mcpFile = mcp.file
+        session.hostMcp = hostNetwork
         session.managedFile = managedFile
-        for warning in model.warnings + (context.note.map { [$0] } ?? []) + mcp.notes {
+        for warning in model.warnings + (context.note.map { [$0] } ?? []) + host.notes + mcp.notes {
             session.warnings.append(warning)
             note(session, warning)
         }
@@ -1290,8 +1302,14 @@ public actor RunCoordinator {
         // The secrets are read now, just before the VM and its gateway start. The coordinator
         // keeps only the placeholders.
         let id = s.id
+        var plan = try RunNetworkPlan.make(
+            s.config.network, agentRules: s.launch.rules,
+            mcp: (s.hostMcp.rules, s.hostMcp.loopbackPorts))
+        plan.mcpCredentials = RunMcpCredentials(s.hostMcp.credentials)
+        // The secrets of the copied servers go to the gateway's plan only.
+        s.hostMcp.credentials = []
         s.gatewayEnvironment = try await parts.gateways.prepare(
-            try RunNetworkPlan.make(s.config.network, agentRules: s.launch.rules), run: id,
+            plan, run: id,
             agentCredentials: s.launch.credentials, signIn: s.config.agentSignIn,
             handlers: RunGatewayHandlers(
                 stopped: { message in Task { await self.gatewayStopped(id, message) } },

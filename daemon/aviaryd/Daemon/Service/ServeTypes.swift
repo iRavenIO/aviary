@@ -520,6 +520,8 @@ struct ServeServices: Sendable {
     var hostKeychain: HostKeychainLinks = .refusing()
     /// Allow of ruling G1. The default answers "not available".
     var allow: any AllowRuleAdding = UnavailableAllow()
+    /// The MCP calls of amendment C71 (task J7). The default answers "not available".
+    var mcp: any McpServing = UnavailableMcp()
     /// The Changes methods of M4 task 11. The default answers "not available".
     var changes: any ChangeManaging = UnavailableChanges()
     /// The Events methods of M5. The default answers "not available".
@@ -636,4 +638,25 @@ final class ServeState: Sendable {
     }
 
     func endStart() { values.withLock { $0.starts = max(0, $0.starts - 1) } }
+}
+
+/// The MCP calls of amendment C71 (task J7): the list of the Mac's MCP servers with their ways,
+/// and the write of one server's way.
+protocol McpServing: Sendable {
+    func servers(_ request: McpServersRequest) async throws(AviaryError) -> McpServersReply
+    func setWay(_ request: SetMcpServerWayRequest) async throws(AviaryError)
+}
+
+/// The MCP calls when the daemon has none.
+struct UnavailableMcp: McpServing {
+    static let error = AviaryError(
+        .invalidState, message: "This version of Aviary cannot manage MCP servers yet.")
+
+    func servers(_ request: McpServersRequest) async throws(AviaryError) -> McpServersReply {
+        throw Self.error
+    }
+
+    func setWay(_ request: SetMcpServerWayRequest) async throws(AviaryError) {
+        throw Self.error
+    }
 }

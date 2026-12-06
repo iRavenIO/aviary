@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 )
 
 // Mode is run.network.mode.
@@ -55,7 +56,19 @@ const MaxLoopbackPorts = 32
 
 // LoopbackRuleID is the rule id a decision for the loopback forward on port
 // carries, so the record names the forward like a rule.
-func LoopbackRuleID(port int) string { return fmt.Sprintf("mac-loopback-%d", port) }
+func LoopbackRuleID(port int) string { return fmt.Sprintf("%s%d", LoopbackRulePrefix, port) }
+
+// LoopbackRulePrefix starts every LoopbackRuleID. It is reserved: a rule of
+// the config or of the agent with an id that starts with it is refused, so no
+// rule can pass for the loopback forward in a record or a decision (review
+// of group 1, point b).
+const LoopbackRulePrefix = "mac-loopback-"
+
+// MinLoopbackPort is the lowest Mac loopback port the forward may reach. The
+// gateway cannot check that a listed port belongs to an MCP server, so it
+// refuses the system ports below 1024 instead: no MCP server needs one, and
+// they hold the Mac's own services (review of group 1, point d).
+const MinLoopbackPort = 1024
 
 // MissingRuleID returns the first id of ids that names no rule of rules, or
 // "" when every id names one.
@@ -719,7 +732,7 @@ func Validate(p Policy) []error {
 	}
 	seen := map[int]bool{}
 	for _, port := range p.LoopbackPorts {
-		if port < 1 || port > 65535 || seen[port] {
+		if port < MinLoopbackPort || port > 65535 || seen[port] {
 			out = append(out, fmt.Errorf("loopback port %d is out of range or repeats", port))
 		}
 		seen[port] = true
@@ -735,6 +748,9 @@ func Validate(p Policy) []error {
 		}
 	}
 	for _, r := range p.Rules {
+		if strings.HasPrefix(r.ID, LoopbackRulePrefix) {
+			out = append(out, fmt.Errorf("rule %q: the id prefix %s is reserved", r.ID, LoopbackRulePrefix))
+		}
 		if _, err := parseHostPattern(r.Host); err != nil {
 			out = append(out, fmt.Errorf("rule %q host: %w", r.ID, err))
 		}

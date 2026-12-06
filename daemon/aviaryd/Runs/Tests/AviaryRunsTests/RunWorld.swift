@@ -53,7 +53,8 @@ final class World: Sendable {
         standby: StandbyClocks? = nil, modelOptions: AgentModelOptions = .none,
         context: AgentDefinition.Context? = nil, mcpFolder: String? = nil,
         hookSets: [String: Data] = [:], contextApply: (any RunContextApplying)? = nil,
-        promptArgs: [String]? = nil, modelPick: (any RunModelPicking)? = nil
+        promptArgs: [String]? = nil, modelPick: (any RunModelPicking)? = nil,
+        hostMcpRead: (@Sendable () -> HostMcpRead)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -97,6 +98,8 @@ final class World: Sendable {
         if let mcpFolder { parts.mcpFolder = { _ in mcpFolder } }
         parts.contextApply = contextApply
         parts.modelPick = modelPick
+        // Amendment C71: the Mac's MCP files, from fixtures.
+        if let hostMcpRead { parts.hostMcpRead = hostMcpRead }
         coordinator = RunCoordinator(parts: parts)
     }
 

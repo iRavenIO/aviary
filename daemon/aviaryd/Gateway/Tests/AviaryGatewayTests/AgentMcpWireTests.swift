@@ -1,3 +1,4 @@
+import AviaryKit
 import Foundation
 import Testing
 
@@ -65,5 +66,68 @@ import Testing
         for (name, message) in bad {
             #expect(throws: GatewayWireError.self, "\(name)") { try GatewayWire.frame(message) }
         }
+    }
+}
+
+/// Review of group 1, points b and d, and task J4.
+@Suite struct AgentMcpReservedTests {
+    @Test func theLoopbackRulePrefixIsReserved() {
+        let reserved = GatewayRule(id: "mac-loopback-3845", host: "api.example.com")
+        #expect(throws: GatewayWireError.self) { try GatewayWire.frame(.allowRule(reserved)) }
+        #expect(throws: GatewayWireError.self) {
+            try GatewayWire.frame(.setMode(mode: .allowlist, agentRules: [reserved]))
+        }
+        #expect(throws: GatewayWireError.self) {
+            try GatewayWire.frame(
+                .start(GatewayStart(mode: .allowlist, policy: GatewayPolicy(rules: [reserved]))))
+        }
+        #expect(throws: AviaryError.self) {
+            try AllowRules.gatewayRule(ConfigRule(host: "api.example.com", id: "mac-loopback-1"))
+        }
+        #expect(throws: Never.self) {
+            try GatewayWire.frame(
+                .allowRule(GatewayRule(id: "mac-loop", host: "api.example.com")))
+        }
+    }
+
+    @Test func systemPortsAreRefused() {
+        for port in [1, 22, 80, 1023] {
+            #expect(throws: GatewayWireError.self, "\(port)") {
+                try GatewayWire.frame(
+                    .setMode(
+                        mode: .agentMcp, agentRules: [], mcp: GatewayMcp(loopbackPorts: [port])))
+            }
+        }
+        #expect(throws: Never.self) {
+            try GatewayWire.frame(
+                .setMode(mode: .agentMcp, agentRules: [], mcp: GatewayMcp(loopbackPorts: [1024])))
+        }
+    }
+
+    @Test func theMcpSetTravelsOnlyInAgentMcp() {
+        let mcp = GatewayMcp(ruleIds: ["mcp-docs", "gone"], loopbackPorts: [3845])
+        let rules = GatewayModeRules(
+            allowlist: [GatewayRule(id: "agent", host: "a.example.com")], mcp: mcp)
+        #expect(rules.mcp(for: .agentMcp) == mcp)
+        for mode in [GatewayMode.allowlist, .open, .blocked] {
+            #expect(rules.mcp(for: mode) == GatewayMcp())
+        }
+        func plan(_ mode: GatewayMode) -> GatewayPlan {
+            GatewayPlan(
+                runID: "run-1", mode: mode,
+                rules: [
+                    GatewayRule(id: "agent", host: "a.example.com"),
+                    GatewayRule(id: "mcp-docs", host: "docs.example.com"),
+                ],
+                macAddress: "02:00:00:00:00:01", helpersFolder: URL(fileURLWithPath: "/tmp"),
+                sandboxFolder: URL(fileURLWithPath: "/tmp"),
+                rulesFolder: URL(fileURLWithPath: "/tmp"),
+                modeRules: rules)
+        }
+        // An id the plan's rules do not hold is left out.
+        #expect(
+            plan(.agentMcp).start.mcp == GatewayMcp(ruleIds: ["mcp-docs"], loopbackPorts: [3845]))
+        #expect(plan(.blocked).start.mcp == GatewayMcp())
+        #expect(plan(.allowlist).start.mcp == GatewayMcp())
     }
 }

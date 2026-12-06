@@ -82,6 +82,11 @@ public enum AllowRules {
                 "the id uses lowercase letters, digits and hyphens, starts with a letter or "
                     + "digit and has at most \(maximumIDLength) characters")
         }
+        // Review of group 1, point b: the ids of the Mac loopback forward (amendment C71).
+        guard !id.hasPrefix(GatewayWire.loopbackRulePrefix) else {
+            throw refuse(
+                "the id may not start with \(GatewayWire.loopbackRulePrefix), which Aviary keeps")
+        }
         if rule.credential != nil {
             throw refuse(
                 "a rule added with Allow cannot name a credential; add it to the project's "

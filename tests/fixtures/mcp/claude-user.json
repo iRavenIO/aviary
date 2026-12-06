@@ -1,0 +1,27 @@
+{
+  "numStartups": 12,
+  "oauthAccount": {"emailAddress": "FIXTURE_OTHER_SECRET_3"},
+  "projects": {"/tmp/x": {"mcpServers": {"inner": {"command": "FIXTURE_INNER"}}}},
+  "mcpServers": {
+    "github": {
+      "type": "stdio",
+      "command": "/usr/local/bin/github-mcp",
+      "args": ["--stdio"],
+      "env": {"GITHUB_TOKEN": "FIXTURE_ENV_SECRET_1"}
+    },
+    "remote": {
+      "type": "http",
+      "url": "https://mcp.example.com/mcp",
+      "headers": {"Authorization": "Bearer FIXTURE_HEADER_SECRET_2"}
+    },
+    "local": {"type": "http", "url": "http://127.0.0.1:3845/mcp?x=1"},
+    "local6": {"type": "sse", "url": "http://[::1]:4000/sse"},
+    "lowport": {"type": "http", "url": "http://localhost:80/mcp"},
+    "farhost": {"type": "http", "url": "http://10.0.0.5:8080/mcp"},
+    "notype": {"command": "uvx", "args": ["thing"]},
+    "ftp": {"type": "http", "url": "ftp://files.example.com/"},
+    "userinfo": {"type": "http", "url": "https://me:FIXTURE_URL_SECRET_6@mcp.example.com/"},
+    "../evil": {"command": "x"},
+    "bad/name": {"command": "x"}
+  }
+}

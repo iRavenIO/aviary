@@ -46,6 +46,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// `run.agent.mcp.allow` as resolved (amendment C46): the MCP server names the run keeps.
     /// Nil: not set, Aviary adds nothing. Empty: no MCP server at all.
     public var mcpAllow: [String]?
+    /// `mcp.servers.<name>.way` as resolved (amendment C71): the way of each Mac MCP server.
+    /// A server not named here is `off`.
+    public var mcpWays: [String: McpWay] = [:]
     /// `run.agent.signIn` as resolved (wave 14, ruling N6): the id of the sign-in way the run
     /// uses. Nil: the daemon picks by ruling N7 at the start.
     public var agentSignIn: String?
@@ -85,8 +88,10 @@ public struct FrozenRunConfig: Sendable, Equatable {
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
         ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil,
-        agentSignIn: String? = nil, agentHookSet: String? = nil, agentEnabled: Bool = true
+        agentSignIn: String? = nil, agentHookSet: String? = nil, agentEnabled: Bool = true,
+        mcpWays: [String: McpWay] = [:]
     ) {
+        self.mcpWays = mcpWays
         self.agentEnabled = agentEnabled
         self.mcpAllow = mcpAllow
         self.agentSignIn = agentSignIn
@@ -346,6 +351,8 @@ extension RunAgentLaunch {
         public var file: RunHomeFile?
         /// Plain notes: names left out, or an agent without an MCP server switch.
         public var notes: [String]
+        /// The server names the file holds, sorted as written.
+        public var kept: [String] = []
 
         public static let none = McpStart(arguments: [], file: nil, notes: [])
     }
@@ -397,7 +404,7 @@ extension RunAgentLaunch {
             arguments: arguments,
             file: RunHomeFile(
                 path: McpConfig.homeRelativePath, mode: McpConfig.fileMode, data: rendered.data),
-            notes: rendered.notes)
+            notes: rendered.notes, kept: rendered.kept)
     }
 }
 
@@ -605,8 +612,20 @@ public enum AgentRules {
     }
 }
 
-/// What the run's gateway enforces, from the frozen `run.network` (spec 10.3, 10.4). Pure: it
-/// holds no secret, only the slot names the rules use.
+/// The header credentials of a run's copied MCP servers. Two lists are equal when their slots
+/// and placeholders are; a secret is never compared or shown.
+public struct RunMcpCredentials: Sendable, Equatable {
+    public var list: [GatewayCredential]
+
+    public init(_ list: [GatewayCredential] = []) { self.list = list }
+
+    public static func == (a: RunMcpCredentials, b: RunMcpCredentials) -> Bool {
+        a.list.map { [$0.slot, $0.placeholder] } == b.list.map { [$0.slot, $0.placeholder] }
+    }
+}
+
+/// What the run's gateway enforces, from the frozen `run.network` (spec 10.3, 10.4). It holds
+/// the slot names the rules use, and only the secrets of `mcpCredentials`.
 public struct RunNetworkPlan: Sendable, Equatable {
     public var mode: GatewayMode
     public var rules: [GatewayRule]
@@ -623,6 +642,9 @@ public struct RunNetworkPlan: Sendable, Equatable {
     /// `run.network.tlsPassthrough`, folded: the bypass list (ruling M7). The gateway relays TLS
     /// to these hosts on port 443 unread.
     public var bypass: [String]
+    /// The header credentials of the run's copied MCP servers (amendment C71). They hold
+    /// secrets read from the Mac's files at the start; the gateway gets them at `prepare`.
+    public var mcpCredentials = RunMcpCredentials()
 
     public init(
         mode: GatewayMode, rules: [GatewayRule] = [], deny: [String] = [],
@@ -647,12 +669,19 @@ public struct RunNetworkPlan: Sendable, Equatable {
     ///
     /// `agentRules` are the agent definition's own rules. They come first, `disable` cannot
     /// drop them, and a configuration rule may not take one of their ids.
+    ///
+    /// `mcp` holds the rules of the run's copied MCP servers and the Mac loopback ports of the
+    /// connected ones (amendment C71, `HostMcpPlanner`). Its rules join the run's rules; mode
+    /// `agent-mcp` lets only them, the agent's own rules and the ports through. With no MCP
+    /// server the plan is as before.
     public static func make(
-        _ network: ConfigRun.Network, agentRules: [GatewayRule] = []
+        _ network: ConfigRun.Network, agentRules: [GatewayRule] = [],
+        mcp: (rules: [GatewayRule], loopbackPorts: [Int]) = ([], [])
     ) throws(AviaryError) -> RunNetworkPlan {
         // Amendment C12 (temporary): in open mode the agent's own rules are opened too.
         let modeRules = GatewayModeRules(
-            allowlist: agentRules, open: AgentRules.opened(agentRules))
+            allowlist: agentRules, open: AgentRules.opened(agentRules),
+            mcp: GatewayMcp(ruleIds: mcp.rules.map(\.id), loopbackPorts: mcp.loopbackPorts))
         // Review F7a, S1: the agent's own rules of both modes, not only the one in force, since
         // a live switch (ruling E44) may put the other set in place.
         for rule in modeRules.allowlist + modeRules.open {
@@ -701,6 +730,15 @@ public struct RunNetworkPlan: Sendable, Equatable {
                 if !slots.contains(slot) { slots.append(slot) }
             }
             rules.append(made)
+        }
+        for rule in mcp.rules {
+            guard !rules.contains(where: { $0.id == rule.id }) else {
+                throw AviaryError(
+                    .configInvalid,
+                    message: "The MCP server rule \(rule.id) has the id of another rule. Rename "
+                        + "the server or the rule.")
+            }
+            rules.append(rule)
         }
         let bypass = network.tlsPassthrough ?? []
         try BypassList.refuseRules(bypass, rules: rules + modeRules.allowlist + modeRules.open)

@@ -330,7 +330,12 @@ func (ex *exchange) dialLoopback(ctx context.Context, req *httpcanon.Request) (n
 		return nil, ReasonUpstreamDial, http.StatusBadGateway
 	}
 	ex.rec.Address = target.Addr().String()
-	return raw, "", 0
+	conn, ok := ex.s.trackLoopback(raw, req.Port)
+	if !ok {
+		ex.s.log.Info("loopback forward dropped: the mode changed during the dial", "port", req.Port)
+		return nil, ReasonDecisionDiffers, http.StatusForbidden
+	}
+	return conn, "", 0
 }
 
 // relayWebSocket relays frames both ways after a 101 answer. A frame from

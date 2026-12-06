@@ -1154,7 +1154,21 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow,
             agentSignIn: run.agent?.signIn,
             agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 },
-            agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId))
+            agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId),
+            mcpWays: Self.mcpWays(config.tree))
+    }
+
+    /// `mcp.servers.<name>.way` of an effective tree (amendment C71). A name that is not a
+    /// valid id, or a way this version does not know, is left out, so it stays `off`.
+    static func mcpWays(_ tree: ConfigNode) -> [String: McpWay] {
+        guard let entries = tree["mcp"]?["servers"]?.entries else { return [:] }
+        var out: [String: McpWay] = [:]
+        for entry in entries.prefix(McpChecks.maxCount) where McpChecks.isValidName(entry.key) {
+            if let text = entry.value["way"]?.string, let way = McpWay(rawValue: text) {
+                out[entry.key] = way
+            }
+        }
+        return out
     }
 
     /// `agents.<id>.enabled` of an effective tree (spec 5.16, review F7a S2). The defaults level
@@ -1522,6 +1536,19 @@ public final class LiveRunGateways: RunGateways {
                         GatewayCredential(
                             slot: name, kind: .basic, placeholder: placeholder, secret: secret))
                 }
+            }
+            // Amendment C71: the headers of the copied MCP servers, read from the Mac's files
+            // at the start. Each goes only to its own rule's host.
+            for credential in plan.mcpCredentials.list {
+                guard !made.contains(where: { $0.slot == credential.slot }),
+                    plan.rules.contains(where: { $0.credential == credential.slot })
+                else {
+                    throw AviaryError(
+                        .configInvalid,
+                        message: "The MCP server credential \(credential.slot) has the slot of "
+                            + "another credential, or no rule of its own.")
+                }
+                made.append(credential)
             }
             var entry = GatewayPlanEntry(
                 mode: plan.mode, rules: plan.rules, deny: plan.deny,

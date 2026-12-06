@@ -1,0 +1,25 @@
+# Spec is silent: an assumed form of Codex's config.toml, written for the tests.
+model = "o3"
+instructions = """
+[mcp_servers.fake]
+command = "FIXTURE_FAKE"
+"""
+
+[profiles.x]
+list = [
+  ["a", "b"],
+]
+
+[mcp_servers.docs]
+command = "npx"
+args = ["-y", "docs-mcp"]
+env = { DOCS_TOKEN = "FIXTURE_CODEX_ENV_4" }
+
+[mcp_servers.tracker]
+url = "https://tracker.example.com/mcp"
+
+[mcp_servers.tracker.http_headers]
+X-Api-Key = "FIXTURE_CODEX_HEADER_5"
+
+[mcp_servers."bad.name"]
+command = "x"

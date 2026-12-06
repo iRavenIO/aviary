@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gitlab.com/koushamad/aviary/gateway/internal/netcheck"
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
 )
 
 // Network modes (spec 10.3, run.network.mode).
@@ -43,6 +44,10 @@ func checkMcpFields(mode string, mcpRuleIDs []string, ports []int) error {
 		if port < 1 || port > 65535 {
 			return invalid(f, "not a port")
 		}
+		// Review of group 1, point d: see policy.MinLoopbackPort.
+		if port < policy.MinLoopbackPort {
+			return invalid(f, "a system port below 1024")
+		}
 		if seen[port] {
 			return invalid(f, "duplicate port")
 		}
@@ -75,6 +80,11 @@ func (r Rule) Validate() error { return r.validate("rule") }
 func (r Rule) validate(f string) error {
 	if err := checkIdentifier(f+".id", r.ID, true); err != nil {
 		return err
+	}
+	// Review of group 1, point b: the ids of the Mac loopback forward are
+	// reserved, so no rule of the config or the agent can carry one.
+	if strings.HasPrefix(r.ID, policy.LoopbackRulePrefix) {
+		return invalid(f+".id", "the prefix "+policy.LoopbackRulePrefix+" is reserved")
 	}
 	if err := checkText(f+".name", r.Name, MaxRuleNameBytes, false); err != nil {
 		return err

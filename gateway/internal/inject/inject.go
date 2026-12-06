@@ -169,6 +169,11 @@ type Server struct {
 	nat64      []netip.Prefix
 	nat64Until time.Time
 
+	// loops holds the open upstream connections of the Mac loopback forward
+	// (amendment C71), so leaving agent-mcp can close them.
+	loopMu sync.Mutex
+	loops  map[*loopbackConn]struct{}
+
 	mu      sync.Mutex
 	open    map[net.Conn]struct{}
 	closing bool
@@ -592,6 +597,9 @@ func (s *Server) setMode(m wire.SetMode) error {
 	next.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
 	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: old.added})
 	s.log.Info("mode changed", "mode", m.Mode)
+	if old.pol.Mode == policy.ModeAgentMcp {
+		s.closeLoopbacks(next)
+	}
 	return nil
 }
 

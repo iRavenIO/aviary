@@ -177,6 +177,9 @@ final class RunSession {
     var mcpArgs: [String] = []
     /// The MCP allowlist's file for the agent's home (amendment C46). Nil when not sent.
     var mcpFile: RunHomeFile?
+    /// The gateway's part of the Mac's MCP servers (amendment C71). The credentials are
+    /// emptied once the gateway's plan holds them.
+    var hostMcp = HostMcpNetwork.none
     /// The rendered managed settings file (context plan, rulings S2, S3). Nil when the
     /// definition names none. Sent only to a guest of protocol 6 or later.
     var managedFile: RunSystemFile?

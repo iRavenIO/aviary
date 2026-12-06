@@ -449,6 +449,15 @@ enum LiveServeServices {
         // Amendment C69: model Auto at a run's start.
         standbyParts.modelPick = LiveModelPick(
             database: database, now: { Date().epochMicroseconds }, ranker: LocalModelRanker())
+        // Amendment C71: the person's own MCP files, read at the start of a run whose
+        // configuration sets a server to connect or copy. The home is the setup's, so a test
+        // setup never reads the real one.
+        let mcpHome = setup.homeDirectory
+        standbyParts.hostMcpRead = {
+            HostMcpReader.read(
+                claudeUserFile: mcpHome + "/.claude.json",
+                codexFile: mcpHome + "/.codex/config.toml")
+        }
         let coordinator = RunCoordinator(parts: standbyParts)
 
         let adviceSizeRange: @Sendable (String) -> ClosedRange<Int>? = { id in
@@ -513,6 +522,10 @@ enum LiveServeServices {
             agentHookSets: { id in
                 (try? resources.definition(id))?.context?.hookSets ?? []
             })
+
+        let mcp = LiveMcpServers(
+            store: store, root: setup.configRoot, homeDirectory: setup.homeDirectory,
+            projectId: { ProjectLookup.find(folder: $0, in: store.loader.load())?.projectID })
 
         var services = ServeServices(
             runs: coordinator, reader: StoredRunReader(database: database),
@@ -588,7 +601,7 @@ enum LiveServeServices {
             },
             credentials: StoredCredentials(store: credentials),
             hostKeychain: hostKeychain,
-            allow: allow,
+            allow: allow, mcp: mcp,
             changes: changes,
             events: StoredEvents(database: database),
             advice: LiveAdvice(
@@ -1326,6 +1339,9 @@ enum AgentPermissionFile {
         guard
             (keys.first == "run" && (2...4).contains(keys.count))
                 || (keys.first == "auto" && keys.count == 2)
+                // Amendment C71: `mcp.servers.<name>.way`, the name checked by the caller.
+                || (keys.count == 4 && keys[0] == "mcp" && keys[1] == "servers"
+                    && keys[3] == "way" && McpChecks.isValidName(keys[2]))
         else {
             throw AviaryError(
                 .internal, message: "The setting cannot be written: its key path is not supported.")

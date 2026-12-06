@@ -206,3 +206,22 @@ func TestAgentMcpFailedSwitchStaysClosed(t *testing.T) {
 		t.Fatalf("the policy changed: %+v", p)
 	}
 }
+
+// Review of group 1, point a: leaving agent-mcp for any mode, open included,
+// closes a stream to the Mac loopback forward that is still open.
+func TestLeavingAgentMcpClosesTheLoopbackStreams(t *testing.T) {
+	for _, mode := range []string{wire.ModeOpen, wire.ModeAllowlist, wire.ModeBlocked} {
+		h := newHarness(t, agentMcpStart())
+		c, _ := h.dial(policy.LoopbackName, mcpPort)
+		br := bufio.NewReader(c)
+		host := policy.LoopbackName + ":" + itoa(mcpPort)
+		if resp := roundTrip(t, c, br, mcpPost(host)); resp.StatusCode != 200 {
+			t.Fatalf("%s: the forward: %d", mode, resp.StatusCode)
+		}
+		h.switchedWith(mode, rule("agent", "api.example.com"))
+		_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+		if !isClosed(br) {
+			t.Fatalf("a stream to the Mac loopback stayed open after a switch to %s", mode)
+		}
+	}
+}
