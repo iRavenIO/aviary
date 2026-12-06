@@ -796,8 +796,8 @@ The owner tests all phases together, once, at the end.
 ## Interface stage after the owner's first install (6 December 2026)
 
 State: built, full gate passed (tag ui-stage), committed and pushed. The weekly Fable mark of
-90% was reached on 6 December; no new work starts before the reset on 11 December 2026 06:00 UTC
-unless the owner raises the mark.
+90% was reached on 6 December; the owner raised it the same day (read as 95%, see
+`.claude/rules/project.md`). The reset is on 11 December 2026 06:00 UTC.
 
 What changed:
 
@@ -819,8 +819,9 @@ Not exercised: the live window, panel and Dock click; opening the window from th
 none was opened at launch; a real install from the disk image; a real removal with
 `scripts/clean-reinstall.sh`; a real daemon outage; notarization.
 
-Not done: section 35 of `docs/owner-test-plan.md` still describes the package; it needs the
-disk image flow and the points above. `scripts/make-package.sh` does not use
+Section 35 of `docs/owner-test-plan.md` is the owner's test of this stage, step by step.
+
+Not done: `scripts/make-package.sh` does not use
 `scripts/lib/sign-app.sh` yet.
 
 Research for later features (not planned yet): `docs/research/sbx-engine.md` (Docker Sandboxes

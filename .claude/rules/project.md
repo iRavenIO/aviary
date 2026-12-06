@@ -61,6 +61,10 @@ Second mark (owner, 5 December 2026): do not use more than 90% of "Weekly, Fable
 than 80% of "Weekly, all models". Check both before each wave and before starting any agent.
 At either mark stop as the usage rule above says.
 
+Fable mark raised (owner, 6 December 2026): the owner was told that "Weekly, Fable" had reached
+90% and answered "Raise the mark". He named no number; the managing session reads it as 95%
+until he names one. "Weekly, all models" stays at 80%.
+
 Phase G (owner, 5 December 2026): after phase F, one phase that looks for graphic faults and
 fixes them (`docs/plans/premium-plan.md`, phase G). The second full gate and the signed
 package come after it.

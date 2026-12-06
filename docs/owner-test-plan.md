@@ -1883,36 +1883,41 @@ You need: an OpenAI API key with a small spend limit.
     a clear message, and Codex goes on.
 12. Check that Claude Code runs still work as before (one short run).
 
-## 35. Install from the signed package (premium plan, start here)
+## 35. Install from the disk image and the new interface (start here)
 
 Do this first; the other sections of the premium plan test the app it installs.
 
-Not verified by the build: no package was made. Signing the app worked. Signing the package
-stopped at a Keychain prompt for the "Developer ID Installer" key, which only you can answer.
-The reinstall script, Installer and notarization were never run.
+| # | Step | Expected |
+|---|------|----------|
+| 1 | In the repository root run `scripts/clean-reinstall.sh --dry-run`. Read the list. Then run `scripts/clean-reinstall.sh`. Add `--all` to also remove `~/.aviary`, `~/Library/Application Support/Aviary` and the Keychain items of Aviary. Add `--yes` to skip the questions. | The dry run lists what it would remove and removes nothing. The real run removes both app copies, the preview data, the launchd jobs, caches and the shell block, then builds the app if needed, makes the disk image and opens it. It never calls sudo. If `/Applications/Aviary.app` belongs to root, it prints `sudo rm -rf /Applications/Aviary.app` and stops. Run that line yourself, then run the script again. |
+| 2 | In the disk image window, drag Aviary onto Applications. Eject the image. Open Aviary from `/Applications`. | No administrator password is asked. Aviary opens. If you open it from the disk image instead, it shows "Drag Aviary to your Applications folder, then open it from there." and starts no service. |
+| 3 | On the first launch, read the setup window. | The window is titled "Set up Aviary" and says "Four short steps make this Mac ready for the first run." The steps are: Background service, The aviary command in Terminal, Linux base image, and the sign-in step. |
+| 4 | At the command step, read it before you press anything. | It names the shell startup file (for example `~/.zshrc`) and shows the lines it would add. The button reads "Add the aviary block to <file>". "Skip" and "You can add it later in Settings." show too. Check the file: nothing changed before you press the button. |
+| 5 | At the base image step, read the picker. | One row per base image, with one line each. The recommended one carries a "Recommended" tag and is selected. Press "Build Base Image" (needs the service running). |
+| 6 | Finish or skip the sign-in step. Quit Aviary. Open it again from `/Applications`. | Only the panel under the menu bar icon shows. No window opens. |
+| 7 | Read the panel cards. | Cards for Runs, Changes to review, Base image, Agents and Disk ("Free on this Mac's disk"). A Background service card shows only while the service starts or is away. |
+| 8 | Press "Open Aviary" in the panel. Close the window. Click the Dock icon. | "Open Aviary" opens the window. The Dock click shows the panel, not the window. |
+| 9 | Narrow the window to its minimum (777 pt). | The sidebar becomes a rail of icons. No label is cut. It opens again when you widen the window. |
+| 10 | Open each page in turn. | Every page has the same backdrop. |
+| 11 | Open the Dashboard with no run active. | No "Preview build" notice. |
+| 12 | Start a run with an open network: `aviary run --net open` (`aviary claude-code run --net open` is the same for Claude Code). Look at the Dashboard. Then stop the run. | A notice titled "Open network" appears: "A run has an open network. Its traffic is not limited to the allow list, but Aviary records it. Your keys stay on this Mac, and the VM gets only placeholders." It goes when the run ends. |
+| 13 | In a new terminal window run `aviary claude-code run`. | A run starts. No message says the daemon is unavailable. |
+| 14 | Quit Aviary (panel, Quit Aviary). Start Aviary again and look at the pages while the service is away. | While the app starts the service, each page shows one line with a spinner: "Starting Aviary's background service". If it gives up, a card says "Aviary's background service is not running", gives the reason and "Pages fill in again once it answers.", and offers "Try again". No red error shows on the pages. |
 
-1. Quit Aviary (menu bar icon, Quit).
-2. In the repository root run:
-   `make package-preview && scripts/reinstall-from-package.sh "$(/bin/ls -t .build/installer/premium/*.pkg | head -n 1)"`
-3. A Keychain prompt asks to use the "Developer ID Installer" key. Enter the login password
-   and choose "Always Allow". Expected: after about 4 minutes the script prints
-   `package .../Aviary-<version>-<commit>.pkg`, and before it a signature check that names
-   "Developer ID Installer: Kousha Ghodsizad". "Not notarized" in the Gatekeeper lines is
-   expected.
-4. Expected next: the old `~/Applications/Aviary.app` moves to the Trash and Installer opens.
-   If the script says Aviary is running, quit it and run the command again.
-5. Go through Installer. It asks for an administrator password, because the package installs
-   into `/Applications`. Expected: "The installation was successful".
-6. Open Aviary from `/Applications`. Expected: it starts with your runs, images and sign-in
-   as before (the data folders did not change).
-7. Check that the daemon answers: `aviary` in a terminal shows the home. If it does not, note
-   the message; the move from `~/Applications` to `/Applications` was not tested.
+Second way to install: `scripts/make-package.sh` builds a signed installer package. It
+installs into `/Applications` and asks for an administrator password. The disk image is the
+main way.
 
-For a first launch like a new install, add `--fresh` after the script name in step 2. It
-moves `~/.aviary-preview` and `~/Library/Application Support/Aviary Preview` to dated backup
-folders beside them. Nothing is deleted.
+Notarization is your step. `scripts/notarize-package.sh <package>` works on a package. No
+script notarizes the disk image yet. Without notarization the app opens on this Mac, and
+another Mac may refuse it.
 
-Optional, only you: notarization sends the package to Apple. Without it the package opens on
-this Mac, and another Mac refuses it. Run
-`scripts/notarize-package.sh <package>` before step 4 if you want to test what a download
-gives. Expected: "done: ... is notarized and stapled".
+Not verified by the build:
+
+- The live window, the panel and the Dock click.
+- Opening the window from the panel when no window opened at launch.
+- A real install from the disk image.
+- A real removal with `scripts/clean-reinstall.sh`.
+- A real daemon outage.
+- Notarization.
+- `scripts/make-package.sh` does not use `scripts/lib/sign-app.sh` yet.
