@@ -184,37 +184,42 @@ import Testing
 
     // MARK: --agent
 
-    @Test func agentsOtherThanClaudeCodeAreRefusedWithTheVersionGateWords() async throws {
+    @Test func agentsWithoutABundledDefinitionAreRefusedWithTheVersionGateWords() async throws {
         let sandbox = try CLISandbox()
         defer { sandbox.remove() }
         let feature = try #require(VersionGate.rules.first { $0.id == "agent-enabled" }).feature
         let expected =
-            "error: --agent \"codex\" is \(VersionGate.notAvailable) (\(feature))\n"
-            + "  hint: use --agent claude-code, or leave --agent out\n"
+            "error: --agent \"droid\" is \(VersionGate.notAvailable) (\(feature))\n"
+            + "  hint: use --agent claude-code or codex, or leave --agent out\n"
         for command in ["show", "edit"] {
             let result = await sandbox.run(
-                ["config", command, "--agent", "codex", "--root", sandbox.root])
+                ["config", command, "--agent", "droid", "--root", sandbox.root])
             #expect(result.status == ExitStatus.usage)
             #expect(result.error == expected)
             #expect(result.output.isEmpty)
         }
-        let claude = await sandbox.run(
-            ["config", "show", "--agent", "claude-code", "--root", sandbox.root],
-            in: sandbox.webAppFolder)
-        #expect(claude.status == ExitStatus.valid)
+        for agent in ["claude-code", "codex"] {
+            let shown = await sandbox.run(
+                ["config", "show", "--agent", agent, "--root", sandbox.root],
+                in: sandbox.webAppFolder)
+            #expect(shown.status == ExitStatus.valid, "\(agent)")
+        }
+        #expect(AgentOption.showRefusal("codex") == nil)
     }
 
     @Test func editAgentIsRefusedBecauseAgentFilesAreNotRead() async throws {
         let sandbox = try CLISandbox()
         defer { sandbox.remove() }
         let rule = try #require(VersionGate.rules.first { $0.id == "kind-agent" })
-        let result = await sandbox.run(
-            ["config", "edit", "--agent", "claude-code", "--root", sandbox.root])
-        #expect(result.status == ExitStatus.usage)
-        #expect(
-            result.error
-                == "error: --agent is \(VersionGate.notAvailable) (\(rule.feature))\n"
-                + "  hint: \(rule.instead)\n")
+        for agent in ["claude-code", "codex"] {
+            let result = await sandbox.run(
+                ["config", "edit", "--agent", agent, "--root", sandbox.root])
+            #expect(result.status == ExitStatus.usage)
+            #expect(
+                result.error
+                    == "error: --agent is \(VersionGate.notAvailable) (\(rule.feature))\n"
+                    + "  hint: \(rule.instead)\n")
+        }
     }
 
     // MARK: usage

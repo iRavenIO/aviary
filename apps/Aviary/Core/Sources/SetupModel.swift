@@ -40,13 +40,18 @@ public struct SetupStep: Sendable, Equatable, Identifiable {
     public var blocked = false
 }
 
-/// An agent the person can pick in Setup: the `id` and `name` of a definition.
+/// An agent the person can pick in Setup: the `id`, `name` and credential slots of a
+/// definition.
 public struct SetupAgent: Sendable, Equatable, Identifiable {
     public var id: String
     public var title: String
-    public init(id: String, title: String) {
+    /// The `slot` of each entry of the definition's `credentials`, in order. A stored secret in
+    /// one of them completes the credential step when the daemon cannot list ways.
+    public var slots: [String]
+    public init(id: String, title: String, slots: [String] = []) {
         self.id = id
         self.title = title
+        self.slots = slots
     }
 }
 
@@ -56,7 +61,9 @@ public struct SetupAgent: Sendable, Equatable, Identifiable {
 /// initialiser, so tests use a temporary folder.
 @MainActor @Observable
 public final class SetupModel {
-    /// The agent whose sign-in ways the credential step checks.
+    /// The default agent of the catalog: the one whose sign-in ways the credential step checks
+    /// before a choice, and the agent of the built-in fallback entry. Every other default agent
+    /// id of the app (`AppModel.baseFallbackAgent`, `CredentialsModel`) comes from here.
     nonisolated public static let agentId = "claude-code"
 
     /// The UserDefaults key of the chosen agent's id. Spec is silent: the app has no setting
@@ -116,6 +123,7 @@ public final class SetupModel {
         self.chosenAgentId = known
         self.selectedAgentId = known ?? self.agents[0].id
         self.app = app
+        if let known { app.agentId = known }
         self.client = client
         self.waysClient = client as? any SignInWaysClient
         self.wrapper = wrapper
@@ -130,6 +138,7 @@ public final class SetupModel {
         guard agents.contains(where: { $0.id == selectedAgentId }) else { return }
         chosenAgentId = selectedAgentId
         defaults.set(selectedAgentId, forKey: Self.chosenAgentKey)
+        app.agentId = selectedAgentId
         ways = nil
     }
 
@@ -221,9 +230,11 @@ public final class SetupModel {
         }
 
         // With the daemon's ways, the step is done when a run has a way it can take (ruling N7).
-        // Without them (a client that cannot list ways) the bare slot anthropic counts, as before.
+        // Without them (a client that cannot list ways) a bare slot of the agent counts: one of
+        // the chosen agent's slots, before a choice those of the catalog's default agent.
+        let slots = Set(agent?.slots ?? fallbackAgents[0].slots)
         let bareSlotStored =
-            credentials?.contains { $0.slot == "anthropic" && $0.hasSecret } ?? false
+            credentials?.contains { slots.contains($0.slot) && $0.hasSecret } ?? false
         let stored = ways.map { $0.current != nil } ?? bareSlotStored
         let unchecked = !stored && credentialCheckFailed
         let titles = ways.map { $0.ways.map(\.title) } ?? []
@@ -268,10 +279,22 @@ public final class SetupModel {
         ]
     }
 
-    nonisolated private static let fallbackAgents = [SetupAgent(id: agentId, title: "Claude Code")]
+    nonisolated private static let fallbackAgents = [
+        SetupAgent(id: agentId, title: "Claude Code", slots: ["anthropic"])
+    ]
+
+    /// The agent new windows start with: the kept choice when the catalog knows it, else the
+    /// catalog's default agent.
+    nonisolated public static func defaultAgentId(
+        defaults: UserDefaults = .standard, agents: [SetupAgent] = builtInAgents()
+    ) -> String {
+        let kept = defaults.string(forKey: chosenAgentKey)
+        return agents.contains { $0.id == kept } ? (kept ?? agentId) : agentId
+    }
 
     /// The agents of the definitions in the app's bundle (`Contents/Resources/agents`), by file
-    /// name; the Claude Code entry when the folder cannot be read.
+    /// name, each with its credential slots; the Claude Code entry when the folder cannot be
+    /// read.
     nonisolated public static func builtInAgents(
         folder: URL? = Bundle.main.resourceURL?.appendingPathComponent("agents")
     ) -> [SetupAgent] {
@@ -288,7 +311,9 @@ public final class SetupModel {
                     let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                     let id = top["id"] as? String, let name = top["name"] as? String
                 else { return nil }
-                return SetupAgent(id: id, title: name)
+                let entries = top["credentials"] as? [Any] ?? []
+                let slots = entries.compactMap { ($0 as? [String: Any])?["slot"] as? String }
+                return SetupAgent(id: id, title: name, slots: slots)
             }
         return found.isEmpty ? fallbackAgents : found
     }

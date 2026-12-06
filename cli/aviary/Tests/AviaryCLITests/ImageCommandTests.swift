@@ -122,10 +122,22 @@ enum ImageFixtures {
         #expect(world.stdout.contains("Runs: use red"))
     }
 
-    @Test func statusRefusesAnAgentOtherThanClaudeCode() async throws {
+    @Test func statusRefusesAnAgentWithoutABundledDefinition() async throws {
         let world = try RunWorld()
         #expect(try await world.image(["status", "--agent", "other"]) == 64)
         #expect(world.daemon.state.withLock { $0.imageRequests }.isEmpty)
+    }
+
+    @Test func statusTakesCodex() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.imageStatus = ImageStatusReply(
+                projectId: "proj_1", agentId: "codex", status: .missing,
+                runAction: "start the first build and wait for it")
+        }
+        #expect(try await world.image(["status", "--agent", "codex"]) == 0)
+        let asked = world.daemon.state.withLock { $0.imageRequests }
+        #expect(asked == [ImageRequest(projectRoot: world.project, agentId: "codex")])
     }
 
     @Test func daemonErrorsKeepTheirExitCodes() async throws {

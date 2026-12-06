@@ -454,6 +454,32 @@ func makeModel(
         #expect(ServiceState.starting != .building)
         #expect(!ServiceState.unreachable("x").isRunning)
     }
+
+    @Test func theChosenAgentsBaseLineIsTheOneFollowed() async {
+        let client = FakeClient()
+        client.images = [
+            ImageSummary(kind: .base, agentId: "claude-code", version: 2, status: .ready)
+        ]
+        let model = makeModel(FakeSupervisor(), client)
+        await model.start()
+        #expect(AppModel.baseFallbackAgent == SetupModel.agentId)
+        #expect(model.agentId == SetupModel.agentId)
+        #expect(model.baseImage?.agentId == "claude-code")
+        #expect(model.baseAgentId == "claude-code")
+        // Codex chosen with no Codex row: no base image yet, and a build is for Codex.
+        model.agentId = "codex"
+        #expect(model.baseImage == nil)
+        #expect(model.baseAgentId == "codex")
+        await model.shutdown()
+        client.images.append(
+            ImageSummary(kind: .base, agentId: "codex", version: 1, status: .building))
+        let again = makeModel(FakeSupervisor(), client)
+        again.agentId = "codex"
+        await again.start()
+        #expect(again.baseImage?.agentId == "codex")
+        #expect(again.baseImage?.status == .building)
+        await again.shutdown()
+    }
 }
 
 actor Seen {

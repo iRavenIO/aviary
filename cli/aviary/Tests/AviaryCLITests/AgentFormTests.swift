@@ -54,6 +54,27 @@ import Testing
         #expect(plain.daemon.state.withLock { $0.requests.first }?.agentId == "claude-code")
     }
 
+    @Test func codexRunReachesTheDaemonForCodex() async throws {
+        // No definitions folder: the bundled ids apply, Claude Code and Codex.
+        #expect(AgentCatalog.load(folder: nil).ids == ["claude-code", "codex"])
+        #expect(
+            AgentForm.rewrite(["codex", "run", "-i"], catalog: AgentCatalog.load(folder: nil))
+                == .rewritten(["run", "--agent", "codex", "-i"]))
+        let world = try RunWorld()
+        _ = try await world.run(["codex", "run", "--no-banner", "--", "go"])
+        let request = try #require(world.daemon.state.withLock { $0.requests.first })
+        #expect(request.agentId == "codex" && request.arguments == ["go"])
+        let old = try RunWorld()
+        _ = try await old.run(["run", "--agent", "codex"])
+        #expect(old.daemon.state.withLock { $0.requests.first }?.agentId == "codex")
+        // The definitions the app bundles give the same two agents.
+        let shipped = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("apps/Aviary/Resources/agents").path
+        #expect(AgentCatalog.load(folder: shipped).ids == ["claude-code", "codex"])
+    }
+
     @Test func aSecondAgentInTheFolderIsAcceptedWithoutCodeChange() async throws {
         let root = try folder(["claude-code", "second-agent"])
         defer { try? FileManager.default.removeItem(atPath: root) }
@@ -80,7 +101,7 @@ import Testing
     /// `--agent`, and a hostile word are refused; nothing reaches the daemon.
     @Test func unknownWordsAreRefusedWithTheKnownAgentsAndNothingIsSent() async throws {
         let cases: [([String], String)] = [
-            (["codex", "run"], "Agents: claude-code"),
+            (["droid", "run"], "Agents: claude-code, codex"),
             (["claude-code"], "needs a command"),
             (["claude-code", "frobnicate"], "no command"),
             (["claude-code", "run", "--agent", "other"], "already named"),
@@ -128,8 +149,9 @@ import Testing
             ])
         defer { try? FileManager.default.removeItem(atPath: root) }
         #expect(AgentCatalog.load(folder: root).ids == ["good"])
-        #expect(AgentCatalog.load(folder: nil).ids == ["claude-code"])
-        #expect(AgentCatalog.load(folder: "/nonexistent-aviary-folder").ids == ["claude-code"])
+        #expect(AgentCatalog.load(folder: nil).ids == ["claude-code", "codex"])
+        #expect(
+            AgentCatalog.load(folder: "/nonexistent-aviary-folder").ids == ["claude-code", "codex"])
     }
 
     @Test func theHelpShowsTheAgentFormFirst() async throws {

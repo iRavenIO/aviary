@@ -186,7 +186,8 @@ extension ImageCommand {
         @Option(
             name: [.customShort("a"), .long],
             help: ArgumentHelp(
-                "The agent whose image is shown. Only claude-code in this version.",
+                "The agent whose image is shown: \(AgentOption.bundledAgents.joined(separator: " or ")). "
+                    + "Default: \(AgentOption.firstVersionAgent).",
                 valueName: "id"),
             completion: .agentIds)
         var agent: String = AgentOption.firstVersionAgent

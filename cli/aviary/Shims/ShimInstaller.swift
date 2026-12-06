@@ -1,3 +1,4 @@
+import AviaryImages
 import Foundation
 
 /// The shells whose startup file the installer edits (spec 3.1 step 3, amendment B8).
@@ -58,6 +59,45 @@ enum ShimError: Error, CustomStringConvertible, Equatable {
     }
 }
 
+/// One agent shim: a file named after the definition's `command` that runs
+/// `aviary run -i --agent <id>`.
+struct ShimAgent: Equatable, Sendable {
+    let id: String
+    let command: String
+
+    /// Used only when no definitions folder can be read: the default agent and its command.
+    /// Spec is silent: without the definitions the command of another agent is not known.
+    static let fallback = [ShimAgent(id: AgentCatalog.defaultAgent, command: "claude")]
+
+    /// The shims of the definitions in `folder`, sorted by id. A definition counts when it
+    /// decodes, its id is the file's name and a valid, unreserved agent id, and its command is
+    /// a plain file name that no earlier shim and not `aviary` takes. The fallback when none
+    /// counts.
+    static func load(folder: String?) -> [ShimAgent] {
+        var found: [ShimAgent] = []
+        if let folder, let names = try? FileManager.default.contentsOfDirectory(atPath: folder) {
+            for name in names.sorted() where name.hasSuffix(".json") {
+                let id = String(name.dropLast(".json".count))
+                guard AgentCatalog.isValid(id), !AgentCatalog.reserved.contains(id),
+                    let definition = try? AgentDefinition.load(
+                        contentsOf: URL(fileURLWithPath: folder).appendingPathComponent(name)),
+                    definition.id == id, isShimName(definition.command),
+                    !found.contains(where: { $0.command == definition.command })
+                else { continue }
+                found.append(ShimAgent(id: id, command: definition.command))
+            }
+        }
+        return found.isEmpty ? fallback : found
+    }
+
+    /// A name a shim file may have: `[a-z0-9][a-z0-9._-]*`, at most 64 characters, and not the
+    /// `aviary` shim's own name.
+    static func isShimName(_ name: String) -> Bool {
+        name.count <= 64 && name != "aviary"
+            && name.wholeMatch(of: #/[a-z0-9][a-z0-9._-]*/#) != nil
+    }
+}
+
 /// Installs the command shims and the marked block in a shell startup file (spec 12.8,
 /// amendments B8 and B19). The home folder and the command's path are parameters: no code here
 /// reads the real home folder unless the caller passes it.
@@ -68,16 +108,32 @@ struct ShimInstaller: Sendable {
     let home: String
     /// Absolute path of the `aviary` command (`Contents/Helpers/aviary` in the app, B19).
     let command: String
+    /// The agent shims, built from the agent definitions.
+    let agents: [ShimAgent]
+
+    /// - Parameter agents: the agent shims; by default those of the definitions this process
+    ///   ships with.
+    init(
+        home: String, command: String,
+        agents: [ShimAgent] = ShimAgent.load(
+            folder: AgentCatalog.liveFolder(environment: ProcessInfo.processInfo.environment))
+    ) {
+        self.home = home
+        self.command = command
+        self.agents = agents
+    }
 
     var binFolder: String { home + "/.aviary/bin" }
 
-    /// The shims of this version: `claude` runs the agent, `aviary` runs the command.
-    // Spec is silent on `codex` and `droid` shims: ADR 0006 limits v1 to `claude-code`.
-    private var shims: [(name: String, script: String)] {
-        [
-            ("claude", "#!/bin/sh\nexec \"\(command)\" run -i --agent claude-code -- \"$@\"\n"),
-            ("aviary", "#!/bin/sh\nexec \"\(command)\" \"$@\"\n"),
-        ]
+    /// The shims: one per agent definition, named after its `command` (such as `claude` and
+    /// `codex`), which runs that agent, and `aviary`, which runs the command.
+    var shims: [(name: String, script: String)] {
+        agents.map { agent in
+            (
+                agent.command,
+                "#!/bin/sh\nexec \"\(command)\" run -i --agent \(agent.id) -- \"$@\"\n"
+            )
+        } + [("aviary", "#!/bin/sh\nexec \"\(command)\" \"$@\"\n")]
     }
 
     /// The exact changes `install(shell:)` would make, before anything is written.

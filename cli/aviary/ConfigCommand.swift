@@ -35,29 +35,34 @@ struct RootOption: ParsableArguments {
     }
 }
 
-/// The `--agent` option. The first version has one agent, Claude Code (ADR 0006); any other id
-/// is refused with the words of the version gate's row for agents other than Claude Code.
+/// The `--agent` option. It takes the id of a definition the app bundles (ADR 0006, amendment
+/// C59); any other id is refused with the words of the version gate's row for agents without a
+/// bundled definition.
 enum AgentOption {
-    /// The one agent of the first version.
-    static let firstVersionAgent = "claude-code"
-    /// The version gate row that refuses agents other than Claude Code.
+    /// The agent used when `--agent` is left out: the catalog's default agent. The name stays
+    /// from the first version, which had this one agent.
+    static let firstVersionAgent = AgentCatalog.defaultAgent
+    /// The ids `--agent` takes: those of the bundled definitions.
+    static let bundledAgents = V1Defaults.bundledAgentIDs
+    /// The version gate row that refuses agents without a bundled definition.
     static let otherAgentsRule = "agent-enabled"
     /// The version gate row that refuses Agent configuration files.
     static let agentFilesRule = "kind-agent"
 
-    /// Why `config show --agent id` is refused, or `nil` when it is not.
+    /// Why `config show --agent id` (and `image build` or `image status`) is refused, or `nil`
+    /// when it is not.
     // Spec is silent on what --agent changes in the first version. Agent files are not read and
-    // level 5 is dropped (ADR 0006, B13), so for claude-code the output is the same as without
-    // the option.
+    // level 5 is dropped (ADR 0006, B13), so for a bundled agent the output is the same as
+    // without the option.
     static func showRefusal(_ id: String) -> (problem: String, hint: String)? {
-        guard id != firstVersionAgent else { return nil }
+        guard !bundledAgents.contains(id) else { return nil }
         return otherAgentRefusal(id)
     }
 
     /// Why `config edit --agent id` is refused. Every id is: the named file would be an Agent
     /// file, which the first version does not read (plan task 30).
     static func editRefusal(_ id: String) -> (problem: String, hint: String) {
-        guard id == firstVersionAgent else { return otherAgentRefusal(id) }
+        guard bundledAgents.contains(id) else { return otherAgentRefusal(id) }
         let rule = gateRule(agentFilesRule)
         return (
             "--agent is \(VersionGate.notAvailable) (\(rule?.feature ?? "Agent files"))",
@@ -70,7 +75,7 @@ enum AgentOption {
         let feature = gateRule(otherAgentsRule)?.feature ?? "other agents"
         return (
             "--agent \(value) is \(VersionGate.notAvailable) (\(feature))",
-            "use --agent \(firstVersionAgent), or leave --agent out"
+            "use --agent \(bundledAgents.joined(separator: " or ")), or leave --agent out"
         )
     }
 
@@ -153,8 +158,8 @@ extension ConfigCommand {
         @Option(
             name: [.customShort("a"), .long],
             help: ArgumentHelp(
-                "The agent whose configuration is shown. Only claude-code in this version. "
-                    + "Default: claude-code.",
+                "The agent whose configuration is shown: \(AgentOption.bundledAgents.joined(separator: " or ")). "
+                    + "Default: \(AgentOption.firstVersionAgent).",
                 valueName: "id"))
         var agent: String?
 

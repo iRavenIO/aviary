@@ -193,7 +193,11 @@ private let esc = "\u{1B}"
     // MARK: sign-in
 
     @Test func theWayIsChosenByArrowKeysAndTheSecretIsNeverShown() async throws {
+        // One agent in the folder, so no agent question comes before the ways.
+        let root = try AgentFormTests().folder(["claude-code"])
+        defer { try? FileManager.default.removeItem(atPath: root) }
         let world = try RunWorld()
+        world.agentsFolder = root
         world.setWays([Self.paste, Self.hostile])
         let keys = ScriptedKeys(ScriptedKeys.down + ScriptedKeys.enter)
         let context = world.formContext(keys, slow: true)

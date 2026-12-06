@@ -1,4 +1,5 @@
 import ArgumentParser
+import AviaryConfig
 import AviaryImages
 import Foundation
 
@@ -6,12 +7,13 @@ import Foundation
 /// the files `AgentDefinition` decodes and the daemon reads). Adding an agent is adding a
 /// definition file; nothing in the command line changes.
 struct AgentCatalog: Sendable, Equatable {
-    /// The agent `aviary run` uses when no `--agent` is given.
-    static let defaultAgent = "claude-code"
-    /// Used only when no definitions folder can be found (a build run from the source tree).
-    /// Spec is silent: the definition shipped with the app, `claude-code.json`, is the one agent
-    /// of this version, so a missing folder still gives the default agent.
-    static let fallbackIDs = [defaultAgent]
+    /// The agent `aviary run` uses when no `--agent` is given: the first of the bundled
+    /// definitions, Claude Code.
+    static let defaultAgent = V1Defaults.bundledAgentIDs[0]
+    /// Used only when no definitions folder can be found (a build run from the source tree):
+    /// the ids of the definitions the app bundles (amendment C59), so a missing folder still
+    /// gives every bundled agent.
+    static let fallbackIDs = V1Defaults.bundledAgentIDs
 
     /// The words a first argument can already mean. An agent with one of these ids is ignored,
     /// so an agent can never shadow a command.

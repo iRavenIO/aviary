@@ -72,8 +72,8 @@ OVERVIEW: Print the project's file, or the effective configuration for the curre
 USAGE: aviary config show [--agent <id>] [--effective] [--origins]
 
 OPTIONS:
-  -a, --agent <id>        The agent whose configuration is shown. Only claude-code in this version.
-                          Default: claude-code.
+  -a, --agent <id>        The agent whose configuration is shown: claude-code or codex. Default:
+                          claude-code.
   --effective             Print the effective configuration for the current folder, all levels
                           merged. Default: off, the project's file is printed.
   --origins               Print the level each key comes from. Implies --effective. Default: off.
@@ -151,8 +151,8 @@ OVERVIEW: Print the project's image status, current version and digest.
 USAGE: aviary image status [--agent <id>]
 
 OPTIONS:
-  -a, --agent <id>        The agent whose image is shown. Only claude-code in this version.
-                          (default: claude-code)
+  -a, --agent <id>        The agent whose image is shown: claude-code or codex. Default:
+                          claude-code. (default: claude-code)
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -165,8 +165,8 @@ OVERVIEW: Start a build of the project's image and follow its log.
 USAGE: aviary image build [--agent <id>]
 
 OPTIONS:
-  -a, --agent <id>        The agent whose image is built. Only claude-code in this version.
-                          (default: claude-code)
+  -a, --agent <id>        The agent whose image is built: claude-code or codex. Default:
+                          claude-code. (default: claude-code)
   --version               Show the version.
   -h, --help              Show help information.
 ```

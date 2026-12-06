@@ -482,6 +482,22 @@ struct CredentialsModelTests {
         CredentialsModel.wipe(&data)
         #expect(data.isEmpty)
     }
+
+    @Test func theDefaultAgentComesFromTheCatalogAndTheChoice() {
+        // The test run has no bundled definitions, so the catalog's default agent is listed.
+        #expect(CredentialsModel(client: nil).agentId == SetupModel.agentId)
+        let name = "aviary.test.credentials.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let agents = [
+            SetupAgent(id: "claude-code", title: "Claude Code", slots: ["anthropic"]),
+            SetupAgent(id: "codex", title: "Codex", slots: ["openai"]),
+        ]
+        #expect(SetupModel.defaultAgentId(defaults: defaults, agents: agents) == "claude-code")
+        defaults.set("codex", forKey: SetupModel.chosenAgentKey)
+        let chosen = SetupModel.defaultAgentId(defaults: defaults, agents: agents)
+        #expect(CredentialsModel(client: nil, agentId: chosen).agentId == "codex")
+    }
 }
 
 private final class FieldBox: @unchecked Sendable {

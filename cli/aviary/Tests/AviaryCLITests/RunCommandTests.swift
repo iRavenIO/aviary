@@ -375,7 +375,7 @@ final class RunWorld: @unchecked Sendable {
     @Test(
         arguments: [
             ["--fs", "direct"], ["--user", "root"], ["--apply", "automatic"],
-            ["--image", "v3"], ["--agent", "codex"], ["--fs", "bogus"], ["--net", "bogus"],
+            ["--image", "v3"], ["--agent", "droid"], ["--fs", "bogus"], ["--net", "bogus"],
             ["--apply", "bogus"],
         ])
     func aFlagThisVersionDoesNotSupportIsRefusedAndNothingIsSent(flags: [String]) async throws {

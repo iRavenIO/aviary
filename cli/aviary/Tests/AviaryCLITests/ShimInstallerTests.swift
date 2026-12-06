@@ -122,6 +122,66 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: home).isEmpty)
     }
 
+    /// The agent definitions the app bundles, read from the source tree.
+    static let bundledAgentsFolder = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("apps/Aviary/Resources/agents").path
+
+    @Test func theShimListIsBuiltFromTheDefinitionsAndHoldsClaudeAndCodex() throws {
+        let agents = ShimAgent.load(folder: Self.bundledAgentsFolder)
+        #expect(
+            agents == [
+                ShimAgent(id: "claude-code", command: "claude"),
+                ShimAgent(id: "codex", command: "codex"),
+            ])
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let installer = ShimInstaller(home: home, command: command, agents: agents)
+        let plan = try installer.plan(shell: .zsh)
+        #expect(
+            plan.map(\.path) == [
+                home + "/.aviary/bin/claude", home + "/.aviary/bin/codex",
+                home + "/.aviary/bin/aviary", home + "/.zshrc",
+            ])
+        let exec = "exec \"\(command)\" run -i --agent codex -- \"$@\""
+        #expect(plan[1].lines == ["#!/bin/sh", exec])
+        try installer.install(shell: .zsh)
+        #expect(FileManager.default.isExecutableFile(atPath: home + "/.aviary/bin/codex"))
+        try installer.remove(shells: [.zsh])
+        #expect(!FileManager.default.fileExists(atPath: home + "/.aviary/bin/codex"))
+        // No folder gives the default agent's shim only.
+        #expect(ShimAgent.load(folder: nil) == ShimAgent.fallback)
+    }
+
+    /// Security negative test: a definition whose command is not a plain file name, is the
+    /// `aviary` shim, or repeats another agent's command never becomes a shim.
+    @Test func aDefinitionCommandThatIsNoPlainNameIsNotAShim() throws {
+        #expect(ShimAgent.isShimName("codex"))
+        for bad in ["", "../x", "a/b", "aviary", "-x", ".x", "a b", "a\"b", "Codex", "x\n"] {
+            #expect(!ShimAgent.isShimName(bad), "\(bad)")
+        }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aviary-shim-agents-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let source = try String(
+            contentsOfFile: Self.bundledAgentsFolder + "/codex.json", encoding: .utf8)
+        func put(_ id: String, command: String) throws {
+            let text =
+                source
+                .replacingOccurrences(of: #""id": "codex""#, with: "\"id\": \"\(id)\"")
+                .replacingOccurrences(
+                    of: #""command": "codex""#, with: "\"command\": \"\(command)\"")
+            try text.write(toFile: root + "/\(id).json", atomically: true, encoding: .utf8)
+        }
+        try put("a-agent", command: "first")
+        try put("b-agent", command: "first")
+        try put("c-agent", command: "../bin")
+        try put("d-agent", command: "aviary")
+        #expect(ShimAgent.load(folder: root) == [ShimAgent(id: "a-agent", command: "first")])
+    }
+
     @Test func refusesUnsafeCommandPathsAndBrokenBlocks() throws {
         let home = try makeHome()
         defer { try? FileManager.default.removeItem(atPath: home) }

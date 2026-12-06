@@ -16,8 +16,16 @@ import Testing
             hasSecret: secret, createdAt: 0)
     }
 
-    private let claude = SetupAgent(id: "claude-code", title: "Claude Code")
+    private let claude = SetupAgent(id: "claude-code", title: "Claude Code", slots: ["anthropic"])
     private let other = SetupAgent(id: "other-agent", title: "Other Agent")
+    private let codex = SetupAgent(id: "codex", title: "Codex", slots: ["openai"])
+
+    /// The agent definitions the app bundles, read from the source tree.
+    private var bundledAgentsFolder: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/agents")
+    }
 
     /// The rows after the agent step, with an agent chosen, so the older tests keep their rows.
     private func steps(
@@ -307,6 +315,69 @@ import Testing
         try Data("not json".utf8).write(to: folder.appendingPathComponent("c.json"))
         #expect(SetupModel.builtInAgents(folder: folder).map(\.id) == ["a-agent", "b-agent"])
         #expect(SetupModel.builtInAgents(folder: nil).map(\.id) == ["claude-code"])
+        #expect(SetupModel.builtInAgents(folder: nil).map(\.slots) == [["anthropic"]])
+    }
+
+    @Test func theBundledDefinitionsListClaudeCodeAndCodexWithTheirSlots() {
+        let agents = SetupModel.builtInAgents(folder: bundledAgentsFolder)
+        #expect(agents.contains(claude))
+        #expect(agents.contains(codex))
+    }
+
+    @Test func setupWithCodexAsksForTheOpenAIKey() {
+        let missing = allSteps(creds: [slot("anthropic", secret: true)], agent: codex)[3]
+        #expect(missing.id == .credential)
+        #expect(!missing.done)
+        #expect(missing.action == .openCredentials)
+        #expect(!allSteps(creds: [slot("openai", secret: false)], agent: codex)[3].done)
+        let stored = allSteps(creds: [slot("openai", secret: true)], agent: codex)[3]
+        #expect(stored.done)
+        #expect(stored.action == .none)
+        // With the daemon's ways, the Codex key is named as the way to set up.
+        let way = SignInWay(
+            credential: "openai", id: "api-key", title: "API key", setup: .paste,
+            slot: "openai", header: "Authorization", format: "Bearer {secret}",
+            hosts: ["api.openai.com"], state: .empty)
+        let asked = SetupModel.steps(
+            agent: codex, service: .running(daemonVersion: "1", protocolVersion: 1),
+            baseImage: nil, credentials: [], commandLinked: true, commandText: "cmd",
+            ways: SignInWaysReply(ways: [way]))[3]
+        #expect(!asked.done)
+        #expect(asked.sentence == "Set up API key in Settings.")
+    }
+
+    @Test func claudeCodeSetupIsUnchangedNextToCodex() {
+        #expect(allSteps(creds: [slot("anthropic", secret: true)], agent: claude)[3].done)
+        #expect(!allSteps(creds: [slot("openai", secret: true)], agent: claude)[3].done)
+        // Before a choice the default agent's slot counts, as before.
+        #expect(allSteps(creds: [slot("anthropic", secret: true)], agent: nil)[3].done)
+        #expect(!allSteps(creds: [slot("openai", secret: true)], agent: nil)[3].done)
+    }
+
+    @MainActor @Test func choosingCodexReachesTheAppAndTheCredentialModel() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let app = makeModel()
+        #expect(app.agentId == "claude-code")
+        let model = SetupModel(
+            app: app, client: nil, wrapper: nil,
+            link: URL(fileURLWithPath: "/nonexistent/aviary"), agents: [claude, codex],
+            defaults: defaults)
+        #expect(app.agentId == "claude-code")
+        model.selectedAgentId = "codex"
+        model.useSelectedAgent()
+        #expect(app.agentId == "codex")
+        #expect(model.makeCredentialsModel().agentId == "codex")
+        #expect(SetupModel.defaultAgentId(defaults: defaults, agents: [claude, codex]) == "codex")
+        // A new launch reads the choice back into a new app model.
+        let again = makeModel()
+        _ = SetupModel(
+            app: again, client: nil, wrapper: nil,
+            link: URL(fileURLWithPath: "/nonexistent/aviary"), agents: [claude, codex],
+            defaults: defaults)
+        #expect(again.agentId == "codex")
+        // A kept id the catalog does not know gives the default agent.
+        #expect(SetupModel.defaultAgentId(defaults: defaults, agents: [claude]) == "claude-code")
     }
 }
 

@@ -274,8 +274,13 @@ public final class AppModel {
     /// The run selected in the Runs page, if it is still listed.
     public var selectedRun: RunSummary? { runs.first { $0.id == selectedRunID } }
 
-    /// The agent a base row with no agent belongs to (premium plan E, 1.2 and migration 8).
-    public static let baseFallbackAgent = "claude-code"
+    /// The agent a base row with no agent belongs to (premium plan E, 1.2 and migration 8):
+    /// the catalog's default agent.
+    public static let baseFallbackAgent = SetupModel.agentId
+
+    /// The agent the person chose in Setup (premium plan F6a); the catalog's default agent
+    /// until then. Its base image line is the one the app builds and follows.
+    public var agentId: String = SetupModel.agentId
 
     /// The base image line of each agent, keyed by agent id. A base row with no agent counts
     /// for `baseFallbackAgent`; of two rows of one agent the higher version is kept.
@@ -294,12 +299,15 @@ public final class AppModel {
     /// The agent ids of `baseImages`, sorted.
     public var baseImageAgents: [String] { baseImages.keys.sorted() }
 
-    /// The base image line the app builds and follows: that of `baseFallbackAgent`, else that
-    /// of the first agent by id; nil when `listImages` has no base row. Spec is silent: the
-    /// app follows one base build at a time, so the pages act on this one line.
+    /// The base image line the app builds and follows: that of `agentId`. For the default
+    /// agent only, else that of the first agent by id, as before a choice existed; nil when
+    /// there is no such row. Spec is silent: the app follows one base build at a time, so the
+    /// pages act on this one line.
     public var baseImage: ImageSummary? {
         let lines = baseImages
-        return lines[Self.baseFallbackAgent] ?? lines.keys.sorted().first.flatMap { lines[$0] }
+        if let line = lines[agentId] { return line }
+        guard agentId == Self.baseFallbackAgent else { return nil }
+        return lines.keys.sorted().first.flatMap { lines[$0] }
     }
 
     /// The project image lines.
@@ -312,9 +320,8 @@ public final class AppModel {
         return baseImage?.baseState
     }
 
-    /// The agent whose base image the pages build. Spec is silent: v1 has one agent, so the
-    /// base row's agent, else Claude Code.
-    var baseAgentId: String { baseImage?.agentId ?? Self.baseFallbackAgent }
+    /// The agent whose base image the pages build: the base row's agent, else the chosen one.
+    var baseAgentId: String { baseImage?.agentId ?? agentId }
 
     /// The time a run took, using the model's clock.
     public func duration(of run: RunSummary) -> String? {

@@ -46,8 +46,11 @@ public final class CredentialsModel: SignInTokenSink {
     /// - Parameters:
     ///   - client: the credential calls. When it also lists sign-in ways (the live client does),
     ///     the ways come from the daemon.
-    ///   - agentId: the agent whose ways are listed.
-    public init(client: (any CredentialsClient)?, agentId: String = "claude-code") {
+    ///   - agentId: the agent whose ways are listed; by default the agent chosen in Setup, else
+    ///     the catalog's default agent.
+    public init(
+        client: (any CredentialsClient)?, agentId: String = SetupModel.defaultAgentId()
+    ) {
         self.client = client
         self.waysClient = client as? any SignInWaysClient
         self.agentId = agentId

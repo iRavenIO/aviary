@@ -37,7 +37,8 @@ struct ImageBuildCommand: ContextCommand {
     @Option(
         name: [.customShort("a"), .long],
         help: ArgumentHelp(
-            "The agent whose image is built. Only claude-code in this version.",
+            "The agent whose image is built: \(AgentOption.bundledAgents.joined(separator: " or ")). "
+                + "Default: \(AgentOption.firstVersionAgent).",
             valueName: "id"),
         completion: .agentIds)
     var agent: String = AgentOption.firstVersionAgent
