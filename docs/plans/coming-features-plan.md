@@ -455,3 +455,58 @@ Control switch. For Claude Code and Codex the switch turns on the agent's own re
 feature. An agent without one (for example OpenCode, if it is added) shows no switch.
 Open before planning: how each agent turns remote control on inside the VM, which account
 sign-in it needs (Vault first), and which hosts the gateway must allow.
+
+## Agent browser (owner's request, 7 December 2026)
+
+Recorded, not planned. For a later version.
+
+### Decided by the owner
+
+- Each agent has exactly one browser tab, no more. The tab runs a Chromium inside the run's
+  VM, apart from the person's own Chrome. The agent controls it from inside the VM.
+- The person can take over the same tab at any time and work in it. How far the agent may go
+  in the browser is the person's choice; there is no fixed default level.
+- The tab opens `https://iraven.io` by default.
+- Three browser profiles. A profile holds cookies, site storage and site permissions.
+
+  | Profile | Used by | Kept |
+  |---|---|---|
+  | All projects | every run of every project | yes |
+  | This project | the runs of one project | yes |
+  | This run | one run only | no, deleted at run end |
+
+- Direction: what a project's session saves (cookies, sign-ins) is saved in "All projects"
+  as well, automatically. "This run" is sealed: nothing comes into it and nothing goes up
+  from it. Permissions do not pass from a higher profile down to a lower one.
+- The person chooses the scope at the Allow prompt: this run, this project, all projects.
+
+### Safeguards proposed by the managing session (owner agreed)
+
+- A profile page lists what went up to "All projects", from which run, with an undo.
+- The person names the sites that may go up to "All projects" at all.
+- The gateway keeps cookies of a shared profile from leaving for other hosts, as it does for
+  credentials.
+- Reason: a page can trick an agent into signing in to an attacker's account; with automatic
+  upward saving, every project would then use that account. A tricked agent could also send
+  the shared cookies out.
+
+### Proposed answers to the owner's questions (not decided)
+
+- Passwords: not kept in Chromium's password store. They stay in Aviary's credentials, and
+  the agent types a placeholder. Today C79 never swaps a placeholder in a body, so filling a
+  sign-in form needs a new amendment (swap only in a form body sent over https to the
+  credential's own host) and an independent security review.
+- Control: Chromium's DevTools Protocol (CDP), through a browser tool inside the VM (a
+  Playwright or Chrome DevTools MCP server). It covers open, click, type, read the page,
+  screenshots, console and network. One tab is enforced by closing any new tab or window.
+- Exact decoded log: a CDP relay in the VM, owned by Aviary, not by the agent, writes each
+  command as a `browser` trace event: page address, the element clicked (by its accessible
+  name), text typed (masked in password fields), and a screenshot per step. Network rows
+  already come from the gateway.
+- The person in the same tab: the run page streams the tab (CDP screencast) and sends the
+  person's mouse and keys. While the person holds the tab the agent's input is paused, and
+  the log marks those steps as the person's.
+
+Open before planning: the CDP relay and its trace event (trace contract change), how two runs
+share a kept profile at once (Chromium locks a profile folder), the password amendment, and
+the base image size with Chromium.
