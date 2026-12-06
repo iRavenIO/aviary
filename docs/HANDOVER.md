@@ -725,17 +725,58 @@ minutes of agent time, 426 tool calls; one gate of about 6 minutes. The largest 
 
 ### Premium plan: state on 6 December 2026
 
+The phases A to G are built, tested and committed. The signed installer package is in progress.
+The owner tests all phases together, once, at the end.
+
 - Phase D is done and pushed (D1 to D6). Not exercised: a real terminal, the signal path.
-- Phase E follows `docs/plans/premium-e-plan.md`; its section 6 holds the notes from the
-  build and binds every later task. Done and pushed: E2a, E3a, E3b, E4a, E4b, E4c, E4d, E5
-  and the first part of E4e (the API checks). Open, in this order: E4e-2 (the live service,
-  see section 6), E7a and E7b (CLI), E2b, E6a, E6b, E6c (app, one at a time), then E8 (an
-  independent review of the boundary parts) and its fixes.
-- After E: phase F (Codex), phase G (the owner's graphic faults and one row per chain of
-  resumes), the second full gate (`zsh .build/w6-gate.sh <name>`), then the signed package
-  and one command that removes the app and opens the installer.
-- Builders take two or three tasks in a row, to keep the managing session's turns few. The
-  managing session runs the package tests and lint itself before every commit.
-- Usage at this point: 69% of the week, 86% of the Fable week. Marks: 80% and 90%.
-- Nothing of phase E was exercised in a real VM. The owner's steps are in section 4 of the
-  phase E plan and go into `docs/owner-test-plan.md` as section 32 when E6 is done.
+- Phase E (golden images) is complete, with its independent review and fixes (`b832918`). Owner
+  test plan sections 32 and 33.
+- Phase F (Codex as a second agent, API key only) is built and committed. Plan:
+  `docs/plans/premium-f-plan.md`; amendment C59. Commits: `d7f2d08`, `a0fafc2`, `55af812`,
+  `45ca609`, `a5834f7`, `c479423`, `d29db6e`, `97cf400`, `5dff619`. The review
+  (`docs/reviews/premium-f-review.md`) found no blockers and two should-fix points; both are
+  fixed in `5dff619`. Owner test plan section 34.
+- Phase G (graphic faults), G-1 to G-7, is done: `4646b63` (G-1 to G-5), `97cf400` (G-7, one
+  run-list row per chain of resumes, amendment C60, XPC protocol 27) and `6ba197c` (G-6).
+- The second full gate passed on 6 December 2026 at `6ba197c`: Go gateway with race, guest and
+  image builder Go tests, all Swift test targets, lint, the Xcode tests and `make app`. Logs:
+  `.build/w6-premium2-*.log`.
+- Numbers now: XPC protocol 27, guest protocol 7, storage schema 8, next amendment C61.
+- Usage when this was written: 72% of "Weekly, all models" and 87% of "Weekly, Fable". Marks:
+  80% and 90%. The week resets on 11 December 2026 at 06:00 UTC.
+
+### Premium plan: in progress
+
+- The signed installer package: `scripts/make-package.sh`, `scripts/reinstall-from-package.sh`
+  and `scripts/notarize-package.sh`. The Developer ID identities are in the login Keychain. The
+  notary key is in Vault at `kv/platform/apple-notary`. Notarization sends the build to Apple,
+  so it is the owner's step.
+
+### Premium plan: not exercised
+
+- A real VM for phases E and F.
+- A real Codex run (Vault has no OpenAI key).
+- A real terminal for the CLI.
+- The live app window.
+- The reinstall scripts.
+- Fish completion.
+- VoiceOver.
+
+### Premium plan: open doubts
+
+- Several Codex key names, hosts and the model list are guesses until a VM check
+  (`docs/agents/codex-facts.md`).
+- The Anthropic credential has the same gap that the review's S1 found for OpenAI: a rule
+  without a schema in open mode. It was left as it was.
+- G-6 saves the closing of a side panel at narrow widths, so the panel does not reopen when the
+  window widens.
+- The "Other" model form of the Settings tab has no test.
+- Two documents still name XPC protocol 26 and need a pass: `docs/v1-amendments.md` (line 1293)
+  and `docs/plans/premium-e-plan.md` (line 311). Check each: a statement about the state of
+  protocol 26 at phase E may be correct as history.
+
+### Premium plan: next steps
+
+1. Check and commit the package scripts.
+2. Give the owner the one command that removes the app and opens the installer.
+3. Wait for the owner's test of all phases.
