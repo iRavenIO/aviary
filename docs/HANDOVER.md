@@ -745,12 +745,22 @@ The owner tests all phases together, once, at the end.
 - Usage when this was written: 72% of "Weekly, all models" and 87% of "Weekly, Fable". Marks:
   80% and 90%. The week resets on 11 December 2026 at 06:00 UTC.
 
-### Premium plan: in progress
+### Premium plan: the signed package
 
-- The signed installer package: `scripts/make-package.sh`, `scripts/reinstall-from-package.sh`
-  and `scripts/notarize-package.sh`. The Developer ID identities are in the login Keychain. The
-  notary key is in Vault at `kv/platform/apple-notary`. Notarization sends the build to Apple,
-  so it is the owner's step.
+- The scripts are committed: `scripts/make-package.sh` (`make package-preview`),
+  `scripts/reinstall-from-package.sh` and `scripts/notarize-package.sh`. The managing session
+  read them and ran `bash -n`; the builder ran `shellcheck`.
+- No package exists yet. The app was signed with the Developer ID Application identity and
+  passed `codesign --verify --strict --deep`. Then `pkgbuild --sign` waited on a Keychain
+  prompt for the Developer ID Installer key, which only the owner can answer. The builder
+  stopped there and removed the partial output.
+- The owner runs `make package-preview` and allows the key once. Steps are in
+  `docs/owner-test-plan.md`, section 35.
+- The package installs into `/Applications` (a component package cannot install into
+  `~/Applications`), so Installer asks for an administrator password. The app is the Debug
+  build of `make app`, without `get-task-allow`.
+- Notarization sends the build to Apple, so it is the owner's step. The notary key is in Vault
+  at `kv/platform/apple-notary`.
 
 ### Premium plan: not exercised
 
@@ -758,7 +768,10 @@ The owner tests all phases together, once, at the end.
 - A real Codex run (Vault has no OpenAI key).
 - A real terminal for the CLI.
 - The live app window.
-- The reinstall scripts.
+- `pkgbuild`, the package signature check, Gatekeeper, the reinstall script, the notarize
+  script and Installer.
+- Whether the app registers its daemon correctly when it moves from `~/Applications` to
+  `/Applications`.
 - Fish completion.
 - VoiceOver.
 
@@ -777,6 +790,5 @@ The owner tests all phases together, once, at the end.
 
 ### Premium plan: next steps
 
-1. Check and commit the package scripts.
-2. Give the owner the one command that removes the app and opens the installer.
-3. Wait for the owner's test of all phases.
+1. The owner builds the package and installs it (`docs/owner-test-plan.md`, section 35).
+2. Wait for the owner's test of all phases.

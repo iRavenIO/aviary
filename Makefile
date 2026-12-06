@@ -121,6 +121,12 @@ package:
 	@echo "release packaging is milestone M11" >&2
 	@exit 1
 
+# A signed installer package of the app that `make app` built (scripts/make-package.sh).
+# It does not build the app and does not notarize the package.
+.PHONY: package-preview
+package-preview:
+	scripts/make-package.sh
+
 bootstrap:
 	@if [ -f project.yml ]; then xcodegen generate; else echo "no project.yml yet, nothing to generate"; fi
 

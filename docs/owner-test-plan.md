@@ -1883,3 +1883,37 @@ You need: an OpenAI API key with a small spend limit.
 11. Ask Codex to search the web. The request is refused by Aviary with
     a clear message, and Codex goes on.
 12. Check that Claude Code runs still work as before (one short run).
+
+## 35. Install from the signed package (premium plan, start here)
+
+Do this first; the other sections of the premium plan test the app it installs.
+
+Not verified by the build: no package was made. Signing the app worked. Signing the package
+stopped at a Keychain prompt for the "Developer ID Installer" key, which only you can answer.
+The reinstall script, Installer and notarization were never run.
+
+1. Quit Aviary (menu bar icon, Quit).
+2. In the repository root run:
+   `make package-preview && scripts/reinstall-from-package.sh "$(/bin/ls -t .build/installer/premium/*.pkg | head -n 1)"`
+3. A Keychain prompt asks to use the "Developer ID Installer" key. Enter the login password
+   and choose "Always Allow". Expected: after about 4 minutes the script prints
+   `package .../Aviary-<version>-<commit>.pkg`, and before it a signature check that names
+   "Developer ID Installer: Kousha Ghodsizad". "Not notarized" in the Gatekeeper lines is
+   expected.
+4. Expected next: the old `~/Applications/Aviary.app` moves to the Trash and Installer opens.
+   If the script says Aviary is running, quit it and run the command again.
+5. Go through Installer. It asks for an administrator password, because the package installs
+   into `/Applications`. Expected: "The installation was successful".
+6. Open Aviary from `/Applications`. Expected: it starts with your runs, images and sign-in
+   as before (the data folders did not change).
+7. Check that the daemon answers: `aviary` in a terminal shows the home. If it does not, note
+   the message; the move from `~/Applications` to `/Applications` was not tested.
+
+For a first launch like a new install, add `--fresh` after the script name in step 2. It
+moves `~/.aviary-preview` and `~/Library/Application Support/Aviary Preview` to dated backup
+folders beside them. Nothing is deleted.
+
+Optional, only you: notarization sends the package to Apple. Without it the package opens on
+this Mac, and another Mac refuses it. Run
+`scripts/notarize-package.sh <package>` before step 4 if you want to test what a download
+gives. Expected: "done: ... is notarized and stapled".
