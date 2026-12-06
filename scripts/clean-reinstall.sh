@@ -278,9 +278,9 @@ for f in "${startup_files[@]}"; do
     continue
   fi
   cp -p "$f" "$f.aviary-backup-$stamp"
-  awk -v open="$open_marker" -v close="$close_marker" '
-    $0 == open { skip = 1; next }
-    $0 == close && skip { skip = 0; next }
+  awk -v first="$open_marker" -v last="$close_marker" '
+    $0 == first { skip = 1; next }
+    $0 == last && skip { skip = 0; next }
     !skip { print }
   ' "$f.aviary-backup-$stamp" > "$f.aviary-tmp-$stamp"
   cat "$f.aviary-tmp-$stamp" > "$f"
