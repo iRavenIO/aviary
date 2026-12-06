@@ -66,15 +66,19 @@ public struct SettingsMenu<Label: View>: View {
     let title: String
     let picker: SettingsPicker
     let disabled: Bool
+    /// True makes the box as wide as its place, so a long word is not cut (owner's request,
+    /// 6 December 2026).
+    let fills: Bool
     let label: Label
 
     public init(
-        _ title: String, picker: SettingsPicker, disabled: Bool = false,
+        _ title: String, picker: SettingsPicker, disabled: Bool = false, fills: Bool = false,
         @ViewBuilder label: () -> Label
     ) {
         self.title = title
         self.picker = picker
         self.disabled = disabled
+        self.fills = fills
         self.label = label()
     }
 
@@ -102,6 +106,7 @@ public struct SettingsMenu<Label: View>: View {
                     .accessibilityHidden(true)
             }
             .foregroundStyle(Color.av.textPrimary)
+            .frame(maxWidth: fills ? .infinity : nil)
             .padding(.horizontal, SettingsMenuMetrics.horizontalPadding)
             .padding(.vertical, SettingsMenuMetrics.verticalPadding)
             .background(Capsule().fill(Color.av.bgWindow))
@@ -115,7 +120,7 @@ public struct SettingsMenu<Label: View>: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .fixedSize(horizontal: !fills, vertical: true)
         .disabled(disabled)
         .accessibilityLabel(title)
         .accessibilityValue(picker.selectedTitle)

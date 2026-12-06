@@ -106,3 +106,16 @@ show it. The owner will see its plan before it is built. Recorded in
 - The panel renders are drawn 260 wide, the real panel's width.
 - Open: the main window's close (the owner wants nothing left on screen) and the Environment
   card (`docs/plans/environment-plan.md`).
+
+## 7. Later requests (6 December 2026)
+
+**Done, seen in renders, not yet in an installer:**
+
+- The Context window meter is gone from the top card of the session panel. The detailed
+  Context window part below stays.
+- Model, Effort and Context size boxes take the card's full width, so a long name is not cut.
+- A closed sidebar closes fully; no rail of icons stays. The rail shows only when the sidebar
+  is open and the window is too narrow for it, and the chip closes it too.
+
+**Open:** the Environment card (`docs/plans/environment-plan.md`); installer .7 after the
+owner's OK on the pictures.

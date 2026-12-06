@@ -1721,7 +1721,7 @@ Use the build of section 29. Look at each page in light and in dark mode.
 | Step | Do | Expected |
 |---|---|---|
 | 30.1 | Look at the sidebar | Groups WORK and ENVIRONMENT, a coloured tile per row, Settings at the bottom. The Runs row shows the count of active runs |
-| 30.2 | Close the sidebar with the chip in the top row | A rail of tiles stays, 48 pt wide. A click on a tile changes the page |
+| 30.2 | Close the sidebar with the chip in the top row | The sidebar closes fully. No rail and no icon stays; the page takes the full width. The chip opens it again |
 | 30.3 | Dashboard and Images | Stat tiles with a coloured tile, rows that light up on hover, pill buttons. "Build" shows a spinner while the image builds and one line at the end |
 | 30.4 | Settings and Setup | Capsule toggles, every field with a border, credential rows as cards with a chip "Stored", "Old slot" or "Not set". After a save, a link and a removal one green line says what happened. With an empty field "Save" gives a neutral line, not a red one |
 | 30.5 | Settings, Data, clear the ended runs | One line with the result in the tone of the result |
@@ -2094,3 +2094,17 @@ Not verified by hand: the motion itself; the tests check that the pages still bu
 5. Open an interrupted run and drop a file on the page. Expected: no red line at the top; a
    toast rises from the bottom: "Files can be added only while the run is running. Press
    Play to resume it." Drop again. Expected: the toast shows again.
+
+## 45. Panel boxes at full width, no meter at the top, sidebar closes fully (6 December 2026)
+
+1. Open a run and look at the top card of the session panel. Expected: Model, Effort and
+   Context size only, each a box as wide as the card, the steps at the left and the word at
+   the right. No Context window meter in this card. A long model name is not cut with "…".
+2. Further down. Expected: the Context window part with the fixed overhead and the split is
+   still there.
+3. Close the sidebar with the chip in the top row. Expected: it closes fully, no icons stay.
+   Press the chip again. Expected: it opens.
+4. With the sidebar open, narrow the window to its minimum. Expected: the sidebar becomes a
+   rail of icons. Press the chip. Expected: the rail closes too.
+
+Not verified: seen in render pictures and tests, not in the installed app.

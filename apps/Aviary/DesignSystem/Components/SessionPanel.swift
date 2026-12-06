@@ -134,10 +134,10 @@ public struct SessionTopCard<ModelFooter: View>: View {
     }
 
     public var body: some View {
-        // Owner's requests, 6 December 2026: the context meter first, then the model, the
-        // effort and the context size, each a menu with five steps.
+        // Owner's requests, 6 December 2026: the model, the effort and the context size, each a
+        // menu with five steps as wide as the card. No context meter here: the Context window
+        // part under the card shows it in full.
         VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-            meter
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 modelRow
                 modelFooter
@@ -205,18 +205,11 @@ public struct SessionTopCard<ModelFooter: View>: View {
     /// inside the same menu box, as the effort shows its own (owner's requests, 6 December
     /// 2026). When the box does not fit beside the key it sits under it.
     private func modelLadderRow(_ ladder: SessionTopEffort) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-                key("Model")
-                Spacer(minLength: Tokens.Spacing.s)
-                modelValue(ladder)
-            }
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                key("Model")
-                modelValue(ladder)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            key("Model")
+            modelValue(ladder)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help(model.help ?? model.name)
     }
 
@@ -224,7 +217,9 @@ public struct SessionTopCard<ModelFooter: View>: View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s) {
             if let factor = model.costFactor { ModelCostMark(factor: factor) }
             if let picker = ladder.picker {
-                SettingsMenu("Model", picker: picker, disabled: isBusy) { modelSteps(ladder) }
+                SettingsMenu("Model", picker: picker, disabled: isBusy, fills: true) {
+                    modelSteps(ladder)
+                }
             } else {
                 modelSteps(ladder)
             }
@@ -237,8 +232,9 @@ public struct SessionTopCard<ModelFooter: View>: View {
             .accessibilityValue(model.name)
     }
 
-    /// The steps and the word of a menu box. The word has one fixed width, so the Model,
-    /// Effort and Context size boxes are all the same size (owner's request, 6 December 2026).
+    /// The steps and the word of a menu box. The box is as wide as the card, so the Model,
+    /// Effort and Context size boxes are all the same size and a long word has room (owner's
+    /// request, 6 December 2026).
     private func menuValue(level: Int?, count: Int, word: String) -> some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s) {
             Group {
@@ -249,12 +245,12 @@ public struct SessionTopCard<ModelFooter: View>: View {
                 }
             }
             .fixedSize()
+            Spacer(minLength: Tokens.Spacing.s)
             Text(verbatim: word)
                 .avTextStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(width: Tokens.Panel.menuWordWidth, alignment: .trailing)
         }
     }
 
@@ -262,25 +258,18 @@ public struct SessionTopCard<ModelFooter: View>: View {
     /// in the panel's column, the effort sits under the key, so the row never makes the panel
     /// wider than its column.
     private func ladderRow(_ title: String, _ effort: SessionTopEffort) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-                key(title)
-                Spacer(minLength: Tokens.Spacing.s)
-                effortValue(title, effort)
-            }
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                key(title)
-                effortValue(title, effort)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            key(title)
+            effortValue(title, effort)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private func effortValue(_ title: String, _ effort: SessionTopEffort)
         -> some View
     {
         if let picker = effort.picker {
-            SettingsMenu(title, picker: picker, disabled: isBusy) { bar(effort) }
+            SettingsMenu(title, picker: picker, disabled: isBusy, fills: true) { bar(effort) }
         } else {
             bar(effort)
         }

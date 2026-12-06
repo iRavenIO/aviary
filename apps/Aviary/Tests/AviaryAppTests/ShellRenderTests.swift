@@ -53,19 +53,31 @@ import Testing
             height: 680)
     }
 
-    /// The rail beside a page under the top row, as the window draws it with the sidebar
-    /// closed: the rail starts below the row, clear of the window's buttons.
+    /// The rail beside a page under the top row, as a window too narrow for the open sidebar
+    /// draws it: the rail starts below the row, clear of the window's buttons.
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func sidebarClosedShell(scheme: ColorScheme) throws {
+    func sidebarNarrowShell(scheme: ColorScheme) throws {
         let view = HStack(spacing: 0) {
             SidebarRail(selection: .constant(.images))
             Color.av.bgWindow
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            ShellPanelBar(sidebarShown: .constant(false), clearsWindowButtons: true)
+            ShellPanelBar(sidebarShown: .constant(true), clearsWindowButtons: true)
         }
         try Self.render(
-            view, name: "sidebar-closed-shell", scheme: scheme, width: 480, height: 400)
+            view, name: "sidebar-narrow-shell", scheme: scheme, width: 480, height: 400)
+    }
+
+    /// The whole window with the sidebar closed (owner's request, 6 December 2026): no rail and
+    /// no icon is left, the page takes the full width.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sidebarClosedShell(scheme: ColorScheme) async throws {
+        let navigation = AppNavigation()
+        navigation.sidebarOpen = false
+        let model = try await ModelFixture.model(runs: [], images: [ModelFixture.readyBase])
+        let view = RootView(model: model, navigation: navigation)
+        try Self.render(
+            view, name: "sidebar-closed-shell", scheme: scheme, width: 1024, height: 680)
     }
 
     /// Ruling G2: the pages come in groups, drawn in the groups' order; Settings is pinned at
@@ -122,7 +134,7 @@ import Testing
                 == .full)
         #expect(
             SidebarLayout.mode(chosenOpen: false, windowWidth: fits + 400, pageMinWidth: page)
-                == .rail)
+                == .hidden)
         // The window's least width holds the rail and a page, so a page is never squeezed.
         #expect(SidebarLayout.windowMinWidth >= SidebarLayout.railWidth + page)
         // The Runs page keeps its run at its least width beside one side column (task G-6).

@@ -158,3 +158,11 @@ Screenshots before an installer (owner, 6 December 2026): before building an ins
 the app, open every changed screen and show the owner screenshots of it. A change is done only
 when it has been seen working in the running app. The open requests are in
 `docs/plans/owner-requests-2026-12-06.md`.
+
+Past the marks (owner, 6 December 2026): the owner was told the usage ("Weekly, all models"
+84%, "Weekly, Fable" 97%) and answered "No, go on" and "manage the tokens yourself". The
+managing session goes on with his open requests of that day without waiting for the reset,
+builds them itself in small steps, and keeps the use low.
+
+Proof before an installer (owner, 6 December 2026): plan the requested work, build it, prove
+it with pictures, then tell the owner to check. Build the installer only after his OK.

@@ -154,7 +154,7 @@ struct RootView: View {
                         sidebarShown: sidebarShown(mode),
                         runListShown: runs ? $navigation.runListShown : nil,
                         rightPanelShown: runs ? $navigation.rightPanelShown : nil,
-                        clearsWindowButtons: mode == .rail)
+                        clearsWindowButtons: mode != .full)
                     ServiceNotice(model: model)
                     if let notice = notices.current {
                         appliedNotice(notice)
@@ -218,16 +218,17 @@ struct RootView: View {
         }
     }
 
-    /// The shared toggle shows the sidebar as it is drawn. Opening it while the window has no
-    /// room records the choice; the sidebar opens once the window is wide enough.
+    /// The shared toggle shows whether a sidebar is drawn, open or as the rail of a narrow
+    /// window, so it can always close what is there (owner's request, 6 December 2026).
     private func sidebarShown(_ mode: SidebarMode) -> Binding<Bool> {
         Binding(
-            get: { mode == .full },
+            get: { mode != .hidden },
             set: { navigation.sidebarOpen = $0 })
     }
 
-    /// The open sidebar or the rail (plan 3.2 and ruling G2). Both start below the window's top
-    /// strip, so the window's buttons stay clear.
+    /// The open sidebar, the rail of a window too narrow for it (plan 3.2 and ruling G2), or
+    /// nothing when the owner closed it. Both start below the window's top strip, so the
+    /// window's buttons stay clear.
     @ViewBuilder private func sidebar(_ mode: SidebarMode) -> some View {
         switch mode {
         case .full:
@@ -239,6 +240,8 @@ struct RootView: View {
             SidebarRail(selection: $navigation.page, activeRunCount: model.activeRunCount)
                 .padding(.top, ShellPanelMetrics.barHeight)
                 .transition(.move(edge: .leading).combined(with: .opacity))
+        case .hidden:
+            EmptyView()
         }
     }
 

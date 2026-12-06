@@ -1,10 +1,11 @@
 import AviaryDesignSystem
 import CoreGraphics
 
-/// How the sidebar shows: open with its labels, or as the rail of tiles.
+/// How the sidebar shows: open with its labels, as the rail of tiles, or not at all.
 enum SidebarMode: Equatable, Sendable {
     case full
     case rail
+    case hidden
 }
 
 /// The widths of the window's left side (owner's review of 6 December 2026, picture 20): a
@@ -29,11 +30,12 @@ enum SidebarLayout {
     /// The window's least height (spec 4.5).
     static let windowMinHeight: CGFloat = Tokens.Window.minimumHeight
 
-    /// Whether the sidebar shows open or as the rail. A sidebar the person closed stays the
-    /// rail. An open one becomes the rail while the window is narrower than the open sidebar
-    /// and the page's least width, and opens again once there is room.
+    /// How the sidebar shows. A sidebar the person closed is gone, with no tiles left (owner's
+    /// request, 6 December 2026); the toggle above the page opens it again. An open one
+    /// becomes the rail while the window is narrower than the open sidebar and the page's
+    /// least width, and opens again once there is room.
     static func mode(chosenOpen: Bool, windowWidth: CGFloat, pageMinWidth: CGFloat) -> SidebarMode {
-        guard chosenOpen else { return .rail }
+        guard chosenOpen else { return .hidden }
         return windowWidth >= fullWidth + 1 + pageMinWidth ? .full : .rail
     }
 }
