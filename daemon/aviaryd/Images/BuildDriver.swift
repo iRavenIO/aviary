@@ -1943,7 +1943,7 @@ public struct GoldenImageBuilder: Sendable {
         guard let image = request.image else { return .usesBase(base) }
         // Ruling G11: refused before anything is recorded, like any other image section v1
         // cannot build.
-        let network = try BuildNetworkPolicy(image)
+        let network = try BuildNetworkPolicy(image, agentId: agentId)
 
         let key = try ImageKey.compute(
             ImageKey.Inputs(

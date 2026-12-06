@@ -5,7 +5,8 @@ import Foundation
 
 // The network of a build VM (M3 plan task 19, ruling G11). A build goes through the same three
 // gateway helpers as a run, in allowlist mode and with no credential. The hosts are the base
-// hosts of `BuildNetwork.buildRules` plus the rules of `image.build.network.allow`. The build gets
+// hosts of `BuildNetwork.buildRules(agentId:)` (the common hosts and the build's own agent's
+// download hosts, amendment C59) plus the rules of `image.build.network.allow`. The build gets
 // a CA of its own from its gateway, sent in `ConfigureBuild.caCertificate`; the guest's clean step
 // removes it from the image.
 
@@ -27,13 +28,21 @@ public struct BuildNetworkPolicy: Sendable, Equatable {
         self.rules = rules
     }
 
-    /// The policy of a build with no `image.build.network`: a base image build, or a project
-    /// that names no extra host.
-    public static let base = BuildNetworkPolicy(rules: BuildNetwork.buildRules)
+    /// The policy of a build whose agent is not known: Ubuntu and Node.js only, no agent's
+    /// download host (amendment C59). An image session uses it.
+    public static let base = BuildNetworkPolicy(rules: BuildNetwork.buildRules(agentId: nil))
 
-    /// The policy of a Golden Image build from its image section.
-    public init(_ image: EffectiveImage) throws(AviaryError) {
-        self = try Self.make(mode: image.buildNetworkMode, allow: image.buildNetworkAllow)
+    /// The policy of a base image build of `agentId`, or of a project that names no extra host:
+    /// the common hosts and that agent's own download hosts, never another agent's.
+    public static func base(agentId: String?) -> BuildNetworkPolicy {
+        BuildNetworkPolicy(rules: BuildNetwork.buildRules(agentId: agentId))
+    }
+
+    /// The policy of a Golden Image build of `agentId` from its image section. With no agent
+    /// the build gets no agent's download host.
+    public init(_ image: EffectiveImage, agentId: String? = nil) throws(AviaryError) {
+        self = try Self.make(
+            mode: image.buildNetworkMode, allow: image.buildNetworkAllow, agentId: agentId)
     }
 
     /// The policy from `image.build.network`.
@@ -47,9 +56,11 @@ public struct BuildNetworkPolicy: Sendable, Equatable {
     ///   one (spec 7.8). A rule that names a request schema is refused too.
     ///
     /// Throws `configInvalid` with a message that names the key.
-    public static func make(mode: ConfigNetworkMode?, allow: [ConfigRule]) throws(AviaryError)
-        -> BuildNetworkPolicy
-    {
+    /// - `agentId`: the build's agent, whose download hosts the base rules hold; nil gives
+    ///   the common hosts only.
+    public static func make(
+        mode: ConfigNetworkMode?, allow: [ConfigRule], agentId: String? = nil
+    ) throws(AviaryError) -> BuildNetworkPolicy {
         if mode == .open {
             throw AviaryError(
                 .configInvalid,
@@ -58,7 +69,7 @@ public struct BuildNetworkPolicy: Sendable, Equatable {
                     + "remove it, and list the hosts the build needs in "
                     + "image.build.network.allow.")
         }
-        var rules = BuildNetwork.buildRules
+        var rules = BuildNetwork.buildRules(agentId: agentId)
         var ids = Set(rules.map(\.id))
         guard allow.count <= GatewayWire.maxRules - rules.count else {
             throw AviaryError(

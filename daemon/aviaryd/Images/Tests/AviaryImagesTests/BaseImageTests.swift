@@ -927,7 +927,8 @@ extension BaseImageTests {
                 guestBinary: scripts.url.appendingPathComponent("aviary-guest-linux-arm64"),
                 guestUnit: scripts.url.appendingPathComponent("aviary-guest.service"),
                 imageId: BaseImageID(generator: ids), instanceId: BuildID(generator: ids),
-                agentVersion: "2.1.3", output: scripts.url.appendingPathComponent("seed.iso"))
+                agentId: "claude-code", agentVersion: "2.1.3",
+                output: scripts.url.appendingPathComponent("seed.iso"))
             for input in [request.templates, request.guestBinary, request.guestUnit] {
                 try Data().write(to: input)
             }
@@ -936,11 +937,31 @@ extension BaseImageTests {
             let expected = [
                 "seed", "-templates", request.templates.path, "-guest", request.guestBinary.path,
                 "-unit", request.guestUnit.path, "-image-id", request.imageId.rawValue,
-                "-instance-id", request.instanceId.rawValue, "-agent-version", "2.1.3", "-out",
-                request.output.path,
+                "-instance-id", request.instanceId.rawValue, "-agent", "claude-code",
+                "-agent-version", "2.1.3", "-out", request.output.path,
             ]
             #expect(try scripts.arguments() == expected)
             #expect(HelperImageBuilder.seedArguments(request) == expected)
+        }
+
+        /// Premium plan F5b: the seed names the build's agent, so the image builder writes only
+        /// that agent's install script and checks the version against that agent's pin.
+        @Test func seedNamesTheAgentOfTheBuild() throws {
+            let ids = ULIDGenerator()
+            let folder = URL(fileURLWithPath: "/nonexistent")
+            var request = SeedRequest(
+                templates: folder, guestBinary: folder, guestUnit: folder,
+                imageId: BaseImageID(generator: ids), instanceId: BuildID(generator: ids),
+                agentId: "codex", agentVersion: "0.174.0", output: folder)
+            let codex = HelperImageBuilder.seedArguments(request)
+            let at = try #require(codex.firstIndex(of: "-agent"))
+            #expect(codex[at + 1] == "codex")
+            #expect(codex.filter { $0 == "-agent" }.count == 1)
+            #expect(!codex.contains("claude-code"))
+            request.agentId = "claude-code"
+            let claude = HelperImageBuilder.seedArguments(request)
+            #expect(claude[try #require(claude.firstIndex(of: "-agent")) + 1] == "claude-code")
+            #expect(!claude.contains("codex"))
         }
 
         @Test func aResultThatNamesAnotherFileIsRefused() async throws {

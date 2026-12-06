@@ -675,8 +675,10 @@ public final class AgentStateSave {
 }
 
 /// Finds the agent's session id in the files of a collected state (ruling E81). The names come
-/// from the guest, so each is checked: only `.claude/projects/<folder>/<uuid>.jsonl` counts,
-/// and only a canonical lowercase UUID is kept.
+/// from the guest, so each is checked: only a path in the agent's layout counts (`Layout`),
+/// and only a canonical lowercase UUID is kept. The finder reads no file on disk: it sees
+/// only the names and bytes of the collected stream, so a link in the guest cannot lead it
+/// anywhere.
 ///
 /// Spec is silent: the stream carries no modification time. A file is "changed" when it is new
 /// or its size differs from the state restored at the start of the run. Of several changed
@@ -694,25 +696,83 @@ public final class AgentSessionFinder: @unchecked Sendable {
     /// The changed file whose bytes are coming now, and the end of its bytes.
     private var current: String?
     private var tail = Data()
+    /// Where the agent keeps its session files.
+    public let layout: Layout
 
-    public init() {}
+    /// Where an agent keeps its session files: the values of a definition's
+    /// `launch.sessionLayout` (amendment C59). The raw values are the definition's spelling.
+    public enum Layout: String, Sendable, Equatable, CaseIterable {
+        /// `.claude/projects/<folder>/<uuid>.jsonl`.
+        case claudeProjects = "claude-projects"
+        /// `.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<stamp>-<uuid>.jsonl`.
+        case codexRollouts = "codex-rollouts"
+    }
 
-    /// The session id a path names, or nil. Refuses `/` in the name, `..`, a long path, a
-    /// layout other than `.claude/projects/<folder>/<uuid>.jsonl` and any other id spelling.
+    public init(layout: Layout = .claudeProjects) {
+        self.layout = layout
+    }
+
+    /// The longest path a session file may have.
+    static let maxPathBytes = 4096
+
+    /// The session id a path names in the Claude Code layout, or nil.
     public static func sessionId(inPath path: String) -> String? {
-        guard path.utf8.count <= 4096 else { return nil }
+        sessionId(inPath: path, layout: .claudeProjects)
+    }
+
+    /// The session id a path names in `layout`, or nil. The path comes from the guest: a long
+    /// path, `..`, an absolute path, a part count other than the layout's and any other id
+    /// spelling than a canonical lowercase UUID give nil.
+    public static func sessionId(inPath path: String, layout: Layout) -> String? {
+        guard path.utf8.count <= maxPathBytes else { return nil }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard parts.count == 4, parts[0] == ".claude", parts[1] == "projects",
-            !parts[2].isEmpty, parts[2] != ".", parts[2] != "..",
-            parts[3].hasSuffix(".jsonl")
+        switch layout {
+        case .claudeProjects:
+            guard parts.count == 4, parts[0] == ".claude", parts[1] == "projects",
+                !parts[2].isEmpty, parts[2] != ".", parts[2] != "..",
+                parts[3].hasSuffix(".jsonl")
+            else { return nil }
+            let name = String(parts[3].dropLast(".jsonl".count))
+            return AgentSessionId.isValid(name) ? name : nil
+        case .codexRollouts:
+            guard parts.count == 6, parts[0] == ".codex", parts[1] == "sessions",
+                digits(parts[2], count: 4), digits(parts[3], count: 2),
+                digits(parts[4], count: 2)
+            else { return nil }
+            return rolloutId(String(parts[5]))
+        }
+    }
+
+    /// True when `part` is exactly `count` ASCII digits.
+    private static func digits(_ part: Substring, count: Int) -> Bool {
+        part.utf8.count == count && part.utf8.allSatisfy { $0 >= 0x30 && $0 <= 0x39 }
+    }
+
+    /// The UUID of `rollout-<stamp>-<uuid>.jsonl`, or nil. The stamp is not empty and holds
+    /// only `[0-9T:.-]`; the trailing 36 characters are a canonical lowercase UUID.
+    private static func rolloutId(_ name: String) -> String? {
+        let prefix = "rollout-"
+        let suffix = ".jsonl"
+        let bytes = Array(name.utf8)
+        let fixed = prefix.utf8.count + 1 + AgentSessionId.length + suffix.utf8.count
+        guard bytes.count > fixed, name.hasPrefix(prefix), name.hasSuffix(suffix) else {
+            return nil
+        }
+        let body = bytes[prefix.utf8.count..<(bytes.count - suffix.utf8.count)]
+        let idStart = body.endIndex - AgentSessionId.length
+        guard body[idStart - 1] == UInt8(ascii: "-") else { return nil }
+        let stamp = body[body.startIndex..<(idStart - 1)]
+        let allowed = Set("0123456789T:.-".utf8)
+        guard !stamp.isEmpty, stamp.allSatisfy({ allowed.contains($0) }) else { return nil }
+        guard let id = String(bytes: body[idStart...], encoding: .utf8),
+            AgentSessionId.isValid(id)
         else { return nil }
-        let name = String(parts[3].dropLast(".jsonl".count))
-        return AgentSessionId.isValid(name) ? name : nil
+        return id
     }
 
     /// A file of the state that was restored into the guest.
     public func restored(_ header: AgentStateFileHeader) {
-        guard Self.sessionId(inPath: header.path) != nil else { return }
+        guard Self.sessionId(inPath: header.path, layout: layout) != nil else { return }
         lock.withLock { baseline[header.path] = header.byteCount }
     }
 
@@ -720,7 +780,7 @@ public final class AgentSessionFinder: @unchecked Sendable {
     public func collected(_ header: AgentStateFileHeader) {
         lock.withLock {
             closeCurrent()
-            guard let id = Self.sessionId(inPath: header.path),
+            guard let id = Self.sessionId(inPath: header.path, layout: layout),
                 baseline[header.path] != header.byteCount
             else { return }
             current = id

@@ -179,14 +179,18 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var modelOptions: AgentModelOptions
     /// The definition's `context` block (amendment C45); nil when it has none.
     public var context: AgentDefinition.Context?
+    /// Where the agent keeps its session files, from `launch.sessionLayout` (amendment C59).
+    public var sessionLayout: AgentSessionFinder.Layout
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
         persist: [String] = [], credentials: [RunAgentCredential] = [],
         rules: [GatewayRule] = [], skipPermissionsArgs: [String] = [],
         resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
-        modelOptions: AgentModelOptions = .none, context: AgentDefinition.Context? = nil
+        modelOptions: AgentModelOptions = .none, context: AgentDefinition.Context? = nil,
+        sessionLayout: AgentSessionFinder.Layout = .claudeProjects
     ) {
+        self.sessionLayout = sessionLayout
         self.context = context
         self.modelOptions = modelOptions
         self.resumeArgs = resumeArgs

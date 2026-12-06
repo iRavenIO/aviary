@@ -102,16 +102,20 @@ public struct SeedRequest: Sendable, Equatable {
     public var imageId: BaseImageID
     /// cloud-init's instance id (`InstanceID`): the build id.
     public var instanceId: BuildID
-    /// The agent's pinned version. The image builder checks it against its own pinned Claude
-    /// Code version and refuses a difference.
+    /// The id of the agent the base installs (`-agent`, amendment C59). The image builder
+    /// writes only this agent's install script and checks the version against this agent's pin.
+    public var agentId: String
+    /// The agent's pinned version. The image builder checks it against its own pin for
+    /// `agentId` and refuses a difference.
     public var agentVersion: String
     /// The ISO 9660 file to write. It must not exist yet.
     public var output: URL
 
     public init(
         templates: URL, guestBinary: URL, guestUnit: URL, imageId: BaseImageID,
-        instanceId: BuildID, agentVersion: String, output: URL
+        instanceId: BuildID, agentId: String, agentVersion: String, output: URL
     ) {
+        self.agentId = agentId
         self.templates = templates
         self.guestBinary = guestBinary
         self.guestUnit = guestUnit
@@ -362,8 +366,8 @@ public struct HelperImageBuilder: ImageBuilderTool {
         [
             "seed", "-templates", request.templates.path, "-guest", request.guestBinary.path,
             "-unit", request.guestUnit.path, "-image-id", request.imageId.rawValue,
-            "-instance-id", request.instanceId.rawValue, "-agent-version", request.agentVersion,
-            "-out", request.output.path,
+            "-instance-id", request.instanceId.rawValue, "-agent", request.agentId,
+            "-agent-version", request.agentVersion, "-out", request.output.path,
         ]
     }
 
@@ -1046,7 +1050,9 @@ public struct BaseImageBuilder: Sendable {
             // Spec is silent on a base build whose key a Ready version already has. A base is
             // rebuilt on request or weekly to take in new packages from the Ubuntu archive,
             // which the key cannot see, so it always builds.
-            skipIfKeyExists: false, memory: request.memory)
+            skipIfKeyExists: false,
+            // Amendment C59: the build reaches its own agent's download hosts, never another's.
+            network: .base(agentId: agent.id), memory: request.memory)
         let report: BuildReport
         do {
             report = try await driver.submit(job)
@@ -1126,7 +1132,8 @@ public struct BaseImageBuilder: Sendable {
                 SeedRequest(
                     templates: resources.cloudInitTemplates, guestBinary: resources.guestBinary,
                     guestUnit: resources.guestUnit, imageId: baseId, instanceId: buildId,
-                    agentVersion: request.agent.install.version, output: seed),
+                    agentId: request.agent.id, agentVersion: request.agent.install.version,
+                    output: seed),
                 log: sink)
             log.add("Wrote the cloud-init seed.")
             try checkCancel(step)

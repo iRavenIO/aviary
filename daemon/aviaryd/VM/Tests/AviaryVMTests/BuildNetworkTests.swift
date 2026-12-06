@@ -132,8 +132,7 @@ private func helperPID(_ messages: Messages, _ helper: GatewayHelper = .netstack
         #expect(
             build.rules.map { "\($0.host):\($0.port ?? 0)" } == [
                 "ports.ubuntu.com:443", "ports.ubuntu.com:80", "nodejs.org:443",
-                "downloads.claude.ai:443",
-            ])
+            ], "a build VM whose agent is not known gets only the common hosts")
         #expect(build.rules.allSatisfy { $0.credential == nil && $0.maxRequestBytes == 1 << 20 })
         let run = BuildNetwork.defaultPlan(
             vm: vmID, role: .run, macAddress: mac, helpersFolder: folder, sandboxFolder: folder,
@@ -301,5 +300,60 @@ private final class NetworkHarness: Sendable {
         #expect(h.messages.all.allSatisfy { !$0.hasPrefix("report: ") })
         #expect(h.network.gateway(for: vm.id) == nil)
         await h.remove()
+    }
+}
+
+/// Amendment C59, premium plan F5b: a build reaches the common hosts and its own agent's
+/// download hosts, never another agent's.
+@Suite struct BuildRulesPerAgentTests {
+    static let folder = URL(fileURLWithPath: "/nonexistent")
+
+    static func hosts(_ agentId: String?) -> [String] {
+        BuildNetwork.defaultPlan(
+            vm: vmID, role: .baseBuild, macAddress: mac, helpersFolder: folder,
+            sandboxFolder: folder, rulesFolder: folder, agentId: agentId
+        ).rules.map(\.host)
+    }
+
+    @Test func everyBuildGetsUbuntuAndNode() {
+        for agent in ["claude-code", "codex", nil] {
+            let hosts = Self.hosts(agent)
+            #expect(hosts.starts(with: ["ports.ubuntu.com", "ports.ubuntu.com", "nodejs.org"]))
+        }
+    }
+
+    @Test func aCodexBuildHasNoClaudeHost() {
+        let hosts = Self.hosts("codex")
+        #expect(!hosts.contains("downloads.claude.ai"))
+        #expect(!hosts.contains { $0.contains("claude") || $0.contains("anthropic") })
+        #expect(hosts.contains("github.com"))
+    }
+
+    @Test func aClaudeBuildHasNoGitHubHost() {
+        let hosts = Self.hosts("claude-code")
+        #expect(hosts.contains("downloads.claude.ai"))
+        #expect(!hosts.contains { $0.contains("github") })
+    }
+
+    @Test func anUnknownOrMissingAgentGetsNoAgentHost() {
+        let common = BuildNetwork.commonBuildRules.map(\.host)
+        for agent in [nil, "", "droid", "Codex", "codex ", "claude-code/../codex"] {
+            #expect(Self.hosts(agent) == common, "agent \(agent.debugDescription)")
+        }
+    }
+
+    @Test func noBuildRuleNamesACredentialOrASchema() {
+        for agent in ["claude-code", "codex"] {
+            let rules = BuildNetwork.buildRules(agentId: agent)
+            #expect(rules.allSatisfy { $0.credential == nil && $0.schema == nil })
+            #expect(Set(rules.map(\.id)).count == rules.count)
+        }
+    }
+
+    @Test func aRunVMGetsNoBuildRuleWhateverTheAgent() {
+        let run = BuildNetwork.defaultPlan(
+            vm: vmID, role: .run, macAddress: mac, helpersFolder: Self.folder,
+            sandboxFolder: Self.folder, rulesFolder: Self.folder, agentId: "codex")
+        #expect(run.rules.isEmpty)
     }
 }

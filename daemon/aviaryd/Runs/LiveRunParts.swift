@@ -680,6 +680,9 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
 
     public func launch(agentId: String) throws(AviaryError) -> RunAgentLaunch {
         let definition = try load(agentId)
+        // Amendment C59: a definition whose decoder does not match its schema rules is refused
+        // here, at run start, before any VM work.
+        try AgentRules.checkDecoder(definition)
         return RunAgentLaunch(
             displayName: definition.name, argv: definition.launchArgv,
             persist: definition.persist,
@@ -688,7 +691,18 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
             skipPermissionsArgs: definition.launch?.skipPermissionsArgs ?? [],
             resumeArgs: definition.launch?.resumeArgs,
             continueArgs: definition.launch?.continueArgs,
-            modelOptions: definition.modelOptions, context: definition.context)
+            modelOptions: definition.modelOptions, context: definition.context,
+            sessionLayout: Self.finderLayout(definition.launch?.sessionLayout ?? .claudeProjects))
+    }
+
+    /// The finder layout of a definition's `launch.sessionLayout` (amendment C59).
+    static func finderLayout(
+        _ layout: AgentDefinition.Launch.SessionLayout
+    ) -> AgentSessionFinder.Layout {
+        switch layout {
+        case .claudeProjects: .claudeProjects
+        case .codexRollouts: .codexRollouts
+        }
     }
 }
 

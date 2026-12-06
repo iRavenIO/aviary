@@ -2341,7 +2341,7 @@ extension RunCoordinator {
         // Until the guest answers `stateRestored`, this restore counts as one that failed.
         failedRestores.insert(s.id)
         let summary = snapshot.summary
-        let finder = AgentSessionFinder()
+        let finder = AgentSessionFinder(layout: s.launch.sessionLayout)
         sessionFinders[s.id] = finder
         let feed = StateFeed(snapshot, finder: finder)
         let limit = TransferLimit()
@@ -2454,7 +2454,7 @@ extension RunCoordinator {
         let agentID = s.request.agentId
         let persist = s.launch.persist
         let sink: StateSink
-        let finder = sessionFinders[s.id] ?? AgentSessionFinder()
+        let finder = sessionFinders[s.id] ?? AgentSessionFinder(layout: s.launch.sessionLayout)
         do {
             // Ruling T16, C-6: the folder is opened and the temporary file made off this actor.
             sink = try await StateIO.run {

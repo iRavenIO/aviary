@@ -91,23 +91,49 @@ public final class BuildNetwork: Sendable {
         lost.withLock { $0 = handler }
     }
 
-    /// The hosts a build VM may reach: Ubuntu packages, Node.js and the Claude Code download.
-    /// A run VM gets no rule; the run's own plan brings its rules.
-    public static let buildRules: [GatewayRule] = [
+    /// The hosts every build VM may reach, whatever its agent: Ubuntu packages and Node.js.
+    public static let commonBuildRules: [GatewayRule] = [
         GatewayRule(id: "ubuntu-ports-https", host: "ports.ubuntu.com", port: 443),
         GatewayRule(id: "ubuntu-ports-http", host: "ports.ubuntu.com", port: 80),
         GatewayRule(id: "nodejs", host: "nodejs.org", port: 443),
-        GatewayRule(id: "claude-downloads", host: "downloads.claude.ai", port: 443),
     ]
 
-    /// The plan when none is given: allowlist mode, `buildRules` for a build VM, no rule for a
-    /// run VM, and no credential. The VM's id is the run id of its CA.
+    /// The download hosts of each agent's install (amendment C59). An agent's build reaches only
+    /// its own row, never another agent's.
+    ///
+    /// Spec is silent on the host GitHub redirects a release download to. These two are a guess
+    /// (premium plan F, section 1.7) and must be checked against a live redirect in a VM.
+    public static let agentBuildRules: [String: [GatewayRule]] = [
+        "claude-code": [
+            GatewayRule(id: "claude-downloads", host: "downloads.claude.ai", port: 443)
+        ],
+        "codex": [
+            GatewayRule(id: "codex-github", host: "github.com", port: 443),
+            GatewayRule(
+                id: "codex-release-assets", host: "release-assets.githubusercontent.com",
+                port: 443),
+            GatewayRule(
+                id: "codex-objects", host: "objects.githubusercontent.com", port: 443),
+        ],
+    ]
+
+    /// The hosts a build VM of `agentId` may reach: the common hosts and that agent's own
+    /// download hosts. An unknown or missing agent gets the common hosts only. A run VM gets no
+    /// rule; the run's own plan brings its rules.
+    public static func buildRules(agentId: String?) -> [GatewayRule] {
+        commonBuildRules + (agentId.flatMap { agentBuildRules[$0] } ?? [])
+    }
+
+    /// The plan when none is given: allowlist mode, `buildRules(agentId:)` for a build VM, no
+    /// rule for a run VM, and no credential. The VM's id is the run id of its CA. A build VM
+    /// whose agent is not known gets only the common hosts.
     public static func defaultPlan(
         vm: VMID, role: LinuxVMRole, macAddress: String, helpersFolder: URL, sandboxFolder: URL,
-        rulesFolder: URL
+        rulesFolder: URL, agentId: String? = nil
     ) -> GatewayPlan {
         GatewayPlan(
-            runID: vm.rawValue, mode: .allowlist, rules: role.isBuild ? buildRules : [],
+            runID: vm.rawValue, mode: .allowlist,
+            rules: role.isBuild ? buildRules(agentId: agentId) : [],
             macAddress: macAddress, helpersFolder: helpersFolder, sandboxFolder: sandboxFolder,
             rulesFolder: rulesFolder)
     }

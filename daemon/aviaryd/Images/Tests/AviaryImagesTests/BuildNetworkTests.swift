@@ -63,7 +63,8 @@ final class FakeBuildGateways: BuildGateways {
 }
 
 @Suite(.timeLimit(.minutes(1))) struct BuildNetworkTests {
-    static let baseHosts = ["ports.ubuntu.com", "nodejs.org", "downloads.claude.ai"]
+    /// A build with no known agent reaches Ubuntu and Node.js only (amendment C59).
+    static let baseHosts = ["ports.ubuntu.com", "nodejs.org"]
 
     // MARK: Policy
 
@@ -72,7 +73,7 @@ final class FakeBuildGateways: BuildGateways {
         #expect(policy == .base)
         #expect(policy.mode == .allowlist)
         #expect(policy.hosts == Self.baseHosts)
-        #expect(policy.rules == BuildNetwork.buildRules)
+        #expect(policy.rules == BuildNetwork.buildRules(agentId: nil))
     }
 
     @Test func allowRulesAddHostsAfterTheBaseHosts() throws {
@@ -166,7 +167,10 @@ final class FakeBuildGateways: BuildGateways {
         #expect(report.outcome == .built)
         #expect(gateways.calls == ["register", "caCertificate", "release"])
         let registered = try #require(gateways.state.withLock { $0.registered })
-        #expect(registered.hosts == Self.baseHosts + ["registry.npmjs.org"])
+        // Amendment C59: a Golden Image build gets its own agent's download host.
+        #expect(h.request(image: nil).agent.id == "claude-code")
+        #expect(
+            registered.hosts == Self.baseHosts + ["downloads.claude.ai", "registry.npmjs.org"])
         #expect(configure(h.host.last)?.caCertificate == "PEM-OF-THE-BUILD-CA")
         await h.remove()
     }
@@ -287,7 +291,8 @@ final class FakeBuildGateways: BuildGateways {
         let request = SeedRequest(
             templates: inside, guestBinary: outside, guestUnit: inside,
             imageId: BaseImageID(generator: ids), instanceId: BuildID(generator: ids),
-            agentVersion: "2.1.3", output: scripts.url.appendingPathComponent("seed.iso"))
+            agentId: "claude-code", agentVersion: "2.1.3",
+            output: scripts.url.appendingPathComponent("seed.iso"))
         #expect(throws: AviaryError.self) { try scripts.tool(helper).checkInputs(request) }
     }
 
@@ -329,5 +334,60 @@ final class FakeBuildGateways: BuildGateways {
         let pid = try String(
             contentsOf: work.appendingPathComponent("tmp/pid"), encoding: .utf8)
         #expect(Int32(pid.trimmingCharacters(in: .whitespacesAndNewlines)) != nil)
+    }
+}
+
+/// Amendment C59, premium plan F5b: a build's policy holds its own agent's download hosts and
+/// never another agent's, for a base build and for a Golden Image build.
+@Suite struct BuildNetworkPerAgentPolicyTests {
+    static let common = ["ports.ubuntu.com", "nodejs.org"]
+    static let githubRelease = [
+        "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+    ]
+
+    static func golden(_ agentId: String?) throws -> BuildNetworkPolicy {
+        try BuildNetworkPolicy.make(
+            mode: .allowlist, allow: [ConfigRule(host: "registry.npmjs.org")], agentId: agentId)
+    }
+
+    @Test func aCodexBaseBuildHasTheGitHubReleaseHostsAndNoClaudeHost() {
+        let hosts = BuildNetworkPolicy.base(agentId: "codex").hosts
+        #expect(hosts == Self.common + Self.githubRelease)
+        #expect(!hosts.contains { $0.contains("claude") || $0.contains("anthropic") })
+    }
+
+    @Test func aClaudeBaseBuildHasNoGitHubHost() {
+        let hosts = BuildNetworkPolicy.base(agentId: "claude-code").hosts
+        #expect(hosts == Self.common + ["downloads.claude.ai"])
+        #expect(!hosts.contains { $0.contains("github") })
+    }
+
+    @Test func aBuildWithNoKnownAgentGetsUbuntuAndNodeOnly() throws {
+        for agent in [nil, "", "droid", "CODEX", "codex\n"] {
+            #expect(BuildNetworkPolicy.base(agentId: agent).hosts == Self.common)
+            #expect(try Self.golden(agent).hosts == Self.common + ["registry.npmjs.org"])
+        }
+        #expect(BuildNetworkPolicy.base.hosts == Self.common)
+        #expect(try BuildNetworkPolicy(try EffectiveImage(ConfigImage())) == .base)
+    }
+
+    @Test func aGoldenBuildKeepsItsAgentsHostsOnly() throws {
+        let codex = try Self.golden("codex").hosts
+        #expect(codex == Self.common + Self.githubRelease + ["registry.npmjs.org"])
+        #expect(!codex.contains("downloads.claude.ai"))
+        let claude = try Self.golden("claude-code").hosts
+        #expect(claude == Self.common + ["downloads.claude.ai", "registry.npmjs.org"])
+        #expect(!claude.contains { $0.contains("github") })
+        let image = try EffectiveImage(ConfigImage())
+        #expect(try BuildNetworkPolicy(image, agentId: "codex") == .base(agentId: "codex"))
+    }
+
+    /// The project's rules cannot take an id of the agent's own rules.
+    @Test func aProjectRuleCannotReuseAnAgentRuleId() {
+        #expect(throws: AviaryError.self) {
+            try BuildNetworkPolicy.make(
+                mode: nil, allow: [ConfigRule(host: "example.com", id: "codex-github")],
+                agentId: "codex")
+        }
     }
 }
