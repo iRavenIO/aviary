@@ -18,6 +18,15 @@ public enum NetworkFilter: String, CaseIterable, Sendable, Identifiable {
 public final class RunNetworkModel {
     /// The rows that pass the chip and the search, newest first by time then id (ruling L13).
     public private(set) var rows: [NetworkRowText] = []
+    /// The rows the list draws: the newest `shownTurns` turns of `rows` (owner's request,
+    /// 6 December 2026). A chosen span of time shows all of its rows.
+    public private(set) var shownRows: [NetworkRowText] = []
+    /// The rows that open a turn's block, with the turn's number.
+    public private(set) var turnDividers: [Int: Int] = [:]
+    /// True when older turns are left below the shown rows.
+    public private(set) var hasMoreTurns = false
+    /// How many turns the list shows; the end of the list adds the turn before.
+    public private(set) var shownTurns = TurnPaging.firstPage
     public private(set) var coverage = NetworkCoverage()
     /// Where the connections of the run went, by country; empty with no map data.
     public private(set) var map = NetworkMapSummary.empty
@@ -252,6 +261,28 @@ public final class RunNetworkModel {
         return dot.hostNames.contains(row.host.lowercased())
     }
 
+    /// Shows one more turn: the list reached its end.
+    public func showOlderTurn() {
+        guard hasMoreTurns else { return }
+        shownTurns += 1
+        page()
+    }
+
+    /// Cuts the rows after the newest `shownTurns` turns and marks where each turn starts.
+    private func page() {
+        let paging = TurnPaging(events: feed.events)
+        let ids = rows.map(\.id)
+        turnDividers = paging.dividers(ids: ids)
+        guard timeRange == nil else {
+            shownRows = rows
+            hasMoreTurns = false
+            return
+        }
+        let cut = paging.cut(ids: ids, shown: shownTurns)
+        shownRows = Array(rows.prefix(cut.count))
+        hasMoreTurns = cut.hasMore
+    }
+
     private func refilter() {
         let needle = searchText.trimmingCharacters(in: .whitespaces)
         var out: [NetworkRowText] = []
@@ -284,6 +315,7 @@ public final class RunNetworkModel {
             out.append(row)
         }
         rows = out
+        page()
         if listed != listedPlaces { listedPlaces = listed }
         if isFollowing {
             seenId = out.map(\.id).max() ?? seenId

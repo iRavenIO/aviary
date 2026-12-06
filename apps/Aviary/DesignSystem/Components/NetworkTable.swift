@@ -129,14 +129,25 @@ public struct NetworkTable: View {
     @State private var available = 0.0
     /// The row under the pointer, or nil.
     @State private var hovered: Int?
+    /// The rows that open a turn's block, with the turn's number (owner's request,
+    /// 6 December 2026).
+    let turnDividers: [Int: Int]
+    /// True when older turns are left; the end of the list then asks for the turn before.
+    let hasMore: Bool
+    let onReachEnd: () -> Void
 
     /// - Parameter hovered: the row drawn as hovered at first; a render passes it, since a
     ///   render has no pointer.
     public init(
         rows: [NetworkRowContent], selection: Binding<Int?>, newCount: Int = 0,
         hovered: Int? = nil, onFollowing: @escaping (Bool) -> Void = { _ in },
-        onHover: @escaping (Int?) -> Void = { _ in }
+        onHover: @escaping (Int?) -> Void = { _ in },
+        turnDividers: [Int: Int] = [:], hasMore: Bool = false,
+        onReachEnd: @escaping () -> Void = {}
     ) {
+        self.turnDividers = turnDividers
+        self.hasMore = hasMore
+        self.onReachEnd = onReachEnd
         self.rows = rows
         self._selection = selection
         self.newCount = newCount
@@ -184,6 +195,7 @@ public struct NetworkTable: View {
                         onFollowing: onFollowing
                     ) {
                         ForEach(rows) { row in
+                            if let turn = turnDividers[row.id] { TurnDivider(turn: turn) }
                             Button {
                                 selection = selection == row.id ? nil : row.id
                             } label: {
@@ -194,6 +206,10 @@ public struct NetworkTable: View {
                             .accessibilityLabel(spoken(row))
                             .accessibilityAddTraits(
                                 selection == row.id ? [.isButton, .isSelected] : .isButton)
+                        }
+                        if hasMore {
+                            // Made only when the person scrolls to the end of the lazy list.
+                            OlderTurnLine().onAppear(perform: onReachEnd)
                         }
                     }
                 }

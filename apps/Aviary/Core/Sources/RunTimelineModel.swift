@@ -36,6 +36,13 @@ public final class RunTimelineModel {
     /// The rows with a divider "Turn N" above the newest row of each turn, so each turn reads
     /// as one block in the newest-first order.
     public private(set) var items: [TimelineItem] = []
+    /// The items the list draws: the newest `shownTurns` turn blocks (owner's request,
+    /// 6 December 2026). A chosen span of time shows all of its items.
+    public private(set) var shownItems: [TimelineItem] = []
+    /// True when older turns are left below the shown ones.
+    public private(set) var hasMoreTurns = false
+    /// How many turn blocks the list shows; the end of the list adds the turn before.
+    public private(set) var shownTurns = TurnPaging.firstPage
     /// Events that arrived after the person scrolled up and have not been seen.
     public private(set) var newEventCount = 0
     /// Whether the view is at the top, where a live run follows the newest event.
@@ -204,6 +211,47 @@ public final class RunTimelineModel {
         refilter()
     }
 
+    /// Shows one more turn block: the list reached its end.
+    public func showOlderTurn() {
+        guard hasMoreTurns else { return }
+        shownTurns += 1
+        page()
+    }
+
+    /// Shows the turn blocks down to the row of this event, so a scroll to it can land.
+    public func reveal(rowId: Int) {
+        let key = TimelineItem.rowKey(rowId)
+        guard let index = items.firstIndex(where: { $0.id == key }) else { return }
+        let above = items[..<index].reduce(0) { count, item in
+            if case .divider = item { return count + 1 }
+            return count
+        }
+        guard above > shownTurns else { return }
+        shownTurns = above
+        page()
+    }
+
+    /// Cuts the items after the newest `shownTurns` dividers.
+    private func page() {
+        guard timeRange == nil else {
+            shownItems = items
+            hasMoreTurns = false
+            return
+        }
+        var dividers = 0
+        for (index, item) in items.enumerated() {
+            guard case .divider = item else { continue }
+            dividers += 1
+            if dividers > shownTurns {
+                shownItems = Array(items[..<index])
+                hasMoreTurns = true
+                return
+            }
+        }
+        shownItems = items
+        hasMoreTurns = false
+    }
+
     /// Applies the filters and the search to the built rows. No row text is built here.
     private func refilter() {
         let needle = searchText.trimmingCharacters(in: .whitespaces)
@@ -243,6 +291,7 @@ public final class RunTimelineModel {
         }
         rows = kept
         items = lines
+        page()
         if isFollowing {
             seenId = kept.map(\.id).max() ?? seenId
             newEventCount = 0

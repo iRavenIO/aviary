@@ -467,3 +467,21 @@ private struct TimelineRowGallery: View {
         .frame(maxWidth: 520)
     }
 }
+
+/// The line at the end of a list paged by turn, while older turns are left (owner's request,
+/// 6 December 2026).
+public struct OlderTurnLine: View {
+    public init() {}
+
+    public var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            ProgressView().controlSize(.small)
+            Text("Loading the turn before…")
+                .font(Font.av(Tokens.textStyle("caption")))
+                .foregroundStyle(Color.av.textTertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.vertical, Tokens.Spacing.s)
+        .accessibilityLabel("Loading the turn before")
+    }
+}

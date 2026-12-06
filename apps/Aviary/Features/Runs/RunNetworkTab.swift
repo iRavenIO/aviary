@@ -94,11 +94,13 @@ struct RunNetworkTab: View {
             message(emptyText)
         } else {
             NetworkTable(
-                rows: model.rows.map(EventRowMapper.content), selection: $selection,
+                rows: model.shownRows.map(EventRowMapper.content), selection: $selection,
                 newCount: model.newEventCount, hovered: model.hoveredRow,
-                onFollowing: { model.setFollowing($0) }, onHover: { model.hoveredRow = $0 })
+                onFollowing: { model.setFollowing($0) }, onHover: { model.hoveredRow = $0 },
+                turnDividers: model.turnDividers, hasMore: model.hasMoreTurns,
+                onReachEnd: { model.showOlderTurn() })
             // The oldest rows are at the bottom (ruling L13), so the note stands there.
-            if model.droppedCount > 0 {
+            if !model.hasMoreTurns, model.droppedCount > 0 {
                 Text(EventTabText.dropped(model.droppedCount, noun: "requests"))
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textTertiary)

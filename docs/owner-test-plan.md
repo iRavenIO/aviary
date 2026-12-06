@@ -2022,3 +2022,33 @@ makes before its first prompt counts to turn 1.
 
 Not verified: none of this ran in a VM; tests check the files and the variable the daemon
 sends. A project image or a custom image gets no note.
+
+## 40. Session panel: Auto effort, subagents, turn colours and cost (6 December 2026)
+
+1. Open a run and look at the right panel. Expected: its margin is the same on the left and
+   the right, about twice the sidebar's.
+2. Start a Claude Code run with model Auto. Expected: the model reads "Auto · <model>" once
+   chosen; Effort reads "Auto", has no menu, and the model name stands small beside it.
+3. Start a run with a chosen model and effort. Expected: the effort menu works as before, with
+   the model name beside the bar.
+4. Ask the agent to give two searches to subagents. Expected: a Subagents group appears with
+   one row each: name, a dot that is coloured while it runs, the effort bar and the model.
+5. Look at Tokens. Expected: the session bar with its four-part legend, then "By turn": one bar
+   with a colour per turn, the cost at API prices, and a short list of the newest turns.
+
+Not verified: none of this ran in a VM; tests check the price table, the subagent rows from
+recorded events, and the panel render.
+
+## 41. Timeline and Network show the newest turn first (6 December 2026)
+
+1. Open a run with many turns, tab Timeline. Expected: only the newest turn, under its "Turn N"
+   line. Scroll to the end. Expected: "Loading the turn before…" shows, then the turn before
+   appears below its own "Turn N" line.
+2. The same on the Network tab: rows grouped under "Turn N" lines, one turn at first, the next
+   on reaching the end.
+3. Click a mark of an older turn in the lanes. Expected: the list opens down to that turn and
+   scrolls to the row.
+4. Drag a span on the lanes. Expected: every row of the span shows, with no paging.
+5. A long run scrolls smoothly in both tabs.
+
+Not verified: smoothness on a very long real run; tests check the paging rules only.

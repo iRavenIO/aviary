@@ -151,6 +151,7 @@ struct RunTimelineTab: View {
         let row =
             model.rows.filter { $0.id >= id }.min { $0.id < $1.id } ?? model.rows.first
         guard let row else { return }
+        model.reveal(rowId: row.id)
         scrollRequest = ScrollRequest(
             id: TimelineItem.rowKey(row.id), serial: (scrollRequest?.serial ?? 0) + 1)
     }
@@ -229,13 +230,16 @@ struct RunTimelineTab: View {
         } else {
             // Newest first (ruling L13): the list follows at the top, and the note of the
             // dropped oldest events stands at the bottom, the oldest end.
-            let repeated = TimeRail.repeatedTimes(model.rows.map { (id: $0.id, time: $0.time) })
+            let repeated = TimeRail.repeatedTimes(model.shownItems.compactMap {
+                if case .row(let row) = $0 { return (id: row.id, time: row.time) }
+                return nil
+            })
             FollowingList(
                 newestId: model.rows.first?.id, newCount: model.newEventCount,
                 scrollRequest: scrollRequest, follows: trace.timeRange == nil,
                 onFollowing: { model.setFollowing($0) },
                 content: {
-                    ForEach(model.items) { item in
+                    ForEach(model.shownItems) { item in
                         switch item {
                         case .divider(let turn):
                             TurnDivider(turn: turn)
@@ -247,7 +251,12 @@ struct RunTimelineTab: View {
                                 onSelectTurn: row.turn.map { turn in { selectTurn(turn) } })
                         }
                     }
-                    if model.droppedCount > 0 {
+                    if model.hasMoreTurns {
+                        // The list is lazy, so this line is made only when the person scrolls
+                        // to the end; then the turn before is added below.
+                        OlderTurnLine()
+                            .onAppear { model.showOlderTurn() }
+                    } else if model.droppedCount > 0 {
                         Text(EventTabText.dropped(model.droppedCount, noun: "events"))
                             .avStyle("caption")
                             .foregroundStyle(Color.av.textTertiary)
