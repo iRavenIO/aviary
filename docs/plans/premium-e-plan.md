@@ -575,3 +575,10 @@ validates `ConfigureRun.mountPath` (E4a reuses that check for `configureSession`
   test that `GuestChannels` refuses `sessionCleaned` from a run VM.
 - E8 checks the agent id format of `CustomImageTypes.swift` against the agent definitions.
 - A session VM has no Rosetta (E4c). Recorded as a known limit for the owner's test.
+- `ProjectSettings.swift` is in `daemon/aviaryd/Daemon/Service/`. Builds run in
+  `images/.building/<build-id>/`.
+- Open after E5, for E4e: a run on a custom image shows "base image" in its banner (its
+  version is nil); show the custom version and tag. A crash between the install and the row
+  insert leaves a custom image folder with no row; the restart sweep must remove such a
+  folder and must keep every folder that has a row. E8 checks both.
+- The project path of a custom image must equal the project's root folder exactly.

@@ -40,11 +40,17 @@ public struct ImageStore: Sendable {
     /// The `path` of a base image version: `images/base/<base-id>`.
     public static func relativePath(of id: BaseImageID) -> String { "images/base/\(id.rawValue)" }
 
+    /// The `path` of a custom image version: `images/custom/<cimg-id>` (premium plan, phase E).
+    public static func relativePath(of id: CustomImageID) -> String {
+        "images/custom/\(id.rawValue)"
+    }
+
     /// The `path` of any image version.
     public static func relativePath(of id: AnyImageID) -> String {
         switch id {
         case .golden(let id): relativePath(of: id)
         case .base(let id): relativePath(of: id)
+        case .custom(let id): relativePath(of: id)
         }
     }
 
@@ -53,14 +59,23 @@ public struct ImageStore: Sendable {
         switch id {
         case .golden(let id): folder.projectImageFolder(id)
         case .base(let id): folder.baseImageFolder(id)
+        case .custom(let id): folder.customImageFolder(id)
         }
     }
 
     /// The folder of `image`. Refuses a `path` that leaves the data folder or does not belong
     /// to the image's own id, so a damaged row can never point a boot or a delete elsewhere.
+    /// An `images` row is a base or a project image: a row with a custom image id is refused,
+    /// so base or project retention can never reach `images/custom/`.
     public func versionFolder(of image: Image) throws(AviaryError) -> URL {
         guard let id = AnyImageID(rawValue: image.id) else {
             throw AviaryError(.invalidState, message: "\"\(image.id)\" is not an image id.")
+        }
+        if case .custom = id {
+            throw AviaryError(
+                .invalidState,
+                message: "The image row \(image.id) has the id of a golden image, which no image "
+                    + "row may have.")
         }
         guard image.path == Self.relativePath(of: id) else {
             throw AviaryError(

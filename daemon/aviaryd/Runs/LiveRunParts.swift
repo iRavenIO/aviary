@@ -737,6 +737,7 @@ public struct LiveRunImages: RunImageSource {
     private let pollInterval: Duration
     private let base: RunBaseImages?
     private let failedBases: FailedBaseBuilds
+    private let customImages: CustomImageStore?
 
     /// The base image part of a run start (ruling K2): what the daemon would build now, and
     /// the build of a base, both by agent id and base definition.
@@ -765,6 +766,8 @@ public struct LiveRunImages: RunImageSource {
     ///     and the progress sink. It returns when the build has ended.
     ///   - base: builds a missing or out of date base before the run chooses its image. Nil
     ///     keeps the earlier behaviour: a missing base fails the run.
+    ///   - customImages: the golden images a person prepared by hand (premium plan, phase E).
+    ///     Nil: no run uses one.
     public init(
         store: ImageStore, database: AviaryDatabase, guest: GuestBinary,
         build:
@@ -772,6 +775,7 @@ public struct LiveRunImages: RunImageSource {
                 String, String, Bool, @escaping @Sendable (String) -> Void
             ) async throws(AviaryError) -> Void,
         base: RunBaseImages? = nil, failedBases: FailedBaseBuilds = FailedBaseBuilds(),
+        customImages: CustomImageStore? = nil,
         now: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
@@ -784,30 +788,90 @@ public struct LiveRunImages: RunImageSource {
         self.build = build
         self.base = base
         self.failedBases = failedBases
+        self.customImages = customImages
         self.now = now
         self.sleep = sleep
         self.pollInterval = pollInterval
     }
 
+    /// The order of premium plan, phase E, 1.13: the run's golden image tag, the pin, the
+    /// stored golden image choice, then the project image or the base (spec 8.6). A golden image
+    /// made for another folder is skipped; the boot that follows carries that one line.
     public func choose(
         projectId: String, agentId: String, settings values: RunImageSettings
     ) async throws(AviaryError) -> RunImageDecision {
+        var note: String?
+        if let tag = values.imageTag {
+            switch try await customPick(projectId: projectId, agentId: agentId, tag: tag) {
+            case .use(let image, let disk): return Self.boot(image, disk: disk)
+            case .fail(let message): return .fail(message)
+            case .skipped(let line): note = line
+            case .none: break
+            }
+        }
         if let pin = values.pinnedVersion {
-            return try await pinned(projectId: projectId, agentId: agentId, version: pin)
+            return Self.noted(
+                try await pinned(projectId: projectId, agentId: agentId, version: pin), note)
+        }
+        if values.imageTag == nil {
+            switch try await customPick(projectId: projectId, agentId: agentId, tag: nil) {
+            case .use(let image, let disk): return Self.boot(image, disk: disk)
+            case .fail(let message): return .fail(message)
+            case .skipped(let line): note = line
+            case .none: break
+            }
         }
         switch try await baseNeed(agentId: agentId, settings: values) {
         case .missing:
             // Review 1, L5: a project image that can boot does not need its base now.
             let plain = try await plainChoice(
                 projectId: projectId, agentId: agentId, settings: values)
-            if case .boot = plain { return plain }
+            if case .boot = plain { return Self.noted(plain, note) }
             return .wait(startBuild: true, reason: Self.buildingMissingBase)
         case .outOfDate:
             return .wait(startBuild: true, reason: Self.buildingOutOfDateBase)
         case .none:
             break
         }
-        return try await plainChoice(projectId: projectId, agentId: agentId, settings: values)
+        return Self.noted(
+            try await plainChoice(projectId: projectId, agentId: agentId, settings: values), note)
+    }
+
+    /// The golden image of 1.13 steps 1 and 3, with the project's current canonical root for
+    /// the path check of 1.7. A project with no row or a root that no longer resolves gets a
+    /// path no image records, so its golden images are skipped.
+    private func customPick(
+        projectId: String, agentId: String, tag: String?
+    ) async throws(AviaryError) -> CustomImagePick {
+        guard let customImages else {
+            if let tag {
+                return .fail("No golden image has the tag \(tag) for this project and agent.")
+            }
+            return .none
+        }
+        let recorded: Project?
+        do {
+            recorded = try await database.read { db in try db.project(id: projectId) }
+        } catch {
+            throw AviaryError(.internal, message: "The project could not be read: \(error)")
+        }
+        let path = recorded.flatMap { CustomImageStore.canonicalPath($0.path) } ?? ""
+        return try await customImages.choose(
+            project: CustomImageProject(id: projectId, path: path), agentId: agentId, tag: tag)
+    }
+
+    /// The decision to boot a golden image. It has no whole-number version.
+    private static func boot(_ image: CustomImage, disk: URL) -> RunImageDecision {
+        .boot(
+            RunImage(id: .custom(image.id), version: nil, digest: image.digest, disk: disk),
+            warning: nil)
+    }
+
+    /// `decision` with `note` added to the warning of a boot. Other decisions carry their own
+    /// message.
+    static func noted(_ decision: RunImageDecision, _ note: String?) -> RunImageDecision {
+        guard let note, case .boot(let image, let warning) = decision else { return decision }
+        return .boot(image, warning: warning.map { "\(note) \($0)" } ?? note)
     }
 
     /// The trigger a base build that a run start began records, so the build history tells it
@@ -902,6 +966,17 @@ public struct LiveRunImages: RunImageSource {
     }
 
     public func isUsable(_ image: RunImage) async -> Bool {
+        if case .custom(let id) = image.id {
+            guard let customImages else { return false }
+            let row: CustomImage?
+            do {
+                row = try await database.read { try $0.customImage(id: id) }
+            } catch {
+                return true
+            }
+            guard let row, row.state == .ready else { return false }
+            return customImages.hasDisk(row)
+        }
         let id = image.id.rawValue
         let row: Image?
         do {
@@ -1024,6 +1099,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         let memoryBytes = try Self.bytes(of: memory, limit: memoryLimit) ?? (8 << 30)
         var image = try await imageSettings(projectFolder)
         image.pinnedVersion = request.imageVersion ?? image.pinnedVersion
+        image.imageTag = request.imageTag?.rawValue ?? image.imageTag
         return FrozenRunConfig(
             profile: run.profile?.rawValue ?? "strict",
             filesystemMode: run.filesystem?.mode.flatMap { FilesystemMode(rawValue: $0.rawValue) }

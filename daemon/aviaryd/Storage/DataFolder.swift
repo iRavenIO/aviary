@@ -27,6 +27,9 @@ public struct DataFolder: Sendable, Equatable {
     public var baseImages: URL { images.appendingPathComponent("base", isDirectory: true) }
     public var projectImages: URL { images.appendingPathComponent("project", isDirectory: true) }
     public var buildingImages: URL { images.appendingPathComponent(".building", isDirectory: true) }
+    /// `images/custom/`: the golden images a person prepares by hand (premium plan, phase E,
+    /// 1.3). Made on the first install, not by `open`.
+    public var customImages: URL { images.appendingPathComponent("custom", isDirectory: true) }
     public var vms: URL { root.appendingPathComponent("vms", isDirectory: true) }
 
     public var runs: URL { root.appendingPathComponent("runs", isDirectory: true) }
@@ -69,6 +72,11 @@ public struct DataFolder: Sendable, Equatable {
     /// `images/project/<image-id>/`.
     public func projectImageFolder(_ id: ImageID) -> URL {
         projectImages.appendingPathComponent(id.rawValue, isDirectory: true)
+    }
+
+    /// `images/custom/<cimg-id>/`.
+    public func customImageFolder(_ id: CustomImageID) -> URL {
+        customImages.appendingPathComponent(id.rawValue, isDirectory: true)
     }
 
     /// `images/.building/<build-id>/`.

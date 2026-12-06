@@ -1603,6 +1603,15 @@ public final class BuildDriver: Sendable {
         for parent in [folder.projectImages, folder.baseImages] {
             for name in try Self.children(of: parent) {
                 guard let id = AnyImageID(rawValue: name) else { continue }
+                // A custom image (golden image) has no `images` row and its folder lives in
+                // `images/custom/`: never swept here. A name that does not belong in this
+                // parent maps to another folder and is skipped too (premium plan, phase E).
+                if case .custom = id { continue }
+                guard
+                    store.versionFolder(id).standardizedFileURL.path
+                        == parent.appendingPathComponent(name, isDirectory: true)
+                        .standardizedFileURL.path
+                else { continue }
                 let row = try await read("read image \(name)") { db in try db.image(id: name) }
                 if row == nil {
                     try DiskOps.deleteFolder(at: store.versionFolder(id))

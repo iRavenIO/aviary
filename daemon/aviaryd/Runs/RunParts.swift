@@ -123,15 +123,20 @@ public struct RunImageSettings: Sendable, Equatable {
     /// `images.autoRebuild`: when false, an out of date base is used as it is (ruling K2). A
     /// missing base is built either way.
     public var autoRebuild: Bool
+    /// The golden image tag the run asks for (premium plan, phase E, 1.13 step 1), when it asks
+    /// for one. It wins over the pin and the stored choice.
+    public var imageTag: String?
 
     public init(
         image: EffectiveImage? = nil, maxAgeDays: Int = ImageSettings.defaultMaxAgeDays,
-        pinnedVersion: Int? = nil, autoRebuild: Bool = ImageSettings.defaultAutoRebuild
+        pinnedVersion: Int? = nil, autoRebuild: Bool = ImageSettings.defaultAutoRebuild,
+        imageTag: String? = nil
     ) {
         self.image = image
         self.maxAgeDays = maxAgeDays
         self.pinnedVersion = pinnedVersion
         self.autoRebuild = autoRebuild
+        self.imageTag = imageTag
     }
 }
 

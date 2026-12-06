@@ -554,13 +554,16 @@ enum ProjectSettingRows {
         }
     }
 
-    /// Spec is silent: the image row's level. A run-level image is This run, a golden image is
-    /// the project's, a base image is the default.
+    /// Spec is silent: the image row's level. A run-level image is This run, a project image
+    /// or a golden image (custom image, premium plan, phase E) is the project's, a base image is
+    /// the default.
     static func imageLevel(_ run: Run) -> RunSettingLevel {
         let recorded = level(run.configOrigins, path: RunSettingKey.image.rawValue)
         if recorded == .run { return .run }
-        if case .golden? = run.imageId { return .project }
-        return .default
+        switch run.imageId {
+        case .golden?, .custom?: return .project
+        case .base?, nil: return .default
+        }
     }
 
     static func lookup(_ tree: RecordJSON?, _ steps: [String]) -> RecordJSON? {

@@ -220,18 +220,22 @@ public struct VMID: Sendable, Hashable, Comparable, Codable, CustomStringConvert
     }
 }
 
-/// An image reference: a Golden Image (`img_`) or a base image (`base_`), spec 8.9 and 8.2.
-/// A project without its own image section uses the base image itself, and a build VM boots
-/// from a clone of the base image, so both prefixes occur in one column.
+/// An image reference: a Golden Image (`img_`), a base image (`base_`), spec 8.9 and 8.2, or a
+/// custom image (`cimg_`, premium plan, phase E). A project without its own image section uses
+/// the base image itself, a build VM boots from a clone of the base image, and a run may boot
+/// a custom image, so all three prefixes occur in one column.
 public enum AnyImageID: Sendable, Hashable, Codable, CustomStringConvertible {
     case golden(ImageID)
     case base(BaseImageID)
+    case custom(CustomImageID)
 
     public init?(rawValue: String) {
         if let id = ImageID(rawValue: rawValue) {
             self = .golden(id)
         } else if let id = BaseImageID(rawValue: rawValue) {
             self = .base(id)
+        } else if let id = CustomImageID(rawValue: rawValue) {
+            self = .custom(id)
         } else {
             return nil
         }
@@ -241,6 +245,7 @@ public enum AnyImageID: Sendable, Hashable, Codable, CustomStringConvertible {
         switch self {
         case .golden(let id): return id.rawValue
         case .base(let id): return id.rawValue
+        case .custom(let id): return id.rawValue
         }
     }
 
@@ -252,7 +257,7 @@ public enum AnyImageID: Sendable, Hashable, Codable, CustomStringConvertible {
             throw DecodingError.dataCorrupted(
                 .init(
                     codingPath: decoder.codingPath,
-                    debugDescription: "Not an img_ or base_ id: \(text)"))
+                    debugDescription: "Not an img_, base_ or cimg_ id: \(text)"))
         }
         self = parsed
     }

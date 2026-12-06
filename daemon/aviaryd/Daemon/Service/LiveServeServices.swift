@@ -349,7 +349,10 @@ enum LiveServeServices {
                 hookSet: { try resources.hookSetSettings(agent: $0, set: $1) }),
             images: LiveRunImages(
                 store: ImageStore(folder: setup.folder), database: database, guest: guest,
-                build: build, base: runBase, failedBases: failedBases),
+                build: build, base: runBase, failedBases: failedBases,
+                customImages: CustomImageStore(
+                    folder: setup.folder, database: database,
+                    findProject: { ProjectLookup.find(folder: $0, in: loader.load())?.projectID })),
             workspaces: workspaces,
             vms: LiveRunVMHost(manager: live.manager),
             // Ruling T4: the terminal is recorded to `runs/<run-id>/terminal.cast`.
