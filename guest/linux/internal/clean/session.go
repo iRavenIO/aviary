@@ -29,9 +29,11 @@ var credentialNames = []string{
 // sshKeyPrefix names the private keys in a home's .ssh folder.
 const sshKeyPrefix = "id_"
 
-// adminGroups give sudo rights on Debian and Ubuntu (sudo, admin) and on other
-// systems (wheel).
-var adminGroups = []string{"sudo", "admin", "wheel"}
+// adminGroups are as good as root: they give sudo rights on Debian and Ubuntu
+// (sudo, admin) and on other systems (wheel), or root through a daemon or a
+// device (docker, lxd, disk, kmem), or the password hashes (shadow). A group
+// with gid 0 counts as well.
+var adminGroups = []string{"root", "sudo", "admin", "wheel", "docker", "lxd", "disk", "shadow", "kmem"}
 
 // The account files the check reads.
 const (
@@ -138,23 +140,43 @@ func (c *Cleaner) privilegeFault() (string, error) {
 		}
 	}
 
+	if agentGID == "0" {
+		return fmt.Sprintf("the primary group of %s has gid 0", AgentUser), nil
+	}
+
 	group, err := c.readLines(groupPath)
 	if err != nil {
 		return "", err
 	}
+	// agentGroups holds every group AgentUser is in, as "%name" and "%#gid".
+	agentGroups := map[string]bool{}
+	if agentGID != "" {
+		agentGroups["%#"+agentGID] = true
+	}
 	for _, line := range group {
 		f := strings.Split(line, ":")
-		if len(f) < 4 || !slices.Contains(adminGroups, f[0]) {
+		if len(f) < 4 {
 			continue
 		}
-		if agentGID != "" && f[2] == agentGID {
-			return fmt.Sprintf("the group %s is the primary group of %s", f[0], AgentUser), nil
-		}
-		for _, member := range strings.Split(f[3], ",") {
-			if strings.TrimSpace(member) == AgentUser {
-				return fmt.Sprintf("%s is in the group %s", AgentUser, f[0]), nil
+		primary := agentGID != "" && f[2] == agentGID
+		member := primary
+		for _, m := range strings.Split(f[3], ",") {
+			if strings.TrimSpace(m) == AgentUser {
+				member = true
 			}
 		}
+		if !member {
+			continue
+		}
+		agentGroups["%"+f[0]] = true
+		agentGroups["%#"+f[2]] = true
+		if !slices.Contains(adminGroups, f[0]) && f[2] != "0" {
+			continue
+		}
+		if primary {
+			return fmt.Sprintf("the group %s is the primary group of %s", f[0], AgentUser), nil
+		}
+		return fmt.Sprintf("%s is in the group %s", AgentUser, f[0]), nil
 	}
 
 	files := []string{sudoersPath}
@@ -171,7 +193,10 @@ func (c *Cleaner) privilegeFault() (string, error) {
 			return "", err
 		}
 		for _, line := range lines {
-			if sudoersNamesAgent(line, agentUID, agentGID) {
+			if includesOutside(line) {
+				return fmt.Sprintf("%s includes a path outside %s", f, sudoersDPath), nil
+			}
+			if sudoersNamesAgent(line, agentUID, agentGroups) {
 				return fmt.Sprintf("%s names %s", f, AgentUser), nil
 			}
 		}
@@ -179,12 +204,45 @@ func (c *Cleaner) privilegeFault() (string, error) {
 	return "", nil
 }
 
-// sudoersNamesAgent is true when a sudoers line names AgentUser, its group
-// (by name or gid), its uid, or gives a rule to ALL users. It is wide on purpose: a line it
-// cannot tell apart refuses the seal, which the person can fix in the shell.
-func sudoersNamesAgent(line, agentUID, agentGID string) bool {
+// includesOutside is true for an include directive ("#include", "@include",
+// "#includedir", "@includedir") that names anything but /etc/sudoers.d or a
+// file directly in it. The check reads only /etc/sudoers and /etc/sudoers.d,
+// so a rule in any other file would go unseen; such a directive refuses the
+// seal. A relative path or a "%h" escape is refused as well.
+func includesOutside(line string) bool {
+	fields := strings.Fields(line)
+	if len(fields) == 0 {
+		return false
+	}
+	dir := false
+	switch fields[0] {
+	case "#include", "@include":
+	case "#includedir", "@includedir":
+		dir = true
+	default:
+		return false
+	}
+	if len(fields) != 2 {
+		return true
+	}
+	target := strings.Trim(fields[1], "\"")
+	if !strings.HasPrefix(target, "/") || strings.Contains(target, "%") || path.Clean(target) != target {
+		return true
+	}
+	if dir {
+		return target != sudoersDPath
+	}
+	return path.Dir(target) != sudoersDPath
+}
+
+// sudoersNamesAgent is true when a sudoers line names AgentUser, its uid, any
+// group it is in (by name or gid, as "%name", "%#gid", "%:name" or "%:#gid"),
+// or gives a rule to ALL users. agentGroups holds "%name" and "%#gid" keys. It
+// is wide on purpose: a line it cannot tell apart refuses the seal, which the
+// person can fix in the shell.
+func sudoersNamesAgent(line, agentUID string, agentGroups map[string]bool) bool {
 	line = strings.TrimSpace(line)
-	// #include and #includedir are directives, not comments; they name files,
+	// Include directives are checked by includesOutside; they name files,
 	// not users. Any other '#' starts a comment, except "#<uid>" as a user.
 	if strings.HasPrefix(line, "#include") || strings.HasPrefix(line, "@include") {
 		return false
@@ -192,6 +250,9 @@ func sudoersNamesAgent(line, agentUID, agentGID string) bool {
 	if i := commentStart(line); i >= 0 {
 		line = line[:i]
 	}
+	// "%:name" and "%:#gid" are non-Unix groups; read them as "%name" and
+	// "%#gid" so the split at ':' below keeps them whole.
+	line = strings.ReplaceAll(line, "%:", "%")
 	tokens := strings.FieldsFunc(line, func(r rune) bool {
 		return r == ' ' || r == '\t' || r == ',' || r == '=' || r == ':' || r == '(' || r == ')' || r == '!'
 	})
@@ -205,7 +266,10 @@ func sudoersNamesAgent(line, agentUID, agentGID string) bool {
 		if t == AgentUser || t == "%"+AgentUser {
 			return true
 		}
-		if (agentUID != "" && t == "#"+agentUID) || (agentGID != "" && t == "%#"+agentGID) {
+		if agentUID != "" && t == "#"+agentUID {
+			return true
+		}
+		if agentGroups[t] {
 			return true
 		}
 	}

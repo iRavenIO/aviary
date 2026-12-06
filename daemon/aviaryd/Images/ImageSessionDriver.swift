@@ -257,6 +257,9 @@ public final class ImageSessionDriver: Sendable {
     /// turn while a build runs.
     public func start(_ plan: ImageSessionPlan) async throws(AviaryError) -> BuildID {
         try await check(plan)
+        if plan.mode == .new, let tag = plan.tag {
+            try await store.checkTagFree(tag, projectId: plan.project.id, agentId: plan.agentId)
+        }
         try FreeSpace.checkBuild(freeBytes: try freeBytes())
         let id = newBuildID()
         let session = Session(id: id, plan: plan, now: clock.now())
@@ -343,7 +346,12 @@ public final class ImageSessionDriver: Sendable {
         do throws(AviaryError) {
             try FreeSpace.checkBuild(freeBytes: try freeBytes())
             try gateways.register(plan.network, build: id)
-            guard session.markRegistered() else { return }
+            // A session that ended between the register and the mark did not release the plan,
+            // since `end` saw no mark: it is released here.
+            guard session.markRegistered() else {
+                await gateways.release(build: id)
+                return
+            }
             let share = try await workspace.share(projectRoot: plan.project.path)
             opened = share
             let profile = BuildVMProfile.small
@@ -480,6 +488,12 @@ public final class ImageSessionDriver: Sendable {
                 message: "This project and agent already have \(CustomImage.maxVersionsPerAgent) "
                     + "golden images. Delete one before you create another.")
         }
+        // A New takes the tag of this Create or of the plan; an Edit keeps its series' tag.
+        let finalTag = plan.mode == .edit ? plan.source?.tag : (tag ?? plan.tag)
+        if plan.mode == .new, let finalTag {
+            try await store.checkTagFree(
+                finalTag, projectId: plan.project.id, agentId: plan.agentId)
+        }
         // Step 2: shells close, the guest unmounts the copy, cleans and checks.
         let cleaned: SessionCleaned
         if let earlier = session.cleaned {
@@ -519,8 +533,9 @@ public final class ImageSessionDriver: Sendable {
         }
         // Steps 3 to 5 run where a cancel does not reach.
         sealed = true
-        session.beginSeal()
-        let finalTag = plan.mode == .edit ? plan.source?.tag : (tag ?? plan.tag)
+        guard session.beginSeal() else {
+            throw AviaryError(.invalidState, message: "The image session has ended.")
+        }
         let result = await Task { () async -> Result<CreateCustomImageReply, AviaryError> in
             do throws(AviaryError) {
                 return .success(
@@ -612,14 +627,25 @@ public final class ImageSessionDriver: Sendable {
             throw AviaryError(
                 .invalidState, message: "The golden image is being saved. Wait for it to end.")
         }
-        await end(session, .failed, "The image session was cancelled. Nothing was saved.")
+        await end(
+            session, .failed, "The image session was cancelled. Nothing was saved.",
+            unlessSealing: true)
+        guard session.isEnded else {
+            throw AviaryError(
+                .invalidState, message: "The golden image is being saved. Wait for it to end.")
+        }
     }
 
-    /// Ends every open session: the daemon stops (section 1.9).
+    /// Ends every open session: the daemon stops (section 1.9). A session whose golden image is
+    /// being sealed is not stopped: its seal ends it (installed or failed), and this waits for
+    /// that end, so no folder is deleted and no queue turn goes back under a running seal.
     public func endAll() async {
         let open = registry.withLock { $0.sessions.values.filter { !$0.isEnded } }
         for session in open {
-            await end(session, .failed, "The image session ended because aviaryd stopped.")
+            await end(
+                session, .failed, "The image session ended because aviaryd stopped.",
+                unlessSealing: true)
+            await session.untilFinished()
         }
     }
 
@@ -649,15 +675,20 @@ public final class ImageSessionDriver: Sendable {
     }
 
     /// Ends `session` once, where a cancel does not reach: shells close, the VM stops, the share
-    /// and the build folder are deleted, the network plan and the queue's turn go back.
+    /// and the build folder are deleted, the network plan and the queue's turn go back. With
+    /// `unlessSealing` a session that is being sealed is left to its seal.
     private func end(
         _ session: Session, _ state: ImageSessionState, _ message: String?,
-        imageId: CustomImageID? = nil
+        imageId: CustomImageID? = nil, unlessSealing: Bool = false
     ) async {
         await Task {
-            guard let ended = session.end(state, message: message, imageId: imageId) else {
+            guard
+                let ended = session.end(
+                    state, message: message, imageId: imageId, unlessSealing: unlessSealing)
+            else {
                 return
             }
+            defer { session.finish() }
             for relay in ended.relays { relay.close() }
             ended.startup?.cancel()
             ended.idle?.cancel()
@@ -765,6 +796,9 @@ final class Session: Sendable {
         var creating = false
         var sealing = false
         var ended = false
+        /// The end's clean-up is done.
+        var finished = false
+        var finishWaiters: [CheckedContinuation<Void, Never>] = []
     }
 
     let id: BuildID
@@ -909,13 +943,46 @@ final class Session: Sendable {
         }
     }
 
-    /// Marks the seal as running: no cancel and no idle end from here on.
-    func beginSeal() { state.withLock { $0.sealing = true } }
-
-    /// Ends the session once. Nil when it had ended already.
-    func end(_ phase: ImageSessionState, message: String?, imageId: CustomImageID?) -> Ended? {
+    /// Marks the seal as running: no cancel, no idle end and no daemon-stop end from here on.
+    /// False when the session ended meanwhile.
+    func beginSeal() -> Bool {
         state.withLock { state in
-            guard !state.ended else { return nil }
+            guard !state.ended else { return false }
+            state.sealing = true
+            return true
+        }
+    }
+
+    /// Records that the end's clean-up is done and wakes `untilFinished`.
+    func finish() {
+        let waiters = state.withLock { state in
+            state.finished = true
+            defer { state.finishWaiters = [] }
+            return state.finishWaiters
+        }
+        for waiter in waiters { waiter.resume() }
+    }
+
+    /// Returns once the session has ended and its clean-up is done.
+    func untilFinished() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let done = state.withLock { state -> Bool in
+                if state.finished { return true }
+                state.finishWaiters.append(waiter)
+                return false
+            }
+            if done { waiter.resume() }
+        }
+    }
+
+    /// Ends the session once. Nil when it had ended already, or with `unlessSealing` when it is
+    /// being sealed (checked in the same step as the end, so a seal cannot start in between).
+    func end(
+        _ phase: ImageSessionState, message: String?, imageId: CustomImageID?,
+        unlessSealing: Bool = false
+    ) -> Ended? {
+        state.withLock { state in
+            guard !state.ended, !(unlessSealing && state.sealing) else { return nil }
             state.ended = true
             state.phase = phase
             state.message = message

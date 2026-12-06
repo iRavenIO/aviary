@@ -19,6 +19,55 @@ struct SessionScript: Sendable {
     var privilegeFault: String?
     var cleanFails = false
     var poweroff: BuildVMStop = .clean
+    /// When set, the guest answers `collectManifest` only once the gate opens.
+    var manifestGate: TestGate?
+}
+
+/// Holds whoever waits on it until `open`.
+final class TestGate: Sendable {
+    private let state = Mutex((open: false, waiters: [CheckedContinuation<Void, Never>]()))
+
+    func wait() async {
+        await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+            let go = state.withLock { state -> Bool in
+                if state.open { return true }
+                state.waiters.append(waiter)
+                return false
+            }
+            if go { waiter.resume() }
+        }
+    }
+
+    func open() {
+        let waiters = state.withLock { state in
+            state.open = true
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        for waiter in waiters { waiter.resume() }
+    }
+}
+
+/// Build gateways that keep the plans registered now and run a hook inside `register`.
+final class SessionGateways: BuildGateways {
+    private let state = Mutex(
+        (plans: Set<BuildID>(), onRegister: (@Sendable (BuildID) -> Void)?.none))
+
+    var plans: Set<BuildID> { state.withLock { $0.plans } }
+    func onRegister(_ hook: @escaping @Sendable (BuildID) -> Void) {
+        state.withLock { $0.onRegister = hook }
+    }
+
+    func register(_ policy: BuildNetworkPolicy, build: BuildID) throws(AviaryError) {
+        let hook = state.withLock { state in
+            state.plans.insert(build)
+            return state.onRegister
+        }
+        hook?(build)
+    }
+    func caCertificate(build: BuildID) throws(AviaryError) -> String? { nil }
+    func stoppedMessage(build: BuildID) -> String? { nil }
+    func release(build: BuildID) async { state.withLock { _ = $0.plans.remove(build) } }
 }
 
 /// A shell connection that echoes nothing and ends on close.
@@ -73,6 +122,7 @@ final class FakeSessionVM: ImageSessionVM {
                             foundFiles: script.foundFiles, privilegeFault: script.privilegeFault)))
             }
         case .collectManifest:
+            if let gate = script.manifestGate { await gate.wait() }
             continuation.yield(
                 .manifest(
                     GuestManifest(
@@ -180,6 +230,8 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
         let baseDisk: URL
         let driver: ImageSessionDriver
 
+        let gateways = SessionGateways()
+
         init(idleLimit: Duration = ImageSessionDriver.idleLimit) async throws {
             home = FileManager.default.temporaryDirectory
                 .appendingPathComponent("aviary-isess-\(UUID().uuidString)", isDirectory: true)
@@ -206,7 +258,7 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
             driver = ImageSessionDriver(
                 folder: folder, store: store, host: host,
                 workspace: FakeSessionWorkspace(folder: folder), queue: queue,
-                freeBytes: free.function, clock: clock, idleLimit: idleLimit)
+                gateways: gateways, freeBytes: free.function, clock: clock, idleLimit: idleLimit)
         }
 
         func plan(tag: String? = "web") -> ImageSessionPlan {
@@ -219,9 +271,11 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
         }
 
         /// Starts a session and waits until it is ready.
-        func ready(_ script: SessionScript = SessionScript()) async throws -> BuildID {
+        func ready(_ script: SessionScript = SessionScript(), plan: ImageSessionPlan? = nil)
+            async throws -> BuildID
+        {
             host.set(script)
-            let id = try await driver.start(plan())
+            let id = try await driver.start(plan ?? self.plan())
             let driver = driver
             #expect(await eventually { (try? driver.status(id).state) == .ready })
             return id
@@ -509,5 +563,151 @@ struct FakeSessionWorkspace: ImageSessionWorkspace {
         #expect(await eventually { !exists(build) })
         let queue = h.queue
         #expect(await eventually { await queue.runningCount == 0 })
+    }
+
+    private static func isClean(_ message: HostControlMessage) -> Bool {
+        if case .cleanImage = message { true } else { false }
+    }
+
+    /// Security negative test (review S2): a tag another series holds refuses Create before the
+    /// guest clean, the hash and the install. The session stays ready, so another tag works.
+    @Test func aTakenTagRefusesCreateBeforeTheClean() async throws {
+        let h = try await Harness()
+        defer { Task { await h.remove() } }
+        let first = try await h.ready()
+        _ = try #require(try await h.driver.create(first, tag: nil, allowFoundFiles: false).imageId)
+        // The start refuses the taken tag too.
+        do {
+            _ = try await h.driver.start(h.plan())
+            Issue.record("A session started with a taken tag.")
+        } catch {
+            #expect(error.code == .conflict)
+        }
+        let id = try await h.ready(plan: h.plan(tag: nil))
+        let vm = try #require(h.host.last)
+        do {
+            _ = try await h.driver.create(id, tag: "web", allowFoundFiles: false)
+            Issue.record("Create sealed with a taken tag.")
+        } catch {
+            #expect(error.code == .conflict)
+        }
+        #expect(!vm.sent.contains(where: Self.isClean))
+        #expect(try h.driver.status(id).state == .ready)
+        #expect(!vm.stopped)
+        let reply = try await h.driver.create(id, tag: "api", allowFoundFiles: false)
+        #expect(reply.imageId != nil)
+        let tags = try await h.store.list(projectId: h.project.id, agentId: Self.agent)
+            .map(\.image.tag)
+        #expect(Set(tags) == ["web", "api"])
+    }
+
+    /// Security negative test (review S3): a daemon stop during a seal lets the seal finish. The
+    /// build folder is not deleted under it and the queue's turn goes back only after it.
+    @Test func endAllDuringASealLetsTheSealFinish() async throws {
+        let h = try await Harness()
+        defer { Task { await h.remove() } }
+        let gate = TestGate()
+        var script = SessionScript()
+        script.manifestGate = gate
+        let id = try await h.ready(script)
+        let vm = try #require(h.host.last)
+        let driver = h.driver
+        let create = Task { try await driver.create(id, tag: nil, allowFoundFiles: false) }
+        #expect(
+            await eventually {
+                vm.sent.contains { if case .collectManifest = $0 { true } else { false } }
+            })
+        let stop = Task { await driver.endAll() }
+        // Not a limit: room for an endAll that does not wait to stop the VM and delete the
+        // folder, which makes the seal fail. With the wait any timing passes.
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(exists(h.folder.buildFolder(id)))
+        #expect(!vm.stopped)
+        #expect(await h.queue.runningCount == 1)
+        gate.open()
+        let reply = try await create.value
+        await stop.value
+        let imageId = try #require(reply.imageId)
+        #expect(try h.driver.status(id).state == .done)
+        #expect(exists(h.folder.customImageFolder(imageId)))
+        let rows = try await h.store.list(projectId: h.project.id, agentId: Self.agent)
+        #expect(rows.map(\.image.id) == [imageId])
+        #expect(await h.queue.runningCount == 0)
+    }
+
+    /// Security negative test (review S4): a cancel between the gateway register and the mark
+    /// still releases the session's network plan.
+    @Test func aCancelRightAfterTheRegisterReleasesThePlan() async throws {
+        let h = try await Harness()
+        defer { Task { await h.remove() } }
+        let driver = h.driver
+        h.gateways.onRegister { id in
+            // The cancel runs to its end inside the register, before the mark.
+            let done = DispatchSemaphore(value: 0)
+            Task {
+                try? await driver.cancel(id)
+                done.signal()
+            }
+            done.wait()
+        }
+        let id = try await h.driver.start(h.plan())
+        #expect(await h.ended(id))
+        let gateways = h.gateways
+        #expect(await eventually { gateways.plans.isEmpty })
+        #expect(h.host.last == nil)
+        let queue = h.queue
+        #expect(await eventually { await queue.runningCount == 0 })
+    }
+
+    /// Security negative test: below the free-space threshold Create refuses before the guest
+    /// clean; nothing is saved and nothing is left behind.
+    @Test func aFullDiskRefusesCreateAndLeavesNothing() async throws {
+        let h = try await Harness()
+        defer { Task { await h.remove() } }
+        let id = try await h.ready()
+        let vm = try #require(h.host.last)
+        h.free.set(5 * gib)
+        await #expect(throws: AviaryError.self) {
+            _ = try await h.driver.create(id, tag: nil, allowFoundFiles: false)
+        }
+        #expect(!vm.sent.contains(where: Self.isClean))
+        #expect(try h.driver.status(id).state == .ready)
+        #expect(try await h.store.list(projectId: h.project.id, agentId: Self.agent).isEmpty)
+        let custom = h.folder.customImages.path
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: custom)) ?? [] == [])
+        try await h.driver.cancel(id)
+        #expect(!exists(h.folder.buildFolder(id)))
+    }
+
+    /// Security negative test: a golden image an open Edit session clones cannot be deleted.
+    @Test func anImageAnEditSessionUsesIsNotDeleted() async throws {
+        let h = try await Harness()
+        defer { Task { await h.remove() } }
+        let first = try await h.ready()
+        let imageId = try #require(
+            try await h.driver.create(first, tag: nil, allowFoundFiles: false).imageId)
+        let source = try #require(
+            try await h.store.list(projectId: h.project.id, agentId: Self.agent).first?.image)
+        var edit = h.plan()
+        edit.mode = .edit
+        edit.source = source
+        edit.startImage = .custom(imageId)
+        edit.sourceDisk = try h.store.disk(of: source)
+        let id = try await h.ready(plan: edit)
+        let driver = h.driver
+        let store = CustomImageStore(
+            folder: h.folder, database: h.database,
+            findProject: { [project = h.project] path in path == project.path ? project.id : nil },
+            sourceInUse: { driver.isSourceInUse($0) })
+        do {
+            try await store.delete(id: imageId)
+            Issue.record("A golden image an open session uses was deleted.")
+        } catch {
+            #expect(error.code == .conflict)
+        }
+        #expect(exists(h.folder.customImageFolder(imageId)))
+        try await h.driver.cancel(id)
+        try await store.delete(id: imageId)
+        #expect(!exists(h.folder.customImageFolder(imageId)))
     }
 }

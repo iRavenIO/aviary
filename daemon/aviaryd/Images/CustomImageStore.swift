@@ -224,6 +224,22 @@ public struct CustomImageStore: Sendable {
 
     // MARK: Tag
 
+    /// Throws `.conflict` when another series of the project and agent holds `tag` (1.6). A
+    /// session checks it before its Create changes anything; the insert checks it again in its
+    /// transaction, so a tag taken in between is still refused.
+    public func checkTagFree(_ tag: String, projectId: String, agentId: String)
+        async throws(AviaryError)
+    {
+        do {
+            try await database.read { db in
+                try db.requireCustomImageTagFree(
+                    tag, projectId: projectId, agentId: agentId, minor: nil)
+            }
+        } catch {
+            throw ImageStore.mapped(error, "check the tag")
+        }
+    }
+
     /// Renames the tag of the series of `id`; nil or empty removes it. The tag is checked before
     /// any SQL.
     public func renameTag(id: CustomImageID, newTag: String?) async throws(AviaryError) {

@@ -269,7 +269,8 @@ extension GRDB.Database {
                 row.patch = 1
             }
             if let tag = row.tag {
-                try requireTagFree(tag, projectId: row.projectId, agentId: row.agentId, minor: nil)
+                try requireCustomImageTagFree(
+                    tag, projectId: row.projectId, agentId: row.agentId, minor: nil)
             }
         case .edit:
             guard let sourceMinor else {
@@ -307,7 +308,7 @@ extension GRDB.Database {
             throw AviaryError(.notFound, message: "The golden image \(id) does not exist.")
         }
         if let tag {
-            try requireTagFree(
+            try requireCustomImageTagFree(
                 tag, projectId: image.projectId, agentId: image.agentId, minor: image.minor)
         }
         try execute(
@@ -379,7 +380,9 @@ extension GRDB.Database {
 
     /// Throws `.conflict` when a series other than `minor` of the project and agent holds the
     /// tag (1.6: a tag names one minor series).
-    private func requireTagFree(_ tag: String, projectId: String, agentId: String, minor: Int?)
+    public func requireCustomImageTagFree(
+        _ tag: String, projectId: String, agentId: String, minor: Int?
+    )
         throws
     {
         let taken =

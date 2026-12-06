@@ -1282,7 +1282,14 @@ Change:
 - In an image session the shell runs as `root` and no agent starts. Runs still use `agent`.
 - Before the seal the guest lists known credential files by path and checks that `agent` has
   no sudo and that no other user has uid 0. Found files block the save until the person
-  confirms; a sudo fault always blocks it.
+  confirms; a sudo fault always blocks it. The sudo check also refuses a sudoers rule for a
+  group `agent` is in, an include of a path outside `/etc/sudoers.d`, and membership of a
+  group as good as root (gid 0, `root`, `wheel`, `sudo`, `admin`, `docker`, `lxd`, `disk`,
+  `shadow`, `kmem`).
+- Because the session shell runs as `root`, these checks catch mistakes, not an attack from
+  inside the session: a process started in the session can undo them. The person who prepares
+  a golden image is trusted for its content, as for anything they ran in the session. The host
+  trusts a session for nothing else.
 - XPC protocol 26: `listCustomImages`, `startImageSession`, `imageSessionStatus`,
   `openImageSessionShell`, `createCustomImage`, `cancelImageSession`, `renameCustomImageTag`,
   `deleteCustomImage`, `setCustomImageChoice`; `StartRunRequest.imageTag`. The guest protocol

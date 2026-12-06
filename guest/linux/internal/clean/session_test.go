@@ -92,23 +92,47 @@ func TestSessionCheckFindsALinkWithoutFollowingIt(t *testing.T) {
 // Negative: each way the agent user can get root rights gives a fault.
 func TestSessionCheckPrivilegeFaults(t *testing.T) {
 	cases := map[string]struct{ file, text, want string }{
-		"sudo group":       {"/etc/group", "root:x:0:\nsudo:x:27:agent\nagent:x:1000:\n", "agent is in the group sudo"},
-		"admin group":      {"/etc/group", "admin:x:115:bob,agent\n", "agent is in the group admin"},
-		"wheel group":      {"/etc/group", "wheel:x:10: agent\n", "agent is in the group wheel"},
-		"primary group":    {"/etc/group", "sudo:x:1000:\n", "the group sudo is the primary group of agent"},
-		"sudoers.d line":   {"/etc/sudoers.d/agent", "agent ALL=(ALL) NOPASSWD: ALL\n", "/etc/sudoers.d/agent names agent"},
-		"sudoers line":     {"/etc/sudoers", cleanSudo + "agent ALL=(ALL) ALL\n", "/etc/sudoers names agent"},
-		"sudoers group":    {"/etc/sudoers.d/x", "%agent ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
-		"sudoers gid":      {"/etc/sudoers.d/x", "%#1000 ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
-		"sudoers uid":      {"/etc/sudoers.d/x", "#1000 ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
-		"sudoers alias":    {"/etc/sudoers.d/x", "User_Alias A = bob, agent\nA ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
-		"sudoers all":      {"/etc/sudoers.d/x", "ALL ALL=(ALL) NOPASSWD: ALL\n", "/etc/sudoers.d/x names agent"},
-		"second uid 0":     {"/etc/passwd", cleanPasswd + "toor:x:0:0::/root:/bin/bash\n", "the user toor has uid 0"},
-		"agent with uid 0": {"/etc/passwd", "root:x:0:0::/root:/bin/sh\nagent:x:0:0::/home/agent:/bin/sh\n", "the user agent has uid 0"},
+		"sudo group":             {"/etc/group", "root:x:0:\nsudo:x:27:agent\nagent:x:1000:\n", "agent is in the group sudo"},
+		"admin group":            {"/etc/group", "admin:x:115:bob,agent\n", "agent is in the group admin"},
+		"wheel group":            {"/etc/group", "wheel:x:10: agent\n", "agent is in the group wheel"},
+		"primary group":          {"/etc/group", "sudo:x:1000:\n", "the group sudo is the primary group of agent"},
+		"sudoers.d line":         {"/etc/sudoers.d/agent", "agent ALL=(ALL) NOPASSWD: ALL\n", "/etc/sudoers.d/agent names agent"},
+		"sudoers line":           {"/etc/sudoers", cleanSudo + "agent ALL=(ALL) ALL\n", "/etc/sudoers names agent"},
+		"sudoers group":          {"/etc/sudoers.d/x", "%agent ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
+		"sudoers gid":            {"/etc/sudoers.d/x", "%#1000 ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
+		"sudoers uid":            {"/etc/sudoers.d/x", "#1000 ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
+		"sudoers alias":          {"/etc/sudoers.d/x", "User_Alias A = bob, agent\nA ALL=(ALL) ALL\n", "/etc/sudoers.d/x names agent"},
+		"sudoers all":            {"/etc/sudoers.d/x", "ALL ALL=(ALL) NOPASSWD: ALL\n", "/etc/sudoers.d/x names agent"},
+		"second uid 0":           {"/etc/passwd", cleanPasswd + "toor:x:0:0::/root:/bin/bash\n", "the user toor has uid 0"},
+		"agent with uid 0":       {"/etc/passwd", "root:x:0:0::/root:/bin/sh\nagent:x:0:0::/home/agent:/bin/sh\n", "the user agent has uid 0"},
+		"primary gid 0":          {"/etc/passwd", "root:x:0:0::/root:/bin/sh\nagent:x:1000:0::/home/agent:/bin/sh\n", "the primary group of agent has gid 0"},
+		"docker group":           {"/etc/group", cleanGroup + "docker:x:999:agent\n", "agent is in the group docker"},
+		"lxd group":              {"/etc/group", cleanGroup + "lxd:x:998:bob,agent\n", "agent is in the group lxd"},
+		"disk group":             {"/etc/group", cleanGroup + "disk:x:6:agent\n", "agent is in the group disk"},
+		"shadow group":           {"/etc/group", cleanGroup + "shadow:x:42:agent\n", "agent is in the group shadow"},
+		"kmem group":             {"/etc/group", cleanGroup + "kmem:x:15:agent\n", "agent is in the group kmem"},
+		"root group":             {"/etc/group", "root:x:0:agent\nagent:x:1000:\n", "agent is in the group root"},
+		"gid 0 group":            {"/etc/group", cleanGroup + "boss:x:0:agent\n", "agent is in the group boss"},
+		"primary docker":         {"/etc/group", "docker:x:1000:\n", "the group docker is the primary group of agent"},
+		"sudoers own group":      {"/etc/sudoers.d/devs", "%devs ALL=(ALL) NOPASSWD:ALL\n", "/etc/sudoers.d/devs names agent"},
+		"sudoers own group gid":  {"/etc/sudoers.d/devs", "%#2000 ALL=(ALL) NOPASSWD:ALL\n", "/etc/sudoers.d/devs names agent"},
+		"sudoers non-unix group": {"/etc/sudoers.d/devs", "%:devs ALL=(ALL) ALL\n", "/etc/sudoers.d/devs names agent"},
+		"sudoers group in alias": {"/etc/sudoers.d/devs", "User_Alias D = bob, %devs\nD ALL=(ALL) ALL\n", "/etc/sudoers.d/devs names agent"},
+		"includedir outside":     {"/etc/sudoers.d/x", "#includedir /etc/agent\n", "/etc/sudoers.d/x includes a path outside /etc/sudoers.d"},
+		"at includedir outside":  {"/etc/sudoers", cleanSudo + "@includedir /etc/agent\n", "/etc/sudoers includes a path outside /etc/sudoers.d"},
+		"include outside":        {"/etc/sudoers.d/x", "#include /etc/agent/x\n", "/etc/sudoers.d/x includes a path outside /etc/sudoers.d"},
+		"at include outside":     {"/etc/sudoers.d/x", "@include \"/etc/agent\"\n", "/etc/sudoers.d/x includes a path outside /etc/sudoers.d"},
+		"include climbs out":     {"/etc/sudoers.d/x", "@include /etc/sudoers.d/../agent\n", "/etc/sudoers.d/x includes a path outside /etc/sudoers.d"},
+		"include relative":       {"/etc/sudoers", cleanSudo + "@include agent\n", "/etc/sudoers includes a path outside /etc/sudoers.d"},
+		"include host escape":    {"/etc/sudoers", cleanSudo + "@include /etc/sudoers.d/%h\n", "/etc/sudoers includes a path outside /etc/sudoers.d"},
+		"includedir subfolder":   {"/etc/sudoers", cleanSudo + "@includedir /etc/sudoers.d/more\n", "/etc/sudoers includes a path outside /etc/sudoers.d"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			root := sessionRoot(t)
+			// agent is in the plain group devs (gid 2000), which gives no
+			// rights by itself.
+			write(t, root, "/etc/group", cleanGroup+"devs:x:2000:bob,agent\n")
 			write(t, root, c.file, c.text)
 			if got := check(t, root); got.PrivilegeFault != c.want {
 				t.Fatalf("fault %q, want %q", got.PrivilegeFault, c.want)
@@ -119,8 +143,9 @@ func TestSessionCheckPrivilegeFaults(t *testing.T) {
 
 func TestSessionCheckSudoersCommentsAndOtherUsers(t *testing.T) {
 	root := sessionRoot(t)
-	write(t, root, "/etc/sudoers.d/x", "# agent ALL=(ALL) ALL\nbob ALL=(ALL) ALL # not agent\n#includedir /etc/agent\n")
-	write(t, root, "/etc/group", cleanGroup+"wheel:x:10:bob,agents\n")
+	write(t, root, "/etc/sudoers.d/x", "# agent ALL=(ALL) ALL\nbob ALL=(ALL) ALL # not agent\n"+
+		"#including is a comment\n@include /etc/sudoers.d/y\n%devs ALL=(ALL) ALL\n%#2000 ALL=(ALL) ALL\n")
+	write(t, root, "/etc/group", cleanGroup+"wheel:x:10:bob,agents\ndocker:x:999:bob\ndevs:x:2000:bob\nmine:x:3000:agent\n")
 	if got := check(t, root); got.PrivilegeFault != "" {
 		t.Fatalf("fault %q", got.PrivilegeFault)
 	}
