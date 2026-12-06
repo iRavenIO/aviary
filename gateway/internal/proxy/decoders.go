@@ -6,6 +6,7 @@ import (
 
 	"gitlab.com/koushamad/aviary/gateway/internal/anthropic"
 	"gitlab.com/koushamad/aviary/gateway/internal/httpcanon"
+	"gitlab.com/koushamad/aviary/gateway/internal/openai"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
@@ -49,6 +50,7 @@ type decodeCall interface {
 // run for it. A schema without an entry is never decoded.
 var decoderMakers = map[string]func(emit func(wire.Event)) decoder{
 	anthropic.Schema: func(emit func(wire.Event)) decoder { return anthropicDecoder{anthropic.NewAdapter(emit)} },
+	openai.Schema:    func(emit func(wire.Event)) decoder { return openaiDecoder{openai.NewAdapter(emit)} },
 }
 
 // decoderSet is the decoders of one run, keyed by schema id.
@@ -96,4 +98,12 @@ type anthropicDecoder struct{ anthropic.Adapter }
 
 func (a anthropicDecoder) Begin(info decodeInfo, at time.Time) decodeCall {
 	return a.Start(info.ContentLength, info.Encoded, info.Header, at)
+}
+
+// openaiDecoder fits the Responses adapter to the interface. It passes no
+// request header: the Responses decoder reads none.
+type openaiDecoder struct{ openai.Adapter }
+
+func (a openaiDecoder) Begin(info decodeInfo, at time.Time) decodeCall {
+	return a.Start(info.ContentLength, info.Encoded, at)
 }

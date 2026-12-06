@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"gitlab.com/koushamad/aviary/gateway/internal/anthropic"
 	"gitlab.com/koushamad/aviary/gateway/internal/httpcanon"
+	"gitlab.com/koushamad/aviary/gateway/internal/openai"
 	"gitlab.com/koushamad/aviary/gateway/internal/policy"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
@@ -66,17 +68,75 @@ func openAIMatches(host, method, path string) bool {
 func anyExchange(string, string, string) bool                      { return true }
 func newFake(match func(string, string, string) bool) *fakeDecoder { return &fakeDecoder{match: match} }
 
-// The registry names a decoder only for the Anthropic schema today.
+// The registry names a decoder for the Anthropic and the OpenAI schema.
 func TestDecoderRegistry(t *testing.T) {
 	set := newDecoderSet(func(wire.Event) {})
-	if len(set) != 1 {
+	if len(set) != 2 {
 		t.Fatalf("registry %v", set)
 	}
 	if _, ok := set[anthropic.Schema].(anthropicDecoder); !ok {
 		t.Fatalf("%s has no Anthropic decoder", anthropic.Schema)
 	}
+	if _, ok := set[openai.Schema].(openaiDecoder); !ok || openai.Schema != "openai-responses" {
+		t.Fatalf("%s has no Responses decoder", openai.Schema)
+	}
 	if set.pick(anthropic.Schema, anthropic.Host, "POST", "/v1/messages?beta=true") == nil {
 		t.Fatal("a Messages call under its schema is not decoded")
+	}
+	if _, ok := set.pick(openai.Schema, openai.Host, "POST", "/v1/responses").(openaiDecoder); !ok {
+		t.Fatal("a Responses call under its schema is not decoded")
+	}
+	if _, ok := set.pick("", openai.Host, "POST", "/v1/responses?x=1").(openaiDecoder); !ok {
+		t.Fatal("a Responses call of a rule without a schema is not decoded")
+	}
+}
+
+// The registered Responses decoder is never fed traffic of another host or
+// endpoint, whatever the rule's schema says.
+func TestOpenAIDecoderOnlyOnItsEndpoint(t *testing.T) {
+	set := newDecoderSet(func(wire.Event) {})
+	for name, c := range map[string][4]string{
+		"OpenAI schema on the Anthropic host":  {openai.Schema, "api.anthropic.com", "POST", "/v1/responses"},
+		"OpenAI schema on a look-alike host":   {openai.Schema, "api.openai.com.example.net", "POST", "/v1/responses"},
+		"OpenAI schema on another host":        {openai.Schema, "api.example.com", "POST", "/v1/responses"},
+		"OpenAI schema, Messages path":         {openai.Schema, "api.anthropic.com", "POST", "/v1/messages"},
+		"OpenAI schema, compact endpoint":      {openai.Schema, "api.openai.com", "POST", "/v1/responses/compact"},
+		"OpenAI schema, GET of a response":     {openai.Schema, "api.openai.com", "GET", "/v1/responses/resp_1"},
+		"OpenAI schema, files":                 {openai.Schema, "api.openai.com", "POST", "/v1/files"},
+		"no schema, Responses on another host": {"", "api.anthropic.com", "POST", "/v1/responses"},
+		"Anthropic schema on the OpenAI host":  {anthropic.Schema, "api.openai.com", "POST", "/v1/responses"},
+	} {
+		if d := set.pick(c[0], c[1], c[2], c[3]); d != nil {
+			t.Errorf("%s: decoded by %T", name, d)
+		}
+	}
+}
+
+// The Responses decoder gets no request header: an Authorization value in
+// the head of a call never reaches an event.
+func TestOpenAIDecoderGetsNoHeader(t *testing.T) {
+	const secret = "sk-proj-HEADERSECRET42"
+	var evs []wire.Event
+	set := newDecoderSet(func(e wire.Event) { evs = append(evs, e) })
+	d := set.pick(openai.Schema, openai.Host, "POST", "/v1/responses")
+	body := []byte(`{"tools":[1],"input":"hello"}`)
+	at := time.Unix(1_800_000_000, 0)
+	c := d.Begin(decodeInfo{ContentLength: int64(len(body)), Header: httpcanon.Header{
+		{Name: "authorization", Value: "Bearer " + secret}, {Name: "openai-organization", Value: secret},
+	}}, at)
+	c.RequestData(body, at)
+	c.RequestEnd(true, at)
+	c.ResponseHead(200, "text/event-stream", false, at)
+	c.ResponseData([]byte("data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"), at)
+	c.ResponseEnd(true, at)
+	c.Close()
+	if len(evs) != 2 || evs[0].Kind != wire.EventKindUser || evs[1].Kind != wire.EventKindContext {
+		t.Fatalf("events %+v", evs)
+	}
+	for _, e := range evs {
+		if strings.Contains(fmt.Sprintf("%+v", e), "HEADERSECRET") {
+			t.Fatalf("a header value reached an event: %+v", e)
+		}
 	}
 }
 
