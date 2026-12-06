@@ -2075,3 +2075,6 @@ Not verified by hand: the motion itself; the tests check that the pages still bu
 5. Inside the run ask "what does /etc/claude-code/CLAUDE.md say?". Expected: the sandbox note
    and the token habits, also without Auto.
 6. Sidebar: the raven at the top is clearly drawn, with thicker lines.
+7. Network page: open a host, click a request. Expected: "Loading the event." for a moment,
+   then the detail; never "no longer kept in memory". Aviary deletes no event unless you
+   delete its run.

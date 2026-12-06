@@ -28,7 +28,7 @@ struct BackgroundTaskSheet: View {
                 .task(id: found.blobIds) { await load(found.blobIds) }
             } else {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
-                    Text("This task is no longer kept in memory.")
+                    Text("This task was not found. Its run may have been deleted.")
                         .font(Font.av(Tokens.textStyle("body")))
                         .foregroundStyle(Color.av.textSecondary)
                     Button("Close", action: onClose)

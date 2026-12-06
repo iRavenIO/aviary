@@ -77,12 +77,19 @@ struct RunEventDetail: View {
                     tabs: [
                         DetailWindowTab(
                             id: "Details", title: "Details",
-                            blocks: [
-                                .message(title: nil, "This event is no longer kept in memory.")
-                            ], copyText: "")
+                            blocks: [.message(title: nil, missingText)], copyText: "")
                     ], onClose: onClose)
             }
         }
+    }
+
+    /// What the window says while the event is not in the feed (owner's request, 6 December
+    /// 2026): Aviary deletes no event by itself, so this is the load, a failure to read, or a
+    /// run the person deleted; never "no longer kept in memory".
+    private var missingText: String {
+        if let error = feed.errorText { return error }
+        if !feed.hasLoaded { return "Loading the event." }
+        return "This event was not found. Its run may have been deleted."
     }
 
     /// `ids` are in the visible order, newest first (ruling L13): Previous is the row above
