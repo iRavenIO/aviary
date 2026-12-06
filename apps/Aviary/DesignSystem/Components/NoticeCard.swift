@@ -63,7 +63,7 @@ public struct NoticeCard: View {
 #Preview("NoticeCard · Dark") {
     PreviewPanel(scheme: .dark) {
         NoticeCard(
-            title: "Preview build", message: "Use it only with projects you trust.",
+            title: "Open network", message: "A run has an open network.",
             symbol: "exclamationmark.triangle", tone: Color.av.relaxed)
     }
 }
@@ -71,7 +71,7 @@ public struct NoticeCard: View {
 #Preview("NoticeCard · Light") {
     PreviewPanel(scheme: .light) {
         NoticeCard(
-            title: "Preview build", message: "Use it only with projects you trust.",
+            title: "Open network", message: "A run has an open network.",
             symbol: "exclamationmark.triangle", tone: Color.av.relaxed)
     }
 }

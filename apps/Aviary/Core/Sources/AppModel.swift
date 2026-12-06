@@ -8,17 +8,24 @@ public protocol DaemonSupervising: Sendable {
     func start() async throws
     /// Boots the daemon out and refuses any later start.
     func shutdown() async throws
+    /// What launchd says about the daemon's job. It only reads.
+    func jobStatus() async -> DaemonJobStatus
+}
+
+extension DaemonSupervising {
+    /// A supervisor that cannot ask launchd counts the job as gone, so the app gives up at once.
+    public func jobStatus() async -> DaemonJobStatus { .notLoaded }
 }
 
 extension DaemonSupervisor: DaemonSupervising {}
 
 /// The state of the background service as the pages show it.
 public enum ServiceState: Sendable, Equatable {
-    /// The app is registering the daemon and waiting for it.
+    /// The app is registering the daemon, waiting for it or trying it again (`DaemonRetry`).
     case starting
     /// The daemon answers.
     case running(daemonVersion: String, protocolVersion: Int)
-    /// The daemon does not answer; the text says why.
+    /// The app gave up on the daemon (`DaemonRetry`); the text says why.
     case unreachable(String)
     /// The daemon was out while the app built the base image (ruling S8). Since ruling K2 the
     /// daemon builds the base itself and the app never sets this state; it stays because the
@@ -125,6 +132,10 @@ public final class AppModel {
     /// The golden images of the Images page (premium plan E6a).
     public let golden: GoldenImagesModel
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// When to give up on the daemon (owner's review of 6 December 2026).
+    @ObservationIgnored private var retry = DaemonRetry()
+    /// The pause before the next try while the daemon is away; nil uses the run interval.
+    @ObservationIgnored private var retryDelay: TimeInterval?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
     /// Set when a build the app started by itself failed or was refused: no other one starts
     /// by itself until the app starts again or the person presses the button (ruling K2).
@@ -211,6 +222,11 @@ public final class AppModel {
         let version =
             bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let contents = bundle.bundleURL.appendingPathComponent("Contents", isDirectory: true)
+        // B2: from a disk image or a translocated copy the app registers no service and writes
+        // nothing; Setup shows the sentence that asks to move it first.
+        if InstallLocation.needsMove(bundlePath: bundle.bundleURL.path) {
+            return refused(InstallLocation.dragSentence, home: home, version: version)
+        }
         let roots: PreviewRoots
         do {
             roots = try PreviewRoots.resolve(environment: environment, home: home)
@@ -362,13 +378,137 @@ public final class AppModel {
         } catch {
             // A build asked for meanwhile owns the state now and starts the polling itself.
             guard !closed, case .starting = service else { return }
-            service = .unreachable(unreachableText(error))
+            await daemonFailed(error)
             startPolling()
             return
         }
         guard !closed, case .starting = service else { return }
         await poll(images: true)
         startPolling()
+    }
+
+    /// "Try again" after the app gave up: registers the daemon again and starts over. It never
+    /// boots out a job that runs another copy's daemon (review S1): it says to quit that copy.
+    public func retryService() async {
+        guard let supervisor, started, !closed, !service.isRunning, service != .building else {
+            return
+        }
+        if case .loaded(_, let other?) = await supervisor.jobStatus() {
+            guard !closed, service != .building else { return }
+            retry.reset()
+            _ = retry.failed(job: .loaded(runs: nil, otherProgram: other))
+            retryDelay = nil
+            service = .unreachable(Self.otherCopyText(other))
+            return
+        }
+        retry.reset()
+        retryDelay = nil
+        service = .starting
+        do {
+            try await supervisor.start()
+        } catch {
+            guard !closed, case .starting = service else { return }
+            await daemonFailed(error)
+            startPolling()
+            return
+        }
+        guard !closed, case .starting = service else { return }
+        await poll(images: true)
+        startPolling()
+    }
+
+    /// Why an action that needs the daemon cannot run now; nil while the daemon answers.
+    public var serviceAwayReason: String? {
+        switch service {
+        case .running: nil
+        case .starting: "Aviary's background service is starting."
+        case .building: "Aviary is building the base image."
+        case .unreachable: "Aviary's background service is not running."
+        }
+    }
+
+    /// A try to reach the daemon failed. While launchd keeps the job and it does not exit
+    /// again and again, the app keeps trying (`.starting`); otherwise it gives up. `step` names
+    /// the call that failed after the daemon answered `hello` in the same poll: the daemon is
+    /// there, so no pause helps (review S2). Once the app gave up it stops asking launchd
+    /// until "Try again" (review S3).
+    private func daemonFailed(_ error: Error, afterHello step: String? = nil) async {
+        if retry.gaveUp {
+            guard !closed, service != .building else { return }
+            if case .unreachable = service { return }
+            service = .unreachable(unreachableText(error))
+            return
+        }
+        var refused = step != nil || !Self.isNoConnection(error)
+        var job = DaemonJobStatus.loaded(runs: nil, otherProgram: nil)
+        if case .otherCopy(let program)? = error as? SupervisorError {
+            // The supervisor found another copy's job and left it alone (review S1).
+            refused = false
+            job = .loaded(runs: nil, otherProgram: program)
+        } else if !refused {
+            job = await jobStatus()
+        }
+        guard !closed, service != .building else { return }
+        switch retry.failed(job: job, refused: refused) {
+        case .keepTrying(let delay):
+            retryDelay = delay
+            service = .starting
+        case .giveUp(let reason):
+            retryDelay = nil
+            service = .unreachable(giveUpText(reason, error: error, step: step))
+        }
+    }
+
+    private func jobStatus() async -> DaemonJobStatus {
+        await supervisor?.jobStatus() ?? .notLoaded
+    }
+
+    /// The unreachable message for `reason`.
+    private func giveUpText(_ reason: DaemonRetry.Reason, error: Error, step: String?) -> String {
+        switch reason {
+        case .otherCopy(let program):
+            return Self.otherCopyText(program)
+        case .tooManyTries:
+            return unreachableText(error)
+                + " Aviary stopped after \(DaemonRetry.attemptLimit) tries."
+        case .refused:
+            guard let step else { return unreachableText(error) }
+            return "The background service answered, but it could not \(step). "
+                + Self.describe(error)
+        case .notRegistered, .keepsExiting:
+            return unreachableText(error)
+        }
+    }
+
+    /// The message when another copy of Aviary owns the daemon's job (review S1).
+    static func otherCopyText(_ program: String) -> String {
+        "Another copy of Aviary runs the background service (\(program)). Quit that copy "
+            + "first, then choose Try again."
+    }
+
+    /// Whether `error` means the daemon could not be reached, so a pause may help. A refused
+    /// protocol version, a refusal with a reason, a folder that cannot be made and another
+    /// copy's job are answers: no pause helps them.
+    static func isNoConnection(_ error: Error) -> Bool {
+        if let error = error as? SupervisorError {
+            switch error {
+            case .daemonDidNotAnswer, .bootstrapFailed: return true
+            case .bootoutFailed, .files, .closed, .otherCopy: return false
+            }
+        }
+        // Every failure to reach the daemon is `.internal` (`DaemonConnection`); a daemon that
+        // answers with a refusal uses another code, as the protocol check does.
+        if let error = error as? AviaryError { return error.code == .internal }
+        return true
+    }
+
+    /// The daemon answered after it was away: the pages that hold an error read again.
+    private func daemonCameBack() async {
+        retry.reset()
+        retryDelay = nil
+        if activity.errorText != nil { await activity.refresh() }
+        if network.errorText != nil { await network.refresh() }
+        if golden.error != nil { await golden.load() }
     }
 
     /// The end of the app. Stops polling at once and finishes the bootout even when a poll is
@@ -395,7 +535,8 @@ public final class AppModel {
         pollTask = Task { [weak self] in
             var tick = 1
             while !Task.isCancelled {
-                await pause(interval)
+                // While the daemon is away the pause grows (`DaemonRetry`).
+                await pause(self?.retryDelay ?? interval)
                 guard !Task.isCancelled, let self else { return }
                 await self.poll(images: tick % self.imageEvery == 0)
                 tick += 1
@@ -417,16 +558,23 @@ public final class AppModel {
     private func poll(images withImages: Bool) async {
         guard canPoll else { return }
         updateFiles()
+        // The call in progress after a `hello` of this poll answered (review S2).
+        var step: String?
         do {
             var info: DaemonInfo?
-            if !service.isRunning { info = try await client.hello() }
+            if !service.isRunning {
+                info = try await client.hello()
+                step = "list the runs"
+            }
             let list = try await client.listRuns()
+            if step != nil { step = "list the images" }
             let pictures = withImages ? try await client.imageList() : nil
             guard canPoll else { return }
             if let info {
                 daemonInfo = info
                 service = .running(
                     daemonVersion: info.daemonVersion, protocolVersion: info.protocolVersion)
+                await daemonCameBack()
             }
             runs = list
             if let pictures {
@@ -436,7 +584,7 @@ public final class AppModel {
             }
         } catch {
             guard canPoll else { return }
-            service = .unreachable(unreachableText(error))
+            await daemonFailed(error, afterHello: step)
         }
     }
 
@@ -580,6 +728,17 @@ public final class AppModel {
         await waitForBaseBuild()
     }
 
+    /// The button of the base image picker (B3): makes `chosen` the agent whose base line the
+    /// pages follow, then builds its base image as `buildBase()` does.
+    public func buildBase(agentId chosen: String) async {
+        guard canPoll, service.isRunning else { return }
+        agentId = chosen
+        automaticBuildFailed = false
+        automaticBuildWaitsForCurrent = false
+        if buildTask == nil { startBuild(automatic: nil, agent: chosen) }
+        await waitForBaseBuild()
+    }
+
     /// The page text while the base is missing or out of date and the app does not build it
     /// by itself (ruling L8).
     public static let autoRebuildOffText = "Automatic rebuild is off (images.autoRebuild)."
@@ -620,8 +779,8 @@ public final class AppModel {
     }
 
     /// Asks the daemon for a build and follows it in `buildTask`.
-    private func startBuild(automatic: BaseImageState?) {
-        let agent = baseAgentId
+    private func startBuild(automatic: BaseImageState?, agent chosen: String? = nil) {
+        let agent = chosen ?? baseAgentId
         begin(automatic: automatic)
         buildTask = Task { [weak self] in
             guard let self else { return }
@@ -723,6 +882,7 @@ public final class AppModel {
             case .daemonDidNotAnswer: return "The background service did not answer in time."
             case .files(let text): return "Aviary could not prepare its folders. \(text)"
             case .closed: return "Aviary is closing."
+            case .otherCopy(let program): return otherCopyText(program)
             }
         }
         return "\(error)"

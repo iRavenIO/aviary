@@ -238,6 +238,9 @@ protocol AllowRuleAdding: Sendable {
     /// has checked that the run is Running.
     func setNetworkMode(_ mode: NetworkMode, run: Run) async throws(AviaryError)
         -> SetNetworkModeReply
+    /// The run's network mode now (amendment C61): the live gateway's mode, else the mode of
+    /// the last switch, else the mode the run started with. It never fails.
+    func networkMode(run: Run) async -> NetworkMode
     /// Saves the agent's permission setting in the run's project file (amendment C18).
     func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
         -> SetAgentPermissionsReply
@@ -254,6 +257,10 @@ protocol AllowRuleAdding: Sendable {
 }
 
 extension AllowRuleAdding {
+    /// The run's network mode now (amendment C61). A service without a gateway knows only the
+    /// mode the run started with.
+    func networkMode(run: Run) async -> NetworkMode { run.networkMode }
+
     /// A service without settings answers that they are not available.
     func runSettings(run: Run) async throws(AviaryError) -> RunSettingsReply {
         throw UnavailableAllow.settingsError

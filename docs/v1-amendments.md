@@ -1367,3 +1367,36 @@ work filled the list.
 field still decodes. The stored runs and the storage schema do not change.
 
 Known limits: search, filter and pin follow the newest run of a chain only.
+
+### C61. The preview notice shows only for an open network, and the window may be narrower than 1024 pt (C4; ruling S3 of the M6 plan; spec 4.5)
+
+Part 1. Amendment C4 and ruling S3 (`docs/plans/m6-plan.md`) said the preview does not keep the
+product's main security promise and must say so on its first screen. That rule is retired. The
+app no longer shows a "Preview build" notice all the time. The Dashboard shows an "Open network"
+notice only while an active run has an open network. The run's network mode decides: the mode of
+the configuration, `--net open`, or a live switch. The profile name decides only when a reply
+from an older daemon has no mode.
+
+Reason: commit a8c1818 put the gateway in every run path, and the VM gets only placeholders in
+place of keys. The review `docs/reviews/preview-banner-review.md` checked each path: the VM
+network device, run start and resume, keys in the guest, linked sign-in, both agents, base and
+golden builds, Debug builds and the preview root. Each one goes through the gateway or keeps the
+key on the host. The old words were false for the build that `make app` makes.
+
+`RunSummary` gets an optional `networkMode`, so the XPC protocol is now 28. The daemon fills it
+from the run's mode and the last live mode change. A reply without the field still decodes, and
+an unknown mode reads as absent. The stored runs and the storage schema do not change.
+
+Known limits that stay (review notes N1 to N4): `run.env` values pass to the guest as written;
+further folders and files given to a run may hold credential files; bypass hosts are raw tunnels
+with metadata records only; a Debug build accepts any XPC peer of the same user.
+
+Part 2. The main window's least width is 777 pt, not the 1024 pt of spec 4.5. The sidebar
+collapses to its rail of icons, and the run page narrows its run list or closes the older side,
+so the pages still fit. The numbers (`apps/Aviary/Features/Shell/SidebarLayout.swift`): the rail
+is 48 pt; the least page width is the panel (240 pt), a separator (1 pt) and the run's least
+width (488 pt: the tabs' 440 pt and three gaps of 16 pt), so 729 pt; 48 + 729 = 777 pt. The open
+sidebar is 220 pt and shows again once the window has room for it and the page.
+
+Reason: a fixed 1024 pt kept the window from a half-screen place on a small display, and the
+rail removes the need for it.

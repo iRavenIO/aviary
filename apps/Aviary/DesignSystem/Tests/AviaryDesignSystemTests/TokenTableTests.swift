@@ -72,6 +72,11 @@ private let fixtureMap: [(name: String, dark: String, light: String)] = [
 private let fixtureFrame:
     [(name: String, dark: String, darkAlpha: Double, light: String, lightAlpha: Double)] = [
         ("glow", "#6335C4", 0.30, "#5B2FC2", 0.07),
+        // The window's one ground (owner's review of 6 December 2026): Preen's `glowFaint`
+        // and `sidebarTint`, and its `dialogShadow` softened for cards.
+        ("glowFaint", "#8E5BEB", 0.10, "#58E4EF", 0.06),
+        ("sidebarTint", "#000000", 0.28, "#F4F3F8", 0.55),
+        ("cardShadow", "#000000", 0.35, "#000000", 0.08),
         ("edge", "#FFFFFF", 0.12, "#000000", 0.06),
         ("edgeFaint", "#FFFFFF", 0.03, "#000000", 0.02),
         ("rowHover", "#FFFFFF", 0.09, "#000000", 0.06),

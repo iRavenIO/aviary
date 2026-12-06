@@ -11,20 +11,21 @@ enum SetupWindowID {
     static let scene = "setup"
 }
 
-/// The Setup window (plan M6b, ruling P6): rows, each with a state mark, one sentence and
-/// the one action that completes it.
+/// The first-launch setup (plan M6b, ruling P6; owner's review of 6 December 2026, B2): one
+/// short flow of four steps. Each step shows its state (done, doing, or failed with the reason
+/// and "Try again"), one sentence and the one action that completes it. Nothing asks for an
+/// administrator password.
 struct SetupWindow: View {
     let model: SetupModel
     let navigation: AppNavigation
-    /// The credential step's ways: the same rows as Settings, so the setup command runs here.
+    /// The sign-in step's ways: the same rows as Settings, so the setup command runs here.
     @State private var credentials: CredentialsModel
     @State private var signIn: SignInSetupModel
     @Environment(\.openWindow) private var openWindow
-    @AppStorage(SetupModel.hideAtLaunchKey) private var hideAtLaunch = false
     /// "Check again" is running (G9: the button turns busy until the steps are read).
     @State private var checking = false
 
-    /// The sizes of Preen's first-launch look. Spec is silent: the raven's side.
+    /// Spec is silent: the raven's side.
     private enum Look {
         static let ravenSide = 64.0
     }
@@ -43,9 +44,11 @@ struct SetupWindow: View {
             content
         }
         .padding(Tokens.Spacing.contentPadding)
-        .frame(minWidth: 520, minHeight: 360, alignment: .topLeading)
+        .frame(minWidth: 520, minHeight: 420, alignment: .topLeading)
         .background(Color.av.bgWindow)
         .task {
+            // The window can open the main window from here on (B1).
+            MainWindowOpener.shared.action = { openWindow(id: AppWindow.main) }
             // Look again every few seconds while the window is open.
             while !Task.isCancelled {
                 await model.refresh()
@@ -55,7 +58,7 @@ struct SetupWindow: View {
         .task { await credentials.refresh() }
         // A typed token is not kept when the window closes.
         .onDisappear { credentials.discardForm() }
-        // The credential step shows the ways of the chosen agent.
+        // The sign-in step shows the ways of the chosen agent.
         .onChange(of: model.chosenAgentId) {
             credentials.discardForm()
             let made = model.makeCredentialsModel()
@@ -67,33 +70,32 @@ struct SetupWindow: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-            // Preen's first-launch look: the raven on top, the title and one sentence under it.
             VStack(spacing: Tokens.Spacing.s) {
                 RavenMark()
                     .frame(width: Look.ravenSide, height: Look.ravenSide)
                     .padding(.vertical, Tokens.Spacing.s)
-                Text("Setup").avStyle("title").foregroundStyle(Color.av.textPrimary)
+                    .accessibilityHidden(true)
+                Text("Set up Aviary").avStyle("title").foregroundStyle(Color.av.textPrimary)
                 Text(
                     model.allDone
                         ? "Everything is ready. You can start a run."
-                        : "These steps make a new Mac ready for the first run."
+                        : "Four short steps make this Mac ready for the first run."
                 )
                 .avStyle("caption").foregroundStyle(Color.av.textSecondary)
                 .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
-            // G9: the first check is still running, so the steps are not known yet.
-            if model.isChecking && model.credentials == nil && !model.credentialCheckFailed {
-                LoadingStateView(sentence: "Checking this Mac.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(model.steps.enumerated()), id: \.element.id) { index, step in
+                row(step, number: index + 1)
             }
-            ForEach(model.steps) { row($0) }
             HStack {
-                Toggle("Do not show at launch", isOn: $hideAtLaunch)
-                    .toggleStyle(.aviary)
                 Spacer()
                 Button("Check again") { checkAgain() }
                     .buttonStyle(.secondaryPill(busy: checking))
+                if model.allDone {
+                    Button("Open Aviary") { show(.runs) }
+                        .buttonStyle(.primaryPill)
+                }
             }
         }
     }
@@ -109,112 +111,139 @@ struct SetupWindow: View {
 
     /// The first step that is not done; its main action is the primary pill.
     private var currentStepId: SetupStepID? {
-        model.steps.first { !$0.done && !$0.blocked }?.id
+        model.steps.first { !$0.done }?.id
     }
-
-    private func isCurrent(_ step: SetupStep) -> Bool { step.id == currentStepId }
 
     private static func symbol(_ id: SetupStepID) -> String {
         switch id {
-        case .agent: "person.crop.circle"
         case .service: "gearshape.2"
-        case .baseImage: "shippingbox"
-        case .credential: "key"
         case .command: "terminal"
+        case .baseImage: "shippingbox"
+        case .signIn: "key"
         }
     }
 
     private static func tint(_ id: SetupStepID) -> CategoryTint {
         switch id {
-        case .agent: .violet
         case .service: .blue
-        case .baseImage: .teal
-        case .credential: .amber
         case .command: .slate
+        case .baseImage: .teal
+        case .signIn: .amber
         }
     }
 
-    private func row(_ step: SetupStep) -> some View {
-        HStack(alignment: .top, spacing: Tokens.Spacing.m) {
+    private func row(_ step: SetupStep, number: Int) -> some View {
+        let current = step.id == currentStepId
+        return HStack(alignment: .top, spacing: Tokens.Spacing.m) {
             IconTile(symbol: Self.symbol(step.id), tint: Self.tint(step.id))
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 HStack(spacing: Tokens.Spacing.s) {
-                    Text(step.title).avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
+                    Text("\(number). \(step.title)")
+                        .avStyle("bodyStrong").foregroundStyle(Color.av.textPrimary)
                     Spacer(minLength: Tokens.Spacing.s)
-                    Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(
-                            step.done ? Color.av.stateCompleted : Color.av.textSecondary
-                        )
-                        .accessibilityLabel(step.done ? "Done" : "Not done")
+                    SetupStateMark(state: step.state)
                 }
                 Text(step.sentence).avStyle("caption").foregroundStyle(Color.av.textSecondary)
-                if step.id == .agent {
-                    agentChoice(step)
-                } else if step.id == .credential {
-                    SignInWayRows(model: credentials, signIn: signIn)
-                        .disabled(step.blocked)
-                } else {
-                    action(step.action, primary: isCurrent(step)).disabled(step.blocked)
+                    .fixedSize(horizontal: false, vertical: true)
+                if case .failed(let reason) = step.state, reason != step.sentence {
+                    ResultLine(text: reason, tone: .failure)
                 }
-                if step.blocked {
-                    Text(SetupModel.chooseFirstSentence)
-                        .avStyle("caption").foregroundStyle(Color.av.textSecondary)
-                }
+                actions(step, current: current)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .pageCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Step \(number), \(step.title), \(SetupStateMark.word(step.state))")
     }
 
-    /// The agent list with one selected, and the button that keeps the choice.
-    @ViewBuilder private func agentChoice(_ step: SetupStep) -> some View {
-        @Bindable var bound = model
-        let selected = model.agents.first { $0.id == model.selectedAgentId }
-        if model.agents.count > 1 {
-            // A choice among a few: one chip per agent, the chosen one selected.
-            HStack(spacing: Tokens.Spacing.s) {
-                ForEach(model.agents) { agent in
-                    let chosen = agent.id == model.selectedAgentId
-                    Button(agent.title) { bound.selectedAgentId = agent.id }
-                        .buttonStyle(.chip(selected: chosen))
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
+    @ViewBuilder private func actions(_ step: SetupStep, current: Bool) -> some View {
+        let failed: Bool = {
+            if case .failed = step.state { return true }
+            return false
+        }()
+        switch step.action {
+        case .none:
+            EmptyView()
+        case .retryService:
+            pill(SetupStateMark.tryAgain, primary: current) {
+                Task { await model.retryService() }
+            }
+        case .installCommand:
+            commandActions(step, current: current, failed: failed)
+        case .buildBaseImage:
+            baseActions(current: current, failed: failed)
+        case .signIn:
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                if step.state != .done {
+                    SignInWayRows(model: credentials, signIn: signIn)
+                }
+                if step.canSkip {
+                    Button("Skip for now") { model.skipSignIn() }
+                        .buttonStyle(.secondaryPill)
                 }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Agent")
-        } else if let only = model.agents.first {
-            Text(only.title).avStyle("body").foregroundStyle(Color.av.textPrimary)
-        }
-        if let selected, !step.done || model.chosenAgentId != selected.id {
-            pill("Use \(selected.title)", primary: isCurrent(step)) {
-                model.useSelectedAgent()
-            }
         }
     }
 
-    @ViewBuilder private func action(_ action: SetupAction, primary: Bool) -> some View {
-        switch action {
-        case .none: EmptyView()
-        case .openImages: pill("Open Images", primary: primary) { show(.images) }
-        case .openCredentials: pill("Open Settings", primary: primary) { show(.settings) }
-        case .chooseAgent: EmptyView()
-        case .command(let text):
-            HStack(spacing: Tokens.Spacing.s) {
-                // A value to copy, not to edit: a fixed field, not a look-alike of an input.
-                FixedValueField(text, monospaced: true)
-                pill("Copy", primary: primary) { copy(text) }
+    /// Step 2: what the installer writes, then the button that writes it. Nothing is written
+    /// before the person presses it.
+    @ViewBuilder private func commandActions(
+        _ step: SetupStep, current: Bool, failed: Bool
+    ) -> some View {
+        let file = model.command?.startupFileShown ?? "~/.zshrc"
+        if step.state != .skipped, let plan = model.commandPlan, !plan.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                ForEach(plan, id: \.path) { change in
+                    Text(Self.shown(change.path, home: model.command?.home))
+                        .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+                    let shell = model.command?.shell ?? "zsh"
+                    if change.path.hasSuffix(CommandSetup.startupFile(shell: shell)) {
+                        FixedValueField(change.lines.joined(separator: "\n"), monospaced: true)
+                    }
+                }
             }
         }
+        HStack(spacing: Tokens.Spacing.s) {
+            pill(
+                failed ? SetupStateMark.tryAgain : "Add the aviary block to \(file)",
+                primary: current, busy: step.state == .doing
+            ) { Task { await model.installCommand() } }
+            if step.canSkip {
+                Button("Skip") { model.skipCommand() }.buttonStyle(.secondaryPill)
+            }
+        }
+        if step.canSkip {
+            Text("You can add it later in Settings.")
+                .avStyle("caption").foregroundStyle(Color.av.textSecondary)
+        }
+    }
+
+    /// Step 3: the base image picker of B3, then the build button.
+    @ViewBuilder private func baseActions(current: Bool, failed: Bool) -> some View {
+        @Bindable var bound = model
+        BaseImagePicker(choices: model.baseChoices, selection: $bound.selectedAgentId)
+        pill(
+            failed ? SetupStateMark.tryAgain : "Build Base Image", primary: current,
+            busy: model.app.isBuilding
+        ) { Task { await model.buildSelectedBase() } }
+        .disabled(!model.app.isBuilding && !model.app.service.isRunning)
+    }
+
+    /// A path with `~` for the home folder.
+    private static func shown(_ path: String, home: URL?) -> String {
+        guard let home, path.hasPrefix(home.path + "/") else { return path }
+        return "~" + path.dropFirst(home.path.count)
     }
 
     /// The main action of the current step is the primary pill; every other is secondary.
     @ViewBuilder private func pill(
-        _ title: String, primary: Bool, action: @escaping () -> Void
+        _ title: String, primary: Bool, busy: Bool = false, action: @escaping () -> Void
     ) -> some View {
         if primary {
-            Button(title, action: action).buttonStyle(.primaryPill)
+            Button(title, action: action).buttonStyle(.primaryPill(busy: busy))
         } else {
-            Button(title, action: action).buttonStyle(.secondaryPill)
+            Button(title, action: action).buttonStyle(.secondaryPill(busy: busy))
         }
     }
 
@@ -225,41 +254,42 @@ struct SetupWindow: View {
             NSApp.activate(ignoringOtherApps: true)
         #endif
     }
-
-    private func copy(_ text: String) {
-        #if canImport(AppKit)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        #endif
-    }
 }
 
-/// Opens the Setup window once, at the real app start, when a step is not done. Nothing but
-/// `AviaryApp` applies it, so tests and render fixtures never open the window by themselves.
-struct SetupLauncher: ViewModifier {
-    let app: AppModel
-    let setup: SetupModel
-    @Environment(\.openWindow) private var openWindow
+/// The state mark of a setup step: done, doing, failed, to do or skipped.
+struct SetupStateMark: View {
+    let state: SetupStepState
 
-    func body(content: Content) -> some View {
-        content.task {
-            // Once per launch: this task runs again whenever the main window appears.
-            guard !setup.launchHandled else { return }
-            setup.launchHandled = true
-            // A test host starts the app too; it must not open a window.
-            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
-            else { return }
-            // Wait up to 30 seconds for the service to answer, then look at the steps once.
-            for _ in 0..<60 where app.service == .starting {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-            }
-            await setup.refresh()
-            let hide = UserDefaults.standard.bool(forKey: SetupModel.hideAtLaunchKey)
-            if SetupModel.shouldOpenAtLaunch(
-                steps: setup.steps, hideAtLaunch: hide, alreadyHandled: false)
-            {
-                openWindow(id: SetupWindowID.scene)
-            }
+    static let tryAgain = "Try again"
+
+    static func word(_ state: SetupStepState) -> String {
+        switch state {
+        case .done: "Done"
+        case .doing: "Working"
+        case .failed: "Failed"
+        case .toDo: "To do"
+        case .skipped: "Skipped"
         }
+    }
+
+    var body: some View {
+        HStack(spacing: Tokens.Spacing.xs) {
+            switch state {
+            case .doing:
+                ProgressView().controlSize(.small)
+            case .done:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.av.stateCompleted)
+            case .failed:
+                Image(systemName: "xmark.octagon.fill").foregroundStyle(Color.av.stateFailed)
+            case .toDo:
+                Image(systemName: "circle").foregroundStyle(Color.av.textSecondary)
+            case .skipped:
+                Image(systemName: "arrow.uturn.forward.circle").foregroundStyle(
+                    Color.av.textSecondary)
+            }
+            Text(Self.word(state)).avStyle("caption").foregroundStyle(Color.av.textSecondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.word(state))
     }
 }

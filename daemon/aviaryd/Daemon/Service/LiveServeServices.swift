@@ -866,12 +866,7 @@ struct LiveAllowRules: AllowRuleAdding {
         if let database {
             do {
                 changes = try await database.read { try $0.ruleChanges(run: run.id) }
-                // The mode the run ended in: the last switch, else the mode it started in.
-                if let last = try await database.read({ try $0.lastModeChange(run: run.id) }),
-                    let mode = NetworkMode(rawValue: last)
-                {
-                    endedMode = mode
-                }
+                endedMode = try await Self.lastMode(run: run, database: database)
             } catch {
                 throw AviaryError(.internal, message: "The run's rules could not be read.")
             }
@@ -926,6 +921,23 @@ struct LiveAllowRules: AllowRuleAdding {
             return .skip
         }
         return .ask
+    }
+
+    func networkMode(run: Run) async -> NetworkMode {
+        if let live = gateways.livePolicy(run: run.id) {
+            return live.mode == .open ? .open : .allowlist
+        }
+        guard let database else { return run.networkMode }
+        // A failed read keeps the mode the run started with; the summary still answers.
+        return (try? await Self.lastMode(run: run, database: database)) ?? run.networkMode
+    }
+
+    /// The mode of the run's last switch, else the mode it started in (review L4).
+    private static func lastMode(run: Run, database: AviaryDatabase) async throws -> NetworkMode {
+        guard let last = try await database.read({ try $0.lastModeChange(run: run.id) }),
+            let mode = NetworkMode(rawValue: last)
+        else { return run.networkMode }
+        return mode
     }
 
     func setNetworkMode(_ mode: NetworkMode, run: Run) async throws(AviaryError)

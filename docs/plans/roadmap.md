@@ -163,8 +163,8 @@ v1. The owner confirmed the scope below on 27 November 2026; it is amendment C4.
 | Full gateway: proxy, credential injection, network policy | Coming soon; traffic goes through the base netstack | Real |
 | Signing and notarization | No | Yes |
 
-The preview does not keep the product's main security promise (network control and keys kept
-out of the VM). It must say so on its first screen.
+The preview keeps network control and keys out of the VM, as the release does. It warns only
+while a run has an open network (amendment C61).
 
 ## 5. Schedule and budget
 

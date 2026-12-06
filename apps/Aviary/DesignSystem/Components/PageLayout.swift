@@ -56,6 +56,7 @@ extension View {
             .padding(CardMetrics.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.av.bgCard, in: shape)
+            .cardElevation()
             .overlay {
                 if let border {
                     shape.strokeBorder(border, lineWidth: CardMetrics.noticeWidth)
@@ -65,24 +66,54 @@ extension View {
             }
     }
 
+    /// The one shadow of a raised surface (`Tokens.Elevation.card`).
+    public func cardElevation() -> some View {
+        shadow(
+            color: Color.av.cardShadow, radius: Tokens.Elevation.card.radius,
+            x: 0, y: Tokens.Elevation.card.y)
+    }
+
     /// A page's content: padded like the content area (4.5), as wide as the page (ruling H4),
-    /// placed at the top left, with the glow behind its top only.
+    /// placed at the top left. The glow is the window's (`WindowBackdrop`), not the page's.
     public func pageColumn() -> some View {
         self
             .padding(Tokens.Spacing.contentPadding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .pageGlow()
     }
 
-    /// The glow behind the top of a page. A page that does not use `pageColumn` (the trace, a
-    /// table) leaves it out.
-    public func pageGlow() -> some View {
-        background(alignment: .top) { PageGlow() }
-    }
+    /// Kept for the callers of the refresh: the glow now lies once behind the whole window
+    /// (`WindowBackdrop`), so a page adds none of its own.
+    public func pageGlow() -> some View { self }
 
     /// A long line of body text: no wider than `PageLayout.readableWidth`, at the left.
     public func readableLine() -> some View {
         frame(maxWidth: PageLayout.readableWidth, alignment: .leading)
+    }
+}
+
+/// The one ground of the main window (owner's review of 6 December 2026): the base colour, the
+/// violet glow from the top left corner and a faint glow from the bottom right. It is drawn
+/// once, behind the sidebar and every page. Under Reduce Transparency it is the base colour.
+public struct WindowBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            Color.av.bgWindow
+            if !reduceTransparency {
+                RadialGradient(
+                    colors: [Color.av.glow, .clear], center: .topLeading, startRadius: 0,
+                    endRadius: Tokens.WindowGround.glowRadius)
+                RadialGradient(
+                    colors: [Color.av.glowFaint, .clear], center: .bottomTrailing,
+                    startRadius: 0, endRadius: Tokens.WindowGround.faintGlowRadius)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

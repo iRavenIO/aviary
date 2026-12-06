@@ -240,6 +240,34 @@ struct SupervisorTests {
         #expect(f.runner.loaded == false)
     }
 
+    /// Review S1, security negative test: a start (app launch, "Try again", restart) never
+    /// boots out a job that runs another copy's daemon; it throws and changes nothing.
+    @Test func aStartLeavesTheJobOfAnotherCopy() async throws {
+        let f = try Fixture(loaded: true)
+        defer { f.remove() }
+        let other = "/Applications/Aviary.app/Contents/MacOS/aviaryd"
+        f.runner.loadedProgram = other
+        let s = f.supervisor()
+        await #expect(throws: SupervisorError.otherCopy(program: other)) { try await s.start() }
+        await #expect(throws: SupervisorError.otherCopy(program: other)) { try await s.restart() }
+        #expect(f.runner.loaded == true)
+        let verbs = f.runner.calls.compactMap { $0.dropFirst().first }
+        #expect(!verbs.contains("bootout") && !verbs.contains("bootstrap"))
+        // The quit after it leaves the job alone too.
+        try await s.shutdown()
+        #expect(f.runner.loaded == true)
+    }
+
+    /// Only a caller that asks for it explicitly takes another copy's job over.
+    @Test func anExplicitTakeOverBootsTheOtherJobOut() async throws {
+        let f = try Fixture(loaded: true)
+        defer { f.remove() }
+        f.runner.loadedProgram = "/Applications/Aviary.app/Contents/MacOS/aviaryd"
+        try await f.supervisor().start(takeOverOtherCopy: true)
+        let verbs = f.runner.calls.compactMap { $0.dropFirst().first }
+        #expect(verbs.contains("bootout") && verbs.last == "bootstrap")
+    }
+
     @Test func ownerReadsTheProgramLine() {
         let mine = "/Applications/Aviary.app/Contents/MacOS/aviaryd"
         #expect(DaemonSupervisor.owner(printOutput: "x = {\n}\n", daemonPath: mine) == .this)

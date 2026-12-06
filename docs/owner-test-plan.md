@@ -171,9 +171,8 @@ If a runner is killed and leaves a daemon behind, the next run scenario removes 
 
 ## 5. The preview app (M6 part a)
 
-**Preview build.** This build does not keep Aviary's main security promise. The network of a
-run is not controlled, and your keys are not kept out of the VM. Use it only with projects and
-keys you would give the agent directly.
+Every run of the preview goes through its gateway, and your keys stay on this Mac: the VM
+gets only placeholders. The Dashboard warns while a run has an open network (amendment C61).
 
 The preview is an unsigned Debug build. It uses `~/.aviary-preview` and
 `~/Library/Application Support/Aviary Preview`, never the folders of a later release.
@@ -193,7 +192,7 @@ open .build/xcode/Build/Products/Debug/Aviary.app
 
 | # | Do | Expect |
 |---|---|---|
-| 1 | Open the app. | A window on Dashboard and a menu bar item. The "Preview build" notice is at the top and has no close button. The background service row says it is running within about 10 seconds. |
+| 1 | Open the app. | A window on Dashboard and a menu bar item. No "Preview build" notice; an "Open network" notice shows only while a run has an open network (C61). The background service row says it is running within about 10 seconds. |
 | 2 | Look at the sidebar. | Dashboard, Runs, Images, Settings, then "COMING SOON": Review, Timeline, Gateway. |
 | 3 | Open Review, Timeline and Gateway. | Each shows "Coming soon", a few sentences, and no button, field or list. |
 | 4 | On Dashboard or Images press "Build base image". | The build output appears line by line. The service row says a build is going. At the end the base image is "Ready" with a size and a date, and the service is running again. |

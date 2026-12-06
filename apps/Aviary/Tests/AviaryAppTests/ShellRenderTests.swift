@@ -101,11 +101,35 @@ import Testing
         #expect(navigation.page == .runs)
         #expect(navigation.selectedRunId == model.newestRunId)
         #expect(navigation.selectedRunId != nil)
-        #expect(navigation.sidebarVisibility == .detailOnly)
+        #expect(navigation.sidebarOpen == false)
         #expect(model.selectedRunID == model.newestRunId)
     }
 
     /// Finding F4: the two panels share one toggle, mirrored, and one set of widths.
+    /// Picture 20 of the owner's review: a label is never cut. The open sidebar becomes the
+    /// rail when the window cannot hold it and the page's least width, and opens again once
+    /// there is room, unless the person closed it.
+    @Test func sidebarModeFollowsTheWindowWidth() {
+        let page = SidebarLayout.pageMinWidth
+        let fits = SidebarLayout.fullWidth + 1 + page
+        #expect(
+            SidebarLayout.mode(chosenOpen: true, windowWidth: fits, pageMinWidth: page) == .full)
+        #expect(
+            SidebarLayout.mode(chosenOpen: true, windowWidth: fits - 1, pageMinWidth: page)
+                == .rail)
+        #expect(
+            SidebarLayout.mode(chosenOpen: true, windowWidth: fits + 400, pageMinWidth: page)
+                == .full)
+        #expect(
+            SidebarLayout.mode(chosenOpen: false, windowWidth: fits + 400, pageMinWidth: page)
+                == .rail)
+        // The window's least width holds the rail and a page, so a page is never squeezed.
+        #expect(SidebarLayout.windowMinWidth >= SidebarLayout.railWidth + page)
+        // The Runs page keeps its run at its least width beside one side column (task G-6).
+        #expect(page >= RunsLayout.leastRunWidth + 1 + Tokens.Panel.width)
+        #expect(Double(SidebarLayout.fullWidth) == Tokens.Sidebar.minimumWidth)
+    }
+
     @Test func panelsMirrorEachOther() {
         #expect(ShellSide.leading.symbol == "sidebar.left")
         #expect(ShellSide.trailing.symbol == "sidebar.right")

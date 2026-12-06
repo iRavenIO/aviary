@@ -13,6 +13,9 @@ public enum SupervisorError: Error, Equatable, Sendable {
     case files(String)
     /// The supervisor was shut down; it starts nothing more.
     case closed
+    /// The loaded job runs the daemon of another copy of Aviary, at this path. The supervisor
+    /// leaves it alone (review S1).
+    case otherCopy(program: String)
 }
 
 /// Owns the preview's daemon: registers it with launchd, waits for it and removes it (plan M6
@@ -107,19 +110,35 @@ public actor DaemonSupervisor {
 
     // MARK: Start and stop
 
-    /// Registers the daemon and waits for `hello`. A job left loaded by a crash is booted out
-    /// first.
-    public func start() async throws {
+    /// Registers the daemon and waits for `hello`. A job of this bundle left loaded by a crash
+    /// is booted out first. A job that runs another copy's daemon is left alone and the start
+    /// throws `SupervisorError.otherCopy`, unless `takeOverOtherCopy` is true (review S1). The
+    /// app never passes true: neither its launch nor "Try again" stops another copy's daemon.
+    public func start(takeOverOtherCopy: Bool) async throws {
         await acquire()
         defer { release() }
-        try await startLocked()
+        try await startLocked(takeOverOtherCopy: takeOverOtherCopy)
     }
 
-    private func startLocked() async throws {
+    /// `start()` without taking over another copy's job, for `DaemonSupervising`.
+    public func start() async throws {
+        try await start(takeOverOtherCopy: false)
+    }
+
+    private func startLocked(takeOverOtherCopy: Bool) async throws {
         guard !closed else { throw SupervisorError.closed }
         try prepareFolders()
-        // A job left by a crash, or by another copy of Aviary: this copy takes the label over.
-        if try await isLoaded() { try await bootout() }
+        switch await jobOwner() {
+        case .none:
+            break
+        case .this:
+            // A job left by a crash of this copy: boot it out and register it afresh.
+            try await bootout()
+        case .other(let program):
+            // Another copy's daemon and its runs: never stopped unless asked for.
+            guard takeOverOtherCopy else { throw SupervisorError.otherCopy(program: program) }
+            try await bootout()
+        }
         // The app may have begun to quit during the calls above.
         guard !closed else { throw SupervisorError.closed }
         let data = try PropertyListSerialization.data(
@@ -224,12 +243,37 @@ public actor DaemonSupervisor {
         return .this
     }
 
+    /// The job as launchd reports it, for the app's retry rule (`DaemonRetry`). It only reads.
+    public func jobStatus() async -> DaemonJobStatus {
+        guard
+            let result = try? await runner.run("/bin/launchctl", ["print", "gui/\(uid)/\(label)"]),
+            result.status == 0
+        else { return .notLoaded }
+        return Self.status(printOutput: result.output, daemonPath: daemonPath)
+    }
+
+    /// The job's status from the text of `launchctl print`: the `runs = <n>` line and the owner.
+    nonisolated static func status(printOutput: String, daemonPath: String) -> DaemonJobStatus {
+        var runs: Int?
+        for line in printOutput.split(separator: "\n") {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("runs = ") { runs = Int(text.dropFirst("runs = ".count)) }
+        }
+        let other: String?
+        if case .other(let program) = owner(printOutput: printOutput, daemonPath: daemonPath) {
+            other = program
+        } else {
+            other = nil
+        }
+        return .loaded(runs: runs, otherProgram: other)
+    }
+
     /// `stop()` then `start()`.
     public func restart() async throws {
         await acquire()
         defer { release() }
         try await stopLocked()
-        try await startLocked()
+        try await startLocked(takeOverOtherCopy: false)
     }
 
     // MARK: One at a time

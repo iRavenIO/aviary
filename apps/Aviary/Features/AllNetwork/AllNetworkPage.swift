@@ -9,6 +9,8 @@ import SwiftUI
 /// end. A click on a place of the map limits the hosts to it. The page asks for the first
 /// page when it appears; it has no timer and its map is not live.
 struct AllNetworkPage: View {
+    /// While the service is away, `ServiceNotice` speaks for the page.
+    @Environment(\.serviceReachable) private var serviceReachable
     let model: AllNetworkModel
     /// Opens a page of the sidebar; "Network rules" opens Settings.
     var open: (SidebarPage) -> Void = { _ in }
@@ -29,7 +31,6 @@ struct AllNetworkPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
         .task {
             if model.geo == nil { model.geo = GeoDataLoader.shared }
             await model.refresh()
@@ -49,7 +50,7 @@ struct AllNetworkPage: View {
             .padding(.bottom, Tokens.Spacing.s)
             if model.hasMap { NetworkMapSection(model: model, live: false) }
             filters
-            if let error = model.errorText {
+            if serviceReachable, let error = model.errorText {
                 ResultLine(text: error, tone: .failure)
             }
             list
@@ -114,7 +115,7 @@ struct AllNetworkPage: View {
         if model.hosts.isEmpty {
             if model.isLoading || !model.hasLoaded {
                 LoadingStateView(sentence: Self.loadingSentence)
-            } else if model.errorText == nil {
+            } else if model.errorText == nil || !serviceReachable {
                 EmptyStateView(
                     symbol: "globe", tint: .sky, title: Self.emptyTitle,
                     message: hasFilter ? Self.emptyFilteredMessage : Self.emptyMessage)

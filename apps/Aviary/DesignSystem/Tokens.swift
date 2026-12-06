@@ -635,6 +635,22 @@ public enum Tokens {
             name: "glow", dark: "#6335C4", light: "#5B2FC2",
             usedFor: "The soft glow of the window's ground and under an accent shape",
             darkAlpha: 0.30, lightAlpha: 0.07),
+        // Preen's `glowFaint`: the second, fainter glow at the window's bottom right corner.
+        ColorToken(
+            name: "glowFaint", dark: "#8E5BEB", light: "#58E4EF",
+            usedFor: "The faint glow at the bottom right of the window's ground",
+            darkAlpha: 0.10, lightAlpha: 0.06),
+        // Preen's `sidebarTint`: the sidebar lies over the window's ground and lets its glow
+        // show through. Under Reduce Transparency the sidebar takes `bgSidebar` instead.
+        ColorToken(
+            name: "sidebarTint", dark: "#000000", light: "#F4F3F8",
+            usedFor: "The translucent sidebar over the window's ground",
+            darkAlpha: 0.28, lightAlpha: 0.55),
+        // Preen's `dialogShadow`, softened for cards.
+        ColorToken(
+            name: "cardShadow", dark: "#000000", light: "#000000",
+            usedFor: "The soft shadow under a card (`Tokens.Elevation.card`)",
+            darkAlpha: 0.35, lightAlpha: 0.08),
         ColorToken(
             name: "edge", dark: "#FFFFFF", light: "#000000",
             usedFor: "The soft light along the top edge of a card, top of the gradient",
@@ -824,6 +840,25 @@ public enum Tokens {
         public static let field = 10.0
         public static let badge = 5.0
         public static let statusSquare = 3.0
+    }
+
+    /// The depth of a raised surface: one shadow for every card, in `cardShadow`'s colour.
+    public struct Elevation: Sendable, Hashable {
+        public let radius: Double
+        public let y: Double
+
+        /// Every page card and stat tile.
+        public static let card = Elevation(radius: 12, y: 4)
+    }
+
+    /// The one ground of the main window (owner's review of 6 December 2026): the base colour
+    /// with the glow from the top left corner, drawn once behind the sidebar and every page.
+    public enum WindowGround {
+        /// The glow from the top left corner fades out within this distance, so it runs under
+        /// the sidebar and the top of the page alike.
+        public static let glowRadius = 560.0
+        /// The faint glow from the bottom right corner.
+        public static let faintGlowRadius = 520.0
     }
 
     /// Durations of the frame's motion (design refresh plan, section 3.1). Under Reduce

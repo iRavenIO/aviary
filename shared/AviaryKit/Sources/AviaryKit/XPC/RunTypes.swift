@@ -232,6 +232,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// for a run that resumed none, and in a reply without the key (an older daemon).
     /// Protocol 27.
     public var resumeOf: String?
+    /// The run's network mode now (amendment C61): the mode of the last live switch, else the
+    /// mode the run started with. Nil in a reply without the key (an older daemon).
+    /// Protocol 28.
+    public var networkMode: NetworkMode?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -244,10 +248,11 @@ public struct RunSummary: Codable, Sendable, Equatable {
         ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil,
         diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
         diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil,
-        standby: Bool? = nil, resumeOf: String? = nil
+        standby: Bool? = nil, resumeOf: String? = nil, networkMode: NetworkMode? = nil
     ) {
         self.standby = standby
         self.resumeOf = resumeOf
+        self.networkMode = networkMode
         self.id = id
         self.projectId = projectId
         self.agentId = agentId
@@ -272,7 +277,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
         case outputFolder, notes, ending, title, pinned
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
-        case resumeOf
+        case resumeOf, networkMode
     }
 
     public init(from decoder: any Decoder) throws {
@@ -297,6 +302,8 @@ public struct RunSummary: Codable, Sendable, Equatable {
         cleanedAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .cleanedAt)
         standby = try c.decodeIfPresent(Bool.self, forKey: .standby)
         resumeOf = try c.decodeIfPresent(String.self, forKey: .resumeOf)
+        // A mode this version does not know reads as absent, so the summary still decodes.
+        networkMode = (try? c.decodeIfPresent(NetworkMode.self, forKey: .networkMode)) ?? nil
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

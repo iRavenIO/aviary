@@ -8,6 +8,8 @@ import SwiftUI
 /// runs, newest first, with "Load more" at the end. A click on a row opens its run. The page
 /// asks for the first page when it appears; it has no timer.
 struct ActivityPage: View {
+    /// While the service is away, `ServiceNotice` speaks for the page.
+    @Environment(\.serviceReachable) private var serviceReachable
     let model: ActivityModel
     /// Opens a run on the Runs page, as the Dashboard's run table does.
     var openRun: (String) -> Void = { _ in }
@@ -31,7 +33,6 @@ struct ActivityPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
         .task { await model.refresh() }
     }
 
@@ -47,7 +48,7 @@ struct ActivityPage: View {
                 StatTileRow(model.totalTexts.map(Self.tile))
             }
             filters
-            if let error = model.errorText {
+            if serviceReachable, let error = model.errorText {
                 ResultLine(text: error, tone: .failure)
             }
             list
@@ -115,7 +116,7 @@ struct ActivityPage: View {
         if model.rows.isEmpty {
             if model.isLoading || !model.hasLoaded {
                 LoadingStateView(sentence: Self.loadingSentence)
-            } else if model.errorText == nil {
+            } else if model.errorText == nil || !serviceReachable {
                 EmptyStateView(
                     symbol: "waveform.path.ecg", tint: .pink, title: Self.emptyTitle,
                     message: hasFilter ? Self.emptyFilteredMessage : Self.emptyMessage)

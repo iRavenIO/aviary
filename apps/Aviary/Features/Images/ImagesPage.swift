@@ -9,6 +9,8 @@ import SwiftUI
 /// build, then the project images. The daemon builds the base image beside active runs
 /// (ruling K2 of the wave 11 plan of M5).
 struct ImagesPage: View {
+    /// While the service is away, `ServiceNotice` speaks for the page.
+    @Environment(\.serviceReachable) private var serviceReachable
     let model: AppModel
 
     var body: some View {
@@ -18,7 +20,6 @@ struct ImagesPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
         .task { await model.golden.load() }
         .sheet(item: sessionBinding) { session in
             ImageSessionSheet(golden: model.golden, session: session)
@@ -116,6 +117,27 @@ struct ImagesPage: View {
             && model.baseBuild == nil && model.baseBuildError == nil
     }
 
+    // Spec is silent: the width of the picker in the empty card.
+    private static let pickerWidth = 420.0
+    /// The agents in the app's bundle, read once.
+    private static let agents = SetupModel.builtInAgents()
+
+    /// The agent kept in Setup, so the picker recommends the same base.
+    @AppStorage(SetupModel.chosenAgentKey) private var keptAgent = ""
+    /// The person's pick on this page; nil until they pick.
+    @State private var picked: String?
+
+    private var baseChoices: [BaseImageChoice] {
+        BaseImageChoice.choices(
+            agents: Self.agents, recommendedId: keptAgent.isEmpty ? nil : keptAgent)
+    }
+
+    private var pickedBinding: Binding<String> {
+        Binding(
+            get: { picked ?? BaseImageChoice.defaultId(baseChoices) ?? SetupModel.agentId },
+            set: { picked = $0 })
+    }
+
     private var emptyState: some View {
         SectionCard("Base image") {
             VStack(spacing: Tokens.Spacing.s) {
@@ -123,11 +145,19 @@ struct ImagesPage: View {
                 // Spec 5.22 "Virtual Machines, no base image", with the Aviary name (ADR 0001).
                 EmptyStateView(
                     symbol: "shippingbox", tint: .blue, title: "Base image",
-                    message: "No Linux base image yet. Aviary needs one to start runs.",
-                    actionTitle: "Build Image", busy: model.isBuilding,
-                    action: { Task { await model.buildBase() } }
+                    message: "No Linux base image yet. Aviary needs one to start runs."
                 )
+                // B3: the real choices, the recommended one selected, then one build button.
+                BaseImagePicker(choices: baseChoices, selection: pickedBinding)
+                    .frame(maxWidth: Self.pickerWidth)
+                Button("Build Base Image") {
+                    let chosen = pickedBinding.wrappedValue
+                    UserDefaults.standard.set(chosen, forKey: SetupModel.chosenAgentKey)
+                    Task { await model.buildBase(agentId: chosen) }
+                }
+                .buttonStyle(.primaryPill(busy: model.isBuilding))
                 .disabled(!model.isBuilding && !model.service.isRunning)
+                .help(model.isBuilding ? "" : model.serviceAwayReason ?? "")
                 if model.showsAutoRebuildOff {
                     // Ruling L8: the app starts no base build by itself when the key is off.
                     Text(AppModel.autoRebuildOffText)
@@ -227,6 +257,7 @@ struct ImagesPage: View {
             Button(title) { Task { await model.buildBase() } }
                 .buttonStyle(.primaryPill(busy: model.isBuilding))
                 .disabled(!model.isBuilding && !model.service.isRunning)
+                .help(model.isBuilding ? "" : model.serviceAwayReason ?? "")
             if let free = model.freeDiskBytes {
                 Text("\(Formatting.byteSize(free)) free")
                     .avStyle("caption")
@@ -296,7 +327,7 @@ struct ImagesPage: View {
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-                if let error = golden.error {
+                if serviceReachable, let error = golden.error {
                     ResultLine(text: error, tone: .failure)
                 } else if let notice = golden.notice {
                     ResultLine(text: notice, tone: .success)
@@ -329,7 +360,9 @@ struct ImagesPage: View {
                     .buttonStyle(.secondaryPill)
                     .fixedSize()
                     .disabled(!model.service.isRunning || !model.golden.hasClient)
-                    .help("Choose a project folder and open a session from the base image.")
+                    .help(
+                        model.serviceAwayReason
+                            ?? "Choose a project folder and open a session from the base image.")
             }
             if images.isEmpty {
                 EmptyNote("No golden images for this agent.")

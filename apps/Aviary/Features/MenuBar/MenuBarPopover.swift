@@ -1,138 +1,215 @@
 import AppKit
 import AviaryAppCore
 import AviaryDesignSystem
+import AviaryKit
 import SwiftUI
 
-/// The menu bar popover (spec 5.17, ruling S14): 400 pt wide on `bgPopover`. Header
-/// "Aviary, n active", up to five active runs, then Open, Refresh, Settings and Quit.
-///
-/// Left out of spec 5.17 because the preview has no data for them: the "macOS 1/2" tag, recent
-/// runs, the activity line, posture icons, "Review n changes", the image build footer.
+/// The menu bar panel (spec 5.17, ruling S14; owner's review of 6 December 2026, B1): a header
+/// with the raven and the name, a column of cards, then the actions. Each card has an icon tile,
+/// a title, the main value and one line under it, all from data the app model already has.
+/// A card that leads somewhere opens the window there.
 struct MenuBarPopover: View {
     let model: AppModel
     var navigation: AppNavigation = AppNavigation()
-    /// Closes the popover after an action.
+    /// The setup model, for the agents' sign-in; nil shows "not checked yet".
+    var setup: SetupModel?
+    /// Closes the panel after an action.
     var dismiss: () -> Void = {}
 
+    // Spec is silent: the panel's width and the raven's side in the header.
+    static let width = 340.0
+    private static let ravenSide = 26.0
+
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Tokens.Spacing.m) {
             header
-            Divider().overlay(Color.av.separator)
-            rows
-            Divider().overlay(Color.av.separator)
-            // The actions as pills, two to a line; "Open Aviary" is the main one.
-            Grid(
-                horizontalSpacing: Tokens.Spacing.s, verticalSpacing: Tokens.Spacing.s
-            ) {
-                ForEach(Array(stride(from: 0, to: actions.count, by: 2)), id: \.self) { start in
-                    GridRow {
-                        ForEach(actions[start..<min(start + 2, actions.count)]) { action in
-                            MenuBarActionRow(action: action, primary: action.id == "open")
-                        }
-                    }
-                }
+            VStack(spacing: Tokens.Spacing.s) {
+                if let service = serviceCard { service }
+                runsCard
+                reviewCard
+                baseCard
+                agentsCard
+                diskCard
             }
-            .padding(Tokens.Spacing.m)
+            actions
         }
-        .frame(width: 400)
+        .padding(Tokens.Spacing.m)
+        .frame(width: Self.width)
         .background(Color.av.bgPopover)
+        .task { await setup?.refresh() }
     }
 
-    // Spec is silent: height of the rows area when no run is active.
-    // Spec is silent: the side of the raven in the header.
-    private static let ravenSide = 22.0
-    private static let emptyRowsHeight = 56.0
-    private static let maxRows = 5
+    // MARK: Header
 
     private var header: some View {
         HStack(spacing: Tokens.Spacing.s) {
             RavenMark().frame(width: Self.ravenSide, height: Self.ravenSide)
-            Text("Aviary, \(model.activeRunCount) active")
-                .font(Font.av(Tokens.textStyle("bodyStrong")))
+                .accessibilityHidden(true)
+            Text("Aviary")
+                .avStyle("bodyStrong")
                 .foregroundStyle(Color.av.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Tokens.Spacing.m)
-        .padding(.vertical, Tokens.Spacing.m)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var rows: some View {
-        let active = Array(model.activeRuns.prefix(Self.maxRows))
-        if active.isEmpty {
-            Text(emptyText)
-                .font(Font.av(Tokens.textStyle("body")))
-                .foregroundStyle(Color.av.textSecondary)
-                .frame(maxWidth: .infinity, minHeight: Self.emptyRowsHeight)
-        } else {
-            VStack(spacing: Tokens.Spacing.xs) {
-                ForEach(active, id: \.id) { run in
-                    HStack(spacing: Tokens.Spacing.s) {
-                        Circle().fill(Color.av.stateRunning).frame(width: 8, height: 8)
-                        Text(
-                            RunTitle.title(
-                                agent: DashboardPage.agentName(run.agentId),
-                                project: run.projectId)
-                        )
-                        .font(Font.av(Tokens.textStyle("body")))
-                        .foregroundStyle(Color.av.textPrimary)
-                        Spacer(minLength: 0)
-                        Text(model.duration(of: run) ?? DashboardPage.stateWord(run.state))
-                            .font(Font.av(Tokens.textStyle("caption")))
-                            .foregroundStyle(Color.av.textSecondary)
-                    }
-                    // A row card; it takes no click, so it does not light up. The card keeps
-                    // the row height of an active run.
-                    .rowCardFrame(interactive: false)
-                    .background(
-                        Color.av.bgRaised,
-                        in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
-                    )
-                    .frame(height: Tokens.RowHeight.sidebarActiveRun)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(.horizontal, Tokens.Spacing.s)
-            .padding(.vertical, Tokens.Spacing.s)
-        }
-    }
-
-    private var emptyText: String {
-        if case .unreachable = model.service { return "The background service is not reachable." }
-        return "No active runs"
-    }
-
-    fileprivate struct Action: Identifiable {
-        let id: String
-        let title: String
-        let symbol: String
-        let shortcut: KeyEquivalent
-        let run: @MainActor () -> Void
-    }
-
-    // Titles and symbols from spec 5.17 and the table of spec 4.7 (Open, Refresh, Settings, Quit).
-    private var actions: [Action] {
-        [
-            Action(id: "open", title: "Open Aviary", symbol: Self.symbol("Open"), shortcut: "o") {
-                showWindow()
-            },
-            Action(
-                id: "refresh", title: "Refresh", symbol: Self.symbol("Refresh"), shortcut: "r"
-            ) {
+            // Refresh keeps its shortcut (spec 4.7) as a small button in the header.
+            Button {
                 dismiss()
                 Task { await model.refresh() }
-            },
-            Action(
-                id: "settings", title: "Settings\u{2026}", symbol: Self.symbol("Settings"),
-                shortcut: ","
-            ) {
-                navigation.page = .settings
-                showWindow()
-            },
-            Action(id: "quit", title: "Quit Aviary", symbol: Self.symbol("Quit"), shortcut: "q") {
-                NSApp.terminate(nil)
-            },
-        ]
+            } label: {
+                Image(systemName: Self.symbol("Refresh"))
+                    .foregroundStyle(Color.av.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("r", modifiers: .command)
+            .help("Refresh")
+            .accessibilityLabel("Refresh")
+        }
+    }
+
+    // MARK: Cards
+
+    /// Shown only while the background service starts or is away, with the words of
+    /// `ServiceNotice`.
+    private var serviceCard: PanelCard? {
+        switch model.service {
+        case .running: return nil
+        case .starting, .building:
+            return PanelCard(
+                symbol: "gearshape.2", tint: .slate, title: "Background service",
+                value: "Starting", detail: ServiceNotice.startingText, busy: true)
+        case .unreachable(let reason):
+            return PanelCard(
+                symbol: "gearshape.2", tint: .slate, title: "Background service",
+                value: "Not running", detail: reason,
+                actionTitle: ServiceNotice.retryTitle
+            ) { Task { await model.retryService() } }
+        }
+    }
+
+    private var runsCard: PanelCard {
+        let summary = PanelSummary.runs(model.activeRuns, agentName: DashboardPage.agentName)
+        return PanelCard(
+            symbol: "play.circle", tint: .blue, title: "Runs", value: summary.value,
+            detail: summary.detail, open: { openNewestActiveRun() })
+    }
+
+    private var reviewCount: Int {
+        model.changes.chips.values.reduce(0) { $0 + $1.toReview }
+    }
+
+    private var reviewCard: PanelCard {
+        PanelCard(
+            symbol: "checklist", tint: .amber, title: "Changes to review",
+            value: PanelSummary.review(count: reviewCount), detail: nil,
+            open: { show(.review) })
+    }
+
+    private var baseCard: PanelCard {
+        let summary = PanelSummary.baseImage(
+            state: model.baseState, isBuilding: model.isBuilding,
+            buildLines: model.buildLog.count, error: model.baseBuildError)
+        return PanelCard(
+            symbol: "shippingbox", tint: .teal, title: "Base image", value: summary.value,
+            detail: summary.detail, busy: model.isBuilding, open: { show(.images) })
+    }
+
+    private var agentsCard: PanelCard {
+        let lines = PanelSummary.agents(
+            setup?.agents ?? Self.agents, stored: setup?.credentials)
+        return PanelCard(
+            symbol: "person.crop.circle", tint: .violet, title: "Agents",
+            value: lines.first ?? "None", detail: lines.dropFirst().joined(separator: ", "),
+            open: { show(.settings) })
+    }
+
+    private var diskCard: PanelCard {
+        PanelCard(
+            symbol: "internaldrive", tint: .cyan, title: "Disk",
+            value: PanelSummary.disk(freeBytes: model.freeDiskBytes),
+            detail: "Free on this Mac's disk")
+    }
+
+    /// The agents in the app's bundle, read once, for a panel with no setup model.
+    private static let agents = SetupModel.builtInAgents()
+
+    // MARK: Actions
+
+    private var actions: some View {
+        VStack(spacing: Tokens.Spacing.s) {
+            HStack(spacing: Tokens.Spacing.s) {
+                // A run starts in a terminal, so the window has no new-run flow: New Run opens
+                // the Runs page, which says how to start one.
+                Button {
+                    show(.runs)
+                } label: {
+                    actionLabel("New Run", symbol: "plus", key: "N")
+                }
+                .buttonStyle(.primaryPill)
+                .keyboardShortcut("n", modifiers: .command)
+                Button {
+                    showWindow()
+                } label: {
+                    actionLabel("Open Aviary", symbol: Self.symbol("Open"), key: "O")
+                }
+                .buttonStyle(.secondaryPill)
+                .keyboardShortcut("o", modifiers: .command)
+            }
+            HStack {
+                smallButton("Settings\u{2026}", symbol: Self.symbol("Settings"), key: ",") {
+                    show(.settings)
+                }
+                Spacer(minLength: Tokens.Spacing.s)
+                smallButton("Quit Aviary", symbol: Self.symbol("Quit"), key: "q") {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+
+    private func actionLabel(_ title: String, symbol: String, key: String) -> some View {
+        HStack(spacing: Tokens.Spacing.xs) {
+            Image(systemName: symbol)
+            Text(title)
+            Spacer(minLength: 0)
+            // The pill gives the colour, so the shortcut keeps 4.5 to 1 on either kind.
+            Text("\u{2318}" + key).avStyle("caption")
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+
+    private func smallButton(
+        _ title: String, symbol: String, key: KeyEquivalent, run: @escaping () -> Void
+    ) -> some View {
+        Button(action: run) {
+            HStack(spacing: Tokens.Spacing.xs) {
+                Image(systemName: symbol)
+                Text(title)
+                Text("\u{2318}" + String(key.character).uppercased())
+            }
+            .avStyle("caption")
+            .foregroundStyle(Color.av.textSecondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(key, modifiers: .command)
+    }
+
+    private func openNewestActiveRun() {
+        let newest = PanelSummary.newestActive(model.activeRuns)
+        if let newest {
+            navigation.page = .runs
+            navigation.selectedRunId = newest.id
+            navigation.sidebarOpen = false
+            model.selectedRunID = newest.id
+        } else {
+            navigation.openNewestRun(in: model)
+        }
+        showWindow()
+    }
+
+    private func show(_ page: SidebarPage) {
+        navigation.page = page
+        showWindow()
     }
 
     private func showWindow() {
@@ -145,32 +222,94 @@ struct MenuBarPopover: View {
     }
 }
 
-private struct MenuBarActionRow: View {
-    let action: MenuBarPopover.Action
-    let primary: Bool
+/// One card of the panel: an icon tile, the title, the main value and one line under it.
+/// With `open` the whole card is a button; with `actionTitle` it carries one small button.
+struct PanelCard: View {
+    let symbol: String
+    let tint: CategoryTint
+    let title: String
+    let value: String
+    let detail: String?
+    var busy = false
+    var actionTitle: String?
+    var action: (() -> Void)?
+    var open: (() -> Void)?
+
+    init(
+        symbol: String, tint: CategoryTint, title: String, value: String, detail: String?,
+        busy: Bool = false, actionTitle: String? = nil, open: (() -> Void)? = nil,
+        action: (() -> Void)? = nil
+    ) {
+        self.symbol = symbol
+        self.tint = tint
+        self.title = title
+        self.value = value
+        self.detail = detail
+        self.busy = busy
+        self.actionTitle = actionTitle
+        self.open = open
+        self.action = action
+    }
+
+    /// What VoiceOver reads for the card.
+    var spokenLabel: String {
+        [title + ": " + value, detail].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: ". ")
+    }
 
     var body: some View {
-        let button = Button {
-            action.run()
-        } label: {
-            HStack(spacing: Tokens.Spacing.s) {
-                Image(systemName: action.symbol)
-                    .frame(width: 18)
-                Text(action.title)
-                Spacer(minLength: 0)
-                // The pill gives the colour, so the shortcut keeps 4.5 to 1 on either kind.
-                Text("\u{2318}" + action.shortcut.character.uppercased())
-                    .font(Font.av(Tokens.textStyle("caption")))
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .keyboardShortcut(action.shortcut, modifiers: .command)
-        if primary {
-            button.buttonStyle(.primaryPill)
+        if let open {
+            Button(action: open) { content }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spokenLabel)
+                .accessibilityAddTraits(.isButton)
         } else {
-            button.buttonStyle(.secondaryPill)
+            content
+                .accessibilityElement(children: actionTitle == nil ? .ignore : .combine)
+                .accessibilityLabel(spokenLabel)
         }
+    }
+
+    private var content: some View {
+        HStack(alignment: .center, spacing: Tokens.Spacing.m) {
+            IconTile(symbol: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Text(value)
+                        .avStyle("bodyStrong")
+                        .foregroundStyle(Color.av.textPrimary)
+                    if busy { ProgressView().controlSize(.mini) }
+                }
+                if let detail, !detail.isEmpty {
+                    Text(detail)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action).buttonStyle(.secondaryPill)
+            } else if open != nil {
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.av.textSecondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(Tokens.Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color.av.bgCard,
+            in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
+        )
+        .cardElevation()
+        .contentShape(Rectangle())
     }
 }
 

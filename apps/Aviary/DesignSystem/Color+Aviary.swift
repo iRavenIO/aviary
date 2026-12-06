@@ -41,6 +41,9 @@ public struct AviaryColors: Sendable {
 
     // The frame of the design refresh (plan section 3.1, Preen's values)
     public var glow: Color { named("glow") }
+    public var glowFaint: Color { named("glowFaint") }
+    public var sidebarTint: Color { named("sidebarTint") }
+    public var cardShadow: Color { named("cardShadow") }
     public var edge: Color { named("edge") }
     public var edgeFaint: Color { named("edgeFaint") }
     /// The soft light along the top edge of a card, as Preen draws it.

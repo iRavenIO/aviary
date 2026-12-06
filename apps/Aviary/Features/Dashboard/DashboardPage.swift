@@ -19,11 +19,6 @@ struct DashboardPage: View {
     /// The clock for the row times. Tests pass a fixed one.
     var now: () -> Date = { Date() }
 
-    /// Exact words of ruling S3.
-    static let noticeTitle = "Preview build"
-    static let noticeBody =
-        "This build does not keep Aviary's main security promise. The network of a run is not controlled, and your keys are not kept out of the VM. Use it only with projects and keys you would give the agent directly."
-
     /// How many of the newest runs the page lists: the most of these that fit the window's
     /// height without a scroll bar, else the last.
     // Spec is silent: the numbers of runs in the Recent runs card.
@@ -40,7 +35,6 @@ struct DashboardPage: View {
             ScrollView { content(recent: Self.recentCount) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
     }
 
     private func content(recent: Int) -> some View {
@@ -49,10 +43,12 @@ struct DashboardPage: View {
                 StateBadge(serviceHeadline, tone: serviceTone)
             }
             .padding(.bottom, Tokens.Spacing.s)
-            // Always visible and has no close control (ruling S3).
-            NoticeCard(
-                title: Self.noticeTitle, message: Self.noticeBody,
-                symbol: "exclamationmark.triangle", tone: Color.av.relaxed)
+            // Shown while a run has an open network; it has no close control.
+            if OpenNetworkNotice.shows(activeRuns: model.activeRuns) {
+                NoticeCard(
+                    title: OpenNetworkNotice.title, message: OpenNetworkNotice.body,
+                    symbol: "exclamationmark.triangle", tone: Color.av.relaxed)
+            }
             StatTileRow(tiles)
             recentCard(count: recent)
             AdaptiveGrid(minWidth: PageLayout.columnMinWidth) {

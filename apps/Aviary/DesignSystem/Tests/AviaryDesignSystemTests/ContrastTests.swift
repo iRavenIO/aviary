@@ -179,7 +179,8 @@ import Testing
         // (fill, the surface under it)
         let layers = [
             ("rowHover", "bgCard"), ("rowHover", "bgWindow"), ("selection", "bgSidebar"),
-            ("selection", "bgWindow"), ("glow", "bgWindow"),
+            ("selection", "bgWindow"), ("glow", "bgWindow"), ("glowFaint", "bgWindow"),
+            ("sidebarTint", "bgWindow"),
         ]
         for appearance in ["dark", "light"] {
             for (fillName, groundName) in layers {
@@ -199,6 +200,33 @@ import Testing
                     #expect(
                         ratio >= 4.5,
                         "\(appearance): \(text) on \(fillName) over \(groundName) is \(ratio)")
+                }
+            }
+        }
+    }
+
+    /// The window's one ground (owner's review of 6 December 2026): the sidebar's tint lies
+    /// over the glow at its strongest, and a selected row over that. Text keeps 4.5:1.
+    @Test func textKeepsFourAndAHalfOnTheTranslucentSidebar() {
+        func token(_ name: String) -> ColorToken? { Tokens.allColors.first { $0.name == name } }
+        for appearance in ["dark", "light"] {
+            guard let base = color("bgWindow", appearance), let glow = token("glow"),
+                let tint = token("sidebarTint"), let selection = token("selection")
+            else {
+                Issue.record("unknown token")
+                continue
+            }
+            func lay(_ fill: ColorToken, _ ground: HexColor) -> HexColor {
+                appearance == "dark"
+                    ? fill.darkColor.over(ground, opacity: fill.darkAlpha)
+                    : fill.lightColor.over(ground, opacity: fill.lightAlpha)
+            }
+            let sidebar = lay(tint, lay(glow, base))
+            for surface in [sidebar, lay(selection, sidebar)] {
+                for text in ["textPrimary", "textSecondary"] {
+                    guard let fg = color(text, appearance) else { continue }
+                    let ratio = HexColor.contrast(fg, surface)
+                    #expect(ratio >= 4.5, "\(appearance): \(text) on the sidebar is \(ratio)")
                 }
             }
         }

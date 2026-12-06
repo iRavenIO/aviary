@@ -108,7 +108,6 @@ struct ShellPanelBar: View {
         .padding(.horizontal, Tokens.Spacing.s)
         .padding(.leading, clearsWindowButtons ? ShellPanelMetrics.windowButtonsWidth : 0)
         .frame(height: ShellPanelMetrics.barHeight)
-        .background(Color.av.bgWindow)
     }
 }
 
@@ -136,7 +135,6 @@ struct ShellBottomBar: View {
         }
         .padding(.horizontal, Tokens.Spacing.s)
         .frame(height: ShellPanelMetrics.barHeight)
-        .background(Color.av.bgWindow)
     }
 }
 
@@ -201,7 +199,6 @@ struct ShellRightPanel: View {
         }
         // The column starts at the same height as the run list, below the top row.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
         .accessibilityLabel("Right panel")
     }
 }

@@ -53,7 +53,6 @@ struct SettingsPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
     }
 
     private var content: some View {

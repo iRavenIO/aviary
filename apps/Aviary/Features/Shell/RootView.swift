@@ -15,7 +15,9 @@ enum AppWindow {
     var page: SidebarPage = .runs
     /// The run the session page shows; nil lets the page pick the newest run.
     var selectedRunId: String?
-    var sidebarVisibility: NavigationSplitViewVisibility = .all
+    /// Whether the person wants the sidebar open. The window may still show the rail while it
+    /// is too narrow (`SidebarLayout.mode`).
+    var sidebarOpen = true
     /// Whether the Runs page's right panel is open (finding F4, ruling H1). Kept here, as the
     /// sidebar's state is, so it outlives a visit to another page.
     var rightPanelShown = true
@@ -27,7 +29,7 @@ enum AppWindow {
     func openNewestRun(in model: AppModel) {
         page = .runs
         selectedRunId = model.newestRunId
-        sidebarVisibility = .detailOnly
+        sidebarOpen = false
         if let id = selectedRunId { model.selectedRunID = id }
     }
 }
@@ -39,6 +41,13 @@ enum AppWindow {
 
     /// Set by `RootView` when it appears.
     var action: (() -> Void)?
+    /// The app menu's `openWindow`, captured when SwiftUI builds the menu at launch
+    /// (`AviaryApp`). The menu exists before any window, so this works when the main window
+    /// was never opened (B1).
+    private var menuOpen: OpenWindowAction?
+
+    /// Keeps the app menu's `openWindow`. Called from a menu item's body.
+    func capture(_ open: OpenWindowAction) { menuOpen = open }
 
     /// The main window, if one exists.
     var existingWindow: NSWindow? {
@@ -51,17 +60,33 @@ enum AppWindow {
         if let window = existingWindow {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
+        } else if let action {
+            action()
+        } else if let menuOpen {
+            menuOpen(id: AppWindow.main)
         } else {
-            action?()
+            openFromWindowMenu()
         }
         NSApp.activate(ignoringOtherApps: true)
     }
+
+    /// The last way, only if the app menu was not built yet: SwiftUI lists each `Window` scene
+    /// in the Window menu, and its item opens the window.
+    private func openFromWindowMenu() {
+        guard let menu = NSApp.windowsMenu ?? NSApp.mainMenu?.item(withTitle: "Window")?.submenu,
+            let item = menu.items.first(where: { $0.title == "Aviary" }), let selector = item.action
+        else { return }
+        NSApp.sendAction(selector, to: item.target, from: item)
+    }
 }
 
-/// The main window (spec 5.1): a NavigationSplitView with the sidebar and one content column.
-/// The content column is a NavigationStack. The right panel is a column of the Runs page, not
-/// of the window (ruling H1). The window shows its own buttons and no title (ruling E100): the
-/// panel toggles are in a row above the page.
+/// The main window (spec 5.1): the window's one ground (`WindowBackdrop`), the sidebar (open or
+/// as the rail) and the page. The right panel is a column of the Runs page, not of the window
+/// (ruling H1). The window shows its own buttons and no title (ruling E100): the panel toggles
+/// are in a row above the page.
+/// The open sidebar has a fixed width and becomes the rail by itself while the window is too
+/// narrow for it (`SidebarLayout`), so no label is ever cut. A split view is not used: it
+/// squeezed its sidebar column below the width the labels need.
 /// One model is made by the app and passed down.
 struct RootView: View {
     let model: AppModel
@@ -73,76 +98,42 @@ struct RootView: View {
     }
 
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openedAtStart = false
 
-    /// The sidebar's visibility as shown or hidden, for the shared toggle.
-    private var sidebarShown: Binding<Bool> {
-        Binding(
-            get: { navigation.sidebarVisibility != .detailOnly },
-            set: { navigation.sidebarVisibility = $0 ? .all : .detailOnly })
-    }
-
     var body: some View {
-        NavigationSplitView(columnVisibility: $navigation.sidebarVisibility) {
-            SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
-                .shellPanelWidth(.leading)
-                // The shared toggles of `ShellPanelBar` replace the system's.
-                .toolbar(removing: .sidebarToggle)
-        } detail: {
-            NavigationStack {
-                HStack(spacing: 0) {
-                    // Plan 3.2 and ruling G2: closed, the sidebar stays as a rail of tiles. The
-                    // split view hides its column fully, so the rail is part of this column,
-                    // below the top row and so clear of the window's buttons.
-                    if !sidebarShown.wrappedValue {
-                        SidebarRail(
-                            selection: $navigation.page, activeRunCount: model.activeRunCount
-                        )
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
-                    Group {
-                        switch navigation.page {
-                        case .dashboard:
-                            DashboardPage(model: model) { navigation.page = $0 }
-                        case .runs:
-                            RunsPage(
-                                model: model, runListShown: $navigation.runListShown,
-                                rightPanelShown: $navigation.rightPanelShown)
-                        case .images: ImagesPage(model: model)
-                        case .settings: SettingsPage(model: model)
-                        case .review: ReviewPage(model: model)
-                        case .activity:
-                            ActivityPage(model: model.activity) { runId in
-                                model.selectedRunID = runId
-                                navigation.page = .runs
-                            }
-                        case .network:
-                            AllNetworkPage(model: model.network) { navigation.page = $0 }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                // Rulings E100 and H1: the toggles sit in a thin row above the page. The run
-                // list's and the right panel's show on the Runs page only.
-                .safeAreaInset(edge: .top, spacing: 0) {
+        GeometryReader { proxy in
+            let mode = SidebarLayout.mode(
+                chosenOpen: navigation.sidebarOpen, windowWidth: proxy.size.width,
+                pageMinWidth: SidebarLayout.pageMinWidth)
+            HStack(spacing: 0) {
+                sidebar(mode)
+                VStack(spacing: 0) {
+                    // Rulings E100 and H1: the toggles sit in a thin row above the page, level
+                    // with the window's own buttons. The run list's and the right panel's show
+                    // on the Runs page only.
                     let runs = navigation.page == .runs
                     ShellPanelBar(
-                        sidebarShown: sidebarShown,
+                        sidebarShown: sidebarShown(mode),
                         runListShown: runs ? $navigation.runListShown : nil,
                         rightPanelShown: runs ? $navigation.rightPanelShown : nil,
-                        clearsWindowButtons: !sidebarShown.wrappedValue)
+                        clearsWindowButtons: mode == .rail)
+                    ServiceNotice(model: model)
+                    page
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .environment(\.serviceReachable, model.service.isRunning)
                 }
-                .background(Color.av.bgWindow.ignoresSafeArea())
-                // The row lies in the window's top strip, level with the window's own buttons.
-                .ignoresSafeArea(.container, edges: .top)
             }
+            .animation(.av(Tokens.Motion.hover, reduceMotion: reduceMotion), value: mode)
         }
+        .background { WindowBackdrop() }
+        .ignoresSafeArea(.container, edges: .top)
         // Ruling E100: the window keeps its own close, minimise and zoom buttons. It shows no
         // title and no bar behind them, so nothing lies over the page.
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        // Spec 4.5: main window 1280 x 800 at first launch (set by the scene), minimum 1024 x 680.
-        .frame(minWidth: 1024, minHeight: 680)
+        // Spec 4.5 and `SidebarLayout`: the window holds at least the rail and a page.
+        .frame(minWidth: SidebarLayout.windowMinWidth, minHeight: SidebarLayout.windowMinHeight)
         .onAppear {
             MainWindowOpener.shared.action = { openWindow(id: AppWindow.main) }
             // Opening the app goes to the newest run, once.
@@ -152,6 +143,51 @@ struct RootView: View {
         }
         .onChange(of: navigation.selectedRunId) { _, id in
             if let id { model.selectedRunID = id }
+        }
+    }
+
+    /// The shared toggle shows the sidebar as it is drawn. Opening it while the window has no
+    /// room records the choice; the sidebar opens once the window is wide enough.
+    private func sidebarShown(_ mode: SidebarMode) -> Binding<Bool> {
+        Binding(
+            get: { mode == .full },
+            set: { navigation.sidebarOpen = $0 })
+    }
+
+    /// The open sidebar or the rail (plan 3.2 and ruling G2). Both start below the window's top
+    /// strip, so the window's buttons stay clear.
+    @ViewBuilder private func sidebar(_ mode: SidebarMode) -> some View {
+        switch mode {
+        case .full:
+            SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
+                .padding(.top, ShellPanelMetrics.barHeight)
+                .frame(width: SidebarLayout.fullWidth)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+        case .rail:
+            SidebarRail(selection: $navigation.page, activeRunCount: model.activeRunCount)
+                .padding(.top, ShellPanelMetrics.barHeight)
+                .transition(.move(edge: .leading).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch navigation.page {
+        case .dashboard:
+            DashboardPage(model: model) { navigation.page = $0 }
+        case .runs:
+            RunsPage(
+                model: model, runListShown: $navigation.runListShown,
+                rightPanelShown: $navigation.rightPanelShown)
+        case .images: ImagesPage(model: model)
+        case .settings: SettingsPage(model: model)
+        case .review: ReviewPage(model: model)
+        case .activity:
+            ActivityPage(model: model.activity) { runId in
+                model.selectedRunID = runId
+                navigation.page = .runs
+            }
+        case .network:
+            AllNetworkPage(model: model.network) { navigation.page = $0 }
         }
     }
 }

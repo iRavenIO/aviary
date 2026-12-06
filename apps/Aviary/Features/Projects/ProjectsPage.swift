@@ -12,6 +12,5 @@ struct ProjectsPage: View {
         }
         .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
     }
 }

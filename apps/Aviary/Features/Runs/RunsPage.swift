@@ -79,7 +79,6 @@ struct RunsPage: View {
         .environment(rightPanel)
         .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
         .onChange(of: runListShown) { _, shown in
             if shown { narrowKeeps = .runList }
             closeHiddenSide()
@@ -273,12 +272,9 @@ struct RunsPage: View {
 
     /// Spec 5.22: "No runs yet. Open Terminal, go to a project folder and run claude." The
     /// command words come from the bundled agent definitions (premium plan F6b), so with Codex
-    /// it reads "run claude or codex". When the daemon does not answer, the list is empty for
-    /// another reason, so the page says that.
+    /// it reads "run claude or codex". While the daemon is away the shell's `ServiceNotice`
+    /// says so; the page keeps its normal empty state.
     private var emptyMessage: Text {
-        if case .unreachable(let reason) = model.service {
-            return Text("Aviary's background service isn't running. \(reason)")
-        }
         let mono = Font.av(Tokens.textStyle("mono"))
         let commands = RunsRowMapper.agentCommands
         var text = Text("No runs yet. Open Terminal, go to a project folder and run ")

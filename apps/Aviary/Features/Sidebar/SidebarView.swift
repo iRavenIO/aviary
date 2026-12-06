@@ -90,12 +90,19 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// The sidebar's ground (task G-5 of the premium plan): the window's own colour, opaque, in
-/// light and dark, so the open sidebar and the rail fit the rest of the window. The system's
-/// material is not used: it took its colour from what lay behind the window.
+/// The sidebar's ground (owner's review of 6 December 2026): a light tint over the window's
+/// one ground (`WindowBackdrop`), so its glow shows through, with a hairline at the trailing
+/// edge. Under Reduce Transparency it is the opaque `bgSidebar`. The system's material is not
+/// used: it took its colour from what lay behind the window.
 private struct SidebarGround: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     var body: some View {
-        Color.av.bgWindow.ignoresSafeArea()
+        (reduceTransparency ? Color.av.bgSidebar : Color.av.sidebarTint)
+            .ignoresSafeArea()
+            .overlay(alignment: .trailing) {
+                Rectangle().fill(Color.av.separator).frame(width: 1).ignoresSafeArea()
+            }
     }
 }
 
@@ -192,9 +199,6 @@ struct SidebarRail: View {
         .frame(width: Tokens.RowHeight.sidebarRail)
         .frame(maxHeight: .infinity)
         .background(SidebarGround())
-        .overlay(alignment: .trailing) {
-            Rectangle().fill(Color.av.separator).frame(width: 1)
-        }
     }
 
     private func tiles(_ group: SidebarGroup) -> some View {

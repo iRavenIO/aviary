@@ -49,7 +49,7 @@ import SwiftUI
     private let item: NSStatusItem
     private let popover = NSPopover()
 
-    init(model: AppModel, navigation: AppNavigation) {
+    init(model: AppModel, navigation: AppNavigation, setup: SetupModel?) {
         self.model = model
         self.navigation = navigation
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -66,8 +66,16 @@ import SwiftUI
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPopover(
-                model: model, navigation: navigation,
+                model: model, navigation: navigation, setup: setup,
                 dismiss: { [weak self] in self?.popover.performClose(nil) }))
+    }
+
+    /// Shows the panel under the menu bar item: at launch and on a Dock click (B1).
+    func showPanel() {
+        guard let button = item.button, !popover.isShown else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
@@ -76,8 +84,7 @@ import SwiftUI
             if popover.isShown {
                 popover.performClose(nil)
             } else {
-                popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-                popover.contentViewController?.view.window?.makeKey()
+                showPanel()
             }
         } else {
             popover.performClose(nil)

@@ -102,6 +102,9 @@ public struct SidebarRow: View {
                     .avTextStyle(selected ? "bodyStrong" : "body")
                     .foregroundStyle(selected ? Color.av.textPrimary : Color.av.textSecondary)
                     .lineLimit(1)
+                    // A label is never cut (owner's review of 6 December 2026): the sidebar
+                    // shows as the rail when the window has no room for it.
+                    .fixedSize()
                 Spacer(minLength: 0)
                 if badge > 0 {
                     Text("\(badge)")

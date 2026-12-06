@@ -170,11 +170,28 @@ import Testing
         #expect(DashboardPage.inRuns(2) == "In 2 runs")
     }
 
+    /// The words of the open network notice: every run goes through its gateway and keys stay
+    /// on the host, so the notice says so and names only what an open profile changes.
     @Test func noticeWords() {
-        #expect(DashboardPage.noticeTitle == "Preview build")
+        #expect(OpenNetworkNotice.title == "Open network")
         #expect(
-            DashboardPage.noticeBody
-                == "This build does not keep Aviary's main security promise. The network of a run is not controlled, and your keys are not kept out of the VM. Use it only with projects and keys you would give the agent directly."
+            OpenNetworkNotice.body
+                == "A run has an open network. Its traffic is not limited to the allow list, but Aviary records it. Your keys stay on this Mac, and the VM gets only placeholders."
         )
+        #expect(!OpenNetworkNotice.body.contains("\u{2014}"))
+    }
+
+    /// The notice follows the run's mode; the profile decides only for an older daemon. The
+    /// full rule is tested in `OpenNetworkNoticeTests`.
+    @Test func noticeFollowsTheActiveRunsMode() {
+        func run(_ profile: String, _ mode: NetworkMode?) -> RunSummary {
+            RunSummary(
+                id: "r", projectId: "p", agentId: "claude-code", state: .running, cwd: "/w",
+                profile: profile, networkMode: mode)
+        }
+        #expect(!OpenNetworkNotice.shows(activeRuns: []))
+        #expect(OpenNetworkNotice.shows(activeRuns: [run("strict", .open)]))
+        #expect(!OpenNetworkNotice.shows(activeRuns: [run("open-network", .allowlist)]))
+        #expect(OpenNetworkNotice.shows(activeRuns: [run("open-network", nil)]))
     }
 }

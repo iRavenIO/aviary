@@ -741,7 +741,7 @@ The owner tests all phases together, once, at the end.
 - The second full gate passed on 6 December 2026 at `6ba197c`: Go gateway with race, guest and
   image builder Go tests, all Swift test targets, lint, the Xcode tests and `make app`. Logs:
   `.build/w6-premium2-*.log`.
-- Numbers now: XPC protocol 27, guest protocol 7, storage schema 8, next amendment C61.
+- Numbers now: XPC protocol 28, guest protocol 7, storage schema 8, next amendment C62.
 - Usage when this was written: 72% of "Weekly, all models" and 87% of "Weekly, Fable". Marks:
   80% and 90%. The week resets on 11 December 2026 at 06:00 UTC.
 
@@ -792,3 +792,37 @@ The owner tests all phases together, once, at the end.
 
 1. The owner builds the package and installs it (`docs/owner-test-plan.md`, section 35).
 2. Wait for the owner's test of all phases.
+
+## Interface stage after the owner's first install (6 December 2026)
+
+State: built, full gate passed (tag ui-stage), committed and pushed. The weekly Fable mark of
+90% was reached on 6 December; no new work starts before the reset on 11 December 2026 06:00 UTC
+unless the owner raises the mark.
+
+What changed:
+
+- The window: the sidebar collapses to icons at a narrow width, one backdrop and one elevation
+  scale for every page, minimum width 777 pt (amendment C61, part 2).
+- The "Preview build" notice is retired (amendment C61, part 1; review in
+  `docs/reviews/preview-banner-review.md`). A notice shows only while an active run has an open
+  network. `RunSummary` carries the network mode; XPC protocol 28.
+- A closed daemon connection is a quiet state with a retry (12 tries), not a red error. The app
+  never takes over the launchd job of another copy.
+- The menu bar panel has cards and opens at launch instead of the window. The window opens from
+  "Open Aviary", a card, or while setup is not finished.
+- Setup has four steps: service, the `aviary` command (writes the shell startup file only after
+  the person presses the button), base image with a picker (one choice per agent, the
+  recommended one preselected), sign-in.
+- Install is the disk image: `scripts/clean-reinstall.sh` (the owner runs it).
+
+Not exercised: the live window, panel and Dock click; opening the window from the panel when
+none was opened at launch; a real install from the disk image; a real removal with
+`scripts/clean-reinstall.sh`; a real daemon outage; notarization.
+
+Not done: section 35 of `docs/owner-test-plan.md` still describes the package; it needs the
+disk image flow and the points above. `scripts/make-package.sh` does not use
+`scripts/lib/sign-app.sh` yet.
+
+Research for later features (not planned yet): `docs/research/sbx-engine.md` (Docker Sandboxes
+as a second engine, live folder, containers in the VM, runs that stay up). The owner asked for
+these for the future; `sbx` 0.55.0 is installed with Homebrew and not signed in.

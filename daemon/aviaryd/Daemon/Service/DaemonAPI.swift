@@ -346,7 +346,13 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             if let projectId = request.projectId {
                 try Self.check(text: projectId, limit: Limit.nameBytes, what: "The project id")
             }
-            return try await services.reader.list(request).map { Self.summary($0, services) }
+            var summaries: [RunSummary] = []
+            for run in try await services.reader.list(request) {
+                var summary = Self.summary(run, services)
+                summary.networkMode = await services.allow.networkMode(run: run)
+                summaries.append(summary)
+            }
+            return summaries
         }
     }
 
@@ -1387,6 +1393,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             throw notFound(id.rawValue)
         }
         var summary = summary(run, services)
+        summary.networkMode = await services.allow.networkMode(run: run)
         summary.notes = await services.notes(id)
         if run.state == .running || run.state == .paused { summary.ending = ending }
         if run.state == .paused { summary.standby = await services.runs.isStandby(id) }

@@ -10,22 +10,34 @@ struct AviaryApp: App {
     @State private var model: AppModel
     @State private var navigation: AppNavigation
     @State private var setup: SetupModel
+    /// What this launch shows; nil in a test host.
+    private let launch: LaunchSurface?
 
     @MainActor init() {
         let made = AppModel.live(
             bundle: .main, environment: ProcessInfo.processInfo.environment)
         _model = State(initialValue: made)
-        // The wrapper sits in the configuration root; the link is the one the Setup window asks for.
+        // The wrapper sits in the configuration root; setup step 2 runs its `shims install`.
         let wrapper: URL? =
             made.configRootPath.isEmpty
             ? nil
             : CommandWrapper.location(root: URL(fileURLWithPath: made.configRootPath))
-        let link = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".local/bin/aviary")
-        _setup = State(
-            initialValue: SetupModel(
-                app: made, client: made.changesClient as? any CredentialsClient,
-                wrapper: wrapper, link: link))
+        let environment = ProcessInfo.processInfo.environment
+        let command = wrapper.map {
+            CommandSetup(
+                program: $0, home: FileManager.default.homeDirectoryForCurrentUser,
+                shell: CommandSetup.shell(environment: environment),
+                runner: CommandSetup.liveRunner)
+        }
+        let setupModel = SetupModel(
+            app: made, client: made.changesClient as? any CredentialsClient, command: command)
+        _setup = State(initialValue: setupModel)
+        // B1: what opens at launch. A test host opens no Setup window and keeps the old start.
+        let testing = environment["XCTestConfigurationFilePath"] != nil
+        let surface: LaunchSurface? = testing ? nil : LaunchRule.atLaunch(defaults: .standard)
+        launch = surface
+        AppDelegate.launchSurface = surface
+        AppDelegate.setup = setupModel
         let nav = AppNavigation()
         _navigation = State(initialValue: nav)
         AppDelegate.model = made
@@ -38,18 +50,22 @@ struct AviaryApp: App {
             RootView(model: model, navigation: navigation)
                 // `aviary://review/<run-id>` opens the Review window of that run (ruling H28).
                 .modifier(ReviewURLOpener())
-                // Opens the Setup window at the real start when a step is not done.
-                .modifier(SetupLauncher(app: model, setup: setup))
         }
+        // B1: the main window never opens by itself at launch; the panel or Setup does.
+        .defaultLaunchBehavior(launch == nil ? .automatic : .suppressed)
+        .restorationBehavior(launch == nil ? .automatic : .disabled)
         .defaultSize(width: 1280, height: 800)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
 
-        // The Setup window (plan M6b), opened from the app menu or at launch.
+        // The Setup window (plan M6b, B2), opened from the app menu, or at the first launch and
+        // any launch while setup is not finished.
         Window("Setup", id: SetupWindowID.scene) {
             SetupWindow(model: setup, navigation: navigation)
         }
-        .defaultSize(width: 560, height: 480)
+        .defaultLaunchBehavior(launch == .setup ? .presented : .suppressed)
+        .restorationBehavior(.disabled)
+        .defaultSize(width: 560, height: 640)
         .commands {
             CommandGroup(after: .appInfo) { SetupMenuItem() }
         }
@@ -62,10 +78,13 @@ struct AviaryApp: App {
     }
 }
 
-/// The "Setup" item of the app menu.
+/// The "Setup" item of the app menu. SwiftUI builds the menu at launch, before any window, so
+/// its `openWindow` is also the one the panel and the menu bar item use to open the main window
+/// when no window was opened yet (B1, `MainWindowOpener`).
 private struct SetupMenuItem: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
+        let _ = MainWindowOpener.shared.capture(openWindow)
         Button("Setup\u{2026}") { openWindow(id: SetupWindowID.scene) }
     }
 }
@@ -74,6 +93,9 @@ private struct SetupMenuItem: View {
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     static var model: AppModel?
     static var navigation: AppNavigation?
+    static var setup: SetupModel?
+    /// What this launch shows (B1); nil in a test host.
+    static var launchSurface: LaunchSurface?
     private var statusItem: StatusItemController?
     private var policyWatcher: ActivationPolicyWatcher?
 
@@ -109,11 +131,26 @@ private struct SetupMenuItem: View {
         // A test host starts the app too; it makes no menu bar item and keeps the Dock icon.
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             if let navigation = Self.navigation {
-                statusItem = StatusItemController(model: model, navigation: navigation)
+                statusItem = StatusItemController(
+                    model: model, navigation: navigation, setup: Self.setup)
             }
             policyWatcher = ActivationPolicyWatcher()
+            UserDefaults.standard.set(true, forKey: LaunchRule.launchedBeforeKey)
+            if Self.launchSurface == .panel {
+                // After this turn of the run loop, so the menu bar item has its place.
+                DispatchQueue.main.async { [weak self] in self?.statusItem?.showPanel() }
+            }
         }
         Task { await model.start() }
+    }
+
+    /// A Dock click, or opening Aviary again from Finder or Spotlight, shows the panel and
+    /// not the main window (B1).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // A test host has no menu bar item and keeps the old behaviour.
+        guard let statusItem else { return true }
+        statusItem.showPanel()
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

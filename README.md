@@ -22,9 +22,8 @@ yet. The state of the work is in [docs/HANDOVER.md](docs/HANDOVER.md), the order
 
 ## Preview build
 
-**Preview build.** This build does not keep Aviary's main security promise. The network of a
-run is not controlled, and your keys are not kept out of the VM. Use it only with projects and
-keys you would give the agent directly.
+Every run of the preview goes through its gateway, and your keys stay on this Mac: the VM
+gets only placeholders. The Dashboard warns while a run has an open network (amendment C61).
 
 The preview is an unsigned Debug build of the app for the owner's own Mac. It is not a release
 and is not handed to anyone else.

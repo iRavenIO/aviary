@@ -29,6 +29,19 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     private var _onBuildBase: (@Sendable () async -> Void)?
     private var _onReadLog: (@Sendable (String, Int) -> Void)?
     private var _buildLogByOffset: [String: [Int: BuildLogChunk]] = [:]
+    private var _helloError: AviaryError?
+    private var _listError: AviaryError?
+
+    /// When set, `hello` throws it (a refused protocol version, for example).
+    var helloError: AviaryError? {
+        get { lock.withLock { _helloError } }
+        set { lock.withLock { _helloError = newValue } }
+    }
+    /// When set, `listRuns` alone throws it: a daemon that answers `hello` but fails after it.
+    var listError: AviaryError? {
+        get { lock.withLock { _listError } }
+        set { lock.withLock { _listError = newValue } }
+    }
 
     /// Runs inside `buildBase` before it answers: a test can hold the request there.
     var onBuildBase: (@Sendable () async -> Void)? {
@@ -106,11 +119,13 @@ final class FakeClient: DaemonClient, @unchecked Sendable {
     func hello() async throws -> DaemonInfo {
         lock.withLock { _helloCalls += 1 }
         try check()
+        if let helloError { throw helloError }
         return DaemonInfo(protocolVersion: 1, daemonVersion: "0.6")
     }
     func listRuns() async throws -> [RunSummary] {
         lock.withLock { _listRunsCalls += 1 }
         try check()
+        if let listError { throw listError }
         return runs
     }
     func listImages() async throws -> [ImageSummary] {
@@ -221,6 +236,15 @@ actor FakeSupervisor: DaemonSupervising {
     var order: [String] = []
 
     func setStartError(_ e: Error?) { startError = e }
+    /// What launchd says; `.notLoaded` makes the model give up at once, as before the retry.
+    var job: DaemonJobStatus = .notLoaded
+    func setJob(_ j: DaemonJobStatus) { job = j }
+    /// How often the model asked launchd (review S3).
+    var jobStatusCalls = 0
+    func jobStatus() async -> DaemonJobStatus {
+        jobStatusCalls += 1
+        return job
+    }
 
     func start() async throws {
         startCalls += 1

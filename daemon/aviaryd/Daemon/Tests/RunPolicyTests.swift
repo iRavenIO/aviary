@@ -124,14 +124,16 @@ private final class PolicyPusher: RunGatewayPushing {
     private func setup(
         state: RunState = .running, active: Bool = true, live: Bool = true,
         sendError: AviaryError? = nil, effectiveConfig: RecordJSON? = nil,
-        agentOptions: AgentModelOptions = .none
+        agentOptions: AgentModelOptions = .none, networkMode: NetworkMode = .allowlist,
+        profile: String = "strict"
     ) throws -> Setup {
         let runs = FakeRuns(order: Shared([]))
         let id = FakeRuns.newID()
         if active { runs.active.withLock { $0 = [id] } }
-        let fixture = try ServeFixture(
-            runs: runs,
-            stored: [FakeReader.run(id, state: state, effectiveConfig: effectiveConfig)])
+        var stored = FakeReader.run(id, state: state, effectiveConfig: effectiveConfig)
+        stored.networkMode = networkMode
+        stored.profile = profile
+        let fixture = try ServeFixture(runs: runs, stored: [stored])
         let pusher = PolicyPusher(start: Self.startRules, live: live, sendError: sendError)
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(
             "aviary-policy-\(UUID().uuidString)", isDirectory: true)
@@ -540,6 +542,63 @@ private final class PolicyPusher: RunGatewayPushing {
         #expect(try s.text() == saved)
         #expect(try await s.events().count == 2)
         #expect(s.pusher.sent.withLock { $0 } == ["mode open"])
+        await s.close()
+    }
+
+    // MARK: Amendment C61: the summary carries the network mode now
+
+    private func summaries(_ s: Setup) async throws -> (got: RunSummary, listed: RunSummary) {
+        let got = try decode(
+            RunSummary.self, await raw { s.api.getRun(runId: s.id.rawValue, reply: $0) }
+        ).get()
+        let list = try decode(
+            [RunSummary].self, await raw { s.api.listRuns(filter: Data(), reply: $0) }
+        ).get()
+        return (got, try #require(list.first { $0.id == s.id.rawValue }))
+    }
+
+    /// Open from the configuration or from `--net open` is stored as the run's mode, with the
+    /// profile left `strict`: the summary says open (review B1).
+    @Test func aStoredOpenModeShowsWithoutAnOpenProfile() async throws {
+        let s = try setup(state: .running, live: false, networkMode: .open)
+        let (got, listed) = try await summaries(s)
+        #expect(got.profile == "strict" && got.networkMode == .open)
+        #expect(listed.networkMode == .open)
+        await s.close()
+    }
+
+    /// Security negative test: the profile name alone never makes the mode open.
+    @Test func anOpenProfileNameWithAnAllowlistModeSaysAllowlist() async throws {
+        let s = try setup(state: .running, live: false, profile: "open-network")
+        let (got, listed) = try await summaries(s)
+        #expect(got.networkMode == .allowlist && listed.networkMode == .allowlist)
+        await s.close()
+    }
+
+    /// A live switch to open and back shows in the next get and list (amendment C17).
+    @Test func aLiveSwitchShowsInTheNextSummary() async throws {
+        let s = try setup()
+        #expect(try await summaries(s).got.networkMode == .allowlist)
+        #expect(try await setMode(s, .open).get().mode == .open)
+        var now = try await summaries(s)
+        #expect(now.got.networkMode == .open && now.listed.networkMode == .open)
+        #expect(try await setMode(s, .allowlist).get().mode == .allowlist)
+        now = try await summaries(s)
+        #expect(now.got.networkMode == .allowlist && now.listed.networkMode == .allowlist)
+        await s.close()
+    }
+
+    /// An ended run's summary says the mode of its last switch.
+    @Test func anEndedRunSummarySaysTheModeOfTheLastSwitch() async throws {
+        let s = try setup(state: .completed, active: false, live: false)
+        try await s.database.write { db in
+            try db.appendEvent(
+                Event(
+                    runId: s.id, id: 0, ts: 1, kind: .system, source: .hostVM, trust: .host,
+                    summary: "mode", status: .ok,
+                    attrs: .object(["note": .string("mode-changed"), "to": .string("open")])))
+        }
+        #expect(try await summaries(s).got.networkMode == .open)
         await s.close()
     }
 

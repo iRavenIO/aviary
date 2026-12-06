@@ -7,6 +7,8 @@ import SwiftUI
 /// that have a change set as merge requests, one card per project, open ones first. A row opens
 /// the Review window of that run, as the chip of the Runs page does.
 struct ReviewPage: View {
+    /// While the service is away, `ServiceNotice` speaks for the page.
+    @Environment(\.serviceReachable) private var serviceReachable
     let model: AppModel
     @State private var list: ReviewListModel
     private let now: () -> Date
@@ -30,7 +32,6 @@ struct ReviewPage: View {
             ScrollView { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.av.bgWindow)
         .task(id: model.runs) { await list.refresh(runs: model.runs) }
         // A slow timer: Apply, Undo and Discard change no run. The task ends when the page goes.
         // `refresh` keeps the earlier rows until it has the new ones, so the list does not flicker.
@@ -64,7 +65,7 @@ struct ReviewPage: View {
             } else {
                 StatTileRow(tiles)
             }
-            if let line = list.errorLine {
+            if serviceReachable, let line = list.errorLine {
                 ResultLine(text: line, tone: .failure)
             }
             // One card per project, projects with open merge requests first (premium plan C4).

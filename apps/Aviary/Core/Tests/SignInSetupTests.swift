@@ -804,16 +804,19 @@ struct SignInWaysModelTests {
         let titles = reply([.empty, .empty])
         let open = SetupModel.steps(
             service: .running(daemonVersion: "1", protocolVersion: 1), baseImage: nil,
-            credentials: [], commandLinked: false, commandText: nil, ways: titles
-        ).first { $0.id == .credential }!
+            command: CommandStepInput(available: false, installed: false),
+            credentials: [], ways: titles
+        ).first { $0.id == .signIn }!
         #expect(!open.done)
-        #expect(open.sentence == "Set up Title subscription or Title api-key in Settings.")
+        #expect(
+            open.sentence
+                == "Set up Title subscription or Title api-key so runs can use Claude Code.")
         #expect(!open.sentence.contains("anthropic"))
         let done = SetupModel.steps(
             service: .running(daemonVersion: "1", protocolVersion: 1), baseImage: nil,
-            credentials: [], commandLinked: false, commandText: nil,
-            ways: reply([.stored, .empty], current: "subscription")
-        ).first { $0.id == .credential }!
+            command: CommandStepInput(available: false, installed: false),
+            credentials: [], ways: reply([.stored, .empty], current: "subscription")
+        ).first { $0.id == .signIn }!
         #expect(done.done)
         #expect(done.sentence == "You can sign in with Title subscription.")
         #expect(done.action == .none)
@@ -824,13 +827,14 @@ struct SignInWaysModelTests {
         client.waysReply = reply([.stored, .empty], current: "subscription")
         let app = makeModel(FakeSupervisor(), FakeClient())
         await app.start()
-        let setup = SetupModel(
-            app: app, client: client, wrapper: nil,
-            link: FileManager.default.temporaryDirectory.appendingPathComponent("nolink-\(UUID())"))
+        let name = "aviary.test.signin.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let setup = SetupModel(app: app, client: client, command: nil, defaults: defaults)
         #expect(setup.ways == nil)
         await setup.refresh()
         #expect(setup.ways?.current == "subscription")
-        #expect(setup.steps.first { $0.id == .credential }!.done)
+        #expect(setup.steps.first { $0.id == .signIn }!.done)
     }
 }
 
