@@ -1794,3 +1794,65 @@ Known limits:
 - `aviary network` sorts hosts by requests; the app sorts by newest.
 - A time can read "50 min 0 s ago" in the Review list.
 - The cost mark of a model is not built: the agent gives no prices.
+
+## 32. Golden images (premium plan, phase E)
+
+Use a real project that is registered in Aviary, and a built base image of Claude Code.
+Every step needs a real VM.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Open Images. | One base image per agent. Today's base shows under Claude Code and was not rebuilt. |
+| 2 | Pick a registered project and the agent Claude Code, then press New. | A sheet with a terminal, a prompt as root, and the project at its own path. |
+| 3 | In the terminal run `apt-get install -y jq`, then `touch <project>/marker`. | Both work. The marker appears only in the VM, not in the project on the Mac. |
+| 4 | Type the tag `backend` and press "Create golden image". | A step bar, then one line "Saved v0.0.1 (backend)". The row shows agent, project, tag, version, size and date. |
+| 5 | Start a run in that project. | The run says it uses golden image v0.0.1. `jq --version` works. `<project>/marker` from step 3 is not there. |
+| 6 | Press Edit on v0.0.1, run `echo x > ~/.npmrc`, then press Create. | A list that names `/root/.npmrc` and a "Create anyway" choice. Cancel, delete the file, press Create: v0.0.2 with the tag `backend`. |
+| 7 | Press New again, with no tag. | Version v0.1.0. |
+| 8 | Rename the tag of v0.1.0 to `frontend`. Then run `aviary run --image-tag frontend` in the project. | The run uses v0.1.0. |
+| 9 | Run `aviary run --image-tag nope`. | The run fails with one sentence that names the tag. |
+| 10 | In the run's Settings, set "Golden image for this project" to None. Start a run. | The project image or the base image is used. |
+| 11 | Press Edit, run `usermod -aG sudo agent` in the terminal, press Create. | Refused, and no "anyway" choice. |
+| 12 | Delete v0.0.1: answer No first, then Yes. | The row is gone and the free space grows. |
+| 13 | Run `aviary image golden list | cat`. | Plain text with no colour. |
+| 14 | Rename the project folder in Finder, register it again, start a run. | The run says the golden image was made for another path and uses the base image. |
+
+Not verified by the build:
+
+- Nothing of golden images ran in a real VM.
+- The session sheet of the app was not opened by hand.
+- The Settings row "Golden image for this project" shows only a choice saved in that window,
+  because no daemon call reads the saved choice back.
+- A session VM has no Rosetta.
+
+## 33. The CLI in a real terminal (premium plan phase D)
+
+Use a real terminal window (Terminal or iTerm) with colour. Install the build first. Have at
+least one run, and one credential slot you can lose (make it with `aviary credential set`).
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Type `aviary` with no words. | A full-screen home with the runs and their state, the images and the sign-in state. |
+| 2 | Press the arrow keys, then Enter on a run. | The arrows move the selection. Enter attaches to that run. |
+| 3 | Back on the home, press S on a run. | A question "Stop run ...?" with No first. Enter alone stops nothing. Choose Yes to stop it. |
+| 4 | Press R. | The lists reload. |
+| 5 | Press Esc. Start again and press Ctrl-C. | Each one leaves the home. The terminal is restored: the cursor shows, no stray characters, the shell works as before. |
+| 6 | Run `aviary --plain`. | No colours, no motion and no form. The output is plain text. |
+| 7 | Run `aviary | cat`. | The same plain text. No colour codes and no form. |
+| 8 | Run `aviary credential remove <slot>`. | A choice with No first. Enter alone removes nothing. Esc and Ctrl-C also remove nothing (amendment C57). |
+| 9 | Run `aviary credential remove <slot> --yes`. | The slot is removed with no question. |
+| 10 | Run `aviary credential remove <slot> | cat` for a slot that exists. | Nothing is removed. The message names the flag `--yes`. |
+| 11 | Run `aviary sign-in`. | A list of sign-in ways. Arrow keys move, Enter picks one. |
+| 12 | Run `aviary settings set <run> run.agent.effort` with no value. | A choice form of the allowed values, with the current one selected. Enter saves it. Esc saves nothing and says so. |
+| 13 | Run a slow action, for example `aviary image build`. | A spinner shows only after about 300 ms. A fast action shows no spinner. |
+| 14 | Open a form (step 11) and press Ctrl-C. | The form closes. The cursor shows again and the shell works. |
+| 15 | In zsh run `aviary completion install`, add the line it prints to `~/.zshrc`, open a new shell. Type `aviary run --image-tag ` and press Tab. | The golden image tags of the project are offered. |
+| 16 | Do step 15 in bash with `aviary completion install --shell bash`. | The same tags. Run ids are offered after `aviary settings list `. |
+| 17 | Do step 15 in fish with `aviary completion install --shell fish`. | The same tags. |
+
+Not verified by the build:
+
+- No real terminal was used. The forms and the home were tested with a fake terminal.
+- Fish completion was not exercised.
+- The signal path (Ctrl-C and the restore of the terminal) was tested only with a fake
+  terminal.
