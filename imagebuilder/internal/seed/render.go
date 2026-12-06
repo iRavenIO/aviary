@@ -38,6 +38,10 @@ const (
 	ClaudeInstallScript = "/usr/local/libexec/aviary-install-claude-code"
 	// ClaudeBinaryPath is where the binary is installed, owned by root, mode 0755.
 	ClaudeBinaryPath = "/usr/local/bin/claude"
+	// CodexInstallScript downloads the pinned Codex tarball, checks its SHA-256, takes its one
+	// member and installs it as CodexBinaryPath (plan phase F, section 1.7). The codex.json
+	// install script calls it with the version and it refuses any other version.
+	CodexInstallScript = "/usr/local/libexec/aviary-install-codex"
 	// NodeInstallScript installs the Node.js tarball. Spec is silent: its path.
 	NodeInstallScript = "/usr/local/libexec/aviary-install-node"
 	// BaseBuildScript runs the base build once, from cloud-init's runcmd.
@@ -73,8 +77,12 @@ type ClaudeCode struct {
 	BinarySHA256 string
 }
 
-// Values are everything the templates take. Every field must be set.
+// Values are everything the templates take. Every field must be set, except the pin of the
+// agent that is not chosen.
 type Values struct {
+	// Agent is the id of the agent the seed installs: AgentClaudeCode or AgentCodex. Only
+	// that agent's install script and files are written.
+	Agent string
 	// ImageID is the base image's id, written to /etc/aviary/image.json for the guest's
 	// hello. Spec is silent: the file's format.
 	ImageID string
@@ -84,8 +92,10 @@ type Values struct {
 	GuestUnit string
 	// Node is the pinned Node.js tarball.
 	Node Node
-	// ClaudeCode is the pinned native binary.
+	// ClaudeCode is the pinned native binary. Checked only for AgentClaudeCode.
 	ClaudeCode ClaudeCode
+	// Codex is the pinned tarball. Checked only for AgentCodex.
+	Codex AgentPin
 }
 
 // Seed is the rendered seed content.
@@ -99,6 +109,7 @@ var (
 	sha256Pattern      = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	node22Pattern      = regexp.MustCompile(`^22\.[0-9]+\.[0-9]+$`)
 	pinnedPattern      = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
+	memberPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,127}$`)
 	errValueNotSet     = errors.New("is not set")
 	errValueNotAllowed = errors.New("is not allowed")
 )
@@ -117,10 +128,24 @@ func (v Values) Validate() error {
 	check("Node.Version", matches(v.Node.Version, node22Pattern))
 	check("Node.TarballURL", httpsURL(v.Node.TarballURL))
 	check("Node.SHA256", matches(v.Node.SHA256, sha256Pattern))
-	c := v.ClaudeCode
-	check("ClaudeCode.Version", matches(c.Version, pinnedPattern))
-	check("ClaudeCode.BinaryURL", binaryURL(c.BinaryURL, c.Version))
-	check("ClaudeCode.BinarySHA256", matches(c.BinarySHA256, sha256Pattern))
+	switch v.Agent {
+	case AgentClaudeCode:
+		c := v.ClaudeCode
+		check("ClaudeCode.Version", matches(c.Version, pinnedPattern))
+		check("ClaudeCode.BinaryURL", binaryURL(c.BinaryURL, c.Version))
+		check("ClaudeCode.BinarySHA256", matches(c.BinarySHA256, sha256Pattern))
+	case AgentCodex:
+		c := v.Codex
+		check("Codex.Version", matches(c.Version, pinnedPattern))
+		check("Codex.Member", matches(c.Member, memberPattern))
+		check("Codex.URL", tarballURL(c.URL, c.Version, c.Member))
+		check("Codex.SHA256", matches(c.SHA256, sha256Pattern))
+		check("Codex.BinaryPath", exactly(c.BinaryPath, CodexBinaryPath))
+	case "":
+		check("Agent", errValueNotSet)
+	default:
+		check("Agent", fmt.Errorf("%w: %q", errValueNotAllowed, v.Agent))
+	}
 	return errors.Join(errs...)
 }
 
@@ -167,6 +192,30 @@ func binaryURL(s, version string) error {
 	if u.RawQuery != "" || u.Fragment != "" || version == "" ||
 		!strings.HasSuffix(u.Path, "/"+version+"/linux-arm64/claude") {
 		return fmt.Errorf("%w: %q is not the linux-arm64 binary of version %q", errValueNotAllowed, s, version)
+	}
+	return nil
+}
+
+// tarballURL checks a plain https address whose path ends in v<version>/<member>.tar.gz, so
+// the address, the version and the member cannot drift apart.
+func tarballURL(s, version, member string) error {
+	if err := httpsURL(s); err != nil {
+		return err
+	}
+	u, _ := url.Parse(s)
+	if u.RawQuery != "" || u.Fragment != "" || version == "" || member == "" ||
+		!strings.HasSuffix(u.Path, "v"+version+"/"+member+".tar.gz") {
+		return fmt.Errorf("%w: %q is not the tarball %s.tar.gz of version %q", errValueNotAllowed, s, member, version)
+	}
+	return nil
+}
+
+func exactly(s, want string) error {
+	if s == "" {
+		return errValueNotSet
+	}
+	if s != want {
+		return fmt.Errorf("%w: %q, only %q", errValueNotAllowed, s, want)
 	}
 	return nil
 }

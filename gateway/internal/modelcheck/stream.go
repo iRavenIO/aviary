@@ -205,6 +205,9 @@ const (
 	roleMessage
 	roleBlock
 	roleTool
+	roleInput        // an item of a Responses input (responses.go)
+	rolePart         // a part of a Responses content or output
+	roleResponseTool // a tool of a Responses request
 )
 
 func (c *checker) field(f fieldSpec) (Result, error) {
@@ -238,6 +241,23 @@ func (c *checker) field(f fieldSpec) (Result, error) {
 			return c.deny(ReasonWrongType, ""), c.skip()
 		}
 		r = roleTool
+	case checkInput:
+		switch k {
+		case kindArray:
+			r = roleInput
+		case kindString:
+		default:
+			return c.deny(ReasonWrongType, ""), c.skip()
+		}
+	case checkInstructions:
+		if k != kindString {
+			return c.deny(ReasonWrongType, ""), c.skip()
+		}
+	case checkResponseTools:
+		if k != kindArray {
+			return c.deny(ReasonWrongType, ""), c.skip()
+		}
+		r = roleResponseTool
 	}
 	if k != kindArray || (r == roleNone && !f.hasItems) {
 		return allow(), c.skip()
@@ -289,6 +309,12 @@ func (c *checker) item(r role, k kind, allowed map[string]bool) (Result, error) 
 		return c.message()
 	case roleBlock:
 		return c.block(allowed)
+	case roleInput:
+		return c.inputItem()
+	case rolePart:
+		return c.part()
+	case roleResponseTool:
+		return c.responseTool()
 	default:
 		return c.tool()
 	}

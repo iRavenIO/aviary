@@ -8,7 +8,11 @@
   (plan R6, M3 plan ruling G25).
 */}}
 # Aviary base image {{.ImageID}}.
+{{if eq .Agent "claude-code" -}}
 # Claude Code {{.ClaudeCode.Version}}, its native linux-arm64 binary (amendment B20).
+{{else if eq .Agent "codex" -}}
+# Codex {{.Codex.Version}}, its linux arm64 musl binary (premium plan, phase F).
+{{end -}}
 # Node.js {{.Node.Version}} for linux-arm64.
 
 # No default user. uid 1000 belongs to agent (spec 8.3 step 6). No sudo.
@@ -29,6 +33,7 @@ write_files:
     permissions: '0644'
     content: |
       GRUB_CMDLINE_LINUX_DEFAULT="console=tty1 console=hvc0"
+{{- if eq .Agent "claude-code"}}
   # Minimal managed settings until spike 3 has run (plan Q6). Root owned (spec 11.8, 7.5).
   - path: /etc/claude-code/managed-settings.json
     owner: root:root
@@ -39,6 +44,7 @@ write_files:
           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
         }
       }
+{{- end}}
   # Git over HTTPS only (amendment B3): the VM holds no SSH key, so a GitHub SSH remote is
   # rewritten to HTTPS and goes through the gateway's inspected rule. No credential helper
   # and nothing is stored on disk. This belongs to every image, so it is here and not in the
@@ -66,11 +72,19 @@ write_files:
     permissions: '0755'
     content: |
 {{include "install-node" . | indent 6}}
+{{- if eq .Agent "claude-code"}}
   - path: /usr/local/libexec/aviary-install-claude-code
     owner: root:root
     permissions: '0755'
     content: |
 {{include "install-claude-code" . | indent 6}}
+{{- else if eq .Agent "codex"}}
+  - path: /usr/local/libexec/aviary-install-codex
+    owner: root:root
+    permissions: '0755'
+    content: |
+{{include "install-codex" . | indent 6}}
+{{- end}}
   - path: /usr/local/libexec/aviary-base-build
     owner: root:root
     permissions: '0755'
@@ -131,6 +145,53 @@ if [ "$got" != "$want" ]; then
   exit 1
 fi
 install -o root -g root -m 0755 "$stage/claude" /usr/local/bin/claude
+{{- end}}
+{{- define "install-codex" -}}
+#!/bin/bash
+# Installs the Codex linux arm64 musl binary at the pinned version (premium plan, phase F,
+# section 1.7). The tarball's SHA-256 is checked before tar reads it. The tarball must hold
+# exactly one entry, a regular file with the pinned member name: a second entry, a folder
+# or a link is refused. Only that member is extracted, and it goes to
+# /usr/local/bin/codex, owned by root, so agent cannot change it. Only the pinned version
+# installs.
+set -euo pipefail
+pinned={{shq .Codex.Version}}
+if [ "$#" -ne 1 ] || [ "$1" != "$pinned" ]; then
+  echo "aviary-install-codex: expected version $pinned, got ${1:-none}" >&2
+  exit 2
+fi
+url={{shq .Codex.URL}}
+want={{shq .Codex.SHA256}}
+member={{shq .Codex.Member}}
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+  --location --output "$stage/codex.tar.gz" "$url"
+got=$(sha256sum "$stage/codex.tar.gz" | cut -d ' ' -f 1)
+if [ "$got" != "$want" ]; then
+  echo "aviary-install-codex: the tarball's SHA-256 is $got, expected $want" >&2
+  exit 1
+fi
+names=$(tar -tzf "$stage/codex.tar.gz")
+if [ "$names" != "$member" ]; then
+  echo "aviary-install-codex: the tarball must hold only $member" >&2
+  exit 1
+fi
+entry=$(tar -tvzf "$stage/codex.tar.gz")
+case "$entry" in
+  -*) ;;
+  *)
+    echo "aviary-install-codex: $member in the tarball is not a regular file" >&2
+    exit 1
+    ;;
+esac
+mkdir "$stage/out"
+tar -xzf "$stage/codex.tar.gz" -C "$stage/out" --no-same-owner "$member"
+if [ -L "$stage/out/$member" ] || [ ! -f "$stage/out/$member" ]; then
+  echo "aviary-install-codex: $member was not unpacked as a regular file" >&2
+  exit 1
+fi
+install -o root -g root -m 0755 "$stage/out/$member" {{shq .Codex.BinaryPath}}
 {{- end}}
 {{- define "base-build" -}}
 #!/bin/bash

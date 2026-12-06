@@ -107,7 +107,7 @@ func TestUsageErrors(t *testing.T) {
 	seedArgs := func(change map[string]string) []string {
 		flags := map[string]string{
 			"templates": "/t", "guest": "/g", "unit": "/u", "image-id": "base_1",
-			"instance-id": "build_1", "agent-version": "1.2.3", "out": "/o.iso",
+			"instance-id": "build_1", "agent": "claude-code", "agent-version": "1.2.3", "out": "/o.iso",
 		}
 		for k, v := range change {
 			flags[k] = v
@@ -137,6 +137,7 @@ func TestUsageErrors(t *testing.T) {
 		seedArgs(map[string]string{"unit": "-"}),
 		seedArgs(map[string]string{"image-id": "-"}),
 		seedArgs(map[string]string{"instance-id": "-"}),
+		seedArgs(map[string]string{"agent": "-"}),
 		seedArgs(map[string]string{"agent-version": "-"}),
 		seedArgs(map[string]string{"out": "-"}),
 		seedArgs(map[string]string{"out": "o.iso"}),
@@ -294,17 +295,24 @@ func seedFixture(t *testing.T) (deps, map[string]string) {
 			BinaryURL:    "https://claude-fixture.example/releases/0.0.1/linux-arm64/claude",
 			BinarySHA256: strings.Repeat("cd", 32),
 		},
+		Codex: seed.AgentPin{
+			Version:    "0.0.3",
+			URL:        "https://codex-fixture.example/rust-v0.0.3/codex-fixture-member.tar.gz",
+			SHA256:     strings.Repeat("ef", 32),
+			Member:     "codex-fixture-member",
+			BinaryPath: seed.CodexBinaryPath,
+		},
 	}}
 	return d, map[string]string{
 		"templates": templates, "guest": guest, "unit": unit, "image-id": "base_01FIXTURE",
-		"instance-id": "build_01FIXTURE", "agent-version": "0.0.1",
+		"instance-id": "build_01FIXTURE", "agent": "claude-code", "agent-version": "0.0.1",
 		"out": filepath.Join(t.TempDir(), "seed.iso"),
 	}
 }
 
 func seedCommand(flags map[string]string) []string {
 	args := []string{"seed"}
-	for _, k := range []string{"templates", "guest", "unit", "image-id", "instance-id", "agent-version", "out"} {
+	for _, k := range []string{"templates", "guest", "unit", "image-id", "instance-id", "agent", "agent-version", "out"} {
 		args = append(args, "-"+k, flags[k])
 	}
 	return args
@@ -355,6 +363,50 @@ func TestSeedCommand(t *testing.T) {
 	}
 }
 
+// TestSeedCommandCodex renders a Codex seed: it holds the Codex install script and no file
+// of Claude Code.
+func TestSeedCommandCodex(t *testing.T) {
+	d, flags := seedFixture(t)
+	flags["agent"], flags["agent-version"] = "codex", "0.0.3"
+	var out, errOut bytes.Buffer
+	if code := run(context.Background(), seedCommand(flags), &out, &errOut, d); code != exitOK {
+		t.Fatalf("exit code %d, stderr %s", code, errOut.String())
+	}
+	f, err := os.Open(flags["out"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	c, err := seed.ReadISO(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, file := range c.Files {
+		if file.LinuxName != "user-data" {
+			continue
+		}
+		found = true
+		data := make([]byte, file.Bytes)
+		if _, err := f.ReadAt(data, file.Offset); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []string{seed.CodexInstallScript, "pinned='0.0.3'", d.pins.Codex.URL} {
+			if !bytes.Contains(data, []byte(s)) {
+				t.Errorf("user-data has no %q", s)
+			}
+		}
+		for _, s := range []string{seed.ClaudeInstallScript, "managed-settings", "claude-fixture"} {
+			if bytes.Contains(data, []byte(s)) {
+				t.Errorf("a Codex seed holds %q", s)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no user-data on the seed")
+	}
+}
+
 func TestSeedRefusals(t *testing.T) {
 	cases := map[string]struct {
 		change func(d *deps, flags map[string]string)
@@ -363,10 +415,17 @@ func TestSeedRefusals(t *testing.T) {
 		"product pins before B2":  {func(d *deps, f map[string]string) { d.pins = seed.Pinned() }, "no Claude Code pin"},
 		"another agent version":   {func(d *deps, f map[string]string) { f["agent-version"] = "0.0.2" }, "differs"},
 		"the placeholder version": {func(d *deps, f map[string]string) { f["agent-version"] = "<pinned>" }, "differs"},
-		"missing guest":           {func(d *deps, f map[string]string) { f["guest"] = "/no/such/guest" }, "no such file"},
-		"missing unit":            {func(d *deps, f map[string]string) { f["unit"] = "/no/such/unit" }, "unit file"},
-		"bad image id":            {func(d *deps, f map[string]string) { f["image-id"] = "base 1" }, "ImageID"},
-		"no templates":            {func(d *deps, f map[string]string) { f["templates"] = "/no/such/templates" }, "templates"},
+		"an unknown agent":        {func(d *deps, f map[string]string) { f["agent"] = "droid" }, "no pin for this agent"},
+		"codex with the Claude version": {func(d *deps, f map[string]string) {
+			f["agent"] = "codex"
+		}, "differs"},
+		"codex unpinned": {func(d *deps, f map[string]string) {
+			f["agent"], f["agent-version"], d.pins.Codex = "codex", "0.0.3", seed.AgentPin{}
+		}, "no Codex pin"},
+		"missing guest": {func(d *deps, f map[string]string) { f["guest"] = "/no/such/guest" }, "no such file"},
+		"missing unit":  {func(d *deps, f map[string]string) { f["unit"] = "/no/such/unit" }, "unit file"},
+		"bad image id":  {func(d *deps, f map[string]string) { f["image-id"] = "base 1" }, "ImageID"},
+		"no templates":  {func(d *deps, f map[string]string) { f["templates"] = "/no/such/templates" }, "templates"},
 	}
 	if seed.ClaudeCodeVersion != "" {
 		delete(cases, "product pins before B2")

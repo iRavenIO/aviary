@@ -1,0 +1,205 @@
+#cloud-config
+# Aviary base image base-fixture-1.
+# Codex 0.0.3, its linux arm64 musl binary (premium plan, phase F).
+# Node.js 22.0.1 for linux-arm64.
+
+# No default user. uid 1000 belongs to agent (spec 8.3 step 6). No sudo.
+users:
+  - name: agent
+    uid: 1000
+    shell: /bin/bash
+    lock_passwd: true
+
+bootcmd:
+  # A login prompt on hvc0 hangs up every other writer on the console (B15).
+  - systemctl mask serial-getty@hvc0.service
+
+write_files:
+  # The kernel logs to hvc0, so a panic leaves a trace in the console log (B15).
+  - path: /etc/default/grub.d/99-aviary-console.cfg
+    owner: root:root
+    permissions: '0644'
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="console=tty1 console=hvc0"
+  # Git over HTTPS only (amendment B3): the VM holds no SSH key, so a GitHub SSH remote is
+  # rewritten to HTTPS and goes through the gateway's inspected rule. No credential helper
+  # and nothing is stored on disk. This belongs to every image, so it is here and not in the
+  # guest at run start.
+  - path: /etc/gitconfig
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [url "https://github.com/"]
+      	insteadOf = git@github.com:
+      	insteadOf = ssh://git@github.com/
+  # The image id the guest sends in hello.
+  - path: /etc/aviary/image.json
+    owner: root:root
+    permissions: '0644'
+    content: |
+      {"imageId": "base-fixture-1"}
+  - path: /etc/systemd/system/aviary-guest.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Fixture guest unit
+
+      [Service]
+      ExecStart=/usr/local/libexec/aviary-guest
+  - path: /usr/local/libexec/aviary-install-node
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs Node.js 22.0.1 from the official linux-arm64 tarball and checks its
+      # SHA-256 before anything is unpacked (spec 8.3 step 5).
+      set -euo pipefail
+      url='https://node-fixture.example/node-fixture-linux-arm64.tar.xz'
+      want='abababababababababababababababababababababababababababababababab'
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+        --location --output "$stage/node.tar" "$url"
+      got=$(sha256sum "$stage/node.tar" | cut -d ' ' -f 1)
+      if [ "$got" != "$want" ]; then
+        echo "aviary-install-node: the tarball's SHA-256 is $got, expected $want" >&2
+        exit 1
+      fi
+      install -d -o root -g root -m 0755 /opt/nodejs
+      tar -xf "$stage/node.tar" -C /opt/nodejs --strip-components=1 --no-same-owner
+      for bin in /opt/nodejs/bin/*; do
+        ln -sf "$bin" /usr/local/bin/
+      done
+      version=$(node --version)
+      if [ "$version" != 'v22.0.1' ]; then
+        echo "aviary-install-node: node reports $version, expected v22.0.1" >&2
+        exit 1
+      fi
+  - path: /usr/local/libexec/aviary-install-codex
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # Installs the Codex linux arm64 musl binary at the pinned version (premium plan, phase F,
+      # section 1.7). The tarball's SHA-256 is checked before tar reads it. The tarball must hold
+      # exactly one entry, a regular file with the pinned member name: a second entry, a folder
+      # or a link is refused. Only that member is extracted, and it goes to
+      # /usr/local/bin/codex, owned by root, so agent cannot change it. Only the pinned version
+      # installs.
+      set -euo pipefail
+      pinned='0.0.3'
+      if [ "$#" -ne 1 ] || [ "$1" != "$pinned" ]; then
+        echo "aviary-install-codex: expected version $pinned, got ${1:-none}" >&2
+        exit 2
+      fi
+      url='https://codex-fixture.example/rust-v0.0.3/codex-fixture-member.tar.gz'
+      want='efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef'
+      member='codex-fixture-member'
+      stage=$(mktemp -d)
+      trap 'rm -rf "$stage"' EXIT
+      curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+        --location --output "$stage/codex.tar.gz" "$url"
+      got=$(sha256sum "$stage/codex.tar.gz" | cut -d ' ' -f 1)
+      if [ "$got" != "$want" ]; then
+        echo "aviary-install-codex: the tarball's SHA-256 is $got, expected $want" >&2
+        exit 1
+      fi
+      names=$(tar -tzf "$stage/codex.tar.gz")
+      if [ "$names" != "$member" ]; then
+        echo "aviary-install-codex: the tarball must hold only $member" >&2
+        exit 1
+      fi
+      entry=$(tar -tvzf "$stage/codex.tar.gz")
+      case "$entry" in
+        -*) ;;
+        *)
+          echo "aviary-install-codex: $member in the tarball is not a regular file" >&2
+          exit 1
+          ;;
+      esac
+      mkdir "$stage/out"
+      tar -xzf "$stage/codex.tar.gz" -C "$stage/out" --no-same-owner "$member"
+      if [ -L "$stage/out/$member" ] || [ ! -f "$stage/out/$member" ]; then
+        echo "aviary-install-codex: $member was not unpacked as a regular file" >&2
+        exit 1
+      fi
+      install -o root -g root -m 0755 "$stage/out/$member" '/usr/local/bin/codex'
+  - path: /usr/local/libexec/aviary-base-build
+    owner: root:root
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      # The base image build, run once by cloud-init (spec 8.3 steps 5 to 7, plan R6).
+      # Every line goes to the console, which the host keeps as the build log (plan R9).
+      # On success aviary-guest starts last and the host takes over over vsock.
+      # On a failure the VM powers off, so the build ends without a hello.
+      # Spec is silent: how a failed base build is reported.
+      set -euo pipefail
+      step() { echo "aviary-base: $*"; }
+      failed() {
+        echo "aviary-base: failed at line $1 with exit code $2"
+        sync
+        systemctl poweroff --force
+      }
+      trap 'failed "$LINENO" "$?"' ERR
+      exec > /dev/hvc0 2>&1
+      export DEBIAN_FRONTEND=noninteractive
+
+      # Spec is silent: no upgrade of the stock packages and no recommended packages.
+      step "packages"
+      apt-get update
+      apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep
+
+      # Node.js and the agent are not installed here. Their downloads are HTTPS, and the build
+      # gateway answers HTTPS with its own CA, which the host sends only once aviary-guest runs.
+      # The host runs the two install scripts as build steps after that (M3 plan ruling G25).
+
+      step "kernel console"
+      update-grub
+
+      step "aviary-guest"
+      seed=$(mktemp -d)
+      mount -o ro /dev/disk/by-label/cidata "$seed"
+      install -o root -g root -m 0755 "$seed/aviary-guest" /usr/local/libexec/aviary-guest
+      umount "$seed"
+      rmdir "$seed"
+      systemctl daemon-reload
+      systemctl enable aviary-guest.service
+
+      step "removing packages"
+      apt-get purge -y openssh-server snapd unattended-upgrades
+      apt-get autoremove -y --purge
+
+      step "apport"
+      systemctl mask apport.service
+      if [ -f /etc/default/apport ]; then
+        sed -i 's/^enabled=.*/enabled=0/' /etc/default/apport
+      fi
+
+      step "network for later boots"
+      # cloud-init wrote a netplan file that matches the MAC address of this build
+      # VM. A VM cloned from this image has another address and would configure no
+      # interface. This file matches the interface by name instead. It takes effect
+      # at the next boot; this boot keeps its network.
+      rm -f /etc/netplan/50-cloud-init.yaml
+      cat > /etc/netplan/60-aviary.yaml <<'NETPLAN'
+      network:
+        version: 2
+        ethernets:
+          aviary:
+            match:
+              name: "en*"
+            dhcp4: true
+            dhcp6: false
+      NETPLAN
+      chmod 0600 /etc/netplan/60-aviary.yaml
+
+      step "cloud-init off for later boots"
+      touch /etc/cloud/cloud-init.disabled
+
+      step "starting aviary-guest"
+      systemctl start --no-block aviary-guest.service
+
+runcmd:
+  - [/usr/local/libexec/aviary-base-build]

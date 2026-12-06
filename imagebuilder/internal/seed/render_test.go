@@ -40,6 +40,7 @@ func fixtureValues() Values {
 		ImageID:    "base-fixture-1",
 		InstanceID: "build_01FIXTURE",
 		GuestUnit:  fixtureUnit,
+		Agent:      AgentClaudeCode,
 		Node: Node{
 			Version:    "22.0.1",
 			TarballURL: "https://node-fixture.example/node-fixture-linux-arm64.tar.xz",
@@ -528,14 +529,26 @@ func TestAgentDefinitionCallsTheInstallScript(t *testing.T) {
 
 // TestUserDataIsYAML parses the output with a YAML parser when the Mac has one.
 func TestUserDataIsYAML(t *testing.T) {
-	s := render(t, fixtureValues())
+	// A Claude Code seed has eight write_files entries, a Codex seed seven: no managed
+	// settings, and the Codex install script in place of the Claude Code one.
+	for _, c := range []struct {
+		name  string
+		v     Values
+		files string
+	}{{"claude-code", fixtureValues(), "8"}, {"codex", codexValues(), "7"}} {
+		t.Run(c.name, func(t *testing.T) { userDataIsYAML(t, c.v, c.files) })
+	}
+}
+
+func userDataIsYAML(t *testing.T, v Values, files string) {
+	s := render(t, v)
 	p := filepath.Join(t.TempDir(), "user-data")
 	if err := os.WriteFile(p, s.UserData, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	parsers := [][]string{
-		{"ruby", "-ryaml", "-e", "d = YAML.safe_load(File.read(ARGV[0])); exit(d.is_a?(Hash) && d['users'][0]['uid'] == 1000 && d['write_files'].length == 8 ? 0 : 3)", p},
-		{"python3", "-c", "import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); sys.exit(0 if d['users'][0]['uid'] == 1000 and len(d['write_files']) == 8 else 3)", p},
+		{"ruby", "-ryaml", "-e", "d = YAML.safe_load(File.read(ARGV[0])); exit(d.is_a?(Hash) && d['users'][0]['uid'] == 1000 && d['write_files'].length == " + files + " ? 0 : 3)", p},
+		{"python3", "-c", "import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); sys.exit(0 if d['users'][0]['uid'] == 1000 and len(d['write_files']) == " + files + " else 3)", p},
 	}
 	for _, args := range parsers {
 		if _, err := exec.LookPath(args[0]); err != nil {
@@ -695,6 +708,258 @@ func TestNodeInstallScript(t *testing.T) {
 			}
 			if c.unpacked && !strings.Contains(calls, "--no-same-owner") {
 				t.Error("tar keeps the tarball's owners, so agent could own Node.js files")
+			}
+		})
+	}
+}
+
+// codexValues are fixture values of a Codex seed. The Claude Code pin is left out on purpose:
+// a Codex seed does not need it.
+func codexValues() Values {
+	v := fixtureValues()
+	v.Agent = AgentCodex
+	v.ClaudeCode = ClaudeCode{}
+	v.Codex = AgentPin{
+		Version:    "0.0.3",
+		URL:        "https://codex-fixture.example/rust-v0.0.3/codex-fixture-member.tar.gz",
+		SHA256:     strings.Repeat("ef", 32),
+		Member:     "codex-fixture-member",
+		BinaryPath: CodexBinaryPath,
+	}
+	return v
+}
+
+func TestCodexGolden(t *testing.T) {
+	got := render(t, codexValues()).UserData
+	p := filepath.Join("testdata", "user-data-codex.golden")
+	if *update {
+		if err := os.WriteFile(p, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read %s (run go test -update to write it): %v", p, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s differs from the rendered output; run go test -update and review the diff", p)
+	}
+}
+
+// TestCodexSeedHoldsOnlyCodex checks that a Codex seed writes the Codex install script and no
+// file of Claude Code, and that the rest of the seed is the same as a Claude Code seed.
+func TestCodexSeedHoldsOnlyCodex(t *testing.T) {
+	v := codexValues()
+	ud := render(t, v).UserData
+	script, owner, perms := writeFile(t, ud, CodexInstallScript)
+	if owner != "root:root" || perms != "'0755'" {
+		t.Errorf("owner %s mode %s", owner, perms)
+	}
+	for _, s := range []string{"claude", "Claude", "CLAUDE"} {
+		if bytes.Contains(ud, []byte(s)) {
+			t.Errorf("a Codex seed holds %q", s)
+		}
+	}
+	build, _, _ := writeFile(t, ud, BaseBuildScript)
+	for _, l := range commands(build) {
+		if strings.HasPrefix(l, CodexInstallScript) {
+			t.Error("cloud-init runs the agent install before the guest has the build CA")
+		}
+	}
+	claude := render(t, fixtureValues()).UserData
+	cb, _, _ := writeFile(t, claude, BaseBuildScript)
+	if cb != build {
+		t.Error("the base build script differs between the agents")
+	}
+	for _, path := range []string{NodeInstallScript, "/etc/gitconfig", "/etc/aviary/image.json", "/etc/systemd/system/aviary-guest.service"} {
+		a, _, _ := writeFile(t, claude, path)
+		b, _, _ := writeFile(t, ud, path)
+		if a != b {
+			t.Errorf("%s differs between the agents", path)
+		}
+	}
+	if bytes.Contains(claude, []byte(CodexInstallScript)) {
+		t.Error("a Claude Code seed holds the Codex install script")
+	}
+
+	sc := commands(script)
+	for _, want := range []string{
+		"pinned='0.0.3'",
+		"url='" + v.Codex.URL + "'",
+		"want='" + v.Codex.SHA256 + "'",
+		"member='" + v.Codex.Member + "'",
+		`install -o root -g root -m 0755 "$stage/out/$member" '` + CodexBinaryPath + "'",
+	} {
+		indexOf(t, sc, want)
+	}
+	// The SHA-256 is compared before tar first reads the tarball.
+	compare := indexOf(t, sc, `if [ "$got" != "$want" ]; then`)
+	for i, l := range sc {
+		if strings.Contains(l, "tar ") && i < compare {
+			t.Errorf("tar runs before the SHA-256 check: %q", l)
+		}
+	}
+	// The single-member check and the regular-file check come before the extraction.
+	extract := indexOf(t, sc, `tar -xzf "$stage/codex.tar.gz" -C "$stage/out" --no-same-owner "$member"`)
+	for _, want := range []string{`if [ "$names" != "$member" ]; then`, `case "$entry" in`} {
+		if i := indexOf(t, sc, want); i < compare || i > extract {
+			t.Errorf("%q is not between the SHA-256 check and the extraction", want)
+		}
+	}
+}
+
+func TestCodexValuesAreChecked(t *testing.T) {
+	unset := map[string]func(*Values){
+		"Codex.Version":    func(v *Values) { v.Codex.Version = "" },
+		"Codex.URL":        func(v *Values) { v.Codex.URL = "" },
+		"Codex.SHA256":     func(v *Values) { v.Codex.SHA256 = "" },
+		"Codex.Member":     func(v *Values) { v.Codex.Member = "" },
+		"Codex.BinaryPath": func(v *Values) { v.Codex.BinaryPath = "" },
+		"Agent":            func(v *Values) { v.Agent = "" },
+	}
+	for field, change := range unset {
+		t.Run("unset "+field, func(t *testing.T) {
+			v := codexValues()
+			change(&v)
+			_, err := Render(os.DirFS(templatesDir), v)
+			if err == nil || !strings.Contains(err.Error(), field+" is not set") {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	bad := map[string]func(*Values){
+		"unknown agent":     func(v *Values) { v.Agent = "droid" },
+		"tarball over http": func(v *Values) { v.Codex.URL = strings.Replace(v.Codex.URL, "https", "http", 1) },
+		"tarball of another version": func(v *Values) {
+			v.Codex.URL = "https://codex-fixture.example/rust-v0.0.4/codex-fixture-member.tar.gz"
+		},
+		"tarball of another member": func(v *Values) {
+			v.Codex.URL = "https://codex-fixture.example/rust-v0.0.3/codex-other.tar.gz"
+		},
+		"tarball with a query": func(v *Values) { v.Codex.URL += "?x=1" },
+		"tarball with a quote": func(v *Values) {
+			v.Codex.URL = "https://codex-fixture.example/r'ust-v0.0.3/codex-fixture-member.tar.gz"
+		},
+		"member with a slash":      func(v *Values) { v.Codex.Member = "../codex" },
+		"member with a dash first": func(v *Values) { v.Codex.Member = "-codex" },
+		"member with a space":      func(v *Values) { v.Codex.Member = "codex x" },
+		"upper case SHA-256":       func(v *Values) { v.Codex.SHA256 = strings.Repeat("EF", 32) },
+		"Codex latest":             func(v *Values) { v.Codex.Version = "latest" },
+		"another binary path":      func(v *Values) { v.Codex.BinaryPath = "/usr/bin/codex" },
+	}
+	for name, change := range bad {
+		t.Run(name, func(t *testing.T) {
+			v := codexValues()
+			change(&v)
+			if _, err := Render(os.DirFS(templatesDir), v); err == nil {
+				t.Error("Render accepted the value")
+			}
+		})
+	}
+}
+
+// codexTarball writes a gzip tarball made by the system tar from the entries that populate
+// makes in a fresh folder.
+func codexTarball(t *testing.T, populate func(dir string) []string) string {
+	t.Helper()
+	dir := t.TempDir()
+	names := populate(dir)
+	out := filepath.Join(t.TempDir(), "codex.tar.gz")
+	cmd := exec.Command("/usr/bin/tar", append([]string{"-czf", out, "-C", dir}, names...)...)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "COPYFILE_DISABLE=1"}
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v\n%s", err, b)
+	}
+	return out
+}
+
+// TestCodexInstallScript runs the rendered script on the Mac with the system tar and stubs for
+// curl and install. A tarball that is not exactly one regular file with the pinned name is
+// refused before anything is installed.
+func TestCodexInstallScript(t *testing.T) {
+	const member = "codex-fixture-member"
+	file := func(dir, name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name    string
+		entries func(dir string) []string
+		badSHA  bool
+		arg     []string
+		wantOK  bool
+		tarRuns bool
+	}{
+		{"one regular member", func(d string) []string { file(d, member, "codex\n"); return []string{member} }, false, []string{"0.0.3"}, true, true},
+		{"SHA-256 differs", func(d string) []string { file(d, member, "codex\n"); return []string{member} }, true, []string{"0.0.3"}, false, false},
+		{"another version", func(d string) []string { file(d, member, "codex\n"); return []string{member} }, false, []string{"0.0.4"}, false, false},
+		{"no version", func(d string) []string { file(d, member, "codex\n"); return []string{member} }, false, nil, false, false},
+		{"a second member", func(d string) []string {
+			file(d, member, "codex\n")
+			file(d, "extra", "x\n")
+			return []string{member, "extra"}
+		}, false, []string{"0.0.3"}, false, true},
+		{"another name", func(d string) []string { file(d, "codex", "codex\n"); return []string{"codex"} }, false, []string{"0.0.3"}, false, true},
+		{"the member as a symbolic link", func(d string) []string {
+			if err := os.Symlink("/etc/passwd", filepath.Join(d, member)); err != nil {
+				t.Fatal(err)
+			}
+			return []string{member}
+		}, false, []string{"0.0.3"}, false, true},
+		{"the member as a folder", func(d string) []string {
+			if err := os.Mkdir(filepath.Join(d, member), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return []string{member}
+		}, false, []string{"0.0.3"}, false, true},
+		{"the member in a folder", func(d string) []string {
+			if err := os.Mkdir(filepath.Join(d, "x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			file(d, "x/"+member, "codex\n")
+			return []string{"x/" + member}
+		}, false, []string{"0.0.3"}, false, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			tarball := codexTarball(t, c.entries)
+			b, err := os.ReadFile(tarball)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := codexValues()
+			v.Codex.SHA256 = sha256Hex(b)
+			if c.badSHA {
+				v.Codex.SHA256 = sha256Hex([]byte("another tarball"))
+			}
+			script, _, _ := writeFile(t, render(t, v).UserData, CodexInstallScript)
+			dir, log := stubs(t, map[string]string{
+				"curl": curlStub,
+				"tar":  `echo "tar $*" >> "$STUB_LOG"` + "\nexec /usr/bin/tar \"$@\"\n",
+			})
+			out, err := runScript(t, script, dir, log, tarball, c.arg...)
+			if (err == nil) != c.wantOK {
+				t.Fatalf("exit error = %v, want success %v\n%s", err, c.wantOK, out)
+			}
+			calls := readLog(t, log)
+			if got := strings.Contains(calls, "install -o root -g root -m 0755 "); got != c.wantOK {
+				t.Errorf("binary installed = %v, want %v\ncalls:\n%s", got, c.wantOK, calls)
+			}
+			if got := strings.Contains(calls, "tar "); got != c.tarRuns {
+				t.Errorf("tar ran = %v, want %v\ncalls:\n%s", got, c.tarRuns, calls)
+			}
+			if got := strings.Contains(calls, "tar -xzf "); got != c.wantOK {
+				t.Errorf("tarball extracted = %v, want %v\ncalls:\n%s", got, c.wantOK, calls)
+			}
+			if c.wantOK {
+				if !strings.Contains(calls, "curl "+v.Codex.URL+"\n") {
+					t.Errorf("curl did not fetch the pinned tarball\ncalls:\n%s", calls)
+				}
+				if !strings.Contains(calls, "/out/"+member+" "+CodexBinaryPath+"\n") {
+					t.Errorf("the member is not installed as %s\ncalls:\n%s", CodexBinaryPath, calls)
+				}
 			}
 		})
 	}

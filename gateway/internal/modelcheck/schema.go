@@ -46,7 +46,25 @@ const (
 	checkMessages = "messages"
 	checkSystem   = "system"
 	checkTools    = "tools"
+	// The checks of the OpenAI Responses schema (premium plan, phase F,
+	// section 1.5). Their logic is in responses.go.
+	checkInput         = "input"
+	checkInstructions  = "instructions"
+	checkResponseTools = "responses-tools"
 )
+
+// The sections of a schema file that a check reads. A section is required
+// when a field uses one of its checks, and refused when no field does, so a
+// misspelt check cannot leave a list unread.
+var sectionChecks = []struct {
+	keys   []string
+	checks []string
+}{
+	{[]string{"contentBlocks", "systemBlocks", "fileReferences"}, []string{checkMessages, checkSystem}},
+	{[]string{"tools"}, []string{checkTools}},
+	{[]string{"input"}, []string{checkInput}},
+	{[]string{"responsesTools"}, []string{checkResponseTools}},
+}
 
 // fieldSpec is one allowed top-level field.
 type fieldSpec struct {
@@ -77,6 +95,10 @@ type Schema struct {
 	clientTools    map[string]bool
 	toolsAllowed   []string
 	toolsDenied    []string
+
+	// The lists of the Responses checks (responses.go).
+	input         inputSpec
+	responseTools responseToolSpec
 }
 
 // Set holds every loaded schema. It is not changed after Load, so it is safe
@@ -298,13 +320,11 @@ func parseSchema(data []byte) (*Schema, error) {
 	if len(s.Path) > 1024 || !pathRE.MatchString(s.Path) || strings.Contains(s.Path, "/.") || path.Clean(s.Path) != s.Path {
 		return nil, fmt.Errorf("schema.path: want a plain absolute path")
 	}
-	if err := s.readFields(top); err != nil {
+	used, err := s.readFields(top)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.readBlocks(top); err != nil {
-		return nil, err
-	}
-	if err := s.readTools(top); err != nil {
+	if err := s.readSections(top, used); err != nil {
 		return nil, err
 	}
 	if err := top.done(); err != nil {
@@ -313,74 +333,104 @@ func parseSchema(data []byte) (*Schema, error) {
 	return s, nil
 }
 
-func (s *Schema) readFields(top *obj) error {
+// readSections reads the sections the used checks need and refuses a
+// section no field uses.
+func (s *Schema) readSections(top *obj, used map[string]bool) error {
+	read := map[string]func(*obj) error{
+		"contentBlocks":  s.readBlocks,
+		"tools":          s.readTools,
+		"input":          s.readInput,
+		"responsesTools": s.readResponseTools,
+	}
+	for _, sec := range sectionChecks {
+		need := false
+		for _, c := range sec.checks {
+			need = need || used[c]
+		}
+		if need {
+			if err := read[sec.keys[0]](top); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, k := range sec.keys {
+			if v, _ := top.get(k, false); v != nil {
+				return fmt.Errorf("schema.%s: no field uses this section", k)
+			}
+		}
+	}
+	return nil
+}
+
+// readFields reads the fields and returns the checks they use.
+func (s *Schema) readFields(top *obj) (map[string]bool, error) {
 	fv, err := top.get("fields", true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if fv.kind != kindObject || len(fv.obj) == 0 {
-		return fmt.Errorf("schema.fields: want a non-empty object")
+		return nil, fmt.Errorf("schema.fields: want a non-empty object")
 	}
 	used := map[string]bool{}
 	for i := range fv.obj {
 		m := &fv.obj[i]
 		where := "schema.fields." + m.key
 		if !validName(m.key) {
-			return fmt.Errorf("schema.fields: %q is not a field name", m.key)
+			return nil, fmt.Errorf("schema.fields: %q is not a field name", m.key)
 		}
 		o, err := newObj(where, &m.val)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var f fieldSpec
 		if tv, _ := o.get("type", false); tv != nil {
 			names, err := nameList(where+".type", tv)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			for _, n := range names {
 				k, ok := kindByName(n)
 				if !ok {
-					return fmt.Errorf("%s.type: unknown type %q", where, n)
+					return nil, fmt.Errorf("%s.type: unknown type %q", where, n)
 				}
 				f.types = append(f.types, k)
 			}
 		}
 		if rv, _ := o.get("required", false); rv != nil {
 			if rv.kind != kindBool {
-				return fmt.Errorf("%s.required: want a boolean", where)
+				return nil, fmt.Errorf("%s.required: want a boolean", where)
 			}
 			f.required = rv.b
 		}
 		items, err := o.str("items", false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if items != "" {
 			k, ok := kindByName(items)
 			if !ok {
-				return fmt.Errorf("%s.items: unknown type %q", where, items)
+				return nil, fmt.Errorf("%s.items: unknown type %q", where, items)
 			}
 			if len(f.types) != 1 || f.types[0] != kindArray {
-				return fmt.Errorf("%s.items: only for a field of type array", where)
+				return nil, fmt.Errorf("%s.items: only for a field of type array", where)
 			}
 			f.items, f.hasItems = k, true
 		}
 		if f.check, err = o.str("check", false); err != nil {
-			return err
+			return nil, err
 		}
 		switch f.check {
 		case "":
-		case checkMessages, checkSystem, checkTools:
+		case checkMessages, checkSystem, checkTools, checkInput, checkInstructions, checkResponseTools:
 			if used[f.check] {
-				return fmt.Errorf("%s.check: %q is on two fields", where, f.check)
+				return nil, fmt.Errorf("%s.check: %q is on two fields", where, f.check)
 			}
 			used[f.check] = true
 		default:
-			return fmt.Errorf("%s.check: unknown check %q", where, f.check)
+			return nil, fmt.Errorf("%s.check: unknown check %q", where, f.check)
 		}
 		if err := o.done(); err != nil {
-			return err
+			return nil, err
 		}
 		f.name = m.key
 		s.fields[m.key] = f
@@ -388,15 +438,15 @@ func (s *Schema) readFields(top *obj) error {
 	}
 	denied, err := top.names("deniedFields", false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.deniedFields = toSet(denied)
 	for _, d := range denied {
 		if _, ok := s.fields[d]; ok {
-			return fmt.Errorf("schema.deniedFields: %q is also an allowed field", d)
+			return nil, fmt.Errorf("schema.deniedFields: %q is also an allowed field", d)
 		}
 	}
-	return nil
+	return used, nil
 }
 
 func (s *Schema) readBlocks(top *obj) error {

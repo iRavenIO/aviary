@@ -46,7 +46,7 @@ func TestClaudeCodeUnpinnedUntilB2(t *testing.T) {
 			t.Errorf("an address without a version: %q", p.ClaudeCode.BinaryURL)
 		}
 		for _, v := range []string{"", "<pinned>", "1.2.3"} {
-			if err := p.Check(v); !errors.Is(err, ErrClaudeCodeUnpinned) {
+			if err := p.Check(AgentClaudeCode, v); !errors.Is(err, ErrClaudeCodeUnpinned) {
 				t.Errorf("Check(%q) = %v, want ErrClaudeCodeUnpinned", v, err)
 			}
 		}
@@ -55,7 +55,7 @@ func TestClaudeCodeUnpinnedUntilB2(t *testing.T) {
 	if p.ClaudeCode.BinaryURL != ClaudeCodeBinaryURL(ClaudeCodeVersion) {
 		t.Errorf("address %q", p.ClaudeCode.BinaryURL)
 	}
-	if err := p.Check(ClaudeCodeVersion); err != nil {
+	if err := p.Check(AgentClaudeCode, ClaudeCodeVersion); err != nil {
 		t.Errorf("Check of the pin: %v", err)
 	}
 	v := fixtureValues()
@@ -67,16 +67,70 @@ func TestClaudeCodeUnpinnedUntilB2(t *testing.T) {
 
 func TestCheckRefusesAnotherAgentVersion(t *testing.T) {
 	p := Pins{Node: Pinned().Node, ClaudeCode: fixtureValues().ClaudeCode}
-	if err := p.Check("0.0.1"); err != nil {
+	if err := p.Check(AgentClaudeCode, "0.0.1"); err != nil {
 		t.Fatalf("Check of the pinned version: %v", err)
 	}
 	for _, v := range []string{"0.0.2", "", "<pinned>", "0.0.1 "} {
-		if err := p.Check(v); !errors.Is(err, ErrAgentVersion) {
+		if err := p.Check(AgentClaudeCode, v); !errors.Is(err, ErrAgentVersion) {
 			t.Errorf("Check(%q) = %v, want ErrAgentVersion", v, err)
 		}
 	}
 	p.ClaudeCode.BinarySHA256 = ""
-	if err := p.Check("0.0.1"); !errors.Is(err, ErrClaudeCodeUnpinned) {
+	if err := p.Check(AgentClaudeCode, "0.0.1"); !errors.Is(err, ErrClaudeCodeUnpinned) {
 		t.Errorf("no SHA-256: %v", err)
+	}
+}
+
+func TestCodexPinIsThePlanValue(t *testing.T) {
+	c := Pinned().Codex
+	want := AgentPin{
+		Version:    "0.174.0",
+		URL:        "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-aarch64-unknown-linux-musl.tar.gz",
+		SHA256:     "0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f",
+		Member:     "codex-aarch64-unknown-linux-musl",
+		BinaryPath: "/usr/local/bin/codex",
+	}
+	if c != want {
+		t.Fatalf("Codex pin %+v", c)
+	}
+	// The pinned Codex passes the seed's own checks.
+	v := codexValues()
+	v.Codex = c
+	if _, err := Render(os.DirFS(templatesDir), v); err != nil {
+		t.Fatalf("Render with the pinned Codex: %v", err)
+	}
+}
+
+func TestCheckByAgent(t *testing.T) {
+	p := Pinned()
+	if err := p.Check(AgentCodex, "0.174.0"); err != nil {
+		t.Fatalf("Check(codex, 0.174.0): %v", err)
+	}
+	for _, v := range []string{"0.174.1", "", "0.174.0 ", ClaudeCodeVersion} {
+		if err := p.Check(AgentCodex, v); !errors.Is(err, ErrAgentVersion) {
+			t.Errorf("Check(codex, %q) = %v, want ErrAgentVersion", v, err)
+		}
+	}
+	// The Codex version does not open the Claude Code pin.
+	if err := p.Check(AgentClaudeCode, CodexVersion); !errors.Is(err, ErrAgentVersion) {
+		t.Errorf("Check(claude-code, codex version) = %v", err)
+	}
+	for _, id := range []string{"", "droid", "Codex", "codex ", "claude"} {
+		if err := p.Check(id, CodexVersion); !errors.Is(err, ErrUnknownAgent) {
+			t.Errorf("Check(%q) = %v, want ErrUnknownAgent", id, err)
+		}
+	}
+	for name, unset := range map[string]func(*AgentPin){
+		"Version":    func(c *AgentPin) { c.Version = "" },
+		"URL":        func(c *AgentPin) { c.URL = "" },
+		"SHA256":     func(c *AgentPin) { c.SHA256 = "" },
+		"Member":     func(c *AgentPin) { c.Member = "" },
+		"BinaryPath": func(c *AgentPin) { c.BinaryPath = "" },
+	} {
+		q := Pinned()
+		unset(&q.Codex)
+		if err := q.Check(AgentCodex, CodexVersion); !errors.Is(err, ErrCodexUnpinned) {
+			t.Errorf("no %s: %v", name, err)
+		}
 	}
 }

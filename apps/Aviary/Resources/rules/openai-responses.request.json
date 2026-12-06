@@ -1,0 +1,66 @@
+{
+  "id": "openai-responses",
+  "checkedOn": "2026-12-06",
+  "method": "POST",
+  "path": "/v1/responses",
+  "fields": {
+    "model": { "type": ["string"], "required": true },
+    "input": { "type": ["string", "array"], "required": true, "check": "input" },
+    "instructions": { "check": "instructions" },
+    "tools": { "type": ["array"], "check": "responses-tools" },
+    "tool_choice": { "type": ["string", "object"] },
+    "parallel_tool_calls": { "type": ["boolean"] },
+    "reasoning": { "type": ["object", "null"] },
+    "store": { "type": ["boolean"] },
+    "stream": { "type": ["boolean"] },
+    "include": { "type": ["array"], "items": "string" },
+    "prompt_cache_key": { "type": ["string"] },
+    "text": { "type": ["object"] },
+    "service_tier": { "type": ["string"] },
+    "metadata": { "type": ["object"] },
+    "previous_response_id": { "type": ["string", "null"] },
+    "max_output_tokens": { "type": ["number", "null"] }
+  },
+  "deniedFields": ["background", "conversation", "prompt"],
+  "input": {
+    "itemTypes": [
+      "message",
+      "function_call",
+      "function_call_output",
+      "custom_tool_call",
+      "custom_tool_call_output",
+      "local_shell_call",
+      "local_shell_call_output",
+      "reasoning"
+    ],
+    "deniedItemTypes": [
+      "item_reference",
+      "file_search_call",
+      "web_search_call",
+      "computer_call",
+      "computer_call_output",
+      "code_interpreter_call",
+      "image_generation_call",
+      "mcp_call",
+      "mcp_list_tools",
+      "mcp_approval_request",
+      "mcp_approval_response"
+    ],
+    "messageRoles": ["user", "assistant", "system", "developer"],
+    "contentParts": ["input_text", "output_text", "refusal", "input_image"],
+    "deniedContentParts": ["input_file"],
+    "fileKeys": ["file_id"],
+    "imageURLSchemes": ["data"]
+  },
+  "responsesTools": {
+    "types": ["function", "custom", "local_shell"],
+    "deniedPrefixes": [
+      "web_search",
+      "file_search",
+      "code_interpreter",
+      "mcp",
+      "image_generation",
+      "computer_use"
+    ]
+  }
+}

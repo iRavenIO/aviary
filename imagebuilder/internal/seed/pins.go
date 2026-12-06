@@ -26,6 +26,24 @@ const (
 	// with fingerprint 31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE. The binary is
 	// 385475840 bytes.
 	ClaudeCodeSHA256 = "50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0"
+
+	// CodexVersion is the pinned Codex release, read on 6 December 2026 (premium plan,
+	// phase F, section 1.1).
+	CodexVersion = "0.174.0"
+	// CodexTarballURL is the release's linux arm64 musl tarball on GitHub.
+	CodexTarballURL = "https://github.com/openai/codex/releases/download/rust-v0.174.0/codex-aarch64-unknown-linux-musl.tar.gz"
+	// CodexSHA256 is the tarball's SHA-256 (118,341,914 bytes).
+	CodexSHA256 = "0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f"
+	// CodexMember is the single file the tarball holds. It is installed as CodexBinaryPath.
+	CodexMember = "codex-aarch64-unknown-linux-musl"
+	// CodexBinaryPath is where the binary is installed, owned by root, mode 0755.
+	CodexBinaryPath = "/usr/local/bin/codex"
+)
+
+// The agent ids the image builder can install, as in the bundled agent definitions.
+const (
+	AgentClaudeCode = "claude-code"
+	AgentCodex      = "codex"
 )
 
 // ClaudeCodeBinaryURL is the address of the native linux-arm64 binary of a version.
@@ -33,10 +51,26 @@ func ClaudeCodeBinaryURL(version string) string {
 	return ClaudeCodeReleaseBase + "/" + version + "/linux-arm64/claude"
 }
 
+// AgentPin is the pinned download of an agent that ships as a tarball with one member (plan
+// phase F, section 1.7).
+type AgentPin struct {
+	// Version is the pinned version.
+	Version string
+	// URL is the tarball's https address. Its path ends in v<Version>/<Member>.tar.gz.
+	URL string
+	// SHA256 is the tarball's SHA-256 in lowercase hex.
+	SHA256 string
+	// Member is the name of the one regular file in the tarball.
+	Member string
+	// BinaryPath is where the member is installed.
+	BinaryPath string
+}
+
 // Pins are the pinned downloads the seed installs.
 type Pins struct {
 	Node       Node
 	ClaudeCode ClaudeCode
+	Codex      AgentPin
 }
 
 // Pinned returns the pins of this build of the app.
@@ -46,6 +80,13 @@ func Pinned() Pins {
 		ClaudeCode: ClaudeCode{
 			Version:      ClaudeCodeVersion,
 			BinarySHA256: ClaudeCodeSHA256,
+		},
+		Codex: AgentPin{
+			Version:    CodexVersion,
+			URL:        CodexTarballURL,
+			SHA256:     CodexSHA256,
+			Member:     CodexMember,
+			BinaryPath: CodexBinaryPath,
 		},
 	}
 	if ClaudeCodeVersion != "" {
@@ -57,16 +98,32 @@ func Pinned() Pins {
 // Errors of Check.
 var (
 	ErrClaudeCodeUnpinned = errors.New("this build of the image builder has no Claude Code pin")
+	ErrCodexUnpinned      = errors.New("this build of the image builder has no Codex pin")
+	ErrUnknownAgent       = errors.New("the image builder has no pin for this agent")
 	ErrAgentVersion       = errors.New("the agent version differs from the image builder's pin")
 )
 
-// Check refuses pins that are not complete and an agent version other than the pinned one.
-func (p Pins) Check(agentVersion string) error {
-	if p.ClaudeCode.Version == "" || p.ClaudeCode.BinarySHA256 == "" || p.ClaudeCode.BinaryURL == "" {
-		return ErrClaudeCodeUnpinned
+// Check refuses an agent the image builder cannot install, pins that are not complete and an
+// agent version other than the pinned one.
+func (p Pins) Check(agentID, agentVersion string) error {
+	var pinned string
+	switch agentID {
+	case AgentClaudeCode:
+		if p.ClaudeCode.Version == "" || p.ClaudeCode.BinarySHA256 == "" || p.ClaudeCode.BinaryURL == "" {
+			return ErrClaudeCodeUnpinned
+		}
+		pinned = p.ClaudeCode.Version
+	case AgentCodex:
+		c := p.Codex
+		if c.Version == "" || c.URL == "" || c.SHA256 == "" || c.Member == "" || c.BinaryPath == "" {
+			return ErrCodexUnpinned
+		}
+		pinned = c.Version
+	default:
+		return fmt.Errorf("%w: %q", ErrUnknownAgent, agentID)
 	}
-	if agentVersion != p.ClaudeCode.Version {
-		return fmt.Errorf("%w: %q asked, %q pinned", ErrAgentVersion, agentVersion, p.ClaudeCode.Version)
+	if agentVersion != pinned {
+		return fmt.Errorf("%w: %q asked, %q pinned", ErrAgentVersion, agentVersion, pinned)
 	}
 	return nil
 }

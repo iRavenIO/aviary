@@ -73,12 +73,17 @@ const validCount = `{"model": "claude-x", "messages": [{"role": "user", "content
 func TestShippedFiles(t *testing.T) {
 	s := loadShipped(t)
 	got := strings.Join(s.IDs(), ",")
-	if got != "anthropic-count-tokens,anthropic-messages" {
+	if got != "anthropic-count-tokens,anthropic-messages,openai-responses" {
 		t.Fatalf("ids = %s", got)
+	}
+	checked := map[string]string{
+		"anthropic-count-tokens": "2026-12-05",
+		"anthropic-messages":     "2026-12-05",
+		"openai-responses":       "2026-12-06",
 	}
 	for _, id := range s.IDs() {
 		sc := s.Schema(id)
-		if sc.CheckedOn != "2026-12-05" || sc.Method != "POST" {
+		if sc.CheckedOn != checked[id] || sc.Method != "POST" {
 			t.Errorf("%s: checkedOn %s method %s", id, sc.CheckedOn, sc.Method)
 		}
 	}

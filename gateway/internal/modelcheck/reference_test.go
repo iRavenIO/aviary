@@ -78,6 +78,19 @@ func (sc *Schema) refCheckField(name string, f fieldSpec, v *value) Result {
 		}
 	case checkTools:
 		return sc.refCheckTools(name, v)
+	case checkInput:
+		if v.kind == kindArray {
+			return sc.refCheckInput(name, v)
+		}
+		if v.kind != kindString {
+			return deny(ReasonWrongType, name)
+		}
+	case checkInstructions:
+		if v.kind != kindString {
+			return deny(ReasonWrongType, name)
+		}
+	case checkResponseTools:
+		return sc.refCheckResponseTools(name, v)
 	}
 	return allow()
 }
@@ -273,4 +286,126 @@ func TestStreamMatchesReference(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The tree checks of the Responses schema, for the comparison with
+// responses.go.
+
+func (sc *Schema) refCheckInput(name string, v *value) Result {
+	in := &sc.input
+	for i := range v.arr {
+		it := &v.arr[i]
+		at := index(name, i)
+		if it.kind != kindObject {
+			return deny(ReasonWrongType, at)
+		}
+		t := typeInfoOf(true, itemMessage, in.itemsDenied, in.items)
+		if tv, ok := it.field("type"); ok {
+			t = typeInfoOf(tv.kind == kindString, tv.s, in.itemsDenied, in.items)
+		}
+		switch {
+		case !t.isString:
+			return deny(ReasonWrongType, at+".type")
+		case t.denied:
+			return deny(ReasonServerSideBlock, at+".type")
+		case !t.allowed:
+			return deny(ReasonUnknownBlock, at+".type")
+		}
+		if r := sc.refInputFileKeys(at, it); !r.Allowed {
+			return r
+		}
+		switch {
+		case t.message:
+			role, ok := it.field("role")
+			if !ok || role.kind != kindString {
+				return deny(ReasonWrongType, at+".role")
+			}
+			if !in.roles[role.s] {
+				return deny(ReasonUnknownRole, at+".role")
+			}
+			if r := sc.refCheckParts(at, it, "content"); !r.Allowed {
+				return r
+			}
+		case t.output:
+			if r := sc.refCheckParts(at, it, "output"); !r.Allowed {
+				return r
+			}
+		}
+	}
+	return allow()
+}
+
+func (sc *Schema) refInputFileKeys(at string, o *value) Result {
+	for _, k := range sc.input.fileKeys {
+		if _, ok := o.field(k); ok {
+			return deny(ReasonFileReference, at+"."+k)
+		}
+	}
+	return allow()
+}
+
+func (sc *Schema) refCheckParts(at string, o *value, key string) Result {
+	v, ok := o.field(key)
+	if !ok || v.kind == kindString {
+		return allow()
+	}
+	at += "." + key
+	if v.kind != kindArray {
+		return deny(ReasonWrongType, at)
+	}
+	in := &sc.input
+	for i := range v.arr {
+		p := &v.arr[i]
+		pat := index(at, i)
+		if p.kind != kindObject {
+			return deny(ReasonWrongType, pat)
+		}
+		tv, ok := p.field("type")
+		if !ok || tv.kind != kindString {
+			return deny(ReasonWrongType, pat+".type")
+		}
+		t := typeInfoOf(true, tv.s, in.partsDenied, in.parts)
+		switch {
+		case t.denied:
+			return deny(ReasonServerSideBlock, pat+".type")
+		case !t.allowed:
+			return deny(ReasonUnknownBlock, pat+".type")
+		}
+		if r := sc.refInputFileKeys(pat, p); !r.Allowed {
+			return r
+		}
+		if u, ok := p.field("image_url"); ok && t.image {
+			if u.kind != kindString {
+				return deny(ReasonWrongType, pat+".image_url")
+			}
+			if !inlineURL(in.urlSchemes, []byte(u.s)) {
+				return deny(ReasonRemoteURL, pat+".image_url")
+			}
+		}
+	}
+	return allow()
+}
+
+func (sc *Schema) refCheckResponseTools(name string, v *value) Result {
+	if v.kind != kindArray {
+		return deny(ReasonWrongType, name)
+	}
+	rt := &sc.responseTools
+	for i := range v.arr {
+		tool := &v.arr[i]
+		at := index(name, i)
+		if tool.kind != kindObject {
+			return deny(ReasonWrongType, at)
+		}
+		t, ok := tool.field("type")
+		switch {
+		case !ok || t.kind != kindString:
+			return deny(ReasonWrongType, at+".type")
+		case hasPrefix(rt.denied, []byte(t.s)):
+			return deny(ReasonServerSideTool, at+".type")
+		case !rt.types[t.s]:
+			return deny(ReasonUnknownTool, at+".type")
+		}
+	}
+	return allow()
 }

@@ -7,7 +7,7 @@
 //	convert -in <qcow2> -out <raw> -size <bytes>
 //	    qcow2 to a sparse RAW grown to the size
 //	seed -templates <dir> -guest <binary> -unit <unit file> -image-id <base id>
-//	    -instance-id <build id> -agent-version <version> -out <iso>
+//	    -instance-id <build id> -agent <id> -agent-version <version> -out <iso>
 //	    the cloud-init NoCloud seed ISO
 //	version
 //	    print the name and version
@@ -94,7 +94,7 @@ func usage(w io.Writer) {
 	_, _ = fmt.Fprintf(w, "usage: %s fetch -dir <folder>\n"+
 		"       %s convert -in <qcow2> -out <raw> -size <bytes>\n"+
 		"       %s seed -templates <dir> -guest <binary> -unit <unit file> -image-id <base id>\n"+
-		"           -instance-id <build id> -agent-version <version> -out <iso>\n"+
+		"           -instance-id <build id> -agent <id> -agent-version <version> -out <iso>\n"+
 		"       %s version\n", name, name, name, name)
 }
 
@@ -223,10 +223,11 @@ func runSeed(args []string, stdout, stderr io.Writer, log *slog.Logger, d deps) 
 	unit := fs.String("unit", "", "absolute path of aviary-guest.service")
 	imageID := fs.String("image-id", "", "id of the base image being built")
 	instanceID := fs.String("instance-id", "", "cloud-init instance id: the build id")
+	agent := fs.String("agent", "", "id of the agent the base installs: claude-code or codex")
 	agentVersion := fs.String("agent-version", "", "the agent definition's pinned version")
 	out := fs.String("out", "", "absolute path of the ISO to write; it must not exist")
 	paths := []string{"templates", "guest", "unit", "out"}
-	required := append([]string{"image-id", "instance-id", "agent-version"}, paths...)
+	required := append([]string{"image-id", "instance-id", "agent", "agent-version"}, paths...)
 	if !parseFlags(fs, args, required, paths) {
 		usage(stderr)
 		return exitUsage
@@ -235,7 +236,7 @@ func runSeed(args []string, stdout, stderr io.Writer, log *slog.Logger, d deps) 
 		log.Error("seed.failed", "error", err.Error())
 		return exitFailure
 	}
-	if err := d.pins.Check(*agentVersion); err != nil {
+	if err := d.pins.Check(*agent, *agentVersion); err != nil {
 		return fail(err)
 	}
 	unitText, err := readSmall(*unit, maxUnitBytes)
@@ -243,13 +244,15 @@ func runSeed(args []string, stdout, stderr io.Writer, log *slog.Logger, d deps) 
 		return fail(fmt.Errorf("unit file: %w", err))
 	}
 	log.Info("seed.start", "out", *out, "imageId", *imageID, "instanceId", *instanceID,
-		"claudeCode", d.pins.ClaudeCode.Version, "node", d.pins.Node.Version)
+		"agent", *agent, "agentVersion", *agentVersion, "node", d.pins.Node.Version)
 	s, err := seed.Render(os.DirFS(*templates), seed.Values{
 		ImageID:    *imageID,
 		InstanceID: *instanceID,
 		GuestUnit:  string(unitText),
+		Agent:      *agent,
 		Node:       d.pins.Node,
 		ClaudeCode: d.pins.ClaudeCode,
+		Codex:      d.pins.Codex,
 	})
 	if err != nil {
 		return fail(err)
