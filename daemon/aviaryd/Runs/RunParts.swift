@@ -466,17 +466,66 @@ public enum AgentRules {
     /// to 32 MB, so the agent's own rules allow that much.
     public static let modelRequestBytes: Int64 = 32 * 1024 * 1024
 
+    /// The rules of each rule id a definition may name (amendment C59). The table names
+    /// providers, not agents. The request schema names one endpoint, so each endpoint has its
+    /// own rule: `anthropic-messages` brings `anthropic-count-tokens` with it. Every rule is
+    /// POST only, on port 443, with no WebSocket, a credential slot and a request schema.
+    public static let table: [String: [GatewayRule]] = [
+        "anthropic-messages": [
+            model(
+                id: "anthropic-messages", host: "api.anthropic.com", path: "/v1/messages",
+                credential: "anthropic"),
+            model(
+                id: "anthropic-count-tokens", host: "api.anthropic.com",
+                path: "/v1/messages/count_tokens", credential: "anthropic"),
+        ],
+        "openai-responses": [
+            model(
+                id: "openai-responses", host: "api.openai.com", path: "/v1/responses",
+                credential: "openai")
+        ],
+    ]
+
+    /// The decoder the gateway uses for each request schema that has one (amendment C59). A
+    /// schema not listed here is checked but not decoded.
+    public static let schemaDecoders: [String: String] = [
+        "anthropic-messages": "anthropic-messages",
+        "openai-responses": "openai-responses",
+    ]
+
     /// The rules of the ids a definition names, in the order given. An id Aviary has no rule
     /// for is left out: `anthropic-account` waits for spike 3 (amendment B13).
     public static func builtIn(_ ids: [String]) -> [GatewayRule] {
         var rules: [GatewayRule] = []
         for id in ids where !rules.contains(where: { $0.id == id }) {
-            guard id == "anthropic-messages" else { continue }
-            // The request schema names one endpoint, so each endpoint has its own rule.
-            rules.append(model(id: id, path: "/v1/messages"))
-            rules.append(model(id: "anthropic-count-tokens", path: "/v1/messages/count_tokens"))
+            guard let rows = table[id] else { continue }
+            rules.append(contentsOf: rows.filter { row in !rules.contains { $0.id == row.id } })
         }
         return rules
+    }
+
+    /// Nil when `decoder` (a definition's `decoder`) names the decoder of every rule among
+    /// `ids` whose schema has one, else the reason it does not (amendment C59). The gateway
+    /// picks the decoder by schema, so a definition that names another one is a fault of the
+    /// definition.
+    public static func decoderProblem(decoder: String?, ruleIds ids: [String]) -> String? {
+        for rule in builtIn(ids) {
+            guard let schema = rule.schema, let wanted = schemaDecoders[schema] else { continue }
+            guard decoder == wanted else {
+                return "the rule \(rule.id) needs the decoder \(wanted), but the definition names "
+                    + (decoder ?? "none")
+            }
+        }
+        return nil
+    }
+
+    /// Refuses a definition whose `decoder` does not match its schema rules (amendment C59).
+    public static func checkDecoder(_ definition: AgentDefinition) throws(AviaryError) {
+        if let problem = decoderProblem(decoder: definition.decoder, ruleIds: definition.rules) {
+            throw AviaryError(
+                .internal,
+                message: "The agent definition \(definition.id) is not valid: \(problem).")
+        }
     }
 
     /// The methods an opened rule names. A rule with no method takes only the default ones.
@@ -499,10 +548,13 @@ public enum AgentRules {
         }
     }
 
-    private static func model(id: String, path: String) -> GatewayRule {
+    private static func model(id: String, host: String, path: String, credential: String)
+        -> GatewayRule
+    {
         GatewayRule(
-            id: id, host: "api.anthropic.com", port: 443, methods: ["POST"], paths: [path],
-            credential: "anthropic", maxRequestBytes: modelRequestBytes, schema: id)
+            id: id, host: host, port: 443, methods: ["POST"], paths: [path],
+            credential: credential, maxRequestBytes: modelRequestBytes, websocket: false,
+            schema: id)
     }
 }
 

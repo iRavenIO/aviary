@@ -34,6 +34,10 @@ public struct AgentDefinition: Sendable, Equatable {
     /// The `credentials` block (wave 14 ruling N1): the agent's sign-in ways. Empty when the
     /// definition has none.
     public let credentials: [SignInSlot]
+    /// The `decoder` of spec 12.1: the id of the decoder the gateway uses for the agent's model
+    /// traffic, for example `anthropic-messages`. Nil when the definition has none. The daemon
+    /// checks it against the schema of the agent's rules (amendment C59).
+    public let decoder: String?
 
     /// The most `persist` entries (ruling T15).
     public static let maxPersistEntries = PersistEntry.maxEntries
@@ -82,7 +86,8 @@ public struct AgentDefinition: Sendable, Equatable {
         /// definition suggests none.
         public let models: [String]
         /// Arguments that choose the agent's effort level (amendment C33). `{effort}` is one whole
-        /// element. Nil when the agent takes no effort setting.
+        /// element, or the value of one element of the exact form `<key>={effort}` (amendment
+        /// C59). Nil when the agent takes no effort setting.
         public let effortArgs: [String]?
         /// The effort levels the agent accepts; only these are ever passed. Empty exactly when
         /// `effortArgs` is nil.
@@ -90,9 +95,38 @@ public struct AgentDefinition: Sendable, Equatable {
         /// Where the app reads the agent's own model list (plan ruling I1). The one allowed value
         /// is `modelListClaudeCodeInitialize`. Nil when the app offers `models` only.
         public let modelList: String?
+        /// How the agent names its session files in the guest, for the session finder
+        /// (amendment C59). `claudeProjects` when the definition names none.
+        public let sessionLayout: SessionLayout
 
         /// The one value `modelList` may hold: the `initialize` control request of Claude Code.
         public static let modelListClaudeCodeInitialize = "claude-code-initialize"
+
+        /// The values of `launch.sessionLayout` (amendment C59).
+        public enum SessionLayout: String, Sendable, Equatable, CaseIterable {
+            /// `~/.claude/projects/<project>/<uuid>.jsonl`, the Claude Code layout.
+            case claudeProjects = "claude-projects"
+            /// `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<stamp>-<uuid>.jsonl`, the Codex layout.
+            case codexRollouts = "codex-rollouts"
+        }
+
+        /// The key of an `effortArgs` element of the form `<key>={effort}` (amendment C59), or
+        /// nil when `element` is not exactly of that form. `<key>` matches `^[a-z][a-z0-9_.]*$`,
+        /// so the element is never an option and never holds a space or a second `=`.
+        public static func effortKey(of element: String) -> String? {
+            let suffix = "=" + effortPlaceholder
+            guard element.hasSuffix(suffix) else { return nil }
+            let key = element.dropLast(suffix.count)
+            guard let first = key.utf8.first,
+                (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(first),
+                key.utf8.allSatisfy({ byte in
+                    (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+                        || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+                        || byte == UInt8(ascii: "_") || byte == UInt8(ascii: ".")
+                })
+            else { return nil }
+            return String(key)
+        }
 
         /// The text in `resumeArgs` that the session id replaces.
         public static let sessionPlaceholder = "{session}"
@@ -104,16 +138,18 @@ public struct AgentDefinition: Sendable, Equatable {
         /// The keys of the object.
         public static let knownKeys: Set<String> = [
             "argv", "skipPermissionsArgs", "rootEnv", "resumeArgs", "continueArgs", "modelArgs",
-            "models", "effortArgs", "effortLevels", "modelList",
+            "models", "effortArgs", "effortLevels", "modelList", "sessionLayout",
         ]
 
         public init(
             argv: [String], skipPermissionsArgs: [String] = [], rootEnv: [String: String] = [:],
             resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
             modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
-            effortLevels: [String] = [], modelList: String? = nil
+            effortLevels: [String] = [], modelList: String? = nil,
+            sessionLayout: SessionLayout = .claudeProjects
         ) {
             self.modelList = modelList
+            self.sessionLayout = sessionLayout
             self.modelArgs = modelArgs
             self.models = models
             self.effortArgs = effortArgs
@@ -185,8 +221,9 @@ public struct AgentDefinition: Sendable, Equatable {
     public init(
         id: String, name: String, command: String, install: Install, launch: Launch? = nil,
         persist: [String] = [], rules: [String] = [], context: Context? = nil,
-        credentials: [SignInSlot] = []
+        credentials: [SignInSlot] = [], decoder: String? = nil
     ) {
+        self.decoder = decoder
         self.context = context
         self.credentials = credentials
         self.launch = launch
@@ -246,8 +283,28 @@ public struct AgentDefinition: Sendable, Equatable {
             persist: try persist(top["persist"]),
             rules: try top["rules"].map { try strings($0, path: "rules") } ?? [],
             context: try contextBlock(top["context"], agent: id),
-            credentials: try signInBlock(top["credentials"])
+            credentials: try signInBlock(top["credentials"]),
+            decoder: try decoderId(top["decoder"])
         )
+    }
+
+    /// Reads `decoder`: 1 to 64 lowercase letters, digits and hyphens, starting with a letter.
+    /// Spec is silent on the format; this is the form of the rule and schema ids.
+    private static func decoderId(_ value: Any?) throws -> String? {
+        guard let value else { return nil }
+        guard let text = value as? String, let first = text.utf8.first,
+            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(first), text.utf8.count <= 64,
+            text.utf8.allSatisfy({ byte in
+                (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+                    || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+                    || byte == UInt8(ascii: "-")
+            })
+        else {
+            throw invalid(
+                "\"decoder\" must be 1 to 64 lowercase letters, digits and hyphens, starting with a letter"
+            )
+        }
+        return text
     }
 
     /// Reads `persist` and checks it with `PersistEntry.check` (plan ruling T16): at most 8
@@ -319,7 +376,8 @@ public struct AgentDefinition: Sendable, Equatable {
         if !models.isEmpty, modelArgs == nil {
             throw invalid("\"launch.models\" needs \"launch.modelArgs\"")
         }
-        let effortArgs = try placeholderArgs(block, "effortArgs", Launch.effortPlaceholder)
+        let effortArgs = try placeholderArgs(
+            block, "effortArgs", Launch.effortPlaceholder, prefixed: true)
         let levels =
             block["effortLevels"] == nil
             ? [] : try strings(block["effortLevels"], path: "launch.effortLevels")
@@ -343,26 +401,42 @@ public struct AgentDefinition: Sendable, Equatable {
             }
             modelList = text
         }
+        var layout = Launch.SessionLayout.claudeProjects
+        if let raw = block["sessionLayout"] {
+            guard let text = raw as? String, let known = Launch.SessionLayout(rawValue: text) else {
+                throw invalid(
+                    "\"launch.sessionLayout\" must be one of "
+                        + Launch.SessionLayout.allCases.map { "\"\($0.rawValue)\"" }.joined(
+                            separator: ", "))
+            }
+            layout = known
+        }
         return Launch(
             argv: argv, skipPermissionsArgs: skip, rootEnv: env, resumeArgs: resume,
             continueArgs: continued, modelArgs: modelArgs, models: models, effortArgs: effortArgs,
-            effortLevels: levels, modelList: modelList)
+            effortLevels: levels, modelList: modelList, sessionLayout: layout)
     }
 
     /// Reads `modelArgs` or `effortArgs`: no empty element, and `placeholder` exactly once as a
     /// whole element, so the value is always one argument of its own and never part of another
-    /// (amendment C33).
+    /// (amendment C33). With `prefixed` (effort only, amendment C59) the one placeholder may
+    /// instead be the value of one element of the exact form `<key>={effort}`, where `<key>`
+    /// matches `^[a-z][a-z0-9_.]*$`; the value still passes `AgentModelValue.isValid` and
+    /// `effortLevels` before it is put in.
     private static func placeholderArgs(
-        _ block: [String: Any], _ key: String, _ placeholder: String
+        _ block: [String: Any], _ key: String, _ placeholder: String, prefixed: Bool = false
     ) throws -> [String]? {
         guard block[key] != nil else { return nil }
         let list = try strings(block[key], path: "launch.\(key)")
+        // Every occurrence counts, so an element holding the placeholder twice is refused.
+        let occurrences = list.reduce(0) { $0 + $1.components(separatedBy: placeholder).count - 1 }
         let whole = list.filter { $0 == placeholder }.count
-        let inside = list.filter { $0 != placeholder && $0.contains(placeholder) }.count
-        guard !list.contains(where: \.isEmpty), whole == 1, inside == 0 else {
+        let keyed = prefixed ? list.filter { Launch.effortKey(of: $0) != nil }.count : 0
+        guard !list.contains(where: \.isEmpty), occurrences == 1, whole + keyed == 1 else {
+            let form = prefixed ? " or as the value of one \"<key>=\(placeholder)\" element" : ""
             throw invalid(
-                "\"launch.\(key)\" must hold \"\(placeholder)\" exactly once, as a whole element, "
-                    + "and no empty string")
+                "\"launch.\(key)\" must hold \"\(placeholder)\" exactly once, as a whole element"
+                    + "\(form), and no empty string")
         }
         return list
     }
@@ -460,12 +534,17 @@ public struct AgentModelOptions: Sendable, Equatable {
         return modelArgs.map { $0 == AgentDefinition.Launch.modelPlaceholder ? model : $0 }
     }
 
-    /// `effortArgs` with `effort` in place of `{effort}`, or nil when the agent takes no effort
-    /// or the value is not one of `effortLevels`.
+    /// `effortArgs` with `effort` in place of `{effort}`, or in place of the value of a
+    /// `<key>={effort}` element (amendment C59), or nil when the agent takes no effort or the
+    /// value is not one of `effortLevels`.
     public func effortArguments(_ effort: String) -> [String]? {
         guard let effortArgs, AgentModelValue.isValid(effort), effortLevels.contains(effort) else {
             return nil
         }
-        return effortArgs.map { $0 == AgentDefinition.Launch.effortPlaceholder ? effort : $0 }
+        return effortArgs.map { element in
+            if element == AgentDefinition.Launch.effortPlaceholder { return effort }
+            if let key = AgentDefinition.Launch.effortKey(of: element) { return "\(key)=\(effort)" }
+            return element
+        }
     }
 }

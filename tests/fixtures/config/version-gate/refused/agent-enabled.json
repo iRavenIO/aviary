@@ -5,7 +5,7 @@
     "claude-code": {
       "enabled": true
     },
-    "codex": {
+    "droid": {
       "enabled": true
     }
   }

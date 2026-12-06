@@ -419,6 +419,22 @@ final class FakeServices: ForegroundServices {
                 == .baseBuild(agent: "claude-code", options: ForegroundOptions()))
     }
 
+    /// Amendment C59: every bundled agent is accepted, and the usage names them all.
+    @Test func codexIsAcceptedAndTheUsageListsBothAgents() throws {
+        #expect(
+            try ForegroundArguments.parse(["base", "build", "--agent", "codex"])
+                == .baseBuild(agent: "codex", options: ForegroundOptions()))
+        #expect(
+            try ForegroundArguments.parse(["image", "build", "--project", "/p", "--agent=codex"])
+                == .imageBuild(project: "/p", agent: "codex", options: ForegroundOptions()))
+        #expect(ForegroundArguments.usage.contains("[--agent claude-code|codex]"))
+        #expect(
+            throws: ForegroundUsageError(
+                message: "--agent droid is not available in this version of Aviary; only "
+                    + "claude-code and codex are.")
+        ) { try ForegroundArguments.parse(["base", "build", "--agent", "droid"]) }
+    }
+
     @Test func versionAndHelp() throws {
         #expect(try ForegroundArguments.parse(["--version"]) == .version)
         #expect(try ForegroundArguments.parse(["help"]) == .help)
@@ -433,7 +449,11 @@ final class FakeServices: ForegroundServices {
         ["image", "build", "--project"],
         ["image", "build", "--project", "/p", "--project", "/q"],
         ["image", "build", "--project", "/p", "extra"],
-        ["image", "build", "--project", "/p", "--agent", "codex"],
+        ["image", "build", "--project", "/p", "--agent", "droid"],
+        ["image", "build", "--project", "/p", "--agent", "my-agent"],
+        ["base", "build", "--agent", "droid"],
+        ["base", "build", "--agent", "../codex"],
+        ["base", "build", "--agent", "Codex"],
         ["image", "build", "--project", "/p", "--unknown", "x"],
         ["base", "build", "--project", "/p"],
         ["--version", "extra"],

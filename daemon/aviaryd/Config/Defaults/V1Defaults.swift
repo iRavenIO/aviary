@@ -30,6 +30,12 @@ public enum V1Defaults {
         public let source: String
     }
 
+    /// The ids of the agent definitions the app bundles in `Contents/Resources/agents`
+    /// (ADR 0006, amendment C59). Only these agents may be enabled; `VersionGate` and the
+    /// `--agent` option of aviaryd take the list from here. A test keeps it equal to the files
+    /// in `apps/Aviary/Resources/agents`.
+    public static let bundledAgentIDs = ["claude-code", "codex"]
+
     /// The overlay. One row per key the gate would refuse in the built-in tree.
     public static let rows: [Row] = [
         Row(
@@ -42,11 +48,8 @@ public enum V1Defaults {
             key: "security.pauseOnCanary", value: .bool(false), gateRule: "pause-on-canary",
             source: "ADR 0006 Record (monitor pause rules)"),
         Row(
-            key: "agents.codex.enabled", value: .bool(false), gateRule: "agent-enabled",
-            source: "ADR 0006 Agents (Claude Code only)"),
-        Row(
             key: "agents.droid.enabled", value: .bool(false), gateRule: "agent-enabled",
-            source: "ADR 0006 Agents (Claude Code only)"),
+            source: "ADR 0006 Agents and amendment C59 (Claude Code and Codex only)"),
         Row(
             key: "run.network.registry.cooldownDays", value: .int(0),
             gateRule: "registry-cooldown", source: "ADR 0006 Supply chain (package cooldown)"),

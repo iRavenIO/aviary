@@ -103,8 +103,10 @@ struct ForegroundUsageError: Error, Equatable {
 /// The parser of aviaryd's command line. aviaryd has no argument library, so this is a small
 /// hand-written one: words, `--name value` and `--name=value`.
 enum ForegroundArguments {
-    /// The one agent of the first version (ADR 0006).
+    /// The agent `--agent` names when it is left out (ADR 0006).
     static let firstVersionAgent = "claude-code"
+    /// The agents `--agent` accepts: every bundled definition (amendment C59).
+    static let bundledAgents = V1Defaults.bundledAgentIDs
 
     /// True in a Debug build: only then are the root and file options accepted.
     static var debugOptionsAllowed: Bool {
@@ -119,8 +121,8 @@ enum ForegroundArguments {
     static let debugOptionNames = ["--root", "--data-root", "--guest-binary", "--app-contents"]
 
     static let usage = """
-        usage: aviaryd image build --project <path> [--agent claude-code]
-               aviaryd base build [--agent claude-code]
+        usage: aviaryd image build --project <path> [--agent \(bundledAgents.joined(separator: "|"))]
+               aviaryd base build [--agent \(bundledAgents.joined(separator: "|"))]
                aviaryd serve
                aviaryd --version
         """
@@ -220,10 +222,10 @@ enum ForegroundArguments {
 
     private static func agent(_ value: String?) throws(ForegroundUsageError) -> String {
         let id = value ?? firstVersionAgent
-        guard id == firstVersionAgent else {
+        guard bundledAgents.contains(id) else {
             throw ForegroundUsageError(
                 message: "--agent \(id) is not available in this version of Aviary; only "
-                    + "\(firstVersionAgent) is.")
+                    + "\(bundledAgents.joined(separator: " and ")) are.")
         }
         return id
     }

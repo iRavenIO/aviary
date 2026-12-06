@@ -1,0 +1,41 @@
+{
+    "id": "codex",
+    "name": "Codex",
+    "command": "codex",
+    "install": {
+        "script": "/usr/local/libexec/aviary-install-codex ${version}",
+        "version": "0.174.0",
+        "verify": "codex --version"
+    },
+    "launch": {
+        "argv": [
+            "codex", "--sandbox", "danger-full-access",
+            "-c", "model_provider=\"aviary\"",
+            "-c", "model_providers.aviary={name=\"OpenAI\",base_url=\"https://api.openai.com/v1\",env_key=\"OPENAI_API_KEY\",wire_api=\"responses\"}",
+            "-c", "analytics.enabled=false",
+            "-c", "feedback.enabled=false",
+            "-c", "features.responses_websockets=false",
+            "-c", "features.responses_websockets_v2=false",
+            "-c", "check_for_update_on_startup=false"
+        ],
+        "skipPermissionsArgs": ["--ask-for-approval", "never"],
+        "resumeArgs": ["resume", "{session}"],
+        "continueArgs": ["resume", "--last"],
+        "modelArgs": ["--model", "{model}"],
+        "models": [],
+        "effortArgs": ["-c", "model_reasoning_effort={effort}"],
+        "effortLevels": ["minimal", "low", "medium", "high", "xhigh"],
+        "sessionLayout": "codex-rollouts"
+    },
+    "guests": ["linux"],
+    "credentials": [
+        { "slot": "openai", "hosts": ["api.openai.com"], "choices": [
+            { "id": "api-key", "title": "API key", "env": "OPENAI_API_KEY", "header": "Authorization", "format": "Bearer {secret}",
+              "setup": "paste", "hint": "Paste an API key from the OpenAI platform." }
+        ] }
+    ],
+    "rules": ["openai-responses"],
+    "decoder": "openai-responses",
+    "turnEnd": ["gateway"],
+    "persist": ["~/.codex/sessions"]
+}

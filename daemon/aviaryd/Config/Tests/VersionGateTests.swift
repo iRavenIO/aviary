@@ -216,13 +216,38 @@ import Testing
         #expect(VersionGate.check(root) == [])
     }
 
-    @Test func claudeCodeIsTheOneAgentThatMayBeEnabled() throws {
+    /// Amendment C59: only the bundled agents may be enabled; `droid`, which is in the built-in
+    /// tree but has no definition, and an unknown id are refused.
+    @Test func onlyTheBundledAgentsMayBeEnabled() throws {
         let root = try NodeBuilder.json(
             #"""
             {"schema": 1, "kind": "Global",
-             "agents": {"claude-code": {"enabled": true}, "my-agent": {"enabled": true}}}
+             "agents": {"claude-code": {"enabled": true}, "codex": {"enabled": true},
+                        "droid": {"enabled": true}, "my-agent": {"enabled": true}}}
             """#)
-        #expect(VersionGate.findings(root).map(\.path.description) == ["agents.my-agent.enabled"])
+        #expect(
+            VersionGate.findings(root).map(\.path.description) == [
+                "agents.droid.enabled", "agents.my-agent.enabled",
+            ])
+    }
+
+    /// The gate takes the list of bundled ids from outside; a list without `codex` refuses it.
+    @Test func theAgentRowFollowsTheListPassedIn() throws {
+        let rule = VersionGate.agentEnabled(bundledAgents: ["claude-code"])
+        #expect(rule.pattern.matches(try KeyPath(parsing: "agents.codex.enabled")))
+        #expect(!rule.pattern.matches(try KeyPath(parsing: "agents.claude-code.enabled")))
+        let both = VersionGate.agentEnabled(bundledAgents: V1Defaults.bundledAgentIDs)
+        #expect(!both.pattern.matches(try KeyPath(parsing: "agents.codex.enabled")))
+        #expect(both.pattern.matches(try KeyPath(parsing: "agents.droid.enabled")))
+        #expect(both.source.contains("C59"))
+    }
+
+    /// The bundled list is the definitions the app ships.
+    @Test func theBundledListMatchesTheDefinitionFiles() throws {
+        let folder = SchemaFileTests.repositoryRoot.appending(path: "apps/Aviary/Resources/agents")
+        let ids = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
+        #expect(ids == V1Defaults.bundledAgentIDs.sorted())
     }
 
     @Test func theSpecificationExamplesAskForDeferredFeatures() throws {

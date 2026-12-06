@@ -152,6 +152,19 @@ public enum VersionGate {
             instead: instead, source: source, pattern: GateKeyPattern(path))
     }
 
+    /// The row that refuses `agents.<id>.enabled: true` for every agent id not in
+    /// `bundledAgents`, the ids of the definitions the app bundles (amendment C59). The list is
+    /// passed in; the gate never reads the app's resources.
+    static func agentEnabled(bundledAgents: [String]) -> Rule {
+        row(
+            "agent-enabled", global,
+            "agents.<id other than \(bundledAgents.sorted().joined(separator: ", "))>.enabled",
+            .equals(true),
+            feature: "agents without a definition in this version of Aviary",
+            instead: "set enabled: false, or remove the entry",
+            source: "ADR 0006 Agents; amendment C59; spec 5.16, 12.4 to 12.6")
+    }
+
     // swift-format-ignore
     /// The table. One row per refused key path and value.
     public static let rules: [Rule] = [
@@ -170,10 +183,7 @@ public enum VersionGate {
             source: "amendment B13; spec 13.3"),
 
         // Agents
-        row("agent-enabled", global, "agents.<id other than claude-code>.enabled", .equals(true),
-            feature: "agents other than Claude Code",
-            instead: "set enabled: false, or remove the entry",
-            source: "ADR 0006 Agents; spec 5.16, 12.4 to 12.6"),
+        agentEnabled(bundledAgents: V1Defaults.bundledAgentIDs),
         row("import-settings", both, "run.agent.importSettings", .equals(true),
             feature: "import of host settings",
             instead: "set false, or remove it",
