@@ -147,3 +147,9 @@ itself and does not ask the owner.
   the checks itself after every task or group and never reports a builder's claim as a result.
   It follows the "For the managing session" section of that file: agents, briefs, ledger, gates.
 - Anything subtle or security-relevant gets an independent review before its commit.
+
+Panel ladders (owner, 6 December 2026): the owner was told that "Weekly, all models" was at 83%
+and "Weekly, Fable" at 97%, and answered "Yes, build now" for three changes to the session
+panel: the model as a ladder by price in place of the menu, the context size as a ladder, and
+the effort a turn really used shown under Auto. The managing session builds them itself,
+keeping the use low.

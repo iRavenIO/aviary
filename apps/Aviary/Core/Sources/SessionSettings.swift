@@ -79,6 +79,20 @@ public enum SessionSettingsText {
     /// The effort's word while the model is Auto (amendment C75).
     public static let autoEffortWord = "Auto"
 
+    /// The model as a step on a ladder of the agent's models, cheapest first (owner's request,
+    /// 6 December 2026). Models of the same price share a step; a model with no price is left
+    /// off. `level` is nil when `current` is not on the ladder. Nil with fewer than two steps.
+    public static func modelLadder(models: [String], current: String?)
+        -> (level: Int?, count: Int)?
+    {
+        let outputs = Set(models.compactMap { ModelPrices.price(model: $0)?.output })
+        let steps = outputs.sorted()
+        guard steps.count >= 2 else { return nil }
+        let level = current.flatMap { ModelPrices.price(model: $0)?.output }
+            .flatMap { steps.firstIndex(of: $0) }
+        return (level, steps.count)
+    }
+
     /// The model's label while it is Auto: "Auto · Sonnet 5.5", or "Auto" before the pick.
     public static func autoModelLabel(chosen: String?) -> String {
         chosen.map { "Auto · \($0)" } ?? "Auto"
@@ -913,6 +927,49 @@ public enum ContextSizeChoices {
     /// Spec is silent: the level written when a choice leaves "Aviary decides". `suggest` keeps
     /// the advice in view and changes nothing without a click.
     public static let leaveApplyLevel = "suggest"
+
+    /// The sizes the session panel's ladder offers (owner's request, 6 December 2026): the
+    /// common context windows inside `range`, smallest first.
+    public static let ladderSizes = [100_000, 200_000, 400_000, 1_000_000]
+
+    /// The steps of the ladder inside `range`; a saved number between steps adds its own step.
+    public static func ladderSteps(range: ClosedRange<Int>, current: ContextSizeChoice?) -> [Int] {
+        var steps = ladderSizes.filter { range.contains($0) }
+        if case .tokens(let n) = current, range.contains(n), !steps.contains(n) {
+            steps.append(n)
+            steps.sort()
+        }
+        return steps
+    }
+
+    /// The step and word of `choice` on the ladder: a number fills its step; Agent default and
+    /// Aviary decides fill none and name themselves ("Default", "Auto").
+    public static func ladderStep(_ choice: ContextSizeChoice?, steps: [Int])
+        -> (level: Int?, word: String)
+    {
+        switch choice {
+        case .tokens(let n): (steps.firstIndex(of: n), SessionText.compact(Int64(n)))
+        case .aviaryDecides: (nil, "Auto")
+        case .agentDefault, nil: (nil, "Default")
+        }
+    }
+
+    /// The picker id of a choice and back: `default`, `auto` or the number.
+    public static func pickerId(_ choice: ContextSizeChoice) -> String {
+        switch choice {
+        case .agentDefault: "default"
+        case .aviaryDecides: "auto"
+        case .tokens(let n): String(n)
+        }
+    }
+
+    public static func choice(pickerId id: String) -> ContextSizeChoice? {
+        switch id {
+        case "default": .agentDefault
+        case "auto": .aviaryDecides
+        default: Int(id).map { .tokens($0) }
+        }
+    }
 
     public static func title(_ kind: ContextSizeChoice.Kind) -> String {
         switch kind {

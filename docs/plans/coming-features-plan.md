@@ -446,3 +446,12 @@ Showing them is a separate small task in `apps/Aviary/Features` (two or three fi
 - `daemon/aviaryd/Workspace/ShareRoot.swift` and `daemon/aviaryd/Workspace/WorkspaceBuilder.swift`
 - `daemon/aviaryd/Config/Meaning/VersionGate.swift`
 - `apps/Aviary/Core/Sources/DaemonSupervisor.swift`
+
+## Environment block and Remote Control (owner's request, 6 December 2026)
+
+Recorded, not planned. At the top of the session sidebar, an Environment block as in the
+Claude app: the machine, the project folder with its path, the git branch, and a Remote
+Control switch. For Claude Code and Codex the switch turns on the agent's own remote control
+feature. An agent without one (for example OpenCode, if it is added) shows no switch.
+Open before planning: how each agent turns remote control on inside the VM, which account
+sign-in it needs (Vault first), and which hosts the gateway must allow.

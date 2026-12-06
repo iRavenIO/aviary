@@ -96,6 +96,22 @@ import Testing
         }
     }
 
+    /// Amendment C76: with the Auto model the size is Auto too, so a run with no
+    /// `auto.context` level is treated as under `apply`; without Auto nothing is asked.
+    @Test func theAutoModelLetsAviaryDecideTheSize() async throws {
+        let source = FakeSource(Self.choice())
+        let w = World(
+            modelOptions: RunAgentModelTests.options, context: RunContextSizeTests.context,
+            contextApply: source, modelPick: FakeModelPick(answer: "sonnet"))
+        var config = FrozenRunConfig(configHash: "h", agentModel: "auto")
+        config.effectiveConfig = Self.effective(level: "off")
+        w.config.set(config)
+        _ = try await w.coordinator.start(w.request()) { _ in }
+        #expect(source.askedCount == 1)
+        #expect(size(w) == .string("400000"))
+        w.agentExits()
+    }
+
     /// Security negative test: `suggest`, `off` or no level applies nothing and does not ask.
     @Test func suggestOrOffAppliesNothing() async throws {
         for level in ["suggest", "off", nil, "Apply"] as [String?] {

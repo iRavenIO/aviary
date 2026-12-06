@@ -60,7 +60,7 @@ import Testing
         let line = try #require(run.systemFiles.last)
         #expect(
             String(decoding: line.data, as: UTF8.self)
-                == AgentGuide.sandboxNote + "@/etc/claude-code/aviary-memory.md\n")
+                == AgentGuide.text(agentId: "claude-code", auto: false)! + "@/etc/claude-code/aviary-memory.md\n")
         // No home file and no persist entry holds the copy.
         #expect(!run.homeFiles.contains { $0.path.contains("memory") })
         #expect(!run.persist.contains { $0.contains("etc") || $0.contains("aviary-memory") })
@@ -77,7 +77,7 @@ import Testing
                 Self.managedPath, RunMemoryCopy.claudeManagedMemoryPath,
             ])
         let memory = try #require(run.systemFiles.last)
-        #expect(String(decoding: memory.data, as: UTF8.self) == AgentGuide.sandboxNote)
+        #expect(String(decoding: memory.data, as: UTF8.self) == AgentGuide.text(agentId: "claude-code", auto: false)!)
         w.agentExits()
     }
 

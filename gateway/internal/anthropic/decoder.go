@@ -127,6 +127,7 @@ type Call struct {
 	mode    respMode
 	body    []byte // a whole JSON answer, or an error answer
 	model   string
+	effort  string // the request's output_config.effort, one of effortLevels
 	usage   usage
 	stop    string
 	done    bool
@@ -549,6 +550,33 @@ func (d *Decoder) closeCall(id string) {
 type reqParts struct {
 	model, system, messages, tools []byte
 	hasTools                       bool
+	effort                         string
+}
+
+// effortLevels are the values of output_config.effort a request may carry.
+// Only these reach the event, so the field can hold nothing else.
+var effortLevels = map[string]bool{"low": true, "medium": true, "high": true, "xhigh": true, "max": true}
+
+// requestEffort reads output_config.effort: the effort the agent asked for
+// on this request (owner's request, 6 December 2026). Any other shape or
+// value gives "".
+func requestEffort(raw []byte) string {
+	var effort string
+	l := newLexer(raw)
+	err := l.Object(func(key string) error {
+		if key != "effort" {
+			return l.Skip()
+		}
+		v, _, _, err := l.Text(16)
+		if err == nil && effortLevels[string(v)] {
+			effort = string(v)
+		}
+		return err
+	})
+	if err != nil {
+		return ""
+	}
+	return effort
 }
 
 func nonEmptyList(raw []byte) bool {
@@ -577,6 +605,10 @@ func (c *Call) decodeRequest(at time.Time) {
 			p.tools = raw
 		case "messages":
 			p.messages, err = l.Raw()
+		case "output_config":
+			var raw []byte
+			raw, err = l.Raw()
+			p.effort = requestEffort(raw)
 		default:
 			err = l.Skip()
 		}
@@ -594,6 +626,7 @@ func (c *Call) decodeRequest(at time.Time) {
 		c.fail(wire.EventOriginRequest, "the system prompt is not text", at)
 		return
 	}
+	c.effort = p.effort
 	sysSum := sum(sys)
 	prev := chainBase(sysSum)
 	sizes := &reqSizes{}
@@ -937,6 +970,9 @@ func (c *Call) finishMessage(at time.Time) {
 	}
 	if c.stop != "" {
 		e.strs["stopReason"] = c.stop
+	}
+	if c.effort != "" {
+		e.strs["effort"] = c.effort
 	}
 	if c.class != "" {
 		e.strs[wire.AttrRequestClass] = c.class

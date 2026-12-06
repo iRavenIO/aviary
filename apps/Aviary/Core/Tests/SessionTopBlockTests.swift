@@ -25,6 +25,42 @@ import Testing
             SessionSettingsText.modelCostFactor(model: "a", prices: ["a": 1, "b": .nan]) == nil)
     }
 
+    /// Owner's request, 6 December 2026: models step by price, cheapest first; aliases price
+    /// as their newest model; a model with no price is left off.
+    @Test func theModelLadderFollowsThePrice() {
+        let models = ["fable", "opus", "sonnet", "haiku", "claude-opus-5-5", "gpt-x"]
+        let fable = SessionSettingsText.modelLadder(models: models, current: "fable")
+        #expect(fable?.count == 4)
+        #expect(fable?.level == 3)
+        #expect(SessionSettingsText.modelLadder(models: models, current: "haiku")?.level == 0)
+        #expect(
+            SessionSettingsText.modelLadder(models: models, current: "claude-opus-5-5")?.level
+                == 2)
+        #expect(SessionSettingsText.modelLadder(models: models, current: "gpt-x")?.level == nil)
+        #expect(SessionSettingsText.modelLadder(models: models, current: nil)?.level == nil)
+        #expect(SessionSettingsText.modelLadder(models: ["sonnet", "gpt-x"], current: nil) == nil)
+    }
+
+    @Test func theContextSizeLadderStaysInItsRange() {
+        let steps = ContextSizeChoices.ladderSteps(range: 1_000...500_000, current: nil)
+        #expect(steps == [100_000, 200_000, 400_000])
+        let odd = ContextSizeChoices.ladderSteps(
+            range: 1_000...500_000, current: .tokens(300_000))
+        #expect(odd == [100_000, 200_000, 300_000, 400_000])
+        #expect(
+            ContextSizeChoices.ladderSteps(range: 1_000...500_000, current: .tokens(900_000))
+                == steps)
+        #expect(ContextSizeChoices.ladderStep(.tokens(200_000), steps: steps).level == 1)
+        #expect(ContextSizeChoices.ladderStep(.aviaryDecides, steps: steps).word == "Auto")
+        #expect(ContextSizeChoices.ladderStep(.agentDefault, steps: steps).level == nil)
+        for choice in [ContextSizeChoice.agentDefault, .aviaryDecides, .tokens(200_000)] {
+            #expect(
+                ContextSizeChoices.choice(pickerId: ContextSizeChoices.pickerId(choice))
+                    == choice)
+        }
+        #expect(ContextSizeChoices.choice(pickerId: "x") == nil)
+    }
+
     @Test func effortIndexFollowsTheList() {
         let levels = ["low", "medium", "high", "xhigh", "max"]
         #expect(SessionSettingsText.effortIndex("low", levels: levels) == 0)

@@ -106,7 +106,7 @@ Per kind:
 | `assistant` | status `ok` | `model`, `part` (`text` or `thinking`) | The text of the part |
 | `tool` (call) | status `running`, `toolUseId` set | `phase` = `call`, `tool` (the tool's name) | The input, as the JSON the model wrote |
 | `tool` (result) | status `ok` or `error`, the same `toolUseId` | `phase` = `result`, `tool` when known, `durationMs` when the call was seen | The result as text |
-| `context` | status `ok` | the keys of section 3, and `durationMs` (the length of the model call), `stopReason` | none |
+| `context` | status `ok` | the keys of section 3, and `durationMs` (the length of the model call), `stopReason`, `effort` (the request's `output_config.effort`, one of low, medium, high, xhigh, max; amendment C76) | none |
 | `system` | status `ok` or `error` | `note`: `system-prompt`, `reminder`, `model-error`, `unrecognized`, `gap`, `capture-stopped` | The text, when there is one |
 
 Rules for a reader:

@@ -1718,3 +1718,32 @@ variable for a subagent with no model.
   so.
 
 Not verified in a VM: that the `Agent` tool's input reaches the trace with `subagent_type`.
+
+### C76. The panel shows models and sizes as steps, the effort a request used, and Auto sets the size (owner's request, 6 December 2026)
+
+Reason: the owner asked that the model is not a menu but steps by price, like the effort; that
+the context size is shown the same way; and that, under Auto, the panel shows the effort the
+turn really runs with.
+
+- The model row of the session panel is a step bar of the agent's models, cheapest first, by
+  the output price in `ModelPrices`. Claude Code's aliases (fable, opus, sonnet, haiku) price as
+  their newest model. Models of the same price share a step; a model without a price is left
+  off. The menu stays behind the bar. Under Auto the chosen model's step is filled.
+- A Context size row shows the common sizes (100K, 200K, 400K, 1M) inside the agent's range as
+  steps; its menu offers Agent default, Aviary decides and the sizes, and saves for the project
+  as amendment C70 does. Under the Auto model the row says Auto and is locked, unless a number
+  was saved.
+- With the Auto model the daemon treats the run as under `auto.context = apply`, so Aviary
+  sets the size at start from the last run. A saved number still wins.
+- The gateway reads `output_config.effort` of each Anthropic request and writes it on the
+  `context` event as `effort`, only when it is one of low, medium, high, xhigh, max. Under Auto
+  the effort row fills that step and says "Auto · high". Not verified in a real run that
+  Claude Code sends the field.
+
+### C77. The token habits go to every Claude Code run (owner's request, 6 December 2026)
+
+Reason: the owner's goal is work of full quality at the lowest token cost, with or without
+Auto. The habits of C74 no longer wait for Auto; every Claude Code run gets the sandbox note
+and the habits in its managed memory (about 300 tokens, read once and cached). The habits
+say to save tokens only where it costs no quality. The smaller subagent model stays an Auto
+feature.

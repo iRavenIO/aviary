@@ -16,12 +16,17 @@ struct SessionTopBlock: View {
     var prices: [String: Double] = [:]
     /// The model Auto chose at the start (amendment C69), from the run's `advisor` event.
     var autoPick: ModelAutoPickNote? = nil
+    /// The run's settings, for the context size ladder (owner's request, 6 December 2026).
+    var runSettings: RunSettingsModel? = nil
+    /// The effort the newest main request used, read by the gateway (amendment C76).
+    var usedEffort: String? = nil
 
     var body: some View {
         if let settings, let policy = settings.policy {
             SessionTopLive(
                 model: settings, policy: policy, meter: meter, reportedModel: reportedModel,
-                prices: prices, autoPick: autoPick)
+                prices: prices, autoPick: autoPick, runSettings: runSettings,
+                usedEffort: usedEffort)
         } else {
             SessionTopCard(
                 model: SessionTopModel(
@@ -58,10 +63,14 @@ private struct SessionTopLive: View {
     let reportedModel: String?
     let prices: [String: Double]
     let autoPick: ModelAutoPickNote?
+    let runSettings: RunSettingsModel?
+    let usedEffort: String?
+
+    private var isAuto: Bool { policy.agentModel == SessionSettingsText.autoModelId }
 
     var body: some View {
         SessionTopCard(
-            model: topModel, meter: meter, effort: topEffort,
+            model: topModel, meter: meter, effort: topEffort, contextSize: topContextSize,
             note: model.canSetModel || model.canSetEffort
                 ? SessionSettingsText.modelNextStart : nil,
             isBusy: model.isBusy
@@ -96,17 +105,30 @@ private struct SessionTopLive: View {
         }
         // The help text holds the full id; Default has none.
         let full = policy.agentModel.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
+        let shownName = name.isEmpty ? SessionSettingsText.modelValue(policy.agentModel) : name
+        // The model as a ladder by price (owner's request, 6 December 2026); with Auto the step
+        // is the model Auto chose.
+        let isAuto = policy.agentModel == SessionSettingsText.autoModelId
+        let current = isAuto ? (autoPick?.model ?? reportedModel) : policy.agentModel
+        let ladder = SessionSettingsText.modelLadder(
+            models: model.modelEntries.map(\.value), current: current
+        ).map {
+            SessionTopEffort(
+                level: $0.level, count: $0.count, word: shownName, picker: picker)
+        }
         return SessionTopModel(
-            name: name.isEmpty ? SessionSettingsText.modelValue(policy.agentModel) : name,
-            picker: picker, costFactor: factor, help: full)
+            name: shownName, picker: picker, costFactor: factor, help: full, ladder: ladder)
     }
 
     private var topEffort: SessionTopEffort? {
         guard let levels = policy.agentEffortLevels else { return nil }
         // Amendment C75: with Auto the effort is Auto too and cannot be changed here.
-        if policy.agentModel == SessionSettingsText.autoModelId {
+        // The step the newest request really used is filled (owner's request, 6 December 2026).
+        if isAuto {
+            let used = usedEffort.flatMap { levels.contains($0) ? $0 : nil }
             return SessionTopEffort(
-                level: nil, count: levels.count, word: SessionSettingsText.autoEffortWord,
+                level: SessionSettingsText.effortIndex(used, levels: levels), count: levels.count,
+                word: SessionSettingsText.autoModelLabel(chosen: used),
                 modelName: shownModel)
         }
         return SessionTopEffort(
@@ -118,6 +140,37 @@ private struct SessionTopLive: View {
                 selection: policy.agentEffort ?? "",
                 onPick: { id in Task { await model.setAgentEffort(id) } }),
             modelName: shownModel)
+    }
+
+    /// The context size as a ladder (owner's request, 6 December 2026). With the Auto model,
+    /// Aviary sets the size (amendment C76), so the row is locked and says Auto.
+    private var topContextSize: SessionTopEffort? {
+        guard let runSettings, let range = runSettings.contextSizeRange else { return nil }
+        let choice = runSettings.contextSizeChoice
+        let steps = ContextSizeChoices.ladderSteps(range: range, current: choice)
+        guard !steps.isEmpty else { return nil }
+        if isAuto, choice?.kind != .number {
+            return SessionTopEffort(level: nil, count: steps.count, word: "Auto")
+        }
+        let step = ContextSizeChoices.ladderStep(choice, steps: steps)
+        var options: [(id: String, title: String)] = [
+            ("default", ContextSizeChoices.agentDefaultTitle)
+        ]
+        if runSettings.canLetAviaryDecideContextSize {
+            options.append(("auto", ContextSizeChoices.aviaryDecidesTitle))
+        }
+        options += steps.map { (String($0), SessionText.tokens(Int64($0))) }
+        let picker =
+            runSettings.canSaveContextSize
+            ? SettingsPicker(
+                options: options,
+                selection: choice.map(ContextSizeChoices.pickerId) ?? "default",
+                onPick: { id in
+                    guard let new = ContextSizeChoices.choice(pickerId: id) else { return }
+                    Task { await runSettings.saveContextSizeChoice(new) }
+                }) : nil
+        return SessionTopEffort(
+            level: step.level, count: steps.count, word: step.word, picker: picker)
     }
 
     /// The model the run uses, short: the one Auto chose, else the one the events name.

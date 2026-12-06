@@ -3,8 +3,9 @@ import Foundation
 // The guide Aviary gives Claude Code at start (amendment C74; owner's request, 6 December 2026,
 // `docs/plans/model-usage-plan.md`, points 4 to 7).
 //
-// Every run gets a short note on where it runs. A run with model Auto also gets the habits that
-// cut tokens, and its subagents get a smaller model through `CLAUDE_CODE_SUBAGENT_MODEL`. The
+// Every run gets a short note on where it runs and the habits that cut tokens without lowering
+// the quality of the work (amendment C77: the habits no longer wait for Auto). With model Auto
+// its subagents also get a smaller model through `CLAUDE_CODE_SUBAGENT_MODEL`. The
 // text goes into Claude Code's managed memory (`RunMemoryCopy.claudeManagedMemoryPath`), so it is
 // read once at start and then cached; no hook prints anything, so no hook costs tokens.
 
@@ -29,26 +30,28 @@ public enum AgentGuide {
 
         """
 
-    /// The habits that cut tokens. Only a run with model Auto gets them.
+    /// The habits that cut tokens. Every run gets them (amendment C77).
     public static let autoHabits = """
-        # Working with fewer tokens (model Auto)
+        # Good work with fewer tokens
 
-        The person chose model Auto, so Aviary picks models to save tokens. Work the same way:
+        The person wants work of full quality at the lowest token cost. Save tokens only where \
+        it costs no quality:
         - Give simple side work (searching files, reading logs, running tests) to a subagent. \
         Subagents get a smaller model by default. Ask each for a short summary.
         - Send long command output to a file, then read only the lines you need (grep, or \
         Read with an offset and a limit).
         - Read only the part of a file you need, and do not read a file again unless it changed.
         - Be specific: open the files the task names before searching widely.
-        - Keep replies short.
+        - Keep replies short. Spend effort on hard design and security questions, not on \
+        routine steps.
 
         """
 
-    /// The guide of a run of `agentId`; nil for another agent. `auto` is true when the run's
-    /// model was picked by Auto.
+    /// The guide of a run of `agentId`; nil for another agent. `auto` (the run's model was
+    /// picked by Auto) no longer changes the text (amendment C77); it is kept for the callers.
     public static func text(agentId: String, auto: Bool) -> String? {
         guard agentId == Self.agentId else { return nil }
-        return auto ? sandboxNote + "\n" + autoHabits : sandboxNote
+        return sandboxNote + "\n" + autoHabits
     }
 
     /// The subagent model of a run whose main model Auto picked: one step smaller (Fable gives

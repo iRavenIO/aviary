@@ -70,11 +70,14 @@ public enum ContextApply {
     /// a refusal there applies nothing and never fails the start.
     public static func choose(
         config: FrozenRunConfig, request: StartRunRequest, launch: RunAgentLaunch,
-        projectId: String, source: (any RunContextApplying)?
+        projectId: String, source: (any RunContextApplying)?, autoModel: Bool = false
     ) async -> (choice: ContextApplyChoice, start: RunAgentLaunch.ContextStart)? {
+        // Amendment C76: with the Auto model the context size is Auto too, so the run is
+        // treated as under the apply level whatever `auto.context` says.
         guard let source,
             let range = eligibleRange(
-                level: level(of: config.effectiveConfig), resolvedSize: config.contextSize,
+                level: autoModel ? .apply : level(of: config.effectiveConfig),
+                resolvedSize: config.contextSize,
                 requestSize: request.contextSize,
                 personArguments: config.agentArguments + request.arguments,
                 context: launch.context),

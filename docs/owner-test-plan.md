@@ -2061,3 +2061,17 @@ Not verified: smoothness on a very long real run; tests check the paging rules o
 2. The same on Review, Memory, Context and Images.
 
 Not verified by hand: the motion itself; the tests check that the pages still build and draw.
+
+## 43. Model and context size as steps, the real effort, the raven (6 December 2026)
+
+1. Open a Claude Code run's session panel. Expected: Model is a step bar, cheapest left
+   (Haiku, Sonnet, Opus, Fable); clicking it opens the menu.
+2. Pick Sonnet. Expected: the second step fills; it holds from the next start.
+3. Context size row: pick 200K. Expected: the 200K step fills; with the Auto model the row
+   says Auto and is locked.
+4. Start a run with model Auto and send a prompt. Expected: Effort says "Auto · <level>" and
+   fills that step. Not verified: whether Claude Code sends the effort on each request; if
+   the row stays "Auto" with no step, it does not.
+5. Inside the run ask "what does /etc/claude-code/CLAUDE.md say?". Expected: the sandbox note
+   and the token habits, also without Auto.
+6. Sidebar: the raven at the top is clearly drawn, with thicker lines.

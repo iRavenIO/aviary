@@ -251,3 +251,40 @@ func TestRequestClassWithAnInvalidBody(t *testing.T) {
 		unrecognized(t, evs)
 	}
 }
+
+func effortOf(t *testing.T, body string) (string, bool) {
+	t.Helper()
+	h := newHarness(t)
+	e := contextEvent(t, h.exchange(Info{}, []byte(body), 200, "application/json", emptyAnswer, 0))
+	if err := e.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	v, ok := e.Attrs.Strings["effort"]
+	return v, ok
+}
+
+// Security: only output_config.effort with one of the five levels reaches
+// the event; any other value, shape or place gives no key.
+func TestRequestEffortOnTheContextEvent(t *testing.T) {
+	msgs := `"messages":[{"role":"user","content":"hi"}]`
+	for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
+		body := `{"model":"m","output_config":{"format":null,"effort":"` + level + `"},` + msgs + `}`
+		if v, ok := effortOf(t, body); !ok || v != level {
+			t.Errorf("%s gave %q %v", level, v, ok)
+		}
+	}
+	bad := []string{
+		`{"model":"m",` + msgs + `}`,
+		`{"model":"m","output_config":{"effort":"High"},` + msgs + `}`,
+		`{"model":"m","output_config":{"effort":"SECRET"},` + msgs + `}`,
+		`{"model":"m","output_config":{"effort":1},` + msgs + `}`,
+		`{"model":"m","output_config":"high",` + msgs + `}`,
+		`{"model":"m","effort":"high",` + msgs + `}`,
+		`{"model":"m","output_config":{"effort":"` + strings.Repeat("h", 100) + `"},` + msgs + `}`,
+	}
+	for _, body := range bad {
+		if v, ok := effortOf(t, body); ok {
+			t.Errorf("%.60s gave %q", body, v)
+		}
+	}
+}

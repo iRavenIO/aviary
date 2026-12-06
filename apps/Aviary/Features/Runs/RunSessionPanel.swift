@@ -17,6 +17,8 @@ struct RunSessionPanel: View {
     /// The titles of the Session settings groups open at first; every group is closed by
     /// default.
     var openGroups: Set<String> = []
+    /// The run's settings, for the context size ladder of the top block.
+    var runSettings: RunSettingsModel? = nil
 
     private var use: SessionUse { SessionUse(events: feed?.events ?? []) }
 
@@ -26,7 +28,10 @@ struct RunSessionPanel: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
                 SessionTopBlock(
                     settings: settings, meter: meter, reportedModel: use.model,
-                    autoPick: ModelAutoPickNote(events: feed?.events ?? []))
+                    autoPick: ModelAutoPickNote(events: feed?.events ?? []),
+                    runSettings: runSettings,
+                    usedEffort: ContextSeries(events: feed?.events ?? []).newestMainEvent
+                        .flatMap { EventRows.textAttr($0, "effort") })
                 subagentsPart
                 contextPart(use)
                 tokensPart(use)

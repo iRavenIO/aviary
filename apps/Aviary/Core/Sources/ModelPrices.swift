@@ -53,9 +53,16 @@ public enum ModelPrices {
         return id
     }
 
+    /// Claude Code's short names, as the newest model of each family (its own aliases).
+    static let aliases = [
+        "fable": "claude-fable-5-2", "mythos": "claude-mythos-5-2", "opus": "claude-opus-5-5",
+        "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5",
+    ]
+
     /// The price of a model; nil when the table does not hold it.
     public static func price(model: String, promptTokens: Int64 = 0) -> Price? {
-        let id = key(model)
+        let raw = key(model)
+        let id = aliases[raw] ?? raw
         if id == "claude-haiku-5-5", promptTokens > haikuLongFrom { return haikuLong }
         return table[id]
     }

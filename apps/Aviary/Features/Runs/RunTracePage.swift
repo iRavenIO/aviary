@@ -489,7 +489,9 @@ struct RunTracePage: View {
     // MARK: The session panel
 
     private var panel: RunSessionPanel {
-        RunSessionPanel(run: run, now: now, feed: feed, settings: settings, loader: loader)
+        RunSessionPanel(
+            run: run, now: now, feed: feed, settings: settings, loader: loader,
+            runSettings: settingsTab)
     }
 
     /// Puts the session panel into the Runs page's right panel.

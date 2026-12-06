@@ -336,7 +336,7 @@ public actor RunCoordinator {
         // no applied size.
         let applied = await ContextApply.choose(
             config: config, request: request, launch: launch, projectId: project.id,
-            source: request.resumeOf == nil ? parts.contextApply : nil)
+            source: request.resumeOf == nil ? parts.contextApply : nil, autoModel: autoAsked)
         if let applied { context = applied.start }
         // Amendment C46: the person's own arguments are checked against the MCP switches and
         // the project's `.mcp.json` is read now, so a refusal comes before a run exists.

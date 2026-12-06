@@ -71,15 +71,19 @@ public struct SessionTopModel {
     /// The full text behind the name, such as the model's id, shown as the help text; nil
     /// shows the name itself.
     public let help: String?
+    /// The model as a step among the agent's models, cheapest first (owner's request, 6
+    /// December 2026): drawn as the effort is, with the picker behind it. Nil keeps the menu.
+    public let ladder: SessionTopEffort?
 
     public init(
         name: String, picker: SettingsPicker? = nil, costFactor: Double? = nil,
-        help: String? = nil
+        help: String? = nil, ladder: SessionTopEffort? = nil
     ) {
         self.name = name
         self.picker = picker
         self.costFactor = costFactor
         self.help = help
+        self.ladder = ladder
     }
 }
 
@@ -113,18 +117,21 @@ public struct SessionTopCard<ModelFooter: View>: View {
     let model: SessionTopModel
     let meter: ContextMeter
     let effort: SessionTopEffort?
+    /// The context size as steps (owner's request, 6 December 2026); nil draws no row.
+    let contextSize: SessionTopEffort?
     let note: String?
     let isBusy: Bool
     let modelFooter: ModelFooter
 
     public init(
         model: SessionTopModel, meter: ContextMeter, effort: SessionTopEffort?,
-        note: String? = nil, isBusy: Bool = false,
+        contextSize: SessionTopEffort? = nil, note: String? = nil, isBusy: Bool = false,
         @ViewBuilder modelFooter: () -> ModelFooter
     ) {
         self.model = model
         self.meter = meter
         self.effort = effort
+        self.contextSize = contextSize
         self.note = note
         self.isBusy = isBusy
         self.modelFooter = modelFooter()
@@ -137,7 +144,8 @@ public struct SessionTopCard<ModelFooter: View>: View {
                 modelFooter
             }
             meter
-            if let effort { effortRow(effort) }
+            if let contextSize { ladderRow("Context size", contextSize) }
+            if let effort { ladderRow("Effort", effort) }
             if let note {
                 Text(verbatim: note)
                     .avTextStyle("caption")
@@ -157,7 +165,15 @@ public struct SessionTopCard<ModelFooter: View>: View {
             .fixedSize()
     }
 
-    private var modelRow: some View {
+    @ViewBuilder private var modelRow: some View {
+        if let ladder = model.ladder {
+            ladderRow("Model", ladder).help(model.help ?? model.name)
+        } else {
+            modelMenuRow
+        }
+    }
+
+    private var modelMenuRow: some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s) {
             key("Model")
             Spacer(minLength: Tokens.Spacing.s)
@@ -190,24 +206,26 @@ public struct SessionTopCard<ModelFooter: View>: View {
     /// The key and the effort beside it; when the steps and the word do not fit beside the key
     /// in the panel's column, the effort sits under the key, so the row never makes the panel
     /// wider than its column.
-    private func effortRow(_ effort: SessionTopEffort) -> some View {
+    private func ladderRow(_ title: String, _ effort: SessionTopEffort) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-                key("Effort")
+                key(title)
                 Spacer(minLength: Tokens.Spacing.s)
-                effortValue(effort)
+                effortValue(title, effort)
             }
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                key("Effort")
-                effortValue(effort)
+                key(title)
+                effortValue(title, effort)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    @ViewBuilder private func effortValue(_ effort: SessionTopEffort) -> some View {
+    @ViewBuilder private func effortValue(_ title: String, _ effort: SessionTopEffort)
+        -> some View
+    {
         if let picker = effort.picker {
-            SettingsMenu("Effort", picker: picker, disabled: isBusy) { bar(effort) }
+            SettingsMenu(title, picker: picker, disabled: isBusy) { bar(effort) }
         } else {
             bar(effort)
         }
@@ -239,10 +257,11 @@ public struct SessionTopCard<ModelFooter: View>: View {
 extension SessionTopCard where ModelFooter == EmptyView {
     public init(
         model: SessionTopModel, meter: ContextMeter, effort: SessionTopEffort?,
-        note: String? = nil, isBusy: Bool = false
+        contextSize: SessionTopEffort? = nil, note: String? = nil, isBusy: Bool = false
     ) {
         self.init(
-            model: model, meter: meter, effort: effort, note: note, isBusy: isBusy
+            model: model, meter: meter, effort: effort, contextSize: contextSize, note: note,
+            isBusy: isBusy
         ) { EmptyView() }
     }
 }

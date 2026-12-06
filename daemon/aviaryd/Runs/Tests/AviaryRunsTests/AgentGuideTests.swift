@@ -8,10 +8,12 @@ import Testing
 @Suite struct AgentGuideTests {
     static let managedPath = "/etc/claude-code/managed-settings.d/50-aviary-run.json"
 
-    @Test func onlyClaudeCodeGetsTheGuideAndOnlyAutoGetsTheHabits() {
+    /// Amendment C77: every Claude Code run gets the habits, with or without Auto.
+    @Test func onlyClaudeCodeGetsTheGuideAndEveryRunGetsTheHabits() {
         #expect(AgentGuide.text(agentId: "codex", auto: true) == nil)
-        let plain = AgentGuide.text(agentId: "claude-code", auto: false)
-        #expect(plain == AgentGuide.sandboxNote)
+        let plain = AgentGuide.text(agentId: "claude-code", auto: false) ?? ""
+        #expect(plain.hasPrefix(AgentGuide.sandboxNote))
+        #expect(plain.contains(AgentGuide.autoHabits))
         let auto = AgentGuide.text(agentId: "claude-code", auto: true) ?? ""
         #expect(auto.hasPrefix(AgentGuide.sandboxNote))
         #expect(auto.contains(AgentGuide.autoHabits))
