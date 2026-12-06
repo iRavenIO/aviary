@@ -2153,3 +2153,17 @@ independent security review of the gateway change is put off (amendment C79).
 Not verified: the switches (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`,
 `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL`) were set and tested in the daemon's
 code; which rows they remove was not seen in a VM.
+
+## 49. Menu bar item: one click, larger buttons (7 December 2026)
+
+1. Click the raven in the menu bar with the left button. Expected: the panel opens under
+   the icon. The main window does not open. A second click closes the panel.
+2. Click the raven with the right button, or with Control held. Expected: nothing happens.
+3. In the panel press "Open Aviary". Expected: the main window opens. This is the only way
+   from the menu bar to the window.
+4. Look at the panel's buttons. Expected: "New Run" and "Open Aviary" are tall, with the
+   icon and the title in the middle; "Settings..." and "Quit Aviary" are rounded buttons
+   under them. The keyboard shortcuts still work; a button's tooltip names its shortcut.
+
+Not verified: steps 1 to 3 in the installed app. The click rule has a test and the panel a
+render picture.

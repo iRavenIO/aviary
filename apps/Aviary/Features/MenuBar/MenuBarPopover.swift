@@ -19,6 +19,9 @@ struct MenuBarPopover: View {
     // Spec is silent: the panel's width and the raven's side in the header.
     static let width = 340.0
     private static let ravenSide = 26.0
+    // Spec is silent: the heights of the large and the small action buttons.
+    private static let actionHeight = 30.0
+    private static let smallActionHeight = 28.0
 
     var body: some View {
         VStack(spacing: Tokens.Spacing.m) {
@@ -166,15 +169,16 @@ struct MenuBarPopover: View {
     }
 
     private func actionLabel(_ title: String, symbol: String, key: String) -> some View {
+        // Owner's request, 7 December 2026: large buttons with the words in the middle. The
+        // shortcut still works; it is in the button's help, not in its label.
         HStack(spacing: Tokens.Spacing.xs) {
             Image(systemName: symbol)
-            Text(title)
-            Spacer(minLength: 0)
-            // The pill gives the colour, so the shortcut keeps 4.5 to 1 on either kind.
-            Text("\u{2318}" + key).avStyle("caption")
+            Text(title).lineLimit(1)
         }
-        .frame(maxWidth: .infinity)
+        .avStyle("bodyStrong")
+        .frame(maxWidth: .infinity, minHeight: Self.actionHeight)
         .contentShape(Rectangle())
+        .help(title + " (\u{2318}" + key + ")")
     }
 
     private func smallButton(
@@ -184,13 +188,16 @@ struct MenuBarPopover: View {
             HStack(spacing: Tokens.Spacing.xs) {
                 Image(systemName: symbol)
                 Text(title)
-                Text("\u{2318}" + String(key.character).uppercased())
             }
             .avStyle("caption")
-            .foregroundStyle(Color.av.textSecondary)
-            .contentShape(Rectangle())
+            .foregroundStyle(Color.av.textPrimary)
+            .padding(.horizontal, Tokens.Spacing.m)
+            .frame(minHeight: Self.smallActionHeight)
+            .background(Capsule().fill(Color.av.textPrimary.opacity(0.08)))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .help(title + " (\u{2318}" + String(key.character).uppercased() + ")")
         .keyboardShortcut(key, modifiers: .command)
     }
 
@@ -315,8 +322,10 @@ struct PanelCard: View {
 
 /// Which clicks on the menu bar item show the popover (ruling E73).
 enum StatusClick {
-    /// True for a right click, a two-finger click and a Control-click.
+    /// True for a plain left click (owner's request, 7 December 2026). A right click, a
+    /// two-finger click and a Control-click do nothing. The window opens from the panel's
+    /// "Open Aviary".
     static func opensPopover(type: NSEvent.EventType, modifiers: NSEvent.ModifierFlags) -> Bool {
-        type == .rightMouseUp || (type == .leftMouseUp && modifiers.contains(.control))
+        type == .leftMouseUp && !modifiers.contains(.control)
     }
 }

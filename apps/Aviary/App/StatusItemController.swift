@@ -41,8 +41,8 @@ import SwiftUI
     }
 }
 
-/// The menu bar item (ruling E73). A left click opens the main window on the newest run. A right
-/// click, Control-click or two-finger click shows the popover.
+/// The menu bar item (ruling E73, changed by the owner on 7 December 2026). A left click shows
+/// the popover. A right click, Control-click or two-finger click does nothing.
 @MainActor final class StatusItemController: NSObject {
     private let model: AppModel
     private let navigation: AppNavigation
@@ -61,7 +61,7 @@ import SwiftUI
             button.toolTip = "Aviary"
             button.target = self
             button.action = #selector(clicked(_:))
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.sendAction(on: [.leftMouseUp])
         }
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
@@ -80,16 +80,13 @@ import SwiftUI
 
     @objc private func clicked(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else { return }
-        if StatusClick.opensPopover(type: event.type, modifiers: event.modifierFlags) {
-            if popover.isShown {
-                popover.performClose(nil)
-            } else {
-                showPanel()
-            }
-        } else {
+        guard StatusClick.opensPopover(type: event.type, modifiers: event.modifierFlags) else {
+            return
+        }
+        if popover.isShown {
             popover.performClose(nil)
-            navigation.openNewestRun(in: model)
-            MainWindowOpener.shared.show()
+        } else {
+            showPanel()
         }
     }
 }

@@ -66,9 +66,9 @@ import Testing
     }
 
     @Test func clickKinds() {
-        #expect(StatusClick.opensPopover(type: .rightMouseUp, modifiers: []))
-        #expect(StatusClick.opensPopover(type: .leftMouseUp, modifiers: .control))
-        #expect(!StatusClick.opensPopover(type: .leftMouseUp, modifiers: []))
-        #expect(!StatusClick.opensPopover(type: .leftMouseUp, modifiers: .shift))
+        #expect(StatusClick.opensPopover(type: .leftMouseUp, modifiers: []))
+        #expect(StatusClick.opensPopover(type: .leftMouseUp, modifiers: .shift))
+        #expect(!StatusClick.opensPopover(type: .rightMouseUp, modifiers: []))
+        #expect(!StatusClick.opensPopover(type: .leftMouseUp, modifiers: .control))
     }
 }
