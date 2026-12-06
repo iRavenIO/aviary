@@ -70,11 +70,12 @@ public struct BuildNetworkPolicy: Sendable, Equatable {
                     + "image.build.network.allow.")
         }
         // Amendment C65: mode blocked keeps the agent's own rules, and a build runs no agent.
-        if mode == .blocked {
+        // Amendment C71: mode agent-mcp adds the run's MCP servers to blocked; a build has none.
+        if let mode, mode == .blocked || mode == .agentMcp {
             throw AviaryError(
                 .configInvalid,
-                message: "image.build.network.mode is \"blocked\", which is a mode for runs only. "
-                    + "Set image.build.network.mode to \"allowlist\" or remove it.")
+                message: "image.build.network.mode is \"\(mode.rawValue)\", which is a mode for "
+                    + "runs only. Set image.build.network.mode to \"allowlist\" or remove it.")
         }
         var rules = BuildNetwork.buildRules(agentId: agentId)
         var ids = Set(rules.map(\.id))

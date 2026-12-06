@@ -7,6 +7,7 @@ import (
 
 	"github.com/miekg/dns"
 	"gitlab.com/koushamad/aviary/gateway/internal/dnsgate"
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
@@ -29,6 +30,12 @@ func aQuery(t *testing.T, name string) []byte {
 // ends.
 func runControl(t *testing.T, g *dnsgate.Gate, msgs ...wire.Message) {
 	t.Helper()
+	runControlFrom(t, g, policy.Policy{}, msgs...)
+}
+
+// runControlFrom is runControl for a run whose start policy is start.
+func runControlFrom(t *testing.T, g *dnsgate.Gate, start policy.Policy, msgs ...wire.Message) {
+	t.Helper()
 	pr, pw := io.Pipe()
 	go func() {
 		w := wire.NewWriter(pw)
@@ -39,7 +46,7 @@ func runControl(t *testing.T, g *dnsgate.Gate, msgs ...wire.Message) {
 			}
 		}
 	}()
-	if err := controlLoop(wire.NewReader(pr), g); !errors.Is(err, errStopped) {
+	if err := controlLoop(wire.NewReader(pr), g, start); !errors.Is(err, errStopped) {
 		t.Fatalf("control loop: %v", err)
 	}
 }

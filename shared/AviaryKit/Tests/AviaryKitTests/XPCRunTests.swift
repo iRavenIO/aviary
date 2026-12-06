@@ -444,6 +444,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(nil, Self.goldenUnused)
     }
 
+    func mcpServers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func setMcpServerWay(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"

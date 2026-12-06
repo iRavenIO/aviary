@@ -34,8 +34,12 @@ public enum FilesystemMode: String, Sendable, Codable, CaseIterable {
 /// Spec 7.2, `run.network.mode`. `blocked` (amendment C65, protocol 29) lets the agent reach
 /// only its own model service: only the agent's own rules hold, and the DNS answers only their
 /// hosts.
+///
+/// `agentMcp` (amendment C71, protocol 33) is `blocked` plus the hosts and the Mac loopback
+/// forwards of the run's MCP servers with the way `copy` or `connect`, nothing else.
 public enum NetworkMode: String, Sendable, Codable, CaseIterable {
     case allowlist, open, blocked
+    case agentMcp = "agent-mcp"
 }
 
 /// Spec 7.2, `run.changes.apply`. `automatic` is deferred in v1 but kept in the model.

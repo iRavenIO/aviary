@@ -272,6 +272,9 @@ func (ex *exchange) dial(req *httpcanon.Request) (net.Conn, string, int) {
 	s := ex.s
 	ctx, cancel := context.WithTimeout(context.Background(), DialTimeout)
 	defer cancel()
+	if policy.IsLoopbackName(req.Host) {
+		return ex.dialLoopback(ctx, req)
+	}
 	addr := net.JoinHostPort(req.Host, strconv.Itoa(req.Port))
 	raw, err := s.dialUpstream(ctx, req.Host, strconv.Itoa(req.Port), addr)
 	if err != nil {
@@ -309,6 +312,25 @@ func (ex *exchange) dial(req *httpcanon.Request) (net.Conn, string, int) {
 	}
 	ex.rec.ALPN = tc.ConnectionState().NegotiatedProtocol
 	return tc, "", 0
+}
+
+// dialLoopback connects the Mac loopback forward (amendment C71) to
+// 127.0.0.1 on the request's port. It never resolves a name and never takes
+// another address. Decide has already allowed the request for this port; the
+// check here is the second one, so no other path reaches the Mac loopback.
+func (ex *exchange) dialLoopback(ctx context.Context, req *httpcanon.Request) (net.Conn, string, int) {
+	if req.Scheme != "http" || ex.rec.RuleID != policy.LoopbackRuleID(req.Port) {
+		return nil, ReasonDecisionDiffers, http.StatusForbidden
+	}
+	target := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(req.Port))
+	var d net.Dialer
+	raw, err := d.DialContext(ctx, "tcp4", target.String())
+	if err != nil {
+		ex.s.log.Info("loopback forward dial failed", "port", req.Port, "reason", err.Error())
+		return nil, ReasonUpstreamDial, http.StatusBadGateway
+	}
+	ex.rec.Address = target.Addr().String()
+	return raw, "", 0
 }
 
 // relayWebSocket relays frames both ways after a 101 answer. A frame from

@@ -210,7 +210,8 @@ struct ModelCodingTests {
                 "none", "pending", "partial", "applied", "discarded", "direct",
             ])
         #expect(FilesystemMode.allCases.map(\.rawValue) == ["isolated", "direct"])
-        #expect(NetworkMode.allCases.map(\.rawValue) == ["allowlist", "open", "blocked"])
+        #expect(
+            NetworkMode.allCases.map(\.rawValue) == ["allowlist", "open", "blocked", "agent-mcp"])
         #expect(ChangeApplyMode.allCases.map(\.rawValue) == ["manual", "automatic"])
         #expect(VMKind.allCases.map(\.rawValue) == ["run", "warm", "build"])
         #expect(ImageKind.allCases.map(\.rawValue) == ["base", "project"])

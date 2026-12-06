@@ -1,8 +1,9 @@
 import AviaryKit
 import Foundation
 
-/// The checks of `run.agent.mcp.allow` (amendment C46) that the schema cannot express, and the
-/// name rule shared with the daemon's settings and the start of a run:
+/// The checks of `run.agent.mcp.allow` (amendment C46) and of `mcp.servers` (amendment C71)
+/// that the schema cannot express, and the name rule shared with the daemon's settings and the
+/// start of a run:
 ///
 /// - at most `maxCount` names;
 /// - each name 1 to `maxNameBytes` bytes of ASCII letters, digits, `-` and `_`.
@@ -59,6 +60,54 @@ public enum McpChecks {
         for block in file.runBlocks {
             guard let node = block.node.node(at: relative) else { continue }
             out += checkList(KeyPath(block.path.components + relative.components), node)
+        }
+        if file.kind == "Global" || file.kind == "Project", let node = file.root.node(at: servers) {
+            out += checkServers(servers, node)
+        }
+        return out
+    }
+
+    // MARK: mcp.servers (amendment C71)
+
+    /// The path of the way of each MCP server, at the Global and the Project level.
+    public static let servers = KeyPath(keys: "mcp", "servers")
+    /// The most hosts one server may list (amendment C71). Spec is silent: the plan names no
+    /// limit; the limit of server names is reused so that a server's rules stay few.
+    public static let maxHostsPerServer = ProjectSettingLimits.maxMcpServers
+
+    /// Every finding for the `mcp.servers` map `node` at `path`: at most `maxCount` servers, a
+    /// valid name for each, and at most `maxHostsPerServer` hosts per server. The schema checks
+    /// the shape, the ways and each host's form; a value of the wrong shape is skipped here.
+    /// The effective tree is checked again, because the Global and the Project entries add up.
+    static func checkServers(_ path: KeyPath, _ node: ConfigNode) -> [Diagnostic] {
+        guard let entries = node.entries else { return [] }
+        var out: [Diagnostic] = []
+        if entries.count > maxCount {
+            out.append(
+                MeaningDiagnostic.make(
+                    at: node.mark, path: path,
+                    problem:
+                        "\(entries.count) MCP servers are listed; at most \(maxCount) are allowed",
+                    hint: "remove servers until \(maxCount) or fewer are left"))
+        }
+        for entry in entries {
+            let serverPath = path.appending(key: entry.key)
+            if let found = nameProblem(entry.key) {
+                out.append(
+                    MeaningDiagnostic.make(
+                        at: entry.value.mark, path: serverPath,
+                        problem: found.problem, hint: found.hint))
+            }
+            guard let hosts = entry.value["hosts"], let items = hosts.sequence else { continue }
+            if items.count > maxHostsPerServer {
+                out.append(
+                    MeaningDiagnostic.make(
+                        at: hosts.mark, path: serverPath.appending(key: "hosts"),
+                        problem:
+                            "\(items.count) hosts are listed for one MCP server; at most "
+                            + "\(maxHostsPerServer) are allowed",
+                        hint: "remove hosts until \(maxHostsPerServer) or fewer are left"))
+            }
         }
         return out
     }

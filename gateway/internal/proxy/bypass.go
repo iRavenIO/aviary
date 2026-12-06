@@ -94,9 +94,9 @@ func BypassRefusal(p policy.Policy, host string) string {
 	switch p.Mode {
 	case policy.ModeOpen:
 		return ""
-	case policy.ModeBlocked:
+	case policy.ModeBlocked, policy.ModeAgentMcp:
 		// Amendment C65: the bypass list does not hold while blocked, also
-		// for a host an agent rule names.
+		// for a host an agent rule names; nor in agent-mcp (amendment C71).
 		return ReasonBypassRefused + ": " + ReasonBlockedMode
 	case policy.ModeAllowlist:
 		if policy.HostMayBeAllowed(p, "https", host, BypassPort) {
@@ -109,6 +109,7 @@ func BypassRefusal(p policy.Policy, host string) string {
 }
 
 // ReasonBlockedMode is the reason of a bypass stream refused in mode blocked.
+// Mode agent-mcp gives the same reason: it is blocked plus the MCP hosts.
 const ReasonBlockedMode = "the network mode is blocked"
 
 func decisionReason(d policy.Decision) string {

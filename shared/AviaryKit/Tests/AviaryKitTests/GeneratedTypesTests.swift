@@ -132,7 +132,10 @@ import Testing
                 "strict", "open-network", "direct", "full-access",
             ])
         #expect(ConfigFilesystemMode.allCases.map(\.rawValue) == ["isolated", "direct"])
-        #expect(ConfigNetworkMode.allCases.map(\.rawValue) == ["allowlist", "open", "blocked"])
+        #expect(
+            ConfigNetworkMode.allCases.map(\.rawValue) == [
+                "allowlist", "open", "blocked", "agent-mcp",
+            ])
         #expect(ConfigChangeApply.allCases.map(\.rawValue) == ["manual", "automatic"])
         #expect(ConfigChangeReview.allCases.map(\.rawValue) == ["run-end", "turn-end"])
         #expect(ConfigGuestOS.allCases.map(\.rawValue) == ["linux", "macos"])

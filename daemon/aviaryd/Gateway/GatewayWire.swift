@@ -55,6 +55,8 @@ public enum GatewayWire {
 
     public static let maxNames = 4096
     public static let maxRules = 1024
+    /// The most Mac loopback ports of mode `agent-mcp`, as the Go `wire.MaxLoopbackPorts`.
+    public static let maxLoopbackPorts = 32
     public static let maxDenyEntries = 1024
     public static let maxBypassEntries = 1024
     public static let maxRanges = 256
@@ -171,6 +173,9 @@ public enum GatewayMode: String, Sendable, Equatable {
     case open
     /// Amendment C65: only the agent's own rules hold, and the DNS answers only their hosts.
     case blocked
+    /// Amendment C71: `blocked` plus the rules of the run's MCP servers and the forwards to the
+    /// Mac's loopback that the control message lists.
+    case agentMcp = "agent-mcp"
 }
 
 /// One network rule, the Go `wire.Rule` (spec 10.4). aviaryd fills every default before it
@@ -245,16 +250,35 @@ public struct GatewayStart: Sendable, Equatable {
     /// The ids of the agent's own rules in `policy.rules` (amendment C65). Mode `blocked` lets
     /// only these match. Sent only when not empty.
     public var agentRuleIds: [String]
+    /// The MCP rules and Mac loopback ports of mode `agent-mcp` (amendment C71). Empty in
+    /// every other mode.
+    public var mcp: GatewayMcp
 
     public init(
         mode: GatewayMode, names: [String] = [], policy: GatewayPolicy = GatewayPolicy(),
-        agentRuleIds: [String] = []
+        agentRuleIds: [String] = [], mcp: GatewayMcp = GatewayMcp()
     ) {
         self.mode = mode
         self.names = names
         self.policy = policy
         self.agentRuleIds = agentRuleIds
+        self.mcp = mcp
     }
+}
+
+/// What mode `agent-mcp` adds to the agent's own rules (amendment C71): the ids of the MCP
+/// servers' rules in the policy, and the Mac loopback ports the VM may reach through the
+/// gateway's forward. Both are sent only in mode `agent-mcp` and only when not empty.
+public struct GatewayMcp: Sendable, Equatable {
+    public var ruleIds: [String]
+    public var loopbackPorts: [Int]
+
+    public init(ruleIds: [String] = [], loopbackPorts: [Int] = []) {
+        self.ruleIds = ruleIds
+        self.loopbackPorts = loopbackPorts
+    }
+
+    var isEmpty: Bool { ruleIds.isEmpty && loopbackPorts.isEmpty }
 }
 
 /// The kinds of a credential (spec 10.7, amendment B3).
@@ -406,7 +430,9 @@ public enum GatewayControl: Sendable {
     /// Switches the live network mode (amendment C17).
     /// `agentRules` are the agent's own rules for the new mode; the helpers replace the rules
     /// of the same ids at the same moment as the mode (ruling E44).
-    case setMode(mode: GatewayMode, agentRules: [GatewayRule])
+    /// `mcp` holds the MCP rule ids and loopback ports of mode `agent-mcp` (amendment C71); it
+    /// is empty in every other mode, and the helpers then clear theirs.
+    case setMode(mode: GatewayMode, agentRules: [GatewayRule], mcp: GatewayMcp = GatewayMcp())
     /// A new secret for a slot the run's `injector-config` named, for av-injector only
     /// (premium plan ruling G5, amendment C53): a linked sign-in's token was renewed.
     case setCredential(slot: String, secret: Secret)
@@ -550,6 +576,7 @@ extension GatewayWire {
                 sink.raw(",\"agentRuleIds\":")
                 sink.strings(start.agentRuleIds)
             }
+            emit(start.mcp, into: &sink)
             sink.raw("}")
         case .injectorConfig(let config):
             sink.raw("{\"credentials\":[")
@@ -584,7 +611,7 @@ extension GatewayWire {
             sink.raw("{\"id\":")
             sink.string(id)
             sink.raw("}")
-        case .setMode(let mode, let agentRules):
+        case .setMode(let mode, let agentRules, let mcp):
             sink.raw("{\"mode\":")
             sink.string(mode.rawValue)
             sink.raw(",\"agentRules\":[")
@@ -592,7 +619,9 @@ extension GatewayWire {
                 if index > 0 { sink.raw(",") }
                 emit(rule, into: &sink)
             }
-            sink.raw("]}")
+            sink.raw("]")
+            emit(mcp, into: &sink)
+            sink.raw("}")
         case .setCredential(let slot, let secret):
             // The secret is written straight into the frame's storage, as for
             // `injector-config`; the frame wipes it when it goes.
@@ -632,6 +661,20 @@ extension GatewayWire {
     }
 
     /// The fields in the order of the Go struct, with `omitempty` fields left out when empty.
+    /// The MCP fields of `start` and `set-mode` (amendment C71). Optional on the wire, so a
+    /// message without them is unchanged.
+    private static func emit(_ mcp: GatewayMcp, into sink: inout JSONSink) {
+        if !mcp.ruleIds.isEmpty {
+            sink.raw(",\"mcpRuleIds\":")
+            sink.strings(mcp.ruleIds)
+        }
+        if !mcp.loopbackPorts.isEmpty {
+            sink.raw(",\"loopbackPorts\":[")
+            sink.raw(mcp.loopbackPorts.map(String.init).joined(separator: ","))
+            sink.raw("]")
+        }
+    }
+
     private static func emit(_ rule: GatewayRule, into sink: inout JSONSink) {
         sink.raw("{\"id\":")
         sink.string(rule.id)
@@ -747,6 +790,7 @@ enum ControlCheck {
                 guard held.contains(id) else { throw invalid(field, "names no rule of the policy") }
                 guard seenIds.insert(id).inserted else { throw invalid(field, "duplicate rule id") }
             }
+            try mcp(start.mode, start.mcp, held: held)
         case .injectorConfig(let config):
             try list("credentials", config.credentials.count, GatewayWire.maxCredentials)
             var slots = Set<String>()
@@ -771,7 +815,7 @@ enum ControlCheck {
             try self.rule("rule", rule)
         case .removeRule(let id):
             try Check.identifier("id", id, required: true)
-        case .setMode(_, let agentRules):
+        case .setMode(let mode, let agentRules, let mcp):
             try list("agentRules", agentRules.count, GatewayWire.maxRules)
             var seen = Set<String>()
             for (index, rule) in agentRules.enumerated() {
@@ -780,6 +824,8 @@ enum ControlCheck {
                     throw invalid("agentRules[\(index)].id", "duplicate rule id")
                 }
             }
+            // The helpers check that each MCP id names a rule they hold.
+            try self.mcp(mode, mcp, held: nil)
         case .setCredential(let slot, let secret):
             // The same limits as a credential of `injector-config`. `Secret` already holds
             // 1 to 16 KiB of printable ASCII.
@@ -791,6 +837,32 @@ enum ControlCheck {
             try Check.text("reason", reason ?? "", GatewayWire.maxReasonBytes, required: false)
         case .blockRanges(let block):
             try blockRanges(block)
+        }
+    }
+
+    /// The Go `checkMcpFields` and `checkRuleIDs` (amendment C71): the fields only in mode
+    /// `agent-mcp`; each id valid, once, and in `held` when that is known; each port from 1 to
+    /// 65535, once, at most `maxLoopbackPorts`.
+    static func mcp(_ mode: GatewayMode, _ mcp: GatewayMcp, held: Set<String>?)
+        throws(GatewayWireError)
+    {
+        guard mode == .agentMcp || mcp.isEmpty else {
+            throw invalid("mcpRuleIds", "only in mode agent-mcp")
+        }
+        try list("mcpRuleIds", mcp.ruleIds.count, GatewayWire.maxRules)
+        var ids = Set<String>()
+        for (index, id) in mcp.ruleIds.enumerated() {
+            let field = "mcpRuleIds[\(index)]"
+            try Check.identifier(field, id, required: true)
+            if let held, !held.contains(id) { throw invalid(field, "names no rule of the policy") }
+            guard ids.insert(id).inserted else { throw invalid(field, "duplicate rule id") }
+        }
+        try list("loopbackPorts", mcp.loopbackPorts.count, GatewayWire.maxLoopbackPorts)
+        var ports = Set<Int>()
+        for (index, port) in mcp.loopbackPorts.enumerated() {
+            let field = "loopbackPorts[\(index)]"
+            guard (1...65535).contains(port) else { throw invalid(field, "not from 1 to 65535") }
+            guard ports.insert(port).inserted else { throw invalid(field, "duplicate port") }
         }
     }
 

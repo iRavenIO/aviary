@@ -997,12 +997,14 @@ struct LiveAllowRules: AllowRuleAdding {
         return SetNetworkModeReply(runId: run.id.rawValue, mode: mode)
     }
 
-    /// The gateway's mode for a run's network mode (amendment C65 adds `blocked`).
+    /// The gateway's mode for a run's network mode (amendment C65 adds `blocked`, C71
+    /// `agentMcp`; task J4 pushes the MCP hosts and the Mac forwards with it).
     static func gatewayMode(_ mode: NetworkMode) -> GatewayMode {
         switch mode {
         case .allowlist: .allowlist
         case .open: .open
         case .blocked: .blocked
+        case .agentMcp: .agentMcp
         }
     }
 
@@ -1012,6 +1014,7 @@ struct LiveAllowRules: AllowRuleAdding {
         case .allowlist: .allowlist
         case .open: .open
         case .blocked: .blocked
+        case .agentMcp: .agentMcp
         }
     }
 

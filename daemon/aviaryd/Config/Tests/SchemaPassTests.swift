@@ -121,7 +121,7 @@ import Testing
         #expect(
             enumMiss.last
                 == "F:10:11: error: run.network.mode: \"deny\" is not one of allowlist, open, "
-                + "blocked\n"
+                + "blocked, agent-mcp\n"
                 + "  hint: deny-by-default is \"allowlist\"")
         #expect(
             enumMiss.first

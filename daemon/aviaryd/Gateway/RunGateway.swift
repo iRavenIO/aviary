@@ -31,7 +31,7 @@ public struct GatewayModeRules: Sendable, Equatable {
     func rules(for mode: GatewayMode) -> [GatewayRule] {
         switch mode {
         case .open: open
-        case .allowlist, .blocked: allowlist
+        case .allowlist, .blocked, .agentMcp: allowlist
         }
     }
 }
@@ -94,7 +94,8 @@ public struct GatewayPlan: Sendable {
         // Ids the plan's rules do not hold are left out; the helpers refuse them.
         let held = Set(rules.map(\.id))
         let agentRuleIds =
-            mode == .blocked ? modeRules.allowlist.map(\.id).filter { held.contains($0) } : []
+            mode == .blocked || mode == .agentMcp
+            ? modeRules.allowlist.map(\.id).filter { held.contains($0) } : []
         return GatewayStart(
             mode: mode, names: names,
             policy: GatewayPolicy(
@@ -602,7 +603,8 @@ public final class RunGateway: Sendable {
             // The id is taken before the send, so two pushes of one id cannot both go out.
             let outcome: AllowOutcome = state.withLock { state in
                 guard state.phase == .running else { return .notRunning }
-                guard state.mode != .blocked else { return .blocked }
+                // Amendment C71: mode agent-mcp is blocked plus the MCP servers.
+                guard state.mode != .blocked && state.mode != .agentMcp else { return .blocked }
                 guard !state.rules.contains(where: { $0.rule.id == rule.id }) else {
                     return .idInUse
                 }

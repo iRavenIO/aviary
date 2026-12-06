@@ -532,6 +532,21 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: MCP servers (amendment C71). Protocol 33.
+
+    /// `mcpServers(McpServersRequest) -> McpServersReply`. Read only; a row carries whether a
+    /// server has a secret, never the value.
+    func mcpServers(
+        request: Data,
+        reply: @escaping @Sendable (_ servers: Data?, _ error: Data?) -> Void
+    )
+
+    /// `setMcpServerWay(SetMcpServerWayRequest) -> McpServerWayDone`.
+    func setMcpServerWay(
+        request: Data,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

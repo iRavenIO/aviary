@@ -458,9 +458,10 @@ func TestDNSRateLimit(t *testing.T) {
 	if _, err := g.ExchangeUDP(netstack.GatewayIP+":53", query(t, "two.example.com.", dns.TypeA), 300*time.Millisecond); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("a query over the rate got %v", err)
 	}
-	if r.n.Counters().Get(dnsgate.DropRateLimit) != 1 {
-		t.Error("the query over the rate was not counted")
-	}
+	// The count may land after the guest's deadline on a loaded machine.
+	waitFor(t, "the count of the query over the rate", func() bool {
+		return r.n.Counters().Get(dnsgate.DropRateLimit) == 1
+	})
 }
 
 // TestRefusedNamesGetNXDOMAINAndABlockedRecord.
@@ -515,6 +516,8 @@ func TestSpoofedAndMalformedFramesFromTheGuest(t *testing.T) {
 		}
 	}
 	for kind := range frames {
+		// The stack may count a frame after the read above gave up on a loaded machine.
+		waitFor(t, "the count of "+kind, func() bool { return r.n.Counters().Get(kind) == 1 })
 		if r.n.Counters().Get(kind) != 1 {
 			t.Errorf("%s counted %d", kind, r.n.Counters().Get(kind))
 		}

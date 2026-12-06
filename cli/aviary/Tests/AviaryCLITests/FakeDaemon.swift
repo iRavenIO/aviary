@@ -208,6 +208,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerSetCustomImageChoice(request: request, reply: reply)
     }
 
+    func mcpServers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func setMcpServerWay(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

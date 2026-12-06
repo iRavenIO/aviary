@@ -215,7 +215,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	rec := netstack.NewRecorder(n.Counters(), 0)
 	dnsGate := dnsgate.New(nil)
-	restrictNames(dnsGate, start.Mode, startPolicy(start))
+	names := startPolicy(start)
+	restrictNames(dnsGate, start.Mode, names)
 	gw, err := netstack.Install(n, netstack.GatewayConfig{
 		DNS:          dnsGate,
 		Proxy:        handoff.NewSender(proxy),
@@ -233,7 +234,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	recDone := make(chan error, 1)
 	go func() { recDone <- rec.Run(context.Background(), records) }()
-	go func() { cancel(controlLoop(cr, dnsGate)) }()
+	go func() { cancel(controlLoop(cr, dnsGate, names)) }()
 	go func() {
 		t := time.NewTicker(countersEvery)
 		defer t.Stop()
@@ -316,7 +317,10 @@ func readStart(r *wire.Reader) (wire.Start, error) {
 // controlLoop reads control messages after start. Stop ends the run
 // cleanly; anything else ends it with an error, since aviaryd and the
 // netstack no longer agree on the run.
-func controlLoop(r *wire.Reader, dnsGate *dnsgate.Gate) error {
+//
+// start is the DNS gate's part of the start message: a set-mode to agent-mcp
+// names MCP rules by id, and their hosts are those of the start rules.
+func controlLoop(r *wire.Reader, dnsGate *dnsgate.Gate, start policy.Policy) error {
 	for {
 		m, err := wire.ReadMessage(r, wire.ControlChannel)
 		if err != nil {
@@ -332,8 +336,10 @@ func controlLoop(r *wire.Reader, dnsGate *dnsgate.Gate) error {
 			// av-netstack gives every stream to av-proxy, and the allowlist
 			// is applied there and in av-injector. Only its DNS follows the
 			// mode: in mode blocked it answers the agent's names alone
-			// (amendment C65). The wire has already validated the message.
-			restrictNames(dnsGate, v.Mode, setModePolicy(v))
+			// (amendment C65), in mode agent-mcp also the names of its MCP
+			// rules and the Mac loopback forward (amendment C71). The wire
+			// has already validated the message.
+			restrictNames(dnsGate, v.Mode, setModePolicy(start, v))
 			continue
 		}
 		// A frame that holds a secret (injector-config, set-credential) is
@@ -344,33 +350,55 @@ func controlLoop(r *wire.Reader, dnsGate *dnsgate.Gate) error {
 }
 
 // restrictNames sets the DNS gate for mode: in mode blocked only the names of
-// the agent's rules of p are answered, in every other mode all names are.
+// the agent's rules of p are answered; in mode agent-mcp also those of its MCP
+// rules and, with a forwarded port, the loopback name; in every other mode all
+// names are.
 func restrictNames(g *dnsgate.Gate, mode string, p policy.Policy) {
-	if mode != wire.ModeBlocked {
+	if mode != wire.ModeBlocked && mode != wire.ModeAgentMcp {
 		g.Restrict(nil)
 		return
 	}
-	p.Mode = policy.ModeBlocked
+	p.Mode = policy.Mode(mode)
 	g.Restrict(&p)
 }
 
 // startPolicy is the part of the start message the DNS gate reads: the rules
 // and the agent's rule ids.
 func startPolicy(m wire.Start) policy.Policy {
-	p := policy.Policy{Mode: policy.Mode(m.Mode), AgentRuleIDs: append([]string(nil), m.AgentRuleIDs...)}
+	p := policy.Policy{
+		Mode: policy.Mode(m.Mode), AgentRuleIDs: append([]string(nil), m.AgentRuleIDs...),
+		McpRuleIDs: append([]string(nil), m.McpRuleIDs...), LoopbackPorts: append([]int(nil), m.LoopbackPorts...),
+	}
 	for _, r := range m.Policy.Rules {
 		p.Rules = append(p.Rules, policy.Rule{ID: r.ID, Protocol: r.Protocol, Host: r.Host, Port: r.Port})
 	}
 	return p
 }
 
-// setModePolicy is the agent's rules of a set-mode message as a policy whose
-// rules are all agent rules.
-func setModePolicy(m wire.SetMode) policy.Policy {
-	p := policy.Policy{Mode: policy.Mode(m.Mode)}
+// setModePolicy is the policy the DNS gate reads after a set-mode message: the
+// agent's rules of the message, then the start rules for its MCP rule ids, its
+// MCP rule ids and its loopback ports. An MCP id that names no start rule
+// names no host here, so the gate does not answer for it (fail closed); a
+// rule added during the run never reaches av-netstack.
+func setModePolicy(start policy.Policy, m wire.SetMode) policy.Policy {
+	p := policy.Policy{
+		Mode: policy.Mode(m.Mode), McpRuleIDs: append([]string(nil), m.McpRuleIDs...),
+		LoopbackPorts: append([]int(nil), m.LoopbackPorts...),
+	}
+	agent := make(map[string]bool, len(m.AgentRules))
 	for _, r := range m.AgentRules {
 		p.Rules = append(p.Rules, policy.Rule{ID: r.ID, Protocol: r.Protocol, Host: r.Host, Port: r.Port})
 		p.AgentRuleIDs = append(p.AgentRuleIDs, r.ID)
+		agent[r.ID] = true
+	}
+	mcp := make(map[string]bool, len(m.McpRuleIDs))
+	for _, id := range m.McpRuleIDs {
+		mcp[id] = true
+	}
+	for _, r := range start.Rules {
+		if mcp[r.ID] && !agent[r.ID] {
+			p.Rules = append(p.Rules, r)
+		}
 	}
 	return p
 }

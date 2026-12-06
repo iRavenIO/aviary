@@ -63,9 +63,11 @@ enum ContradictionChecks {
                     }, removedPath: block.path.appending(key: "changes"))
             }
             // Amendment C65: mode blocked is the allowlist cut down to the agent's own rules,
-            // so what has no effect in allowlist mode has none there either.
+            // so what has no effect in allowlist mode has none there either. Mode agent-mcp is
+            // blocked plus the run's MCP servers (amendment C71).
             if let decider = decider(.network, for: block, in: file),
                 decider.mode == "allowlist" || decider.mode == "blocked"
+                    || decider.mode == "agent-mcp"
             {
                 // tlsPassthrough applies in allowlist mode too since amendment C43 (ruling M7).
                 for key in ["quic"] {

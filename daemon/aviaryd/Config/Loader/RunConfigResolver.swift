@@ -153,6 +153,7 @@ public struct RunConfigResolver: Sendable {
                 case "images": SchemaChecks.checkGlobalImages(&context, entry.value, path, nil)
                 case "integrations":
                     SchemaChecks.checkGlobalIntegrations(&context, entry.value, path, nil)
+                case "mcp": SchemaChecks.checkDefsMcp(&context, entry.value, path, nil)
                 case "run": SchemaChecks.checkDefsRun(&context, entry.value, path, nil)
                 case "security": SchemaChecks.checkGlobalSecurity(&context, entry.value, path, nil)
                 case "storage": SchemaChecks.checkGlobalStorage(&context, entry.value, path, nil)
@@ -207,6 +208,11 @@ public struct RunConfigResolver: Sendable {
         if let run = tree.node(at: KeyPath(keys: "run")) {
             listFindings += ContextChecks.checkRun(KeyPath(keys: "run"), run)
         }
+        // The MCP servers of the Global and the Project level add up (amendment C71): check the
+        // count of the whole.
+        if let servers = tree.node(at: McpChecks.servers) {
+            listFindings += McpChecks.checkServers(McpChecks.servers, servers)
+        }
         if !listFindings.isEmpty {
             return ConfigLoader.inFileOrder(listFindings)
         }
@@ -218,8 +224,8 @@ public struct RunConfigResolver: Sendable {
 
     /// The top-level keys an effective tree may hold: the Global sections and `image`.
     static let wholeSections = [
-        "advanced", "agents", "app", "auto", "image", "images", "integrations", "run", "security",
-        "storage", "vm",
+        "advanced", "agents", "app", "auto", "image", "images", "integrations", "mcp", "run",
+        "security", "storage", "vm",
     ]
 
     /// A root the scope gate reads as a file of `kind` holding `entries`.

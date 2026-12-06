@@ -714,11 +714,12 @@ public struct RunNetworkPlan: Sendable, Equatable {
 
 extension RunNetworkPlan {
     /// The gateway's mode for `run.network.mode`; absent is `allowlist`. `blocked` is amendment
-    /// C65.
+    /// C65, `agent-mcp` amendment C71.
     static func gatewayMode(_ mode: ConfigNetworkMode?) -> GatewayMode {
         switch mode {
         case .open: .open
         case .blocked: .blocked
+        case .agentMcp: .agentMcp
         case .allowlist, nil: .allowlist
         }
     }

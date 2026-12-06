@@ -57,6 +57,8 @@ public enum RunBanner {
                 parts.append("open network, monitored")
             case .blocked:
                 parts.append("blocked: only the agent's own service")
+            case .agentMcp:
+                parts.append("agent and its MCP servers only")
             }
         }
         switch config.changeApply {

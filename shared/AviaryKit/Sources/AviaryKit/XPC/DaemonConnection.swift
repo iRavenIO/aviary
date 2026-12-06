@@ -301,6 +301,28 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: MCP servers (amendment C71)
+
+    public func mcpServers(_ request: McpServersRequest) async throws -> McpServersReply {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.mcpServers(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func setMcpServerWay(_ request: SetMcpServerWayRequest) async throws {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        let _: McpServerWayDone = try await call { proxy, call in
+            proxy.setMcpServerWay(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Image builds (ruling T14)
 
     public func imageStatus(_ request: ImageRequest) async throws -> ImageStatusReply {

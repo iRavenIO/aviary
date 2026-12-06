@@ -344,6 +344,8 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
     public var images: ConfigGlobal.Images?
     public var integrations: ConfigGlobal.Integrations?
     public var kind: String?
+    /// The way each MCP server of the Mac reaches a run (amendment C71).
+    public var mcp: ConfigMcp?
     /// The run section shared by every kind. Each key carries the levels of 13.4 that may set it; a
     /// key set at another level is refused after the schema pass.
     public var run: ConfigRun?
@@ -361,6 +363,7 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
         images: ConfigGlobal.Images? = nil,
         integrations: ConfigGlobal.Integrations? = nil,
         kind: String? = nil,
+        mcp: ConfigMcp? = nil,
         run: ConfigRun? = nil,
         schema: Int? = nil,
         security: ConfigGlobal.Security? = nil,
@@ -374,6 +377,7 @@ public struct ConfigGlobal: Codable, Sendable, Equatable, Hashable {
         self.images = images
         self.integrations = integrations
         self.kind = kind
+        self.mcp = mcp
         self.run = run
         self.schema = schema
         self.security = security
@@ -772,11 +776,56 @@ public struct ConfigImage: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// The way each MCP server of the Mac reaches a run (amendment C71).
+///
+/// Schema: defs-v1.schema.json#/$defs/mcp.
+public struct ConfigMcp: Codable, Sendable, Equatable, Hashable {
+    /// One entry per MCP server name of the project's .mcp.json or of the agent's own config on the
+    /// Mac, at most 32. A server not listed is off. A Project file's entry overrides the Global
+    /// entry key by key (amendment C71).
+    public var servers: [String: ConfigMcp.ServersEntry]?
+
+    public init(
+        servers: [String: ConfigMcp.ServersEntry]? = nil
+    ) {
+        self.servers = servers
+    }
+
+    /// Schema: defs-v1.schema.json#/$defs/mcp/properties/servers/additionalProperties.
+    public struct ServersEntry: Codable, Sendable, Equatable, Hashable {
+        /// The hosts the server reaches, at most 32. In way copy or connect they become rules of
+        /// the run.
+        public var hosts: [String]?
+        /// off: the server stays on the Mac. copy: its entry goes into the VM and runs there.
+        /// connect: the VM connects to the server, through the gateway (amendment C71).
+        public var way: ConfigMcpWay?
+
+        public init(
+            hosts: [String]? = nil,
+            way: ConfigMcpWay? = nil
+        ) {
+            self.hosts = hosts
+            self.way = way
+        }
+    }
+}
+
+/// off: the server stays on the Mac. copy: its entry goes into the VM and runs there. connect: the
+/// VM connects to the server, through the gateway (amendment C71).
+///
+/// Schema: defs-v1.schema.json#/$defs/mcpWay.
+public enum ConfigMcpWay: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
+    case off
+    case copy
+    case connect
+}
+
 /// Schema: defs-v1.schema.json#/$defs/networkMode.
 public enum ConfigNetworkMode: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
     case allowlist
     case open
     case blocked
+    case agentMcp = "agent-mcp"
 }
 
 /// A Project file, ~/.aviary/projects/<project-id>/config.yaml. Its run section and every
@@ -793,6 +842,8 @@ public struct ConfigProject: Codable, Sendable, Equatable, Hashable {
     /// Build settings, set only in a Project or BaseImage file.
     public var image: ConfigImage?
     public var kind: String?
+    /// The way each MCP server of the Mac reaches a run (amendment C71).
+    public var mcp: ConfigMcp?
     /// Spec is silent on which project keys are required; all three are, because the examples of
     /// 13.5 set all three and the project is found by its path.
     public var project: ConfigProject.Project?
@@ -807,6 +858,7 @@ public struct ConfigProject: Codable, Sendable, Equatable, Hashable {
         auto: ConfigAuto? = nil,
         image: ConfigImage? = nil,
         kind: String? = nil,
+        mcp: ConfigMcp? = nil,
         project: ConfigProject.Project? = nil,
         run: ConfigRun? = nil,
         schema: Int? = nil
@@ -815,6 +867,7 @@ public struct ConfigProject: Codable, Sendable, Equatable, Hashable {
         self.auto = auto
         self.image = image
         self.kind = kind
+        self.mcp = mcp
         self.project = project
         self.run = run
         self.schema = schema
@@ -1942,6 +1995,28 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(path: "kind", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
+        ConfigKeyInfo(path: "mcp", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
+        ConfigKeyInfo(
+            path: "mcp.servers",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "mcp.servers.*.hosts",
+            keyClass: nil,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "mcp.servers.*.way",
+            keyClass: nil,
+            levels: [],
+            defaultValue: "off",
+            hint: "use off, copy or connect"
+        ),
         ConfigKeyInfo(path: "run", keyClass: .run, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(path: "run.agent", keyClass: .run, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(
@@ -3063,6 +3138,28 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(path: "kind", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
+        ConfigKeyInfo(path: "mcp", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
+        ConfigKeyInfo(
+            path: "mcp.servers",
+            keyClass: nil,
+            levels: [.global, .project],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "mcp.servers.*.hosts",
+            keyClass: nil,
+            levels: [],
+            defaultValue: nil,
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "mcp.servers.*.way",
+            keyClass: nil,
+            levels: [],
+            defaultValue: "off",
+            hint: "use off, copy or connect"
+        ),
         ConfigKeyInfo(path: "project", keyClass: nil, levels: [], defaultValue: nil, hint: nil),
         ConfigKeyInfo(
             path: "project.id",

@@ -14,6 +14,7 @@ package policy
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 )
 
 // Mode is run.network.mode.
@@ -29,11 +30,58 @@ const (
 	// not hold while it is in force; they stay in the policy, so leaving it
 	// restores them.
 	ModeBlocked Mode = "blocked"
+	// ModeAgentMcp (amendment C71) is ModeBlocked plus the rules whose id is
+	// in Policy.McpRuleIDs (the hosts of the run's MCP servers) and the Mac
+	// loopback forwards of Policy.LoopbackPorts, nothing else.
+	ModeAgentMcp Mode = "agent-mcp"
 )
 
 // ValidMode reports whether m is one of the modes this package decides with.
 func ValidMode(m Mode) bool {
-	return m == ModeAllowlist || m == ModeOpen || m == ModeBlocked
+	return m == ModeAllowlist || m == ModeOpen || m == ModeBlocked || m == ModeAgentMcp
+}
+
+// LoopbackName is the one VM-side name of the Mac loopback forward (amendment
+// C71). A plain http request to LoopbackName:<port> goes to 127.0.0.1:<port>
+// on the Mac, only in ModeAgentMcp and only for a port in
+// Policy.LoopbackPorts. No rule ever matches the name, in any mode, so only
+// that path can allow it. The .internal top-level name is reserved for
+// private use, so no public name can collide with it.
+const LoopbackName = "mac.aviary.internal"
+
+// MaxLoopbackPorts bounds Policy.LoopbackPorts. Spec is silent: the same bound
+// as the count of MCP servers of a configuration.
+const MaxLoopbackPorts = 32
+
+// LoopbackRuleID is the rule id a decision for the loopback forward on port
+// carries, so the record names the forward like a rule.
+func LoopbackRuleID(port int) string { return fmt.Sprintf("mac-loopback-%d", port) }
+
+// MissingRuleID returns the first id of ids that names no rule of rules, or
+// "" when every id names one.
+func MissingRuleID(rules []Rule, ids []string) string {
+	have := make(map[string]bool, len(rules))
+	for _, r := range rules {
+		have[r.ID] = true
+	}
+	for _, id := range ids {
+		if !have[id] {
+			return id
+		}
+	}
+	return ""
+}
+
+// SameMcp reports whether a and b carry the same MCP rule ids and loopback
+// ports.
+func SameMcp(a, b Policy) bool {
+	return slices.Equal(a.McpRuleIDs, b.McpRuleIDs) && slices.Equal(a.LoopbackPorts, b.LoopbackPorts)
+}
+
+// IsLoopbackName reports whether the canonical form of rawHost is LoopbackName.
+func IsLoopbackName(rawHost string) bool {
+	host, _, err := CanonicalHost(rawHost)
+	return err == nil && host == LoopbackName
 }
 
 // Rule protocols of spec 10.4.
@@ -110,23 +158,50 @@ type Policy struct {
 	// ModeBlocked reads them; in the other modes they change nothing. It is
 	// never written after the policy is made, so copies may share it.
 	AgentRuleIDs []string
+	// McpRuleIDs are the ids of the rules for the hosts of the run's MCP
+	// servers (amendment C71). Only ModeAgentMcp reads them. Never written
+	// after the policy is made.
+	McpRuleIDs []string
+	// LoopbackPorts are the Mac loopback ports the forward may reach. Only
+	// ModeAgentMcp reads them. Never written after the policy is made.
+	LoopbackPorts []int
+}
+
+// loopbackPortListed reports whether p forwards port to the Mac loopback.
+func (p Policy) loopbackPortListed(port int) bool {
+	if p.Mode != ModeAgentMcp {
+		return false
+	}
+	for _, lp := range p.LoopbackPorts {
+		if lp == port {
+			return true
+		}
+	}
+	return false
 }
 
 // Effective returns the policy Decide applies. For ModeBlocked it is the
-// allowlist with only the rules whose id is in AgentRuleIDs; any other policy
-// is returned as it is. A blocked policy with no agent rule ids allows
-// nothing, so a missing list fails closed.
+// allowlist with only the rules whose id is in AgentRuleIDs; for ModeAgentMcp
+// the rules whose id is in AgentRuleIDs or McpRuleIDs. Any other policy is
+// returned as it is. A blocked policy with no agent rule ids allows nothing,
+// so a missing list fails closed. The loopback forward is not a rule: Decide
+// reads it from the policy before Effective.
 func (p Policy) Effective() Policy {
-	if p.Mode != ModeBlocked {
+	if p.Mode != ModeBlocked && p.Mode != ModeAgentMcp {
 		return p
 	}
-	ids := make(map[string]bool, len(p.AgentRuleIDs))
+	ids := make(map[string]bool, len(p.AgentRuleIDs)+len(p.McpRuleIDs))
 	for _, id := range p.AgentRuleIDs {
 		ids[id] = true
 	}
+	if p.Mode == ModeAgentMcp {
+		for _, id := range p.McpRuleIDs {
+			ids[id] = true
+		}
+	}
 	out := p
 	out.Mode = ModeAllowlist
-	out.Rules = make([]Rule, 0, len(p.AgentRuleIDs))
+	out.Rules = make([]Rule, 0, len(ids))
 	for _, r := range p.Rules {
 		if ids[r.ID] {
 			out.Rules = append(out.Rules, r)
@@ -181,6 +256,8 @@ const (
 	ReasonWebSocketDenied Reason = "WebSocket not allowed by the rule"
 	ReasonOutsideRule     Reason = "request outside the rule for this host"
 	ReasonCleartext       Reason = "credential rule needs https"
+	ReasonLoopback        Reason = "Mac loopback forward"
+	ReasonLoopbackDenied  Reason = "Mac loopback forward not allowed"
 )
 
 // Decision is the result of Decide.
@@ -226,7 +303,8 @@ func Decide(p Policy, req Request) Decision {
 	if !ValidMode(p.Mode) {
 		return block(ReasonInvalidMode, string(p.Mode))
 	}
-	blocked := p.Mode == ModeBlocked
+	mode := p.Mode
+	forward := p
 	p = p.Effective()
 	deny := make([]hostPattern, 0, len(p.Deny))
 	for _, d := range p.Deny {
@@ -266,6 +344,9 @@ func Decide(p Policy, req Request) Decision {
 	host, addr, err := CanonicalHost(req.Host)
 	if err != nil {
 		return block(ReasonBadHost, err.Error())
+	}
+	if host == LoopbackName {
+		return decideLoopback(forward, deny, req)
 	}
 	if isBlockedName(host) {
 		d := block(ReasonBlockedName, host)
@@ -362,14 +443,65 @@ func Decide(p Policy, req Request) Decision {
 	}
 	if nearMiss == ReasonNoRule {
 		detail = ""
-		if blocked {
+		switch mode {
+		case ModeBlocked:
 			detail = "blocked mode: only the agent's own service"
+		case ModeAgentMcp:
+			detail = "agent-mcp mode: only the agent's own service and its MCP servers"
 		}
 	}
 	d := block(nearMiss, detail)
 	d.Host = host
 	d.Path = path
 	return d
+}
+
+// decideLoopback decides a request to LoopbackName (amendment C71). It is
+// allowed only in ModeAgentMcp, over plain http, on a listed port, and never
+// as a WebSocket upgrade: the forward carries plain HTTP exchanges and nothing
+// else. No rule takes part.
+func decideLoopback(p Policy, deny []hostPattern, req Request) Decision {
+	refuse := func(why string) Decision {
+		d := block(ReasonLoopbackDenied, why)
+		d.Host = LoopbackName
+		return d
+	}
+	for _, hp := range deny {
+		if hp.matchDeny(LoopbackName) {
+			d := block(ReasonDenied, hp.String())
+			d.Host = LoopbackName
+			return d
+		}
+	}
+	if p.Mode != ModeAgentMcp {
+		return refuse("only in agent-mcp mode")
+	}
+	if req.Scheme != "http" {
+		return refuse("plain HTTP only")
+	}
+	if !p.loopbackPortListed(req.Port) {
+		return refuse(fmt.Sprintf("port %d is not forwarded", req.Port))
+	}
+	if req.WebSocket {
+		return refuse("no upgrade")
+	}
+	path, _, err := CanonicalPath(req.Path)
+	if err != nil {
+		d := block(ReasonBadPath, err.Error())
+		d.Host = LoopbackName
+		return d
+	}
+	if req.BodyBytes != UnknownBodyBytes && (req.BodyBytes < 0 || req.BodyBytes > DefaultMaxRequestBytes) {
+		d := block(ReasonBodyTooLarge, "size")
+		d.Host = LoopbackName
+		d.Path = path
+		return d
+	}
+	// Spec is silent: the body limit of the forward. The default rule limit.
+	return Decision{
+		Allowed: true, Reason: ReasonLoopback, RuleID: LoopbackRuleID(req.Port),
+		MaxRequestBytes: DefaultMaxRequestBytes, Host: LoopbackName, Path: path,
+	}
 }
 
 type matchResult int
@@ -499,10 +631,14 @@ func ReplaceRules(old, repl []Rule, keep map[string]bool) ([]Rule, error) {
 // cannot read is false, so a caller that closes on false closes on doubt.
 // In ModeBlocked only the agent's rules count (Policy.Effective).
 func HostMayBeAllowed(p Policy, scheme, rawHost string, port int) bool {
+	forward := p
 	p = p.Effective()
 	host, addr, err := CanonicalHost(rawHost)
 	if err != nil || addr.IsValid() || isBlockedName(host) {
 		return false
+	}
+	if host == LoopbackName {
+		return scheme == "http" && forward.loopbackPortListed(port)
 	}
 	for _, d := range p.Deny {
 		hp, err := parseHostPattern(d)
@@ -551,6 +687,9 @@ func HostNamed(p Policy, rawHost string) bool {
 	if err != nil || addr.IsValid() {
 		return false
 	}
+	if host == LoopbackName {
+		return p.Mode == ModeAgentMcp && len(p.LoopbackPorts) > 0
+	}
 	p = p.Effective()
 	if p.Mode == ModeOpen {
 		return true
@@ -573,7 +712,17 @@ func HostNamed(p Policy, rawHost string) bool {
 func Validate(p Policy) []error {
 	var out []error
 	if !ValidMode(p.Mode) {
-		out = append(out, fmt.Errorf("mode %q is not allowlist, open or blocked", p.Mode))
+		out = append(out, fmt.Errorf("mode %q is not allowlist, open, blocked or agent-mcp", p.Mode))
+	}
+	if len(p.LoopbackPorts) > MaxLoopbackPorts {
+		out = append(out, fmt.Errorf("more than %d loopback ports", MaxLoopbackPorts))
+	}
+	seen := map[int]bool{}
+	for _, port := range p.LoopbackPorts {
+		if port < 1 || port > 65535 || seen[port] {
+			out = append(out, fmt.Errorf("loopback port %d is out of range or repeats", port))
+		}
+		seen[port] = true
 	}
 	for _, d := range p.Deny {
 		if _, err := parseHostPattern(d); err != nil {

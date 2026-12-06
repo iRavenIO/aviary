@@ -442,6 +442,8 @@ func policyFromStart(m wire.Start, allow []netip.Prefix) (policy.Policy, error) 
 	}
 	p.Deny = append([]string(nil), m.Policy.Deny...)
 	p.AgentRuleIDs = append([]string(nil), m.AgentRuleIDs...)
+	p.McpRuleIDs = append([]string(nil), m.McpRuleIDs...)
+	p.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
 	fromStart, err := netcheck.ParseAllowPrivate(m.Policy.AllowPrivate)
 	if err != nil || !slices.Equal(fromStart, allow) {
 		return policy.Policy{}, fmt.Errorf("%w: policy.allowPrivate differs from the injector config", ErrControlFrame)
@@ -508,9 +510,10 @@ func (s *Server) addRule(r wire.Rule) {
 		s.refuseRule(old, r, slotName)
 		return
 	}
-	// Amendment C65: no Allow while the mode is blocked, as in av-proxy.
-	if old.pol.Mode == policy.ModeBlocked {
-		s.log.Error("allow-rule refused", "reason", "the network mode is blocked", "rule", r.ID)
+	// Amendment C65: no Allow while the mode is blocked, nor in agent-mcp
+	// (amendment C71), as in av-proxy.
+	if old.pol.Mode == policy.ModeBlocked || old.pol.Mode == policy.ModeAgentMcp {
+		s.log.Error("allow-rule refused", "reason", "the network mode is "+string(old.pol.Mode), "rule", r.ID)
 		return
 	}
 	// A rule never replaces one (review C-1), as in av-proxy.
@@ -566,7 +569,13 @@ func (s *Server) setMode(m wire.SetMode) error {
 	if err != nil {
 		return err
 	}
-	if string(old.pol.Mode) == m.Mode {
+	// Amendment C71: an MCP rule id must name a rule of the policy, as in
+	// av-proxy; otherwise the switch is refused.
+	if id := policy.MissingRuleID(rules, m.McpRuleIDs); id != "" {
+		return fmt.Errorf("mcp rule %s is not in the policy", id)
+	}
+	want := policy.Policy{McpRuleIDs: m.McpRuleIDs, LoopbackPorts: m.LoopbackPorts}
+	if string(old.pol.Mode) == m.Mode && (m.Mode != wire.ModeAgentMcp || policy.SameMcp(old.pol, want)) {
 		s.log.Info("set-mode: no change", "mode", m.Mode)
 		return nil
 	}
@@ -577,6 +586,10 @@ func (s *Server) setMode(m wire.SetMode) error {
 	for _, r := range m.AgentRules {
 		next.AgentRuleIDs = append(next.AgentRuleIDs, r.ID)
 	}
+	// Leaving agent-mcp drops its hosts and forwards (the wire refuses both
+	// fields in any other mode).
+	next.McpRuleIDs = append([]string(nil), m.McpRuleIDs...)
+	next.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
 	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: old.added})
 	s.log.Info("mode changed", "mode", m.Mode)
 	return nil

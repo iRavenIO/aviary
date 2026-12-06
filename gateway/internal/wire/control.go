@@ -14,7 +14,42 @@ const (
 	ModeOpen      = "open"
 	// ModeBlocked (amendment C65): only the agent's own rules hold.
 	ModeBlocked = "blocked"
+	// ModeAgentMcp (amendment C71): blocked plus the hosts of the run's MCP
+	// servers and the Mac loopback forwards.
+	ModeAgentMcp = "agent-mcp"
 )
+
+// MaxLoopbackPorts bounds loopbackPorts (policy.MaxLoopbackPorts).
+const MaxLoopbackPorts = 32
+
+// checkMcpFields refuses MCP rule ids and loopback ports outside mode
+// agent-mcp, and a port list that is too long, out of range or repeats.
+func checkMcpFields(mode string, mcpRuleIDs []string, ports []int) error {
+	if mode != ModeAgentMcp {
+		if len(mcpRuleIDs) > 0 {
+			return invalid("mcpRuleIds", "only with mode agent-mcp")
+		}
+		if len(ports) > 0 {
+			return invalid("loopbackPorts", "only with mode agent-mcp")
+		}
+		return nil
+	}
+	if err := checkList("loopbackPorts", len(ports), MaxLoopbackPorts); err != nil {
+		return err
+	}
+	seen := make(map[int]bool, len(ports))
+	for i, port := range ports {
+		f := "loopbackPorts[" + strconv.Itoa(i) + "]"
+		if port < 1 || port > 65535 {
+			return invalid(f, "not a port")
+		}
+		if seen[port] {
+			return invalid(f, "duplicate port")
+		}
+		seen[port] = true
+	}
+	return nil
+}
 
 // Rule is one network rule (spec 10.4, schemas/rule.schema.json). aviaryd
 // fills every default before it sends a rule, so maxRequestBytes is always
@@ -162,6 +197,12 @@ type Start struct {
 	// start without it has none, and a blocked start without it allows
 	// nothing.
 	AgentRuleIDs []string `json:"agentRuleIds,omitempty"`
+	// McpRuleIDs are the ids of the rules in Policy.Rules for the hosts of
+	// the run's MCP servers (amendment C71). Only with mode agent-mcp.
+	McpRuleIDs []string `json:"mcpRuleIds,omitempty"`
+	// LoopbackPorts are the Mac loopback ports the forward may reach. Only
+	// with mode agent-mcp.
+	LoopbackPorts []int `json:"loopbackPorts,omitempty"`
 }
 
 // Type returns TypeStart.
@@ -169,10 +210,16 @@ func (Start) Type() Type { return TypeStart }
 
 // Validate checks the message.
 func (m Start) Validate() error {
-	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen, ModeBlocked); err != nil {
+	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen, ModeBlocked, ModeAgentMcp); err != nil {
 		return err
 	}
-	if err := checkAgentRuleIDs(m.AgentRuleIDs, m.Policy.Rules); err != nil {
+	if err := checkRuleIDs("agentRuleIds", m.AgentRuleIDs, m.Policy.Rules, true); err != nil {
+		return err
+	}
+	if err := checkMcpFields(m.Mode, m.McpRuleIDs, m.LoopbackPorts); err != nil {
+		return err
+	}
+	if err := checkRuleIDs("mcpRuleIds", m.McpRuleIDs, m.Policy.Rules, true); err != nil {
 		return err
 	}
 	if err := checkList("names", len(m.Names), MaxNames); err != nil {
@@ -186,10 +233,10 @@ func (m Start) Validate() error {
 	return m.Policy.validate("policy")
 }
 
-// checkAgentRuleIDs refuses a list that is too long, an id that is not a
-// valid id or repeats, and an id that names no rule of the start policy.
-func checkAgentRuleIDs(ids []string, rules []Rule) error {
-	if err := checkList("agentRuleIds", len(ids), MaxRules); err != nil {
+// checkRuleIDs refuses a list that is too long, an id that is not a valid id
+// or repeats, and, when inPolicy is set, an id that names no rule of rules.
+func checkRuleIDs(field string, ids []string, rules []Rule, inPolicy bool) error {
+	if err := checkList(field, len(ids), MaxRules); err != nil {
 		return err
 	}
 	have := make(map[string]bool, len(rules))
@@ -198,7 +245,7 @@ func checkAgentRuleIDs(ids []string, rules []Rule) error {
 	}
 	seen := make(map[string]bool, len(ids))
 	for i, id := range ids {
-		f := "agentRuleIds[" + strconv.Itoa(i) + "]"
+		f := field + "[" + strconv.Itoa(i) + "]"
 		if err := checkIdentifier(f, id, true); err != nil {
 			return err
 		}
@@ -206,7 +253,7 @@ func checkAgentRuleIDs(ids []string, rules []Rule) error {
 			return invalid(f, "duplicate rule id")
 		}
 		seen[id] = true
-		if !have[id] {
+		if inPolicy && !have[id] {
 			return invalid(f, "names no rule of the policy")
 		}
 	}
@@ -263,9 +310,16 @@ func (m RemoveRule) wireBody() any { return m }
 // AgentRules (ruling E44) are the agent's own rules as they would be at a start
 // in the new mode, with the ids they have now. The field is required; the
 // array may be empty.
+//
+// McpRuleIDs and LoopbackPorts (amendment C71) are only for mode agent-mcp:
+// the ids of rules of the policy in force for the hosts of the run's MCP
+// servers, and the Mac loopback ports the forward may reach. The proxy refuses
+// an id that names no rule it holds.
 type SetMode struct {
-	Mode       string `json:"mode"`
-	AgentRules []Rule `json:"agentRules"`
+	Mode          string   `json:"mode"`
+	AgentRules    []Rule   `json:"agentRules"`
+	McpRuleIDs    []string `json:"mcpRuleIds,omitempty"`
+	LoopbackPorts []int    `json:"loopbackPorts,omitempty"`
 }
 
 // Type returns TypeSetMode.
@@ -273,7 +327,13 @@ func (SetMode) Type() Type { return TypeSetMode }
 
 // Validate checks the message.
 func (m SetMode) Validate() error {
-	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen, ModeBlocked); err != nil {
+	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen, ModeBlocked, ModeAgentMcp); err != nil {
+		return err
+	}
+	if err := checkMcpFields(m.Mode, m.McpRuleIDs, m.LoopbackPorts); err != nil {
+		return err
+	}
+	if err := checkRuleIDs("mcpRuleIds", m.McpRuleIDs, nil, false); err != nil {
 		return err
 	}
 	if err := checkList("agentRules", len(m.AgentRules), MaxRules); err != nil {

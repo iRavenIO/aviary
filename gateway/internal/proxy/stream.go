@@ -133,9 +133,13 @@ func (st *stream) allowedBy(p policy.Policy) bool {
 		return false
 	}
 	// Mode blocked keeps only the agent's rules (amendment C65); the
-	// in-flight check below then runs as allowlist on those rules.
-	p = p.Effective()
-	p.Mode = policy.ModeAllowlist
+	// in-flight check below then runs as allowlist on those rules. The Mac
+	// loopback forward (amendment C71) is no rule: Decide reads it from the
+	// policy as it is.
+	if !policy.IsLoopbackName(st.h.Name) {
+		p = p.Effective()
+		p.Mode = policy.ModeAllowlist
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for req := range st.inflight {
@@ -259,6 +263,11 @@ func (st *stream) serveTLS(ic *idleConn, sni string) {
 	}
 	if sni != st.h.Name {
 		st.end(wire.StatusReset, ReasonTLSNameDiffers)
+		return
+	}
+	if policy.IsLoopbackName(sni) {
+		// Amendment C71: no leaf is minted for the forward's name.
+		st.end(wire.StatusReset, ReasonLoopbackPlainOnly)
 		return
 	}
 	if _, addr, err := policy.CanonicalHost(sni); err != nil || addr.IsValid() {

@@ -89,13 +89,16 @@ const (
 	ReasonTLSNameDiffers = "TLS name differs from the name of the connection"
 	ReasonTLSNoName      = "no name: direct address; TLS needs a name"
 	ReasonTLSCannotMint  = "TLS name is not one the proxy may mint for"
-	ReasonTooManyStreams = "too many open streams"
-	ReasonPlaceholder    = "placeholder sent to a host whose rule names no credential"
-	ReasonHeaderTimeout  = "request head not read in time"
-	ReasonUpstream       = "upstream answer refused"
-	ReasonInjector       = "network gateway unavailable"
-	ReasonNoStream       = "no stream to the network gateway for this request"
-	ReasonH2Busy         = "too many HTTP/2 requests in flight"
+	// ReasonLoopbackPlainOnly: the Mac loopback forward takes plain HTTP
+	// only (amendment C71), so a TLS stream to its name is reset.
+	ReasonLoopbackPlainOnly = "the Mac loopback forward takes plain HTTP only"
+	ReasonTooManyStreams    = "too many open streams"
+	ReasonPlaceholder       = "placeholder sent to a host whose rule names no credential"
+	ReasonHeaderTimeout     = "request head not read in time"
+	ReasonUpstream          = "upstream answer refused"
+	ReasonInjector          = "network gateway unavailable"
+	ReasonNoStream          = "no stream to the network gateway for this request"
+	ReasonH2Busy            = "too many HTTP/2 requests in flight"
 )
 
 // Errors that end Run. None of them carries a byte of a frame.
@@ -377,6 +380,8 @@ func policyFromStart(m wire.Start) (*policy.Policy, error) {
 	}
 	p.Deny = append([]string(nil), m.Policy.Deny...)
 	p.AgentRuleIDs = append([]string(nil), m.AgentRuleIDs...)
+	p.McpRuleIDs = append([]string(nil), m.McpRuleIDs...)
+	p.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
 	for _, c := range m.Policy.AllowPrivate {
 		pr, err := netip.ParsePrefix(c)
 		if err != nil {
@@ -405,10 +410,10 @@ func ruleFromWire(r wire.Rule) policy.Rule {
 // such a rule before it sends it; this is the second check.
 func (s *Server) addRule(r wire.Rule) {
 	old := s.pol.Load()
-	// Amendment C65: no Allow while the mode is blocked. aviaryd refuses it
-	// first; this is the second check.
-	if old.Mode == policy.ModeBlocked {
-		s.log.Error("allow-rule refused", "reason", "the network mode is blocked", "rule", r.ID)
+	// Amendment C65: no Allow while the mode is blocked, nor in agent-mcp
+	// (amendment C71). aviaryd refuses it first; this is the second check.
+	if old.Mode == policy.ModeBlocked || old.Mode == policy.ModeAgentMcp {
+		s.log.Error("allow-rule refused", "reason", "the network mode is "+string(old.Mode), "rule", r.ID)
 		return
 	}
 	for _, have := range old.Rules {
@@ -512,7 +517,13 @@ func (s *Server) setMode(m wire.SetMode) error {
 	if err != nil {
 		return err
 	}
-	if string(old.Mode) == m.Mode {
+	// Amendment C71: every MCP rule id names a rule the policy holds after
+	// the swap, or the switch is refused and the helper stops (fail closed).
+	if id := policy.MissingRuleID(rules, m.McpRuleIDs); id != "" {
+		return fmt.Errorf("mcp rule %s is not in the policy", id)
+	}
+	want := policy.Policy{McpRuleIDs: m.McpRuleIDs, LoopbackPorts: m.LoopbackPorts}
+	if string(old.Mode) == m.Mode && (m.Mode != wire.ModeAgentMcp || policy.SameMcp(*old, want)) {
 		s.log.Info("set-mode: no change", "mode", m.Mode)
 		return nil
 	}
@@ -520,9 +531,13 @@ func (s *Server) setMode(m wire.SetMode) error {
 	next.Mode = policy.Mode(m.Mode)
 	next.Rules = rules
 	next.AgentRuleIDs = agentRuleIDs(m.AgentRules)
+	// Leaving agent-mcp drops its hosts and forwards, so the earlier rules
+	// hold again; the wire refuses both fields in any other mode.
+	next.McpRuleIDs = append([]string(nil), m.McpRuleIDs...)
+	next.LoopbackPorts = append([]int(nil), m.LoopbackPorts...)
 	s.pol.Store(&next)
 	s.log.Info("mode changed", "mode", m.Mode)
-	if m.Mode != wire.ModeAllowlist && m.Mode != wire.ModeBlocked {
+	if m.Mode != wire.ModeAllowlist && m.Mode != wire.ModeBlocked && m.Mode != wire.ModeAgentMcp {
 		return nil
 	}
 	s.mu.Lock()

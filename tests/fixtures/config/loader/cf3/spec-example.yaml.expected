@@ -1,2 +1,2 @@
-~/.aviary/projects/web-app-91c2e0/config.yaml:31:13: error: run.network.mode: "deny" is not one of allowlist, open, blocked
+~/.aviary/projects/web-app-91c2e0/config.yaml:31:13: error: run.network.mode: "deny" is not one of allowlist, open, blocked, agent-mcp
   hint: deny-by-default is "allowlist"

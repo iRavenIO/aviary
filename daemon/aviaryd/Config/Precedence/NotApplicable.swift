@@ -53,6 +53,8 @@ public enum NotApplicableRules {
     public static let allowlistModeReason = "allowlist mode"
     /// The reason shown beside a key that mode blocked takes the effect of (amendment C65).
     public static let blockedModeReason = "blocked mode"
+    /// The reason shown beside a key that mode agent-mcp takes the effect of (amendment C71).
+    public static let agentMcpModeReason = "agent-mcp mode"
 
     /// Every rule, in a fixed order.
     public static let rules: [Rule] = [
@@ -80,6 +82,17 @@ public enum NotApplicableRules {
             controller: KeyPath(keys: "run", "network", "mode"),
             value: NetworkMode.blocked.rawValue,
             reason: blockedModeReason),
+        // Amendment C71: mode agent-mcp is blocked plus the MCP servers' hosts and forwards.
+        Rule(
+            key: KeyPath(keys: "run", "network", "quic"),
+            controller: KeyPath(keys: "run", "network", "mode"),
+            value: NetworkMode.agentMcp.rawValue,
+            reason: agentMcpModeReason),
+        Rule(
+            key: KeyPath(keys: "run", "network", "tlsPassthrough"),
+            controller: KeyPath(keys: "run", "network", "mode"),
+            value: NetworkMode.agentMcp.rawValue,
+            reason: agentMcpModeReason),
     ]
 
     /// The not-applicable mark of `key` in the effective tree `tree`, or `nil` when the key

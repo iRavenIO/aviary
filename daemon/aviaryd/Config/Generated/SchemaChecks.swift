@@ -191,6 +191,8 @@ enum SchemaChecks {
                 checkGlobalIntegrations(&c, entry.value, child, nil)
             case "kind":
                 c.constant(entry.value, child, .string("Global"), hint: nil)
+            case "mcp":
+                checkDefsMcp(&c, entry.value, child, nil)
             case "run":
                 checkDefsRun(&c, entry.value, child, nil)
             case "schema":
@@ -217,6 +219,7 @@ enum SchemaChecks {
         "images",
         "integrations",
         "kind",
+        "mcp",
         "run",
         "schema",
         "security",
@@ -556,6 +559,8 @@ enum SchemaChecks {
                 checkDefsImage(&c, entry.value, child, nil)
             case "kind":
                 c.constant(entry.value, child, .string("Project"), hint: nil)
+            case "mcp":
+                checkDefsMcp(&c, entry.value, child, nil)
             case "project":
                 checkProjectProject(&c, entry.value, child, nil)
             case "run":
@@ -575,6 +580,7 @@ enum SchemaChecks {
         "auto",
         "image",
         "kind",
+        "mcp",
         "project",
         "run",
         "schema",
@@ -807,7 +813,7 @@ enum SchemaChecks {
                 checkDefsImageBuildNetworkAllow(&c, entry.value, child, nil)
             case "mode":
                 c.oneOf(
-                    entry.value, child, ["allowlist", "open", "blocked"],
+                    entry.value, child, ["allowlist", "open", "blocked", "agent-mcp"],
                     hint: "deny-by-default is \"allowlist\"")
             default:
                 c.unknownKey(entry, child, known: Self.keysDefsImageBuildNetwork)
@@ -1071,6 +1077,84 @@ enum SchemaChecks {
         guard let items = c.sequence(node, path, hint) else { return }
         for (index, item) in items.enumerated() {
             c.string(item, path.appending(index: index), pattern: "\\S", hint: nil)
+        }
+    }
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/mcp.
+    static func checkDefsMcp(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "servers":
+                guard c.permits(entry, child, [.global, .project]) else { continue }
+                checkDefsMcpServers(&c, entry.value, child, nil)
+            default:
+                c.unknownKey(entry, child, known: Self.keysDefsMcp)
+            }
+        }
+    }
+
+    /// The keys of the object `checkDefsMcp` checks.
+    static let keysDefsMcp: [String] = ["servers"]
+
+    /// Checks a map: its keys and each of its values.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/mcp/properties/servers.
+    static func checkDefsMcpServers(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            c.keyMatches(entry, child, pattern: "^[A-Za-z0-9_-]{1,64}$", hint: hint)
+            checkDefsMcpServersEntry(&c, entry.value, child, nil)
+        }
+    }
+
+    /// Checks a closed object: its keys, its required keys, its values.
+    ///
+    /// Schema: defs-v1.schema.json#/$defs/mcp/properties/servers/additionalProperties.
+    static func checkDefsMcpServersEntry(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let entries = c.mapping(node, path, hint) else { return }
+        for entry in entries {
+            let child = path.appending(key: entry.key)
+            switch entry.key {
+            case "hosts":
+                checkDefsMcpServersEntryHosts(&c, entry.value, child, nil)
+            case "way":
+                c.oneOf(
+                    entry.value, child, ["off", "copy", "connect"],
+                    hint: "use off, copy or connect")
+            default:
+                c.unknownKey(entry, child, known: Self.keysDefsMcpServersEntry)
+            }
+        }
+    }
+
+    /// The keys of the object `checkDefsMcpServersEntry` checks.
+    static let keysDefsMcpServersEntry: [String] = ["hosts", "way"]
+
+    /// Checks a list and each of its items.
+    ///
+    /// Schema:
+    /// defs-v1.schema.json#/$defs/mcp/properties/servers/additionalProperties/properties/hosts.
+    static func checkDefsMcpServersEntryHosts(
+        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
+    ) {
+        guard let items = c.sequence(node, path, hint) else { return }
+        for (index, item) in items.enumerated() {
+            c.string(
+                item, path.appending(index: index),
+                pattern:
+                    "^(\\*\\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+                hint: "write an exact host such as api.example.com, or *.example.com")
         }
     }
 
@@ -1515,7 +1599,7 @@ enum SchemaChecks {
                 checkDefsRunNetworkDisable(&c, entry.value, child, nil)
             case "mode":
                 c.oneOf(
-                    entry.value, child, ["allowlist", "open", "blocked"],
+                    entry.value, child, ["allowlist", "open", "blocked", "agent-mcp"],
                     hint: "deny-by-default is \"allowlist\"")
             case "quic":
                 c.boolean(entry.value, child, hint: nil)

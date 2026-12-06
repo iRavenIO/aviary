@@ -1189,6 +1189,37 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: MCP servers (amendment C71). Protocol 33.
+
+    // Task J7 builds these two calls: the host configuration reader and the settings write.
+    // Until then the daemon checks the request and refuses it plainly.
+
+    func mcpServers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> McpServersReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(McpServersRequest.self, request)
+            try checked.validate()
+            // Task J7: list the servers of the project and of the person's user configuration.
+            throw Self.mcpNotYet
+        }
+    }
+
+    func setMcpServerWay(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> McpServerWayDone in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(SetMcpServerWayRequest.self, request)
+            try checked.validate()
+            // Task J7: write mcp.servers.<name>.way at the Global or the project level.
+            throw Self.mcpNotYet
+        }
+    }
+
+    /// The refusal of the MCP calls until task J7 builds them.
+    static let mcpNotYet = AviaryError(
+        .invalidState, message: "This version of Aviary cannot manage MCP servers yet.")
+
     // MARK: Context commands (amendment C47). Protocol 20.
 
     func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

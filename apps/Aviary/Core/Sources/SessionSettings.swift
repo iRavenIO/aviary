@@ -199,6 +199,9 @@ public enum SessionSettingsText {
         case .allowlist: "Open connections outside the rules are closed."
         case .blocked:
             "Only the agent's own service stays reachable. Every other connection is closed."
+        case .agentMcp:
+            "Only the agent's own service and its MCP servers stay reachable. Every other "
+                + "connection is closed."
         }
     }
 
@@ -250,6 +253,7 @@ public enum SessionSettingsText {
         case .allowlist: "Allowlist"
         case .open: "Open"
         case .blocked: "Blocked"
+        case .agentMcp: "Agent and its MCP servers only"
         }
     }
 

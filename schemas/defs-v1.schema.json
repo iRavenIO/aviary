@@ -115,7 +115,8 @@
       "enum": [
         "allowlist",
         "open",
-        "blocked"
+        "blocked",
+        "agent-mcp"
       ],
       "x-aviary-hint": "deny-by-default is \"allowlist\"",
       "x-aviary-spec": "10.4"
@@ -1065,6 +1066,51 @@
       "additionalProperties": false,
       "x-aviary-spec": "amendment C45",
       "x-aviary-note": "The auto level of each advice domain (context plan section 10 B). The highest level that sets a key wins."
+    },
+    "mcpWay": {
+      "type": "string",
+      "enum": [
+        "off",
+        "copy",
+        "connect"
+      ],
+      "x-aviary-note": "off: the server stays on the Mac. copy: its entry goes into the VM and runs there. connect: the VM connects to the server, through the gateway (amendment C71).",
+      "x-aviary-hint": "use off, copy or connect"
+    },
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "servers": {
+          "type": "object",
+          "x-aviary-key-pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "way": {
+                "$ref": "#/$defs/mcpWay",
+                "default": "off"
+              },
+              "hosts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/hostPattern"
+                },
+                "x-aviary-note": "The hosts the server reaches, at most 32. In way copy or connect they become rules of the run."
+              }
+            },
+            "additionalProperties": false
+          },
+          "x-aviary-note": "One entry per MCP server name of the project's .mcp.json or of the agent's own config on the Mac, at most 32. A server not listed is off. A Project file's entry overrides the Global entry key by key (amendment C71).",
+          "x-aviary-levels": [
+            "G",
+            "P"
+          ],
+          "x-aviary-spec": "amendment C71"
+        }
+      },
+      "additionalProperties": false,
+      "x-aviary-spec": "amendment C71",
+      "x-aviary-note": "The way each MCP server of the Mac reaches a run (amendment C71)."
     },
     "image": {
       "type": "object",
