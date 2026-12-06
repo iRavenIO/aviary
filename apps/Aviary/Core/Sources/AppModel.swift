@@ -231,14 +231,15 @@ public final class AppModel {
         do {
             roots = try PreviewRoots.resolve(environment: environment, home: home)
         } catch {
-            let text = (error as? PreviewRoots.Refusal)?.message ?? "\(error)"
+            let text = (error as? PreviewRoots.Refusal)?.message ?? ErrorText.plain(error)
             return refused(text, home: home, version: version)
         }
         do {
             try CommandWrapper.write(root: roots.configRoot, bundleContents: contents)
         } catch {
             return refused(
-                "Could not write the command wrapper in \(roots.configRoot.path): \(error)",
+                "Could not write the command wrapper in \(roots.configRoot.path). "
+                    + ErrorText.plain(error),
                 home: home, version: version)
         }
         let client = LiveDaemonClient(serviceName: ServiceName.debug(root: roots.configRoot.path))
@@ -885,6 +886,6 @@ public final class AppModel {
             case .otherCopy(let program): return otherCopyText(program)
             }
         }
-        return "\(error)"
+        return ErrorText.plain(error)
     }
 }

@@ -308,7 +308,7 @@ import UniformTypeIdentifiers
             do {
                 guestPaths = try await client.importFiles(runId: runId, files: copies)
             } catch {
-                return fail((error as? AviaryError)?.message ?? error.localizedDescription)
+                return fail(ErrorText.plain(error))
             }
             guard guestPaths.count == copies.count, guestPaths.allSatisfy(Self.isGuestPath)
             else { return fail(Self.badAnswer) }

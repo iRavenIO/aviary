@@ -244,7 +244,7 @@ import Observation
 
     /// An error as one plain sentence.
     public nonisolated static func sentence(_ error: any Error) -> String {
-        let text = (error as? AviaryError)?.message ?? error.localizedDescription
+        let text = ErrorText.plain(error)
         let line = plain(text)
         return line.isEmpty ? "The daemon refused the request." : sentenceEnd(line)
     }

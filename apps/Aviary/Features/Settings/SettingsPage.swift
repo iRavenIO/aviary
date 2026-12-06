@@ -205,7 +205,7 @@ struct SettingsPage: View {
             try loginItem.setEnabled(on)
             loginError = nil
         } catch {
-            loginError = error.localizedDescription
+            loginError = ErrorText.plain(error)
         }
         openAtLogin = loginItem.isEnabled
         needsApproval = loginItem.requiresApproval

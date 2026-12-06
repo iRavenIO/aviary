@@ -148,7 +148,7 @@ public actor DaemonSupervisor {
             try FileManager.default.setAttributes(
                 [.posixPermissions: 0o600], ofItemAtPath: plistURL.path)
         } catch {
-            throw SupervisorError.files("\(error)")
+            throw SupervisorError.files(ErrorText.plain(error))
         }
         // Set before the call: a quit that arrives while launchctl runs must boot the job out.
         registered = true
@@ -307,7 +307,7 @@ public actor DaemonSupervisor {
                     attributes: [.posixPermissions: 0o700])
             }
         } catch {
-            throw SupervisorError.files("\(error)")
+            throw SupervisorError.files(ErrorText.plain(error))
         }
     }
 

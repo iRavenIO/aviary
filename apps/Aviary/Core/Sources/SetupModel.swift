@@ -234,7 +234,7 @@ public final class SetupModel {
             commandSkipped = false
             defaults.set(false, forKey: Self.commandSkippedKey)
         } catch {
-            commandError = (error as? CommandSetupError)?.sentence ?? "\(error)"
+            commandError = (error as? CommandSetupError)?.sentence ?? ErrorText.plain(error)
         }
         commandInstalling = false
         await refresh()

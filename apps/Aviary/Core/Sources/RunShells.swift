@@ -392,7 +392,7 @@ import Observation
     }
 
     private static func text(_ error: any Error) -> String {
-        (error as? AviaryError)?.message ?? error.localizedDescription
+        ErrorText.plain(error)
     }
 
     // MARK: Previews
