@@ -1,0 +1,65 @@
+import Foundation
+
+// The guide Aviary gives Claude Code at start (amendment C74; owner's request, 6 December 2026,
+// `docs/plans/model-usage-plan.md`, points 4 to 7).
+//
+// Every run gets a short note on where it runs. A run with model Auto also gets the habits that
+// cut tokens, and its subagents get a smaller model through `CLAUDE_CODE_SUBAGENT_MODEL`. The
+// text goes into Claude Code's managed memory (`RunMemoryCopy.claudeManagedMemoryPath`), so it is
+// read once at start and then cached; no hook prints anything, so no hook costs tokens.
+
+/// The guide's text and the subagent model of a Claude Code run.
+public enum AgentGuide {
+    /// The only agent that gets the guide: its managed memory is a root-owned file.
+    public static let agentId = "claude-code"
+
+    /// The variable Claude Code reads for the model of a subagent that names none.
+    public static let subagentModelVariable = "CLAUDE_CODE_SUBAGENT_MODEL"
+
+    /// Where the agent runs. Every Claude Code run on Aviary's own image gets it.
+    public static let sandboxNote = """
+        # Where you run (Aviary)
+
+        You run inside an Aviary sandbox: a Linux VM on the person's Mac.
+        - The project folder is shared with the Mac. Other files stay in the VM.
+        - All network traffic goes through Aviary's gateway. Only allowed hosts answer; a \
+        request to another host fails.
+        - When something you need is blocked, say what and why. The person can allow it on \
+        Aviary's Network page. Do not try to work around the block.
+
+        """
+
+    /// The habits that cut tokens. Only a run with model Auto gets them.
+    public static let autoHabits = """
+        # Working with fewer tokens (model Auto)
+
+        The person chose model Auto, so Aviary picks models to save tokens. Work the same way:
+        - Give simple side work (searching files, reading logs, running tests) to a subagent. \
+        Subagents get a smaller model by default. Ask each for a short summary.
+        - Send long command output to a file, then read only the lines you need (grep, or \
+        Read with an offset and a limit).
+        - Read only the part of a file you need, and do not read a file again unless it changed.
+        - Be specific: open the files the task names before searching widely.
+        - Keep replies short.
+
+        """
+
+    /// The guide of a run of `agentId`; nil for another agent. `auto` is true when the run's
+    /// model was picked by Auto.
+    public static func text(agentId: String, auto: Bool) -> String? {
+        guard agentId == Self.agentId else { return nil }
+        return auto ? sandboxNote + "\n" + autoHabits : sandboxNote
+    }
+
+    /// The subagent model of a run whose main model Auto picked: one step smaller (Fable gives
+    /// Opus, Opus gives Sonnet, Sonnet and Haiku give Haiku). Nil for a model outside these
+    /// families, so Claude Code keeps its own choice. A full model ID maps to the alias, which
+    /// Claude Code resolves.
+    public static func subagentModel(for model: String?) -> String? {
+        guard let model = model?.lowercased() else { return nil }
+        let steps: [(family: String, smaller: String)] = [
+            ("fable", "opus"), ("opus", "sonnet"), ("sonnet", "haiku"), ("haiku", "haiku"),
+        ]
+        return steps.first { model.contains($0.family) }?.smaller
+    }
+}

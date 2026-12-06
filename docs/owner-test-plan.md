@@ -2007,3 +2007,18 @@ Not verified by the build (tests ran against fakes only):
 
 Not verified: the bar with a real agent's numbers (tests use fixed events). A call the agent
 makes before its first prompt counts to turn 1.
+
+## 39. The agent's guide and the subagent model with Auto (6 December 2026)
+
+1. Start a Claude Code run with a model you choose (not Auto). Ask the agent: "What does your
+   managed memory say about where you run?" Expected: it names the Aviary VM, the shared
+   project folder and the gateway, and nothing about saving tokens.
+2. Start a run with model Auto. Ask the same. Expected: the same note plus the section
+   "Working with fewer tokens (model Auto)".
+3. In the Auto run, ask: "Run `echo $CLAUDE_CODE_SUBAGENT_MODEL`". Expected: one step below the
+   model Auto picked (Opus gives `sonnet`, Sonnet gives `haiku`).
+4. In the Auto run, ask the agent to give a file search to a subagent. Expected: the Model part
+   of the panel lists the smaller model beside the main one.
+
+Not verified: none of this ran in a VM; tests check the files and the variable the daemon
+sends. A project image or a custom image gets no note.

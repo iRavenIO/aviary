@@ -1675,3 +1675,28 @@ hook input carries `permission_mode` at every hook, also at Stop; the order of t
 cycle with and without the skip flag; that a press while idle changes the mode. When one of
 these is wrong the page shows the tier 1 wording or the mode the agent really reports; it
 never types more or other bytes.
+
+### C74. A guide for Claude Code, and a smaller subagent model with Auto (owner's request, 6 December 2026)
+
+Reason: the owner asked that the agent knows where it runs, that Auto also teaches it the habits
+that cut tokens, and that Auto picks a model for subagents (`docs/plans/model-usage-plan.md`,
+points 1 and 4 to 7).
+
+- Every Claude Code run on Aviary's own image, with a guest of protocol 6 or later, gets a short
+  note in its managed memory (`/etc/claude-code/CLAUDE.md`, root-owned): it runs in an Aviary
+  VM, the project folder is shared, the network goes through the gateway, and a block is asked
+  for, not worked around. A run whose model Auto picked also gets the token habits. The text is
+  in `AgentGuide` (`daemon/aviaryd/Runs/AgentGuide.swift`).
+- The note opens the managed memory file; the import line of a memory link (C72) follows it.
+  When the note does not fit in the guest's 8 KiB of system files it is left out without a
+  note; a notebook that does not fit no longer takes the note with it.
+- With Auto, the run's environment gets `CLAUDE_CODE_SUBAGENT_MODEL` one step below the pick
+  (Fable to Opus, Opus to Sonnet, Sonnet and Haiku to Haiku). A subagent that names its model
+  keeps it. The person's own `run.environment` value wins.
+- No hook was added: a hook that prints text costs tokens on every event, a memory file is read
+  once and then cached.
+- Left out: the schema key `auto.subagentModel` of the plan's proposal. The person can set the
+  variable in `run.environment` instead.
+
+Not verified in a VM: that Claude Code 2.1.332 reads `/etc/claude-code/CLAUDE.md` and takes the
+variable for a subagent with no model.

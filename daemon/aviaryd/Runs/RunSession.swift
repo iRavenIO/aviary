@@ -198,6 +198,9 @@ final class RunSession {
     var managedFileWithReport: RunSystemFile?
     /// The note when the hook did not fit; given once, when a guest of protocol 8 configures.
     var managedReportNote: String?
+    /// The model Auto picked for this run (amendment C69); nil when the person chose one.
+    /// Amendment C74: it decides the agent guide and the subagent model.
+    var autoModel: String?
     /// The notebook text of the pair's memory links (design C72). Nil without a link.
     var memoryNotebook: (text: String, cut: Bool)?
     /// True once the copy's note (design C72) was given, at start or, for a queued run, at

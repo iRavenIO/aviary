@@ -316,10 +316,9 @@ public actor RunCoordinator {
         // it holds for the whole run.
         let modelPick = try await resolveAutoModel(
             request, config: config, launch: launch, projectId: project.id)
-        if ModelAuto.asksForPick(model: config.agentModel, effectiveConfig: config.effectiveConfig)
-        {
-            config.agentModel = modelPick?.model
-        }
+        let autoAsked = ModelAuto.asksForPick(
+            model: config.agentModel, effectiveConfig: config.effectiveConfig)
+        if autoAsked { config.agentModel = modelPick?.model }
         // Wave 14 ruling N6: the run's sign-in way, from any level, must be a way of the
         // agent's definition. Refused before a run exists.
         try RunSignIn.check(config.agentSignIn, credentials: launch.credentials)
@@ -411,6 +410,7 @@ public actor RunCoordinator {
         session.managedFile = managedFile
         session.managedFileWithReport = managedReport.file
         session.managedReportNote = managedReport.note
+        session.autoModel = autoAsked ? modelPick?.model : nil
         // Design C72: the notebook of the pair's links, as a read-only copy. A failure to read
         // it does not stop the run; it is noted.
         let memory = await parts.memoryNotebook(project.id, request.agentId)
@@ -419,7 +419,8 @@ public actor RunCoordinator {
         let copyNote = image.flatMap { image in
             RunMemoryCopy.files(
                 agentId: request.agentId, notebook: memory.notebook, managed: managedFile,
-                systemFiles: true, ownImage: RunMemoryCopy.isOwnImage(image.id)
+                systemFiles: true, ownImage: RunMemoryCopy.isOwnImage(image.id),
+                guide: Self.guide(session)
             ).note
         }
         session.memoryCopyNoted = image != nil
@@ -2297,6 +2298,13 @@ public actor RunCoordinator {
             out[key] = value
         }
         out["TERM"] = s.request.term
+        // Amendment C74: with Auto, a subagent that names no model gets a smaller one. The
+        // configuration's own value comes after, so the person can set another.
+        if s.request.agentId == AgentGuide.agentId,
+            let smaller = AgentGuide.subagentModel(for: s.autoModel)
+        {
+            out[AgentGuide.subagentModelVariable] = smaller
+        }
         out.merge(s.config.environment) { _, new in new }
         out.merge(s.launch.environment) { _, new in new }
         return out
@@ -2330,11 +2338,18 @@ public actor RunCoordinator {
                 ? ManagedRunSettings.contextFiles(s.launch.context) : [])
     }
 
+    /// Amendment C74: the agent guide of the run, with the Auto habits when Auto picked its
+    /// model.
+    static func guide(_ s: RunSession) -> String? {
+        AgentGuide.text(agentId: s.request.agentId, auto: s.autoModel != nil)
+    }
+
     /// Design C72: the read-only notebook copy of a linked pair.
     private func memoryCopy(_ s: RunSession) -> (system: [RunSystemFile], home: [RunHomeFile]) {
         let copy = RunMemoryCopy.files(
             agentId: s.request.agentId, notebook: s.memoryNotebook, managed: managedFile(s),
-            systemFiles: sendsSystemFiles(s), ownImage: RunMemoryCopy.isOwnImage(s.image?.id))
+            systemFiles: sendsSystemFiles(s), ownImage: RunMemoryCopy.isOwnImage(s.image?.id),
+            guide: Self.guide(s))
         // A run that was queued for its image gets the copy's note now.
         if !s.memoryCopyNoted, let text = copy.note {
             s.memoryCopyNoted = true

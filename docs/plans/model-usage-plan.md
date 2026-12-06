@@ -1,7 +1,8 @@
 # Model and token use plan (owner's request, 6 December 2026)
 
-State: request recorded, not planned in detail, not built. The usage mark was 81% of 85% when
-it came in, so the plan waits for the owner's go-ahead or the weekly reset.
+State (6 December 2026): point 3 (the token bar) is built in `0352ab8`. Points 1 and 4 to 7
+are built as amendment C74 (a guide in Claude Code's managed memory, a smaller subagent model
+with Auto), without the `auto.subagentModel` key. Point 2 (the model per prompt) is not built.
 
 ## What the owner asked
 

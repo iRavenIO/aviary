@@ -246,9 +246,11 @@ public enum RunMemoryCopy {
     /// than the 32 KiB cap of a notebook copy.
     public static let claudeSystemFilesBytes = GuestLimits.systemFilesBytes
 
-    /// The bytes left for the Claude Code copy beside `managed` and the import line.
-    public static func claudeCopyBytes(managed: RunSystemFile?) -> Int {
-        claudeSystemFilesBytes - (managed?.data.count ?? 0) - claudeImportLine.utf8.count
+    /// The bytes left for the Claude Code copy beside `managed`, the agent guide (amendment
+    /// C74) and the import line.
+    public static func claudeCopyBytes(managed: RunSystemFile?, guide: String = "") -> Int {
+        claudeSystemFilesBytes - (managed?.data.count ?? 0) - guide.utf8.count
+            - claudeImportLine.utf8.count
     }
 
     /// True when `image` is Aviary's own base image. A project image (its steps run as root)
@@ -277,11 +279,29 @@ public enum RunMemoryCopy {
     /// 6. `ownImage` is false for a project or custom image: the copy would replace a memory
     /// file the image may hold, so it is left out. Returns the files and one note when the
     /// copy was cut or could not be sent.
+    ///
+    /// Amendment C74: `guide` is the agent guide (`AgentGuide.text`). For Claude Code on
+    /// Aviary's own image it opens the managed memory file, with or without a notebook; it is
+    /// left out, with no note, when it does not fit beside the managed settings.
     public static func files(
         agentId: String, notebook: (text: String, cut: Bool)?, managed: RunSystemFile?,
-        systemFiles: Bool, ownImage: Bool
+        systemFiles: Bool, ownImage: Bool, guide: String? = nil
     ) -> (system: [RunSystemFile], home: [RunHomeFile], note: String?) {
-        guard let notebook, !notebook.text.isEmpty else { return ([], [], nil) }
+        let guide = guide.flatMap { text -> String? in
+            guard agentId == "claude-code", systemFiles, ownImage,
+                claudeCopyBytes(managed: managed, guide: text) >= 0
+            else { return nil }
+            return text
+        }
+        guard let notebook, !notebook.text.isEmpty else {
+            guard let guide else { return ([], [], nil) }
+            return (
+                [
+                    RunSystemFile(
+                        path: claudeManagedMemoryPath, mode: "0644", data: Array(guide.utf8))
+                ], [], nil
+            )
+        }
         let body = heading + notebook.text + "\n"
         let longer = "The shared memory was longer than the run can take; it was cut."
         switch agentId {
@@ -299,10 +319,16 @@ public enum RunMemoryCopy {
                 )
             }
             // A root-owned file is the only way the agent cannot change it.
-            let room = claudeCopyBytes(managed: managed)
+            let room = claudeCopyBytes(managed: managed, guide: guide ?? "")
             guard room > cutNote.utf8.count + heading.utf8.count else {
                 return (
-                    [], [],
+                    guide.map {
+                        [
+                            RunSystemFile(
+                                path: claudeManagedMemoryPath, mode: "0644",
+                                data: Array($0.utf8))
+                        ]
+                    } ?? [], [],
                     "The shared memory did not fit beside the managed settings; it was not copied."
                 )
             }
@@ -313,7 +339,7 @@ public enum RunMemoryCopy {
                         path: claudeNotebookPath, mode: "0644", data: Array(copy.text.utf8)),
                     RunSystemFile(
                         path: claudeManagedMemoryPath, mode: "0644",
-                        data: Array(claudeImportLine.utf8)),
+                        data: Array(((guide ?? "") + claudeImportLine).utf8)),
                 ], [],
                 copy.cut || notebook.cut ? longer : nil
             )

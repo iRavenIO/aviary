@@ -59,19 +59,25 @@ import Testing
         #expect(String(decoding: copy.data, as: UTF8.self).contains("use pnpm"))
         let line = try #require(run.systemFiles.last)
         #expect(
-            String(decoding: line.data, as: UTF8.self) == "@/etc/claude-code/aviary-memory.md\n")
+            String(decoding: line.data, as: UTF8.self)
+                == AgentGuide.sandboxNote + "@/etc/claude-code/aviary-memory.md\n")
         // No home file and no persist entry holds the copy.
         #expect(!run.homeFiles.contains { $0.path.contains("memory") })
         #expect(!run.persist.contains { $0.contains("etc") || $0.contains("aviary-memory") })
         w.agentExits()
     }
 
-    /// No link, no notebook: nothing is sent.
+    /// No link, no notebook: only the agent guide (amendment C74) is in the managed memory.
     @Test func noNotebookWithoutALink() async throws {
         let w = world { _, _ in (nil, nil) }
         _ = try await w.startRunning()
         let run = try configure(w)
-        #expect(run.systemFiles.map(\.path) == [Self.managedPath])
+        #expect(
+            run.systemFiles.map(\.path) == [
+                Self.managedPath, RunMemoryCopy.claudeManagedMemoryPath,
+            ])
+        let memory = try #require(run.systemFiles.last)
+        #expect(String(decoding: memory.data, as: UTF8.self) == AgentGuide.sandboxNote)
         w.agentExits()
     }
 
@@ -83,7 +89,10 @@ import Testing
         let started = try await w.startRunning()
         _ = started
         let run = try configure(w)
-        #expect(run.systemFiles.map(\.path) == [Self.managedPath])
+        #expect(
+            run.systemFiles.map(\.path) == [
+                Self.managedPath, RunMemoryCopy.claudeManagedMemoryPath,
+            ])
         w.agentExits()
     }
 
