@@ -164,7 +164,8 @@ struct RunCommand: ContextCommand {
         name: [.customShort("M"), .long],
         help: ArgumentHelp(
             "The agent's model, for this run only: no file is changed. Letters, digits and "
-                + ". - _ [ ], at most 64 characters. Default: from the configuration files, else "
+                + ". - _ [ ], at most 64 characters, or auto: Aviary picks one of the agent's "
+                + "models on this Mac at the start. Default: from the configuration files, else "
                 + "the agent's own.",
             valueName: "name"))
     var model: String?
@@ -282,15 +283,30 @@ struct RunCommand: ContextCommand {
     }
 
     /// The arguments the agent gets: those after `--`, or the prompt as one last argument.
+    /// The guest's limits apply to all of them. The request carries the prompt as its own
+    /// field (amendment C69), so `arguments` alone go as the agent's arguments.
     var agentArguments: [String] {
-        prompt.isEmpty ? arguments : arguments + [prompt.joined(separator: " ")]
+        promptText.map { arguments + [$0] } ?? arguments
+    }
+
+    /// The words of `--prompt` as one text, or nil without `--prompt`.
+    var promptText: String? {
+        prompt.isEmpty ? nil : prompt.joined(separator: " ")
     }
 
     /// Why the flags are refused, or `nil` when they are accepted. The text is final.
-    func refusal(known: [String] = AgentCatalog.fallbackIDs) -> String? {
+    /// `agentModels` is the `models` list of the agent's definition, nil when it is not known.
+    func refusal(known: [String] = AgentCatalog.fallbackIDs, agentModels: [String]? = nil)
+        -> String?
+    {
         if !known.contains(agent) {
             return "--agent \(shown(agent)) is \(Self.notInThisVersion); use --agent "
                 + known.joined(separator: " or --agent ")
+        }
+        // Amendment C69: Auto picks among the definition's models, so it needs at least one.
+        if model == StartRunRequest.autoModel, let agentModels, agentModels.isEmpty {
+            return "--model auto is not available for \(agent): its definition lists no models "
+                + "to choose from. Name a model, or leave --model out."
         }
         if !prompt.isEmpty {
             if !arguments.isEmpty {
@@ -506,7 +522,9 @@ struct RunCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: RunServices) async -> Int32 {
-        if let message = refusal(known: AgentCatalog.load(context).ids)
+        if let message = refusal(
+            known: AgentCatalog.load(context).ids,
+            agentModels: RunAgentModels.models(of: agent, folder: context.agentsFolder))
             ?? volumeRefusal(in: context)
         {
             context.printError("aviary: " + message)
@@ -788,7 +806,7 @@ struct RunCommand: ContextCommand {
             agentId: agent, projectRoot: root, workingFolder: folder,
             columns: size.columns, rows: size.rows,
             term: environment["TERM"] ?? "xterm-256color", environment: environment,
-            arguments: agentArguments,
+            arguments: arguments,
             stdin: RunEnvironment.kind(services.standard.input),
             stdout: RunEnvironment.kind(services.standard.output),
             stderr: RunEnvironment.kind(services.standard.error))
@@ -814,6 +832,9 @@ struct RunCommand: ContextCommand {
         request.waitForImage = waitImage ? true : nil
         request.imageTag = imageTag.flatMap(CustomImageTag.init)
         request.noSavedState = noSavedState ? true : nil
+        // Amendment C69: the prompt as the request's own field, never as an agent argument.
+        // `refusal` checked it already; a text the rule refuses is not sent.
+        request.prompt = promptText.flatMap(RunPrompt.init)
         return request
     }
 }

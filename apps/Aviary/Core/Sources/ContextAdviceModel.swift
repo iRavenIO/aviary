@@ -213,6 +213,9 @@ public enum ContextSuggestionText {
         case .passedActMark:
             // Amendment C47: no rule gives it; it names the daemon's act in the record only.
             return actMark(result ?? .applied, actAt: s.signal(.actAt))
+        case .modelAtStart:
+            // Amendment C69: the model pick at start; it is no context suggestion.
+            return "Aviary chose the model at the start of the run."
         }
     }
 
@@ -239,6 +242,8 @@ public enum ContextSuggestionText {
                 "\(s.signal(.usedPercent) ?? 0)% of the full mark is used. Compact now to make room."
         case .passedActMark:
             return "What Aviary does at the act mark is set by At the act mark, under Settings."
+        case .modelAtStart:
+            return "The run asked for model Auto; the model holds for the whole run."
         }
     }
 

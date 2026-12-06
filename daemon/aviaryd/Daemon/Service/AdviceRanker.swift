@@ -26,6 +26,17 @@ protocol AdviceRanker: Sendable {
     /// Asks the model about `prompt`, whose suggestions are `ids`. Throws when there is no
     /// answer.
     func rank(prompt: String, among ids: [SuggestionID]) async throws -> AdviceRankerAnswer
+    /// Asks the model which of `candidates` fits the task in `prompt` (model Auto, amendment
+    /// C69). The answer is used only when it equals one candidate exactly. Throws when there
+    /// is no answer.
+    func pickModel(prompt: String, among candidates: [String]) async throws -> AdviceRankerAnswer
+}
+
+extension AdviceRanker {
+    /// A ranker that does not pick models always falls back to the rules.
+    func pickModel(prompt: String, among candidates: [String]) async throws -> AdviceRankerAnswer {
+        throw AdviceRankerError.unavailable
+    }
 }
 
 /// The ranker of a daemon with no model: it always falls back.
@@ -52,9 +63,23 @@ struct AdviceRankDeadline: Sendable {
     func ask(_ ranker: any AdviceRanker, prompt: String, ids: [SuggestionID]) async
         -> AdviceRankerAnswer?
     {
+        await race { try await ranker.rank(prompt: prompt, among: ids) }
+    }
+
+    /// As `ask`, for the model pick of model Auto (amendment C69).
+    func askModel(_ ranker: any AdviceRanker, prompt: String, candidates: [String]) async
+        -> AdviceRankerAnswer?
+    {
+        await race { try await ranker.pickModel(prompt: prompt, among: candidates) }
+    }
+
+    /// The answer of `call`, or nil when it throws or the deadline comes first.
+    private func race(_ call: @escaping @Sendable () async throws -> AdviceRankerAnswer) async
+        -> AdviceRankerAnswer?
+    {
         let gate = FirstResult()
         let work = Task {
-            gate.finish(try? await ranker.rank(prompt: prompt, among: ids))
+            gate.finish(try? await call())
         }
         let timer = Task {
             await wait()

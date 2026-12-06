@@ -47,11 +47,12 @@ import Testing
         #expect(AutoModelChecks.refusals(tree: node, agentModels: ["sonnet", "opus"]) == [])
     }
 
-    /// Negative: an agent with no models (Codex today) refuses each key that asks for Auto.
-    @Test func anAgentWithoutModelsRefusesBoth() throws {
+    /// Negative: an agent with no models (Codex today) refuses `run.agent.model: auto`.
+    /// `auto.model: apply` holds for every agent, so it has no effect there and is not refused.
+    @Test func anAgentWithoutModelsRefusesAuto() throws {
         let node = try tree(#"{"run": {"agent": {"model": "auto"}}, "auto": {"model": "apply"}}"#)
         let found = AutoModelChecks.refusals(tree: node, agentModels: [])
-        #expect(found.map(\.keyPath) == ["run.agent.model", "auto.model"])
+        #expect(found.map(\.keyPath) == ["run.agent.model"])
         for refusal in found { #expect(refusal.message.contains("lists no models")) }
         let modelOnly = try tree(#"{"run": {"agent": {"model": "auto"}}}"#)
         #expect(
@@ -60,7 +61,7 @@ import Testing
         let applyOnly = try tree(#"{"auto": {"model": "apply"}}"#)
         #expect(
             AutoModelChecks.refusals(tree: applyOnly, agentModels: []).map(\.keyPath)
-                == ["auto.model"])
+                == [])
     }
 
     @Test func anAgentWithoutModelsTakesANamedModelAndSuggest() throws {

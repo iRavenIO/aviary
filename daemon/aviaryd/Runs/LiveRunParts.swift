@@ -692,7 +692,9 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
             resumeArgs: definition.launch?.resumeArgs,
             continueArgs: definition.launch?.continueArgs,
             modelOptions: definition.modelOptions, context: definition.context,
-            sessionLayout: Self.finderLayout(definition.launch?.sessionLayout ?? .claudeProjects))
+            sessionLayout: Self.finderLayout(definition.launch?.sessionLayout ?? .claudeProjects),
+            // Amendment C69: how the agent takes the task text.
+            promptArgs: definition.launch?.promptArgs)
     }
 
     /// The finder layout of a definition's `launch.sessionLayout` (amendment C59).

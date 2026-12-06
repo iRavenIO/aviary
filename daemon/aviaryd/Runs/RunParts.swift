@@ -185,6 +185,9 @@ public struct RunAgentLaunch: Sendable, Equatable {
     public var context: AgentDefinition.Context?
     /// Where the agent keeps its session files, from `launch.sessionLayout` (amendment C59).
     public var sessionLayout: AgentSessionFinder.Layout
+    /// The definition's `launch.promptArgs` (amendment C69), with `{prompt}` still in place.
+    /// Nil when the agent takes no task text this way.
+    public var promptArgs: [String]?
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
@@ -192,8 +195,9 @@ public struct RunAgentLaunch: Sendable, Equatable {
         rules: [GatewayRule] = [], skipPermissionsArgs: [String] = [],
         resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
         modelOptions: AgentModelOptions = .none, context: AgentDefinition.Context? = nil,
-        sessionLayout: AgentSessionFinder.Layout = .claudeProjects
+        sessionLayout: AgentSessionFinder.Layout = .claudeProjects, promptArgs: [String]? = nil
     ) {
+        self.promptArgs = promptArgs
         self.sessionLayout = sessionLayout
         self.context = context
         self.modelOptions = modelOptions
@@ -210,6 +214,14 @@ public struct RunAgentLaunch: Sendable, Equatable {
 }
 
 extension RunAgentLaunch {
+    /// The arguments that pass `prompt` (amendment C69): the definition's `promptArgs` with the
+    /// text as the last element, right after `--`, through `AgentDefinition.Launch`'s own check.
+    /// Nil when the definition names no `promptArgs` or the form or the text fails the check.
+    public func promptArguments(_ prompt: RunPrompt) -> [String]? {
+        guard let promptArgs else { return nil }
+        return AgentDefinition.Launch(argv: [], promptArgs: promptArgs).promptArguments(prompt)
+    }
+
     /// The arguments for `run.agent.model` and `run.agent.effort` (amendment C33), and one
     /// warning for each stored value that is not passed: a value that fails the check, an effort
     /// outside the definition's list, or a value for an agent whose definition takes none. The
@@ -1333,5 +1345,125 @@ public struct RunTimings: Sendable, Equatable {
         self.readyWait = readyWait
         self.stopGrace = stopGrace
         self.stateTransfer = stateTransfer
+    }
+}
+
+// MARK: Model Auto
+
+/// The model the daemon picked at the start of a run with model `auto` (amendment C69), and
+/// how. It names a model and a reason only, never task text.
+public struct RunModelPick: Sendable, Equatable {
+    /// One of the definition's models.
+    public var model: String
+    public var reason: ModelPickReason
+    /// `localModel` only when the model on this Mac made the pick that is used.
+    public var provider: AdviceProvider
+    /// The local model's version when `provider` is `localModel`.
+    public var modelVersion: String?
+    /// The bytes sent to the local model, 0 for the rules.
+    public var inputBytes: Int64
+    public var durationMs: Int64
+
+    public init(
+        model: String, reason: ModelPickReason, provider: AdviceProvider = .rules,
+        modelVersion: String? = nil, inputBytes: Int64 = 0, durationMs: Int64 = 0
+    ) {
+        self.model = model
+        self.reason = reason
+        self.provider = provider
+        self.modelVersion = modelVersion
+        self.inputBytes = inputBytes
+        self.durationMs = durationMs
+    }
+
+    /// The `advisor` step of the pick: domain `model`, result `applied`.
+    public var step: AdvisorStep {
+        AdvisorStep(
+            domain: .model, provider: provider,
+            modelVersion: provider == .localModel ? modelVersion : nil, inputBytes: inputBytes,
+            durationMs: durationMs, suggestionId: .modelAtStart, result: .applied, model: model,
+            reason: reason)
+    }
+}
+
+/// The daemon's part of model Auto: the pick from the project's history and the task text,
+/// and the record of the pick. The live conformance reads the database and asks the model on
+/// this Mac.
+public protocol RunModelPicking: Sendable {
+    /// The pick among `models`, the definition's list in its order, for a new run of
+    /// `projectId` and `agentId`. `prompt` is given only when the run may ask the model on this
+    /// Mac (`auto.provider = local-model`). Never throws: any failure gives the rule pick. A
+    /// pick outside `models` is not used; the coordinator then takes the first model.
+    func pick(projectId: String, agentId: String, models: [String], prompt: RunPrompt?) async
+        -> RunModelPick?
+    /// Writes the one `advisor` event of the pick in `run`. A failure is not thrown.
+    func recordApplied(_ pick: RunModelPick, run: RunID) async
+}
+
+/// Model Auto at start (amendment C69): when to pick, and what the run records.
+public enum ModelAuto {
+    /// True when the run asks for the pick: `run.agent.model` is `auto`, or no level names a
+    /// model and `auto.model` is `apply`. Spec is silent on `apply` without `auto`: it is read
+    /// as the context domain's apply level, which acts only when no level sets a value.
+    public static func asksForPick(model: String?, effectiveConfig: RecordJSON) -> Bool {
+        if model == AutoModelChecks.autoValue { return true }
+        return model == nil && level(of: effectiveConfig) == .apply
+    }
+
+    /// `auto.model` of a frozen configuration; `off` when absent or unknown.
+    public static func level(of effectiveConfig: RecordJSON) -> AdviceLevel {
+        guard case .object(let root) = effectiveConfig, case .object(let auto)? = root["auto"],
+            case .string(let text)? = auto["model"]
+        else { return .off }
+        return AdviceLevel(rawValue: text) ?? .off
+    }
+
+    /// `auto.provider` of a frozen configuration; `rules` when absent or unknown.
+    public static func provider(of effectiveConfig: RecordJSON) -> AdviceProvider {
+        guard case .object(let root) = effectiveConfig, case .object(let auto)? = root["auto"],
+            case .string(let text)? = auto["provider"]
+        else { return .rules }
+        return AdviceProvider(rawValue: text) ?? .rules
+    }
+
+    /// The tree `AutoModelChecks.refusals` reads: `run.agent.model` and `auto.model` only.
+    public static func checkTree(model: String?, effectiveConfig: RecordJSON) -> ConfigNode {
+        let mark = SourceMark(file: "", line: 1, column: 1)
+        func node(_ entries: [(String, ConfigNode)]) -> ConfigNode {
+            ConfigNode(
+                .mapping(entries.map { ConfigNode.Entry(key: $0.0, keyMark: mark, value: $0.1) }),
+                mark: mark)
+        }
+        func text(_ value: String) -> ConfigNode { ConfigNode(.string(value), mark: mark) }
+        var top: [(String, ConfigNode)] = []
+        if let model { top.append(("run", node([("agent", node([("model", text(model))]))]))) }
+        if case .object(let root) = effectiveConfig, case .object(let auto)? = root["auto"],
+            case .string(let level)? = auto["model"]
+        {
+            top.append(("auto", node([("model", text(level))])))
+        }
+        return node(top)
+    }
+
+    /// The model a stored run ran with: the pick in `runs.stats.model`, else `run.agent.model`
+    /// of its frozen configuration when that names a model. Nil when neither is known or the
+    /// value fails the model check.
+    public static func recordedModel(of run: Run) -> String? {
+        if case .object(let stats)? = run.stats, case .object(let model)? = stats["model"],
+            case .string(let name)? = model["name"]
+        {
+            return AgentModelValue.isValid(name) ? name : nil
+        }
+        guard case .object(let root)? = run.effectiveConfig,
+            case .object(let section)? = root["run"], case .object(let agent)? = section["agent"],
+            case .string(let name)? = agent["model"], name != AutoModelChecks.autoValue,
+            AgentModelValue.isValid(name)
+        else { return nil }
+        return name
+    }
+
+    /// `runs.stats.model`: the model picked and why.
+    public static func stats(_ pick: RunModelPick) -> RecordJSON {
+        .object(["name": .string(pick.model), "reason": .string(pick.reason.rawValue)])
     }
 }

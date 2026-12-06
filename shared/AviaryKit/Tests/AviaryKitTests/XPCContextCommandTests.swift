@@ -82,6 +82,8 @@ final class XPCContextCommandTests: XCTestCase {
     func testPassedActMarkIsADaemonActOnly() {
         XCTAssertEqual(SuggestionID.passedActMark.rawValue, "passedActMark")
         XCTAssertEqual(SuggestionID.passedActMark.domain, .context)
-        XCTAssertEqual(SuggestionID.allCases.filter(\.isDaemonAct), [.passedActMark])
+        // Amendment C69: the model pick at start is the daemon's act too.
+        XCTAssertEqual(
+            SuggestionID.allCases.filter(\.isDaemonAct), [.passedActMark, .modelAtStart])
     }
 }

@@ -14,12 +14,14 @@ struct SessionTopBlock: View {
     /// The agent's prices by model. Spec is silent: no agent definition holds prices yet, so
     /// the caller passes none and no cost mark shows.
     var prices: [String: Double] = [:]
+    /// The model Auto chose at the start (amendment C69), from the run's `advisor` event.
+    var autoPick: ModelAutoPickNote? = nil
 
     var body: some View {
         if let settings, let policy = settings.policy {
             SessionTopLive(
                 model: settings, policy: policy, meter: meter, reportedModel: reportedModel,
-                prices: prices)
+                prices: prices, autoPick: autoPick)
         } else {
             SessionTopCard(
                 model: SessionTopModel(
@@ -27,8 +29,24 @@ struct SessionTopBlock: View {
                     costFactor: SessionSettingsText.modelCostFactor(
                         model: reportedModel, prices: prices),
                     help: reportedModel.map { EventRows.safe($0, limit: 64) }),
-                meter: meter, effort: nil)
+                meter: meter, effort: nil
+            ) {
+                if let autoPick { AutoPickLine(note: autoPick) }
+            }
         }
+    }
+}
+
+/// The line under the model that names the model Auto chose and why (amendment C69).
+struct AutoPickLine: View {
+    let note: ModelAutoPickNote
+
+    var body: some View {
+        Text(verbatim: note.line)
+            .avStyle("caption")
+            .foregroundStyle(Color.av.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(note.line)
     }
 }
 
@@ -39,6 +57,7 @@ private struct SessionTopLive: View {
     let meter: ContextMeter
     let reportedModel: String?
     let prices: [String: Double]
+    let autoPick: ModelAutoPickNote?
 
     var body: some View {
         SessionTopCard(
@@ -47,6 +66,7 @@ private struct SessionTopLive: View {
                 ? SessionSettingsText.modelNextStart : nil,
             isBusy: model.isBusy
         ) {
+            if let autoPick { AutoPickLine(note: autoPick) }
             if let list = model.modelList { modelListRow(list) }
         }
         // Plan ruling I1: the list is read when the picker first shows; the catalog asks the

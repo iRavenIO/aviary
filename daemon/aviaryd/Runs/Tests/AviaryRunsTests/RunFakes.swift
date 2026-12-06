@@ -184,6 +184,8 @@ struct FakeAgents: RunAgentCatalog {
     var continueArgs: [String]?
     var modelOptions: AgentModelOptions = .none
     var context: AgentDefinition.Context?
+    /// The definition's `launch.promptArgs` (amendment C69).
+    var promptArgs: [String]?
     /// The hook sets' JSON objects by set name (context plan, stage 3).
     var hookSets: [String: Data] = [:]
     func hookSet(agentId: String, set: String) throws(AviaryError) -> Data {
@@ -198,7 +200,7 @@ struct FakeAgents: RunAgentCatalog {
             persist: persist, credentials: credentials,
             skipPermissionsArgs: ["--dangerously-skip-permissions"],
             resumeArgs: resumeArgs, continueArgs: continueArgs, modelOptions: modelOptions,
-            context: context)
+            context: context, promptArgs: promptArgs)
     }
 }
 

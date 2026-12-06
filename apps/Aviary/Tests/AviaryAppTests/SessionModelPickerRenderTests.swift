@@ -65,7 +65,7 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
     private func render(
         model stored: String?, name: String, scheme: ColorScheme,
         catalog: AgentModelCatalog? = nil, effort: String? = "high", open: Set<String> = [],
-        policy: RunPolicyReply? = nil
+        policy: RunPolicyReply? = nil, autoPick: ModelAutoPickNote? = nil
     ) async throws {
         var reply = policy ?? Self.policy(model: stored)
         if policy == nil { reply.agentEffort = effort }
@@ -79,7 +79,7 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
                 settings: settings,
                 meter: ContextMeter(
                     fraction: 0.42, detail: "84K of 200K tokens", percent: "42%"),
-                reportedModel: stored)
+                reportedModel: stored, autoPick: autoPick)
             SessionSettingsView(model: settings, openGroups: open)
         }
         .padding(Tokens.Spacing.m)
@@ -130,6 +130,15 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
         try await render(
             model: "model-two", name: "session-groups-open", scheme: scheme, open: open,
             policy: reply)
+    }
+
+    /// Amendment C69: the model Auto chose, with its reason, under the model.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func autoPickLine(scheme: ColorScheme) async throws {
+        let note = ModelAutoPickNote(model: "model-two", reason: .chosenFromPrompt)
+        #expect(note.line == "Auto chose model-two: the model on this Mac chose it from the task.")
+        try await render(
+            model: "model-two", name: "session-model-auto-pick", scheme: scheme, autoPick: note)
     }
 
     /// The groups, their titles and their summaries (ruling G11).

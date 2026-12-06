@@ -21,7 +21,9 @@ struct RunSessionPanel: View {
         let use = use
         return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
-                SessionTopBlock(settings: settings, meter: meter, reportedModel: use.model)
+                SessionTopBlock(
+                    settings: settings, meter: meter, reportedModel: use.model,
+                    autoPick: ModelAutoPickNote(events: feed?.events ?? []))
                 contextPart(use)
                 tokensPart(use)
                 BackgroundTasksSection(

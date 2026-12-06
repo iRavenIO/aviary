@@ -52,13 +52,17 @@ public enum SuggestionID: String, Sendable, Codable, CaseIterable {
     /// suggestion; it only names the daemon's own act in an `advisor` event, so a client may
     /// never report it.
     case passedActMark
+    /// The daemon picked the model of a run with model `auto` at its start (amendment C69,
+    /// domain `model`). No rule gives it as a suggestion; a client may never report it. The
+    /// event names the model and the reason.
+    case modelAtStart
 
-    /// Every suggestion of this version is about the context.
-    public var domain: AdviceDomain { .context }
+    /// The domain of the suggestion: `model` for the model pick, `context` for the others.
+    public var domain: AdviceDomain { self == .modelAtStart ? .model : .context }
 
     /// True for an id that names an act of the daemon, never a suggestion a client shows.
     /// `reportAdviceStep` refuses it.
-    public var isDaemonAct: Bool { self == .passedActMark }
+    public var isDaemonAct: Bool { self == .passedActMark || self == .modelAtStart }
 }
 
 /// The closed list of signal names a suggestion or a record may carry. Names and numbers only.

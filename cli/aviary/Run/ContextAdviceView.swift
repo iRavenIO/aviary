@@ -296,6 +296,12 @@ struct ContextAdviceView: Sendable, Equatable {
                 "the act mark is \(value(.actAt))%.",
                 "Aviary acts as run.context.atAct says."
             )
+        case .modelAtStart:
+            // Amendment C69: the model pick at start; it is no context suggestion.
+            return (
+                "Aviary chose the model at the start.", "the run asked for model auto.",
+                "nothing to change; a note only."
+            )
         }
     }
 

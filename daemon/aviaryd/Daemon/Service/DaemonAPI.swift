@@ -1511,6 +1511,12 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 "an agent argument is over \(GuestLimits.argumentBytes) bytes or holds a "
                     + "control character")
         }
+        // The prompt becomes one agent argument, so the guest's rule for an argument holds.
+        if let prompt = request.prompt, !GuestLimits.acceptsArgument(prompt.text) {
+            throw refuse(
+                "the prompt is over \(GuestLimits.argumentBytes) bytes or holds a control "
+                    + "character")
+        }
         if let allow = request.allow, allow.count > Limit.allowRules {
             throw refuse("too many allow rules")
         }

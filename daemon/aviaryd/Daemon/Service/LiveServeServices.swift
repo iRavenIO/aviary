@@ -446,6 +446,9 @@ enum LiveServeServices {
         // Stage 4, rulings B1 to B4: the apply level of auto.context at a run's start.
         standbyParts.contextApply = LiveContextApply(
             database: database, ledger: adviceLedger, now: { Date().epochMicroseconds })
+        // Amendment C69: model Auto at a run's start.
+        standbyParts.modelPick = LiveModelPick(
+            database: database, now: { Date().epochMicroseconds }, ranker: LocalModelRanker())
         let coordinator = RunCoordinator(parts: standbyParts)
 
         let adviceSizeRange: @Sendable (String) -> ClosedRange<Int>? = { id in

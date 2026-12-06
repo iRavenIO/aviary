@@ -126,4 +126,33 @@ import Testing
     @Test func clientResultsAreTheThreeOnly() {
         #expect(AdviceResult.fromClient == [.shown, .accepted, .dismissed])
     }
+
+    // Amendment C69: the model step names a valid model and a reason; other domains name none.
+    @Test func aModelStepRoundTripsAndNeedsAValidNameAndAReason() throws {
+        let run = RunID(generator: ULIDGenerator())
+        let step = AdvisorStep(
+            domain: .model, suggestionId: .modelAtStart, result: .applied, model: "sonnet",
+            reason: .keptFromHistory)
+        let event = try #require(step.event(runId: run, at: 5))
+        let back = try #require(AdvisorStep(event: event))
+        #expect(back.model == "sonnet" && back.reason == .keptFromHistory)
+        #expect(back.domain == .model && back.suggestionId == .modelAtStart)
+        // Security negative tests: a name that could become an option or carry text is refused.
+        for bad in ["-x", "a b", "a\nb", "", String(repeating: "a", count: 65)] {
+            var wrong = step
+            wrong.model = bad
+            #expect(wrong.event(runId: run, at: 5) == nil, "\(bad.debugDescription)")
+        }
+        var noReason = step
+        noReason.reason = nil
+        #expect(noReason.event(runId: run, at: 5) == nil)
+        let context = AdvisorStep(
+            domain: .context, suggestionId: .passedWarnMark, result: .shown, model: "sonnet")
+        #expect(context.event(runId: run, at: 5) == nil)
+    }
+
+    @Test func modelAtStartIsTheDaemonsOnly() {
+        #expect(SuggestionID.modelAtStart.isDaemonAct)
+        #expect(SuggestionID.modelAtStart.domain == .model)
+    }
 }

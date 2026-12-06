@@ -55,7 +55,52 @@ struct LocalModelRanker: AdviceRanker {
         throw AdviceRankerError.unavailable
     }
 
+    func pickModel(prompt: String, among candidates: [String]) async throws -> AdviceRankerAnswer {
+        #if canImport(FoundationModels)
+            if #available(macOS 26.0, *) {
+                return try await Self.pick(prompt, among: candidates, version: modelVersion)
+            }
+        #endif
+        throw AdviceRankerError.unavailable
+    }
+
+    /// The fixed instructions of a model pick (amendment C69). They hold no data of a run.
+    static let modelPickInstructions =
+        "Pick the least costly model from the list that can do the task well. The list goes "
+        + "from the most capable and costly to the least. Answer with one name from the list."
+
     #if canImport(FoundationModels)
+        /// One name of `candidates`, through a dynamic schema (spike S17, `ModelRules.swift`).
+        @available(macOS 26.0, *)
+        private static func pick(_ prompt: String, among candidates: [String], version: String)
+            async throws -> AdviceRankerAnswer
+        {
+            guard !candidates.isEmpty else { throw AdviceRankerError.failed }
+            let model = SystemLanguageModel.default
+            guard case .available = model.availability else {
+                throw AdviceRankerError.unavailable
+            }
+            let instructions: String = modelPickInstructions
+            let session = LanguageModelSession(model: model, instructions: instructions)
+            let clock = ContinuousClock()
+            let start = clock.now
+            let text: String
+            do {
+                let schema = try GenerationSchema(
+                    root: DynamicGenerationSchema(name: "ModelChoice", anyOf: candidates),
+                    dependencies: [])
+                let response = try await session.respond(
+                    to: prompt, schema: schema, includeSchemaInPrompt: true)
+                text = try response.content.value(String.self)
+            } catch {
+                // The model's error text is not kept: every error means "fall back".
+                throw AdviceRankerError.failed
+            }
+            let elapsed = start.duration(to: clock.now).components
+            let ms = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+            return AdviceRankerAnswer(text: text, modelVersion: version, durationMs: max(0, ms))
+        }
+
         @available(macOS 26.0, *)
         private static func ask(_ prompt: String, version: String) async throws
             -> AdviceRankerAnswer

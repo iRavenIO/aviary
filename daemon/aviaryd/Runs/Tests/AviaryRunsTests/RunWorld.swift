@@ -52,7 +52,8 @@ final class World: Sendable {
         standbyClock: (any TelemetryClock)? = nil, standbyIdle: Duration = .seconds(60),
         standby: StandbyClocks? = nil, modelOptions: AgentModelOptions = .none,
         context: AgentDefinition.Context? = nil, mcpFolder: String? = nil,
-        hookSets: [String: Data] = [:], contextApply: (any RunContextApplying)? = nil
+        hookSets: [String: Data] = [:], contextApply: (any RunContextApplying)? = nil,
+        promptArgs: [String]? = nil, modelPick: (any RunModelPicking)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -78,7 +79,7 @@ final class World: Sendable {
             agents: FakeAgents(
                 persist: persist, credentials: agentCredentials, resumeArgs: resumeArgs,
                 continueArgs: continueArgs, modelOptions: modelOptions, context: context,
-                hookSets: hookSets),
+                promptArgs: promptArgs, hookSets: hookSets),
             images: images,
             workspaces: workspaces,
             vms: vms, relays: relays, freeBytes: { free.withLock { $0 } },
@@ -95,6 +96,7 @@ final class World: Sendable {
         // project path, which does not exist.
         if let mcpFolder { parts.mcpFolder = { _ in mcpFolder } }
         parts.contextApply = contextApply
+        parts.modelPick = modelPick
         coordinator = RunCoordinator(parts: parts)
     }
 

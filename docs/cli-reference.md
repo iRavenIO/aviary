@@ -439,7 +439,8 @@ OPTIONS:
                           recorded or inspected, and every process on the Mac can reach the port.
                           Default: the ports of the configuration files.
   -M, --model <name>      The agent's model, for this run only: no file is changed. Letters, digits
-                          and . - _ [ ], at most 64 characters. Default: from the configuration
+                          and . - _ [ ], at most 64 characters, or auto: Aviary picks one of the
+                          agent's models on this Mac at the start. Default: from the configuration
                           files, else the agent's own.
   -e, --effort <level>    The agent's effort level, for this run only: no file is changed. One of
                           the agent's levels, such as low, medium or high. Default: from the

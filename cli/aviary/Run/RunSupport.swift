@@ -1,3 +1,4 @@
+import AviaryImages
 import AviaryKit
 import Darwin
 import Foundation
@@ -210,5 +211,19 @@ enum DaemonCall {
                 timer.cancel()
             }
         }
+    }
+}
+
+/// The `models` list of an agent's definition (amendment C69), read from the definitions
+/// folder the agent catalog reads.
+enum RunAgentModels {
+    /// The list of `agent`'s definition in `folder`, or nil when the folder or the file cannot
+    /// be read, or the file is not that agent's definition. Nil leaves the check to the daemon.
+    static func models(of agent: String, folder: String?) -> [String]? {
+        guard let folder, AgentCatalog.isValid(agent) else { return nil }
+        let url = URL(fileURLWithPath: folder).appendingPathComponent(agent + ".json")
+        guard let definition = try? AgentDefinition.load(contentsOf: url), definition.id == agent
+        else { return nil }
+        return definition.modelOptions.models
     }
 }

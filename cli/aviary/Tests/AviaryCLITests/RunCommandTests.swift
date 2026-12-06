@@ -284,8 +284,8 @@ final class RunWorld: @unchecked Sendable {
     @Test func theAgentFormTakesPromptToo() async throws {
         let world = try RunWorld()
         _ = try await world.run(["claude-code", "run", "--prompt", "fix", "it"])
-        let sent = world.daemon.state.withLock { $0.requests.first?.arguments }
-        #expect(sent == ["fix it"])
+        let sent = world.daemon.state.withLock { $0.requests.first }
+        #expect(sent?.arguments == [] && sent?.prompt?.text == "fix it")
     }
 
     @Test func theBackgroundRunPrintsItsIdAndTheAttachCommandAndExits0() async throws {
@@ -296,7 +296,7 @@ final class RunWorld: @unchecked Sendable {
         #expect(lines.count == 3)
         #expect(lines[1] == "aviary attach " + (lines.first ?? ""))
         #expect(lines[2] == "aviary stop " + (lines.first ?? ""))
-        #expect(world.daemon.state.withLock { $0.requests.first?.arguments } == ["hello"])
+        #expect(world.daemon.state.withLock { $0.requests.first?.prompt?.text } == "hello")
         #expect(world.daemon.state.withLock { $0.requests.first?.detached } == true)
     }
 
@@ -384,8 +384,8 @@ final class RunWorld: @unchecked Sendable {
     @Test func theAgentFormTakesAPromptThatNamesTheAgentFlag() async throws {
         let world = try RunWorld()
         _ = try await world.run(["claude-code", "run", "--prompt", "explain", "--agent", "x"])
-        let sent = world.daemon.state.withLock { $0.requests.first?.arguments }
-        #expect(sent == ["explain --agent x"])
+        let sent = world.daemon.state.withLock { $0.requests.first }
+        #expect(sent?.arguments == [] && sent?.prompt?.text == "explain --agent x")
     }
 
     // MARK: Refusals

@@ -1536,3 +1536,42 @@ Known limit: a submitted line that starts no turn keeps Apply off until the next
 The XPC protocol is now 31. The guest protocol and the storage schema do not change.
 
 Not exercised: a real VM, a real agent, a real daemon and the running app.
+
+### C69. Model "Auto": Aviary picks the model at start (spec 7; rulings C33, C37, A1; first test, point 17)
+
+`run.agent.model` accepts `auto`, and `auto.model` accepts `apply`. With either, the daemon
+picks the model when a run starts.
+
+- The candidates are the models of the agent's definition. The definition gives no cost
+  order, so the order of its `models` list is used, and Auto picks no model above the
+  project's default model.
+- The rule pick comes from the project's history: model, effort, tokens, finished or not.
+  With no history and no prompt it is the definition's first model.
+- When a prompt is given and `auto.provider = local-model`, the model on this Mac picks one
+  candidate from the first 2000 bytes of the prompt, within 8 seconds. Its answer counts only
+  when it equals a candidate exactly; anything else falls back to the rule pick. Trial S17:
+  it always answers a candidate, in about 0.35 s, but sorts tasks poorly (9 of 10 samples
+  went to one model).
+- The task text is its own field of the start request (XPC protocol 32). The daemon passes
+  it to the agent as the definition's `launch.promptArgs` say, as one argument after `--`.
+  It holds the guest's rule for an argument: at most 1024 bytes and no control character.
+  The text is stored in no row, event, log line or error.
+- One `advisor` event (domain `model`, result `applied`) names the model and the reason.
+  The run's settings show both.
+- The model never changes inside a run. A resumed run keeps the model of the run it continues.
+- An agent with an empty `models` list (Codex today) refuses `run.agent.model: auto`;
+  `auto.model: apply` has no effect for it.
+- `aviary <agent> run --model auto --prompt ...` works the same way.
+
+Not exercised: the model on this Mac at a real run start, the history of real runs, a real
+VM and the app on screen.
+
+### C70. Context size: three choices (rulings C45, C50, X5; first test, point 18)
+
+No new mechanism. The size control offers "Agent default" (the value `auto`), "Aviary decides
+(from the last run)" (it writes `auto.context = apply` for the project and leaves the size
+at `auto`), and a number. The size holds from the next start. An agent without size keys in
+its definition (Codex today) shows "Not available for this agent". Leaving "Aviary decides"
+sets `auto.context` to `suggest`.
+
+Not exercised: the app on screen.

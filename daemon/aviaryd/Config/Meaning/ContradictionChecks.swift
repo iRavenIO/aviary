@@ -159,13 +159,8 @@ public enum AutoModelChecks {
                         + "definition lists no models to choose from. Name a model, or remove "
                         + "the key."))
         }
-        if tree["auto"]?["model"]?.string == "apply" {
-            out.append(
-                Refusal(
-                    keyPath: "auto.model",
-                    message: "auto.model apply is not available for this agent: its definition "
-                        + "lists no models to choose from. Use suggest or off."))
-        }
+        // `auto.model: apply` is a setting for every agent. For an agent with no models it has
+        // no effect; refusing it would stop every run of that agent.
         return out
     }
 }

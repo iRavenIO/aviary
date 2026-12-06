@@ -54,6 +54,10 @@ public struct RunCoordinatorParts: Sendable {
     /// The apply level of `auto.context` (rulings B1 to B4 of `context-stage4-plan.md`): the
     /// candidate size from an earlier run and its record. Nil: nothing is ever applied.
     public var contextApply: (any RunContextApplying)?
+    /// Model Auto (amendment C69): the pick from the project's history and the task text, and
+    /// its `advisor` event. Nil: a run with model `auto` starts with the definition's first
+    /// model and no event is written.
+    public var modelPick: (any RunModelPicking)?
 
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
@@ -269,7 +273,7 @@ public actor RunCoordinator {
         // before a project file or a database row exists for it.
         try parts.workspaces.openProject(path: request.projectRoot).close()
         let project = try await parts.projects.project(forFolder: request.projectRoot)
-        let config = try await parts.config.resolve(request, projectFolder: project.path)
+        var config = try await parts.config.resolve(request, projectFolder: project.path)
         try Self.refuseUnsupported(config)
         // Spec 5.16, review F7a S2: `agents.<id>.enabled: false` stops the agent. Refused
         // before a run exists and before any VM or image work.
@@ -281,6 +285,23 @@ public actor RunCoordinator {
         }
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         let launch = try parts.agents.launch(agentId: request.agentId)
+        // Amendment C69: the task text goes only as the definition's `promptArgs` say, after
+        // `--`. An agent without them takes none. The message never quotes the text.
+        if let prompt = request.prompt, launch.promptArguments(prompt) == nil {
+            throw AviaryError(
+                .configInvalid,
+                message: "\(launch.displayName) takes no task text: its definition has no valid "
+                    + "launch.promptArgs. Start it without a prompt.")
+        }
+        // Amendment C69: model Auto is resolved here, once, before anything reads the model.
+        // From now on `config.agentModel` is the model the run starts with, never `auto`, and
+        // it holds for the whole run.
+        let modelPick = try await resolveAutoModel(
+            request, config: config, launch: launch, projectId: project.id)
+        if ModelAuto.asksForPick(model: config.agentModel, effectiveConfig: config.effectiveConfig)
+        {
+            config.agentModel = modelPick?.model
+        }
         // Wave 14 ruling N6: the run's sign-in way, from any level, must be a way of the
         // agent's definition. Refused before a run exists.
         try RunSignIn.check(config.agentSignIn, credentials: launch.credentials)
@@ -357,6 +378,11 @@ public actor RunCoordinator {
         }
         var row = Self.row(session, state: phase == .queued ? .queued : .starting)
         row.stats = Self.contextStats(context)
+        if let modelPick, case .object(var members)? = row.stats {
+            // Amendment C69: the pick, so a later run's history and a resume read it.
+            members["model"] = ModelAuto.stats(modelPick)
+            row.stats = .object(members)
+        }
         if let source = resume?.source {
             // E81: title and pin carry over.
             row.resumeOf = source.id.rawValue
@@ -373,6 +399,8 @@ public actor RunCoordinator {
         // Ruling B4: the record of the size applied, once the run exists. It never fails the
         // start.
         if let applied { await parts.contextApply?.recordApplied(applied.choice, run: id) }
+        // Amendment C69: the one `advisor` event of the model pick. It never fails the start.
+        if let modelPick { await parts.modelPick?.recordApplied(modelPick, run: id) }
         sessions[id] = session
         session.driveTask = Task { await self.drive(session) }
 
@@ -2065,6 +2093,55 @@ public actor RunCoordinator {
         }
     }
 
+    /// The task text's arguments (amendment C69); empty without a prompt. The start refused a
+    /// prompt the definition cannot take, so nil here passes nothing.
+    static func promptArguments(_ s: RunSession) -> [String] {
+        guard let prompt = s.request.prompt else { return [] }
+        return s.launch.promptArguments(prompt) ?? []
+    }
+
+    /// Amendment C69: the model of a run that asks for model Auto, or nil when it does not ask.
+    /// `AutoModelChecks` refuses Auto for an agent whose definition lists no models, before a
+    /// run exists. A resumed run keeps the model of the run it continues (nil when that is not
+    /// known: no model is passed). A new run takes the pick of `parts.modelPick` when it is one
+    /// of the definition's models, else the first model. The task text reaches the pick only
+    /// under `auto.provider = local-model`.
+    private func resolveAutoModel(
+        _ request: StartRunRequest, config: FrozenRunConfig, launch: RunAgentLaunch,
+        projectId: String
+    ) async throws(AviaryError) -> RunModelPick? {
+        let models = launch.modelOptions.models
+        let tree = ModelAuto.checkTree(
+            model: config.agentModel, effectiveConfig: config.effectiveConfig)
+        if let refusal = AutoModelChecks.refusals(tree: tree, agentModels: models).first {
+            throw AviaryError(.configInvalid, message: refusal.message)
+        }
+        // An agent with no models has nothing to pick from: `auto.model: apply` has no effect.
+        guard !models.isEmpty,
+            ModelAuto.asksForPick(model: config.agentModel, effectiveConfig: config.effectiveConfig)
+        else { return nil }
+        if let text = request.resumeOf {
+            // The resume check refuses a bad source later, before a run exists.
+            guard let id = RunID(rawValue: text),
+                let source = try? await parts.records.storedRun(id),
+                source.projectId == projectId, source.agentId == request.agentId,
+                let model = ModelAuto.recordedModel(of: source)
+            else { return nil }
+            return RunModelPick(model: model, reason: .keptFromResumedRun)
+        }
+        let valid = models.filter(AgentModelValue.isValid)
+        let prompt =
+            ModelAuto.provider(of: config.effectiveConfig) == .localModel ? request.prompt : nil
+        if let picker = parts.modelPick,
+            let pick = await picker.pick(
+                projectId: projectId, agentId: request.agentId, models: valid, prompt: prompt),
+            valid.contains(pick.model)
+        {
+            return pick
+        }
+        return valid.first.map { RunModelPick(model: $0, reason: .firstListed) }
+    }
+
     private static func refuseUnsupported(_ config: FrozenRunConfig) throws(AviaryError) {
         if config.filesystemMode != .isolated {
             throw notInThisVersion("filesystem mode \(config.filesystemMode.rawValue)")
@@ -2174,9 +2251,10 @@ public actor RunCoordinator {
             // C33: the model and effort arguments come right after the agent's own.
             // C45: the context size arguments come after them, before the resume arguments.
             // C46: the MCP allowlist's arguments come after the context size arguments.
+            // C69: the task text comes last, after `--`, as the definition's `promptArgs` say.
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
                 + s.modelArgs + s.contextArgs + s.mcpArgs + s.resumeArgs
-                + s.config.agentArguments + s.request.arguments,
+                + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
             // C46: the MCP allowlist's file, only when the list is set.
             homeFiles: s.mcpFile.map { [$0] } ?? [],
