@@ -218,6 +218,30 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerSetMcpServerWay(request: request, reply: reply)
     }
 
+    func memoryOverview(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func readMemoryFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func memoryLinks(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func setMemoryLink(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func memoryProposals(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
+    func decideMemoryProposal(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, unsupported())
+    }
+
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }

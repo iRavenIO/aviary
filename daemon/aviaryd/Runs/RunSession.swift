@@ -183,6 +183,11 @@ final class RunSession {
     /// The rendered managed settings file (context plan, rulings S2, S3). Nil when the
     /// definition names none. Sent only to a guest of protocol 6 or later.
     var managedFile: RunSystemFile?
+    /// The notebook text of the pair's memory links (design C72). Nil without a link.
+    var memoryNotebook: (text: String, cut: Bool)?
+    /// True once the copy's note (design C72) was given, at start or, for a queued run, at
+    /// configure.
+    var memoryCopyNoted = false
     var image: RunImage?
     var vm: RunVMHandle?
     var vmStopped = false

@@ -323,6 +323,73 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    // MARK: Memory (design C72)
+
+    public func memoryOverview(_ request: MemoryOverviewRequest) async throws -> MemoryOverviewReply
+    {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.memoryOverview(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func readMemoryFile(_ request: ReadMemoryFileRequest) async throws -> MemoryFileReply {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.readMemoryFile(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func memoryLinks(_ request: MemoryLinksRequest) async throws -> MemoryLinksReply {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.memoryLinks(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func setMemoryLink(_ request: SetMemoryLinkRequest) async throws -> MemoryLinkDone {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.setMemoryLink(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func memoryProposals(_ request: MemoryProposalsRequest) async throws
+        -> MemoryProposalsReply
+    {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.memoryProposals(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    public func decideMemoryProposal(_ request: DecideMemoryProposalRequest) async throws
+        -> MemoryProposalDone
+    {
+        try request.validate()
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.decideMemoryProposal(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     // MARK: Image builds (ruling T14)
 
     public func imageStatus(_ request: ImageRequest) async throws -> ImageStatusReply {

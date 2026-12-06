@@ -452,6 +452,30 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(nil, Self.goldenUnused)
     }
 
+    func memoryOverview(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func readMemoryFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func memoryLinks(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func setMemoryLink(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func memoryProposals(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
+    func decideMemoryProposal(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        reply(nil, Self.goldenUnused)
+    }
+
     func networkCoverage(runId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let result: Result<NetworkCoverage, AviaryError> =
             runId == "unknown"

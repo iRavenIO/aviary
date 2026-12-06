@@ -1217,6 +1217,74 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Memory (design C72). Protocol 35.
+
+    func memoryOverview(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> MemoryOverviewReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(MemoryOverviewRequest.self, request)
+            try checked.validate()
+            return try await services.memory.overview(checked)
+        }
+    }
+
+    func readMemoryFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> MemoryFileReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(ReadMemoryFileRequest.self, request)
+            try checked.validate()
+            return try await services.memory.readFile(checked)
+        }
+    }
+
+    func memoryLinks(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> MemoryLinksReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(MemoryLinksRequest.self, request)
+            try checked.validate()
+            return try await services.memory.links(checked)
+        }
+    }
+
+    func setMemoryLink(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> MemoryLinkDone in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(SetMemoryLinkRequest.self, request)
+            try checked.validate()
+            return try await services.memory.setLink(checked)
+        }
+    }
+
+    func memoryProposals(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> MemoryProposalsReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(MemoryProposalsRequest.self, request)
+            try checked.validate()
+            return try await services.memory.proposals(checked)
+        }
+    }
+
+    func decideMemoryProposal(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> MemoryProposalDone in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(DecideMemoryProposalRequest.self, request)
+            try checked.validate()
+            return try await services.memory.decide(checked)
+        }
+    }
+
     // MARK: Context commands (amendment C47). Protocol 20.
 
     func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

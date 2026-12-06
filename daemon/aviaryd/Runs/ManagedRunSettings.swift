@@ -1,5 +1,6 @@
 import AviaryImages
 import AviaryKit
+import AviaryWorkspace
 import Foundation
 
 // The per-run managed settings of the agent (context plan, stage 3, rulings S1, S2, S3, S10).
@@ -127,5 +128,125 @@ extension RunAgentLaunch {
         }
         return try ManagedRunSettings.render(
             path: context?.managedSettings, allow: allow, hookSet: hookData)
+    }
+}
+
+/// The read-only copy of a link's notebook that a run of a linked pair gets at start (design
+/// C72, task K5). Nothing in the copy ever comes back: no path of it is in a definition's
+/// `persist`, and only an approved proposal changes a notebook.
+public enum RunMemoryCopy {
+    /// Claude Code: the notebook as a root-owned file the agent can read and not write, and one
+    /// import line in the managed memory.
+    public static let claudeNotebookPath = "/etc/claude-code/aviary-memory.md"
+    /// Spec is silent: the managed memory file. Claude Code reads `/etc/claude-code/CLAUDE.md`
+    /// on Linux as its managed policy memory; the shipped image holds none, so the line is the
+    /// whole file.
+    public static let claudeManagedMemoryPath = "/etc/claude-code/CLAUDE.md"
+    public static let claudeImportLine = "@" + claudeNotebookPath + "\n"
+    /// Codex: a section in `AGENTS.md` in the agent's home, mode 0444. Spec is silent: Codex
+    /// has no root-owned memory file, so the copy is a home file without write bits; a change
+    /// the agent makes there stays in the VM, as `~/.codex/AGENTS.md` is not kept.
+    public static let codexHomePath = ".codex/AGENTS.md"
+    public static let codexMode = "0444"
+
+    public static let heading =
+        "# Shared memory (Aviary)\n\nA read-only copy of the notebook of this project's memory "
+        + "link. A change here is not kept; Aviary offers memory changes for review after the "
+        + "run.\n\n"
+    static let cutNote = "\n\n(The shared memory is cut here; the rest is left out.)\n"
+    static let notOwnImage =
+        "This run's image is not Aviary's own base image and may hold its own agent memory; "
+        + "the shared memory was not copied, so that memory is not replaced."
+
+    /// The guest takes at most 8 KiB of system files in all (`GuestLimits.systemFilesBytes`,
+    /// checked by the guest and by `ConfigureRun`). The Claude Code copy shares that bound with
+    /// the managed settings file and the import line, so it gets only what they leave, far less
+    /// than the 32 KiB cap of a notebook copy.
+    public static let claudeSystemFilesBytes = GuestLimits.systemFilesBytes
+
+    /// The bytes left for the Claude Code copy beside `managed` and the import line.
+    public static func claudeCopyBytes(managed: RunSystemFile?) -> Int {
+        claudeSystemFilesBytes - (managed?.data.count ?? 0) - claudeImportLine.utf8.count
+    }
+
+    /// True when `image` is Aviary's own base image. A project image (its steps run as root)
+    /// and a custom image may hold their own managed memory, which the host cannot see.
+    public static func isOwnImage(_ image: AnyImageID?) -> Bool {
+        if case .base? = image { return true }
+        return false
+    }
+
+    /// `text` within `maxBytes`, cut at the end of a line when it is longer, with the cut note.
+    static func capped(_ text: String, maxBytes: Int) -> (text: String, cut: Bool) {
+        let room = maxBytes - cutNote.utf8.count
+        let cut = MemoryText.prefix(text, maxBytes: room)
+        guard cut.cut else { return (text, false) }
+        var kept = cut.text
+        if let end = kept.lastIndex(of: "\n") {
+            kept = String(kept[...end])
+        }
+        return (kept + cutNote, true)
+    }
+
+    /// The files of the copy. `notebook` is the notebook text, already capped at
+    /// `MemoryLimits.maxNotebookCopyBytes`; nil means no link, and then there is no file.
+    /// `managed` is the run's managed settings file, which shares the guest's bound of system
+    /// files with the copy for Claude Code. `systemFiles` is false for a guest before protocol
+    /// 6. `ownImage` is false for a project or custom image: the copy would replace a memory
+    /// file the image may hold, so it is left out. Returns the files and one note when the
+    /// copy was cut or could not be sent.
+    public static func files(
+        agentId: String, notebook: (text: String, cut: Bool)?, managed: RunSystemFile?,
+        systemFiles: Bool, ownImage: Bool
+    ) -> (system: [RunSystemFile], home: [RunHomeFile], note: String?) {
+        guard let notebook, !notebook.text.isEmpty else { return ([], [], nil) }
+        let body = heading + notebook.text + "\n"
+        let longer = "The shared memory was longer than the run can take; it was cut."
+        switch agentId {
+        case "claude-code", "codex":
+            guard ownImage else { return ([], [], notOwnImage) }
+        default:
+            break
+        }
+        switch agentId {
+        case "claude-code":
+            guard systemFiles else {
+                return (
+                    [], [],
+                    "This run's image is older than shared memory; the notebook was not copied."
+                )
+            }
+            // A root-owned file is the only way the agent cannot change it.
+            let room = claudeCopyBytes(managed: managed)
+            guard room > cutNote.utf8.count + heading.utf8.count else {
+                return (
+                    [], [],
+                    "The shared memory did not fit beside the managed settings; it was not copied."
+                )
+            }
+            let copy = capped(body, maxBytes: room)
+            return (
+                [
+                    RunSystemFile(
+                        path: claudeNotebookPath, mode: "0644", data: Array(copy.text.utf8)),
+                    RunSystemFile(
+                        path: claudeManagedMemoryPath, mode: "0644",
+                        data: Array(claudeImportLine.utf8)),
+                ], [],
+                copy.cut || notebook.cut ? longer : nil
+            )
+        case "codex":
+            let copy = capped(body, maxBytes: MemoryLimits.maxNotebookCopyBytes)
+            return (
+                [],
+                [RunHomeFile(path: codexHomePath, mode: codexMode, data: Array(copy.text.utf8))],
+                copy.cut || notebook.cut ? longer : nil
+            )
+        default:
+            // Spec is silent: an agent other than Claude Code and Codex has no known memory file.
+            return (
+                [], [], "This agent has no place for shared memory; the notebook was not copied."
+            )
+        }
     }
 }

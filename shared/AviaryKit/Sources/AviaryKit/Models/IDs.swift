@@ -110,6 +110,8 @@ public enum ImageIDPrefix: IDPrefix { public static let prefix = "img_" }
 public enum BaseImageIDPrefix: IDPrefix { public static let prefix = "base_" }
 public enum BuildIDPrefix: IDPrefix { public static let prefix = "build_" }
 public enum CustomImageIDPrefix: IDPrefix { public static let prefix = "cimg_" }
+public enum MemoryLinkIDPrefix: IDPrefix { public static let prefix = "mlink_" }
+public enum MemoryProposalIDPrefix: IDPrefix { public static let prefix = "mprop_" }
 
 /// An id of the form prefix + ULID, such as `run_01J...`.
 public struct PrefixedID<Prefix: IDPrefix>: Sendable, Hashable, Comparable, Codable,
@@ -166,6 +168,10 @@ public typealias BuildID = PrefixedID<BuildIDPrefix>
 /// A custom image id: `cimg_` plus a ULID. A custom image is the one a person prepares by hand
 /// in a session VM; the app calls it a "golden image" (premium plan, phase E, 1.1).
 public typealias CustomImageID = PrefixedID<CustomImageIDPrefix>
+/// A memory link id: `mlink_` plus a ULID (design C72). A link owns one notebook.
+public typealias MemoryLinkID = PrefixedID<MemoryLinkIDPrefix>
+/// A memory proposal id: `mprop_` plus a ULID (design C72).
+public typealias MemoryProposalID = PrefixedID<MemoryProposalIDPrefix>
 
 /// A VM id such as `vm-018`: `vm-` and a decimal counter of at least three digits (ruling Q13).
 /// The counter comes from the database and a number is never used twice.

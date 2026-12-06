@@ -522,6 +522,8 @@ struct ServeServices: Sendable {
     var allow: any AllowRuleAdding = UnavailableAllow()
     /// The MCP calls of amendment C71 (task J7). The default answers "not available".
     var mcp: any McpServing = UnavailableMcp()
+    /// The memory calls of design C72 (task K4). The default answers "not available".
+    var memory: any MemoryServing = UnavailableMemory()
     /// The Changes methods of M4 task 11. The default answers "not available".
     var changes: any ChangeManaging = UnavailableChanges()
     /// The Events methods of M5. The default answers "not available".
@@ -657,6 +659,53 @@ struct UnavailableMcp: McpServing {
     }
 
     func setWay(_ request: SetMcpServerWayRequest) async throws(AviaryError) {
+        throw Self.error
+    }
+}
+
+/// The memory calls of design C72 (task K4): the Memory page, links and proposals.
+protocol MemoryServing: Sendable {
+    func overview(_ request: MemoryOverviewRequest) async throws(AviaryError) -> MemoryOverviewReply
+    func readFile(_ request: ReadMemoryFileRequest) async throws(AviaryError) -> MemoryFileReply
+    func links(_ request: MemoryLinksRequest) async throws(AviaryError) -> MemoryLinksReply
+    func setLink(_ request: SetMemoryLinkRequest) async throws(AviaryError) -> MemoryLinkDone
+    func proposals(_ request: MemoryProposalsRequest) async throws(AviaryError)
+        -> MemoryProposalsReply
+    func decide(_ request: DecideMemoryProposalRequest) async throws(AviaryError)
+        -> MemoryProposalDone
+}
+
+/// The memory calls when the daemon has none.
+struct UnavailableMemory: MemoryServing {
+    static let error = AviaryError(
+        .invalidState, message: "This version of Aviary cannot show memory yet.")
+
+    func overview(_ request: MemoryOverviewRequest) async throws(AviaryError) -> MemoryOverviewReply
+    {
+        throw Self.error
+    }
+
+    func readFile(_ request: ReadMemoryFileRequest) async throws(AviaryError) -> MemoryFileReply {
+        throw Self.error
+    }
+
+    func links(_ request: MemoryLinksRequest) async throws(AviaryError) -> MemoryLinksReply {
+        throw Self.error
+    }
+
+    func setLink(_ request: SetMemoryLinkRequest) async throws(AviaryError) -> MemoryLinkDone {
+        throw Self.error
+    }
+
+    func proposals(_ request: MemoryProposalsRequest) async throws(AviaryError)
+        -> MemoryProposalsReply
+    {
+        throw Self.error
+    }
+
+    func decide(_ request: DecideMemoryProposalRequest) async throws(AviaryError)
+        -> MemoryProposalDone
+    {
         throw Self.error
     }
 }

@@ -54,6 +54,21 @@ public struct RunCoordinatorParts: Sendable {
     /// The Mac's MCP files (amendment C71): the live value reads the person's Claude Code and
     /// Codex files; a test passes fixtures. The default reads nothing.
     public var hostMcpRead: @Sendable () -> HostMcpRead = { HostMcpRead() }
+    /// The notebook text of the memory links of a project and agent (design C72), capped at
+    /// `MemoryLimits.maxNotebookCopyBytes`, and a note when it could not be read. The default
+    /// has no link.
+    public var memoryNotebook:
+        @Sendable (_ projectId: String, _ agentId: String) async -> (
+            notebook: (text: String, cut: Bool)?, note: String?
+        ) = { _, _ in (nil, nil) }
+    /// Offers the memory of a run's just-saved state as proposals to the notebooks of the
+    /// pair's links (design C72). Nothing reaches a notebook without the person's approval.
+    /// Returns the notes for the run's summary; it never throws, so a failure cannot fail the
+    /// run's end. The default has no link and offers nothing.
+    public var memoryOffer:
+        @Sendable (_ runId: RunID, _ projectId: String, _ agentId: String) async -> [String] = {
+            _, _, _ in []
+        }
     /// The apply level of `auto.context` (rulings B1 to B4 of `context-stage4-plan.md`): the
     /// candidate size from an earlier run and its record. Nil: nothing is ever applied.
     public var contextApply: (any RunContextApplying)?
@@ -384,6 +399,19 @@ public actor RunCoordinator {
         session.mcpFile = mcp.file
         session.hostMcp = hostNetwork
         session.managedFile = managedFile
+        // Design C72: the notebook of the pair's links, as a read-only copy. A failure to read
+        // it does not stop the run; it is noted.
+        let memory = await parts.memoryNotebook(project.id, request.agentId)
+        session.memoryNotebook = memory.notebook
+        // The copy's own note needs the image; a queued run gets it at configure.
+        let copyNote = image.flatMap { image in
+            RunMemoryCopy.files(
+                agentId: request.agentId, notebook: memory.notebook, managed: managedFile,
+                systemFiles: true, ownImage: RunMemoryCopy.isOwnImage(image.id)
+            ).note
+        }
+        session.memoryCopyNoted = image != nil
+        for note in [memory.note, copyNote].compactMap({ $0 }) { session.warnings.append(note) }
         for warning in model.warnings + (context.note.map { [$0] } ?? []) + host.notes + mcp.notes {
             session.warnings.append(warning)
             note(session, warning)
@@ -2275,13 +2303,27 @@ public actor RunCoordinator {
                 + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
             // C46: the MCP allowlist's file, only when the list is set.
-            homeFiles: s.mcpFile.map { [$0] } ?? [],
+            homeFiles: (s.mcpFile.map { [$0] } ?? []) + memoryCopy(s).home,
             persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
             forwardPorts: forwardPorts(s),
             // Ruling S1: a guest before protocol 6 gets neither field; stage 2 still holds.
-            systemFiles: sendsSystemFiles(s) ? (s.managedFile.map { [$0] } ?? []) : [],
+            systemFiles: sendsSystemFiles(s)
+                ? (s.managedFile.map { [$0] } ?? []) + memoryCopy(s).system : [],
             contextFiles: sendsContextFiles(s)
                 ? ManagedRunSettings.contextFiles(s.launch.context) : [])
+    }
+
+    /// Design C72: the read-only notebook copy of a linked pair.
+    private func memoryCopy(_ s: RunSession) -> (system: [RunSystemFile], home: [RunHomeFile]) {
+        let copy = RunMemoryCopy.files(
+            agentId: s.request.agentId, notebook: s.memoryNotebook, managed: s.managedFile,
+            systemFiles: sendsSystemFiles(s), ownImage: RunMemoryCopy.isOwnImage(s.image?.id))
+        // A run that was queued for its image gets the copy's note now.
+        if !s.memoryCopyNoted, let text = copy.note {
+            s.memoryCopyNoted = true
+            restoreNote(s, text)
+        }
+        return (copy.system, copy.home)
     }
 
     /// Ruling S1: `systemFiles` reach a guest of protocol 6 or later only.
@@ -2630,6 +2672,9 @@ extension RunCoordinator {
                     if let id = finder.sessionId {
                         try? await parts.records.setAgentSession(s.id, sessionId: id)
                     }
+                    // Design C72: the saved memory becomes proposals for the pair's links. A
+                    // failure is a note, never the run's end.
+                    for text in await parts.memoryOffer(s.id, projectID, agentID) { note(s, text) }
                     // Ruling T17, D-4: the guest leaves out files it must not copy.
                     if totals.skipped > 0 {
                         note(

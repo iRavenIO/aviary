@@ -547,6 +547,44 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Memory (design C72). Protocol 35.
+
+    /// `memoryOverview(MemoryOverviewRequest) -> MemoryOverviewReply`. Read only: the memory files of each project and agent, read from the sealed state.
+    func memoryOverview(
+        request: Data,
+        reply: @escaping @Sendable (_ overview: Data?, _ error: Data?) -> Void
+    )
+
+    /// `readMemoryFile(ReadMemoryFileRequest) -> MemoryFileReply`. Read only, cut at `MemoryLimits.maxTextBytes`.
+    func readMemoryFile(
+        request: Data,
+        reply: @escaping @Sendable (_ file: Data?, _ error: Data?) -> Void
+    )
+
+    /// `memoryLinks(MemoryLinksRequest) -> MemoryLinksReply`. Read only.
+    func memoryLinks(
+        request: Data,
+        reply: @escaping @Sendable (_ links: Data?, _ error: Data?) -> Void
+    )
+
+    /// `setMemoryLink(SetMemoryLinkRequest) -> MemoryLinkDone`. A link between projects needs every project confirmed.
+    func setMemoryLink(
+        request: Data,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
+
+    /// `memoryProposals(MemoryProposalsRequest) -> MemoryProposalsReply`. Read only.
+    func memoryProposals(
+        request: Data,
+        reply: @escaping @Sendable (_ proposals: Data?, _ error: Data?) -> Void
+    )
+
+    /// `decideMemoryProposal(DecideMemoryProposalRequest) -> MemoryProposalDone`. Nothing changes a notebook without this call.
+    func decideMemoryProposal(
+        request: Data,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

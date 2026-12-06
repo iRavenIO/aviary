@@ -54,7 +54,13 @@ final class World: Sendable {
         context: AgentDefinition.Context? = nil, mcpFolder: String? = nil,
         hookSets: [String: Data] = [:], contextApply: (any RunContextApplying)? = nil,
         promptArgs: [String]? = nil, modelPick: (any RunModelPicking)? = nil,
-        hostMcpRead: (@Sendable () -> HostMcpRead)? = nil
+        hostMcpRead: (@Sendable () -> HostMcpRead)? = nil,
+        memoryNotebook: (
+            @Sendable (String, String) async -> (
+                notebook: (text: String, cut: Bool)?, note: String?
+            )
+        )? = nil,
+        memoryOffer: (@Sendable (RunID, String, String) async -> [String])? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -100,6 +106,9 @@ final class World: Sendable {
         parts.modelPick = modelPick
         // Amendment C71: the Mac's MCP files, from fixtures.
         if let hostMcpRead { parts.hostMcpRead = hostMcpRead }
+        // Design C72: the notebook of the pair's memory links.
+        if let memoryNotebook { parts.memoryNotebook = memoryNotebook }
+        if let memoryOffer { parts.memoryOffer = memoryOffer }
         coordinator = RunCoordinator(parts: parts)
     }
 

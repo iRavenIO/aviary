@@ -458,6 +458,24 @@ enum LiveServeServices {
                 claudeUserFile: mcpHome + "/.claude.json",
                 codexFile: mcpHome + "/.codex/config.toml")
         }
+        // Design C72: the read-only notebook copy of a linked pair at a run's start.
+        let memoryRoot = setup.folder.root.path
+        let memoryNotebooks = MemoryNotebookStore(storageRoot: memoryRoot)
+        standbyParts.memoryNotebook = { projectId, agentId in
+            await LiveMemory.notebook(
+                database: database, notebooks: memoryNotebooks, projectId: projectId,
+                agentId: agentId)
+        }
+        // Design C72: at a run's end the saved memory of a linked pair becomes proposals.
+        let offerReader = AgentStateMemoryReader(store: AgentStateStore(storageRoot: memoryRoot))
+        let offerProposals = MemoryProposals(
+            database: database, notebooks: memoryNotebooks, now: { Date().epochMicroseconds })
+        standbyParts.memoryOffer = { runId, projectId, agentId in
+            await LiveMemory.offer(
+                database: database, reader: offerReader, proposals: offerProposals,
+                places: (try? resources.definition(agentId)).map(MemoryAgentPlaces.from),
+                runId: runId, projectId: projectId, agentId: agentId)
+        }
         let coordinator = RunCoordinator(parts: standbyParts)
 
         let adviceSizeRange: @Sendable (String) -> ClosedRange<Int>? = { id in
@@ -646,6 +664,11 @@ enum LiveServeServices {
                 await live.close()
             })
         services.goldenImages = goldenImages
+        // Design C72. Spec is silent: the overview lists the bundled agents only.
+        services.memory = LiveMemory(
+            database: database, dataRoot: memoryRoot, agentIds: V1Defaults.bundledAgentIDs,
+            places: { id in (try? resources.definition(id)).map(MemoryAgentPlaces.from) },
+            now: { Date().epochMicroseconds })
         return services
     }
 }

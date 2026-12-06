@@ -18,7 +18,7 @@ public struct Migration: Sendable, Equatable {
 /// database is.
 ///
 /// Ruling Q2 (ADR 0006): no migration from schemas older than v1. Migration 2 (M3 G14) adds
-/// two columns to `credentials`. Migration 3 (M5 wave 6) adds a title and a pin to `runs`. Migration 4 adds `file_versions`. Migration 5 adds `resumeOf` and `agentSessionId` to `runs`. Migration 6 adds a run's measured size and the time of its clean-up. Migration 7 adds the event kind `advisor`. Migration 8 adds custom images and the image choice per project and agent. Migration 9 adds an index on the kind and time of events. A database
+/// two columns to `credentials`. Migration 3 (M5 wave 6) adds a title and a pin to `runs`. Migration 4 adds `file_versions`. Migration 5 adds `resumeOf` and `agentSessionId` to `runs`. Migration 6 adds a run's measured size and the time of its clean-up. Migration 7 adds the event kind `advisor`. Migration 8 adds custom images and the image choice per project and agent. Migration 9 adds an index on the kind and time of events. Migration 10 adds memory links and memory proposals. A database
 /// whose `user_version` is newer than the code is refused and never written to.
 public enum Migrations {
     /// Every migration of this build, in order. `Migration0001.sql` is the single source of the
@@ -33,6 +33,7 @@ public enum Migrations {
         Migration(version: Migration0007.version, sql: Migration0007.sql),
         Migration(version: Migration0008.version, sql: Migration0008.sql),
         Migration(version: Migration0009.version, sql: Migration0009.sql),
+        Migration(version: Migration0010.version, sql: Migration0010.sql),
     ]
 
     /// The file name of the copy made before a migration: `aviary.sqlite.v<n>.bak`, where `n`
