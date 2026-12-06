@@ -79,5 +79,7 @@ The full mapping is in [ADR 0001](docs/adr/0001-product-name-aviary.md).
 
 ## Licence
 
-PolyForm Noncommercial 1.0.0, see `LICENSE`. Personal and other noncommercial use is allowed;
-commercial use is not.
+Aviary is source-available under the Functional Source License 1.1 with an Apache 2.0 future
+licence (SPDX: FSL-1.1-Apache-2.0), see `LICENSE`. Any use other than a competing use is
+allowed. Each version also becomes available under the Apache License 2.0 two years after its
+release.
