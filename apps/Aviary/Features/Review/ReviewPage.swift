@@ -35,6 +35,7 @@ struct ReviewPage: View {
             ScrollView { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .toast(undoFailure ?? (serviceReachable ? list.errorLine : nil))
         .task(id: model.runs) { await list.refresh(runs: model.runs) }
         // A slow timer: Apply, Undo and Discard change no run. The task ends when the page goes.
         // `refresh` keeps the earlier rows until it has the new ones, so the list does not flicker.
@@ -67,12 +68,6 @@ struct ReviewPage: View {
                 .pageCard()
             } else if !list.items.isEmpty {
                 StatTileRow(tiles)
-            }
-            if serviceReachable, let line = list.errorLine {
-                ResultLine(text: line, tone: .failure)
-            }
-            if let undoFailure {
-                ResultLine(text: undoFailure, tone: .failure)
             }
             // C64, point 15: the runs still going, with their changes so far, above the rest.
             if !list.live.isEmpty {

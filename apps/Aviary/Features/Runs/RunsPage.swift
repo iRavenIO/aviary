@@ -62,11 +62,6 @@ struct RunsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-            if let error = model.actionError {
-                Text(error)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.errorWord)
-            }
             GeometryReader { geometry in
                 columns(width: geometry.size.width)
                     .onChange(of: geometry.size.width >= RunsLayout.bothSidesWidth, initial: true) {
@@ -78,6 +73,7 @@ struct RunsPage: View {
         }
         .environment(rightPanel)
         .padding(Tokens.Spacing.contentPadding)
+        .toast(model.actionError)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: runListShown) { _, shown in
             if shown { narrowKeeps = .runList }

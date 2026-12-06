@@ -20,6 +20,7 @@ struct ImagesPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .toast(model.actionError)
         .task { await model.golden.load() }
         .sheet(item: sessionBinding) { session in
             ImageSessionSheet(golden: model.golden, session: session)
@@ -40,10 +41,6 @@ struct ImagesPage: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.cardGap) {
             PageTitleRow("Images", subtitle: subtitle)
                 .padding(.bottom, Tokens.Spacing.s)
-            // Ruling G9: an action ends with one line that says what happened.
-            if let error = model.actionError {
-                ResultLine(text: error, tone: .failure)
-            }
             if showsEmptyState {
                 emptyState
             } else {

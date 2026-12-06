@@ -36,6 +36,7 @@ struct ContextPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .toast(serviceReachable ? model.errorText : nil)
         .task { await model.refresh() }
     }
 
@@ -49,9 +50,6 @@ struct ContextPage: View {
             .padding(.bottom, Tokens.Spacing.s)
             ways
             if !projects.isEmpty { scope }
-            if serviceReachable, let error = model.errorText {
-                ResultLine(text: error, tone: .failure)
-            }
             list
         }
         .pageColumn()

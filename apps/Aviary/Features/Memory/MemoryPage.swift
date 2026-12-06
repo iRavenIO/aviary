@@ -36,6 +36,7 @@ struct MemoryPage: View {
             ScrollView { content }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .toast(model.staleText ?? (serviceReachable ? model.errorText : nil))
         .task { await model.refresh() }
         .confirmationDialog(
             "Remove this link?", isPresented: removing, titleVisibility: .visible,
@@ -67,12 +68,6 @@ struct MemoryPage: View {
                 .avStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let stale = model.staleText {
-                ResultLine(text: stale, tone: .failure)
-            }
-            if serviceReachable, let error = model.errorText {
-                ResultLine(text: error, tone: .failure)
-            }
             if let preview = model.preview { MemoryPreviewCard(preview: preview, model: model) }
             if model.isEmpty {
                 if model.isLoading || !model.hasLoaded {

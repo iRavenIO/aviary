@@ -2052,3 +2052,12 @@ recorded events, and the panel render.
 5. A long run scrolls smoothly in both tabs.
 
 Not verified: smoothness on a very long real run; tests check the paging rules only.
+
+## 42. Failures show as a toast (6 December 2026)
+
+1. Stop the daemon, then open Runs and try an action. Expected: no red line at the top of the
+   page; a small box rises from the bottom with the message and goes away after about 4
+   seconds. A click closes it sooner.
+2. The same on Review, Memory, Context and Images.
+
+Not verified by hand: the motion itself; the tests check that the pages still build and draw.
