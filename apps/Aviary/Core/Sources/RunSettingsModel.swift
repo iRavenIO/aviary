@@ -724,7 +724,10 @@ public final class RunSettingsModel {
         case .networkMode:
             return .picker(
                 options: SessionSettingsText.networkModes.map {
-                    RunSettingOption(id: $0.rawValue, title: SessionSettingsText.networkMode($0))
+                    RunSettingOption(
+                        id: $0.rawValue,
+                        title: SessionSettingsText.networkModeOption(
+                            $0, agent: SessionSettingsText.agentName(id: agentId)))
                 },
                 selection: current ?? "")
         case .vmCpus, .vmMemory:

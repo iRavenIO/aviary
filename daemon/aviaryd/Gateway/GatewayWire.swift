@@ -169,6 +169,8 @@ public enum GatewayHelper: String, Sendable, CaseIterable, Hashable {
 public enum GatewayMode: String, Sendable, Equatable {
     case allowlist
     case open
+    /// Amendment C65: only the agent's own rules hold, and the DNS answers only their hosts.
+    case blocked
 }
 
 /// One network rule, the Go `wire.Rule` (spec 10.4). aviaryd fills every default before it
@@ -240,11 +242,18 @@ public struct GatewayStart: Sendable, Equatable {
     /// The host names and patterns the netstack answers for.
     public var names: [String]
     public var policy: GatewayPolicy
+    /// The ids of the agent's own rules in `policy.rules` (amendment C65). Mode `blocked` lets
+    /// only these match. Sent only when not empty.
+    public var agentRuleIds: [String]
 
-    public init(mode: GatewayMode, names: [String] = [], policy: GatewayPolicy = GatewayPolicy()) {
+    public init(
+        mode: GatewayMode, names: [String] = [], policy: GatewayPolicy = GatewayPolicy(),
+        agentRuleIds: [String] = []
+    ) {
         self.mode = mode
         self.names = names
         self.policy = policy
+        self.agentRuleIds = agentRuleIds
     }
 }
 
@@ -535,7 +544,13 @@ extension GatewayWire {
             sink.strings(start.policy.allowPrivate)
             sink.raw(",\"bypass\":")
             sink.strings(start.policy.bypass)
-            sink.raw("}}")
+            sink.raw("}")
+            // Amendment C65: optional on the wire, so a start without agent rules is unchanged.
+            if !start.agentRuleIds.isEmpty {
+                sink.raw(",\"agentRuleIds\":")
+                sink.strings(start.agentRuleIds)
+            }
+            sink.raw("}")
         case .injectorConfig(let config):
             sink.raw("{\"credentials\":[")
             for (index, credential) in config.credentials.enumerated() {
@@ -722,6 +737,16 @@ enum ControlCheck {
                 try hostPattern("names[\(index)]", name)
             }
             try policy(start.policy)
+            // Amendment C65, as the Go `checkAgentRuleIDs`: each id is valid, once, and names a
+            // rule of the policy.
+            try list("agentRuleIds", start.agentRuleIds.count, GatewayWire.maxRules)
+            let held = Set(start.policy.rules.map(\.id))
+            var seenIds = Set<String>()
+            for (index, id) in start.agentRuleIds.enumerated() {
+                let field = "agentRuleIds[\(index)]"
+                guard held.contains(id) else { throw invalid(field, "names no rule of the policy") }
+                guard seenIds.insert(id).inserted else { throw invalid(field, "duplicate rule id") }
+            }
         case .injectorConfig(let config):
             try list("credentials", config.credentials.count, GatewayWire.maxCredentials)
             var slots = Set<String>()

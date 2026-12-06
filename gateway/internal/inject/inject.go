@@ -441,6 +441,7 @@ func policyFromStart(m wire.Start, allow []netip.Prefix) (policy.Policy, error) 
 		p.Rules = append(p.Rules, ruleFromWire(r))
 	}
 	p.Deny = append([]string(nil), m.Policy.Deny...)
+	p.AgentRuleIDs = append([]string(nil), m.AgentRuleIDs...)
 	fromStart, err := netcheck.ParseAllowPrivate(m.Policy.AllowPrivate)
 	if err != nil || !slices.Equal(fromStart, allow) {
 		return policy.Policy{}, fmt.Errorf("%w: policy.allowPrivate differs from the injector config", ErrControlFrame)
@@ -507,6 +508,11 @@ func (s *Server) addRule(r wire.Rule) {
 		s.refuseRule(old, r, slotName)
 		return
 	}
+	// Amendment C65: no Allow while the mode is blocked, as in av-proxy.
+	if old.pol.Mode == policy.ModeBlocked {
+		s.log.Error("allow-rule refused", "reason", "the network mode is blocked", "rule", r.ID)
+		return
+	}
 	// A rule never replaces one (review C-1), as in av-proxy.
 	for _, have := range old.pol.Rules {
 		if have.ID == r.ID {
@@ -567,6 +573,10 @@ func (s *Server) setMode(m wire.SetMode) error {
 	next := old.pol
 	next.Mode = policy.Mode(m.Mode)
 	next.Rules = rules
+	next.AgentRuleIDs = make([]string, 0, len(m.AgentRules))
+	for _, r := range m.AgentRules {
+		next.AgentRuleIDs = append(next.AgentRuleIDs, r.ID)
+	}
 	s.st.Store(&state{pol: next, slotHost: old.slotHost, added: old.added})
 	s.log.Info("mode changed", "mode", m.Mode)
 	return nil

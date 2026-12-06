@@ -19,11 +19,22 @@ import (
 // Mode is run.network.mode.
 type Mode string
 
-// The two modes of spec 10.4.
+// The modes of spec 10.4 and amendment C65.
 const (
 	ModeAllowlist Mode = "allowlist"
 	ModeOpen      Mode = "open"
+	// ModeBlocked (amendment C65) is the allowlist cut down to the agent's own
+	// rules: only a rule whose id is in Policy.AgentRuleIDs may match. User
+	// and project rules, rules added during the run and the bypass list do
+	// not hold while it is in force; they stay in the policy, so leaving it
+	// restores them.
+	ModeBlocked Mode = "blocked"
 )
+
+// ValidMode reports whether m is one of the modes this package decides with.
+func ValidMode(m Mode) bool {
+	return m == ModeAllowlist || m == ModeOpen || m == ModeBlocked
+}
 
 // Rule protocols of spec 10.4.
 const (
@@ -95,6 +106,33 @@ type Policy struct {
 	// opens only the plain form of an address, never an IPv4 address carried
 	// inside an IPv6 one.
 	AllowPrivate []netip.Prefix
+	// AgentRuleIDs are the ids of the run's agent rules (amendment C65). Only
+	// ModeBlocked reads them; in the other modes they change nothing. It is
+	// never written after the policy is made, so copies may share it.
+	AgentRuleIDs []string
+}
+
+// Effective returns the policy Decide applies. For ModeBlocked it is the
+// allowlist with only the rules whose id is in AgentRuleIDs; any other policy
+// is returned as it is. A blocked policy with no agent rule ids allows
+// nothing, so a missing list fails closed.
+func (p Policy) Effective() Policy {
+	if p.Mode != ModeBlocked {
+		return p
+	}
+	ids := make(map[string]bool, len(p.AgentRuleIDs))
+	for _, id := range p.AgentRuleIDs {
+		ids[id] = true
+	}
+	out := p
+	out.Mode = ModeAllowlist
+	out.Rules = make([]Rule, 0, len(p.AgentRuleIDs))
+	for _, r := range p.Rules {
+		if ids[r.ID] {
+			out.Rules = append(out.Rules, r)
+		}
+	}
+	return out
 }
 
 // Request is the request as the proxy read it after strict validation.
@@ -185,9 +223,11 @@ func isMethodToken(m string) bool {
 // Decide returns whether the request may go out. It fails closed: anything
 // it cannot read is blocked.
 func Decide(p Policy, req Request) Decision {
-	if p.Mode != ModeAllowlist && p.Mode != ModeOpen {
+	if !ValidMode(p.Mode) {
 		return block(ReasonInvalidMode, string(p.Mode))
 	}
+	blocked := p.Mode == ModeBlocked
+	p = p.Effective()
 	deny := make([]hostPattern, 0, len(p.Deny))
 	for _, d := range p.Deny {
 		hp, err := parseHostPattern(d)
@@ -322,6 +362,9 @@ func Decide(p Policy, req Request) Decision {
 	}
 	if nearMiss == ReasonNoRule {
 		detail = ""
+		if blocked {
+			detail = "blocked mode: only the agent's own service"
+		}
 	}
 	d := block(nearMiss, detail)
 	d.Host = host
@@ -454,7 +497,9 @@ func ReplaceRules(old, repl []Rule, keep map[string]bool) ([]Rule, error) {
 // rule names it on that port. It ignores methods and paths, which belong to
 // single requests, and it is read as if the mode were allowlist. Anything it
 // cannot read is false, so a caller that closes on false closes on doubt.
+// In ModeBlocked only the agent's rules count (Policy.Effective).
 func HostMayBeAllowed(p Policy, scheme, rawHost string, port int) bool {
+	p = p.Effective()
 	host, addr, err := CanonicalHost(rawHost)
 	if err != nil || addr.IsValid() || isBlockedName(host) {
 		return false
@@ -494,12 +539,41 @@ func HostMayBeAllowed(p Policy, scheme, rawHost string, port int) bool {
 	return false
 }
 
+// HostNamed reports whether a rule of the effective policy names host, on any
+// port. In ModeOpen every valid name is named. The DNS of av-netstack answers
+// only these names while the mode is blocked (amendment C65). Anything it
+// cannot read is false.
+func HostNamed(p Policy, rawHost string) bool {
+	if !ValidMode(p.Mode) {
+		return false
+	}
+	host, addr, err := CanonicalHost(rawHost)
+	if err != nil || addr.IsValid() {
+		return false
+	}
+	p = p.Effective()
+	if p.Mode == ModeOpen {
+		return true
+	}
+	for i := range p.Rules {
+		r := &p.Rules[i]
+		if r.Protocol != "" && r.Protocol != ProtocolHTTP {
+			continue
+		}
+		hp, err := parseHostPattern(r.Host)
+		if err == nil && hp.matchRule(host) {
+			return true
+		}
+	}
+	return false
+}
+
 // Validate reports every part of the policy that Decide cannot read. Decide
 // fails closed on these; a caller can show them when the policy is loaded.
 func Validate(p Policy) []error {
 	var out []error
-	if p.Mode != ModeAllowlist && p.Mode != ModeOpen {
-		out = append(out, fmt.Errorf("mode %q is not allowlist or open", p.Mode))
+	if !ValidMode(p.Mode) {
+		out = append(out, fmt.Errorf("mode %q is not allowlist, open or blocked", p.Mode))
 	}
 	for _, d := range p.Deny {
 		if _, err := parseHostPattern(d); err != nil {

@@ -2,7 +2,7 @@
 // rulings G3 and G4).
 //
 // Every A query for a valid name gets a synthetic address from a private
-// pool, in both network modes, also for a name that is always blocked: the
+// pool, in modes allowlist and open, also for a name that is always blocked: the
 // refusal happens later, in av-proxy. AAAA gets an empty answer, since the VM
 // has no IPv6. Every other query type gets an empty answer too, and the
 // caller records it. No query ever leaves the host: this package has no
@@ -12,6 +12,9 @@
 // run. It is bounded; when it is full an A query for a new name gets
 // SERVFAIL, which the caller counts and records (review B1-3), and an address
 // is never given to a second name.
+//
+// In mode blocked (amendment C65) only the names of the agent's own rules
+// are answered; every other name gets NXDOMAIN (Gate.Restrict).
 //
 // NXDOMAIN is kept for a name that is not a valid host name (ruling G4,
 // review B1-4): an underscore, an address written as a name, a numeric last
@@ -26,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/miekg/dns"
@@ -71,6 +75,7 @@ const (
 	ReasonFormat          = "DNS query with other than one question of class IN"
 	ReasonNoIPv6          = "AAAA answered empty: the VM has no IPv6"
 	ReasonTableFull       = "name table full: SERVFAIL for a new name"
+	ReasonBlockedMode     = "name refused: the network mode is blocked"
 	reasonTypeEmptyPrefix = "query type "
 	reasonTypeEmptySuffix = " answered empty: not resolved in this version"
 )
@@ -190,6 +195,22 @@ func (l *Limiter) Allow() bool {
 type Gate struct {
 	Table   *Table
 	Limiter *Limiter
+	// only, when set, is the policy whose names alone are answered (mode
+	// blocked, amendment C65). Nil answers every valid name.
+	only atomic.Pointer[policy.Policy]
+}
+
+// Restrict makes the gate answer only the names p names (policy.HostNamed),
+// with NXDOMAIN for every other name. Nil lifts the restriction. A policy
+// whose mode is not valid answers no name, so a bad restriction fails closed.
+// It is safe to call while queries are answered.
+func (g *Gate) Restrict(p *policy.Policy) {
+	if p == nil {
+		g.only.Store(nil)
+		return
+	}
+	c := *p
+	g.only.Store(&c)
 }
 
 // New returns a gate with the limits of this package.
@@ -264,6 +285,11 @@ func (g *Gate) Answer(query []byte, tr Transport) Outcome {
 		if !ok {
 			resp.Rcode = dns.RcodeNameError
 			out.Refused, out.Reason = true, ReasonNameRefused
+			break
+		}
+		if only := g.only.Load(); only != nil && !policy.HostNamed(*only, name) {
+			resp.Rcode = dns.RcodeNameError
+			out.Refused, out.Reason = true, ReasonBlockedMode
 			break
 		}
 		out.Name = name

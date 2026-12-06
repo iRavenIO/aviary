@@ -376,6 +376,7 @@ func policyFromStart(m wire.Start) (*policy.Policy, error) {
 		p.Rules = append(p.Rules, ruleFromWire(r))
 	}
 	p.Deny = append([]string(nil), m.Policy.Deny...)
+	p.AgentRuleIDs = append([]string(nil), m.AgentRuleIDs...)
 	for _, c := range m.Policy.AllowPrivate {
 		pr, err := netip.ParsePrefix(c)
 		if err != nil {
@@ -404,6 +405,12 @@ func ruleFromWire(r wire.Rule) policy.Rule {
 // such a rule before it sends it; this is the second check.
 func (s *Server) addRule(r wire.Rule) {
 	old := s.pol.Load()
+	// Amendment C65: no Allow while the mode is blocked. aviaryd refuses it
+	// first; this is the second check.
+	if old.Mode == policy.ModeBlocked {
+		s.log.Error("allow-rule refused", "reason", "the network mode is blocked", "rule", r.ID)
+		return
+	}
 	for _, have := range old.Rules {
 		if have.ID == r.ID {
 			s.log.Error("allow-rule refused", "reason", "the id is in use", "rule", r.ID)
@@ -484,7 +491,8 @@ func (s *Server) removeRule(id string) {
 // In one swap of a copy of the policy it sets the mode and puts the agent's
 // rules for that mode in the place of those it has, so the next request is
 // decided as at a start in that mode; rules added during the run and the
-// other start rules stay. The same mode is a no-op. A switch to allowlist
+// other start rules stay. The same mode is a no-op. A switch to allowlist or
+// blocked (amendment C65)
 // closes each open stream that the new policy could not let through, and any
 // stream it cannot place, including one whose exchange in flight the policy
 // refuses; a switch to open closes nothing. An error means the message is
@@ -511,24 +519,37 @@ func (s *Server) setMode(m wire.SetMode) error {
 	next := *old
 	next.Mode = policy.Mode(m.Mode)
 	next.Rules = rules
+	next.AgentRuleIDs = agentRuleIDs(m.AgentRules)
 	s.pol.Store(&next)
 	s.log.Info("mode changed", "mode", m.Mode)
-	if m.Mode != wire.ModeAllowlist {
+	if m.Mode != wire.ModeAllowlist && m.Mode != wire.ModeBlocked {
 		return nil
 	}
 	s.mu.Lock()
 	var doomed []*stream
 	for st := range s.streams {
-		if !st.allowedBy(next) {
+		// A bypass stream is decided once, so it closes when the new policy
+		// refuses its name: in mode blocked every one (amendment C65).
+		if !st.allowedBy(next) || (st.isBypass() && BypassRefusal(next, st.h.Name) != "") {
 			doomed = append(doomed, st)
 		}
 	}
 	s.mu.Unlock()
 	for _, st := range doomed {
-		st.end(wire.StatusReset, "closed by a switch to the allowlist")
+		st.end(wire.StatusReset, "closed by a switch to mode "+m.Mode)
 		_ = st.raw.Close()
 	}
 	return nil
+}
+
+// agentRuleIDs returns the ids of the agent's rules of a set-mode message, in
+// order. They are the only rules mode blocked lets match (amendment C65).
+func agentRuleIDs(rules []wire.Rule) []string {
+	ids := make([]string, 0, len(rules))
+	for _, r := range rules {
+		ids = append(ids, r.ID)
+	}
+	return ids
 }
 
 func (s *Server) policy() policy.Policy { return *s.pol.Load() }

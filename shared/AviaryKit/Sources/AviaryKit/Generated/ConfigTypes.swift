@@ -775,6 +775,7 @@ public struct ConfigImage: Codable, Sendable, Equatable, Hashable {
 public enum ConfigNetworkMode: String, Codable, Sendable, Equatable, Hashable, CaseIterable {
     case allowlist
     case open
+    case blocked
 }
 
 /// A Project file, ~/.aviary/projects/<project-id>/config.yaml. Its run section and every
@@ -1381,7 +1382,7 @@ public enum ConfigKeyTable {
             path: "run.agent.skipPermissions",
             keyClass: .run,
             levels: [.agent, .project],
-            defaultValue: false,
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2000,7 +2001,7 @@ public enum ConfigKeyTable {
             path: "run.agent.skipPermissions",
             keyClass: .run,
             levels: [.agent, .project],
-            defaultValue: false,
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2528,7 +2529,7 @@ public enum ConfigKeyTable {
             path: "agents.*.run.agent.skipPermissions",
             keyClass: .run,
             levels: [.agent, .project],
-            defaultValue: false,
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -3143,7 +3144,7 @@ public enum ConfigKeyTable {
             path: "run.agent.skipPermissions",
             keyClass: .run,
             levels: [.agent, .project],
-            defaultValue: false,
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(

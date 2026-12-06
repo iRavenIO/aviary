@@ -14,7 +14,7 @@ run.filesystem.mode | G A P R | "isolated" | isolated, direct (isolated) | Secti
 run.filesystem.direct.snapshot | G - P - | true | Boolean (true) | Start snapshot, section 9.12
 run.filesystem.vmLocal | G - P - | ["node_modules", ".venv", "venv", "target", ".gradle", "DerivedData", "__pycache__", ".pytest_cache"] | Folder names (section 9.4 list) | Replaces the list [reading: the default is the 9.4 list]
 run.guest.user | G A P R | "agent" | agent, root or a name in image.users (agent) | Linux only for values other than agent (OD-3)
-run.network.mode | G A P R | "allowlist" | allowlist, open (allowlist) | Section 10.4
+run.network.mode | G A P R | "allowlist" | allowlist, open, blocked (allowlist) | Section 10.4; blocked by amendment C65 [reading]
 run.network.allow | G A P R | - | Rules (section 10.4) | Union; R adds with --allow host[:port]
 run.network.disable | - A P - | - | Rule ids | Union; can't drop the agent definition's own rules
 run.network.deny | G A P R | [] | Host patterns (empty) | Union; applies in both modes
@@ -35,7 +35,7 @@ run.vm.cpus | G A P R | - | Integer | Override the profile's values
 run.vm.memory | G A P R | - | Size such as 16GB | Override the profile's values
 run.env | - A P R | - | Map of names to strings | Merged; never secrets, which belong in credential slots
 run.agent.args | - A P R | - | List of strings | Added before the user's own arguments
-run.agent.skipPermissions | - A P - | false | Boolean (false) | Section 12.1
+run.agent.skipPermissions | - A P - | true | Boolean (true) | Section 12.1; default true by amendment C66 [reading]
 run.agent.importSettings | - A P - | false | Boolean (false) | Section 12.1
 run.security.exclude | G - P - | - | Patterns | Union, added to the built-in list
 run.image.version | - - - R | - | An image version number | Pins a retained Ready version (--image v3)

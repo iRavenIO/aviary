@@ -265,7 +265,8 @@ import Testing
     static let runChanges: [RunChange] = [
         run("run.agent.args", ["--verbose"]),
         refused("run.agent.importSettings", true),
-        run("run.agent.skipPermissions", true),
+        // The default is true (amendment C66), so the change is false.
+        run("run.agent.skipPermissions", false),
         run("run.agent.model", "opus"),
         run("run.agent.effort", "high"),
         // Amendment C46: the MCP allowlist reaches the run, never the image key.

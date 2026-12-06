@@ -31,9 +31,11 @@ public enum FilesystemMode: String, Sendable, Codable, CaseIterable {
     case isolated, direct
 }
 
-/// Spec 7.2, `run.network.mode`.
+/// Spec 7.2, `run.network.mode`. `blocked` (amendment C65, protocol 29) lets the agent reach
+/// only its own model service: only the agent's own rules hold, and the DNS answers only their
+/// hosts.
 public enum NetworkMode: String, Sendable, Codable, CaseIterable {
-    case allowlist, open
+    case allowlist, open, blocked
 }
 
 /// Spec 7.2, `run.changes.apply`. `automatic` is deferred in v1 but kept in the model.

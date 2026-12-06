@@ -693,10 +693,22 @@ public struct RunNetworkPlan: Sendable, Equatable {
         let bypass = network.tlsPassthrough ?? []
         try BypassList.refuseRules(bypass, rules: rules + modeRules.allowlist + modeRules.open)
         return RunNetworkPlan(
-            mode: network.mode == .open ? .open : .allowlist, rules: rules,
+            mode: Self.gatewayMode(network.mode), rules: rules,
             deny: network.deny ?? [], allowPrivate: network.allowPrivate ?? [], slots: slots,
             modeRules: modeRules, blockAddresses: network.blockAddresses ?? [],
             blockCountries: network.blockCountries ?? [], bypass: bypass)
+    }
+}
+
+extension RunNetworkPlan {
+    /// The gateway's mode for `run.network.mode`; absent is `allowlist`. `blocked` is amendment
+    /// C65.
+    static func gatewayMode(_ mode: ConfigNetworkMode?) -> GatewayMode {
+        switch mode {
+        case .open: .open
+        case .blocked: .blocked
+        case .allowlist, nil: .allowlist
+        }
     }
 }
 

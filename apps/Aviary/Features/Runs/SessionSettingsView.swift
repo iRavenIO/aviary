@@ -198,7 +198,7 @@ struct SessionSettingsView: View {
         let runSummary = ["Profile", "Files"].compactMap(value).joined(separator: " \u{00B7} ")
         let mode = SessionSettingsText.networkMode(policy.networkMode)
         let networkSummary =
-            policy.networkMode == .open
+            policy.networkMode != .allowlist
             ? mode : "\(mode) \u{00B7} \(ruleCount) \(ruleCount == 1 ? "rule" : "rules")"
         return [
             SettingsGroup(title: runGroup, summary: runSummary, keys: runKeys),
@@ -228,7 +228,8 @@ struct SessionSettingsView: View {
         } else if model.canSetPermissions {
             out[SessionSettingsText.permissionsKey] =
                 SessionSettingsText.permissionsHelp + "\n"
-                + SessionSettingsText.permissionsNextStart
+                + SessionSettingsModel.permissionFacts(
+                    started: model.startPermissionMode, next: policy.agentPermissionMode)
         }
         return out
     }
@@ -238,7 +239,11 @@ struct SessionSettingsView: View {
         if model.canSwitchNetwork {
             out[SessionSettingsText.networkKey] = SettingsPicker(
                 options: SessionSettingsText.networkModes.map {
-                    ($0.rawValue, SessionSettingsText.networkMode($0))
+                    (
+                        $0.rawValue,
+                        SessionSettingsText.networkModeOption(
+                            $0, agent: SessionSettingsText.agentName(id: model.agentId))
+                    )
                 },
                 selection: policy.networkMode.rawValue,
                 onPick: { id in

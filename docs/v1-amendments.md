@@ -1458,3 +1458,36 @@ either path.
   moving the map (point 13).
 
 Live sets in Review are added here when they are built.
+
+### C65. A third network mode, `blocked` (spec 10.3, 10.6; rulings E44, C12; first test, point 7)
+
+`run.network.mode` takes `blocked` beside `allowlist` and `open`. In `blocked` the VM reaches
+only the service hosts of the run's own agent: the agent's built-in rules. Every other host is
+refused, also through CONNECT, a raw tunnel of the bypass list, a rule of the project, and DNS
+(other names get no answer). An Allow given while the run is blocked is refused. A switch to
+`blocked` closes every open connection the agent's rules do not allow, and every raw tunnel.
+A switch that fails closes the gateway; it never falls back to a wider mode. An agent with no
+rules reaches nothing.
+
+The app's picker says "Blocked: only <agent>'s own service", and the CLI takes `--net blocked`.
+The mode can be changed during a run, as the other two.
+
+The XPC protocol is now 29. A payload of protocol 28 still decodes, and an unknown mode is
+refused in a request. The guest protocol and the storage schema do not change.
+
+Reason: the owner wants a run that can talk to its model and to nothing else.
+
+Reviewed before the commit (read only): no path to another host was found. Not exercised: a
+real VM.
+
+### C66. "Allow all" is the default permission mode, and a run records the mode it started with (spec 7.9; first test, point 8; owner's answer of 6 December 2026)
+
+`run.agent.skipPermissions` is true by default. The sandbox is the boundary, so the agent does
+not ask for each action unless the person turns that on. A run records the permission mode it
+started with, and the session panel shows it as "Started with", beside "Next start".
+
+The live sync with the agent's own mode (shift+tab in the agent changes the panel, and the
+panel changes the agent) is not built yet. It needs three facts from a real agent in a VM:
+whether the hook input names the permission mode, how shift+tab cycles the modes with and
+without the skip flag, and what shows that the agent is idle. This amendment is extended when
+they are known; the guest protocol stays 7 until then.

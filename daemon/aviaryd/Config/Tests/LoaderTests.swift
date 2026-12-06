@@ -293,8 +293,9 @@ import Testing
     /// The hash of the end-to-end case on a 16 GiB Mac. It changes only when the defaults, the
     /// fixtures or the canonical form change; each of those is a change to stored run records.
     /// Amendment C59 changed it: `agents.codex.enabled` is no longer overlaid to false.
+    /// Amendment C66 changed it: `run.agent.skipPermissions` defaults to true.
     static let frozenWebAppHash =
-        "23fb4f1041eaf5836edbb449a2914a4e853ee5a89aa4cf9654bac826f3e58baa"
+        "fd5d4ffa440504d1dbd94de2082503f62d47aae38293b4d9ed99813a36229095"
 
     /// CF-13, determinism half: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {

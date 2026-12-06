@@ -155,7 +155,8 @@ public enum BuiltInDefaults {
                     (
                         "agent",
                         .map([
-                            ("skipPermissions", .bool(false)),
+                            // Amendment C66: the default is Allow all (the owner's choice).
+                            ("skipPermissions", .bool(true)),
                             ("importSettings", .bool(false)),
                         ])
                     ),

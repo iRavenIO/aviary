@@ -185,10 +185,45 @@ public enum SessionSettingsText {
         switch mode {
         case .open: "Every host becomes reachable for this run."
         case .allowlist: "Open connections outside the rules are closed."
+        case .blocked:
+            "Only the agent's own service stays reachable. Every other connection is closed."
         }
     }
 
-    public static let networkModes: [NetworkMode] = [.allowlist, .open]
+    public static let networkModes: [NetworkMode] = [.allowlist, .open, .blocked]
+
+    /// The picker's title of a mode (amendment C65). Blocked names the agent when it is known,
+    /// such as "Blocked: only Claude Code's own service".
+    public static func networkModeOption(_ mode: NetworkMode, agent: String?) -> String {
+        guard mode == .blocked else { return networkMode(mode) }
+        let name = agent.map { EventRows.safe($0, limit: 40) }.flatMap { $0.isEmpty ? nil : $0 }
+        return "Blocked: only " + (name.map { $0 + "'s" } ?? "the agent's") + " own service"
+    }
+
+    /// The name of a built-in agent by its id, or nil for another agent.
+    public static func agentName(id: String?) -> String? {
+        switch id {
+        case "claude-code": "Claude Code"
+        case "codex": "Codex"
+        case "droid": "Droid"
+        default: nil
+        }
+    }
+
+    /// The permission mode the agent was started with (amendment C66), or nil for a run
+    /// recorded before it was kept.
+    public static func startedWith(_ mode: AgentPermissionMode?) -> String? {
+        mode.map { "Started with: " + agentPermissionMode($0) }
+    }
+
+    /// The permission mode the next start of the agent takes (amendment C66).
+    public static func nextStart(_ mode: AgentPermissionMode) -> String {
+        "Next start: " + agentPermissionMode(mode)
+    }
+
+    /// Why the mode shown can differ from the one the agent uses now (amendment C66).
+    public static let permissionsShiftTab =
+        "The agent can change its own mode with shift+tab in its terminal."
     /// The modes the picker offers. The daemon takes no `acceptEdits` (nothing backs it), so it
     /// is only shown when a reply carries it.
     public static let permissionModes: [AgentPermissionMode] = [.ask, .skip]
@@ -202,6 +237,7 @@ public enum SessionSettingsText {
         switch mode {
         case .allowlist: "Allowlist"
         case .open: "Open"
+        case .blocked: "Blocked"
         }
     }
 
@@ -349,11 +385,31 @@ public final class SessionSettingsModel {
     /// keeps the daemon's list.
     public init(
         client: any RunPolicyClient, runId: String,
-        catalog: AgentModelCatalog? = AgentModelCatalog.shared
+        catalog: AgentModelCatalog? = AgentModelCatalog.shared,
+        agentId: String? = nil, startPermissionMode: AgentPermissionMode? = nil
     ) {
         self.client = client
         self.runId = runId
         self.catalog = catalog
+        self.agentId = agentId
+        self.startPermissionMode = startPermissionMode
+    }
+
+    /// The run's agent, for the Blocked option's title (amendment C65).
+    @ObservationIgnored public let agentId: String?
+    /// The permission mode the agent was started with (amendment C66); nil for an old run.
+    public var startPermissionMode: AgentPermissionMode?
+
+    /// The two permission facts the panel shows (amendment C66): what the agent was started
+    /// with, when known, and what its next start takes, with the shift+tab note.
+    public static func permissionFacts(
+        started: AgentPermissionMode?, next: AgentPermissionMode
+    ) -> String {
+        var out: [String] = []
+        if let started = SessionSettingsText.startedWith(started) { out.append(started) }
+        out.append(SessionSettingsText.nextStart(next))
+        out.append(SessionSettingsText.permissionsShiftTab)
+        return out.joined(separator: "\n")
     }
 
     /// The list read from the agent, once it has answered; nil before.

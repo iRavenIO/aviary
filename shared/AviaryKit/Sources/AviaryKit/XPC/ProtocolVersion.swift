@@ -6,7 +6,7 @@ import Foundation
 /// `ProtocolVersion.mismatchMessage` and the person restarts Aviary.
 public enum ProtocolVersion {
     /// The version this build speaks. Raise it on any change of a method or an envelope.
-    public static let current = 28
+    public static let current = 29
 
     /// The text of spec 14.1, in Aviary's name (ADR 0001).
     public static let mismatchMessage = "Restart Aviary to finish updating"

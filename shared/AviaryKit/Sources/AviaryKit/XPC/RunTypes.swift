@@ -236,6 +236,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// mode the run started with. Nil in a reply without the key (an older daemon).
     /// Protocol 28.
     public var networkMode: NetworkMode?
+    /// The permission mode the agent started with (amendment C66), recorded at launch. It is
+    /// not the agent's live mode: the agent can change its own mode (shift+tab). Nil for a run
+    /// recorded before protocol 29, and in a reply without the key. Protocol 29.
+    public var startPermissionMode: AgentPermissionMode?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -248,8 +252,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
         ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil,
         diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
         diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil,
-        standby: Bool? = nil, resumeOf: String? = nil, networkMode: NetworkMode? = nil
+        standby: Bool? = nil, resumeOf: String? = nil, networkMode: NetworkMode? = nil,
+        startPermissionMode: AgentPermissionMode? = nil
     ) {
+        self.startPermissionMode = startPermissionMode
         self.standby = standby
         self.resumeOf = resumeOf
         self.networkMode = networkMode
@@ -277,7 +283,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
         case outputFolder, notes, ending, title, pinned
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
-        case resumeOf, networkMode
+        case resumeOf, networkMode, startPermissionMode
     }
 
     public init(from decoder: any Decoder) throws {
@@ -304,6 +310,9 @@ public struct RunSummary: Codable, Sendable, Equatable {
         resumeOf = try c.decodeIfPresent(String.self, forKey: .resumeOf)
         // A mode this version does not know reads as absent, so the summary still decodes.
         networkMode = (try? c.decodeIfPresent(NetworkMode.self, forKey: .networkMode)) ?? nil
+        // As `networkMode`: a mode this version does not know reads as absent.
+        startPermissionMode =
+            (try? c.decodeIfPresent(AgentPermissionMode.self, forKey: .startPermissionMode)) ?? nil
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

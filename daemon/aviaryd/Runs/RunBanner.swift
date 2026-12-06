@@ -55,6 +55,8 @@ public enum RunBanner {
                 parts.append("allowlist (\(count) \(count == 1 ? "rule" : "rules"))")
             case .open:
                 parts.append("open network, monitored")
+            case .blocked:
+                parts.append("blocked: only the agent's own service")
             }
         }
         switch config.changeApply {

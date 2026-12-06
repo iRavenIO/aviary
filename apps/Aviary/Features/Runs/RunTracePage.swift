@@ -97,7 +97,11 @@ struct RunTracePage: View {
         self.init(
             run: run, now: now, showsPanel: showsPanel, timeline: timeline, network: network,
             feed: feed, loader: loader,
-            settings: policyClient.map { SessionSettingsModel(client: $0, runId: run.id) },
+            settings: policyClient.map {
+                SessionSettingsModel(
+                    client: $0, runId: run.id, agentId: run.agentId,
+                    startPermissionMode: run.startPermissionMode)
+            },
             tab: tab, changesToReview: changesToReview,
             changesTab: RunChangesTabModel(
                 runId: run.id, client: changesClient, didChange: onChangesDecision),

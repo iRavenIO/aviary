@@ -12,6 +12,8 @@ import (
 const (
 	ModeAllowlist = "allowlist"
 	ModeOpen      = "open"
+	// ModeBlocked (amendment C65): only the agent's own rules hold.
+	ModeBlocked = "blocked"
 )
 
 // Rule is one network rule (spec 10.4, schemas/rule.schema.json). aviaryd
@@ -155,6 +157,11 @@ type Start struct {
 	// Names are the host names and patterns av-netstack answers for.
 	Names  []string `json:"names"`
 	Policy Policy   `json:"policy"`
+	// AgentRuleIDs are the ids of the agent's own rules in Policy.Rules
+	// (amendment C65). Mode blocked lets only these rules match. Optional: a
+	// start without it has none, and a blocked start without it allows
+	// nothing.
+	AgentRuleIDs []string `json:"agentRuleIds,omitempty"`
 }
 
 // Type returns TypeStart.
@@ -162,7 +169,10 @@ func (Start) Type() Type { return TypeStart }
 
 // Validate checks the message.
 func (m Start) Validate() error {
-	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen); err != nil {
+	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen, ModeBlocked); err != nil {
+		return err
+	}
+	if err := checkAgentRuleIDs(m.AgentRuleIDs, m.Policy.Rules); err != nil {
 		return err
 	}
 	if err := checkList("names", len(m.Names), MaxNames); err != nil {
@@ -174,6 +184,33 @@ func (m Start) Validate() error {
 		}
 	}
 	return m.Policy.validate("policy")
+}
+
+// checkAgentRuleIDs refuses a list that is too long, an id that is not a
+// valid id or repeats, and an id that names no rule of the start policy.
+func checkAgentRuleIDs(ids []string, rules []Rule) error {
+	if err := checkList("agentRuleIds", len(ids), MaxRules); err != nil {
+		return err
+	}
+	have := make(map[string]bool, len(rules))
+	for _, r := range rules {
+		have[r.ID] = true
+	}
+	seen := make(map[string]bool, len(ids))
+	for i, id := range ids {
+		f := "agentRuleIds[" + strconv.Itoa(i) + "]"
+		if err := checkIdentifier(f, id, true); err != nil {
+			return err
+		}
+		if seen[id] {
+			return invalid(f, "duplicate rule id")
+		}
+		seen[id] = true
+		if !have[id] {
+			return invalid(f, "names no rule of the policy")
+		}
+	}
+	return nil
 }
 
 // wireBody sends empty lists as [] because the decoder refuses null.
@@ -236,7 +273,7 @@ func (SetMode) Type() Type { return TypeSetMode }
 
 // Validate checks the message.
 func (m SetMode) Validate() error {
-	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen); err != nil {
+	if err := oneOf("mode", m.Mode, ModeAllowlist, ModeOpen, ModeBlocked); err != nil {
 		return err
 	}
 	if err := checkList("agentRules", len(m.AgentRules), MaxRules); err != nil {

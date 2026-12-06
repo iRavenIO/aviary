@@ -41,6 +41,7 @@ import (
 	"gitlab.com/koushamad/aviary/gateway/internal/netcheck"
 	"gitlab.com/koushamad/aviary/gateway/internal/netstack"
 	"gitlab.com/koushamad/aviary/gateway/internal/netstack/handoff"
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
@@ -213,8 +214,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	rec := netstack.NewRecorder(n.Counters(), 0)
+	dnsGate := dnsgate.New(nil)
+	restrictNames(dnsGate, start.Mode, startPolicy(start))
 	gw, err := netstack.Install(n, netstack.GatewayConfig{
-		DNS:          dnsgate.New(nil),
+		DNS:          dnsGate,
 		Proxy:        handoff.NewSender(proxy),
 		Records:      rec.Send,
 		AllowPrivate: allow,
@@ -230,7 +233,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	recDone := make(chan error, 1)
 	go func() { recDone <- rec.Run(context.Background(), records) }()
-	go func() { cancel(controlLoop(cr)) }()
+	go func() { cancel(controlLoop(cr, dnsGate)) }()
 	go func() {
 		t := time.NewTicker(countersEvery)
 		defer t.Stop()
@@ -313,7 +316,7 @@ func readStart(r *wire.Reader) (wire.Start, error) {
 // controlLoop reads control messages after start. Stop ends the run
 // cleanly; anything else ends it with an error, since aviaryd and the
 // netstack no longer agree on the run.
-func controlLoop(r *wire.Reader) error {
+func controlLoop(r *wire.Reader, dnsGate *dnsgate.Gate) error {
 	for {
 		m, err := wire.ReadMessage(r, wire.ControlChannel)
 		if err != nil {
@@ -322,14 +325,15 @@ func controlLoop(r *wire.Reader) error {
 			}
 			return fmt.Errorf("control channel: %w", err)
 		}
-		switch m.(type) {
+		switch v := m.(type) {
 		case wire.Stop:
 			return errStopped
 		case wire.SetMode:
-			// av-netstack does not enforce the mode: it gives every stream to
-			// av-proxy and the allowlist is applied there and in
-			// av-injector. The wire has already validated the message; it is
-			// taken and ignored.
+			// av-netstack gives every stream to av-proxy, and the allowlist
+			// is applied there and in av-injector. Only its DNS follows the
+			// mode: in mode blocked it answers the agent's names alone
+			// (amendment C65). The wire has already validated the message.
+			restrictNames(dnsGate, v.Mode, setModePolicy(v))
 			continue
 		}
 		// A frame that holds a secret (injector-config, set-credential) is
@@ -337,6 +341,38 @@ func controlLoop(r *wire.Reader) error {
 		wire.WipeMessage(m)
 		return fmt.Errorf("unexpected control message %s", m.Type())
 	}
+}
+
+// restrictNames sets the DNS gate for mode: in mode blocked only the names of
+// the agent's rules of p are answered, in every other mode all names are.
+func restrictNames(g *dnsgate.Gate, mode string, p policy.Policy) {
+	if mode != wire.ModeBlocked {
+		g.Restrict(nil)
+		return
+	}
+	p.Mode = policy.ModeBlocked
+	g.Restrict(&p)
+}
+
+// startPolicy is the part of the start message the DNS gate reads: the rules
+// and the agent's rule ids.
+func startPolicy(m wire.Start) policy.Policy {
+	p := policy.Policy{Mode: policy.Mode(m.Mode), AgentRuleIDs: append([]string(nil), m.AgentRuleIDs...)}
+	for _, r := range m.Policy.Rules {
+		p.Rules = append(p.Rules, policy.Rule{ID: r.ID, Protocol: r.Protocol, Host: r.Host, Port: r.Port})
+	}
+	return p
+}
+
+// setModePolicy is the agent's rules of a set-mode message as a policy whose
+// rules are all agent rules.
+func setModePolicy(m wire.SetMode) policy.Policy {
+	p := policy.Policy{Mode: policy.Mode(m.Mode)}
+	for _, r := range m.AgentRules {
+		p.Rules = append(p.Rules, policy.Rule{ID: r.ID, Protocol: r.Protocol, Host: r.Host, Port: r.Port})
+		p.AgentRuleIDs = append(p.AgentRuleIDs, r.ID)
+	}
+	return p
 }
 
 // socketType returns the SO_TYPE of fd.

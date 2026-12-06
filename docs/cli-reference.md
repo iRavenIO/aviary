@@ -390,8 +390,8 @@ OPTIONS:
   --fs <mode>             The file system mode: isolated or direct. Only isolated in this version.
                           Default: from the configuration files.
   --user <user>           The user the agent runs as in the VM. Not in this version.
-  -n, --net <mode>        The network mode: allowlist or open. Default: from the configuration
-                          files.
+  -n, --net <mode>        The network mode: allowlist, open or blocked. Default: from the
+                          configuration files.
   -A, --allow <host>      A host the run may reach, as host or host:port. Repeat it for more hosts.
                           Default: the hosts of the configuration files.
   -D, --deny <host-pattern>

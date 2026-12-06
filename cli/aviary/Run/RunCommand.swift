@@ -58,7 +58,8 @@ struct RunCommand: ContextCommand {
     @Option(
         name: [.customShort("n"), .long],
         help: ArgumentHelp(
-            "The network mode: allowlist or open. Default: from the configuration files.",
+            "The network mode: allowlist, open or blocked. Default: from the configuration "
+                + "files.",
             valueName: "mode"))
     var net: String?
     @Option(
@@ -334,7 +335,7 @@ struct RunCommand: ContextCommand {
                 + CustomImageTag.ruleMessage
         }
         if let net, NetworkMode(rawValue: net) == nil {
-            return "--net must be allowlist or open, not \(shown(net))"
+            return "--net must be allowlist, open or blocked, not \(shown(net))"
         }
         if let cpus, Self.cpuCount(cpus) == nil {
             return "--cpus must be a whole number from 1 to \(Self.maxCpus), not \(shown(cpus))"

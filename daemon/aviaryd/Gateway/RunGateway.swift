@@ -27,8 +27,12 @@ public struct GatewayModeRules: Sendable, Equatable {
         self.open = open
     }
 
+    /// `blocked` (amendment C65) sends the plain rules: their ids are the only rules that hold.
     func rules(for mode: GatewayMode) -> [GatewayRule] {
-        mode == .open ? open : allowlist
+        switch mode {
+        case .open: open
+        case .allowlist, .blocked: allowlist
+        }
     }
 }
 
@@ -86,10 +90,16 @@ public struct GatewayPlan: Sendable {
         let names = rules.map(\.host).filter { seen.insert($0).inserted }
         var denySeen = Set<String>()
         let deny = self.deny.filter { denySeen.insert($0).inserted }
+        // Amendment C65: a blocked start names the agent's own rules, the only ones that hold.
+        // Ids the plan's rules do not hold are left out; the helpers refuse them.
+        let held = Set(rules.map(\.id))
+        let agentRuleIds =
+            mode == .blocked ? modeRules.allowlist.map(\.id).filter { held.contains($0) } : []
         return GatewayStart(
             mode: mode, names: names,
             policy: GatewayPolicy(
-                rules: rules, deny: deny, allowPrivate: allowPrivate, bypass: bypass))
+                rules: rules, deny: deny, allowPrivate: allowPrivate, bypass: bypass),
+            agentRuleIds: agentRuleIds)
     }
 
     public var injectorConfig: GatewayInjectorConfig {
@@ -586,32 +596,51 @@ public final class RunGateway: Sendable {
         } catch {
             throw AviaryError(.configInvalid, message: "The allow rule was refused: \(error)")
         }
-        // The id is taken before the send, so two pushes of one id cannot both go out.
-        let taken: Bool? = state.withLock { state in
-            guard state.phase == .running else { return nil }
-            guard !state.rules.contains(where: { $0.rule.id == rule.id }) else { return false }
-            state.rules.append(LiveRule(rule: rule, addedDuringRun: true))
-            return true
-        }
-        guard let taken else {
-            throw AviaryError(
-                .invalidState, message: "The network gateway of \(runID) is not running.")
-        }
-        guard taken else {
-            throw AviaryError(
-                .configInvalid,
-                message: "The run already has a rule with the id \(rule.id). "
-                    + "Give the new rule another id.")
-        }
-        do throws(AviaryError) {
-            try send(frame, to: .proxy)
-            try send(frame, to: .injector)
-        } catch {
-            // The two helpers may now disagree, so the gateway fails closed.
-            fail("could not take a new rule (\(error.message))")
-            throw error
+        // The mode lock orders the push with a switch of mode, so no Allow goes out after a
+        // switch to `blocked` has begun (amendment C65).
+        try modeLock.withLock { _ throws(AviaryError) -> Void in
+            // The id is taken before the send, so two pushes of one id cannot both go out.
+            let outcome: AllowOutcome = state.withLock { state in
+                guard state.phase == .running else { return .notRunning }
+                guard state.mode != .blocked else { return .blocked }
+                guard !state.rules.contains(where: { $0.rule.id == rule.id }) else {
+                    return .idInUse
+                }
+                state.rules.append(LiveRule(rule: rule, addedDuringRun: true))
+                return .taken
+            }
+            switch outcome {
+            case .notRunning:
+                throw AviaryError(
+                    .invalidState, message: "The network gateway of \(runID) is not running.")
+            case .blocked:
+                throw AviaryError(
+                    .invalidState, message: Self.allowWhileBlockedMessage)
+            case .idInUse:
+                throw AviaryError(
+                    .configInvalid,
+                    message: "The run already has a rule with the id \(rule.id). "
+                        + "Give the new rule another id.")
+            case .taken:
+                break
+            }
+            do throws(AviaryError) {
+                try send(frame, to: .proxy)
+                try send(frame, to: .injector)
+            } catch {
+                // The two helpers may now disagree, so the gateway fails closed.
+                fail("could not take a new rule (\(error.message))")
+                throw error
+            }
         }
     }
+
+    private enum AllowOutcome { case notRunning, blocked, idInUse, taken }
+
+    /// The refusal of an Allow while the network mode is `blocked` (amendment C65).
+    public static let allowWhileBlockedMessage =
+        "The network is Blocked: only the agent's own service can be reached, so no host can be "
+        + "allowed. Switch the network to Allowlist first."
 
     /// Takes a rule that was added during the run out of the running gateway (amendment C16). It
     /// goes to `av-proxy` and `av-injector`. Refused: an id the gateway does not hold
@@ -665,8 +694,9 @@ public final class RunGateway: Sendable {
     /// own copy of those rules is replaced by id at the same time.
     ///
     /// One lock covers the change and the three sends, so two calls cannot interleave. The order
-    /// keeps every partial state the stricter one: to `allowlist` the injector first, then the
-    /// proxy, then the netstack; to `open` the proxy first, then the injector, then the netstack.
+    /// keeps every partial state the stricter one: to `allowlist` or `blocked` the injector
+    /// first, then the proxy, then the netstack; to `open` the proxy first, then the injector,
+    /// then the netstack. The netstack takes the mode for its DNS (amendment C65).
     /// Refused when the gateway is not running. When a helper does not take the message the
     /// gateway fails closed.
     @discardableResult

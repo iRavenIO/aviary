@@ -288,6 +288,28 @@ private final class PolicyPusher: RunGatewayPushing {
         await s.close()
     }
 
+    /// Amendment C65: a switch to blocked and back writes one event each, with the modes.
+    @Test func aSwitchToBlockedAndBackWritesItsEvents() async throws {
+        let s = try setup()
+        #expect(try await setMode(s, .blocked).get().mode == .blocked)
+        #expect(try await policy(s).get().networkMode == .blocked)
+        #expect(try await setMode(s, .allowlist).get().mode == .allowlist)
+        let events = try await s.events()
+        #expect(events.count == 2)
+        #expect(
+            events.map(\.summary) == [
+                "Network mode: allowlist to blocked", "Network mode: blocked to allowlist",
+            ])
+        #expect(
+            events[0].attrs
+                == .object([
+                    "note": .string("mode-changed"), "from": .string("allowlist"),
+                    "to": .string("blocked"),
+                ]))
+        #expect(s.pusher.sent.withLock { $0 } == ["mode blocked", "mode allowlist"])
+        await s.close()
+    }
+
     /// Security negative tests: a run that is not live, an unknown run, a failed send and an
     /// unknown mode change nothing and write no event.
     @Test func aModeSwitchIsRefusedWhereItShould() async throws {

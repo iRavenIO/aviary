@@ -114,7 +114,8 @@
       "type": "string",
       "enum": [
         "allowlist",
-        "open"
+        "open",
+        "blocked"
       ],
       "x-aviary-hint": "deny-by-default is \"allowlist\"",
       "x-aviary-spec": "10.4"
@@ -692,7 +693,7 @@
             },
             "skipPermissions": {
               "type": "boolean",
-              "default": false,
+              "default": true,
               "x-aviary-note": "Section 12.1.",
               "x-aviary-levels": [
                 "A",

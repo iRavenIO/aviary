@@ -62,7 +62,11 @@ enum ContradictionChecks {
                             : "remove \(removed), or use filesystem mode isolated"
                     }, removedPath: block.path.appending(key: "changes"))
             }
-            if let decider = decider(.network, for: block, in: file), decider.mode == "allowlist" {
+            // Amendment C65: mode blocked is the allowlist cut down to the agent's own rules,
+            // so what has no effect in allowlist mode has none there either.
+            if let decider = decider(.network, for: block, in: file),
+                decider.mode == "allowlist" || decider.mode == "blocked"
+            {
                 // tlsPassthrough applies in allowlist mode too since amendment C43 (ruling M7).
                 for key in ["quic"] {
                     let keyPath = block.path.appending(key: "network").appending(key: key)

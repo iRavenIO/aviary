@@ -118,7 +118,7 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
             Issue.record("no picker")
             return
         }
-        #expect(options.map(\.id) == ["allowlist", "open"])
+        #expect(options.map(\.id) == ["allowlist", "open", "blocked"])
         #expect(selection == "allowlist")
         guard case .picker(let models, _)? = control(.agentModel) else {
             Issue.record("no model picker")

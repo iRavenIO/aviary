@@ -132,6 +132,9 @@ func (st *stream) allowedBy(p policy.Policy) bool {
 	if !policy.HostMayBeAllowed(p, proto, st.h.Name, int(st.h.Port)) {
 		return false
 	}
+	// Mode blocked keeps only the agent's rules (amendment C65); the
+	// in-flight check below then runs as allowlist on those rules.
+	p = p.Effective()
 	p.Mode = policy.ModeAllowlist
 	st.mu.Lock()
 	defer st.mu.Unlock()

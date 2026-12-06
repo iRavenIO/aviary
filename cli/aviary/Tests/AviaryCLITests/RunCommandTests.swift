@@ -164,6 +164,24 @@ final class RunWorld: @unchecked Sendable {
         #expect(run.refusal() == nil)
     }
 
+    /// Amendment C65: `--net blocked` is taken like allowlist and open; a near miss is refused
+    /// with the three values named.
+    @Test func theNetFlagTakesBlockedAndRefusesANearMiss() throws {
+        for mode in ["allowlist", "open", "blocked"] {
+            let run = try #require(
+                try AviaryCommand.parseAsRoot(["run", "--net", mode]) as? RunCommand)
+            #expect(run.refusal() == nil, "\(mode)")
+            #expect(run.net.flatMap(NetworkMode.init(rawValue:))?.rawValue == mode)
+        }
+        for bad in ["Blocked", "block", "deny", ""] {
+            let run = try #require(
+                try AviaryCommand.parseAsRoot(["run", "--net", bad]) as? RunCommand)
+            #expect(
+                run.refusal()?.hasPrefix("--net must be allowlist, open or blocked, not") == true,
+                "\(bad)")
+        }
+    }
+
     @Test func noSavedStateReachesTheRequestOnlyWhenGiven() async throws {
         let world = try RunWorld()
         _ = try await ended(world, state: .completed) { fd in

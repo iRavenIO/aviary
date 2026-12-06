@@ -51,6 +51,8 @@ public enum NotApplicableRules {
     // the controlling value the way "direct writes" does for run.changes.apply.
     /// The reason shown beside an open-mode-only key under `run.network.mode: allowlist`.
     public static let allowlistModeReason = "allowlist mode"
+    /// The reason shown beside a key that mode blocked takes the effect of (amendment C65).
+    public static let blockedModeReason = "blocked mode"
 
     /// Every rule, in a fixed order.
     public static let rules: [Rule] = [
@@ -66,6 +68,18 @@ public enum NotApplicableRules {
             controller: KeyPath(keys: "run", "network", "mode"),
             value: NetworkMode.allowlist.rawValue,
             reason: allowlistModeReason),
+        // Amendment C65: in mode blocked only the agent's own rules hold; QUIC and the bypass
+        // list do not.
+        Rule(
+            key: KeyPath(keys: "run", "network", "quic"),
+            controller: KeyPath(keys: "run", "network", "mode"),
+            value: NetworkMode.blocked.rawValue,
+            reason: blockedModeReason),
+        Rule(
+            key: KeyPath(keys: "run", "network", "tlsPassthrough"),
+            controller: KeyPath(keys: "run", "network", "mode"),
+            value: NetworkMode.blocked.rawValue,
+            reason: blockedModeReason),
     ]
 
     /// The not-applicable mark of `key` in the effective tree `tree`, or `nil` when the key

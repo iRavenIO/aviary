@@ -872,7 +872,7 @@ struct LiveAllowRules: AllowRuleAdding {
             }
             return RunPolicyReply(
                 live: true, profile: run.profile,
-                networkMode: live.mode == .open ? .open : .allowlist, rules: rules,
+                networkMode: Self.networkMode(live.mode), rules: rules,
                 credentialSlots: live.credentialSlots, filesystemMode: run.filesystemMode,
                 changeApplyMode: run.changeApply, agentPermissionMode: permission,
                 agentPermissionsFixedByOpenMode: Self.openModeFixesPermissions,
@@ -944,7 +944,7 @@ struct LiveAllowRules: AllowRuleAdding {
 
     func networkMode(run: Run) async -> NetworkMode {
         if let live = gateways.livePolicy(run: run.id) {
-            return live.mode == .open ? .open : .allowlist
+            return Self.networkMode(live.mode)
         }
         guard let database else { return run.networkMode }
         // A failed read keeps the mode the run started with; the summary still answers.
@@ -964,13 +964,13 @@ struct LiveAllowRules: AllowRuleAdding {
     {
         await gate.acquire()
         defer { gate.release() }
-        let wanted: GatewayMode = mode == .open ? .open : .allowlist
+        let wanted = Self.gatewayMode(mode)
         // The mode the run already has: nothing is sent and nothing is written (review L3).
         if let live = gateways.livePolicy(run: run.id), live.mode == wanted {
             return SetNetworkModeReply(runId: run.id.rawValue, mode: mode)
         }
         let old = try await gateways.push(setMode: wanted, run: run.id)
-        let from = old == .open ? "open" : "allowlist"
+        let from = Self.networkMode(old).rawValue
         await writeEvent(
             run: run.id, summary: "Network mode: \(from) to \(mode.rawValue)",
             attrs: [
@@ -978,6 +978,24 @@ struct LiveAllowRules: AllowRuleAdding {
                 "to": .string(mode.rawValue),
             ])
         return SetNetworkModeReply(runId: run.id.rawValue, mode: mode)
+    }
+
+    /// The gateway's mode for a run's network mode (amendment C65 adds `blocked`).
+    static func gatewayMode(_ mode: NetworkMode) -> GatewayMode {
+        switch mode {
+        case .allowlist: .allowlist
+        case .open: .open
+        case .blocked: .blocked
+        }
+    }
+
+    /// The run's network mode for the gateway's mode.
+    static func networkMode(_ mode: GatewayMode) -> NetworkMode {
+        switch mode {
+        case .allowlist: .allowlist
+        case .open: .open
+        case .blocked: .blocked
+        }
     }
 
     func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)

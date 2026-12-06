@@ -1407,7 +1407,22 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             profile: run.profile, outputFolder: services.outputFolder(run.id),
             title: run.title, pinned: run.pinned, diskBytes: run.diskBytes,
             diskApparentBytes: run.diskApparentBytes, diskMeasuredAt: run.diskMeasuredAt,
-            cleanedAt: run.cleanedAt, resumeOf: run.resumeOf)
+            cleanedAt: run.cleanedAt, resumeOf: run.resumeOf,
+            startPermissionMode: startPermissionMode(of: run))
+    }
+
+    /// The permission mode the agent was started with (amendment C66): `run.agent.skipPermissions`
+    /// of the configuration frozen at launch, which the run's row holds and which decided the
+    /// launch arguments. Nil when the row holds no such key or a value that is not a Boolean.
+    /// Spec is silent: an agent whose definition has no `skipPermissionsArgs` still reads as
+    /// skip when the key is true; the panel's shift+tab note covers the difference.
+    static func startPermissionMode(of run: Run) -> AgentPermissionMode? {
+        guard case .object(let root)? = run.effectiveConfig,
+            case .object(let runBlock)? = root["run"],
+            case .object(let agent)? = runBlock["agent"],
+            case .bool(let skip)? = agent["skipPermissions"]
+        else { return nil }
+        return skip ? .skip : .ask
     }
 
     /// `security.terminalFilter` of the run's frozen configuration, which the run's row holds.

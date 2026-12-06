@@ -807,7 +807,7 @@ enum SchemaChecks {
                 checkDefsImageBuildNetworkAllow(&c, entry.value, child, nil)
             case "mode":
                 c.oneOf(
-                    entry.value, child, ["allowlist", "open"],
+                    entry.value, child, ["allowlist", "open", "blocked"],
                     hint: "deny-by-default is \"allowlist\"")
             default:
                 c.unknownKey(entry, child, known: Self.keysDefsImageBuildNetwork)
@@ -1515,7 +1515,7 @@ enum SchemaChecks {
                 checkDefsRunNetworkDisable(&c, entry.value, child, nil)
             case "mode":
                 c.oneOf(
-                    entry.value, child, ["allowlist", "open"],
+                    entry.value, child, ["allowlist", "open", "blocked"],
                     hint: "deny-by-default is \"allowlist\"")
             case "quic":
                 c.boolean(entry.value, child, hint: nil)

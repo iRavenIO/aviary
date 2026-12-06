@@ -73,7 +73,8 @@ func Bypassed(list []string, host string, port int) bool {
 
 // BypassRefusal decides on the name of a bypass stream. It returns "" when
 // the stream may be relayed and the record reason otherwise. deny and the
-// blocked names win over the list in both modes; in allowlist mode a rule
+// blocked names win over the list in every mode; mode blocked refuses every
+// bypass stream (amendment C65); in allowlist mode a rule
 // must also allow the host on port 443, as the live switch to allowlist
 // requires of an open TLS stream (stream.allowedBy).
 func BypassRefusal(p policy.Policy, host string) string {
@@ -93,6 +94,10 @@ func BypassRefusal(p policy.Policy, host string) string {
 	switch p.Mode {
 	case policy.ModeOpen:
 		return ""
+	case policy.ModeBlocked:
+		// Amendment C65: the bypass list does not hold while blocked, also
+		// for a host an agent rule names.
+		return ReasonBypassRefused + ": " + ReasonBlockedMode
 	case policy.ModeAllowlist:
 		if policy.HostMayBeAllowed(p, "https", host, BypassPort) {
 			return ""
@@ -102,6 +107,9 @@ func BypassRefusal(p policy.Policy, host string) string {
 		return ReasonBypassRefused + ": " + string(policy.ReasonInvalidMode)
 	}
 }
+
+// ReasonBlockedMode is the reason of a bypass stream refused in mode blocked.
+const ReasonBlockedMode = "the network mode is blocked"
 
 func decisionReason(d policy.Decision) string {
 	if d.Detail == "" {
