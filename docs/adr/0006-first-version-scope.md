@@ -46,3 +46,10 @@ The Images row changes. In v1: one base image per agent; a project image built f
 path and agent, with versions and a tag. Version pins by tag are in v1. The rest of the
 deferred list stays. Details and the MC-2 wording: amendment C58 in
 [the v1 amendments](../v1-amendments.md).
+
+## Amendment (6 December 2026, premium plan phase F)
+
+Agents: Claude Code and Codex (API key only). Codex signs in with an OpenAI API key and has no
+ChatGPT sign-in. The record row "the Anthropic decoder" becomes "a decoder per model API".
+Details: amendment C59 in [the v1 amendments](../v1-amendments.md) and
+[the Codex facts](../agents/codex-facts.md).

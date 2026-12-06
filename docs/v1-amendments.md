@@ -1302,3 +1302,44 @@ share, never on the disk, keeps the project out of the image.
 Known limits: the credential check knows a fixed list of paths and cannot find a secret
 elsewhere. One session at a time. The choice is kept in the daemon database, not in the
 project's config file.
+
+### C59. Codex as a second agent, with an API key only (spec 7.9, 9, 13.10; premium plan F)
+
+Found: the owner asked for Codex next to Claude Code. The code names Anthropic in the rules
+table, the decoder choice and the session finder, and `{effort}` can only be a whole argument
+(C33). The facts are in `docs/agents/codex-facts.md`.
+
+Change:
+
+- Sign-in: Codex has one slot, `openai`, with one way, `api-key` (env `OPENAI_API_KEY`, header
+  `Authorization`, format `Bearer {secret}`, host `api.openai.com`). The VM gets a
+  placeholder and the gateway swaps in the key. There is no ChatGPT sign-in: the store holds
+  the refresh token next to the access token, tokens rotate, there is no access-only token,
+  and the ChatGPT backend is not a documented API. `allowedHostKeychainItems` stays at the
+  Claude Code item. `codex.json` has no `hostKeychain`, `hostCommand` or `importFromHost`.
+- Effort: `placeholderArgs` also accepts one element of the exact form `<key>={effort}`, where
+  `<key>` matches `^[a-z][a-z0-9_.]*$`. The value must still be valid for
+  `AgentModelValue.isValid` and be in `effortLevels`. `{model}` keeps the whole-element rule.
+- Rules: `AgentRules.builtIn` becomes a table keyed by rule id: `anthropic-messages`,
+  `anthropic-count-tokens` (`POST /v1/messages/count_tokens`) and `openai-responses`
+  (`POST api.openai.com/v1/responses`, 32 MiB, no WebSocket). The table names providers, not
+  agents. A new schema `openai-responses.request.json` checks `input`, `instructions` and
+  `responses-tools`. Server-side tools (web search, file search, code interpreter, mcp, image
+  generation, computer use) and `background`, `conversation` and `prompt` are denied.
+- Decoder: the gateway picks the decoder by the schema id of the rule, not by host. The
+  lexer and SSE reader move to `gateway/internal/streamread`. A new package
+  `gateway/internal/openai` decodes Responses traffic into the trace contract. Encrypted
+  reasoning is never stored, only its byte count. An unknown event becomes an `unrecognized`
+  note. A Chat Completions decoder is not built.
+- New definition key `launch.sessionLayout`: `claude-projects` (default) or `codex-rollouts`
+  (`.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<stamp>-<uuid>.jsonl`, six parts, fixed digit
+  widths, a canonical lowercase UUID). The session finder reads the layout from the
+  definition. The `timestamp` key of the last line is a guess, check in a VM. If it is not
+  found, no id is taken.
+
+Reason: the owner wants a second agent, and a Codex sign-in through ChatGPT cannot keep the
+rule that Aviary never reads a refresh token. One table per provider keeps rules free of
+agent names.
+
+Known limits: several Codex key names and hosts are guesses until a VM check (see the facts
+file). The model list is not confirmed.

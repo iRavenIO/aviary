@@ -78,3 +78,6 @@ They are not behind an interface yet.
 - `apps/Aviary` shows the agent's name and colour from the definition, but the session
   settings panel and the permission setting (`run.agent.skipPermissions`) assume the
   `ask` and `skip` values of Claude Code; `acceptEdits` has no adapter.
+
+Phase F of the premium plan removes the items above that name Claude Code or Anthropic. See
+`docs/plans/premium-f-plan.md`, section 1.10. This list stays until that code is built.
