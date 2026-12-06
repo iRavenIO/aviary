@@ -722,3 +722,20 @@ minutes of agent time, 426 tool calls; one gate of about 6 minutes. The largest 
 - The config store's guard against two saves at once holds inside one store instance only. Two processes on one root are not locked against each other; in M0 the command uses the library directly, so this is a real gap until M2 puts the daemon in front.
 - The blob cleanup treats a hash in `image_builds.logBlob` as a reference (spec 13.11 gap). There is no hourly sweep yet.
 - Known issues in the test output: 12, all in `YAMLFixtureComparisonTests`, where the old test-only reader (`MeaningFixtureYAML`) is the wrong one. Replacing that reader with the real pass in `MeaningPassTests` and `SchemaPassTests` is a small cleanup not yet done.
+
+### Premium plan: state on 6 December 2026
+
+- Phase D is done and pushed (D1 to D6). Not exercised: a real terminal, the signal path.
+- Phase E follows `docs/plans/premium-e-plan.md`; its section 6 holds the notes from the
+  build and binds every later task. Done and pushed: E2a, E3a, E3b, E4a, E4b, E4c, E4d, E5
+  and the first part of E4e (the API checks). Open, in this order: E4e-2 (the live service,
+  see section 6), E7a and E7b (CLI), E2b, E6a, E6b, E6c (app, one at a time), then E8 (an
+  independent review of the boundary parts) and its fixes.
+- After E: phase F (Codex), phase G (the owner's graphic faults and one row per chain of
+  resumes), the second full gate (`zsh .build/w6-gate.sh <name>`), then the signed package
+  and one command that removes the app and opens the installer.
+- Builders take two or three tasks in a row, to keep the managing session's turns few. The
+  managing session runs the package tests and lint itself before every commit.
+- Usage at this point: 69% of the week, 86% of the Fable week. Marks: 80% and 90%.
+- Nothing of phase E was exercised in a real VM. The owner's steps are in section 4 of the
+  phase E plan and go into `docs/owner-test-plan.md` as section 32 when E6 is done.
