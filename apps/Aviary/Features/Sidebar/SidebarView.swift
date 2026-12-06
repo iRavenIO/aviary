@@ -98,19 +98,42 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
-/// The sidebar's ground (owner's review of 6 December 2026): a light tint over the window's
-/// one ground (`WindowBackdrop`), so its glow shows through, with a hairline at the trailing
-/// edge. Under Reduce Transparency it is the opaque `bgSidebar`. The system's material is not
-/// used: it took its colour from what lay behind the window.
+/// The sidebar's ground (owner's test, 6 December 2026): a sheet of frosted glass over the
+/// window's one ground (`WindowBackdrop`), a shade darker, so the glow shows through blurred.
+/// A soft shadow on the page at its trailing edge parts the two, not a second colour with a hard
+/// edge. The material blends within the window only, so it never takes its colour from what lies
+/// behind the window. Under Reduce Transparency it is the opaque `bgSidebar` with the hairline.
 private struct SidebarGround: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    /// How far the shadow reaches onto the page.
+    static let shadowWidth = 12.0
+    /// How much of `sidebarTint` darkens the glass.
+    static let tintShare = 0.4
+
     var body: some View {
-        (reduceTransparency ? Color.av.bgSidebar : Color.av.sidebarTint)
-            .ignoresSafeArea()
-            .overlay(alignment: .trailing) {
-                Rectangle().fill(Color.av.separator).frame(width: 1).ignoresSafeArea()
+        Group {
+            if reduceTransparency {
+                Color.av.bgSidebar
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Color.av.separator).frame(width: 1)
+                    }
+            } else {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Color.av.sidebarTint.opacity(Self.tintShare))
+                    .overlay(alignment: .trailing) {
+                        LinearGradient(
+                            colors: [Color.av.cardShadow, .clear], startPoint: .leading,
+                            endPoint: .trailing)
+                            .frame(width: Self.shadowWidth)
+                            .offset(x: Self.shadowWidth)
+                            .allowsHitTesting(false)
+                    }
             }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 }
 
