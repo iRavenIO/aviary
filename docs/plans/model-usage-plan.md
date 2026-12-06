@@ -27,3 +27,20 @@ it came in, so the plan waits for the owner's go-ahead or the weekly reset.
 - Point 2: where the pick per prompt is recorded; likely a field on the turn's trace event,
   which is a trace contract change and needs an amendment.
 - Point 3: what counts as a turn for a run whose agent reports no turn end.
+
+## Second request: a guide for the agent (owner, 6 December 2026)
+
+Recorded, not planned, not built.
+
+4. Research the habits that cut Claude Code's token use, for example: give side work to a
+   subagent on a smaller model, have it write its output to a file, and read only the part
+   of the file that is needed.
+5. Tell the agent at the start where it runs (the Aviary sandbox: a VM behind Aviary's
+   gateway) so it knows its surroundings. This helps it work; it does not help an escape,
+   because the boundary is the VM and the gateway, not secrecy.
+6. Add the hooks that cost the agent no tokens.
+7. When the person picks Auto as the model, inject the guide from point 4, so the agent
+   learns how to work best with the models.
+
+Exists today: the `aviary-context` hook set (`apps/Aviary/Resources/hook-sets/claude-code/`)
+adds only a hook that cuts long tool output; nothing tells the agent where it runs.
