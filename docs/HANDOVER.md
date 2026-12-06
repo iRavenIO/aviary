@@ -827,3 +827,28 @@ Not done: `scripts/make-package.sh` does not use
 Research for later features (not planned yet): `docs/research/sbx-engine.md` (Docker Sandboxes
 as a second engine, live folder, containers in the VM, runs that stay up). The owner asked for
 these for the future; `sbx` 0.55.0 is installed with Homebrew and not signed in.
+
+### First test fixes: state on 6 December 2026 (newest; where it differs, this is right)
+
+Plan: `docs/plans/first-test-fixes-plan.md`. Usage mark for it: 85% of "Weekly, all models";
+the managing session may take "Weekly, Fable" to about 94%. Reading at this point: 77% and 92%.
+
+- Stages 1 to 3 are built, gated and pushed (HEAD `70b7567`): points 1 to 16, 21 and 22, except
+  the second part of point 8. Amendments C62 to C68. XPC protocol 31, guest protocol 7, storage
+  schema 9. The full gate `zsh .build/w6-gate.sh gf` passed on `70b7567`.
+- The owner has a disk image of `70b7567` (`.build/installer/premium/Aviary-0.0.0-70b7567.dmg`,
+  made by `scripts/make-dmg.sh` from the gated build) and tests it by hand with section 36 of
+  `docs/owner-test-plan.md`. He runs the removal and the install himself.
+- Not built: point 8, live sync of the permission mode (tier 2, guest protocol 8). It waits
+  for spike S8 in a VM with a real agent.
+- Stage 4 (points 17 to 20, the plan's tasks H, I, J, K; amendments C69 to C72) is next, in
+  this order: point 18 and the frame of point 17, the model pick, MCP, Memory. One builder at
+  a time, opus at medium effort, a review for each boundary group. The storage migration of K2
+  is 0010 (schema 10), since 0009 is taken.
+- Small open points of the live apply (all fail safe): a `turnBegan` after `forget` leaves an
+  entry in `LiveApplyGate`; when the daemon's typing fails, the gate stays "working" until the
+  next turn ends; after a daemon restart a Finish of an interrupted live apply is refused until
+  a turn ends; a submitted line that starts no turn keeps Apply off until the next turn ends.
+- Older open points: `ControlCheck` does not check the format of `agentRuleIds`
+  (`GatewayWire.swift`, fails closed in Go); the token wipe in `SignInCommand.store` may clear
+  only a copy; `make-package.sh` does not use `scripts/lib/sign-app.sh`.
