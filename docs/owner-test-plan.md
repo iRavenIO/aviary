@@ -2108,3 +2108,16 @@ Not verified by hand: the motion itself; the tests check that the pages still bu
    rail of icons. Press the chip. Expected: the rail closes too.
 
 Not verified: seen in render pictures and tests, not in the installed app.
+
+## 46. Environment card (6 December 2026)
+
+1. Open a run whose project folder is a git folder. Expected: at the top of the session
+   panel a card "Environment": Machine with this Mac's name and "VM" with the profile under
+   it; Folder with the folder's name and its path under it; Branch with the branch name.
+2. Switch the branch of that folder in Terminal and open the run again. Expected: the new
+   branch.
+3. Open a run of a folder that is not a git folder. Expected: Branch says "Not a git folder".
+
+Not built: the Remote Control switch. It waits for the check RC-0 of
+`docs/plans/environment-plan.md`, which needs a real subscription token.
+Not verified: the card was seen in render pictures and tests, not in the installed app.

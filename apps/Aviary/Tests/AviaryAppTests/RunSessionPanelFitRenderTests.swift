@@ -130,6 +130,31 @@ private final class FitEventsClient: EventsClient, @unchecked Sendable {
         #expect(Self.width(bare) <= Tokens.Panel.width)
     }
 
+    /// The Environment card at the top of the panel (owner's request, 6 December 2026), with a
+    /// long branch and a long path: both are cut in the middle and the card keeps its width.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func environmentCard(scheme: ColorScheme) async throws {
+        var run = ModelFixture.sampleRuns[0]
+        run.cwd = "/Users/someone/Sites/Gitlab/someone/a-long-project-name"
+        let feed = EventFeed(
+            client: FitEventsClient([]), runId: run.id,
+            sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+        await feed.fetch()
+        let settings = SessionSettingsModel(
+            client: FitPolicyClient(policy: Self.policy), runId: run.id, catalog: nil)
+        await settings.load()
+        let view = RunSessionPanel(
+            run: run, now: ModelFixture.now, feed: feed, settings: settings,
+            machineName: "Owner's MacBook Pro", seedHead: .branch("main"))
+        #expect(Self.width(view) <= Tokens.Panel.width)
+        try Self.write(view, name: "owner-environment", scheme: scheme, height: 620)
+        let long = RunSessionPanel(
+            run: run, now: ModelFixture.now, feed: feed, settings: settings,
+            machineName: "A very long name of a Mac in an office",
+            seedHead: .branch("feature/a-very-long-branch-name-that-does-not-fit"))
+        #expect(Self.width(long) <= Tokens.Panel.width)
+    }
+
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func panelWithSettings(scheme: ColorScheme) async throws {
         try Self.write(

@@ -117,5 +117,7 @@ show it. The owner will see its plan before it is built. Recorded in
 - A closed sidebar closes fully; no rail of icons stays. The rail shows only when the sidebar
   is open and the window is too narrow for it, and the chip closes it too.
 
-**Open:** the Environment card (`docs/plans/environment-plan.md`); installer .7 after the
-owner's OK on the pictures.
+- The Environment card at the top of the session panel: Machine, Folder, Branch (test plan
+  section 46).
+
+**Open:** Remote Control (`docs/plans/environment-plan.md`, part B).

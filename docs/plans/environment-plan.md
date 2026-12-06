@@ -1,6 +1,8 @@
 # Environment block and Remote Control: plan
 
-Owner's request, 6 December 2026. Status: plan only. Nothing is built until the owner says yes.
+Owner's request, 6 December 2026. Status: part A (tasks E1 and E2) is built. The card reads
+the run's working folder (`RunSummary.cwd`) and the nearest parent with a `.git`. Part B
+(Remote Control) is not built; it waits for RC-0.
 
 ## 1. What the owner sees
 

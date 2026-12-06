@@ -20,12 +20,37 @@ struct RunSessionPanel: View {
     /// The run's settings, for the context size ladder of the top block.
     var runSettings: RunSettingsModel? = nil
 
+    /// The Mac's name for the Environment card; a test passes its own.
+    var machineName: String? = Host.current().localizedName
+    /// The branch of the run's folder, read once per folder off the main thread.
+    @State private var gitHead: GitHead?
+    /// The branch shown before the folder is read; a render passes one.
+    var seedHead: GitHead? = nil
+
     private var use: SessionUse { SessionUse(events: feed?.events ?? []) }
+
+    /// Where the run works (owner's request, 6 December 2026): the Mac and the VM profile, the
+    /// folder and its branch.
+    private var environmentPart: some View {
+        EnvironmentCard(
+            title: RunEnvironmentText.title,
+            rows: RunEnvironmentText.lines(
+                run: run, machine: machineName, head: gitHead ?? seedHead
+            ).map {
+                EnvironmentCardRow(key: $0.key, value: $0.value, detail: $0.detail, help: $0.help)
+            }
+        )
+        .task(id: run.cwd) {
+            let folder = run.cwd
+            gitHead = await Task.detached { GitHeadReader.head(of: folder) }.value
+        }
+    }
 
     var body: some View {
         let use = use
         return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
+                environmentPart
                 SessionTopBlock(
                     settings: settings, meter: meter, reportedModel: use.model,
                     autoPick: ModelAutoPickNote(events: feed?.events ?? []),
