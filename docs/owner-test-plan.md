@@ -1921,3 +1921,40 @@ Not verified by the build:
 - A real daemon outage.
 - Notarization.
 - `scripts/make-package.sh` does not use `scripts/lib/sign-app.sh` yet.
+
+## 36. The fixes of your first test (6 December 2026)
+
+Install first: section 35, step 1 and 2. Steps 3 to 6 of section 35 are out of date: Setup now
+builds no image and has a "Connect agents" step. Points 17 to 20 of your list are not in this
+build.
+
+| # | Step | Expected |
+|---|------|----------|
+| 1 | Open Aviary for the first time. Go through Setup. | No base image step. A "Connect agents" step lets you choose one, several or no agents, and the sign-in way for each. On this Mac the Claude Code sign-in can be read from this Mac (point 1, 22). |
+| 2 | On the last step press "Open Aviary". | Setup closes and the main window opens. The raven is one sharp image (point 6). |
+| 3 | In a terminal run `aviary sign-in` and choose from the menus. | Each menu collapses to one line after the choice. The sign-in ends and stores the token; a pasted secret is read whole (point 4, 5). |
+| 4 | Disconnect the agent in Settings, then run `aviary run`. | The command says no sign-in exists, offers it there, and starts the run after it (point 3). |
+| 5 | Open Settings. | Tabs. Credentials has one group per agent with Connect and Disconnect (point 9). |
+| 6 | Start a run with `aviary run --net blocked`. In the VM try `curl https://example.com`, then let the agent answer a prompt. | The curl fails. The agent works: only the hosts of its own service are reachable. The Network pages show the refused request (point 7). |
+| 7 | Start a run with no permission flag. | The agent starts in "Allow all" mode. The run's page names the mode it started with. Changing the mode with shift+tab in the terminal does not show in Aviary yet (point 8, second part not built). |
+| 8 | Open Activity in the "All agents" group. | Review sits above Activity. A row looks like a Timeline row, with chips for the agent and the session, and opens the same detail (point 10, 21). |
+| 9 | Open Network in the "All agents" group after a run with traffic. | One row per host with a small timeline, bytes, count and last seen. The newest 20 rows show; more load on scroll. The map has points. Hovering a row rings its places. A click opens a sheet with the host's requests (point 11, 12). |
+| 10 | Open a run's Network tab and hover a row. | Its place on the map is ringed (point 13). |
+| 11 | Start a run in a project. Ask the agent to change a file. While it works, open Review. | The change shows, marked Live. Apply is off and a short line says the agent is working (point 15). |
+| 12 | Wait until the agent's turn ends. Do not close the window. | Apply turns on without reopening the window. |
+| 13 | Press Apply. Look at the file in the project folder. Then type a new prompt that changes the same file again. | The file in the project holds the change while the run goes on. A clear message shows and the window closes after a full apply, with a notice that offers Undo. The next live set shows only the new change (point 14, 15). |
+| 14 | Type a prompt and press Apply at the same moment, a few times. | Either the apply is refused because the agent works, or the prompt waits until the apply has written. The file is never half written. |
+| 15 | After an apply during a run, press Undo while the run goes on. | The file goes back and the change shows again as Live. |
+| 16 | Apply during a run, stop the run, then press Undo. | Undo is refused. The message says to change the files back by hand or with version control. |
+| 17 | Let the agent fix a fault it made itself and open Review. | The review shows the agent's own fix (point 16). |
+
+Not verified by the build (tests ran against fakes only):
+
+- Every step above in the running app, with a real VM, a real agent and a real daemon.
+- `claude setup-token` with a real account, and the real Keychain.
+- The `blocked` mode against real traffic.
+- Scrolling and hover on the Network pages.
+- Apply at a turn end with a real agent: whether the turn end and the start of the next turn
+  reach the daemon in time.
+- A submitted line that starts no turn keeps Apply off until the next turn ends (known limit).
+- Live sync of the permission mode (point 8) waits for a trial in a VM with a real agent.

@@ -321,4 +321,37 @@ final class XPCChangeTests: XCTestCase {
                 state: .pending, createdAt: 1
             ).isLive)
     }
+
+    /// Amendment C68 (XPC 31): the live apply fields are optional. A request and a summary of
+    /// XPC 30, without them, still decode, and the fields travel when set.
+    func testLiveApplyFieldsAreOptional() throws {
+        let oldRequest = Data(
+            #"{"runId":"r","changeSetId":"c","selections":["a.txt"],"resolutions":{}}"#.utf8)
+        let request = try JSONDecoder().decode(ApplyChangesRequest.self, from: oldRequest)
+        XCTAssertNil(request.liveTurn)
+        XCTAssertEqual(request.selections, ["a.txt"])
+        let withTurn = ApplyChangesRequest(
+            runId: "r", changeSetId: "c", selections: ["a.txt"], liveTurn: 4)
+        let encoded = try JSONEncoder().encode(withTurn)
+        XCTAssertEqual(
+            try JSONDecoder().decode(ApplyChangesRequest.self, from: encoded).liveTurn, 4)
+
+        let set = ChangeSet(
+            id: "l", runId: RunID(generator: ULIDGenerator()), checkpointN: 0, state: .pending,
+            createdAt: 1)
+        let summary = ChangeSetSummary(
+            changeSet: set, total: 1, applicableLive: true, liveTurn: 3)
+        let back = try JSONDecoder().decode(
+            ChangeSetSummary.self, from: try JSONEncoder().encode(summary))
+        XCTAssertEqual(back, summary)
+        var object =
+            try JSONSerialization.jsonObject(with: try JSONEncoder().encode(summary))
+            as! [String: Any]
+        object["applicableLive"] = nil
+        object["liveTurn"] = nil
+        let old = try JSONDecoder().decode(
+            ChangeSetSummary.self, from: try JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(old.applicableLive)
+        XCTAssertNil(old.liveTurn)
+    }
 }

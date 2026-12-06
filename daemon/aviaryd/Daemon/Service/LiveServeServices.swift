@@ -391,6 +391,8 @@ enum LiveServeServices {
         // E82: the runs' standby clocks hear of the gateway's records, follow the agent's turns
         // (review M1) and wait for a live change set.
         let standby = StandbyClocks()
+        // Amendment C68: the turn gate of applies during a run follows the same turn signals.
+        standby.setApplyGate(changes.applyGate)
         standby.listen(to: live.sink)
 
         // E70: the share watcher of each run records the versions of its files.
@@ -457,6 +459,8 @@ enum LiveServeServices {
         actMarkBox.set(actMark)
         // Set once the coordinator exists, so the act at the act mark can type and pause.
         live.sink.setTurnEnd { run, turn in
+            // Amendment C68: the number of the turn that ended, before its listing is made.
+            changes.applyGate.turnNumbered(run: run, turn: turn)
             let blocked = standby.begin(.changeSet, run: run)
             Task {
                 defer { blocked?.end(.changeSet) }

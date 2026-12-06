@@ -144,8 +144,7 @@ private struct TreeChangesClient: ChangesClient {
             name: "review-list-tree", scheme: scheme, width: 380, height: 560)
     }
 
-    /// Option B (C64): a live set in the window shows Apply off, the reason, and "Stop run and
-    /// review".
+    /// C68: a live set in the window while the agent works shows Apply off with the reason.
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func liveWindow(scheme: ColorScheme) async throws {
         let review = ReviewModel(runId: "r", client: TreeChangesClient(checkpoint: 0))
@@ -156,7 +155,7 @@ private struct TreeChangesClient: ChangesClient {
         #expect(review.applyBlockedReason == ReviewModel.liveApplyReason)
         try ShellRenderTests.render(
             ReviewView(
-                model: review, title: "Review changes", onLater: {}, onStopAndReview: {}),
+                model: review, title: "Review changes", onLater: {}),
             name: "review-live-window", scheme: scheme, width: 1100, height: 760)
     }
 

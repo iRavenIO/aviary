@@ -1,3 +1,4 @@
+import AviaryChanges
 import AviaryGateway
 import AviaryKit
 import AviaryTelemetry
@@ -362,25 +363,42 @@ public final class StandbyClocks: Sendable {
         var byRun: [RunID: StandbyClock] = [:]
         var byVM: [VMID: StandbyClock] = [:]
         var vmOfRun: [RunID: VMID] = [:]
+        var runOfVM: [VMID: RunID] = [:]
     }
 
     private let state = Mutex(State())
+    /// Amendment C68: the turn gate of applies during a run. It hears the agent's turns in the
+    /// order the proxy's records come, and the run's terminal input waits on it.
+    private let gate = Mutex<LiveApplyGate?>(nil)
 
     public init() {}
+
+    /// Sets the turn gate the applies of the Changes service use.
+    public func setApplyGate(_ applyGate: LiveApplyGate) {
+        gate.withLock { $0 = applyGate }
+    }
+
+    /// The turn gate, nil when none is set.
+    public var applyGate: LiveApplyGate? { gate.withLock { $0 } }
 
     func register(_ clock: StandbyClock, run: RunID, vm: VMID) {
         state.withLock { state in
             state.byRun[run] = clock
             state.byVM[vm] = clock
             state.vmOfRun[run] = vm
+            state.runOfVM[vm] = run
         }
     }
 
     func remove(run: RunID) {
         state.withLock { state in
             state.byRun[run] = nil
-            if let vm = state.vmOfRun.removeValue(forKey: run) { state.byVM[vm] = nil }
+            if let vm = state.vmOfRun.removeValue(forKey: run) {
+                state.byVM[vm] = nil
+                state.runOfVM[vm] = nil
+            }
         }
+        applyGate?.forget(run: run)
     }
 
     /// A gateway record of `vm` came: network activity.
@@ -397,11 +415,28 @@ public final class StandbyClocks: Sendable {
 
     /// An event of `vm` began or ended the agent's turn (review M1).
     public func turnSignal(vm: VMID, _ signal: RecordSink.TurnSignal) {
-        guard let clock = state.withLock({ $0.byVM[vm] }) else { return }
+        let (clock, run) = state.withLock { ($0.byVM[vm], $0.runOfVM[vm]) }
+        // Amendment C68: the gate follows the turns in the same order as the clock.
+        if let run, let applyGate {
+            switch signal {
+            case .began: applyGate.turnBegan(run: run)
+            case .ended: applyGate.turnEnded(run: run)
+            }
+        }
+        guard let clock else { return }
         switch signal {
         case .began: clock.turnBegan()
         case .ended: clock.turnEnded()
         }
+    }
+
+    /// Amendment C68: the terminal gate's hold for `run`: input waits while an apply of the
+    /// run's live changes holds the turn gate. Nil when no gate is set.
+    func applyHold(run: RunID) -> StandbyTerminalGate.ApplyHold? {
+        guard let applyGate else { return nil }
+        return StandbyTerminalGate.ApplyHold(
+            admit: { submitting in await applyGate.admitInput(run: run, submitting: submitting) },
+            claimInput: { applyGate.claimInput(run: run) })
     }
 
     /// Lets the gateway's records of `sink` reach the clocks: each record is activity, and the
@@ -417,10 +452,24 @@ public final class StandbyClocks: Sendable {
 
 /// The gate a run's terminal fan-out asks before each frame to the guest (E82).
 struct StandbyTerminalGate: TerminalStandbyGate {
+    /// Amendment C68: the hold of an apply during the run.
+    struct ApplyHold: Sendable {
+        /// Returns when no apply holds the run. With true (the input submits a line) the run
+        /// counts as working from then on, in the same step, so no apply can start between.
+        let admit: @Sendable (Bool) async -> Void
+        /// The daemon types into the agent: false while an apply holds the run, else the run
+        /// counts as working from now. Returns at once.
+        let claimInput: @Sendable () -> Bool
+    }
+
     let clock: StandbyClock
     let wake: @Sendable () async throws(AviaryError) -> Void
+    var applyHold: ApplyHold?
 
     func beforeFrame(_ frame: TerminalFrame) async throws(AviaryError) {
+        // Amendment C68: input to the agent waits while an apply of its changes writes, so the
+        // next turn does not start during the apply. A resize is not input and goes on.
+        if Self.isInput(frame), let applyHold { await applyHold.admit(Self.submitsLine(frame)) }
         // Amendment C47: before any wait, so a typing of the daemon that comes later sees it.
         if Self.isInput(frame) { clock.inputArrived(submitted: Self.endsWithSubmit(frame)) }
         clock.activity()
@@ -454,7 +503,14 @@ struct StandbyTerminalGate: TerminalStandbyGate {
     }
 
     func claimTyping() -> String? {
-        clock.claimTyping()
+        if let refused = clock.claimTyping() { return refused }
+        // Amendment C68: the daemon does not type into the agent while an apply writes; typing
+        // that goes on starts a turn, so an apply is refused from now.
+        if let applyHold, !applyHold.claimInput() {
+            clock.releaseTyping()
+            return "An apply of the agent's changes is in progress."
+        }
+        return nil
     }
 
     func releaseTyping() {

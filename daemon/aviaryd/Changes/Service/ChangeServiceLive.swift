@@ -4,7 +4,8 @@ import AviaryWorkspace
 import Foundation
 import GRDB
 
-// The change set of a run that is still running (M5 wave 5). It uses what the final change set
+// The change set of a run that is still running (M5 wave 5). Amendment C68 lets it be applied
+// at a turn end (`ChangeServiceLiveApply.swift`); the listing itself stays a read. It uses what the final change set
 // uses: the baseline, av-diff and `ChangeSetBuilder`; only the head differs. It is a read: the
 // diff reads the baseline and the VM's share folder inside the data folder, and writes rows
 // to the database. It never touches the project folder, its `.git` or any other file of the
@@ -22,7 +23,9 @@ extension ChangeService {
     public func refreshLive(run: RunID, turn: Int?) async -> String? {
         guard helper != nil else { return nil }
         let clock = ContinuousClock()
-        if liveBusy.contains(run)
+        // Amendment C68: a listing waits for an apply of the live set to end, so it never
+        // compares against a base that is being moved.
+        if liveBusy.contains(run) || liveApplying.contains(run)
             || liveLastStart[run].map({ clock.now - $0 < liveGap }) == true
         {
             livePending[run] = .some(turn)
@@ -77,6 +80,7 @@ extension ChangeService {
             if row?.state != .running {
                 livePending[run] = nil
                 liveLastStart[run] = nil
+                liveTurns[run] = nil
             }
             return nil
         }
@@ -90,9 +94,11 @@ extension ChangeService {
             let output = try await helper.tree(
                 base: data.baseline(run).path, head: head, start: builder.startMessage())
             let rows = builder.changes(from: output, changesetId: id)
-            try await database.write { db in
+            let stored = try await database.write { db in
                 try db.replaceLiveChangeSet(runId: run, id: id, rows: rows, turn: turn, at: now)
             }
+            // Amendment C68: the turn of the newest listing; an apply must name it.
+            liveTurns[run] = stored != nil ? turn : nil
             return nil
         } catch let failure as DiffFailure {
             return "Run \(run.rawValue): the live changes could not be listed: \(failure.message)"
@@ -101,12 +107,11 @@ extension ChangeService {
         }
     }
 
-    /// The reason a change set cannot be applied or discarded, or nil. The live set compares
-    /// the baseline with the running workspace, not with a checkpoint.
+    /// Why the live set cannot be discarded. It is applied at a turn end (amendment C68), but
+    /// only the final set can be discarded.
     static func liveRefusal() -> AviaryError {
         AviaryError(
             .invalidState,
-            message: "The run is still running. Its changes can be applied or discarded when it "
-                + "has ended.")
+            message: "The run is still running. Its changes can be discarded when it has ended.")
     }
 }

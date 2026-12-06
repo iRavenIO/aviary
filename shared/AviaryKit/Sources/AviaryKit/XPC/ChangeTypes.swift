@@ -46,16 +46,26 @@ public struct ChangeSetSummary: Codable, Sendable, Equatable {
     /// The apply Undo would reverse: the run's latest apply that is not undone, when it
     /// belongs to this change set (H23, H34).
     public var undoableApplyId: String?
+    /// Amendment C68 (XPC 31): for a live change set, true when it can be applied now: the
+    /// agent's turn has ended, the set is of that turn end, and no newer listing is on its way.
+    /// Nil for a final change set and from an older daemon; nil reads as false.
+    public var applicableLive: Bool?
+    /// Amendment C68: the turn the live change set was made at. An apply of a live set names it
+    /// in `ApplyChangesRequest.liveTurn`. Nil for a final change set or a turn with no number.
+    public var liveTurn: Int?
 
     public init(
         changeSet: ChangeSet, total: Int, warning: String? = nil,
-        interrupted: [InterruptedApply] = [], undoableApplyId: String? = nil
+        interrupted: [InterruptedApply] = [], undoableApplyId: String? = nil,
+        applicableLive: Bool? = nil, liveTurn: Int? = nil
     ) {
         self.changeSet = changeSet
         self.total = total
         self.warning = warning
         self.interrupted = interrupted
         self.undoableApplyId = undoableApplyId
+        self.applicableLive = applicableLive
+        self.liveTurn = liveTurn
     }
 }
 
@@ -133,15 +143,20 @@ public struct ApplyChangesRequest: Codable, Sendable, Equatable {
     public var selections: [String]
     /// The choice per conflicting row, keyed by the row's path (H18).
     public var resolutions: [String: ChangeResolution]
+    /// Amendment C68 (XPC 31): the turn of the live change set the person reviewed
+    /// (`ChangeSetSummary.liveTurn`). Required for a live set, which the daemon applies only at
+    /// the end of that turn; nil for a final change set and from an older client.
+    public var liveTurn: Int?
 
     public init(
         runId: String, changeSetId: String, selections: [String],
-        resolutions: [String: ChangeResolution] = [:]
+        resolutions: [String: ChangeResolution] = [:], liveTurn: Int? = nil
     ) {
         self.runId = runId
         self.changeSetId = changeSetId
         self.selections = selections
         self.resolutions = resolutions
+        self.liveTurn = liveTurn
     }
 }
 

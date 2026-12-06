@@ -1323,7 +1323,8 @@ public actor RunCoordinator {
                     clock: standby,
                     wake: { [id = s.id] () async throws(AviaryError) in
                         try await self.wakeFromStandby(id, cause: .input)
-                    })))
+                    },
+                    applyHold: parts.standby.applyHold(run: s.id))))
         s.terminal = terminal
         if s.request.detached == true {
             // E77: nobody holds the first terminal. Closing its client end leaves the relay

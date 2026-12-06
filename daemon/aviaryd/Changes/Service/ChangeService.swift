@@ -86,21 +86,31 @@ public actor ChangeService {
     /// For tests: the gap between live refreshes.
     func setLiveGap(_ gap: Duration) { liveGap = gap }
 
+    /// Amendment C68: the agent's turns, for an apply during a run. The daemon's turn signals
+    /// and the run's terminal share this gate.
+    public nonisolated let applyGate: LiveApplyGate
+    /// The turn each run's live change set was made at, when the turn had a number. Kept in
+    /// memory only: after a restart no live set is applicable until the next turn end.
+    var liveTurns: [RunID: Int] = [:]
+    /// The runs with an apply of their live set in progress; a live refresh waits for it.
+    var liveApplying: Set<RunID> = []
+
     public init(
         data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
         forbidden: [FolderIdentity],
-        clock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds }
+        clock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
+        applyGate: LiveApplyGate = LiveApplyGate()
     ) {
         self.init(
             data: data, database: database, helper: helper, forbidden: forbidden, clock: clock,
-            faults: ApplyFaults())
+            faults: ApplyFaults(), applyGate: applyGate)
     }
 
     /// For tests: `faults` reach the engine.
     init(
         data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
         forbidden: [FolderIdentity], clock: @escaping @Sendable () -> EpochMicroseconds,
-        faults: ApplyFaults
+        faults: ApplyFaults, applyGate: LiveApplyGate = LiveApplyGate()
     ) {
         self.data = data
         self.database = database
@@ -108,6 +118,7 @@ public actor ChangeService {
         self.forbidden = forbidden
         self.clock = clock
         self.faults = faults
+        self.applyGate = applyGate
     }
 
     /// The identities of folders an apply never writes into: the home folder, `~/.aviary`,
@@ -188,7 +199,8 @@ public actor ChangeService {
         guard let (sets, counts, latest) = read else { throw Self.unknownRun(run) }
         let interrupted = interruptedApplies(run)
         return zip(sets, counts).map {
-            Self.summary($0, total: $1, interrupted: interrupted, latest: latest)
+            liveDecorated(
+                Self.summary($0, total: $1, interrupted: interrupted, latest: latest), run: run)
         }
     }
 
@@ -213,8 +225,10 @@ public actor ChangeService {
         guard let (set, total, fetched, latest) = read else { throw Self.unknownChangeSet() }
         let rows = Array(fetched.prefix(limit))
         return ChangeSetPage(
-            summary: Self.summary(
-                set, total: total, interrupted: interruptedApplies(run), latest: latest),
+            summary: liveDecorated(
+                Self.summary(
+                    set, total: total, interrupted: interruptedApplies(run), latest: latest),
+                run: run),
             rows: rows.map {
                 ChangeRow(change: $0, firstSeen: set.stats?.firstSeen?[$0.path])
             },

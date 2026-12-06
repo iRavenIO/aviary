@@ -24,6 +24,14 @@ struct RunChangesContent: View {
 
     @State private var historyModel: FileHistoryModel?
 
+    private struct LiveKey: Hashable {
+        let marker: Int64?
+        let ended: Int
+        let working: Bool
+    }
+
+    private var working: Bool { LiveChanges.isWorking(events: events) }
+
     private struct FilterKey: Hashable {
         let range: TraceTimeRange?
         let writes: Int
@@ -61,8 +69,9 @@ struct RunChangesContent: View {
                 review.rowFilter = nil
             }
         }
-        .task(id: liveMarker) {
-            await model?.sync(liveMarker: liveMarker, endedTurns: endedTurns)
+        // Amendment C68: Apply of the live set follows the agent's turns with no reopening.
+        .task(id: LiveKey(marker: liveMarker, ended: endedTurns.count, working: working)) {
+            await model?.follow(endedTurns: endedTurns, liveMarker: liveMarker, working: working)
         }
     }
 

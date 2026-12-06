@@ -34,6 +34,26 @@ public enum LiveChanges {
 
     /// The id of the newest `checkpoint` event the daemon wrote when it stored a live change set
     /// (attribute `live` is "true", ruling E62); nil when there is none.
+    /// Amendment C68: the newest turn of the trace has not ended: its model call has not
+    /// stopped with `end_turn` yet. Side calls do not count.
+    public static func isWorking(events: [Event]) -> Bool {
+        var newest = 0
+        var ended = false
+        for event in events where !SessionUse.isSide(event) {
+            guard let turn = EventRows.intAttr(event, TraceKeys.turn), turn > 0 else { continue }
+            if turn > newest {
+                newest = turn
+                ended = false
+            }
+            if turn == newest, event.kind == .context,
+                EventRows.textAttr(event, TraceKeys.stopReason) == "end_turn"
+            {
+                ended = true
+            }
+        }
+        return newest > 0 && !ended
+    }
+
     public static func liveMarker(events: [Event]) -> Int64? {
         events.filter {
             $0.kind == .checkpoint && EventRows.textAttr($0, "live") == "true"
@@ -101,6 +121,14 @@ public final class RunChangesTabModel {
         lastMarker = liveMarker
         if review.isLive || review.summary == nil { await review.load() }
         review.liveTurn = endedTurns.max()
+    }
+
+    /// Amendment C68: the trace changed. Apply of the live set goes off while the newest turn
+    /// runs (`working`), and the set is read again when the daemon stored a new listing.
+    public func follow(endedTurns: [Int], liveMarker: Int64?, working: Bool) async {
+        guard let review else { return }
+        review.agentWorking = working
+        await sync(liveMarker: liveMarker, endedTurns: endedTurns)
     }
 
     /// Why the tab has nothing to show, when it has no daemon to ask.

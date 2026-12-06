@@ -279,25 +279,59 @@ public final class ReviewModel {
 
     public var interrupted: InterruptedApply? { summary?.interrupted.first }
 
-    /// The change set is the live one of a running run: it can be read, not applied or discarded.
+    /// The change set is the live one of a running run. It can be applied at the end of a
+    /// turn (amendment C68), never discarded.
     public var isLive: Bool { summary?.changeSet.isLive == true }
 
     /// The turn whose end the live change set is as of; the Changes tab sets it from the trace.
+    /// The daemon's own number wins when it sends one.
     public var liveTurn: Int?
 
-    /// Why Apply is off for a live change set (C64, option B): the run must stop first.
-    public static let liveApplyReason = "This run is still going. Stop it to apply its changes."
+    /// Amendment C68: the daemon says the live set can be applied now, at the end of a turn,
+    /// and the run's trace shows no turn that began since.
+    public var isApplicableLive: Bool {
+        isLive && summary?.applicableLive == true && !agentWorking
+    }
 
-    /// The line over a live change set, or nil for any other. Why it cannot be applied is
+    /// The run's trace shows a turn that has not ended (`LiveChanges.isWorking`).
+    public var agentWorking = false
+
+    @ObservationIgnored private var followedEnded: Int?
+    @ObservationIgnored private var followedMarker: Int64?
+
+    /// Amendment C68: follows the run's trace while a live set is shown, so Apply turns on at a
+    /// turn end and off when the next turn begins, with no reopening. The set is read again
+    /// when a turn ended or the daemon stored a new listing since the last call; the first call
+    /// only takes note.
+    public func follow(endedTurns: [Int], liveMarker: Int64?, working: Bool) async {
+        agentWorking = working
+        if let turn = endedTurns.max() { liveTurn = turn }
+        let first = followedEnded == nil
+        let changed = followedEnded != endedTurns.count || followedMarker != liveMarker
+        followedEnded = endedTurns.count
+        followedMarker = liveMarker
+        guard !first, changed, isLive, !isBusy else { return }
+        await load()
+        if let turn = endedTurns.max() { liveTurn = turn }
+    }
+
+    /// Why Apply is off for a live change set while the agent works (C68).
+    public static let liveApplyReason =
+        "The agent is working. Apply is possible when this turn ends."
+
+    /// The line over a live change set, or nil for any other. Why it cannot be applied now is
     /// beside the disabled Apply (`applyBlockedReason`).
     public var liveNote: String? {
         guard isLive else { return nil }
-        let when = liveTurn.map { " (turn \($0))" } ?? ""
+        let when = (summary?.liveTurn ?? liveTurn).map { " (turn \($0))" } ?? ""
         return "Changes so far\(when)."
     }
 
-    /// The reason under the disabled Apply of a live change set; nil for any other.
-    public var applyBlockedReason: String? { isLive ? Self.liveApplyReason : nil }
+    /// The reason under the disabled Apply of a live change set the agent is still working
+    /// on; nil for any other.
+    public var applyBlockedReason: String? {
+        isLive && !isApplicableLive ? Self.liveApplyReason : nil
+    }
 
     /// "Turn 2" for a file whose first change was seen in a turn the daemon named.
     public static func turnText(_ row: ChangeRow) -> String? {
@@ -305,7 +339,9 @@ public final class ReviewModel {
     }
 
     public var canApply: Bool {
-        guard !isLive, !isBusy, interrupted == nil, let summary else { return false }
+        guard !isLive || isApplicableLive, !isBusy, interrupted == nil, let summary else {
+            return false
+        }
         let state = summary.changeSet.state
         return !selection.isEmpty && unresolvedConflicts.isEmpty
             && (state == .pending || state == .partial)
@@ -376,9 +412,11 @@ public final class ReviewModel {
         for path in chosen where conflictPaths.contains(path) {
             if let choice = resolutions[path] { choices[path] = choice }
         }
+        // Amendment C68: a live set names the turn it was listed at; the daemon refuses it
+        // when a newer turn began.
         return ApplyChangesRequest(
             runId: runId, changeSetId: summary.changeSet.id, selections: chosen,
-            resolutions: choices)
+            resolutions: choices, liveTurn: isLive ? summary.liveTurn : nil)
     }
 
     public func apply() async {

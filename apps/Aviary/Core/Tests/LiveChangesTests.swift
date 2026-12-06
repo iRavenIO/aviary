@@ -18,20 +18,26 @@ import Testing
             firstSeen: seen.map { ChangeFirstSeen(ts: $0, turn: turn) })
     }
 
-    private static func summary(live: Bool, total: Int) -> ChangeSetSummary {
+    private static func summary(
+        live: Bool, total: Int, applicable: Bool? = nil, turn: Int? = nil
+    ) -> ChangeSetSummary {
         ChangeSetSummary(
             changeSet: ChangeSet(
                 id: "live", runId: runId, checkpointN: live ? ChangeSet.liveCheckpointN : 1,
                 state: .pending, stats: ChangeSetStats(addedLines: 5, removedLines: 1),
                 createdAt: 1_796_205_600_000_000),
-            total: total, warning: nil, interrupted: [], undoableApplyId: nil)
+            total: total, warning: nil, interrupted: [], undoableApplyId: nil,
+            applicableLive: applicable, liveTurn: turn)
     }
 
-    private func make(live: Bool = true, rows: [ChangeRow]) async -> (
-        ReviewModel, FakeChangesClient
-    ) {
+    private func make(
+        live: Bool = true, applicable: Bool? = nil, turn: Int? = nil, rows: [ChangeRow]
+    ) async -> (ReviewModel, FakeChangesClient) {
         let client = FakeChangesClient()
-        client.set(summary: Self.summary(live: live, total: rows.count), rows: rows)
+        client.set(
+            summary: Self.summary(
+                live: live, total: rows.count, applicable: applicable, turn: turn),
+            rows: rows)
         let model = ReviewModel(runId: Self.runId.rawValue, client: client)
         await model.load()
         return (model, client)
@@ -39,23 +45,65 @@ import Testing
 
     // MARK: A live change set
 
-    @Test func aLiveSetIsReadButNeverAppliedOrDiscarded() async {
-        let (model, _) = await make(rows: [Self.row("a.txt", seen: 1, turn: 1)])
+    /// C68: while the agent works, Apply is off with the reason, and nothing is sent.
+    @Test func aLiveSetIsNotAppliedWhileTheAgentWorksAndNeverDiscarded() async {
+        let (model, client) = await make(rows: [Self.row("a.txt", seen: 1, turn: 1)])
         #expect(model.isLive && model.rows.count == 1)
         model.liveTurn = 2
         #expect(
             model.liveNote
                 == "Changes so far (turn 2).")
         #expect(model.applyBlockedReason == ReviewModel.liveApplyReason)
+        #expect(
+            ReviewModel.liveApplyReason
+                == "The agent is working. Apply is possible when this turn ends.")
         // Ticked by default, and still no Apply or Discard.
         #expect(!model.selection.isEmpty)
         #expect(!model.canApply && !model.canDiscard)
         await model.apply()
         await model.discard()
+        #expect(client.applied.isEmpty)
         #expect(model.isLive && model.rows.count == 1)
         model.liveTurn = nil
         #expect(
             model.liveNote == "Changes so far.")
+    }
+
+    /// C68: at a turn end the daemon marks the live set applicable; Apply sends the turn.
+    @Test func aLiveSetAtATurnEndIsAppliedWithItsTurn() async {
+        let (model, client) = await make(
+            applicable: true, turn: 4, rows: [Self.row("a.txt", seen: 1, turn: 4)])
+        #expect(model.isLive && model.isApplicableLive)
+        #expect(model.applyBlockedReason == nil)
+        #expect(model.liveNote == "Changes so far (turn 4).")
+        #expect(model.canApply && !model.canDiscard)
+        client.applyReply = ApplyResult(
+            applyId: "ap1", status: .applied,
+            rows: [ApplyRowResult(path: "a.txt", outcome: .applied, decision: .applied)],
+            changeSet: Self.summary(live: true, total: 1, applicable: true, turn: 4))
+        await model.apply()
+        #expect(client.applied.count == 1)
+        #expect(client.applied.first?.liveTurn == 4)
+        #expect(client.applied.first?.selections == ["a.txt"])
+    }
+
+    /// C68: an open window follows the trace. A turn end with a new listing turns Apply on with
+    /// no reopening; a turn that begins turns it off.
+    @Test func applyFollowsTheTurnsWithoutReopening() async {
+        let rows = [Self.row("a.txt", seen: 1, turn: 1)]
+        let (model, client) = await make(applicable: false, turn: 1, rows: rows)
+        await model.follow(endedTurns: [1], liveMarker: 10, working: true)
+        #expect(!model.canApply && model.applyBlockedReason == ReviewModel.liveApplyReason)
+
+        client.set(
+            summary: Self.summary(live: true, total: 1, applicable: true, turn: 2), rows: rows)
+        await model.follow(endedTurns: [1, 2], liveMarker: 11, working: false)
+        #expect(model.canApply && model.applyBlockedReason == nil)
+        #expect(model.liveNote == "Changes so far (turn 2).")
+
+        // The next turn begins: Apply goes off before the daemon says anything.
+        await model.follow(endedTurns: [1, 2], liveMarker: 11, working: true)
+        #expect(!model.canApply && model.applyBlockedReason == ReviewModel.liveApplyReason)
     }
 
     @Test func aFinalSetIsAsBefore() async {

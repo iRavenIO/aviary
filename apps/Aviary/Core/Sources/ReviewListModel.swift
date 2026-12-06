@@ -44,8 +44,8 @@ public struct ReviewListItem: Equatable, Sendable, Identifiable {
     public var removedLines: Int?
     /// The apply Undo would reverse, while the daemon names one (C64): the row keeps Undo.
     public var undoableApplyId: String?
-    /// The set is the live one of a run that is still going (C64, point 15): it can be read,
-    /// not applied.
+    /// The set is the live one of a run that is still going (C64, point 15). It can be applied
+    /// at the end of a turn (C68), in the Review window or the run's Changes tab.
     public var isLive: Bool
     /// The turn whose end the live set is as of, when known.
     public var liveTurn: Int?

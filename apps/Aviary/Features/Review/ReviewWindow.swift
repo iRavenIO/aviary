@@ -36,7 +36,24 @@ struct ReviewWindowRoot: View {
     let appModel: AppModel
     let runId: String?
     @State private var review: ReviewModel?
+    /// Amendment C68: the run's trace while it goes on, so Apply of the live set follows the
+    /// agent's turns without reopening the window.
+    @State private var feed: EventFeed?
     @Environment(\.dismiss) private var dismiss
+
+    private struct LiveKey: Hashable {
+        let marker: Int64?
+        let ended: Int
+        let working: Bool
+    }
+
+    private var liveKey: LiveKey {
+        let events = feed?.events ?? []
+        return LiveKey(
+            marker: LiveChanges.liveMarker(events: events),
+            ended: LiveChanges.endedTurns(events: events).count,
+            working: LiveChanges.isWorking(events: events))
+    }
 
     var body: some View {
         Group {
@@ -45,8 +62,7 @@ struct ReviewWindowRoot: View {
                     model: review,
                     title: ReviewTitle.text(
                         run: appModel.runs.first { $0.id == runId }, runId: runId),
-                    onLater: { dismiss() },
-                    onStopAndReview: { Task { await appModel.stop(run: runId) } })
+                    onLater: { dismiss() })
             } else if runId == nil {
                 EmptyStateView(
                     symbol: "doc.text.magnifyingglass", tint: .violet, title: "Review changes",
@@ -63,11 +79,21 @@ struct ReviewWindowRoot: View {
         .background(Color.av.bgWindow)
         .frame(minWidth: 800, minHeight: 520)
         .task(id: runId) { await open() }
-        // Option B (C64): once a run with a live set has ended, as after "Stop run and review",
-        // the window opens again on the final set.
+        // Once a run with a live set has ended, the window opens again on the final set.
         .task(id: runEnded) {
-            if runEnded, review?.isLive == true { await open() }
+            if runEnded {
+                feed?.hide()
+                if review?.isLive == true { await open() }
+            }
         }
+        .task(id: liveKey) {
+            let events = feed?.events ?? []
+            await review?.follow(
+                endedTurns: LiveChanges.endedTurns(events: events),
+                liveMarker: LiveChanges.liveMarker(events: events),
+                working: LiveChanges.isWorking(events: events))
+        }
+        .onDisappear { feed?.hide() }
         // C64: after a full apply the window closes by itself and the main window shows the
         // notice. A part apply keeps the window open. An Undo before the delay ends keeps it
         // open too.
@@ -95,6 +121,11 @@ struct ReviewWindowRoot: View {
         made.didChange = { changes.invalidate(runId) }
         review = made
         await made.load()
+        if made.isLive, feed == nil, let events = appModel.changesClient as? any EventsClient {
+            let made = EventFeed(client: events, runId: runId)
+            feed = made
+            made.show(runActive: true)
+        }
     }
 }
 
@@ -107,11 +138,7 @@ struct ReviewView: View {
     let onLater: () -> Void
     /// In a narrow place (the run's page) the file list sits above the diff, not beside it.
     var compact = false
-    /// Option B (C64): stops the run, and the window opens again on the final set. Nil where
-    /// the view has no window to open again (the run's page); the button is not shown there.
-    var onStopAndReview: (() -> Void)?
     @State private var confirmingDiscard = false
-    @State private var stopping = false
     /// Which action the model's one busy flag belongs to, so only that button shows a spinner.
     @State private var applying = false
     @State private var discarding = false
@@ -306,16 +333,8 @@ struct ReviewView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            if model.isLive, let onStopAndReview {
-                Button("Stop run and review") {
-                    stopping = true
-                    onStopAndReview()
-                }
-                .buttonStyle(.secondaryPill(busy: stopping))
-                .disabled(stopping)
-                .accessibilityHint("Stops the run, then shows its final changes here.")
-            }
-            // The live change set of a running run can be read, not applied or discarded.
+            // The live change set of a running run can be applied at a turn end (C68), never
+            // discarded.
             if !model.isLive {
                 Button("Discard…") { confirmingDiscard = true }
                     .buttonStyle(.destructivePill(busy: discarding))
@@ -326,15 +345,9 @@ struct ReviewView: View {
                 .buttonStyle(.secondaryPill)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Decide later")
-            // Option B (C64): a live set shows Apply, off, with the reason beside it.
-            if model.isLive {
-                Button(model.approveTitle ?? model.applyTitle) {}
-                    .buttonStyle(.primaryPill)
-                    .disabled(true)
-                    .accessibilityHint(ReviewModel.liveApplyReason)
-            }
-            // C64: no primary button once nothing is left to apply.
-            if !model.isLive, !model.isFullyApplied, let approveTitle = model.approveTitle {
+            // C64: no primary button once nothing is left to apply. C68: a live set is applied
+            // at a turn end; while the agent works Apply is off with the reason beside it.
+            if !model.isFullyApplied, let approveTitle = model.approveTitle {
                 Button(approveTitle) {
                     Task {
                         applying = true
@@ -346,6 +359,7 @@ struct ReviewView: View {
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!model.canApply && !applying)
                 .accessibilityLabel(model.applyTitle)
+                .accessibilityHint(model.applyBlockedReason ?? "")
             }
         }
         .padding(Tokens.Spacing.m)

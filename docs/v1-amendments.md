@@ -1510,3 +1510,29 @@ The XPC protocol is now 30 (a request for hosts and for the requests of one host
 schema is now 9: one index, `events_kind_ts`. The guest protocol does not change.
 
 Not exercised: a real daemon, real scrolling and hover in the app.
+
+### C68. Apply to the source at a turn end, while the run goes on (changes C21; first test, point 14; owner's answer of 6 December 2026)
+
+C21 said a live change set cannot be applied before the run ends. The owner wants to apply
+it while the run goes on. A live change set can now be applied to the project source when a
+turn has ended and the agent waits for input.
+
+- The daemon keeps one turn gate per run. An apply is refused while the agent works, and when
+  the set on screen is older than the last turn end. Only one apply of a run writes at a time.
+- While an apply writes, input to the agent waits. A submitted line marks the run as working
+  at the moment it passes the gate, so an apply cannot start between the line and the turn.
+- After an apply the daemon moves the base of the applied paths, so the next live set shows
+  only what the agent changed after it.
+- Finish of a half-done live apply goes through the same gate.
+- Undo of a live apply works while the run goes on and no listing or apply is under way.
+  After the run has ended it is refused, with a message that says to change the files back by
+  hand or with version control. Reason: the base of an ended run cannot be moved back, and an
+  Undo there would lose the agent's work from the next set.
+- The Review window and the Changes tab follow the run's trace: Apply turns on at a turn end
+  and off when a turn starts. "Stop and review" is not built; the owner refused it.
+
+Known limit: a submitted line that starts no turn keeps Apply off until the next turn ends.
+
+The XPC protocol is now 31. The guest protocol and the storage schema do not change.
+
+Not exercised: a real VM, a real agent, a real daemon and the running app.

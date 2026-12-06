@@ -41,6 +41,10 @@ extension ChangeService {
     ) async throws(AviaryError) -> ApplyResult {
         let run = try Self.runID(request.runId)
         let setId = request.changeSetId
+        // Amendment C68: the live set is applied at a turn end, by its own path.
+        if try await isLiveSet(setId, run: run) {
+            return try await applyLive(request, run: run, progress: progress)
+        }
         let (runRow, project) = try await loadRun(run)
         try await requireFinalSet(setId, run: run)
         let identity = try Self.identity(project)
@@ -52,23 +56,7 @@ extension ChangeService {
         try Self.checkSelections(request)
         progress?(ApplyProgress(phase: .checking))
 
-        let rows = try await db { db in
-            try Change.fetchAll(
-                db, sql: "SELECT * FROM changes WHERE changesetId = ?", arguments: [setId])
-        }
-        let byPath = Dictionary(rows.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
-        var chosen: [Change] = []
-        for path in request.selections {
-            guard let row = byPath[path] else { throw Self.unknownPath() }
-            guard row.decision == .pending else {
-                throw AviaryError(
-                    .invalidState,
-                    message: "The change \(ChangePathDisplay.display(path)) is already "
-                        + "\(row.decision.rawValue). Only pending changes can be applied.")
-            }
-            if let refusal = Self.refusal(row) { throw refusal }
-            chosen.append(row)
-        }
+        let chosen = try await pendingRows(request, setId: setId)
 
         let checkpoint = Self.checkpointPath(data, run)
         let baseline = data.baseline(run).path
@@ -109,7 +97,7 @@ extension ChangeService {
     public func undo(_ request: ApplyRef) async throws(AviaryError) -> ApplyResult {
         let run = try Self.runID(request.runId)
         let applyId = request.applyId
-        let (_, project) = try await loadRun(run)
+        let (runRow, project) = try await loadRun(run)
         guard let apply = try await db({ try $0.apply(id: applyId) }), apply.runId == run else {
             throw Self.unknownApply()
         }
@@ -125,6 +113,16 @@ extension ChangeService {
                 .invalidState,
                 message: "The saved copies of this apply are gone, so it can't be undone.")
         }
+        // Amendment C68: an Undo of a live apply also gives the base back the restored
+        // content, so no listing of the live set may run meanwhile. Once the run has ended its
+        // final set was made against the moved base, so the Undo is refused.
+        let isLive = Self.rowsFile(folder)?.changeSetId == Self.liveSetId(run)
+        if isLive {
+            guard Self.isGoing(runRow.state) else { throw Self.liveUndoAfterEnd() }
+            try refuseLiveBusy(run)
+            liveApplying.insert(run)
+        }
+        defer { if isLive { liveApplying.remove(run) } }
         let location = ApplyLocation(
             projectPath: project.path, projectIdentity: identity, forbidden: forbidden,
             checkpointPath: Self.checkpointPath(data, run), applyFolder: folder)
@@ -136,8 +134,18 @@ extension ChangeService {
             try ApplyEngine.undo(at: location, faults: faults, now: now)
         }
         try await record(report)
+        // Amendment C68: an Undo of a live apply gives the base back its restored content.
+        if isLive, case .undone = report.status {
+            await syncBaseFromProject(
+                run: run, folder: folder, project: project, identity: identity,
+                appliedOnly: false)
+        }
+        // The live set of a live apply is replaced at each turn end and goes when the run ends;
+        // the Undo stands without it.
+        let setId = apply.changesetId
+        let exists = try await db { try $0.changeSet(id: setId)?.runId == run }
         return Self.result(
-            report, changeSet: try await currentSummary(apply.changesetId, run: run))
+            report, changeSet: exists ? try await currentSummary(setId, run: run) : nil)
     }
 
     // MARK: Resume
@@ -148,7 +156,7 @@ extension ChangeService {
     {
         let run = try Self.runID(request.runId)
         let applyId = request.applyId
-        let (_, project) = try await loadRun(run)
+        let (runRow, project) = try await loadRun(run)
         let key = Self.rootKey(project, run: run)
         try await claimAfterCleanup(key)
         defer { release(key) }
@@ -163,17 +171,44 @@ extension ChangeService {
             }
             throw Self.unknownApply()
         }
+        // Amendment C68: a live apply while the run goes on is resumed like a live apply: at the
+        // end of a turn, through the turn gate, with no listing under way. A Finish reads the
+        // agent's files from the share workspace, each checked against its hash again, and
+        // moves the base. Once the run has ended the share is gone: a Finish reads the final
+        // checkpoint, whose files must hold the same hashes, or the apply rolls back.
+        let isLive = found.changeSetId == Self.liveSetId(run)
+        let liveGoing = isLive && Self.isGoing(runRow.state)
+        var source = Self.checkpointPath(data, run)
+        if liveGoing {
+            guard let vm = runRow.vmId, let head = Self.liveHead(data, vm) else {
+                throw AviaryError(.invalidState, message: "The run has no live workspace.")
+            }
+            source = head
+            try claimLiveGate(run: run, turn: nil)
+        }
+        defer { if liveGoing { releaseLiveGate(run: run) } }
+        let identity = try Self.identity(project)
         let location = ApplyLocation(
-            projectPath: project.path, projectIdentity: try Self.identity(project),
-            forbidden: forbidden, checkpointPath: Self.checkpointPath(data, run),
-            applyFolder: found.folder)
+            projectPath: project.path, projectIdentity: identity,
+            forbidden: forbidden, checkpointPath: source, applyFolder: found.folder)
         activeFolders.insert(found.folder.path)
         defer { activeFolders.remove(found.folder.path) }
         let choice: ResumeChoice = request.choice == .finish ? .finish : .undo
         let faults = faults
         let now = clock()
-        let report = try await Self.detached {
+        var report = try await Self.detached {
             try ApplyEngine.resumeApply(at: location, choice: choice, faults: faults, now: now)
+        }
+        if isLive {
+            // The live set's id is kept from listing to listing, so its rows now may be of a
+            // newer listing: none is marked. The moved base takes the applied paths out of the
+            // next listing.
+            report.store?.decisions = [:]
+            if liveGoing, choice == .finish, report.status == .applied {
+                await syncBaseFromProject(
+                    run: run, folder: found.folder, project: project, identity: identity,
+                    appliedOnly: true)
+            }
         }
         try await record(report)
         // E92: a Finish that decided the set leads to its clean-up after the release.
@@ -278,8 +313,10 @@ extension ChangeService {
             return (set, try db.changeCount(changesetId: setId), try db.latestApply(runId: run))
         }
         guard let (set, total, latest) = read else { throw Self.unknownChangeSet() }
-        return Self.summary(
-            set, total: total, interrupted: interruptedApplies(run), latest: latest)
+        return liveDecorated(
+            Self.summary(
+                set, total: total, interrupted: interruptedApplies(run), latest: latest),
+            run: run)
     }
 
     /// The engine's hooks, with a progress line after each operation. The observer never

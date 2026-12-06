@@ -117,7 +117,7 @@ struct ReviewPage: View {
 
     static let liveTitle = "Live"
     static let liveNote =
-        "These runs are still going. Their changes can be read now and applied once the run stops."
+        "These runs are still going. Their changes can be applied each time the agent ends a turn."
     static let emptyMessage = "No run has changes to review."
     static let loadingSentence = "Reading the runs with changes."
 

@@ -20,7 +20,19 @@ extension GRDB.Database {
             }
             try setApplyUndone(id: update.applyId, at: update.ts)
         }
-        let grouped = Dictionary(grouping: update.decisions, by: \.value)
+        var decisions = update.decisions
+        // Amendment C68: the live set of an apply during a run is replaced at each turn end and
+        // goes when the run ends. The decisions of its rows that are gone have nothing to mark;
+        // the apply row and Undo stand without them. A final set keeps every row.
+        let set = try changeSet(id: update.changeSetId)
+        if set == nil || set?.isLive == true {
+            let present = Set(
+                try String.fetchAll(
+                    self, sql: "SELECT path FROM changes WHERE changesetId = ?",
+                    arguments: [update.changeSetId]))
+            decisions = decisions.filter { present.contains($0.key) }
+        }
+        let grouped = Dictionary(grouping: decisions, by: \.value)
         for decision in grouped.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
             let paths = (grouped[decision] ?? []).map(\.key).sorted()
             try setDecisions(
