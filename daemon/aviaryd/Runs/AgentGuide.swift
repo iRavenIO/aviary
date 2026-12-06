@@ -17,6 +17,15 @@ public enum AgentGuide {
     /// The variable Claude Code reads for the model of a subagent that names none.
     public static let subagentModelVariable = "CLAUDE_CODE_SUBAGENT_MODEL"
 
+    /// The switches that stop Claude Code's side requests in the VM (owner's request,
+    /// 7 December 2026): the updater, telemetry, error reports and the install of the official
+    /// plugin list. The allow list refuses them anyway; without the switches each start shows
+    /// refused rows on the Network page. The person's own configuration can set another value.
+    public static let quietEnvironment: [String: String] = [
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
+    ]
+
     /// Where the agent runs. Every Claude Code run on Aviary's own image gets it.
     public static let sandboxNote = """
         # Where you run (Aviary)

@@ -21,6 +21,16 @@ import Testing
         #expect(auto.utf8.count < 1_600)
     }
 
+    /// Owner's request, 7 December 2026: a Claude Code run sends no side requests.
+    @Test func theQuietSwitchesStopTheSideRequests() {
+        #expect(AgentGuide.quietEnvironment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1")
+        #expect(
+            AgentGuide.quietEnvironment["CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL"]
+                == "1")
+        // No switch may turn off work the person asked for.
+        #expect(AgentGuide.quietEnvironment.count == 2)
+    }
+
     @Test func theSubagentModelIsOneStepSmaller() {
         #expect(AgentGuide.subagentModel(for: "fable") == "opus")
         #expect(AgentGuide.subagentModel(for: "claude-opus-5-5") == "sonnet")

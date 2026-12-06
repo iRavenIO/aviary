@@ -2141,3 +2141,15 @@ Not verified: the card was seen in render pictures and tests, not in the install
 Not verified: steps 1 to 3 in the installed app; they were checked by the gateway's tests
 and a render picture. The messages the daemon itself writes were not read for wording. The
 independent security review of the gateway change is put off (amendment C79).
+
+## 48. No side requests from Claude Code (7 December 2026)
+
+1. Start a new Claude Code run and open the Network tab before typing. Expected: no rows
+   for `downloads.claude.ai` and none for `github.com/anthropics/claude-plugins-official`.
+2. The rows `api.anthropic.com/api/claude_code/settings` and `policy_limits` may still
+   show as blocked, with the yellow line "Remote managed settings failed to load" in the
+   terminal. They are harmless: the run works without them.
+
+Not verified: the switches (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`,
+`CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL`) were set and tested in the daemon's
+code; which rows they remove was not seen in a VM.

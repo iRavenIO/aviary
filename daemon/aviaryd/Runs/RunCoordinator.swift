@@ -2301,6 +2301,9 @@ public actor RunCoordinator {
             out[key] = value
         }
         out["TERM"] = s.request.term
+        if s.request.agentId == AgentGuide.agentId {
+            out.merge(AgentGuide.quietEnvironment) { _, new in new }
+        }
         // Amendment C74: with Auto, a subagent that names no model gets a smaller one. The
         // configuration's own value comes after, so the person can set another.
         if s.request.agentId == AgentGuide.agentId,
