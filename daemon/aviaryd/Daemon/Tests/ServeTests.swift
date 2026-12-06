@@ -493,6 +493,24 @@ final class RawClient: @unchecked Sendable {
         #expect(await serving.stop() == DaemonExit.success)
     }
 
+    /// Amendment C60: list and get carry the stored `resumeOf`; a run that resumed none has nil.
+    @Test func theSummaryCarriesTheRunItResumed() async throws {
+        let first = FakeRuns.newID()
+        let second = FakeRuns.newID()
+        var resumed = FakeReader.run(second)
+        resumed.resumeOf = first.rawValue
+        let fixture = try ServeFixture(stored: [FakeReader.run(first), resumed])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let listed = try await client.listRuns()
+        #expect(listed.first { $0.id == second.rawValue }?.resumeOf == first.rawValue)
+        #expect(listed.first { $0.id == first.rawValue }?.resumeOf == nil)
+        #expect(try await client.getRun(second.rawValue).resumeOf == first.rawValue)
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
     /// `getRun` says `ending` only for a run recorded Running or Paused (task 21b).
     @Test(arguments: [
         (RunState.running, true, true as Bool?), (.paused, true, true), (.running, false, false),

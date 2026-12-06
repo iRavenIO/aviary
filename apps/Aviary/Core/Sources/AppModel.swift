@@ -261,9 +261,17 @@ public final class AppModel {
     /// The number of active runs.
     public var activeRunCount: Int { activeRuns.count }
 
-    /// The runs of the Runs page: chip and search applied, newest first.
+    /// The runs of the Runs page: one per chain of resumes, its newest run (amendment C60),
+    /// with the chip and the search applied to that run, newest first.
     public var visibleRuns: [RunSummary] {
-        Formatting.visibleRuns(runs, filter: filter, search: searchText)
+        Formatting.visibleRuns(
+            RunChains.group(runs).map(\.newest), filter: filter, search: searchText)
+    }
+
+    /// The chain of resumes that holds the run `runID` (amendment C60), or nil when the run is
+    /// not listed.
+    public func chain(of runID: String) -> RunChain? {
+        RunChains.chain(containing: runID, in: runs)
     }
 
     /// The id of the run with the newest start; a queued run counts as newest (ruling E73).

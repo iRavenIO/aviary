@@ -34,9 +34,8 @@ struct ShimsCommand: ParsableCommand {
                 context.printError("Unknown shell. Use --shell zsh, bash or fish.")
                 return ExitStatus.usage
             }
-            let installer = ShimInstaller(
-                home: context.homeDirectory,
-                command: command ?? ShimsCommand.ownPath(context: context))
+            let installer = ShimsCommand.installer(
+                context: context, command: command ?? ShimsCommand.ownPath(context: context))
             do {
                 let changes = try installer.plan(shell: target)
                 for change in changes {
@@ -59,7 +58,7 @@ struct ShimsCommand: ParsableCommand {
 
     struct Check: ContextCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Ask a login shell which claude it finds.")
+            abstract: "Ask a login shell what it finds for each agent command, such as claude.")
 
         @Option(
             name: .long,
@@ -69,21 +68,24 @@ struct ShimsCommand: ParsableCommand {
 
         func perform(in context: CLIContext) async -> Int32 {
             let path = shellPath ?? context.environment["SHELL"] ?? "/bin/zsh"
-            let installer = ShimInstaller(home: context.homeDirectory, command: "/")
-            switch installer.check(shellPath: path) {
-            case .installed:
-                context.print("OK: claude in a login shell is the Aviary shim.")
-                return ExitStatus.valid
-            case .shadowed(let winner):
-                context.printError(
-                    "Shadowed: claude in a login shell is \(winner), not the Aviary shim. "
-                        + "It runs on this Mac, not in a VM.")
-                // Spec is silent on the exit status of a failed check: 1.
-                return 1
-            case .missing:
-                context.printError("Missing: a login shell finds no claude.")
-                return 1
+            let installer = ShimsCommand.installer(context: context, command: "/")
+            var status = ExitStatus.valid
+            for (name, result) in installer.checkAll(shellPath: path) {
+                switch result {
+                case .installed:
+                    context.print("OK: \(name) in a login shell is the Aviary shim.")
+                case .shadowed(let winner):
+                    context.printError(
+                        "Shadowed: \(name) in a login shell is \(winner), not the Aviary shim. "
+                            + "It runs on this Mac, not in a VM.")
+                    // Spec is silent on the exit status of a failed check: 1.
+                    status = 1
+                case .missing:
+                    context.printError("Missing: a login shell finds no \(name).")
+                    status = 1
+                }
             }
+            return status
         }
     }
 
@@ -110,15 +112,18 @@ struct ShimsCommand: ParsableCommand {
                 }
                 shells = [one]
             }
+            let installer = ShimsCommand.installer(context: context, command: "/")
             guard yes else {
+                let names = installer.shims.map { "~/.aviary/bin/" + $0.name }
                 context.print(
                     "Would remove the Aviary block from "
                         + shells.map(\.startupFile).joined(separator: ", ")
-                        + " and delete ~/.aviary/bin/claude and aviary. Run again with --yes.")
+                        + " and delete " + names.joined(separator: ", ")
+                        + ". Run again with --yes.")
                 return ExitStatus.valid
             }
             do {
-                try ShimInstaller(home: context.homeDirectory, command: "/").remove(shells: shells)
+                try installer.remove(shells: shells)
                 context.print("Removed.")
                 return ExitStatus.valid
             } catch {
@@ -126,6 +131,14 @@ struct ShimsCommand: ParsableCommand {
                 return ExitStatus.failure
             }
         }
+    }
+
+    /// An installer for the context's home folder, with the shims of the definitions in the
+    /// context's agents folder (not the folder of this process).
+    static func installer(context: CLIContext, command: String) -> ShimInstaller {
+        ShimInstaller(
+            home: context.homeDirectory, command: command,
+            agents: ShimAgent.load(folder: context.agentsFolder))
     }
 
     static func resolveShell(_ name: String?, context: CLIContext) -> ShimShell? {

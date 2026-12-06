@@ -22,13 +22,13 @@ enum ShimShell: String, CaseIterable, Sendable {
     }
 }
 
-/// What `check()` found.
+/// What `check()` found for one agent command, such as `claude` or `codex`.
 enum ShimStatus: Equatable, Sendable {
-    /// `command -v claude` in a login shell names the shim.
+    /// `command -v <command>` in a login shell names the shim.
     case installed
-    /// Another `claude` comes first; `path` is the one that wins.
+    /// Another program of that name comes first; `path` is the one that wins.
     case shadowed(path: String)
-    /// A login shell finds no `claude`.
+    /// A login shell finds no program of that name.
     case missing
 }
 
@@ -192,13 +192,20 @@ struct ShimInstaller: Sendable {
         }
     }
 
-    /// Runs `shellPath` as a login shell with `command -v claude` and compares the answer with
-    /// the shim. The shell gets this home folder as `HOME`.
-    func check(shellPath: String) -> ShimStatus {
+    /// Checks the shim of every agent, in the order of `agents`: one login shell per command.
+    func checkAll(shellPath: String) -> [(command: String, status: ShimStatus)] {
+        agents.map { ($0.command, check(shellPath: shellPath, command: $0.command)) }
+    }
+
+    /// Runs `shellPath` as a login shell with `command -v <command>` and compares the answer
+    /// with the shim. The shell gets this home folder as `HOME`. A command that is no plain shim
+    /// name is never put into the shell's words and counts as missing.
+    func check(shellPath: String, command name: String) -> ShimStatus {
+        guard ShimAgent.isShimName(name) else { return .missing }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: shellPath)
         // `-i` too: zsh reads `.zshrc` only in an interactive shell (spec 3.1: `zsh -ic`).
-        process.arguments = ["-l", "-i", "-c", "command -v claude"]
+        process.arguments = ["-l", "-i", "-c", "command -v \(name)"]
         var env = ProcessInfo.processInfo.environment
         env["HOME"] = home
         env.removeValue(forKey: "ZDOTDIR")
@@ -215,7 +222,7 @@ struct ShimInstaller: Sendable {
             $0.trimmingCharacters(in: .whitespaces)
         }.last { $0.hasPrefix("/") }
         guard let found else { return .missing }
-        return found == binFolder + "/claude" ? .installed : .shadowed(path: found)
+        return found == binFolder + "/" + name ? .installed : .shadowed(path: found)
     }
 
     /// Removes the block from the startup files of `shells` and deletes the shims. A startup

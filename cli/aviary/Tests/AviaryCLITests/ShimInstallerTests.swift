@@ -210,13 +210,75 @@ import Testing
             return path
         }
         #expect(
-            installer.check(shellPath: try fake("ok", "echo '\(home)/.aviary/bin/claude'"))
+            installer.check(
+                shellPath: try fake("ok", "echo '\(home)/.aviary/bin/claude'"), command: "claude")
                 == .installed)
         #expect(
-            installer.check(shellPath: try fake("bad", "echo /usr/local/bin/claude"))
+            installer.check(
+                shellPath: try fake("bad", "echo /usr/local/bin/claude"), command: "claude")
                 == .shadowed(path: "/usr/local/bin/claude"))
-        #expect(installer.check(shellPath: try fake("none", "exit 1")) == .missing)
-        #expect(installer.check(shellPath: home + "/does-not-exist") == .missing)
+        #expect(
+            installer.check(shellPath: try fake("none", "exit 1"), command: "claude") == .missing)
+        #expect(
+            installer.check(shellPath: home + "/does-not-exist", command: "claude") == .missing)
+        // A command that is no plain name never reaches the shell.
+        #expect(
+            installer.check(shellPath: try fake("any", "echo /x"), command: "a;b") == .missing)
+    }
+
+    /// A fake login shell that answers `command -v <name>` from its fourth word: the shim for
+    /// claude and another program for codex.
+    func fakeShell(home: String) throws -> String {
+        let path = home + "/fake-shell"
+        try put(
+            """
+            #!/bin/sh
+            case "$4" in
+              *" claude") echo '\(home)/.aviary/bin/claude' ;;
+              *" codex") echo /opt/homebrew/bin/codex ;;
+              *) exit 1 ;;
+            esac
+            """, path)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+
+    @Test func checkCoversEveryAgentCommand() throws {
+        let home = try makeHome()
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let installer = ShimInstaller(
+            home: home, command: command,
+            agents: ShimAgent.load(folder: Self.bundledAgentsFolder))
+        let results = installer.checkAll(shellPath: try fakeShell(home: home))
+        #expect(results.map(\.command) == ["claude", "codex"])
+        #expect(results.map(\.status) == [.installed, .shadowed(path: "/opt/homebrew/bin/codex")])
+    }
+
+    @Test func checkCommandReadsTheGivenAgentsFolder() async throws {
+        let sandbox = try CLISandbox()
+        defer { sandbox.remove() }
+        let shell = try fakeShell(home: sandbox.home)
+        func run(_ arguments: [String]) async -> CLIResult {
+            let captured = Captured(input: [])
+            let context = CLIContext(
+                homeDirectory: sandbox.home, currentDirectory: sandbox.home,
+                environment: ["PATH": "/usr/bin:/bin"], physicalMemory: 1 << 34,
+                temporaryDirectory: sandbox.temporary,
+                writeOutput: { text in captured.output.withLock { $0 += text } },
+                writeError: { text in captured.error.withLock { $0 += text } },
+                readLine: { nil }, agentsFolder: Self.bundledAgentsFolder)
+            let status = await AviaryCLI.run(arguments: arguments, context: context)
+            return CLIResult(
+                status: status, output: captured.output.withLock { $0 },
+                error: captured.error.withLock { $0 })
+        }
+        let result = await run(["shims", "check", "--shell-path", shell])
+        #expect(result.status == 1)
+        #expect(result.output.contains("OK: claude in a login shell is the Aviary shim."))
+        #expect(
+            result.error.contains("Shadowed: codex in a login shell is /opt/homebrew/bin/codex"))
+        let dry = await run(["shims", "remove"])
+        #expect(dry.output.contains("~/.aviary/bin/codex"))
     }
 
     @Test func commandNeedsYesToWrite() async throws {

@@ -1343,3 +1343,17 @@ agent names.
 
 Known limits: several Codex key names and hosts are guesses until a VM check (see the facts
 file). The model list is not confirmed.
+
+### C60. The run list shows one row per chain of resumes (spec 13; premium plan G-7)
+
+The run list shows one row per chain of resumes, not one row per run. The row is the newest
+run of the chain, with its state and how many runs the chain has. Opening the row opens that
+run. The run page has a menu to open the earlier runs of the chain.
+
+Reason: the owner's test of phases A to C showed that each resume added a row, so one piece of
+work filled the list.
+
+`RunSummary` gets an optional `resumeOf`, so the XPC protocol is now 27. A reply without the
+field still decodes. The stored runs and the storage schema do not change.
+
+Known limits: search, filter and pin follow the newest run of a chain only.

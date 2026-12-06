@@ -319,7 +319,7 @@ OPTIONS:
 
 SUBCOMMANDS:
   install                 Show the exact changes; with --yes, write them.
-  check                   Ask a login shell which claude it finds.
+  check                   Ask a login shell what it finds for each agent command, such as claude.
   remove                  Remove the block from the startup files and delete the shims.
 
   See 'aviary help shims <subcommand>' for detailed help.
@@ -343,7 +343,7 @@ OPTIONS:
 ## aviary shims check
 
 ```text
-OVERVIEW: Ask a login shell which claude it finds.
+OVERVIEW: Ask a login shell what it finds for each agent command, such as claude.
 
 USAGE: aviary shims check [--shell-path <path>]
 

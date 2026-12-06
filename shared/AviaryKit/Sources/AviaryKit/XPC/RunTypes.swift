@@ -228,6 +228,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// the Mac's sleep or low disk space. Nil for a run that is not Paused, and in a reply
     /// without the key (an older daemon). Protocol 11.
     public var standby: Bool?
+    /// The id of the run this one resumed (amendments C30 and C60), from the stored run. Nil
+    /// for a run that resumed none, and in a reply without the key (an older daemon).
+    /// Protocol 27.
+    public var resumeOf: String?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -240,9 +244,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
         ending: Bool? = nil, title: String? = nil, pinned: Bool? = nil,
         diskBytes: Int64? = nil, diskApparentBytes: Int64? = nil,
         diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil,
-        standby: Bool? = nil
+        standby: Bool? = nil, resumeOf: String? = nil
     ) {
         self.standby = standby
+        self.resumeOf = resumeOf
         self.id = id
         self.projectId = projectId
         self.agentId = agentId
@@ -267,6 +272,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case id, projectId, agentId, state, exitCode, startedAt, endedAt, cwd, profile
         case outputFolder, notes, ending, title, pinned
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
+        case resumeOf
     }
 
     public init(from decoder: any Decoder) throws {
@@ -290,6 +296,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         diskMeasuredAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .diskMeasuredAt)
         cleanedAt = try c.decodeIfPresent(EpochMicroseconds.self, forKey: .cleanedAt)
         standby = try c.decodeIfPresent(Bool.self, forKey: .standby)
+        resumeOf = try c.decodeIfPresent(String.self, forKey: .resumeOf)
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

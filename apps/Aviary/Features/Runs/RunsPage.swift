@@ -49,6 +49,13 @@ struct RunsPage: View {
     /// The open run: the selected one, else the newest the list shows.
     private var openRun: RunSummary? { model.selectedRun ?? model.visibleRuns.first }
 
+    /// The list row of the open run: the newest run of its chain of resumes (amendment C60),
+    /// so an older run opened from the run page keeps its chain's row selected.
+    private var openRowID: String? {
+        guard let run = openRun else { return nil }
+        return model.chain(of: run.id)?.newest.id ?? run.id
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
             if let error = model.actionError {
@@ -99,8 +106,12 @@ struct RunsPage: View {
     }
 
     private var listColumn: some View {
-        RunListColumn(
-            runs: model.visibleRuns, openID: openRun?.id, now: now(),
+        // Grouped once per render, not once per row.
+        let counts = Dictionary(
+            RunChains.group(model.runs).map { ($0.newest.id, $0.count) },
+            uniquingKeysWith: { first, _ in first })
+        return RunListColumn(
+            runs: model.visibleRuns, openID: openRowID, now: now(),
             searchText: $model.searchText, filter: $model.filter,
             emptyMessage: model.runs.isEmpty ? nil : "No runs match the filter or the search.",
             chip: { model.changes.chip(for: $0) }, duration: { model.duration(of: $0) },
@@ -109,7 +120,8 @@ struct RunsPage: View {
             onRename: { run, name in Task { await model.rename(run.id, to: name) } },
             onPin: { run, pinned in Task { await model.setPinned(run.id, pinned) } },
             onDelete: { run in Task { await model.delete(run: run.id) } },
-            diskUse: { await model.diskUse(of: $0.id) }
+            diskUse: { await model.diskUse(of: $0.id) },
+            chainCount: { counts[$0.id] ?? 1 }
         )
     }
 
@@ -142,8 +154,41 @@ struct RunsPage: View {
                 .accessibilityAddTraits(.isHeader)
             let state = AviaryDesignSystem.RunState(rawValue: run.state.rawValue) ?? .failed
             StatusPill(state: state, agent: RunsRowMapper.agentColor(run.agentId))
+            if let chain = model.chain(of: run.id), chain.count > 1 {
+                chainMenu(chain, open: run)
+            }
             Spacer(minLength: Tokens.Spacing.m)
         }
+    }
+
+    /// The runs of the open run's chain of resumes (amendment C60), newest first: the list
+    /// shows only the newest, so the older ones are reached here. Picking one opens it.
+    private func chainMenu(_ chain: RunChain, open run: RunSummary) -> some View {
+        let position = chain.count - (chain.runs.firstIndex { $0.id == run.id } ?? 0)
+        return Menu {
+            ForEach(Array(chain.runs.enumerated()), id: \.element.id) { offset, member in
+                Button(Self.chainItemTitle(member, number: chain.count - offset, now: now())) {
+                    open(member)
+                }
+                .disabled(member.id == run.id)
+            }
+        } label: {
+            Text("Run \(position) of \(chain.count)")
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("This session was resumed. Open an earlier run of it.")
+        .accessibilityLabel("Run \(position) of \(chain.count) of this session. Open another run.")
+    }
+
+    /// One run of the chain menu: its number in the chain, then its state and time.
+    static func chainItemTitle(_ run: RunSummary, number: Int, now: Date) -> String {
+        let row = RunsRowMapper.model(run, now: now)
+        let state = RunRowText.subtitle(
+            state: row.state, elapsed: row.elapsed, endedAgo: row.endedAgo)
+        return "Run \(number): \(state)"
     }
 
     /// The session panel goes to the page's right panel column (ruling H1), not into the trace.

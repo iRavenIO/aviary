@@ -28,6 +28,8 @@ struct RunListColumn: View {
     /// Asks the daemon for a run's real size for the Delete confirmation (ruling E86); nil
     /// when the call fails. The confirmation shows at once and never waits for it.
     var diskUse: (RunSummary) async -> Int64? = { _ in nil }
+    /// How many runs the chain of resumes of a row's run holds (amendment C60); 1 for none.
+    var chainCount: (RunSummary) -> Int = { _ in 1 }
     /// Where the sort choice is kept.
     var defaults: UserDefaults = .standard
     /// The open run's details start closed, and close again when another run is opened; the
@@ -53,6 +55,7 @@ struct RunListColumn: View {
         onPin: @escaping (RunSummary, Bool) -> Void = { _, _ in },
         onDelete: @escaping (RunSummary) -> Void = { _ in },
         diskUse: @escaping (RunSummary) async -> Int64? = { _ in nil },
+        chainCount: @escaping (RunSummary) -> Int = { _ in 1 },
         defaults: UserDefaults = .standard
     ) {
         self.runs = runs
@@ -70,6 +73,7 @@ struct RunListColumn: View {
         self.onPin = onPin
         self.onDelete = onDelete
         self.diskUse = diskUse
+        self.chainCount = chainCount
         self.defaults = defaults
         _sort = State(initialValue: RunSort.stored(in: defaults))
     }
@@ -190,7 +194,7 @@ struct RunListColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             RunCompactRow(
                 run: run, now: now, selected: run.id == openID,
-                disclosed: run.id == openID ? $disclosed : nil,
+                disclosed: run.id == openID ? $disclosed : nil, chainCount: chainCount(run),
                 draft: renamingID == run.id ? $draft : nil,
                 onCommit: { commitRename(run) }, onCancel: { renamingID = nil }
             )
@@ -228,6 +232,8 @@ struct RunCompactRow: View {
     let now: Date
     let selected: Bool
     var disclosed: Binding<Bool>?
+    /// How many runs the row's chain of resumes holds (amendment C60): shown when more than 1.
+    var chainCount: Int = 1
     /// The name being typed while the run is renamed; nil otherwise. Return saves, Escape cancels.
     var draft: Binding<String>?
     var onCommit: () -> Void = {}
@@ -297,10 +303,12 @@ struct RunCompactRow: View {
         .accessibilityLabel("\(title(row)), \(row.projectName)")
     }
 
-    /// The state and its time, then the run's real size when it was measured (ruling E86).
+    /// The state and its time, the number of runs of its chain when it has more than one
+    /// (amendment C60), then the run's real size when it was measured (ruling E86).
     private func caption(_ row: RunRowModel) -> String {
-        let text = RunRowText.subtitle(
+        var text = RunRowText.subtitle(
             state: row.state, elapsed: row.elapsed, endedAgo: row.endedAgo)
+        if chainCount > 1 { text += " · \(chainCount) runs" }
         guard let size = DiskUseText.caption(run) else { return text }
         return "\(text) · \(size)"
     }

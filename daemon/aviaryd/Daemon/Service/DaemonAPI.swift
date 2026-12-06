@@ -1400,7 +1400,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             profile: run.profile, outputFolder: services.outputFolder(run.id),
             title: run.title, pinned: run.pinned, diskBytes: run.diskBytes,
             diskApparentBytes: run.diskApparentBytes, diskMeasuredAt: run.diskMeasuredAt,
-            cleanedAt: run.cleanedAt)
+            cleanedAt: run.cleanedAt, resumeOf: run.resumeOf)
     }
 
     /// `security.terminalFilter` of the run's frozen configuration, which the run's row holds.
