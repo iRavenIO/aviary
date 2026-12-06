@@ -602,6 +602,92 @@ extension LiveDaemonClient: ShellClient {
     }
 }
 
+// MARK: Golden images (premium plan E, section 1.14)
+
+/// The golden image calls of the Images page, the session sheet and the run's Settings tab
+/// (premium plan E6a, protocol 26). Code name: custom image. Tests use a fake.
+public protocol GoldenImagesClient: Sendable {
+    func listCustomImages(_ request: ListCustomImagesRequest) async throws -> [CustomImageSummary]
+    func startImageSession(_ request: StartImageSessionRequest) async throws
+        -> ImageSessionStarted
+    func imageSessionStatus(_ sessionId: BuildID) async throws -> ImageSessionStatusReply
+    /// A root shell in the session VM. Closing the link ends the shell.
+    func openImageSessionShell(_ sessionId: BuildID, rows: Int, columns: Int) async throws
+        -> TerminalLink
+    func createCustomImage(_ request: CreateCustomImageRequest) async throws
+        -> CreateCustomImageReply
+    func cancelImageSession(_ sessionId: BuildID) async throws
+    func renameCustomImageTag(_ request: RenameCustomImageTagRequest) async throws
+    func deleteCustomImage(_ imageId: CustomImageID) async throws
+    func setCustomImageChoice(_ request: SetCustomImageChoiceRequest) async throws
+}
+
+extension LiveDaemonClient: GoldenImagesClient {
+    /// Spec is silent: the time limit of a session start. The daemon answers once the session
+    /// has its id, after its checks of space and the project; 30 seconds. Not sent again: a
+    /// second send could start a second session.
+    static let sessionStartLimit: TimeInterval = 30
+    /// Spec is silent: the time limit of a Create. The daemon closes the shells, checks the
+    /// image, stops the VM and hashes its disk before it answers; 30 minutes.
+    static let sealLimit: TimeInterval = 1800
+
+    public func listCustomImages(_ request: ListCustomImagesRequest) async throws
+        -> [CustomImageSummary]
+    {
+        try await perform { try await $0.listCustomImages(request) }
+    }
+
+    public func startImageSession(_ request: StartImageSessionRequest) async throws
+        -> ImageSessionStarted
+    {
+        try await perform(limit: Self.sessionStartLimit, retry: false) {
+            try await $0.startImageSession(request)
+        }
+    }
+
+    public func imageSessionStatus(_ sessionId: BuildID) async throws -> ImageSessionStatusReply {
+        try await perform { try await $0.imageSessionStatus(sessionId) }
+    }
+
+    public func openImageSessionShell(_ sessionId: BuildID, rows: Int, columns: Int) async throws
+        -> TerminalLink
+    {
+        // Not sent again after a failure: a second try would open a second shell.
+        let handle = try await perform(retry: false) {
+            try await $0.openImageSessionShell(sessionId, rows: rows, columns: columns)
+        }
+        return TerminalLink(handle: handle)
+    }
+
+    public func createCustomImage(_ request: CreateCustomImageRequest) async throws
+        -> CreateCustomImageReply
+    {
+        try await perform(limit: Self.sealLimit, retry: false) {
+            try await $0.createCustomImage(request)
+        }
+    }
+
+    public func cancelImageSession(_ sessionId: BuildID) async throws {
+        try await perform(limit: Self.sessionStartLimit, retry: false) {
+            try await $0.cancelImageSession(sessionId)
+        }
+    }
+
+    public func renameCustomImageTag(_ request: RenameCustomImageTagRequest) async throws {
+        try await perform(retry: false) { try await $0.renameCustomImageTag(request) }
+    }
+
+    /// Spec is silent: the time limit of a delete. It removes a disk folder; 60 seconds, as a
+    /// run's delete.
+    public func deleteCustomImage(_ imageId: CustomImageID) async throws {
+        try await perform(limit: 60, retry: false) { try await $0.deleteCustomImage(imageId) }
+    }
+
+    public func setCustomImageChoice(_ request: SetCustomImageChoiceRequest) async throws {
+        try await perform(retry: false) { try await $0.setCustomImageChoice(request) }
+    }
+}
+
 // MARK: Files into a run (ruling I2)
 
 /// Hands files on the Mac to a Running run (ruling I2, amendment C34). Tests use a fake.

@@ -181,17 +181,31 @@ public final class RunSettingsModel {
     /// Memory in GB.
     public let memoryRange: ClosedRange<Int>
 
+    /// The run's agent: the golden image choice is per project and agent.
+    public let agentId: String?
+    /// The tags of the golden images of this project and agent, sorted.
+    public private(set) var goldenTags: [CustomImageTag] = []
+    /// The choice saved from this window. Nil until one is saved: no call reads the saved
+    /// choice back (premium plan E6c).
+    public private(set) var goldenChoice: CustomImageChoice?
+    public private(set) var goldenError: String?
+    public private(set) var goldenSaving = false
+
     @ObservationIgnored private let client: any RunSettingsClient
+    @ObservationIgnored private let golden: (any GoldenImagesClient)?
 
     /// Spec is silent on the bounds of the steppers: CPUs from 1 to the Mac's cores, memory
     /// from 1 GB to the Mac's memory. The daemon checks the value again.
     public init(
         runId: String, projectPath: String, client: any RunSettingsClient,
-        cpuRange: ClosedRange<Int>? = nil, memoryRange: ClosedRange<Int>? = nil
+        cpuRange: ClosedRange<Int>? = nil, memoryRange: ClosedRange<Int>? = nil,
+        agentId: String? = nil, golden: (any GoldenImagesClient)? = nil
     ) {
         self.runId = runId
         self.projectPath = projectPath
         self.client = client
+        self.agentId = agentId
+        self.golden = golden
         self.cpuRange = cpuRange ?? 1...max(1, ProcessInfo.processInfo.activeProcessorCount)
         self.memoryRange =
             memoryRange ?? 1...max(1, Int(ProcessInfo.processInfo.physicalMemory >> 30))
@@ -205,6 +219,53 @@ public final class RunSettingsModel {
             loadError = nil
         } catch {
             loadError = Self.describe(error, fallback: RunSettingsText.loadFailed)
+        }
+        await loadGolden()
+    }
+
+    // MARK: Golden image for this project (premium plan E6c)
+
+    /// True when the Image group shows the row: a daemon that knows golden images and a run
+    /// with an agent.
+    public var showsGoldenRow: Bool { golden != nil && agentId?.isEmpty == false }
+
+    /// Newest, None, then the tags of this project and agent. A saved tag that is no longer
+    /// listed stays in the list, so the picker can show it.
+    public var goldenOptions: [CustomImageChoice] {
+        var tags = goldenTags
+        if case .tag(let saved) = goldenChoice, !tags.contains(saved) { tags.append(saved) }
+        return [.newest, .none] + tags.map { .tag($0) }
+    }
+
+    /// Reads the tags of the golden images of this project and agent.
+    public func loadGolden() async {
+        guard showsGoldenRow, let golden, let agentId else { return }
+        do {
+            let request = try ListCustomImagesRequest(projectRoot: projectPath, agentId: agentId)
+            let images = try await golden.listCustomImages(request)
+            let tags = Set(
+                images.filter { $0.agentId == agentId && $0.projectPath == projectPath }
+                    .compactMap(\.tag))
+            goldenTags = tags.sorted { $0.rawValue < $1.rawValue }
+            goldenError = nil
+        } catch {
+            goldenError = Self.describe(error, fallback: GoldenChoiceText.loadFailed)
+        }
+    }
+
+    /// Saves the choice for this project and agent; it holds from the next start.
+    public func saveGoldenChoice(_ choice: CustomImageChoice) async {
+        guard showsGoldenRow, let golden, let agentId, !goldenSaving else { return }
+        goldenSaving = true
+        defer { goldenSaving = false }
+        do {
+            try await golden.setCustomImageChoice(
+                SetCustomImageChoiceRequest(
+                    projectRoot: projectPath, agentId: agentId, choice: choice))
+            goldenChoice = choice
+            goldenError = nil
+        } catch {
+            goldenError = Self.describe(error, fallback: RunSettingsText.saveFailed)
         }
     }
 
@@ -746,5 +807,24 @@ public final class RunSettingsModel {
             return EventRows.safe(e.message, limit: 240)
         }
         return fallback
+    }
+}
+
+/// The texts of the "Golden image for this project" row (premium plan E6c).
+public enum GoldenChoiceText {
+    public static let title = "Golden image for this project"
+    public static let loadFailed = "Aviary could not read the golden images of this project."
+    /// No call reads the saved choice back, so the row says what it can and cannot show.
+    public static let help =
+        "Which golden image a start of this agent in this project uses. Newest takes the newest "
+        + "golden image; None takes the project or base image. Saved for the next start."
+    public static let notRead = "The saved choice is not shown until you pick one here."
+
+    public static func label(_ choice: CustomImageChoice) -> String {
+        switch choice {
+        case .newest: "Newest"
+        case .none: "None"
+        case .tag(let tag): "Tag \(tag.rawValue)"
+        }
     }
 }

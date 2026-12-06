@@ -71,6 +71,7 @@ struct RunSettingsTab: View {
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 if section.group == .folders { projectFolderRow }
                 ForEach(section.items) { item in itemView(item) }
+                if section.group == .image, model.showsGoldenRow { goldenRow }
                 if section.group == .folders {
                     Text(RunSettingsText.foldersNote)
                         .avStyle("caption")
@@ -155,6 +156,50 @@ struct RunSettingsTab: View {
                     .truncationMode(.middle)
             }
             if let error = item.error {
+                Text(verbatim: error)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.errorWord)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// "Golden image for this project" (premium plan E6c): Newest, None or a tag of this
+    /// project and agent. A pick saves at once through `setCustomImageChoice`. A tag is cut in
+    /// the middle, with the full value in the help text.
+    private var goldenRow: some View {
+        let options = model.goldenOptions
+        let selection = model.goldenChoice?.rawValue ?? ""
+        let current = model.goldenChoice.map(GoldenChoiceText.label) ?? RunSettingsText.notSet
+        return VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                name(GoldenChoiceText.title)
+                Text(verbatim: current)
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(current)
+                Spacer(minLength: Tokens.Spacing.s)
+                SettingsMenu(
+                    GoldenChoiceText.title,
+                    picker: SettingsPicker(
+                        options: options.map { ($0.rawValue, GoldenChoiceText.label($0)) },
+                        selection: selection, unavailable: [],
+                        onPick: { id in
+                            guard id != selection, let choice = CustomImageChoice(rawValue: id)
+                            else { return }
+                            Task { await model.saveGoldenChoice(choice) }
+                        }),
+                    disabled: model.goldenSaving)
+            }
+            ForEach([GoldenChoiceText.help, GoldenChoiceText.notRead], id: \.self) { line in
+                Text(verbatim: line)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = model.goldenError {
                 Text(verbatim: error)
                     .avStyle("caption")
                     .foregroundStyle(Color.av.errorWord)

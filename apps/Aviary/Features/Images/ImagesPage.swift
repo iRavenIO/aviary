@@ -1,3 +1,4 @@
+import AppKit
 import AviaryAppCore
 import AviaryDesignSystem
 import AviaryKit
@@ -18,6 +19,20 @@ struct ImagesPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
+        .task { await model.golden.load() }
+        .sheet(item: sessionBinding) { session in
+            ImageSessionSheet(golden: model.golden, session: session)
+                .interactiveDismissDisabled()
+        }
+        .alert(
+            deleteTitle, isPresented: deleteBinding, presenting: model.golden.pendingDelete
+        ) { image in
+            Button("Delete", role: .destructive) { Task { await model.golden.delete(image) } }
+            Button("Cancel", role: .cancel) { model.golden.cancelDelete() }
+                .keyboardShortcut(.defaultAction)
+        } message: { image in
+            Text(verbatim: Self.deleteMessage(image))
+        }
     }
 
     private var content: some View {
@@ -46,6 +61,7 @@ struct ImagesPage: View {
                     }
                 }
                 projectList
+                goldenList
             }
         }
         .pageColumn()
@@ -265,6 +281,102 @@ struct ImagesPage: View {
         .background(
             Color.av.bgRaised,
             in: RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous))
+    }
+
+    // MARK: Golden images (premium plan E6b)
+
+    private var goldenList: some View {
+        let golden = model.golden
+        return SectionCard("Golden images") {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.m) {
+                Text(
+                    "Images you prepare by hand in a session, per project and agent. A run of "
+                        + "the project uses the newest one unless its Settings say otherwise."
+                )
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                if let error = golden.error {
+                    ResultLine(text: error, tone: .failure)
+                } else if let notice = golden.notice {
+                    ResultLine(text: notice, tone: .success)
+                }
+                ForEach(golden.agents(withBase: model.baseImageAgents), id: \.self) { agent in
+                    goldenAgent(agent)
+                }
+            }
+        }
+    }
+
+    private func goldenAgent(_ agent: String) -> some View {
+        let images = model.golden.images(of: agent)
+        return VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            HStack(spacing: Tokens.Spacing.s) {
+                Text(verbatim: agent)
+                    .avStyle("bodyStrong")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(agent)
+                if let base = model.baseImages[agent] {
+                    ImageStatusBadge(
+                        agentStatus(base, agent: agent), version: versionText(base.version)
+                    )
+                    .fixedSize()
+                }
+                Spacer(minLength: Tokens.Spacing.s)
+                Button("New Golden Image…") { chooseProject(agent: agent) }
+                    .buttonStyle(.secondaryPill)
+                    .fixedSize()
+                    .disabled(!model.service.isRunning || !model.golden.hasClient)
+                    .help("Choose a project folder and open a session from the base image.")
+            }
+            if images.isEmpty {
+                EmptyNote("No golden images for this agent.")
+            } else {
+                ForEach(images, id: \.id) { image in
+                    GoldenImageRow(
+                        image: image, golden: model.golden, enabled: model.service.isRunning)
+                }
+            }
+        }
+    }
+
+    /// Asks for the project folder of a New session. The daemon refuses a folder that is not a
+    /// registered project.
+    private func chooseProject(agent: String) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose the project folder of the golden image."
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.golden.startNew(projectRoot: url.path, agentId: agent)
+    }
+
+    private var sessionBinding: Binding<ImageSessionModel?> {
+        Binding(
+            get: { model.golden.session },
+            set: { value in
+                if value == nil { Task { await model.golden.closeSession() } }
+            })
+    }
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(
+            get: { model.golden.pendingDelete != nil },
+            set: { if !$0 { model.golden.cancelDelete() } })
+    }
+
+    private var deleteTitle: String {
+        let version = model.golden.pendingDelete.map { GoldenImagesModel.plain($0.version) } ?? ""
+        return "Delete the golden image \(version)?"
+    }
+
+    static func deleteMessage(_ image: CustomImageSummary) -> String {
+        let tag = image.tag.map { " (\($0.rawValue))" } ?? ""
+        return "\(image.agentId)\(tag), \(image.projectPath). This cannot be undone."
     }
 
     // MARK: Shared pieces

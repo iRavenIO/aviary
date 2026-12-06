@@ -310,7 +310,7 @@ struct ShellPartDivider: View {
 /// the agent's terminal. It shares the agent's view class, so Option-drag selects and the wheel
 /// scrolls the same way (rulings L9, L10). The shell's OSC 52 sets pass the same guard and the
 /// same kind of gate as the agent's terminal: one write per click that went to the program.
-private struct ShellTerminalScreen: NSViewRepresentable {
+struct ShellTerminalScreen: NSViewRepresentable {
     let shells: RunShells
     let shellId: Int
     let note: TerminalClipboardNote

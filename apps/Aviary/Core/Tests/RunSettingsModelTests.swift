@@ -327,3 +327,72 @@ private func notice(id: Int, count: Int, paths: [MacCopyChange.Path]) -> Event {
         #expect(shown.line == "The Mac's copy changed after this run started: 1 file")
     }
 }
+
+/// Premium plan E6c: "Golden image for this project" in the Image group of run Settings.
+@MainActor
+@Suite struct RunSettingsGoldenChoiceTests {
+    typealias Golden = GoldenImagesModelTests
+
+    private func model(_ golden: Golden.FakeClient?, agent: String? = "claude-code")
+        -> RunSettingsModel
+    {
+        RunSettingsModel(
+            runId: "r1", projectPath: Golden.root,
+            client: FakeRunSettingsClient(rows: sampleSettingRows()), cpuRange: 1...10,
+            memoryRange: 1...64, agentId: agent, golden: golden)
+    }
+
+    @Test func theRowOffersNewestNoneAndTheTagsOfProjectAndAgent() async {
+        let golden = Golden.FakeClient()
+        golden.images = [
+            Golden.image(Golden.first, tag: "python", version: "v0.1.0"),
+            Golden.image(Golden.second, tag: "python", version: "v0.1.1"),
+            Golden.image(Golden.third, tag: "node", version: "v0.0.1"),
+            Golden.image(Golden.first, agent: "codex", tag: "rust", version: "v0.0.1"),
+            Golden.image(Golden.second, tag: "other", version: "v0.0.1", path: "/elsewhere"),
+            Golden.image(Golden.third, tag: nil, version: "v0.0.2"),
+        ]
+        let model = model(golden)
+        await model.load()
+        #expect(model.showsGoldenRow)
+        #expect(model.goldenChoice == nil)
+        #expect(
+            model.goldenOptions.map(\.rawValue) == ["newest", "none", "tag:node", "tag:python"])
+        let labels = model.goldenOptions.map(GoldenChoiceText.label)
+        #expect(labels == ["Newest", "None", "Tag node", "Tag python"])
+    }
+
+    @Test func aPickIsSavedForProjectAndAgent() async throws {
+        let golden = Golden.FakeClient()
+        let model = model(golden)
+        await model.load()
+        let tag = try #require(CustomImageTag("python"))
+        await model.saveGoldenChoice(.tag(tag))
+        let sent = golden.read { $0.choices }
+        #expect(sent.count == 1)
+        #expect(sent.first?.projectRoot == Golden.root)
+        #expect(sent.first?.agentId == "claude-code")
+        #expect(sent.first?.choice == .tag(tag))
+        #expect(model.goldenChoice == .tag(tag))
+        #expect(model.goldenOptions.contains(.tag(tag)))
+        #expect(model.goldenError == nil)
+        await model.saveGoldenChoice(.none)
+        #expect(golden.read { $0.choices }.last?.choice == CustomImageChoice.none)
+    }
+
+    @Test func noRowWithoutAClientOrAnAgent() async {
+        #expect(!model(nil).showsGoldenRow)
+        let golden = Golden.FakeClient()
+        let model = model(golden, agent: nil)
+        await model.load()
+        await model.saveGoldenChoice(.newest)
+        #expect(!model.showsGoldenRow)
+        #expect(golden.read { $0.listCalls } == 0)
+        #expect(golden.read { $0.choices }.isEmpty)
+    }
+
+    @Test func theRowIsNotASettingKey() {
+        #expect(RunSettingKey(rawValue: "run.image.golden") == nil)
+        #expect(RunSettingKey.allCases.allSatisfy { !$0.rawValue.contains("golden") })
+    }
+}

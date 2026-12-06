@@ -108,7 +108,9 @@ struct RunTracePage: View {
                 RunFileDrop(runId: run.id, projectPath: run.cwd, client: $0)
             }, shells: shells,
             settingsTab: (changesClient as? any RunSettingsClient).map {
-                RunSettingsModel(runId: run.id, projectPath: run.cwd, client: $0)
+                RunSettingsModel(
+                    runId: run.id, projectPath: run.cwd, client: $0, agentId: run.agentId,
+                    golden: changesClient as? any GoldenImagesClient)
             },
             advice: (changesClient as? any AdviceClient).map {
                 ContextSuggestionsModel(runId: run.id, client: $0)

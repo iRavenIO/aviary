@@ -122,6 +122,8 @@ public final class AppModel {
     public let activity: ActivityModel
     /// The Network page over the requests of all runs (premium plan, task C3).
     public let network: AllNetworkModel
+    /// The golden images of the Images page (premium plan E6a).
+    public let golden: GoldenImagesModel
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var buildTask: Task<Void, Never>?
     /// Set when a build the app started by itself failed or was refused: no other one starts
@@ -170,6 +172,7 @@ public final class AppModel {
         self.shells = RunShells(client: changesClient as? any ShellClient)
         self.activity = ActivityModel(client: changesClient as? any AllEventsClient, now: now)
         self.network = AllNetworkModel(client: changesClient as? any AllEventsClient, now: now)
+        self.golden = GoldenImagesModel(client: changesClient as? any GoldenImagesClient)
         self.appVersion = appVersion
         self.diskFree = diskFree
         self.fileExists = fileExists

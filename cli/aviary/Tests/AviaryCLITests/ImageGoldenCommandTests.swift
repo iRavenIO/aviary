@@ -11,7 +11,8 @@ extension RunWorld {
     /// the lines the person types; `signals` gives one source per call.
     func golden(
         _ arguments: [String], answers: [String] = [],
-        signals: @escaping @Sendable () -> any SessionSignalSource = { FakeSignalSource() }
+        signals: @escaping @Sendable () -> any SessionSignalSource = { FakeSignalSource() },
+        exitWait: TimeInterval = 0.3
     ) async throws -> Int32 {
         let command = try AviaryCommand.parseAsRoot(["image", "golden"] + arguments)
         var context = context
@@ -23,7 +24,7 @@ extension RunWorld {
             launcher: launcher(), signals: signals, pollInterval: 0.01,
             standard: StandardDescriptors(
                 input: stdinPipe.a, output: stdoutPipe.b, error: stderrPipe.b),
-            exitWait: 0.3)
+            exitWait: exitWait)
         switch command {
         case let new as ImageGoldenCommand.New:
             return await new.perform(in: context, services: services)
@@ -191,18 +192,26 @@ enum GoldenFixtures {
                 close(fd)
             }
         }
+        /// Sends the termination as soon as the shell's session listens, so no clock decides
+        /// whether it arrives.
+        final class TerminateOnStart: SessionSignalSource, @unchecked Sendable {
+            func start(_ deliver: @escaping @Sendable (SessionSignal) -> Void) {
+                Task.detached { deliver(.terminate) }
+            }
+            func stop() {}
+        }
         let waiting = FakeSignalSource()
-        let shell = FakeSignalSource()
+        let shell = TerminateOnStart()
         let calls = Mutex(0)
-        Task.detached { shell.send(.terminate) }
+        // No wait for the shell's exit: the session gives up on it at once.
         let status = try await world.golden(
             ["new", "--yes"],
             signals: {
                 calls.withLock {
                     $0 += 1
                     return $0
-                } == 1 ? waiting : shell
-            })
+                } == 1 ? waiting as any SessionSignalSource : shell
+            }, exitWait: 0)
         #expect(status == 128 + SIGTERM)
         let fake = world.daemon.golden.withLock { $0 }
         #expect(fake.createRequests.isEmpty)
