@@ -1151,7 +1151,15 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             },
             contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow,
             agentSignIn: run.agent?.signIn,
-            agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 })
+            agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 },
+            agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId))
+    }
+
+    /// `agents.<id>.enabled` of an effective tree (spec 5.16, review F7a S2). The defaults level
+    /// sets it true for every built-in agent; an agent is enabled unless its entry says
+    /// `enabled: false`.
+    static func agentEnabled(_ tree: ConfigNode, agentId: String) -> Bool {
+        tree["agents"]?[agentId]?["enabled"]?.bool != false
     }
 
     /// Spec is silent on the unit: `GB` and `GiB` both mean 2^30 bytes here, as `vm.memory`

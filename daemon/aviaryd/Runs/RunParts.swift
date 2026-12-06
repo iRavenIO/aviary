@@ -52,6 +52,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// `run.agent.hookSet` as resolved (stage 3, ruling S4): the name of the hook set to add,
     /// nil for `none` or not set. Not used yet.
     public var agentHookSet: String?
+    /// `agents.<id>.enabled` of the run's agent as resolved (spec 5.16, review F7a S2). A run of
+    /// an agent that is not enabled is refused before a run exists.
+    public var agentEnabled: Bool
     /// `run.filesystem.vmLocal`: the folder names that stay on the VM's disk (spec 9.4).
     public var vmLocalNames: [String]
     /// `run.security.exclude`: extra patterns of files that never enter the workspace.
@@ -82,8 +85,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
         ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil,
-        agentSignIn: String? = nil, agentHookSet: String? = nil
+        agentSignIn: String? = nil, agentHookSet: String? = nil, agentEnabled: Bool = true
     ) {
+        self.agentEnabled = agentEnabled
         self.mcpAllow = mcpAllow
         self.agentSignIn = agentSignIn
         self.agentHookSet = agentHookSet
@@ -532,6 +536,28 @@ public enum AgentRules {
         }
     }
 
+    /// The credential slots whose key may ride only on a rule with this request schema (review
+    /// F7a, S1; amendment C59). Without the schema the OpenAI key would open the whole API of
+    /// the key's project to the VM: stored files, vector stores, server-side tools.
+    public static let credentialSchemas: [String: String] = [
+        "openai": "openai-responses"
+    ]
+
+    /// Refuses a rule that would attach a slot of `credentialSchemas` without that slot's
+    /// schema (review F7a, S1). `where` names the rule for the message.
+    static func checkCredentialSchema(
+        _ rule: GatewayRule, where place: String
+    ) throws(AviaryError) {
+        guard let slot = rule.credential, let wanted = credentialSchemas[slot],
+            rule.schema != wanted
+        else { return }
+        throw AviaryError(
+            .configInvalid,
+            message: "\(place) puts the \(slot) credential on a rule without the request schema "
+                + "\(wanted). The \(slot) key may ride only on a rule with that schema. Remove "
+                + "the credential from the rule, or add schema: \(wanted).")
+    }
+
     /// The methods an opened rule names. A rule with no method takes only the default ones.
     static let everyMethod = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
@@ -541,9 +567,14 @@ public enum AgentRules {
     /// the gateway and never enters the VM. Nothing is folded, so the open set and the plain
     /// set always hold the same ids in the same order, which a live switch depends on (ruling
     /// E44).
+    ///
+    /// A rule whose credential slot needs a schema (`credentialSchemas`) is kept as it is: its
+    /// key rides only on the schema's endpoint, also in open mode (review F7a, S1). The rest of
+    /// that host is then reached like any other host in open mode, with no credential.
     public static func opened(_ rules: [GatewayRule]) -> [GatewayRule] {
         rules.map { rule in
             guard rule.schema != nil || rule.credential != nil else { return rule }
+            if let slot = rule.credential, credentialSchemas[slot] != nil { return rule }
             var open = rule
             open.methods = everyMethod
             open.paths = []
@@ -610,6 +641,11 @@ public struct RunNetworkPlan: Sendable, Equatable {
         // Amendment C12 (temporary): in open mode the agent's own rules are opened too.
         let modeRules = GatewayModeRules(
             allowlist: agentRules, open: AgentRules.opened(agentRules))
+        // Review F7a, S1: the agent's own rules of both modes, not only the one in force, since
+        // a live switch (ruling E44) may put the other set in place.
+        for rule in modeRules.allowlist + modeRules.open {
+            try AgentRules.checkCredentialSchema(rule, where: "The agent's rule \(rule.id ?? "")")
+        }
         let agentRules = network.mode == .open ? modeRules.open : modeRules.allowlist
         var rules: [GatewayRule] = agentRules
         var slots: [String] = []
@@ -648,6 +684,8 @@ public struct RunNetworkPlan: Sendable, Equatable {
                             + "that is not a valid slot name.")
                 }
                 made.credential = slot
+                try AgentRules.checkCredentialSchema(
+                    made, where: "Rule \(index + 1) of run.network.allow")
                 if !slots.contains(slot) { slots.append(slot) }
             }
             rules.append(made)

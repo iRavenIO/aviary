@@ -1336,13 +1336,23 @@ Change:
   widths, a canonical lowercase UUID). The session finder reads the layout from the
   definition. The `timestamp` key of the last line is a guess, check in a VM. If it is not
   found, no id is taken.
+- The OpenAI key rides only on a rule with the `openai-responses` request schema. A run whose
+  plan puts the `openai` credential on any other rule (bundled, from `run.network.allow`, or
+  made by open mode) is refused at run start, before any VM work. In open mode (C12) the
+  Codex rule keeps its schema, method and path; other paths of `api.openai.com` and other
+  hosts get no credential. The Anthropic credential is not changed.
+- Codex is enabled by default (spec 5.16); the version gate refuses only agents without a
+  bundled definition. A run of an agent whose `agents.<id>.enabled` is false is refused at
+  run start.
 
 Reason: the owner wants a second agent, and a Codex sign-in through ChatGPT cannot keep the
 rule that Aviary never reads a refresh token. One table per provider keeps rules free of
 agent names.
 
 Known limits: several Codex key names and hosts are guesses until a VM check (see the facts
-file). The model list is not confirmed.
+file). The model list is not confirmed. When the stored OpenAI key is wrong, OpenAI answers
+401 with a partly masked copy of it, and the VM gets that body as sent; the key shown is the
+refused one.
 
 ### C60. The run list shows one row per chain of resumes (spec 13; premium plan G-7)
 

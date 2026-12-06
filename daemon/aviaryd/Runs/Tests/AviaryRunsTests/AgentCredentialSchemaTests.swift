@@ -1,0 +1,230 @@
+import AviaryConfig
+import AviaryCredentials
+import AviaryGateway
+import AviaryKit
+import AviaryStorage
+import AviaryVM
+import Foundation
+import Testing
+
+@testable import AviaryRuns
+
+// Review F7a (amendment C59). S1: the OpenAI key rides only on a rule with the
+// `openai-responses` request schema, in both network modes. S2: an agent whose
+// `agents.<id>.enabled` is false is refused at run start. Each guard has a negative test.
+
+@Suite("Agent credential schema and the enabled switch")
+struct AgentCredentialSchemaTests {
+    static let openAISecret = "sk-proj-OPENAI-MARKER-0123456789"
+    static let handlers = RunGatewayHandlers(stopped: { _ in }, alert: { _ in })
+
+    static func codexRules() throws -> [GatewayRule] {
+        AgentRules.builtIn(try AgentRulesCodexTests.codex().rules)
+    }
+
+    static func network(
+        _ mode: ConfigNetworkMode, allow: [ConfigRule]? = nil
+    ) -> ConfigRun.Network {
+        var network = ConfigRun.Network(mode: mode)
+        network.allow = allow
+        return network
+    }
+
+    static func refusal(
+        _ network: ConfigRun.Network, agentRules: [GatewayRule]
+    ) -> AviaryError? {
+        do {
+            _ = try RunNetworkPlan.make(network, agentRules: agentRules)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    // MARK: S1, configuration rules
+
+    /// Security: a configuration allow rule that names the `openai` slot without the schema is
+    /// refused, in both modes, with or without the Codex rules.
+    @Test func anAllowRuleWithTheOpenAICredentialAndNoSchemaIsRefused() throws {
+        let rules: [ConfigRule] = [
+            ConfigRule(credential: "openai", host: "api.openai.com"),
+            ConfigRule(credential: "openai", host: "api.openai.com", schema: "anthropic-messages"),
+            ConfigRule(credential: "openai", host: "files.example.com", paths: ["/v1/files"]),
+        ]
+        for rule in rules {
+            for mode in [ConfigNetworkMode.allowlist, .open] {
+                for agent in [try Self.codexRules(), []] {
+                    let error = Self.refusal(
+                        Self.network(mode, allow: [rule]), agentRules: agent)
+                    #expect(error?.code == .configInvalid, "\(rule) \(mode)")
+                    #expect(error?.message.contains("run.network.allow") == true)
+                    #expect(error?.message.contains("openai-responses") == true)
+                }
+            }
+        }
+    }
+
+    /// The same rule with the Responses schema is taken, so the guard is the schema only.
+    @Test func anAllowRuleWithTheOpenAICredentialAndTheSchemaIsTaken() throws {
+        let rule = ConfigRule(
+            credential: "openai", host: "api.openai.com", id: "mine", methods: ["POST"],
+            paths: ["/v1/responses"], schema: "openai-responses")
+        let plan = try RunNetworkPlan.make(
+            Self.network(.allowlist, allow: [rule]), agentRules: try Self.codexRules())
+        #expect(plan.rules.map(\.id) == ["openai-responses", "mine"])
+    }
+
+    /// The Anthropic credential is not changed by this guard (ruling of the managing session).
+    @Test func anAllowRuleWithTheAnthropicCredentialIsStillTaken() throws {
+        let rule = ConfigRule(credential: "anthropic", host: "api.anthropic.com")
+        let plan = try RunNetworkPlan.make(Self.network(.allowlist, allow: [rule]))
+        #expect(plan.slots == ["anthropic"])
+    }
+
+    // MARK: S1, agent rules and open mode
+
+    /// Security: an agent rule that carries the `openai` slot without the schema is refused in
+    /// both modes, since a live switch may put either set in place.
+    @Test func anAgentRuleWithTheOpenAICredentialAndNoSchemaIsRefused() {
+        var bare = GatewayRule(
+            id: "openai-everything", host: "api.openai.com", port: 443, credential: "openai")
+        bare.schema = nil
+        for mode in [ConfigNetworkMode.allowlist, .open] {
+            let error = Self.refusal(Self.network(mode), agentRules: [bare])
+            #expect(error?.code == .configInvalid)
+            #expect(error?.message.contains("openai-everything") == true)
+        }
+    }
+
+    /// Security: in open mode the Codex rule keeps its schema, method and path, so no other
+    /// path of api.openai.com and no other host gets the key.
+    @Test func openModeKeepsTheCodexKeyOnTheSchemaRuleOnly() throws {
+        let codex = try Self.codexRules()
+        #expect(AgentRules.opened(codex) == codex)
+        let plan = try RunNetworkPlan.make(Self.network(.open), agentRules: codex)
+        #expect(plan.modeRules.open == codex)
+        for rules in [plan.rules, plan.modeRules.open, plan.modeRules.allowlist] {
+            let keyed = rules.filter { $0.credential != nil }
+            #expect(keyed.count == 1)
+            for rule in keyed {
+                #expect(rule.credential == "openai")
+                #expect(rule.host == "api.openai.com")
+                #expect(rule.schema == "openai-responses")
+                #expect(rule.methods == ["POST"] && rule.paths == ["/v1/responses"])
+            }
+        }
+    }
+
+    /// Open mode still opens the Anthropic rules as before (amendment C12): this fix does not
+    /// change the Anthropic credential.
+    @Test func openModeOfClaudeIsUnchanged() throws {
+        let claude = AgentRules.builtIn(try AgentRulesCodexTests.claude().rules)
+        let opened = AgentRules.opened(claude)
+        #expect(opened.allSatisfy { $0.schema == nil && $0.paths.isEmpty })
+        #expect(opened.map(\.credential) == ["anthropic", "anthropic"])
+        _ = try RunNetworkPlan.make(Self.network(.open), agentRules: claude)
+    }
+
+    /// The bundled Codex plan passes in both modes.
+    @Test func theBundledCodexPlanPasses() throws {
+        for mode in [ConfigNetworkMode.allowlist, .open] {
+            let plan = try RunNetworkPlan.make(
+                Self.network(mode), agentRules: try Self.codexRules())
+            #expect(plan.slots == ["openai"])
+        }
+    }
+
+    /// Security, end to end: the gateway's plan of a Codex run in open mode binds the key to
+    /// the schema rule only.
+    @Test func theGatewayPlanOfAnOpenCodexRunBindsTheKeyToTheSchemaRule() async throws {
+        let r = try await AgentRulesCodexTests.Rig()
+        defer { Task { await r.rig.remove() } }
+        try await r.storeOpenAI()
+        let codex = try AgentRulesCodexTests.codex()
+        let plan = try RunNetworkPlan.make(
+            Self.network(.open), agentRules: AgentRules.builtIn(codex.rules))
+        let run = RunID(generator: ULIDGenerator())
+        _ = try await r.gateways.prepare(
+            plan, run: run, agentCredentials: RunAgentCredential.from(codex), signIn: nil,
+            handlers: Self.handlers)
+        let entry = try #require(r.entry(run))
+        let keyed = entry.rules.filter { $0.credential != nil }
+        #expect(keyed.map(\.id) == ["openai-responses"])
+        #expect(keyed.allSatisfy { $0.schema == "openai-responses" })
+    }
+
+    // MARK: S1, the coordinator
+
+    /// Security: the coordinator refuses the rule before a run exists and before any image or
+    /// VM work.
+    @Test func theRunStartRefusesTheRuleBeforeAnyVMWork() async throws {
+        let w = World()
+        w.config.set(
+            FrozenRunConfig(
+                configHash: "h",
+                network: Self.network(
+                    .allowlist, allow: [ConfigRule(credential: "openai", host: "api.openai.com")])
+            ))
+        await Self.expectRefused(w, request: w.request(), naming: "openai-responses")
+    }
+
+    // MARK: S2, the enabled switch
+
+    static func expectRefused(
+        _ w: World, request: StartRunRequest, naming: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async {
+        do {
+            _ = try await w.coordinator.start(request) { _ in }
+            Issue.record("the run started", sourceLocation: sourceLocation)
+            w.agentExits()
+        } catch let error as AviaryError {
+            #expect(error.code == .configInvalid, sourceLocation: sourceLocation)
+            #expect(error.message.contains(naming), sourceLocation: sourceLocation)
+        } catch {
+            Issue.record("unexpected \(error)", sourceLocation: sourceLocation)
+        }
+        #expect(w.records.runs.isEmpty, sourceLocation: sourceLocation)
+        #expect(!w.log.has("images.choose"), sourceLocation: sourceLocation)
+        #expect(w.vms.firstChannels == nil, sourceLocation: sourceLocation)
+    }
+
+    /// Security: a run of a bundled agent whose `enabled` is false is refused before a run
+    /// exists and before any image or VM work.
+    @Test(arguments: ["claude-code", "codex"])
+    func aDisabledAgentIsRefusedAtRunStart(_ agentId: String) async {
+        let w = World()
+        w.config.set(FrozenRunConfig(configHash: "h", agentEnabled: false))
+        var request = w.request()
+        request.agentId = agentId
+        await Self.expectRefused(w, request: request, naming: "agents.\(agentId).enabled")
+    }
+
+    /// The effective configuration of each bundled agent: enabled by default, disabled by
+    /// `enabled: false` in the Global file. Through the real loader and resolver, in a
+    /// temporary home.
+    @Test(arguments: ["claude-code", "codex"])
+    func theEnabledSwitchIsReadFromTheEffectiveConfiguration(_ agentId: String) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "aviary-enabled-\(UUID().uuidString)", isDirectory: true)
+        let root = home.appendingPathComponent(".aviary", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let loader = ConfigLoader(
+            homeDirectory: home.path, fileSystem: LocalConfigFileSystem(),
+            physicalMemory: 16 << 30, clock: { Date(timeIntervalSince1970: 0) })
+        let resolver = RunConfigResolver(physicalMemory: 16 << 30)
+
+        let plain = try resolver.resolve(loader.load(), projectFolder: nil)
+        #expect(LiveRunConfigResolver.agentEnabled(plain.config.tree, agentId: agentId))
+
+        let file = "schema: 1\nkind: Global\nagents:\n  \(agentId):\n    enabled: false\n"
+        try Data(file.utf8).write(
+            to: root.appendingPathComponent("config.yaml"))
+        let off = try resolver.resolve(loader.load(), projectFolder: nil)
+        #expect(!LiveRunConfigResolver.agentEnabled(off.config.tree, agentId: agentId))
+        for other in ["claude-code", "codex"] where other != agentId {
+            #expect(LiveRunConfigResolver.agentEnabled(off.config.tree, agentId: other))
+        }
+    }
+}

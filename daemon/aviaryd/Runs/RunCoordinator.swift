@@ -271,6 +271,14 @@ public actor RunCoordinator {
         let project = try await parts.projects.project(forFolder: request.projectRoot)
         let config = try await parts.config.resolve(request, projectFolder: project.path)
         try Self.refuseUnsupported(config)
+        // Spec 5.16, review F7a S2: `agents.<id>.enabled: false` stops the agent. Refused
+        // before a run exists and before any VM or image work.
+        guard config.agentEnabled else {
+            throw AviaryError(
+                .configInvalid,
+                message: "The agent \(request.agentId) is not enabled: agents.\(request.agentId)"
+                    + ".enabled is false in the settings. Set it to true to run this agent.")
+        }
         let workingFolder = try Self.workingFolder(request, mount: project.path)
         let launch = try parts.agents.launch(agentId: request.agentId)
         // Wave 14 ruling N6: the run's sign-in way, from any level, must be a way of the
