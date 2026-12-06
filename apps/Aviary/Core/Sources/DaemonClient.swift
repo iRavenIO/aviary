@@ -455,6 +455,40 @@ extension LiveDaemonClient: McpServersClient {
     }
 }
 
+/// The memory calls of the Memory page (design C72, protocol 35); the protocol is in
+/// `MemoryPageModel.swift`. Reads are tried again; a change of a link or a decision is not.
+extension LiveDaemonClient: MemoryClient {
+    public func memoryOverview(_ request: MemoryOverviewRequest) async throws
+        -> MemoryOverviewReply
+    {
+        try await perform { try await $0.memoryOverview(request) }
+    }
+
+    public func readMemoryFile(_ request: ReadMemoryFileRequest) async throws -> MemoryFileReply {
+        try await perform { try await $0.readMemoryFile(request) }
+    }
+
+    public func memoryLinks(_ request: MemoryLinksRequest) async throws -> MemoryLinksReply {
+        try await perform { try await $0.memoryLinks(request) }
+    }
+
+    public func setMemoryLink(_ request: SetMemoryLinkRequest) async throws -> MemoryLinkDone {
+        try await perform(retry: false) { try await $0.setMemoryLink(request) }
+    }
+
+    public func memoryProposals(_ request: MemoryProposalsRequest) async throws
+        -> MemoryProposalsReply
+    {
+        try await perform { try await $0.memoryProposals(request) }
+    }
+
+    public func decideMemoryProposal(_ request: DecideMemoryProposalRequest) async throws
+        -> MemoryProposalDone
+    {
+        try await perform(retry: false) { try await $0.decideMemoryProposal(request) }
+    }
+}
+
 /// The run's Settings tab (rulings L1, L2, protocol 16). Tests use a fake.
 public protocol RunSettingsClient: Sendable {
     /// The rows of one run, in the order of `RunSettingKey.allCases`.

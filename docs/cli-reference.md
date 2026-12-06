@@ -41,6 +41,8 @@ SUBCOMMANDS:
   network                 List the hosts the runs of all agents reached.
   mcp                     List the MCP servers of this Mac and the project, and set how a run uses
                           them.
+  memory                  Show agent memory, link projects to a shared notebook, and review
+                          proposals.
   completion              Print or install the shell completion script for zsh, bash or fish.
 
   See 'aviary help <subcommand>' for detailed help.
@@ -937,6 +939,177 @@ ARGUMENTS:
 OPTIONS:
   --way <way>             off, copy or connect. (values: off, copy, connect)
   --project               Write the way for the project of the current folder only. Default: Global.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory
+
+```text
+OVERVIEW: Show agent memory, link projects to a shared notebook, and review proposals.
+
+A link gives its projects and agents one shared notebook: each of their runs gets a read-only copy
+at start. Nothing enters the notebook until you accept a proposal with aviary memory accept.
+
+USAGE: aviary memory <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  list                    List the memory files of each agent, and the links.
+  show                    Print one memory file of an agent, or one file of a shared notebook.
+  link                    Make a link between agents and projects, or change its members.
+  unlink                  Remove a link and its shared notebook. Each project keeps its own memory.
+  proposals               List the changes runs offer to a shared notebook, with their exact text.
+  accept                  Accept a proposal: its text is written to the shared notebook.
+  refuse                  Refuse a proposal: the shared notebook stays as it is.
+  undo                    Take back an accept or a refusal: the proposal is open again.
+
+  See 'aviary help memory <subcommand>' for detailed help.
+```
+
+## aviary memory list
+
+```text
+OVERVIEW: List the memory files of each agent, and the links.
+
+By default the list is for the project of the current folder. When no project is recorded for the
+folder, it falls back to every project.
+
+USAGE: aviary memory list [--all] [--json]
+
+OPTIONS:
+  --all                   Every project, not only the project of the current folder.
+  --json                  Print the rows, links and notes as JSON. Default: tables.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory show
+
+```text
+OVERVIEW: Print one memory file of an agent, or one file of a shared notebook.
+
+The text is printed as plain text, cut at 64 KiB. Examples:
+
+  aviary memory show .claude/projects/-work/memory/MEMORY.md --agent claude-code
+  aviary memory show notes.md --link mlink_01J...
+
+USAGE: aviary memory show <path> [--agent <id>] [--link <id>]
+
+ARGUMENTS:
+  <path>                  The file's path, as aviary memory list shows it.
+
+OPTIONS:
+  --agent <id>            The agent, for a file of the current project.
+  --link <id>             The link, for a file of its shared notebook.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory link
+
+```text
+OVERVIEW: Make a link between agents and projects, or change its members.
+
+A member is <agent>@<folder> for one agent of a project, or <folder> for every agent of the
+project, also agents that have not run there yet. A link needs at least two members. A link between
+projects shares memory between them: name every project it joins once more with --confirm-project.
+Examples:
+
+  aviary memory link --member claude-code@. --member codex@.
+  aviary memory link --member ~/web --member ~/api \
+    --confirm-project ~/web --confirm-project ~/api
+
+USAGE: aviary memory link [--member <member> ...] [--link <id>] [--confirm-project <folder> ...]
+
+OPTIONS:
+  --member <member>       <agent>@<folder> or <folder>. Give it once per member.
+  --link <id>             Change the members of this link.
+  --confirm-project <folder>
+                          A project folder the link may share memory with. Needed for every project
+                          of a link between projects.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory unlink
+
+```text
+OVERVIEW: Remove a link and its shared notebook. Each project keeps its own memory.
+
+USAGE: aviary memory unlink <id>
+
+ARGUMENTS:
+  <id>                    The link, as aviary memory list shows it.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory proposals
+
+```text
+OVERVIEW: List the changes runs offer to a shared notebook, with their exact text.
+
+Each proposal shows its check code. Accept it with aviary memory accept <id> --check <code>: when
+the proposal or the notebook changed since you saw it, the accept is refused.
+
+USAGE: aviary memory proposals [--link <id>] [--all]
+
+OPTIONS:
+  --link <id>             Only the proposals of this link.
+  --all                   Accepted and refused proposals too. Default: open ones only.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory accept
+
+```text
+OVERVIEW: Accept a proposal: its text is written to the shared notebook.
+
+USAGE: aviary memory accept <id> --check <code> [--confirm-token-like]
+
+ARGUMENTS:
+  <id>                    The proposal, as aviary memory proposals shows it.
+
+OPTIONS:
+  --check <code>          The check code aviary memory proposals showed.
+  --confirm-token-like    Accept a text that looks like it holds a token or key.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory refuse
+
+```text
+OVERVIEW: Refuse a proposal: the shared notebook stays as it is.
+
+USAGE: aviary memory refuse <id>
+
+ARGUMENTS:
+  <id>                    The proposal, as aviary memory proposals shows it.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary memory undo
+
+```text
+OVERVIEW: Take back an accept or a refusal: the proposal is open again.
+
+USAGE: aviary memory undo <id>
+
+ARGUMENTS:
+  <id>                    The proposal, as aviary memory proposals --all shows it.
+
+OPTIONS:
   --version               Show the version.
   -h, --help              Show help information.
 ```

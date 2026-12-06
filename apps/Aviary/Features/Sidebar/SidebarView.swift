@@ -40,9 +40,9 @@ enum SidebarGroup: CaseIterable, Hashable {
 }
 
 /// The pages of the sidebar, top to bottom (premium plan G2, C2 and C3): Dashboard, Runs,
-/// Review, Activity, Network, Context, Images, Settings. All are real pages. "Work" holds
-/// Dashboard and Runs; Review heads "All agents", above Activity, Network (C64) and Context
-/// (C71, point 19).
+/// Review, Activity, Network, Context, Memory, Images, Settings. All are real pages. "Work"
+/// holds Dashboard and Runs; Review heads "All agents", above Activity, Network (C64), Context
+/// (C71, point 19) and Memory (C72, point 20).
 enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     case dashboard = "Dashboard"
     case runs = "Runs"
@@ -50,6 +50,7 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     case activity = "Activity"
     case network = "Network"
     case context = "Context"
+    case memory = "Memory"
     case images = "Images"
     case settings = "Settings"
 
@@ -67,13 +68,14 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .activity: return "waveform.path.ecg"
         case .network: return "globe"
         case .context: return "puzzlepiece.extension"
+        case .memory: return "brain"
         }
     }
 
     var group: SidebarGroup {
         switch self {
         case .dashboard, .runs: .work
-        case .review, .activity, .network, .context: .allAgents
+        case .review, .activity, .network, .context, .memory: .allAgents
         case .images: .environment
         case .settings: .footer
         }
@@ -89,6 +91,7 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
         case .activity: .pink
         case .network: .sky
         case .context: .indigo
+        case .memory: .amber
         case .images: .blue
         case .settings: .slate
         }

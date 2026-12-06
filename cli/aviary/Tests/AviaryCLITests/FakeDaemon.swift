@@ -77,6 +77,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     let golden = Mutex(GoldenFake())
     /// The MCP methods' answers and record (`FakeDaemonMcpStubs.swift`).
     let mcp = Mutex(McpFake())
+    /// The memory methods' answers and record (`FakeDaemonMemoryStubs.swift`).
+    let memory = Mutex(MemoryFake())
     private let listener: DaemonListener
 
     override init() {
@@ -219,27 +221,27 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func memoryOverview(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerMemoryOverview(request: request, reply: reply)
     }
 
     func readMemoryFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerReadMemoryFile(request: request, reply: reply)
     }
 
     func memoryLinks(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerMemoryLinks(request: request, reply: reply)
     }
 
     func setMemoryLink(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerSetMemoryLink(request: request, reply: reply)
     }
 
     func memoryProposals(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerMemoryProposals(request: request, reply: reply)
     }
 
     func decideMemoryProposal(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerDecideMemoryProposal(request: request, reply: reply)
     }
 
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

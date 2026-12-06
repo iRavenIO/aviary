@@ -270,6 +270,8 @@ struct RootView: View {
             ContextPage(
                 model: ContextPageModel(client: model.changesClient as? any McpServersClient),
                 projects: Array(Set(model.runs.map(\.cwd))).sorted())
+        case .memory:
+            MemoryPage(model: MemoryPageModel(client: model.changesClient as? any MemoryClient))
         }
     }
 }

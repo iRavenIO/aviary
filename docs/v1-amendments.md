@@ -1614,3 +1614,28 @@ XPC protocol 34.
 Not built: the "Defaults" part of the Context page, and a check that a copied program exists
 in the image. Not exercised: the real user files of Claude Code and Codex (their shape is
 assumed from fixtures), a real VM, a real agent, a real MCP server and the app on screen.
+
+### C72. A Memory page, links between projects and proposals (first test, point 20)
+
+- Reading: the daemon reads the memory files out of a project's sealed agent state,
+  read-only and bounded. It follows no link out of the state. A path with a control
+  character and a file over the bound are left out or cut, with a note. Memory text is
+  written by an agent: the app shows it as plain text and the CLI makes it safe to print.
+- Links: a person may link projects so that they share one notebook. Each project that
+  joins must be confirmed. The oldest link of a project wins.
+- Proposals: at its end, a run of a linked project offers its memory changes as proposals.
+  Nothing enters the notebook without an accept by a person. An accept names the text the
+  person saw; a proposal that changed since is refused. When a project leaves a link its
+  open proposals are closed. A refusal can be undone while the project is still in the link.
+- The copy: at run start a linked project's run gets the notebook as a read-only copy, cut
+  to the guest's bound for a system file. Only on Aviary's base image: a custom image or a
+  project image may hold its own memory file, so the copy is left out there with a note. A
+  failure to copy or to offer never stops a run or its end. Nothing in the VM copy comes back
+  by itself.
+- The app has a Memory page in the sidebar. The CLI is `aviary memory` with `list`, `show`,
+  `link`, `unlink`, `proposals`, `accept`, `refuse` and `undo`.
+
+Storage schema 10 (`memory_links`, `memory_proposals`). XPC protocol 35.
+
+Not exercised: a real VM, a real run end with a real agent's memory, the real daemon and the
+app on screen.
