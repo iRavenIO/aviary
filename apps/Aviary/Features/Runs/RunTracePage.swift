@@ -73,6 +73,8 @@ struct RunTracePage: View {
     @State private var ruleEvents: ContextRuleEvents?
     /// The notices of the warn and act marks (ruling X8).
     private let markNotices: ContextMarkNotices
+    /// The run whose agent keeps retrying blocked requests, read again as events arrive.
+    @State private var stuckRun: StuckRun?
     /// The Runs page's right panel (ruling H1); nil outside the Runs page.
     @Environment(RightPanelSlot.self) private var rightPanel: RightPanelSlot?
     /// Marks this page's content in the right panel.
@@ -249,6 +251,13 @@ struct RunTracePage: View {
         ) {
             updateMarkNotice()
         }
+        // The count and the newest id: the feed keeps at most 10,000 events.
+        .onChange(
+            of: StuckKey(count: feed?.events.count ?? 0, last: feed?.events.last?.id ?? 0),
+            initial: true
+        ) {
+            stuckRun = StuckRunNotice.latest(in: feed?.events ?? [])
+        }
     }
 
     // MARK: Files into the run (ruling I3)
@@ -344,6 +353,7 @@ struct RunTracePage: View {
             }
             fileDropLine
             macCopyNoticeLine
+            stuckNoticeLine
             contextNoticeLine
             tabContent
                 // Finding F6: a tab gets exactly the space below the tab bar, never more. A tab
@@ -452,6 +462,13 @@ struct RunTracePage: View {
     @ViewBuilder private var macCopyNoticeLine: some View {
         if let notice = MacCopyNotice.latest(in: feed?.events ?? []) {
             MacCopyNoticeLine(notice: notice)
+        }
+    }
+
+    /// The gateway blocks the agent's requests again and again: the run cannot go on.
+    @ViewBuilder private var stuckNoticeLine: some View {
+        if runActive, let stuckRun {
+            StuckRunNoticeLine(text: StuckRunNotice.text(stuckRun), onOpen: { tab = .network })
         }
     }
 
@@ -578,6 +595,38 @@ struct RunTabPlaceholder: View {
 private struct MarkKey: Equatable {
     let count: Int
     let loaded: Bool
+}
+
+/// The key that reads the stuck run again: new events.
+private struct StuckKey: Equatable {
+    let count: Int
+    let last: Int
+}
+
+/// The notice of a run whose requests the gateway keeps blocking, drawn like the notice of a
+/// mark.
+struct StuckRunNoticeLine: View {
+    static let open = "Open Network"
+
+    let text: String
+    let onOpen: () -> Void
+
+    var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(Color.av.errorWord)
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textPrimary)
+                .lineLimit(3)
+            Button(Self.open, action: onOpen)
+                .buttonStyle(.plain)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.accent)
+        }
+        .accessibilityElement(children: .contain)
+    }
 }
 
 /// The notice of a mark (ruling X8), drawn like the notice of a changed Mac copy.

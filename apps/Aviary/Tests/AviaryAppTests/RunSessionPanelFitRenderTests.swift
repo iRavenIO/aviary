@@ -91,12 +91,13 @@ private final class FitEventsClient: EventsClient, @unchecked Sendable {
         return host.sizeThatFits(in: CGSize(width: Tokens.Panel.width, height: 100_000)).width
     }
 
-    private static func write(_ view: some View, name: String, scheme: ColorScheme, height: Double)
-        throws
-    {
+    private static func write(
+        _ view: some View, name: String, scheme: ColorScheme, height: Double,
+        width: Double = Tokens.Panel.width
+    ) throws {
         let framed =
             view
-            .frame(width: Tokens.Panel.width, height: height, alignment: .topLeading)
+            .frame(width: width, height: height, alignment: .topLeading)
             .clipped()
             .background(Color(nsColor: scheme == .dark ? .black : .white))
             .environment(\.colorScheme, scheme)
@@ -153,6 +154,17 @@ private final class FitEventsClient: EventsClient, @unchecked Sendable {
             machineName: "A very long name of a Mac in an office",
             seedHead: .branch("feature/a-very-long-branch-name-that-does-not-fit"))
         #expect(Self.width(long) <= Tokens.Panel.width)
+    }
+
+    /// The notice of a run whose requests the gateway keeps blocking, at the run page's width.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func stuckRunNotice(scheme: ColorScheme) throws {
+        let run = StuckRun(
+            host: "api.anthropic.com",
+            reason: "placeholder sent outside the credential field of its rule", count: 4)
+        let view = StuckRunNoticeLine(text: StuckRunNotice.text(run), onOpen: {})
+            .padding(Tokens.Spacing.m)
+        try Self.write(view, name: "owner-stuck-run", scheme: scheme, height: 80, width: 560)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

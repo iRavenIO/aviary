@@ -1762,3 +1762,27 @@ agent, the rules picked the first listed model, the costliest (Fable). Now:
   the daemon and the advisor step holds no task text.
 - The session panel names the model in full ("Fable 5.2", "Auto · Sonnet 5.5"); Model and
   Effort stand together under the context meter; the Effort row shows only the effort.
+
+### C79. A placeholder in the body may go to its own host (owner's go-ahead, 6 December 2026)
+
+Changes spec 7.8, which refused a placeholder in a request body everywhere.
+
+Reason: in a real run the agent's conversation came to hold the text `avx_ph_` (it had
+searched a source tree that holds that text). Every model request then carried it in its
+body and was refused, and the agent retried without end. The run could not go on.
+
+- A request that carries its placeholder in the credential header of its rule, over https,
+  to the host of that credential, may hold a placeholder in its body. The body passes
+  unchanged. It is never rewritten: a placeholder in a body is never swapped for the secret.
+- This is not a leak: that host already gets the real secret in the header, and the body
+  holds only the placeholder.
+- Everything else stays refused with the alert `placeholder-misuse`: a placeholder in the
+  target, in any other header, in a body sent to another host, over http, to a host with no
+  credential, without a valid credential header, and in WebSocket frames.
+- The run page says when a run is stuck: when the newest four blocked requests to one host
+  have the same reason and no good request to that host came after them, a line names the
+  host and the reason and says to stop the run and start a new one.
+
+Open: the owner put the independent security review of this change off. It is listed in
+`docs/plans/owner-requests-2026-12-06.md`, section 8, and must be done before a release
+that is not a preview.

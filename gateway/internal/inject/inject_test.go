@@ -168,20 +168,36 @@ func TestPlaceholderMisplaced(t *testing.T) {
 	}
 }
 
-// TestPlaceholderInBody: the head may leave, but the body fails before the
-// placeholder is passed on, and the upstream never sees it.
+// TestPlaceholderInBody: a request whose head is not proved bound for its
+// slot's own host is guarded; the head may leave, but the body fails before
+// the placeholder is passed on, and the upstream never sees it.
 func TestPlaceholderInBody(t *testing.T) {
-	for name, body := range map[string]string{
-		"plain": `{"k":"` + apiPlaceholder + `"}`,
-		"split": strings.Repeat("a", 5000) + gitPlaceholder + strings.Repeat("b", 5000),
-	} {
-		t.Run(name, func(t *testing.T) {
+	post := func(host, auth, body string) string {
+		h := ""
+		if auth != "" {
+			h = "\r\nauthorization: " + auth
+		}
+		return "POST /v1/messages HTTP/1.1\r\nhost: " + host + h +
+			"\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
+	}
+	plain := `{"k":"` + apiPlaceholder + `"}`
+	split := strings.Repeat("a", 5000) + gitPlaceholder + strings.Repeat("b", 5000)
+	cases := []struct {
+		name, body, req string
+		head            proxy.InjectorHeader
+	}{
+		{"no header plain", plain, post(apiHost, "", plain), header("https", apiHost, 443, ruleAPI, apiSlot)},
+		{"no header split", split, post(apiHost, "", split), header("https", apiHost, 443, ruleAPI, apiSlot)},
+		{"no header prefix", `{"k":"avx_ph_"}`, post(apiHost, "", `{"k":"avx_ph_"}`), header("https", apiHost, 443, ruleAPI, apiSlot)},
+		{"host without slot", plain, post(plainHost, "", plain), header("https", plainHost, 443, ruleOpen, "")},
+		{"host without slot split", split, post(plainHost, "", split), header("https", plainHost, 443, ruleOpen, "")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
 			e, _ := newTLSEnv(t)
 			e.start(wire.ModeAllowlist)
-			req := "POST /v1/messages HTTP/1.1\r\nhost: " + apiHost + "\r\nauthorization: " + apiPrefix + apiPlaceholder +
-				"\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
-			out := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), req)
-			if status(t, out) != 403 {
+			out := e.do(c.head, c.req)
+			if status(t, out) != 403 || !strings.Contains(out, ReasonPlaceholder) {
 				t.Fatalf("answer: %q", out)
 			}
 			if err := e.stop(); err != nil {
@@ -190,17 +206,131 @@ func TestPlaceholderInBody(t *testing.T) {
 			if as := e.alerts(); len(as) != 1 || as[0].Kind != wire.AlertPlaceholderMisuse {
 				t.Fatalf("alerts: %+v", as)
 			}
-			// The head (with the secret, on its own host) may have left; the
-			// placeholder and a complete body never do.
 			got := e.up.got()
 			if strings.Contains(got, apiPlaceholder) || strings.Contains(got, gitPlaceholder) {
 				t.Fatal("a placeholder reached the upstream")
 			}
-			if strings.HasSuffix(got, body[len(body)-10:]) {
+			if strings.HasSuffix(got, c.body[len(c.body)-10:]) {
 				t.Fatal("the upstream got a complete request")
 			}
 		})
 	}
+}
+
+// TestPlaceholderInBodyHeadRefused: a body placeholder does not lift any
+// refusal of the head; nothing leaves. Over http the policy refuses a
+// credential rule before the injector looks at a placeholder, so that case
+// has no placeholder reason and no alert, as in TestHTTPWithSlot.
+func TestPlaceholderInBodyHeadRefused(t *testing.T) {
+	body := `{"k":"` + apiPlaceholder + `"}`
+	tail := "\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
+	auth := "\r\nauthorization: " + apiPrefix + apiPlaceholder
+	cases := []struct {
+		name, req string
+		head      proxy.InjectorHeader
+		misuse    bool
+	}{
+		{"other host", "POST / HTTP/1.1\r\nhost: " + plainHost + auth + tail, header("https", plainHost, 443, ruleOpen, ""), true},
+		{"http to slot host", "POST /v1/m HTTP/1.1\r\nhost: " + apiHost + auth + tail, header("http", apiHost, 80, ruleAPI, ""), false},
+		{"http no header", "POST /v1/m HTTP/1.1\r\nhost: " + apiHost + tail, header("http", apiHost, 80, ruleAPI, ""), false},
+		{"target", "POST /v1/" + apiPlaceholder + " HTTP/1.1\r\nhost: " + apiHost + auth + tail, header("https", apiHost, 443, ruleAPI, apiSlot), true},
+		{"second header", "POST /v1/m HTTP/1.1\r\nhost: " + apiHost + auth + "\r\nx-other: " + apiPlaceholder + tail, header("https", apiHost, 443, ruleAPI, apiSlot), true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e, _ := newTLSEnv(t)
+			e.start(wire.ModeAllowlist)
+			out := e.do(c.head, c.req)
+			if !c.misuse {
+				refused(t, e, out, 403, 0, "")
+				return
+			}
+			if !strings.Contains(out, ReasonPlaceholder) {
+				t.Fatalf("reason: %q", out)
+			}
+			refused(t, e, out, 403, 0, wire.AlertPlaceholderMisuse)
+		})
+	}
+}
+
+// TestPlaceholderInBodyToSlotHost: a body bound for the slot's own host, over
+// https with the placeholder in the slot's header, passes byte for byte. Only
+// the header is swapped; the body keeps its placeholder and never the secret.
+func TestPlaceholderInBodyToSlotHost(t *testing.T) {
+	for name, body := range map[string]string{
+		"prefix": `{"text":"grep found avx_ph_ in the tree"}`,
+		"full":   `{"text":"` + apiPlaceholder + `"}`,
+		"upper":  `{"text":"` + strings.ToUpper(apiPlaceholder) + `"}`,
+		"split":  strings.Repeat("a", 5000) + apiPlaceholder + strings.Repeat("b", 5000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCerts(t)
+			var mu sync.Mutex
+			var gotBody []byte
+			var gotAuth string
+			up := &upstream{cert: &c.good, answer: func(r *http.Request, b []byte) string {
+				mu.Lock()
+				gotBody, gotAuth = b, r.Header.Get("Authorization")
+				mu.Unlock()
+				return "HTTP/1.1 201 Created\r\ncontent-length: 2\r\n\r\nok"
+			}}
+			e := newEnv(t, up, envOptions{roots: c.roots})
+			e.start(wire.ModeAllowlist)
+			req := "POST /v1/messages HTTP/1.1\r\nhost: " + apiHost + "\r\nauthorization: " + apiPrefix + apiPlaceholder +
+				"\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
+			out := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), req)
+			if err := e.stop(); err != nil {
+				t.Fatal(err)
+			}
+			if status(t, out) != 201 {
+				t.Fatalf("answer: %q", out)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if string(gotBody) != body {
+				t.Fatalf("body changed: %d bytes, want %d", len(gotBody), len(body))
+			}
+			if gotAuth != apiPrefix+secretMarker {
+				t.Fatal("the header does not hold the secret")
+			}
+			if bytes.Contains(gotBody, []byte(secretMarker)) {
+				t.Fatal("the secret is in the body")
+			}
+			if as := e.alerts(); len(as) != 0 {
+				t.Fatalf("alerts: %+v", as)
+			}
+		})
+	}
+}
+
+// TestPlaceholderInBodyAnswerMasked: the answer to a request whose body held
+// a placeholder still has the echoed secret masked.
+func TestPlaceholderInBodyAnswerMasked(t *testing.T) {
+	c := newCerts(t)
+	answer := "key=" + secretMarker
+	up := &upstream{cert: &c.good, answer: func(r *http.Request, _ []byte) string {
+		v := r.Header.Get("Authorization")
+		return "HTTP/1.1 200 OK\r\nx-echo: " + v + "\r\ncontent-length: " + itoa(len(answer)) + "\r\n\r\n" + answer
+	}}
+	e := newEnv(t, up, envOptions{roots: c.roots})
+	e.start(wire.ModeAllowlist)
+	body := `{"k":"` + apiPlaceholder + `"}`
+	req := "POST /v1/messages HTTP/1.1\r\nhost: " + apiHost + "\r\nauthorization: " + apiPrefix + apiPlaceholder +
+		"\r\ncontent-length: " + itoa(len(body)) + "\r\n\r\n" + body
+	out := e.do(header("https", apiHost, 443, ruleAPI, apiSlot), req)
+	if err := e.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if status(t, out) != 200 {
+		t.Fatalf("answer: %q", out)
+	}
+	if !strings.Contains(out, "x-echo: "+apiPrefix+apiPlaceholder) {
+		t.Fatal("header not masked with the placeholder")
+	}
+	if !strings.Contains(out, "key="+strings.Repeat("*", len(secretMarker))) {
+		t.Fatal("body not masked")
+	}
+	// checkNoSecret ran in stop.
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

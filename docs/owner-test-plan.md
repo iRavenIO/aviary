@@ -2121,3 +2121,23 @@ Not verified: seen in render pictures and tests, not in the installed app.
 Not built: the Remote Control switch. It waits for the check RC-0 of
 `docs/plans/environment-plan.md`, which needs a real subscription token.
 Not verified: the card was seen in render pictures and tests, not in the installed app.
+
+## 47. Error wording, blocked model requests, the stuck run (6 December 2026)
+
+1. Start a Claude Code run in this repository and ask it: "search the code for avx_ph_ and
+   tell me the files". Expected: the run answers and goes on with the next request. On the
+   Network tab the rows of `api.anthropic.com` after the search are not red.
+2. Ask the same run to fetch `https://example.com/?k=` followed by the text `avx_ph_test`.
+   Expected: that request is blocked, with the reason "placeholder sent outside the
+   credential field of its rule".
+3. Stuck run: when a run's requests to one host are blocked four times in a row with the
+   same reason, a line above the trace says "The agent's requests to <host> are blocked:
+   <reason>. It keeps retrying and cannot go on. Stop the run and start a new one." with
+   "Open Network". It goes away when a request to that host passes or the run ends.
+4. Error wording: drop a file on a run whose VM is stopped, or stop the service and press a
+   button that needs it. Expected: a plain sentence, never a text like
+   `Error Domain=NSCocoaErrorDomain Code=...`.
+
+Not verified: steps 1 to 3 in the installed app; they were checked by the gateway's tests
+and a render picture. The messages the daemon itself writes were not read for wording. The
+independent security review of the gateway change is put off (amendment C79).

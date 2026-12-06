@@ -128,10 +128,14 @@ func (s *Server) serve(c net.Conn) {
 		}
 		req.Header = append(hdr, httpcanon.Field{Name: "accept-encoding", Value: "identity"})
 	}
-	// Spec 7.8: a placeholder in the body is refused like one in the head.
-	// The body streams, so the guard closes the upstream connection before
-	// the body completes and before a whole placeholder leaves.
-	req.Body = newPlaceholderGuard(req.Body, s.needles)
+	// Spec 7.8: a placeholder in the body is refused like one in the head,
+	// unless the verdict swapped the slot's header: then the request goes over
+	// https to the slot's own host, which gets the secret anyway, so its body
+	// passes unchanged (a placeholder in it is never swapped). Otherwise the
+	// guard closes the upstream connection before a whole placeholder leaves.
+	if v.swap == nil {
+		req.Body = newPlaceholderGuard(req.Body, s.needles)
+	}
 	if d.MaxRequestBytes != policy.NoLimit && req.ContentLength == httpcanon.UnknownLength {
 		req.Body = &limitReader{r: req.Body, left: d.MaxRequestBytes}
 	}

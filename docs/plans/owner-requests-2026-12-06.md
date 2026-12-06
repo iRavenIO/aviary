@@ -121,3 +121,20 @@ show it. The owner will see its plan before it is built. Recorded in
   section 46).
 
 **Open:** Remote Control (`docs/plans/environment-plan.md`, part B).
+
+## 8. Blocked model requests and the stuck run (6 December 2026)
+
+The owner saw many red rows for `api.anthropic.com` on the Network page. Cause: the text
+`avx_ph_` was in the agent's conversation, so the gateway refused each model request and the
+agent retried without end. He approved two changes (amendment C79), built by Opus builders:
+
+- Gateway: a placeholder in the body passes to the credential's own https host.
+- App: a line on the run page says that the run is stuck and what to do.
+
+Todo (owner: "review mostaghel bara bad"):
+
+- [ ] Independent security review of the gateway change (`gateway/internal/inject/exchange.go`,
+  the body guard, and its tests in `inject_test.go`). The managing session checked the change
+  and ran the tests; no second reviewer has read it. The reviewer should also judge that the rule holds for
+  every credential slot, the git Basic slot too, not only the model key.
+- [ ] Check in a VM whether `env` inside a run prints the placeholder into the conversation.
