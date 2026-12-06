@@ -50,7 +50,12 @@ struct RunSessionPanel: View {
                 .foregroundStyle(Color.av.textTertiary)
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
-            KeyValueTable(rows: use.tokenLines.map(Self.row))
+            // The bar's legend holds the same numbers, so the table shows only without it.
+            if let split = use.tokenSplit {
+                TokenUseBar(session: split, turns: use.turnTokens)
+            } else {
+                KeyValueTable(rows: use.tokenLines.map(Self.row))
+            }
             let models = use.modelTokenLines
             if !models.isEmpty {
                 KeyValueTable(rows: models.map(Self.row))

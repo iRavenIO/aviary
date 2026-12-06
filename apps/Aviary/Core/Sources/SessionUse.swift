@@ -27,6 +27,11 @@ public struct SessionUse: Sendable, Equatable {
     public var contextParts: [ContextPart] = []
     /// The output tokens of the newest main-thread answer, part of `contextTokens`.
     public var contextAnswerTokens: Int64?
+    /// The split of every model call of the run, side calls and subagents included; nil when no
+    /// call reported a count.
+    public var tokenSplit: TokenSplit?
+    /// The split of each turn, in order; a turn with no reported call is left out.
+    public var turnTokens: [TurnTokens] = []
 
     // Host numbers (from `net` and `blocked` events).
     public var requests = 0
@@ -47,6 +52,7 @@ public struct SessionUse: Sendable, Equatable {
         var total: Int64?
         var perModel: [String: Int64] = [:]
         var cost: Double?
+        var perTurn: [TurnTokens] = []
 
         for event in events {
             switch event.kind {
@@ -68,6 +74,16 @@ public struct SessionUse: Sendable, Equatable {
                 cacheWrite = Self.add(cacheWrite, counts[3])
                 let eventTotal = counts.reduce(nil as Int64?) { Self.add($0, $1) }
                 total = Self.add(total, eventTotal)
+                if eventTotal != nil {
+                    // A call before the first prompt counts to turn 1.
+                    let turn = max(1, userCount)
+                    if perTurn.last?.turn != turn {
+                        perTurn.append(TurnTokens(turn: turn, split: TokenSplit()))
+                    }
+                    perTurn[perTurn.count - 1].split.add(
+                        input: counts[0], cacheRead: counts[2], cacheWrite: counts[3],
+                        output: counts[1])
+                }
                 // Spec is silent: a call that names no model is left out of the per-model lines.
                 if let name = Self.text(event, TraceKeys.model), let eventTotal {
                     perModel[name] = Self.clampedAdd(perModel[name] ?? 0, eventTotal)
@@ -97,6 +113,12 @@ public struct SessionUse: Sendable, Equatable {
         cacheWriteTokens = cacheWrite
         cachedTokens = Self.add(cacheRead, cacheWrite)
         totalTokens = total
+        if total != nil {
+            tokenSplit = TokenSplit(
+                input: input ?? 0, cacheRead: cacheRead ?? 0, cacheWrite: cacheWrite ?? 0,
+                output: output ?? 0)
+        }
+        turnTokens = perTurn
         modelTokens = perModel.map { ModelTokens(model: $0.key, total: $0.value) }
             .sorted { $0.total != $1.total ? $0.total > $1.total : $0.model < $1.model }
         costUsd = cost
@@ -239,7 +261,7 @@ public struct SessionUse: Sendable, Equatable {
 
     // MARK: Sums that never overflow
 
-    private static func clampedAdd(_ a: Int64, _ b: Int64) -> Int64 {
+    static func clampedAdd(_ a: Int64, _ b: Int64) -> Int64 {
         let (sum, overflow) = a.addingReportingOverflow(b)
         return overflow ? Int64.max : sum
     }
@@ -332,6 +354,55 @@ public struct ContextShare: Sendable, Equatable, Identifiable {
         self.kind = kind
         self.tokens = max(0, tokens)
         fraction = scale > 0 ? min(1, max(0, Double(max(0, tokens)) / Double(scale))) : 0
+    }
+}
+
+/// The tokens of the model calls of one part of a run, split as the provider bills them
+/// (owner's request, 6 December 2026, `docs/plans/model-usage-plan.md`): fresh input, input read
+/// from the cache, input written to the cache, and output.
+public struct TokenSplit: Sendable, Equatable {
+    public var input: Int64 = 0
+    public var cacheRead: Int64 = 0
+    public var cacheWrite: Int64 = 0
+    public var output: Int64 = 0
+
+    public init(input: Int64 = 0, cacheRead: Int64 = 0, cacheWrite: Int64 = 0, output: Int64 = 0) {
+        self.input = input
+        self.cacheRead = cacheRead
+        self.cacheWrite = cacheWrite
+        self.output = output
+    }
+
+    public var total: Int64 {
+        [input, cacheRead, cacheWrite, output].reduce(0, SessionUse.clampedAdd)
+    }
+
+    /// The part of the input that came from the cache, 0 to 1; nil when there was no input.
+    public var cacheHit: Double? {
+        let all = [input, cacheRead, cacheWrite].reduce(0, SessionUse.clampedAdd)
+        guard all > 0 else { return nil }
+        return Double(cacheRead) / Double(all)
+    }
+
+    mutating func add(input: Int64?, cacheRead: Int64?, cacheWrite: Int64?, output: Int64?) {
+        self.input = SessionUse.clampedAdd(self.input, max(0, input ?? 0))
+        self.cacheRead = SessionUse.clampedAdd(self.cacheRead, max(0, cacheRead ?? 0))
+        self.cacheWrite = SessionUse.clampedAdd(self.cacheWrite, max(0, cacheWrite ?? 0))
+        self.output = SessionUse.clampedAdd(self.output, max(0, output ?? 0))
+    }
+}
+
+/// The tokens of one turn: the model calls from one prompt of the person to the next.
+public struct TurnTokens: Sendable, Equatable, Identifiable {
+    /// The prompt's number, from 1. Calls before the first prompt count to turn 1.
+    public let turn: Int
+    public var split: TokenSplit
+
+    public var id: Int { turn }
+
+    public init(turn: Int, split: TokenSplit) {
+        self.turn = turn
+        self.split = split
     }
 }
 

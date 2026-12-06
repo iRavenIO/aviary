@@ -1995,3 +1995,15 @@ Not verified by the build (tests ran against fakes only):
   second is. Please tell the managing session which.
 - Not built: the "Defaults" part of the Context page; a check that a copied stdio program
   exists in the image.
+
+## 38. MCP on a fresh install, panel width and the token bar (6 December 2026)
+
+1. On the MCP page, set a server to Copy, then to Connect. Expected: no "not valid here"
+   error; the way stays after you leave the page and come back.
+2. Open a run. Expected: the right panel is as wide as the run list on the left.
+3. Start a Claude Code run and give it two prompts. Expected: under Tokens, a "Session" bar
+   in four colours (Input, Cache read, Cache write, Output) with the total, the share "from
+   cache", a number for each part, and under "By turn" one bar per prompt, newest first.
+
+Not verified: the bar with a real agent's numbers (tests use fixed events). A call the agent
+makes before its first prompt counts to turn 1.

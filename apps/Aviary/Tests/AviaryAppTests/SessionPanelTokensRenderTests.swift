@@ -94,4 +94,30 @@ private final class TokensEventsClient: EventsClient, @unchecked Sendable {
             to: Self.renderDirectory.appendingPathComponent(
                 "runs-session-tokens-\(scheme == .dark ? "dark" : "light").png"))
     }
+
+    /// Owner's request, 6 December 2026: the split of the session and of each turn. A call
+    /// before the first prompt counts to turn 1; a side call counts to its turn; a turn with no
+    /// reported call is left out.
+    @Test func tokensAreSplitByTurn() {
+        func user(_ id: Int) -> Event {
+            Event(
+                runId: Self.rawRunId, id: id, ts: ModelFixture.ago(Double(700 - id * 40)),
+                kind: .user, source: .hostGateway, trust: .host, summary: "Prompt", status: .ok,
+                attrs: .object([:]))
+        }
+        let events = [
+            Self.events[0], user(4), Self.events[1], Self.events[2], user(5), user(6),
+            Self.context(7, ["inputTokens": .int(100), "cacheWriteTokens": .int(900)]),
+        ]
+        let use = SessionUse(events: events)
+        #expect(use.turnTokens.map(\.turn) == [1, 3])
+        #expect(
+            use.turnTokens[0].split
+                == TokenSplit(input: 14_320, cacheRead: 20_400, cacheWrite: 0, output: 2_552))
+        #expect(use.turnTokens[1].split == TokenSplit(input: 100, cacheWrite: 900))
+        #expect(use.tokenSplit?.total == use.totalTokens)
+        #expect(TokenUseBar.turnText(use.turnTokens[1]) == "Turn 3 · 1K · 0% from cache")
+        #expect(TokenSplit().cacheHit == nil)
+        #expect(SessionUse(events: [user(1)]).tokenSplit == nil)
+    }
 }
