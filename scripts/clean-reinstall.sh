@@ -97,8 +97,8 @@ remove_path() {
     return 0
   fi
   # Aviary locks a finished base image with the user immutable flag; rm refuses such a file.
-  /usr/bin/chflags -R nouchg -- "$path" 2>/dev/null || true
-  /bin/chmod -R u+w -- "$path" 2>/dev/null || true
+  /usr/bin/chflags -R nouchg "$path" 2>/dev/null || true
+  /bin/chmod -R u+w "$path" 2>/dev/null || true
   rm -rf -- "$path"
   say "removed $path"
 }
