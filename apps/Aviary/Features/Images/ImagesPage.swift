@@ -155,6 +155,7 @@ struct ImagesPage: View {
                         .foregroundStyle(Color.av.textSecondary)
                 }
                 if let base = model.baseImage, base.version > 0 { imageTable(base) }
+                if model.baseImageAgents.count > 1 { baseImagesPerAgent }
                 buildControls(title: baseButtonTitle)
                 // Ruling G9: the action ends with one line that says what happened.
                 if let error = model.baseBuildError {
@@ -165,6 +166,35 @@ struct ImagesPage: View {
                 }
             }
         }
+    }
+
+    /// One line per agent with a base image (premium plan E2b). A base row with no agent is
+    /// shown under claude-code (`AppModel.baseFallbackAgent`).
+    private var baseImagesPerAgent: some View {
+        let lines = model.baseImages
+        return VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            Text("Base images per agent")
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+            ForEach(model.baseImageAgents, id: \.self) { agent in
+                if let image = lines[agent] {
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Text(agent)
+                            .avStyle("bodyStrong")
+                            .foregroundStyle(Color.av.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: Tokens.Spacing.s)
+                        ImageStatusBadge(
+                            agentStatus(image, agent: agent), version: versionText(image.version))
+                    }
+                }
+            }
+        }
+    }
+
+    /// The status of an agent's base: Building only for the base the app follows.
+    private func agentStatus(_ image: ImageSummary, agent: String) -> ImageStatus {
+        shownStatus(image, followed: agent == model.baseImage?.agentId)
     }
 
     private var baseButtonTitle: String {
@@ -256,9 +286,10 @@ struct ImagesPage: View {
 
     private func versionText(_ version: Int) -> String? { version > 0 ? "v\(version)" : nil }
 
-    /// The base image shows Building while the app follows its build.
-    private func shownStatus(_ image: ImageSummary) -> ImageStatus {
-        if image.kind == .base && model.isBuilding { return .building }
+    /// The base image shows Building while the app follows its build; `followed` is false for
+    /// the base of another agent.
+    private func shownStatus(_ image: ImageSummary, followed: Bool = true) -> ImageStatus {
+        if image.kind == .base && followed && model.isBuilding { return .building }
         switch image.status {
         case .ready: return .ready
         case .building: return .building

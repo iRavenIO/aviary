@@ -22,7 +22,8 @@ OPTIONS:
 
 SUBCOMMANDS:
   config                  Show, validate, edit and locate the configuration files.
-  image                   Show, build and list the project's images and read their build logs.
+  image                   Show, build and list the project's images, read their build logs and make
+                          golden images.
   shims                   Install, check or remove the command shims and the shell startup block.
   run                     Start a run in the background; with -i, attach the terminal.
   ps                      List the active runs.
@@ -124,7 +125,7 @@ OPTIONS:
 ## aviary image
 
 ```text
-OVERVIEW: Show, build and list the project's images and read their build logs.
+OVERVIEW: Show, build and list the project's images, read their build logs and make golden images.
 
 USAGE: aviary image <subcommand>
 
@@ -137,6 +138,7 @@ SUBCOMMANDS:
   build                   Start a build of the project's image and follow its log.
   logs                    Print or follow a build log.
   list                    List base images and the project's image versions.
+  golden                  Make, list, tag and delete golden images: images you prepare by hand.
 
   See 'aviary help image <subcommand>' for detailed help.
 ```
@@ -194,6 +196,111 @@ OVERVIEW: List base images and the project's image versions.
 USAGE: aviary image list
 
 OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image golden
+
+```text
+OVERVIEW: Make, list, tag and delete golden images: images you prepare by hand.
+
+new and edit open a root shell in a VM with a copy of the project. Install what the agent needs,
+then leave the shell. Aviary then asks whether to create the golden image; --yes creates it without
+asking. The project copy is never part of the image.
+
+USAGE: aviary image golden <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  new                     Open a session from the base image and create a new golden image.
+  edit                    Open a session from a golden image and create its next version.
+  list                    List the golden images of the project.
+  tag                     Rename the tag of a golden image's series, or remove it.
+  delete                  Delete one golden image version.
+
+  See 'aviary help image golden <subcommand>' for detailed help.
+```
+
+## aviary image golden new
+
+```text
+OVERVIEW: Open a session from the base image and create a new golden image.
+
+USAGE: aviary image golden new [--agent <id>] [--tag <tag>] [--yes]
+
+OPTIONS:
+  -a, --agent <id>        The agent the golden image is for. (default: claude-code)
+  --tag <tag>             The tag of the new series: a to z, 0 to 9, '.', '_' or '-', at most 32.
+  -y, --yes               Create the image without asking.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image golden edit
+
+```text
+OVERVIEW: Open a session from a golden image and create its next version.
+
+USAGE: aviary image golden edit <tag-or-id> [--agent <id>] [--yes]
+
+ARGUMENTS:
+  <tag-or-id>             The golden image to start from: its id, or a tag for the newest version
+                          with that tag.
+
+OPTIONS:
+  -a, --agent <id>        The agent the golden image is for. (default: claude-code)
+  -y, --yes               Create the image without asking.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image golden list
+
+```text
+OVERVIEW: List the golden images of the project.
+
+USAGE: aviary image golden list [--agent <id>] [--all]
+
+OPTIONS:
+  -a, --agent <id>        Only the golden images of this agent. Default: every agent.
+  --all                   List the golden images of every project.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image golden tag
+
+```text
+OVERVIEW: Rename the tag of a golden image's series, or remove it.
+
+USAGE: aviary image golden tag <id> [<new-tag>] [--remove]
+
+ARGUMENTS:
+  <id>                    The id of a golden image of the series.
+  <new-tag>               The new tag of the series.
+
+OPTIONS:
+  --remove                Remove the tag of the series.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary image golden delete
+
+```text
+OVERVIEW: Delete one golden image version.
+
+USAGE: aviary image golden delete <id> [--yes]
+
+ARGUMENTS:
+  <id>                    The id of the golden image.
+
+OPTIONS:
+  -y, --yes               Delete without asking.
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -348,6 +455,10 @@ OPTIONS:
                           loads what it has.
   --sign-in <way>         The way to sign in for this run. See `aviary sign-in`.
   --image <version>       The image version to use. Not in this version.
+  --image-tag <tag>       Start from the newest golden image with this tag for the project and
+                          agent. The run fails when none has it. See `aviary image golden`.
+                          Default: the golden image chosen for the project, else the newest, else
+                          the project image.
   --wait-image            Wait while the image is built, instead of failing. Default: off, so a
                           missing image fails the start.
   --no-banner             Do not print the banner. Default: the banner is printed.

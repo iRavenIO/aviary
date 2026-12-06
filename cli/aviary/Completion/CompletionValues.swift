@@ -10,6 +10,10 @@ struct CompletionSource: Sendable {
     var runIds: @Sendable () async -> [String]
     /// The ids of the project's image builds, for `aviary image logs`.
     var buildIds: @Sendable () async -> [String]
+    /// The tags of the project's golden images, for `--image-tag` and `aviary image golden`.
+    var imageTags: @Sendable () async -> [String] = { [] }
+    /// The ids of the project's golden images, for `aviary image golden`.
+    var goldenImageIds: @Sendable () async -> [String] = { [] }
 
     /// The source of this process: the daemon of `context`, asked once and never started.
     static func live(context: CLIContext) -> CompletionSource {
@@ -43,7 +47,24 @@ struct CompletionSource: Sendable {
                             kind: .project)
                     ).map(\.id)
                 }
+            },
+            imageTags: {
+                await ask(once) { connection in
+                    try await goldenImages(connection, projectRoot).compactMap(\.tag?.rawValue)
+                }
+            },
+            goldenImageIds: {
+                await ask(once) { connection in
+                    try await goldenImages(connection, projectRoot).map(\.id.rawValue)
+                }
             })
+    }
+
+    /// The golden images of the project at `projectRoot`, of every agent.
+    private static func goldenImages(
+        _ connection: DaemonConnection, _ projectRoot: String
+    ) async throws -> [CustomImageSummary] {
+        try await connection.listCustomImages(ListCustomImagesRequest(projectRoot: projectRoot))
     }
 
     /// The answer of `call`, or nothing when the daemon cannot be reached or the call fails.
@@ -63,7 +84,7 @@ struct CompletionSource: Sendable {
 enum CompletionValues {
     /// What a completion asks for.
     enum Kind: Sendable {
-        case runIds, buildIds, settingKeys, agentIds
+        case runIds, buildIds, settingKeys, agentIds, imageTags, goldenImageIds
     }
 
     /// The most values one completion gives.
@@ -129,6 +150,10 @@ enum CompletionValues {
             values = wait(now.source.runIds)
         case .buildIds:
             values = wait(now.source.buildIds)
+        case .imageTags:
+            values = wait(now.source.imageTags)
+        case .goldenImageIds:
+            values = wait(now.source.goldenImageIds)
         }
         return filter(values.filter { $0.hasPrefix(prefix) })
     }
@@ -191,5 +216,24 @@ extension CompletionKind {
     /// The agent ids of the definition files.
     static var agentIds: CompletionKind {
         .custom { _, _, prefix in CompletionValues.complete(.agentIds, prefix: prefix) }
+    }
+
+    /// The tags of the project's golden images.
+    static var imageTags: CompletionKind {
+        .custom { _, _, prefix in CompletionValues.complete(.imageTags, prefix: prefix) }
+    }
+
+    /// The ids of the project's golden images, and for `edit` their tags too.
+    static var goldenImageIds: CompletionKind {
+        .custom { _, _, prefix in CompletionValues.complete(.goldenImageIds, prefix: prefix) }
+    }
+
+    /// What `aviary image golden edit` takes: a golden image's tag or id.
+    static var goldenImageTagsAndIds: CompletionKind {
+        .custom { _, _, prefix in
+            CompletionValues.filter(
+                CompletionValues.complete(.imageTags, prefix: prefix)
+                    + CompletionValues.complete(.goldenImageIds, prefix: prefix))
+        }
     }
 }

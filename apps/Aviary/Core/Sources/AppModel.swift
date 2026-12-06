@@ -271,8 +271,33 @@ public final class AppModel {
     /// The run selected in the Runs page, if it is still listed.
     public var selectedRun: RunSummary? { runs.first { $0.id == selectedRunID } }
 
-    /// The base image line, or nil when `listImages` has none.
-    public var baseImage: ImageSummary? { images.first { $0.kind == .base } }
+    /// The agent a base row with no agent belongs to (premium plan E, 1.2 and migration 8).
+    public static let baseFallbackAgent = "claude-code"
+
+    /// The base image line of each agent, keyed by agent id. A base row with no agent counts
+    /// for `baseFallbackAgent`; of two rows of one agent the higher version is kept.
+    public var baseImages: [String: ImageSummary] {
+        var lines: [String: ImageSummary] = [:]
+        for image in images where image.kind == .base {
+            let agent = image.agentId.isEmpty ? Self.baseFallbackAgent : image.agentId
+            var line = image
+            line.agentId = agent
+            if let kept = lines[agent], kept.version >= line.version { continue }
+            lines[agent] = line
+        }
+        return lines
+    }
+
+    /// The agent ids of `baseImages`, sorted.
+    public var baseImageAgents: [String] { baseImages.keys.sorted() }
+
+    /// The base image line the app builds and follows: that of `baseFallbackAgent`, else that
+    /// of the first agent by id; nil when `listImages` has no base row. Spec is silent: the
+    /// app follows one base build at a time, so the pages act on this one line.
+    public var baseImage: ImageSummary? {
+        let lines = baseImages
+        return lines[Self.baseFallbackAgent] ?? lines.keys.sorted().first.flatMap { lines[$0] }
+    }
 
     /// The project image lines.
     public var projectImages: [ImageSummary] { images.filter { $0.kind == .project } }
@@ -286,7 +311,7 @@ public final class AppModel {
 
     /// The agent whose base image the pages build. Spec is silent: v1 has one agent, so the
     /// base row's agent, else Claude Code.
-    var baseAgentId: String { baseImage?.agentId ?? "claude-code" }
+    var baseAgentId: String { baseImage?.agentId ?? Self.baseFallbackAgent }
 
     /// The time a run took, using the model's clock.
     public func duration(of run: RunSummary) -> String? {

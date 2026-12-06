@@ -208,6 +208,16 @@ struct RunCommand: ContextCommand {
         help: ArgumentHelp(
             "The image version to use. Not in this version.", valueName: "version"))
     var image: String?
+    // Premium plan E, 1.13: the tag is checked by the one tag rule before any call.
+    @Option(
+        name: .customLong("image-tag"),
+        help: ArgumentHelp(
+            "Start from the newest golden image with this tag for the project and agent. The "
+                + "run fails when none has it. See `aviary image golden`. Default: the golden "
+                + "image chosen for the project, else the newest, else the project image.",
+            valueName: "tag"),
+        completion: .imageTags)
+    var imageTag: String?
     @Flag(
         name: .long,
         help: ArgumentHelp(
@@ -319,6 +329,10 @@ struct RunCommand: ContextCommand {
             }
         }
         if image != nil { return "--image is \(Self.notInThisVersion)" }
+        if let imageTag, CustomImageTag(imageTag) == nil {
+            return "--image-tag is not valid, not \(shown(imageTag)). "
+                + CustomImageTag.ruleMessage
+        }
         if let net, NetworkMode(rawValue: net) == nil {
             return "--net must be allowlist or open, not \(shown(net))"
         }
@@ -761,6 +775,7 @@ struct RunCommand: ContextCommand {
         request.blockCountries = countryList
         request.bypass = bypass.isEmpty ? nil : bypass
         request.waitForImage = waitImage ? true : nil
+        request.imageTag = imageTag.flatMap(CustomImageTag.init)
         request.noSavedState = noSavedState ? true : nil
         return request
     }

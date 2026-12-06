@@ -160,6 +160,26 @@ enum ImageFixtures {
         #expect(world.stdout == "Base images\n  none\n\nProject images\n  none\n")
     }
 
+    /// Premium plan E2b: one base line per agent, sorted by agent; a base with no agent is shown
+    /// under claude-code and only its newer line is kept.
+    @Test func listShowsOneBaseLinePerAgent() async throws {
+        let world = try RunWorld()
+        world.daemon.state.withLock {
+            $0.images = [
+                ImageSummary(kind: .base, agentId: "codex", version: 4, status: .ready),
+                ImageSummary(kind: .base, agentId: "", version: 3, status: .ready),
+                ImageSummary(kind: .base, agentId: "claude-code", version: 2, status: .outdated),
+            ]
+        }
+        #expect(try await world.image(["list"]) == 0)
+        let lines = world.stdout.split(separator: "\n").map(String.init)
+        let bases = Array(lines[2...3])
+        #expect(bases[0].hasPrefix("claude-code  3"))
+        #expect(bases[1].hasPrefix("codex        4"))
+        #expect(lines[4].isEmpty || lines[4] == "Project images")
+        #expect(!world.stdout.contains("Outdated"))
+    }
+
     // MARK: logs
 
     @Test func logsPrintsTheWholeLogOfAnEndedBuild() async throws {

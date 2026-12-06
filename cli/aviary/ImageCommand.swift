@@ -20,6 +20,10 @@ struct ImageServices: Sendable {
     var signals: @Sendable () -> any SessionSignalSource
     /// How long the commands wait between two looks at a build (ruling T14: once a second).
     var pollInterval: TimeInterval = 1
+    /// The terminal of a golden image session's shell (`aviary image golden new` and `edit`).
+    var standard: StandardDescriptors = .process
+    /// How long a session's shell may take to end after SIGTERM or SIGHUP was forwarded.
+    var exitWait: TimeInterval = 2
 
     static func live(context: CLIContext) -> ImageServices {
         ImageServices(
@@ -255,18 +259,34 @@ extension ImageCommand {
             do {
                 let images = try await connection.listImages()
                 context.print("Base images")
-                for line in Self.table(images.filter { $0.kind == .base }, withProject: false) {
+                for line in Self.table(Self.basesByAgent(images), withProject: false) {
                     context.print(line)
                 }
                 context.print("")
                 context.print("Project images")
-                for line in Self.table(images.filter { $0.kind == .project }, withProject: true) {
+                let projects = images.filter { $0.kind == .project }.sorted {
+                    ($0.agentId, $0.projectId ?? "") < ($1.agentId, $1.projectId ?? "")
+                }
+                for line in Self.table(projects, withProject: true) {
                     context.print(line)
                 }
                 return ExitStatus.valid
             } catch {
                 return ImageClient.fail(error, context: context)
             }
+        }
+
+        /// One base line per agent, sorted by agent (premium plan E2b). A base row with no agent
+        /// is shown under claude-code; of two lines of one agent the higher version is kept.
+        static func basesByAgent(_ images: [ImageSummary]) -> [ImageSummary] {
+            var lines: [String: ImageSummary] = [:]
+            for image in images where image.kind == .base {
+                var line = image
+                if line.agentId.isEmpty { line.agentId = AgentOption.firstVersionAgent }
+                if let kept = lines[line.agentId], kept.version >= line.version { continue }
+                lines[line.agentId] = line
+            }
+            return lines.keys.sorted().compactMap { lines[$0] }
         }
 
         // Spec is silent: the daemon lists the current line of every project, so the table

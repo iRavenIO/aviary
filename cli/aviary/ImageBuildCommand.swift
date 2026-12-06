@@ -7,10 +7,12 @@ import Synchronization
 struct ImageCommands: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "image",
-        abstract: "Show, build and list the project's images and read their build logs.",
+        abstract:
+            "Show, build and list the project's images, read their build logs and make golden "
+            + "images.",
         subcommands: [
             ImageCommand.Status.self, ImageBuildCommand.self, ImageCommand.Logs.self,
-            ImageCommand.List.self,
+            ImageCommand.List.self, ImageGoldenCommand.self,
         ])
 }
 

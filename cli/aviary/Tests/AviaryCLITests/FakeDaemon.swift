@@ -10,6 +10,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     struct State {
         var banner = "Aviary \u{25B8} Claude Code · test banner"
         var warnings: [String] = []
+        /// What `listImages` answers.
+        var images: [ImageSummary] = []
         var progress: [String] = []
         var startError: AviaryError?
         var stopError: AviaryError?
@@ -71,6 +73,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     let eventsFake = Mutex(EventsFake())
     /// The `allEvents` answers and record (`FakeDaemonAllEventsStubs.swift`).
     let allEventsFake = Mutex(AllEventsFake())
+    /// The golden image methods' answers and record (`FakeDaemonGoldenStubs.swift`).
+    let golden = Mutex(GoldenFake())
     private let listener: DaemonListener
 
     override init() {
@@ -163,45 +167,45 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         answerUndoAdvice(request: request, reply: reply)
     }
 
-    // Golden images (protocol 26): not used by these tests.
+    // Golden images (protocol 26): answered from `golden` (`FakeDaemonGoldenStubs.swift`).
 
     func listCustomImages(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerListCustomImages(request: request, reply: reply)
     }
 
     func startImageSession(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerStartImageSession(request: request, reply: reply)
     }
 
     func imageSessionStatus(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerImageSessionStatus(reply: reply)
     }
 
     func openImageSessionShell(
         sessionId: String, rows: Int, columns: Int,
         reply: @escaping @Sendable (FileHandle?, Data?) -> Void
     ) {
-        reply(nil, unsupported())
+        answerOpenImageSessionShell(rows: rows, columns: columns, reply: reply)
     }
 
     func createCustomImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerCreateCustomImage(request: request, reply: reply)
     }
 
     func cancelImageSession(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerCancelImageSession(sessionId: sessionId, reply: reply)
     }
 
     func renameCustomImageTag(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerRenameCustomImageTag(request: request, reply: reply)
     }
 
     func deleteCustomImage(imageId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerDeleteCustomImage(imageId: imageId, reply: reply)
     }
 
     func setCustomImageChoice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
+        answerSetCustomImageChoice(request: request, reply: reply)
     }
 
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -356,7 +360,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func listImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(try! XPCEnvelope.encode(ImageListReply(images: [], autoRebuild: true)), nil)
+        let images = state.withLock { $0.images }
+        reply(try! XPCEnvelope.encode(ImageListReply(images: images, autoRebuild: true)), nil)
     }
 
     func imageStatus(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
