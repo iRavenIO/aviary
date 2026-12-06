@@ -26,7 +26,8 @@
         "models": [],
         "effortArgs": ["-c", "model_reasoning_effort={effort}"],
         "effortLevels": ["minimal", "low", "medium", "high", "xhigh"],
-        "sessionLayout": "codex-rollouts"
+        "sessionLayout": "codex-rollouts",
+        "promptArgs": ["--", "{prompt}"]
     },
     "guests": ["linux"],
     "credentials": [

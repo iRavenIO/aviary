@@ -1436,8 +1436,9 @@ extension ProjectSettingsTests {
         let s = try setup()
         defer { Task { await s.close() } }
         let before = try s.text()
+        // Amendment C69: auto.model apply is accepted; memory has no rules yet.
         for (key, value) in [
-            ("auto.memory", "apply"), ("auto.model", "apply"),
+            ("auto.memory", "apply")
         ] {
             await expectRefused(s, key, value, mentioning: "not available in this version")
         }

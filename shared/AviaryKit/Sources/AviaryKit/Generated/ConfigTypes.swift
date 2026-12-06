@@ -201,7 +201,8 @@ public struct ConfigAuto: Codable, Sendable, Equatable, Hashable {
     /// never used.
     public var memory: ConfigAutoLevel?
     /// What Aviary does with advice on the model and effort level, chosen only from the agent
-    /// definition's lists.
+    /// definition's lists. apply: with run.agent.model auto, the model is picked at start only;
+    /// refused for an agent whose definition lists no models (amendment C69).
     public var model: ConfigAutoLevel?
     /// What makes the advice: rules, or the local model on the Mac, which falls back to rules when
     /// it is not available.
@@ -983,7 +984,9 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         public var importSettings: Bool?
         public var mcp: ConfigRun.Agent.Mcp?
         /// The agent's model, passed through the agent definition's modelArgs. Letters, digits,
-        /// '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.
+        /// '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'. auto: Aviary
+        /// picks one of the definition's models at start and keeps it for the run; refused for an
+        /// agent whose definition lists no models (amendment C69).
         public var model: String?
         /// The sign-in way of the run's agent: the id of a way in the credentials block of the
         /// agent's definition. Not set: the only way that has a stored credential, or the first in

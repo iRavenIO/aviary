@@ -18,7 +18,8 @@
         "modelList": "claude-code-initialize",
         "models": ["fable", "opus", "sonnet", "haiku", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
         "effortArgs": ["--effort", "{effort}"],
-        "effortLevels": ["low", "medium", "high", "xhigh", "max"]
+        "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+        "promptArgs": ["--", "{prompt}"]
     },
     "guests": ["linux", "macos"],
     "credentials": [

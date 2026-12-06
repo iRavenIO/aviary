@@ -72,15 +72,26 @@ public enum SessionSettingsText {
         list.map { AgentModelEntry(value: $0, label: ModelName.short($0)) }
     }
 
-    /// The options of the Model picker from a read list (plan rulings I1 and K1): Default, the
-    /// list's entries with their labels and the agent's own value beside, the stored name as
-    /// itself when the list does not hold it, and "Other" last. The list's `default` never
-    /// reaches here; Default stands for it. The id is the agent's value, unchanged.
+    /// The id of the Auto choice (amendment C69): the value `run.agent.model` holds for it.
+    public static let autoModelId = StartRunRequest.autoModel
+    /// The title of the Auto choice.
+    public static let autoModelChoice = "Auto (chosen on this Mac)"
+
+    /// The options of the Model picker from a read list (plan rulings I1 and K1): Default,
+    /// Auto when `offersAuto` (amendment C69), the list's entries with their labels and the
+    /// agent's own value beside, the stored name as itself when the list does not hold it, and
+    /// "Other" last. The list's `default` never reaches here; Default stands for it. The id is
+    /// the agent's value, unchanged. `offersAuto` is false for an agent whose definition lists
+    /// no models (Codex today), so Auto has nothing to pick from.
     public static func modelOptions(
-        entries: [AgentModelEntry], current: String?
+        entries: [AgentModelEntry], current: String?, offersAuto: Bool = false
     ) -> [(id: String, title: String)] {
         var out: [(id: String, title: String)] = [("", defaultChoice)]
         var seen: Set<String> = [""]
+        if offersAuto {
+            out.append((autoModelId, autoModelChoice))
+            seen.insert(autoModelId)
+        }
         for entry in entries where !entry.value.isEmpty && !seen.contains(entry.value) {
             seen.insert(entry.value)
             out.append((entry.value, modelEntryTitle(entry)))
@@ -95,6 +106,7 @@ public enum SessionSettingsText {
     /// A stored model as shown: its short name (task G-2), or Default when none is stored.
     public static func modelValue(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return defaultChoice }
+        if value == autoModelId { return autoModelChoice }
         return ModelName.short(value)
     }
 
@@ -432,13 +444,18 @@ public final class SessionSettingsModel {
         return readModelList ?? catalog.fallback(.asking)
     }
 
+    /// True when the Model picker offers Auto (amendment C69): the definition lists models.
+    public var offersAutoModel: Bool { !(policy?.agentModels ?? []).isEmpty }
+
     /// The Model picker's options.
     public var modelOptions: [(id: String, title: String)] {
         if let modelList {
             return SessionSettingsText.modelOptions(
-                entries: modelList.entries, current: policy?.agentModel)
+                entries: modelList.entries, current: policy?.agentModel,
+                offersAuto: offersAutoModel)
         }
-        return SessionSettingsText.modelOptions(entries: modelEntries, current: policy?.agentModel)
+        return SessionSettingsText.modelOptions(
+            entries: modelEntries, current: policy?.agentModel, offersAuto: offersAutoModel)
     }
 
     /// The one list of models (task G-4): the list read from the agent when the catalog applies,
@@ -770,5 +787,115 @@ public final class SessionSettingsModel {
             return EventRows.safe(e.message, limit: 240)
         }
         return fallback
+    }
+}
+
+/// One choice of the context size control (amendment C70): the agent's own default, the size
+/// Aviary sets at start from the last completed run (`auto.context = apply`, amendment C50), or
+/// a number of tokens.
+public enum ContextSizeChoice: Equatable, Sendable {
+    case agentDefault
+    case aviaryDecides
+    case tokens(Int)
+
+    /// The three kinds, in the order the control offers them.
+    public enum Kind: String, CaseIterable, Sendable, Identifiable {
+        case agentDefault
+        case aviaryDecides
+        case number
+
+        public var id: String { rawValue }
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .agentDefault: .agentDefault
+        case .aviaryDecides: .aviaryDecides
+        case .tokens: .number
+        }
+    }
+}
+
+/// One project setting the size control writes.
+public struct ContextSizeWrite: Equatable, Sendable {
+    public let key: RunSettingKey
+    public let value: String
+
+    public init(_ key: RunSettingKey, _ value: String) {
+        self.key = key
+        self.value = value
+    }
+}
+
+/// The pure part of the context size control (amendment C70): the texts, the choice the saved
+/// values give, and the keys a choice writes. No new mechanism: "Aviary decides" is
+/// `run.context.size = auto` with `auto.context = apply` at the project level.
+public enum ContextSizeChoices {
+    public static let agentDefaultTitle = "Agent default"
+    public static let aviaryDecidesTitle = "Aviary decides (from the last run)"
+    public static let numberTitle = "A number of tokens"
+    /// Shown instead of the control for an agent whose definition has no `context` size keys.
+    public static let notAvailable = "Not available for this agent"
+    /// The help under the control.
+    public static let help =
+        "The size holds from the next start. Agent default passes no size; Aviary decides sets "
+        + "it at the start from the last completed run of this project, with Undo; a number "
+        + "is passed as it is."
+    /// The level of `auto.context` that lets Aviary set the size at start.
+    public static let applyLevel = "apply"
+    /// Spec is silent: the level written when a choice leaves "Aviary decides". `suggest` keeps
+    /// the advice in view and changes nothing without a click.
+    public static let leaveApplyLevel = "suggest"
+
+    public static func title(_ kind: ContextSizeChoice.Kind) -> String {
+        switch kind {
+        case .agentDefault: agentDefaultTitle
+        case .aviaryDecides: aviaryDecidesTitle
+        case .number: numberTitle
+        }
+    }
+
+    /// The choice that `size` (`auto` or digits) and `autoContext` give. A size that is neither
+    /// `auto` nor a number reads as the agent's default.
+    public static func selection(size: String?, autoContext: String?) -> ContextSizeChoice {
+        let size = size ?? ProjectSettingLimits.contextSizeAuto
+        if let number = Int(size), size.allSatisfy({ $0.isASCII && $0.isNumber }) {
+            return .tokens(number)
+        }
+        return autoContext == applyLevel ? .aviaryDecides : .agentDefault
+    }
+
+    /// The writes, in order, that turn the saved `size` and `autoContext` into `choice`; only
+    /// the keys that change. Nil when the choice cannot be saved: a number outside `range`, or
+    /// any choice when `range` is nil (the agent takes no size).
+    public static func writes(
+        for choice: ContextSizeChoice, size: String?, autoContext: String?,
+        range: ClosedRange<Int>?
+    ) -> [ContextSizeWrite]? {
+        guard let range else { return nil }
+        let auto = ProjectSettingLimits.contextSizeAuto
+        let currentSize = size ?? auto
+        var out: [ContextSizeWrite] = []
+        func setSize(_ value: String) {
+            if currentSize != value { out.append(ContextSizeWrite(.contextSize, value)) }
+        }
+        func leaveApply() {
+            if autoContext == applyLevel {
+                out.append(ContextSizeWrite(.autoContext, leaveApplyLevel))
+            }
+        }
+        switch choice {
+        case .agentDefault:
+            setSize(auto)
+            leaveApply()
+        case .aviaryDecides:
+            setSize(auto)
+            if autoContext != applyLevel { out.append(ContextSizeWrite(.autoContext, applyLevel)) }
+        case .tokens(let number):
+            guard range.contains(number) else { return nil }
+            setSize(String(number))
+            leaveApply()
+        }
+        return out
     }
 }

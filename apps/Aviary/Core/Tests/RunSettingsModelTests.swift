@@ -124,9 +124,9 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
             Issue.record("no model picker")
             return
         }
-        #expect(models.map(\.id) == ["", "opus", "sonnet"])
+        #expect(models.map(\.id) == ["", "auto", "opus", "sonnet"])
         // Task G-4: the titles are the session panel's, and "Other" stays in the panel.
-        #expect(models.map(\.title) == ["Default", "Opus", "Sonnet"])
+        #expect(models.map(\.title) == ["Default", "Auto (chosen on this Mac)", "Opus", "Sonnet"])
         // With no list from the run, the model row is read-only: never free text.
         let bare = model.sections(choices: RunSettingChoices()).flatMap(\.items)
         #expect(bare.first { $0.key == .agentModel }?.control == .readOnly)

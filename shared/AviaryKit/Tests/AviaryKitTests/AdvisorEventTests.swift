@@ -100,13 +100,27 @@ import Testing
         record.outcome = AdviceOutcome(endState: .completed, peakContextTokens: 9, compactions: 2)
         let data = try JSONEncoder().encode(record)
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(Set(object.keys) == AdviceRecord.allowedKeys)
+        // A context record has every key but the model's.
+        #expect(Set(object.keys) == AdviceRecord.allowedKeys.subtracting(["candidateModel"]))
         let signals = try #require(object["signals"] as? [[String: Any]])
         for signal in signals { #expect(Set(signal.keys) == AdviceRecord.allowedSignalKeys) }
         let outcome = try #require(object["outcome"] as? [String: Any])
         #expect(Set(outcome.keys) == AdviceOutcome.allowedKeys)
         #expect(record.candidate == 400_000)
         #expect(record.action == .setContextSize)
+    }
+
+    /// A model record (amendment C69) holds the model name and only allowed keys.
+    @Test func aModelRecordHoldsOnlyAllowedKeys() throws {
+        let record = AdviceRecord(
+            runId: run.rawValue, suggestionId: .compactsOften, domain: .model, signals: [],
+            action: .setModel, shownAt: 1, candidateModel: "sonnet")
+        let data = try JSONEncoder().encode(record)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys).isSubset(of: AdviceRecord.allowedKeys))
+        #expect(object["candidateModel"] as? String == "sonnet")
+        let back = try JSONDecoder().decode(AdviceRecord.self, from: data)
+        #expect(back == record)
     }
 
     @Test func clientResultsAreTheThreeOnly() {

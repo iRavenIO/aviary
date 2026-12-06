@@ -705,7 +705,7 @@
             "model": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._\\[\\]][A-Za-z0-9._\\[\\]-]{0,63}$",
-              "x-aviary-note": "The agent's model, passed through the agent definition's modelArgs. Letters, digits, '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'.",
+              "x-aviary-note": "The agent's model, passed through the agent definition's modelArgs. Letters, digits, '.', '-', '_', '[', ']'; at most 64 characters; not starting with '-'. auto: Aviary picks one of the definition's models at start and keeps it for the run; refused for an agent whose definition lists no models (amendment C69).",
               "x-aviary-levels": [
                 "A",
                 "P",
@@ -1040,7 +1040,7 @@
         "model": {
           "$ref": "#/$defs/autoLevel",
           "default": "off",
-          "x-aviary-note": "What Aviary does with advice on the model and effort level, chosen only from the agent definition's lists.",
+          "x-aviary-note": "What Aviary does with advice on the model and effort level, chosen only from the agent definition's lists. apply: with run.agent.model auto, the model is picked at start only; refused for an agent whose definition lists no models (amendment C69).",
           "x-aviary-levels": [
             "G",
             "P"

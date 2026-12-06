@@ -207,6 +207,18 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
         try write(view, name: "runs-context-tab", scheme: scheme, height: 1_500)
     }
 
+    /// The size control (amendment C70): a saved number shows the menu on "A number of tokens"
+    /// with the field, and the help line.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func sizeChoice(scheme: ColorScheme) async throws {
+        let model = await settings(refused: false, level: "apply")
+        #expect(model.contextSizeChoice == .tokens(400_000))
+        #expect(model.canLetAviaryDecideContextSize)
+        let view = RunContextTab(events: [Self.started], loaded: true, settings: model)
+            .padding(16)
+        try write(view, name: "runs-context-size-choice", scheme: scheme, height: 1_100)
+    }
+
     /// An older run: no sizes, no compaction size, no class; the window is the full mark.
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func olderRun(scheme: ColorScheme) async throws {

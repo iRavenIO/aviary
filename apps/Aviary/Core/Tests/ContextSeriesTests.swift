@@ -332,7 +332,7 @@ import Testing
         #expect(size.control == .size(range: 100_000...1_000_000, current: "400000"))
         #expect(size.savedNext == RunSettingsText.savedNext("400K tokens"))
         #expect(size.error == "refused as given")
-        #expect(size.limits == "Auto, or from 100K to 1M tokens")
+        #expect(size.limits == "A number from 100K to 1M tokens")
 
         let autoOnly = ContextSettingRows.item(
             key: .contextSize,
@@ -341,7 +341,7 @@ import Testing
                 limits: RunSettingLimits(choices: ["auto"])),
             error: nil)
         #expect(autoOnly.control == .size(range: nil, current: "auto"))
-        #expect(autoOnly.note == ContextTabText.noSizeControl)
+        #expect(autoOnly.note == "Not available for this agent")
 
         let atAct = ContextSettingRows.item(
             key: .contextAtAct,

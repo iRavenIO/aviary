@@ -43,6 +43,8 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// replaces the project's list. Nil leaves the list of the files. Protocol 16.
     public var volumes: [String]?
     /// `run.agent.model` for this run only (ruling L3, amendment C37). Nil leaves the files'.
+    /// `StartRunRequest.autoModel` asks the daemon to pick one of the definition's models at
+    /// start (amendment C69); the model then holds for the whole run. Protocol 32.
     public var model: String?
     /// `run.agent.effort` for this run only (ruling L3, amendment C37). Nil leaves the files'.
     public var effort: String?
@@ -80,6 +82,17 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// version of that tag for the project and agent. Nil leaves the stored choice. A tag that
     /// breaks the rule of section 1.6 fails the decode. Protocol 26.
     public var imageTag: CustomImageTag?
+    /// The task text as its own field (amendment C69), so the daemon can tell it apart from
+    /// the agent's other arguments and the advisor may read it on this Mac (grant P4). A text
+    /// over `RunPrompt.maxBytes`, empty or with a NUL fails the decode. Nil: no prompt, and a
+    /// request of an older client. Protocol 32.
+    public var prompt: RunPrompt?
+
+    /// The value of `model` that asks the daemon to pick the model at start (amendment C69).
+    public static let autoModel = "auto"
+
+    /// True when `model` asks for the pick at start.
+    public var asksForAutoModel: Bool { model == Self.autoModel }
 
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
@@ -95,9 +108,10 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
         blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil,
         mcpAllow: [String]? = nil, signIn: String? = nil,
-        imageTag: CustomImageTag? = nil
+        imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil
     ) {
         self.imageTag = imageTag
+        self.prompt = prompt
         self.contextSize = contextSize
         self.mcpAllow = mcpAllow
         self.signIn = signIn
@@ -134,6 +148,51 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         self.noSavedState = noSavedState
         self.detached = detached
         self.resumeOf = resumeOf
+    }
+}
+
+/// The task text of a start request (amendment C69). Checked when made and when decoded: 1 to
+/// `maxBytes` bytes of UTF-8 and no NUL, so no request carries a larger one out of a decode.
+/// The text may start with `-`; the daemon passes it as the definition's `launch.promptArgs`
+/// say, never as an option.
+public struct RunPrompt: Sendable, Hashable, Codable {
+    /// The longest prompt, in bytes. Spec is silent: 64 KiB, far above a typed task and well
+    /// below the daemon's request limit of 1 MiB.
+    public static let maxBytes = 64 << 10
+
+    /// The refusal of a prompt the rule refuses. It does not repeat the text.
+    public static let ruleMessage =
+        "The prompt must be 1 to 65536 bytes and hold no NUL character."
+
+    public let text: String
+
+    /// Nil for a text the rule refuses.
+    public init?(_ text: String) {
+        guard Self.isValid(text) else { return nil }
+        self.text = text
+    }
+
+    /// Throws `.configInvalid` with `ruleMessage` for a text the rule refuses.
+    public static func parse(_ text: String) throws(AviaryError) -> RunPrompt {
+        guard let prompt = RunPrompt(text) else {
+            throw AviaryError(.configInvalid, message: ruleMessage)
+        }
+        return prompt
+    }
+
+    /// True when `text` is 1 to `maxBytes` bytes and holds no NUL.
+    public static func isValid(_ text: String) -> Bool {
+        let count = text.utf8.count
+        return (1...maxBytes).contains(count) && !text.utf8.contains(0)
+    }
+
+    public init(from decoder: Decoder) throws {
+        text = try Self.parse(decoder.singleValueContainer().decode(String.self)).text
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(text)
     }
 }
 

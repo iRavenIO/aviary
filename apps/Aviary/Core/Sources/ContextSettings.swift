@@ -184,7 +184,7 @@ public enum ContextSettingRows {
         switch key {
         case .contextSize:
             guard let range = sizeRange(row) else { return nil }
-            return "Auto, or from \(SessionText.compact(Int64(range.lowerBound))) to "
+            return "A number from \(SessionText.compact(Int64(range.lowerBound))) to "
                 + "\(SessionText.tokens(Int64(range.upperBound)))"
         case .contextWarnAt, .contextActAt:
             let range = percentRange(key: key, row: row)
@@ -198,7 +198,8 @@ public enum ContextSettingRows {
     static func note(key: RunSettingKey, row: RunSettingRow) -> String? {
         switch key {
         case .contextSize:
-            return sizeRange(row) == nil ? ContextTabText.noSizeControl : nil
+            // Amendment C70: an agent with no `context` size keys (Codex today).
+            return sizeRange(row) == nil ? ContextSizeChoices.notAvailable : nil
         case .contextAtAct, .autoContext, .autoMemory, .autoModel, .autoProvider:
             let unavailable = row.limits?.unavailable ?? []
             guard !unavailable.isEmpty else { return nil }

@@ -703,15 +703,16 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         let model = await make(Self.policy(), runner: runner)
         #expect(model.usesModelCatalog)
         #expect(model.modelList?.source == .builtIn(.asking))
-        #expect(model.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+        #expect(model.modelOptions.map(\.id) == ["", "auto", "opus", "sonnet", "*other"])
         #expect(runner.calls == 0)
         await model.loadModelList()
         #expect(model.modelList?.source == .claudeCode)
-        #expect(model.modelOptions.map(\.id) == ["", "claude-mythos-5-2", "opus", "*other"])
+        #expect(
+            model.modelOptions.map(\.id) == ["", "auto", "claude-mythos-5-2", "opus", "*other"])
         // Ruling K1: the agent's own name, with its own value beside it.
         #expect(
             model.modelOptions.map(\.title) == [
-                "Default", "Mythos 5.2", "Opus", "Other",
+                "Default", "Auto (chosen on this Mac)", "Mythos 5.2", "Opus", "Other",
             ])
         #expect(
             SessionSettingsText.modelListCaption(model.modelList!.source)
@@ -733,7 +734,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.loadModelList()
         #expect(
             model.modelOptions.map(\.id) == [
-                "", "claude-mythos-5-2", "opus", "claude-old-1", "*other",
+                "", "auto", "claude-mythos-5-2", "opus", "claude-old-1", "*other",
             ])
     }
 
@@ -755,7 +756,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
             Self.policy(), runner: FakeCatalogRunner(lines: []), installed: false)
         await notInstalled.loadModelList()
         #expect(notInstalled.modelList?.source == .builtIn(.notInstalled))
-        #expect(notInstalled.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+        #expect(notInstalled.modelOptions.map(\.id) == ["", "auto", "opus", "sonnet", "*other"])
         let slow = await make(
             Self.policy(), runner: FakeCatalogRunner(lines: [], end: .timedOut))
         await slow.loadModelList()
@@ -782,13 +783,13 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         #expect(!model.usesModelCatalog && model.modelList == nil)
         await model.loadModelList()
         #expect(runner.calls == 0)
-        #expect(model.modelOptions.map(\.id) == ["", "gpt-x", "*other"])
+        #expect(model.modelOptions.map(\.id) == ["", "auto", "gpt-x", "*other"])
         let none = SessionSettingsModel(
             client: FakePolicyClient(Self.policy()), runId: "r", catalog: nil)
         await none.load()
         await none.loadModelList()
         #expect(none.modelList == nil)
-        #expect(none.modelOptions.map(\.id) == ["", "opus", "sonnet", "*other"])
+        #expect(none.modelOptions.map(\.id) == ["", "auto", "opus", "sonnet", "*other"])
     }
 
     /// Ruling K1: a label is made only for a name with none; the value is the agent's own and
@@ -807,7 +808,7 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.loadModelList()
         #expect(
             model.modelOptions.map(\.title) == [
-                "Default", "Opus 5.5", "Haiku 4.5", "fable", "Other",
+                "Default", "Auto (chosen on this Mac)", "Opus 5.5", "Haiku 4.5", "fable", "Other",
             ])
         #expect(
             SessionSettingsText.modelListCaption(model.modelList!)

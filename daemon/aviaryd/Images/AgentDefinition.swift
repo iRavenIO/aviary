@@ -98,6 +98,10 @@ public struct AgentDefinition: Sendable, Equatable {
         /// How the agent names its session files in the guest, for the session finder
         /// (amendment C59). `claudeProjects` when the definition names none.
         public let sessionLayout: SessionLayout
+        /// Arguments that pass the task text (amendment C69). `{prompt}` is the last element,
+        /// whole, and right after `--`, so a prompt that starts with `-` is never read as an
+        /// option. They go after every other argument. Nil when the definition names none.
+        public let promptArgs: [String]?
 
         /// The one value `modelList` may hold: the `initialize` control request of Claude Code.
         public static let modelListClaudeCodeInitialize = "claude-code-initialize"
@@ -134,11 +138,15 @@ public struct AgentDefinition: Sendable, Equatable {
         public static let modelPlaceholder = "{model}"
         /// The element of `effortArgs` that the effort level replaces.
         public static let effortPlaceholder = "{effort}"
+        /// The element of `promptArgs` that the task text replaces.
+        public static let promptPlaceholder = "{prompt}"
+        /// The element that ends the options; `promptArgs` holds it right before `{prompt}`.
+        public static let endOfOptions = "--"
 
         /// The keys of the object.
         public static let knownKeys: Set<String> = [
             "argv", "skipPermissionsArgs", "rootEnv", "resumeArgs", "continueArgs", "modelArgs",
-            "models", "effortArgs", "effortLevels", "modelList", "sessionLayout",
+            "models", "effortArgs", "effortLevels", "modelList", "sessionLayout", "promptArgs",
         ]
 
         public init(
@@ -146,8 +154,9 @@ public struct AgentDefinition: Sendable, Equatable {
             resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
             modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
             effortLevels: [String] = [], modelList: String? = nil,
-            sessionLayout: SessionLayout = .claudeProjects
+            sessionLayout: SessionLayout = .claudeProjects, promptArgs: [String]? = nil
         ) {
+            self.promptArgs = promptArgs
             self.modelList = modelList
             self.sessionLayout = sessionLayout
             self.modelArgs = modelArgs
@@ -166,6 +175,29 @@ public struct AgentDefinition: Sendable, Equatable {
             AgentModelOptions(
                 modelArgs: modelArgs, models: models, effortArgs: effortArgs,
                 effortLevels: effortLevels)
+        }
+
+        /// `promptArgs` with `prompt` in place of `{prompt}`, or nil when the definition names
+        /// no `promptArgs`. The form is checked again here, whatever the parse checked: the
+        /// prompt is always the last argument and always right after `--`.
+        public func promptArguments(_ prompt: RunPrompt) -> [String]? {
+            guard let promptArgs, Self.isPromptArgsForm(promptArgs),
+                RunPrompt.isValid(prompt.text)
+            else { return nil }
+            return Array(promptArgs.dropLast()) + [prompt.text]
+        }
+
+        /// True when `list` holds no empty element, `{prompt}` exactly once in all its text, as
+        /// the last element and whole, and `--` right before it.
+        public static func isPromptArgsForm(_ list: [String]) -> Bool {
+            let occurrences = list.reduce(0) {
+                $0 + $1.components(separatedBy: promptPlaceholder).count - 1
+            }
+            guard list.count >= 2, occurrences == 1, !list.contains(where: \.isEmpty),
+                list[list.count - 1] == promptPlaceholder,
+                list[list.count - 2] == endOfOptions
+            else { return false }
+            return true
         }
     }
 
@@ -411,10 +443,23 @@ public struct AgentDefinition: Sendable, Equatable {
             }
             layout = known
         }
+        // Amendment C69: the prompt is one whole last argument after `--`, never an option.
+        var promptArgs: [String]?
+        if block["promptArgs"] != nil {
+            let list = try strings(block["promptArgs"], path: "launch.promptArgs")
+            guard Launch.isPromptArgsForm(list) else {
+                throw invalid(
+                    "\"launch.promptArgs\" must end with \"\(Launch.endOfOptions)\" and "
+                        + "\"\(Launch.promptPlaceholder)\", hold \"\(Launch.promptPlaceholder)\" "
+                        + "exactly once and no empty string")
+            }
+            promptArgs = list
+        }
         return Launch(
             argv: argv, skipPermissionsArgs: skip, rootEnv: env, resumeArgs: resume,
             continueArgs: continued, modelArgs: modelArgs, models: models, effortArgs: effortArgs,
-            effortLevels: levels, modelList: modelList, sessionLayout: layout)
+            effortLevels: levels, modelList: modelList, sessionLayout: layout,
+            promptArgs: promptArgs)
     }
 
     /// Reads `modelArgs` or `effortArgs`: no empty element, and `placeholder` exactly once as a

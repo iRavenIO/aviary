@@ -32,6 +32,8 @@ struct RunContextTab: View {
     @State private var confirmClear = false
     @State private var exportNote: String?
     @State private var sizeDrafts: [RunSettingKey: String] = [:]
+    /// The size choice picked but not saved yet: only "A number of tokens" waits for Save.
+    @State private var sizeKindDraft: ContextSizeChoice.Kind?
     @State private var percentDrafts: [RunSettingKey: Int] = [:]
 
     var body: some View {
@@ -511,6 +513,27 @@ struct RunContextTab: View {
         }
     }
 
+    /// Agent default and Aviary decides save at once; a number waits for its Save.
+    private func pickSizeKind(
+        _ picked: ContextSizeChoice.Kind, saved: ContextSizeChoice, model: RunSettingsModel
+    ) {
+        switch picked {
+        case .number:
+            sizeKindDraft = saved.kind == .number ? nil : .number
+        case .agentDefault, .aviaryDecides:
+            sizeKindDraft = nil
+            sizeDrafts[.contextSize] = nil
+            let choice: ContextSizeChoice = picked == .agentDefault ? .agentDefault : .aviaryDecides
+            guard choice != saved else { return }
+            Task { await model.saveContextSizeChoice(choice) }
+        }
+    }
+
+    private func numberText(_ saved: ContextSizeChoice) -> String {
+        if case .tokens(let count) = saved { return String(count) }
+        return ""
+    }
+
     @ViewBuilder private func control(_ item: ContextSettingItem, model: RunSettingsModel)
         -> some View
     {
@@ -519,29 +542,58 @@ struct RunContextTab: View {
         case .readOnly:
             EmptyView()
         case .size(let range, let current):
-            if range != nil {
-                let draft = sizeDrafts[item.key] ?? current
-                let value = ContextSettingRows.sizeValue(draft, range: range)
-                HStack(spacing: Tokens.Spacing.xs) {
-                    TextField(
-                        "auto or tokens",
-                        text: Binding(
-                            get: { sizeDrafts[item.key] ?? current },
-                            set: { sizeDrafts[item.key] = $0 })
-                    )
-                    .font(Font.av(Tokens.textStyle("mono")))
-                    .aviaryField()
-                    .frame(width: 120)
-                    .accessibilityLabel(item.title)
-                    Button(RunSettingsText.save) {
-                        guard let value else { return }
-                        Task {
-                            await model.save(item.key, value: value)
-                            if model.rowErrors[item.key] == nil { sizeDrafts[item.key] = nil }
+            if range != nil, let saved = model.contextSizeChoice {
+                // Amendment C70: three choices; a number shows the field.
+                let kind = sizeKindDraft ?? saved.kind
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    Picker(
+                        item.title,
+                        selection: Binding(
+                            get: { kind },
+                            set: { picked in pickSizeKind(picked, saved: saved, model: model) })
+                    ) {
+                        ForEach(ContextSizeChoice.Kind.allCases) { option in
+                            Text(ContextSizeChoices.title(option)).tag(option)
+                                .selectionDisabled(
+                                    option == .aviaryDecides
+                                        && !model.canLetAviaryDecideContextSize)
                         }
                     }
-                    .buttonStyle(.secondaryPill(busy: model.savingKey == item.key))
-                    .disabled(busy || value == nil || value == current)
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(busy || !model.canSaveContextSize)
+                    .accessibilityLabel(item.title)
+                    if kind == .number {
+                        let draft = sizeDrafts[item.key] ?? numberText(saved)
+                        let value = ContextSettingRows.sizeValue(draft, range: range)
+                            .flatMap(Int.init)
+                        HStack(spacing: Tokens.Spacing.xs) {
+                            TextField(
+                                "Tokens",
+                                text: Binding(
+                                    get: { sizeDrafts[item.key] ?? numberText(saved) },
+                                    set: { sizeDrafts[item.key] = $0 })
+                            )
+                            .font(Font.av(Tokens.textStyle("mono")))
+                            .aviaryField()
+                            .frame(width: 120)
+                            .accessibilityLabel(ContextSizeChoices.title(.number))
+                            Button(RunSettingsText.save) {
+                                guard let value else { return }
+                                Task {
+                                    await model.saveContextSizeChoice(.tokens(value))
+                                    if model.rowErrors[item.key] == nil {
+                                        sizeDrafts[item.key] = nil
+                                        sizeKindDraft = nil
+                                    }
+                                }
+                            }
+                            .buttonStyle(.secondaryPill(busy: model.savingKey == item.key))
+                            .disabled(busy || value == nil || saved == .tokens(value ?? -1))
+                        }
+                    }
+                    caption(ContextSizeChoices.help, color: Color.av.textSecondary)
                 }
             }
         case .percent(let range, let current):

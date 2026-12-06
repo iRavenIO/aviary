@@ -80,9 +80,13 @@ import Testing
             Issue.record("no model picker")
             return
         }
+        // Amendment C69: the tab offers Auto too, as the panel does for a listing agent.
+        let withAuto = SessionSettingsText.modelOptions(
+            entries: entries, current: nil, offersAuto: true)
         #expect(
-            options.map(\.id) == panel.map(\.id).filter { $0 != SessionSettingsText.otherModelId })
-        #expect(options.map(\.title) == panel.map(\.title).dropLast())
+            options.map(\.id)
+                == withAuto.map(\.id).filter { $0 != SessionSettingsText.otherModelId })
+        #expect(options.map(\.title) == withAuto.map(\.title).dropLast())
     }
 
     @Test func modelTokenLinesUseShortNamesAndKeepIdsWhenTheyMeet() {

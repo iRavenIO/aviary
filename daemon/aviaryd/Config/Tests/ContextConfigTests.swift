@@ -298,8 +298,7 @@ import Testing
     // MARK: Version gate
 
     static let gated: [(id: String, json: String, value: String)] = [
-        ("auto-memory-apply", #""auto": {"memory": "apply"}"#, "apply"),
-        ("auto-model-apply", #""auto": {"model": "apply"}"#, "apply"),
+        ("auto-memory-apply", #""auto": {"memory": "apply"}"#, "apply")
     ]
 
     @Test func eachGatedValueIsRefusedWithItsMessage() throws {
@@ -326,9 +325,8 @@ import Testing
         #expect(messages["auto-context-apply"] == nil)
         #expect(
             messages["auto-memory-apply"] == "applying advice on memory; memory has no rules yet")
-        #expect(
-            messages["auto-model-apply"]
-                == "applying advice on the model; the model has no rules yet")
+        // Amendment C69: apply is accepted for the model too.
+        #expect(messages["auto-model-apply"] == nil)
         // Stage 4, ruling B7: local-model is accepted.
         #expect(messages["auto-provider-local-model"] == nil)
     }
@@ -345,9 +343,9 @@ import Testing
     }
 
     @Test func aGatedValueInAProjectFileMakesItInvalid() {
-        let snapshot = Self.snapshot(project: "auto:\n  model: apply")
+        let snapshot = Self.snapshot(project: "auto:\n  memory: apply")
         #expect(!snapshot.isValid)
-        #expect(snapshot.diagnostics.map(\.keyPath) == ["auto.model"])
+        #expect(snapshot.diagnostics.map(\.keyPath) == ["auto.memory"])
     }
 
     @Test func compactAndPauseAtTheRunLevelAreAccepted() throws {

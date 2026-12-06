@@ -309,6 +309,56 @@ public final class RunSettingsModel {
         }
     }
 
+    // MARK: Context size choice (amendment C70)
+
+    /// The number range of the context size, or nil when the agent takes no size (its
+    /// definition has no `context` size keys, Codex today) or the run has no size row.
+    public var contextSizeRange: ClosedRange<Int>? {
+        guard let sizeRow = row(.contextSize) else { return nil }
+        return ContextSettingRows.sizeRange(sizeRow)
+    }
+
+    /// The saved choice of the size control; nil when the agent takes no size.
+    public var contextSizeChoice: ContextSizeChoice? {
+        guard contextSizeRange != nil, let sizeRow = row(.contextSize) else { return nil }
+        let autoRow = row(.autoContext)
+        return ContextSizeChoices.selection(
+            size: sizeRow.projectValue ?? sizeRow.value,
+            autoContext: autoRow?.projectValue ?? autoRow?.value)
+    }
+
+    /// True when the size and its choice can be saved for the project.
+    public var canSaveContextSize: Bool {
+        contextSizeRange != nil && row(.contextSize)?.savable == true
+            && RunSettingKey.contextSize.isSavable
+    }
+
+    /// True when "Aviary decides" can be saved: `auto.context` is savable and `apply` is not
+    /// marked unavailable.
+    public var canLetAviaryDecideContextSize: Bool {
+        guard canSaveContextSize, let autoRow = row(.autoContext), autoRow.savable,
+            RunSettingKey.autoContext.isSavable
+        else { return false }
+        return !(autoRow.limits?.unavailable ?? []).contains(ContextSizeChoices.applyLevel)
+    }
+
+    /// Saves `choice` for the project: the size first, then `auto.context`. Stops at the first
+    /// refusal, which shows on its row.
+    public func saveContextSizeChoice(_ choice: ContextSizeChoice) async {
+        guard canSaveContextSize, let sizeRow = row(.contextSize) else { return }
+        if choice == .aviaryDecides, !canLetAviaryDecideContextSize { return }
+        let autoRow = row(.autoContext)
+        guard
+            let writes = ContextSizeChoices.writes(
+                for: choice, size: sizeRow.projectValue ?? sizeRow.value,
+                autoContext: autoRow?.projectValue ?? autoRow?.value, range: contextSizeRange)
+        else { return }
+        for write in writes {
+            await save(write.key, value: write.value)
+            if rowErrors[write.key] != nil { return }
+        }
+    }
+
     /// Sets the draft of a number row, held within its bounds.
     public func setDraft(_ key: RunSettingKey, _ number: Int) {
         guard let range = range(of: key) else { return }
@@ -786,9 +836,11 @@ public final class RunSettingsModel {
     private func modelPicker(entries: [AgentModelEntry], current: String?) -> RunSettingControl {
         guard !entries.isEmpty else { return .readOnly }
         return .picker(
-            options: SessionSettingsText.modelOptions(entries: entries, current: current)
-                .filter { $0.id != SessionSettingsText.otherModelId }
-                .map { RunSettingOption(id: $0.id, title: $0.title) },
+            options: SessionSettingsText.modelOptions(
+                entries: entries, current: current, offersAuto: !entries.isEmpty
+            )
+            .filter { $0.id != SessionSettingsText.otherModelId }
+            .map { RunSettingOption(id: $0.id, title: $0.title) },
             selection: current ?? "")
     }
 

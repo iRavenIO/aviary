@@ -109,6 +109,9 @@ public struct UndoAdviceReply: Codable, Sendable, Equatable {
 /// What the button of a recorded suggestion does.
 public enum AdviceRecordAction: String, Sendable, Codable, CaseIterable {
     case setContextSize, compactNow
+    /// The model picked at start for a run with model `auto` (domain `model`, amendment C69).
+    /// Protocol 32.
+    case setModel
 }
 
 /// The run's outcome, added once the run has ended.
@@ -134,7 +137,7 @@ public struct AdviceRecord: Sendable, Codable, Equatable {
     /// The keys an encoded record may hold.
     public static let allowedKeys: Set<String> = [
         "runId", "suggestionId", "domain", "provider", "signals", "action", "candidate",
-        "choice", "shownAt", "choiceAt", "outcome",
+        "choice", "shownAt", "choiceAt", "outcome", "candidateModel",
     ]
     /// The keys an encoded signal may hold.
     public static let allowedSignalKeys: Set<String> = ["name", "value"]
@@ -147,6 +150,9 @@ public struct AdviceRecord: Sendable, Codable, Equatable {
     public var action: AdviceRecordAction?
     /// The number of tokens of `setContextSize`.
     public var candidate: Int?
+    /// The model name of `setModel` (domain `model`), one of the definition's models. Never
+    /// task text. Nil for the other actions and in a record of an older daemon. Protocol 32.
+    public var candidateModel: String?
     /// `accepted` or `dismissed`, or nil while the person has not chosen.
     public var choice: AdviceResult?
     public var shownAt: EpochMicroseconds
@@ -158,8 +164,9 @@ public struct AdviceRecord: Sendable, Codable, Equatable {
         provider: AdviceProvider = .rules, signals: [AdviceSignal],
         action: AdviceRecordAction? = nil, candidate: Int? = nil, choice: AdviceResult? = nil,
         shownAt: EpochMicroseconds, choiceAt: EpochMicroseconds? = nil,
-        outcome: AdviceOutcome? = nil
+        outcome: AdviceOutcome? = nil, candidateModel: String? = nil
     ) {
+        self.candidateModel = candidateModel
         self.runId = runId
         self.suggestionId = suggestionId
         self.domain = domain

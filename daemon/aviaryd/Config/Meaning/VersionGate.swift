@@ -272,14 +272,12 @@ public enum VersionGate {
         // accepted/context-compact.json and accepted/context-pause.json. auto.provider
         // local-model and auto.context apply are accepted since stage 4 (rulings A1 and B7 of
         // docs/plans/context-stage4-plan.md); their fixtures moved to
-        // accepted/auto-provider-local-model.json and accepted/auto-context-apply.json. Only
-        // the context domain has rules, so apply stays refused for memory and the model.
+        // accepted/auto-provider-local-model.json and accepted/auto-context-apply.json.
+        // auto.model apply is accepted since amendment C69 (the model rules of point 17 of
+        // docs/plans/first-test-fixes-plan.md); its fixture moved to
+        // accepted/auto-model-apply.json. Memory has no rules, so apply stays refused there.
         row("auto-memory-apply", both, "auto.memory", .equals("apply"),
             feature: "applying advice on memory; memory has no rules yet",
-            instead: "use suggest or off, or remove it",
-            source: "amendment C45; not in spec 13.4"),
-        row("auto-model-apply", both, "auto.model", .equals("apply"),
-            feature: "applying advice on the model; the model has no rules yet",
             instead: "use suggest or off, or remove it",
             source: "amendment C45; not in spec 13.4"),
 
