@@ -43,7 +43,10 @@ struct RunTerminalTab: View {
 
     /// Play attaches to a live run and resumes an ended one (ruling E79).
     private var playEnabled: Bool {
-        if TerminalToolbar.playResumes(run.state) { return onResume != nil }
+        if TerminalToolbar.playResumes(run.state) {
+            // A resume the daemon said it would refuse is not offered; its reason is the help.
+            return onResume != nil && !TerminalToolbar.resumeRefused(run)
+        }
         return TerminalToolbar.playEnabled(run.state, attached: attached) && model.hasDaemon
     }
 
@@ -147,8 +150,10 @@ struct RunTerminalTab: View {
             }
             .buttonStyle(.secondaryPill)
             .disabled(!playEnabled)
-            .help(TerminalToolbar.playLabel(run.state))
+            .help(TerminalToolbar.playHelp(run))
             .accessibilityLabel(TerminalToolbar.playLabel(run.state))
+            .accessibilityHint(
+                TerminalToolbar.resumeRefused(run) ? TerminalToolbar.playHelp(run) : "")
             Button {
                 confirmingStop = true
             } label: {
@@ -176,6 +181,14 @@ struct RunTerminalTab: View {
                         .avStyle("caption")
                         .foregroundStyle(Color.av.textSecondary)
                 }
+            }
+            // A disabled button may show no tooltip, so the reason is also written here.
+            if TerminalToolbar.resumeRefused(run) {
+                Text(TerminalToolbar.playHelp(run))
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .lineLimit(2)
+                    .accessibilityHidden(true)
             }
             Spacer(minLength: 0)
         }

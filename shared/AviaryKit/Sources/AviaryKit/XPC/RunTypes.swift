@@ -306,6 +306,10 @@ public struct RunSummary: Codable, Sendable, Equatable {
     /// The mode a live set asked for with shift+tab and that no report has confirmed yet. Nil
     /// when none waits. Protocol 36.
     public var permissionModeAsked: AgentLiveMode?
+    /// Why the daemon would refuse to resume this ended run now (ruling E81): the same message a
+    /// resume would get. Nil when it can be resumed, for a run that has not ended, and in a
+    /// reply without the key (an older daemon). Protocol 37.
+    public var resumeRefusal: String?
 
     /// Spec is silent: the bounds of `notes`. Plan ruling T16 (manager's brief): 8 and 512.
     public static let maxNotes = 8
@@ -320,8 +324,9 @@ public struct RunSummary: Codable, Sendable, Equatable {
         diskMeasuredAt: EpochMicroseconds? = nil, cleanedAt: EpochMicroseconds? = nil,
         standby: Bool? = nil, resumeOf: String? = nil, networkMode: NetworkMode? = nil,
         startPermissionMode: AgentPermissionMode? = nil, permissionMode: AgentLiveMode? = nil,
-        permissionModeAsked: AgentLiveMode? = nil
+        permissionModeAsked: AgentLiveMode? = nil, resumeRefusal: String? = nil
     ) {
+        self.resumeRefusal = resumeRefusal
         self.startPermissionMode = startPermissionMode
         self.permissionMode = permissionMode
         self.permissionModeAsked = permissionModeAsked
@@ -353,6 +358,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
         case outputFolder, notes, ending, title, pinned
         case diskBytes, diskApparentBytes, diskMeasuredAt, cleanedAt, standby
         case resumeOf, networkMode, startPermissionMode, permissionMode, permissionModeAsked
+        case resumeRefusal
     }
 
     public init(from decoder: any Decoder) throws {
@@ -386,6 +392,7 @@ public struct RunSummary: Codable, Sendable, Equatable {
             (try? c.decodeIfPresent(AgentLiveMode.self, forKey: .permissionMode)) ?? nil
         permissionModeAsked =
             (try? c.decodeIfPresent(AgentLiveMode.self, forKey: .permissionModeAsked)) ?? nil
+        resumeRefusal = try c.decodeIfPresent(String.self, forKey: .resumeRefusal)
     }
 
     /// At most `maxNotes` notes: the first `maxNotes - 1` and the last one, which is often the

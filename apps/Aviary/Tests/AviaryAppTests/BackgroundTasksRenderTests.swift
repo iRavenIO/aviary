@@ -5,7 +5,8 @@ import AviaryKit
 import SwiftUI
 import Testing
 
-/// Renders the Background tasks group (ruling G2), empty and with three tasks, and the window of
+/// Renders the Background tasks group (ruling G2) at the top of the Session settings list,
+/// closed, open and empty, and open with three tasks, and the window of
 /// one task with its file list and with a file open, in both colour schemes, to `.build/render/`.
 /// It checks only that each image is a non-empty PNG; looks are judged by a person.
 @MainActor @Suite struct BackgroundTasksRenderTests {
@@ -78,20 +79,38 @@ import Testing
                 "\(name)-\(scheme == .dark ? "dark" : "light").png"))
     }
 
+    /// The group as the first of the Session settings list: closed with no task, open with no
+    /// task (one short line), and open with three tasks.
+    private static func list(events: [Event], open: Bool) -> some View {
+        let group = BackgroundTasksSection.group(
+            runId: rawRunId.rawValue, events: events, runActive: true, loader: nil)
+        return SessionSettingsPanel(
+            rows: [], rules: [], canChange: false, hostInput: .constant(""),
+            leadingGroup: group,
+            openGroups: .constant(open ? [BackgroundTasksSection.groupTitle] : []))
+    }
+
+    @Test func groupSummary() {
+        #expect(BackgroundTasksSection.summary(count: 0) == "None")
+        #expect(BackgroundTasksSection.summary(count: 1) == "1")
+        #expect(BackgroundTasksSection.summary(count: 3) == "3")
+        let group = BackgroundTasksSection.group(
+            runId: Self.rawRunId.rawValue, events: Self.events, runActive: true, loader: nil)
+        #expect(group.title == "Background tasks")
+        #expect(group.summary == "3")
+    }
+
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sectionEmptyAndWithThreeTasks(scheme: ColorScheme) throws {
         let tasks = BackgroundTasks.tasks(from: Self.events, runActive: true)
         #expect(tasks.map(\.state) == [.ended, .running, .failed])
         let view = VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
-            BackgroundTasksSection(
-                runId: Self.rawRunId.rawValue, events: [], runActive: true,
-                timeZone: TimeZone(identifier: "UTC")!)
-            BackgroundTasksSection(
-                runId: Self.rawRunId.rawValue, events: Self.events, runActive: true,
-                timeZone: TimeZone(identifier: "UTC")!)
+            Self.list(events: [], open: false)
+            Self.list(events: [], open: true)
+            Self.list(events: Self.events, open: true)
         }
         .padding(Tokens.Spacing.l)
-        .frame(width: ShellPanelMetrics.idealWidth, height: 260, alignment: .topLeading)
+        .frame(width: Tokens.Panel.width, height: 420, alignment: .topLeading)
         try Self.write(view, name: "runs-background-tasks", scheme: scheme)
     }
 

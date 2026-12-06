@@ -117,4 +117,40 @@ import Testing
         #expect(TerminalToolbar.playLabel(.failed) == "Resume the run")
         #expect(TerminalToolbar.playLabel(.running) == "Attach to the run")
     }
+
+    static func summary(_ state: RunState, refusal: String?) -> RunSummary {
+        RunSummary(
+            id: "run_1", projectId: "p", agentId: "codex", state: state, cwd: "/w",
+            profile: "strict", resumeRefusal: refusal)
+    }
+
+    /// Ruling E81, protocol 37: a resume the daemon said it would refuse is not offered, and
+    /// Play's help says why in plain words.
+    @Test func aRefusedResumeDisablesPlayWithItsReason() {
+        let refused = Self.summary(
+            .failed,
+            refusal: "The run run_1 cannot be resumed: no agent state of this project is saved.")
+        #expect(TerminalToolbar.resumeRefused(refused))
+        #expect(
+            TerminalToolbar.playHelp(refused)
+                == "Cannot resume: no agent state of this project is saved. Start a new run.")
+        // A reason that already names what to do gets no second hint.
+        let newer = Self.summary(
+            .completed,
+            refusal: "The run run_1 cannot be resumed: it has no stored agent session and a later "
+                + "run of this project may have changed the saved state. Resume the newest run "
+                + "instead.")
+        #expect(TerminalToolbar.playHelp(newer).hasSuffix("Resume the newest run instead."))
+        #expect(!TerminalToolbar.playHelp(newer).contains("Start a new run"))
+    }
+
+    /// Without the answer (an older daemon) Play resumes as before; a live run attaches.
+    @Test func withoutARefusalPlayWorksAsBefore() {
+        let old = Self.summary(.failed, refusal: nil)
+        #expect(!TerminalToolbar.resumeRefused(old))
+        #expect(TerminalToolbar.playHelp(old) == "Resume the run")
+        let live = Self.summary(.running, refusal: "stale")
+        #expect(!TerminalToolbar.resumeRefused(live))
+        #expect(TerminalToolbar.playHelp(live) == "Attach to the run")
+    }
 }

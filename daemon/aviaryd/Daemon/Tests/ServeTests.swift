@@ -97,6 +97,16 @@ final class FakeRuns: RunControlling {
 
     static func newID() -> RunID { RunID(generator: ULIDGenerator()) }
 
+    /// The refusals `resumeRefusals` answers, and the run lists it was asked about.
+    let refusals = Shared<[RunID: String]>([:])
+    let refusalAsks = Shared<[[RunID]]>([])
+
+    func resumeRefusals(_ runs: [Run]) async -> [RunID: String] {
+        refusalAsks.withLock { $0.append(runs.map(\.id)) }
+        let known = refusals.withLock { $0 }
+        return known.filter { key, _ in runs.contains { $0.id == key } }
+    }
+
     func start(
         _ request: StartRunRequest, progress: @escaping @Sendable (RunProgress) -> Void
     ) async throws(AviaryError) -> RunLaunch {
@@ -507,6 +517,31 @@ final class RawClient: @unchecked Sendable {
         #expect(listed.first { $0.id == second.rawValue }?.resumeOf == first.rawValue)
         #expect(listed.first { $0.id == first.rawValue }?.resumeOf == nil)
         #expect(try await client.getRun(second.rawValue).resumeOf == first.rawValue)
+        client.close()
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    /// Ruling E81, protocol 37: list and get carry the coordinator's resume refusal; a run it
+    /// does not refuse has nil. The list asks once for the whole page.
+    @Test func theSummaryCarriesTheResumeRefusal() async throws {
+        let refused = FakeRuns.newID()
+        let free = FakeRuns.newID()
+        let runs = FakeRuns()
+        let message =
+            "The run \(refused.rawValue) cannot be resumed: no agent state of this "
+            + "project is saved."
+        runs.refusals.withLock { $0 = [refused: message] }
+        let fixture = try ServeFixture(
+            runs: runs, stored: [FakeReader.run(refused), FakeReader.run(free)])
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let listed = try await client.listRuns()
+        #expect(listed.first { $0.id == refused.rawValue }?.resumeRefusal == message)
+        #expect(listed.first { $0.id == free.rawValue }?.resumeRefusal == nil)
+        #expect(runs.refusalAsks.withLock { $0.count } == 1)
+        #expect(try await client.getRun(refused.rawValue).resumeRefusal == message)
+        #expect(try await client.getRun(free.rawValue).resumeRefusal == nil)
         client.close()
         #expect(await serving.stop() == DaemonExit.success)
     }

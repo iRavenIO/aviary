@@ -226,7 +226,7 @@ extension GRDB.Database {
     }
 
     /// The public addresses of the rows: the event's own `address`, else that of its connection
-    /// in the same run.
+    /// in the same run, and those of the run's connections with the host's name.
     private func fillAddresses(
         _ found: inout [NetworkHostSummary], _ conditions: [String], _ arguments: StatementArguments
     ) throws {
@@ -244,8 +244,26 @@ extension GRDB.Database {
                 LIMIT ?
                 """,
             arguments: arguments + StatementArguments(hosts) + [Self.maxHostAddressPairs])
+        // An exchange's own connection is av-proxy's, whose address is the gateway's DNS pool;
+        // the server's address is on the connections of the same run with the host's name
+        // (av-injector's), the ones the run's own map reads (`networkDestinations`).
+        let named = try Row.fetchAll(
+            self,
+            sql: """
+                SELECT DISTINCT h.host AS host, c.address AS address
+                FROM (
+                    SELECT DISTINCT e.runId AS runId, \(Self.hostText) AS host
+                    FROM events e JOIN runs r ON r.id = e.runId
+                    WHERE \(conditions.joined(separator: " AND "))
+                        AND \(Self.hostText) IN (\(Self.hostMarks(hosts.count)))
+                ) h
+                JOIN connections c ON c.runId = h.runId AND c.name = h.host
+                WHERE c.protocol != 'dns' AND c.address IS NOT NULL AND c.address != ''
+                LIMIT ?
+                """,
+            arguments: arguments + StatementArguments(hosts) + [Self.maxHostAddressPairs])
         var addresses: [String: Set<String>] = [:]
-        for row in rows {
+        for row in rows + named {
             let host: String = row["host"]
             guard let address: String = row["address"], PublicAddress.isPublic(address) else {
                 continue

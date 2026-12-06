@@ -41,6 +41,9 @@ protocol RunControlling: Sendable {
     func setLivePermissionMode(_ id: RunID, _ target: AgentLiveMode) async -> (
         asked: AgentLiveMode?, refusal: String?
     )
+    /// Ruling E81: for each ended run of `runs`, the message a resume would be refused with
+    /// now. Runs that can be resumed, or whose answer is unknown, are left out.
+    func resumeRefusals(_ runs: [Run]) async -> [RunID: String]
     /// Rulings S6, S9: the context entries of a Running run, each with the guest's listing.
     func contextFiles(runId id: RunID) async throws(AviaryError) -> ContextFilesReply
     /// Rulings S6, S7, S9: the start of one file of a context entry of a Running run.
@@ -60,6 +63,9 @@ extension RunControlling {
     }
 
     func isStandby(_ id: RunID) async -> Bool { false }
+
+    /// A run control that cannot tell refuses no resume ahead; the start still checks.
+    func resumeRefusals(_ runs: [Run]) async -> [RunID: String] { [:] }
 
     /// A run control with no reports knows no live mode.
     func livePermissionMode(_ id: RunID) async -> (

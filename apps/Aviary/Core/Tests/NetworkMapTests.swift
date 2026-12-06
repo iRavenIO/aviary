@@ -291,6 +291,44 @@ import Testing
         #expect(model.rows.count == 3)
     }
 
+    /// No row hovered: the dots of every listed row. A hovered row: only its own dots, with no
+    /// place chosen for it (no ring). Leaving the row brings every dot back.
+    @Test func hoverLeavesOnlyTheRowsDotsAndTheListDecidesTheRest() async {
+        let coverage = NetworkCoverage(
+            connections: 3,
+            destinations: [
+                NetworkDestination(
+                    address: "8.8.8.8", name: "a.test", connections: 2, bytes: 900, blocked: 0),
+                NetworkDestination(
+                    address: "20.1.1.1", name: "b.test", connections: 1, bytes: 10, blocked: 0),
+            ])
+        let model = await model(events: Self.poolEvents, coverage: coverage)
+        #expect(Set(model.shownMap.dots.map(\.id)) == ["US", "DE"])
+        model.hoveredRow = 2
+        #expect(model.shownMap.dots.map(\.id) == ["DE"])
+        #expect(model.placeFilter == nil && model.rows.count == 3)
+        model.hoveredRow = 1
+        #expect(model.shownMap.dots.map(\.id) == ["US"])
+        model.hoveredRow = nil
+        #expect(Set(model.shownMap.dots.map(\.id)) == ["US", "DE"])
+        // The search narrows the list, and the dots with it.
+        model.searchText = "b.test"
+        #expect(model.shownMap.dots.map(\.id) == ["DE"])
+        model.searchText = ""
+        // A picked place keeps the other dots, so another can be picked.
+        model.placeFilter = "US"
+        #expect(Set(model.shownMap.dots.map(\.id)) == ["US", "DE"])
+        // Without the daemon's destinations a row's own place decides.
+        let older = await self.model(
+            events: [
+                Self.connection(1, address: "8.8.8.8", host: "a.test"),
+                Self.connection(2, address: "20.1.1.1", host: "b.test"),
+            ], coverage: NetworkCoverage(destinations: nil))
+        #expect(Set(older.shownMap.dots.map(\.id)) == ["US", "DE"])
+        older.hoveredRow = 1
+        #expect(older.shownMap.dots.map(\.id) == ["US"])
+    }
+
     @Test func anEmptyListOfDestinationsMeansNoPublicAddress() async {
         let model = await model(
             events: Self.poolEvents, coverage: NetworkCoverage(destinations: []))

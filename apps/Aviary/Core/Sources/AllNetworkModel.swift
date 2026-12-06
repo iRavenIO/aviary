@@ -90,7 +90,7 @@ public final class AllNetworkModel: NetworkMapSource {
     public var placeFilter: String? { didSet { refilter() } }
     /// The map data; nil draws no map. The page sets it from the app's bundle.
     public var geo: GeoData? { didSet { rebuild() } }
-    /// The host row under the pointer (its id); its places are ringed on the map.
+    /// The host row under the pointer (its id); the map then shows only its places.
     public var hoveredHost: String?
 
     /// The filters and the choices of agent and project.
@@ -136,6 +136,15 @@ public final class AllNetworkModel: NetworkMapSource {
     public var hoveredPlaces: Set<String> {
         guard let hoveredHost else { return [] }
         return allHosts.first { $0.id == hoveredHost }?.places ?? []
+    }
+
+    /// The map follows the rows that pass the chip, so it shows the dots of every listed host
+    /// (a picked place keeps the others, to pick another). A hovered host shows only its own.
+    public var shownMap: NetworkMapSummary {
+        guard let hoveredHost, let row = allHosts.first(where: { $0.id == hoveredHost }) else {
+            return map
+        }
+        return map.keeping(row.places)
     }
 
     /// The line under the map about blocked requests with no place; nil when there is none.

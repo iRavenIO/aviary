@@ -2,8 +2,9 @@ import SwiftUI
 
 /// The sizes the effort bar reads.
 enum EffortBarMetrics {
-    // Spec is silent: a step is a small capsule of 16 by 6 pt, 3 pt apart.
-    static let stepWidth = 16.0
+    // Spec is silent: a step is a small capsule of 12 by 6 pt, 3 pt apart, so five steps and
+    // the word fit in the session panel's Effort picker.
+    static let stepWidth = 12.0
     static let stepHeight = 6.0
     static let stepSpacing = 3.0
     static let dimToken = "fieldBorder"
@@ -65,11 +66,13 @@ public struct EffortBar: View {
                             width: EffortBarMetrics.stepWidth, height: EffortBarMetrics.stepHeight)
                 }
             }
+            .fixedSize()
             if let label {
                 Text(label)
                     .avTextStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .accessibilityElement(children: .ignore)

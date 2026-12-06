@@ -137,16 +137,20 @@ extension SettingsMenu where Label == Text {
 public struct SettingsGroupRow<Content: View>: View {
     let title: String
     let summary: String
+    /// True when the summary keeps its whole width before the title: a short summary, such as
+    /// a count, that must not be cut.
+    let summaryFirst: Bool
     @Binding var isOpen: Bool
     let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
-        _ title: String, summary: String, isOpen: Binding<Bool>,
+        _ title: String, summary: String, summaryFirst: Bool = false, isOpen: Binding<Bool>,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.summary = summary
+        self.summaryFirst = summaryFirst
         self._isOpen = isOpen
         self.content = content()
     }
@@ -176,6 +180,7 @@ public struct SettingsGroupRow<Content: View>: View {
                             .foregroundStyle(Color.av.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
+                            .layoutPriority(summaryFirst ? 2 : 0)
                     }
                 }
                 .rowCardFrame()
@@ -213,6 +218,21 @@ public struct SettingsGroup: Identifiable {
     }
 }
 
+/// A group drawn first in the Session settings list, before the groups of rows: its title, the
+/// one-line summary shown while it is closed, and what it shows when open. The run's
+/// Background tasks sit in it.
+public struct SettingsLeadingGroup {
+    public let title: String
+    public let summary: String
+    public let content: AnyView
+
+    public init(title: String, summary: String, content: some View) {
+        self.title = title
+        self.summary = summary
+        self.content = AnyView(content)
+    }
+}
+
 /// The "Session settings" part of the run's right panel: what the run may do, and while it is
 /// live, a field to allow one more host and a Remove button on the rules that can be removed.
 /// For an ended run `canChange` is false and no control is drawn. With `groups` the rows sit in
@@ -235,6 +255,8 @@ public struct SessionSettingsPanel: View {
     /// The button "Allow all hosts" of allowlist mode; nil hides it.
     let onAllowAll: (() -> Void)?
     let groups: [SettingsGroup]
+    /// A group drawn before `groups`, closed unless its title is in `openGroups`.
+    let leadingGroup: SettingsLeadingGroup?
     /// The titles of the groups that are open.
     @Binding var openGroups: Set<String>
 
@@ -244,7 +266,8 @@ public struct SessionSettingsPanel: View {
         isBusy: Bool = false, errorText: String? = nil, hostInput: Binding<String>,
         onAllow: @escaping () -> Void = {}, onRemove: @escaping ([String]) -> Void = { _ in },
         openModeNote: String? = nil, onAllowAll: (() -> Void)? = nil,
-        groups: [SettingsGroup] = [], openGroups: Binding<Set<String>> = .constant([])
+        groups: [SettingsGroup] = [], leadingGroup: SettingsLeadingGroup? = nil,
+        openGroups: Binding<Set<String>> = .constant([])
     ) {
         self.rows = rows
         self.notes = notes
@@ -259,6 +282,7 @@ public struct SessionSettingsPanel: View {
         self.openModeNote = openModeNote
         self.onAllowAll = onAllowAll
         self.groups = groups
+        self.leadingGroup = leadingGroup
         self._openGroups = openGroups
     }
 
@@ -269,7 +293,7 @@ public struct SessionSettingsPanel: View {
                 .foregroundStyle(Color.av.textTertiary)
                 .textCase(.uppercase)
                 .accessibilityAddTraits(.isHeader)
-            if groups.isEmpty {
+            if groups.isEmpty && leadingGroup == nil {
                 rowList(rows)
                 rulesList
                 if canChange { addField }
@@ -289,8 +313,14 @@ public struct SessionSettingsPanel: View {
     private var groupList: some View {
         let shape = RoundedRectangle(cornerRadius: CardMetrics.radius, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
+            if let leadingGroup {
+                SettingsGroupRow(
+                    leadingGroup.title, summary: leadingGroup.summary,
+                    isOpen: open(leadingGroup.title)
+                ) { leadingGroup.content }
+            }
             ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                if index > 0 { Divider().overlay(Color.av.separator) }
+                if index > 0 || leadingGroup != nil { Divider().overlay(Color.av.separator) }
                 SettingsGroupRow(group.title, summary: group.summary, isOpen: open(group.title)) {
                     VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                         rowList(rows.filter { group.keys.contains($0.key) })
@@ -319,22 +349,38 @@ public struct SessionSettingsPanel: View {
     private func rowList(_ rows: [KeyValueRow]) -> some View {
         VStack(spacing: Tokens.Spacing.xs) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                    Text(verbatim: row.key)
-                        .font(Font.av(Tokens.textStyle("body")))
-                        .foregroundStyle(Color.av.textSecondary)
-                    Spacer(minLength: Tokens.Spacing.s)
-                    if let picker = pickers[row.key] {
-                        SettingsMenu(row.key, picker: picker, disabled: isBusy)
-                    } else {
+                if let picker = pickers[row.key] {
+                    // The key and the picker side by side; when they do not fit in the column,
+                    // the picker sits under its key, so neither is cut.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                            rowKey(row.key)
+                            Spacer(minLength: Tokens.Spacing.s)
+                            menu(row.key, picker)
+                        }
+                        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                            rowKey(row.key)
+                            menu(row.key, picker, maxWidth: Tokens.Panel.effortMaxWidth)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityElement(children: .contain)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                        Text(verbatim: row.key)
+                            .font(Font.av(Tokens.textStyle("body")))
+                            .foregroundStyle(Color.av.textSecondary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Spacer(minLength: Tokens.Spacing.s)
                         Text(verbatim: row.value)
                             .font(Font.av(Tokens.textStyle("body")))
                             .foregroundStyle(Color.av.textPrimary)
                             .lineLimit(2)
                             .multilineTextAlignment(.trailing)
                     }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: pickers[row.key] == nil ? .combine : .contain)
                 // The note belongs to the Network row, so it sits right under it.
                 if let note = notes[row.key] {
                     Text(verbatim: note)
@@ -345,6 +391,29 @@ public struct SessionSettingsPanel: View {
                 }
             }
         }
+    }
+
+    private func rowKey(_ key: String) -> some View {
+        Text(verbatim: key)
+            .font(Font.av(Tokens.textStyle("body")))
+            .foregroundStyle(Color.av.textSecondary)
+            .lineLimit(1)
+    }
+
+    /// The label never grows past the panel's token, so a long option cannot make the session
+    /// panel wider than its column.
+    private func menu(
+        _ key: String, _ picker: SettingsPicker,
+        maxWidth: Double = Tokens.Panel.valueMaxWidth
+    ) -> some View {
+        SettingsMenu(key, picker: picker, disabled: isBusy) {
+            Text(verbatim: picker.selectedTitle)
+                .font(Font.av(Tokens.textStyle("body")))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: maxWidth, alignment: .trailing)
+        }
+        .help(picker.selectedTitle)
     }
 
     @ViewBuilder private var rulesList: some View {

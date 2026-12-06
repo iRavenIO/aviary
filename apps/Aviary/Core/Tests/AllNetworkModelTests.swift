@@ -211,6 +211,29 @@ struct AllNetworkModelTests {
         #expect(network.hoveredPlaces.isEmpty)
     }
 
+    /// No row hovered: the dots of every listed host. A hovered row: only its own dots, and no
+    /// dot is chosen for it (no ring). Leaving the row brings every dot back.
+    @Test func hoverLeavesOnlyTheRowsDots() async {
+        let network = await loaded(geo: Self.geo)
+        #expect(Set(network.shownMap.dots.map(\.code)) == ["US", "DE"])
+        network.hoveredHost = "tracker.test"
+        #expect(network.shownMap.dots.map(\.code) == ["DE"])
+        #expect(network.placeFilter == nil)
+        #expect(network.shownMap.unlocated == network.map.unlocated)
+        network.hoveredHost = "old.test"
+        #expect(network.shownMap.dots.isEmpty)
+        network.hoveredHost = nil
+        #expect(Set(network.shownMap.dots.map(\.code)) == ["US", "DE"])
+        // A picked place keeps the other dots, so another can be picked.
+        network.placeFilter = "DE"
+        #expect(network.hosts.map(\.id) == ["tracker.test"])
+        #expect(Set(network.shownMap.dots.map(\.code)) == ["US", "DE"])
+        // The chip narrows the list, and the dots with it.
+        network.placeFilter = nil
+        network.hostFilter = .allowed
+        #expect(network.shownMap.dots.map(\.code) == ["US"])
+    }
+
     @Test func noMapWithoutGeoData() async {
         let network = await loaded()
         #expect(!network.hasMap)

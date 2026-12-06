@@ -295,14 +295,16 @@ import Testing
         #expect(again.selectedAgentId == "codex")
     }
 
-    @MainActor @Test func theConnectPickStartsAtTheRunAgentAndIsSeparateFromIt() {
+    @MainActor @Test func theConnectPickStartsEmptyAndIsSeparateFromTheRunAgent() {
         let (defaults, name) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: name) }
         let fresh = setup(agents: [claude, codex], defaults: defaults)
-        #expect(fresh.signInAgentId == "claude-code")
+        #expect(fresh.signInAgentId == nil)
+        #expect(fresh.ways == nil)
         defaults.set("codex", forKey: SetupModel.chosenAgentKey)
         let model = setup(agents: [claude, codex], defaults: defaults)
-        #expect(model.signInAgentId == "codex")
+        // No agent is selected at first, even when new runs use one.
+        #expect(model.signInAgentId == nil)
         #expect(model.makeCredentialsModel().agentId == "codex")
         model.pickSignInAgent("claude-code")
         #expect(model.signInAgentId == "claude-code")
@@ -311,10 +313,10 @@ import Testing
         #expect(model.chosenAgentId == "codex")
         model.pickSignInAgent("gone")
         #expect(model.signInAgentId == "claude-code")
-        // A catalog without the default agent starts at its first agent.
+        // A catalog without the default agent starts with no pick too.
         let (other, otherName) = isolatedDefaults()
         defer { other.removePersistentDomain(forName: otherName) }
-        #expect(setup(agents: [codex], defaults: other).signInAgentId == "codex")
+        #expect(setup(agents: [codex], defaults: other).signInAgentId == nil)
     }
 
     @MainActor @Test func refreshReadsEveryAgentsWaysAndMarksTheConnectedOnes() async {
@@ -330,6 +332,8 @@ import Testing
         #expect(Set(model.waysByAgent.keys) == ["claude-code", "codex"])
         #expect(model.connectedAgentIds == ["claude-code", "codex"])
         #expect(model.isConnected("codex"))
+        #expect(model.ways == nil)
+        model.pickSignInAgent("claude-code")
         #expect(model.ways?.current == "api-key")
         #expect(model.steps[2].state == .done)
     }

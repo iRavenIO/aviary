@@ -37,15 +37,18 @@ struct NetworkFixture {
         }
     }
 
-    func addConnection(_ run: RunID, _ id: Int, address: String?) async throws {
+    func addConnection(
+        _ run: RunID, _ id: Int, address: String?, name: String? = nil, start: Int64 = 1,
+        proto: String = "https"
+    ) async throws {
         try await database.write { db in
             try db.execute(
                 sql: """
-                    INSERT INTO connections (runId, id, startTs, protocol, visibility, address,
-                        status)
-                    VALUES (?, ?, 1, 'https', 'inspected', ?, 'completed')
+                    INSERT INTO connections (runId, id, startTs, protocol, visibility, name,
+                        address, status)
+                    VALUES (?, ?, ?, ?, 'inspected', ?, ?, 'completed')
                     """,
-                arguments: [run.rawValue, id, address])
+                arguments: [run.rawValue, id, start, proto, name, address])
         }
     }
 
@@ -152,6 +155,32 @@ func address(_ event: Event) -> String? {
         try await f.addNet(runA, ts: 10, members)
         let page = try await f.database.read { try $0.allEventsPage(AllEventsRequest()) }
         #expect(page.items.map { address($0.event) } == ["1.1.1.1"])
+        await f.remove()
+    }
+
+    /// The real shape of an exchange: its connection is av-proxy's (stored id 4n+1), dialled at
+    /// the gateway's DNS pool; av-injector's connection (4n+2) of the same name holds the
+    /// server's address.
+    @Test func aPoolAddressGivesWayToTheServerOfTheSameName() async throws {
+        let f = try NetworkFixture()
+        try await f.addRun(runA)
+        try await f.addRun(runB)
+        try await f.addConnection(runA, 5, address: "198.18.0.3", name: "api.anthropic.com")
+        try await f.addConnection(
+            runA, 6, address: "160.79.104.10", name: "api.anthropic.com", start: 5)
+        try await f.addConnection(
+            runA, 10, address: "160.79.104.11", name: "api.anthropic.com", start: 9)
+        try await f.addConnection(runA, 14, address: "10.0.0.2", name: "api.anthropic.com")
+        try await f.addConnection(
+            runA, 18, address: "198.51.100.1", name: "api.anthropic.com", proto: "dns")
+        // Another run's server of the same name never fills it.
+        try await f.addConnection(runB, 6, address: "93.184.216.34", name: "github.com")
+        try await f.addConnection(runA, 9, address: "198.18.0.4", name: "github.com")
+        try await f.addNet(runA, ts: 10, exchange(5))
+        try await f.addNet(runA, ts: 20, exchange(9, host: "github.com"))
+        let page = try await f.database.read { try $0.allEventsPage(AllEventsRequest()) }
+        // The newest server connection of the name wins; with none the pool address stays.
+        #expect(page.items.map { address($0.event) } == ["198.18.0.4", "160.79.104.11"])
         await f.remove()
     }
 

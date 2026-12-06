@@ -2428,41 +2428,94 @@ extension RunCoordinator {
                 .conflict,
                 message: "The run \(id.rawValue) belongs to another project or agent.")
         }
+        switch try await resumeAnswer(source, request: request, launch: launch) {
+        case .refused(let why): throw Self.resumeRefused(id, why)
+        case .resumes(let arguments): return ResumePlan(source: source, arguments: arguments)
+        }
+    }
+
+    /// What a resume of `source` would meet now (ruling E81), without starting anything: the
+    /// checked arguments, or why it is refused. The checks after the run was found and matched
+    /// `request`'s project and agent; `resumeCheck` and `resumeRefusals` share it.
+    enum ResumeAnswer: Equatable {
+        case resumes([String])
+        case refused(String)
+    }
+
+    fileprivate func resumeAnswer(
+        _ source: Run, request: StartRunRequest, launch: RunAgentLaunch
+    ) async throws(AviaryError) -> ResumeAnswer {
+        if sessions[source.id] != nil { return .refused("it is still running") }
         switch source.state {
         case .queued, .starting, .running, .paused:
-            throw Self.resumeRefused(id, "it is still running")
+            return .refused("it is still running")
         case .completed, .failed, .interrupted: break
         }
         if source.changeStatus == .pending || source.changeStatus == .partial {
-            throw Self.resumeRefused(id, "its changes are not decided yet")
+            return .refused("its changes are not decided yet")
         }
         guard keepsState(request: request, launch: launch) else {
-            throw Self.resumeRefused(id, "this run keeps no agent state")
+            return .refused("this run keeps no agent state")
         }
         // Review L1: without a saved state the agent would find no conversation to resume.
         guard let states = parts.workspaces.agentStates,
-            states.hasState(projectID: project.id, agentID: request.agentId)
+            states.hasState(projectID: source.projectId, agentID: request.agentId)
         else {
-            throw Self.resumeRefused(id, "no agent state of this project is saved")
+            return .refused("no agent state of this project is saved")
         }
         if let stored = source.agentSessionId, let template = launch.resumeArgs,
             let arguments = AgentSessionId.substitute(template, sessionId: stored)
         {
-            return ResumePlan(source: source, arguments: arguments)
+            return .resumes(arguments)
         }
         if let arguments = launch.continueArgs {
             // Review M3: continue opens the newest conversation of the stored state, which is
             // this run's only when no later run of the project and agent could have saved
             // its own. Otherwise refuse rather than open another run's conversation.
             if try await parts.records.hasNewerRun(than: source) {
-                throw Self.resumeRefused(
-                    id,
+                return .refused(
                     "it has no stored agent session and a later run of this project may have "
                         + "changed the saved state. Resume the newest run instead")
             }
-            return ResumePlan(source: source, arguments: arguments)
+            return .resumes(arguments)
         }
-        throw Self.resumeRefused(id, "it has no stored agent session")
+        return .refused("it has no stored agent session")
+    }
+
+    /// The message a resume of each ended run of `runs` would be refused with now, as
+    /// `resumeCheck` would throw it, keyed by run id (ruling E81). Runs that have not ended,
+    /// runs that can be resumed, and runs whose answer cannot be read (an agent definition
+    /// that does not load, a store that does not answer) are left out, so the app keeps
+    /// offering the resume and the daemon's refusal still reaches it. Starts nothing. An
+    /// agent's definition is loaded once per call; the store is asked about newer runs only
+    /// for a run that has no stored agent session.
+    public func resumeRefusals(_ runs: [Run]) async -> [RunID: String] {
+        var launches: [String: RunAgentLaunch?] = [:]
+        var refusals: [RunID: String] = [:]
+        for run in runs {
+            switch run.state {
+            case .completed, .failed, .interrupted: break
+            case .queued, .starting, .running, .paused: continue
+            }
+            let launch: RunAgentLaunch?
+            if let known = launches[run.agentId] {
+                launch = known
+            } else {
+                launch = try? parts.agents.launch(agentId: run.agentId)
+                launches[run.agentId] = launch
+            }
+            guard let launch else { continue }
+            // The request the app sends for a resume (`DaemonClient.resumeRun`).
+            let request = StartRunRequest(
+                agentId: run.agentId, projectRoot: run.cwd, workingFolder: run.cwd,
+                detached: true, resumeOf: run.id.rawValue)
+            guard
+                case .refused(let why)? = try? await resumeAnswer(
+                    run, request: request, launch: launch)
+            else { continue }
+            refusals[run.id] = Self.resumeRefused(run.id, why).message
+        }
+        return refusals
     }
 
     private static func resumeRefused(_ id: RunID, _ why: String) -> AviaryError {

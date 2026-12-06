@@ -710,6 +710,27 @@ public enum TerminalToolbar {
         playResumes(state) ? "Resume the run" : "Attach to the run"
     }
 
+    /// Whether the daemon said a resume of the ended `run` would be refused now (ruling E81,
+    /// protocol 37). False for a live run and for a summary without the answer (an older
+    /// daemon), so Play then works as before and a refusal still shows in the banner.
+    public static func resumeRefused(_ run: RunSummary) -> Bool {
+        playResumes(run.state) && run.resumeRefusal != nil
+    }
+
+    /// The help of Play for `run`: the label, or for a resume the daemon would refuse the
+    /// reason in plain words and what to do instead.
+    public static func playHelp(_ run: RunSummary) -> String {
+        guard resumeRefused(run), let message = run.resumeRefusal else {
+            return playLabel(run.state)
+        }
+        let prefix = "The run \(run.id) cannot be resumed: "
+        var why = message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : message
+        if !why.hasSuffix(".") { why += "." }
+        // A reason that already says what to do needs no second hint.
+        let next = why.contains(" instead") ? "" : " Start a new run."
+        return "Cannot resume: " + why + next
+    }
+
     public static func stopEnabled(_ state: RunState) -> Bool { Formatting.isActive(state) }
 
     /// True when the daemon lets a terminal attach: the run is Running or on standby. A run

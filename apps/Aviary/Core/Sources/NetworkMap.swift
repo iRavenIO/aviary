@@ -74,6 +74,13 @@ public struct NetworkMapSummary: Equatable, Sendable {
             joinedByHost: true)
     }
 
+    /// Only the dots of `places` (dot codes); the counts under the map stay those of all.
+    public func keeping(_ places: Set<String>) -> NetworkMapSummary {
+        NetworkMapSummary(
+            dots: dots.filter { places.contains($0.code) }, unlocated: unlocated, total: total,
+            precision: precision, joinedByHost: joinedByHost)
+    }
+
     /// The one line under the map, or nil when every connection was placed.
     public var unlocatedText: String? {
         guard unlocated > 0 else { return nil }
@@ -257,8 +264,11 @@ public enum NetworkMapModel {
 
 /// What the map section draws from: the run's Network tab, or the Network page over all runs.
 @MainActor public protocol NetworkMapSource: AnyObject {
-    /// The dots of the map.
+    /// The dots of every connection the source counts; the texts under the map read it.
     var map: NetworkMapSummary { get }
+    /// The dots the map draws: those of every row in the list (after all filters but the
+    /// place), or only those of the row under the pointer. No dot is ringed for a hover.
+    var shownMap: NetworkMapSummary { get }
     /// The place picked on the map: a country code or a city's id; nil for all.
     var placeFilter: String? { get set }
     /// The request rows whose newest start per place sends a ring while the map is live.

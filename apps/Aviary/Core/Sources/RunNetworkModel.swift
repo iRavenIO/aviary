@@ -38,6 +38,12 @@ public final class RunNetworkModel {
         }
     }
 
+    /// The table row under the pointer (its id); the map then shows only its places.
+    public var hoveredRow: Int?
+    /// The places (dot codes) of the rows that pass every filter but the place: the dots the map
+    /// shows with no row hovered.
+    public private(set) var listedPlaces: Set<String> = []
+
     /// The host names (lower case) of the place picked on the map, for marking their events in
     /// the lanes.
     public var selectedPlaceHosts: Set<String> {
@@ -224,6 +230,19 @@ public final class RunNetworkModel {
         }
     }
 
+    /// The places (dot codes) of a row, by the rule of `matches`: with the daemon's destinations
+    /// the dots that hold its host name, otherwise its own place when the map has it.
+    public func places(of row: NetworkRowText) -> Set<String> {
+        if coverage.destinations != nil {
+            let host = row.host.lowercased()
+            return Set(map.dots.filter { $0.hostNames.contains(host) }.map(\.code))
+        }
+        guard let place = row.place, map.dots.contains(where: { $0.code == place }) else {
+            return []
+        }
+        return [place]
+    }
+
     /// Whether a row belongs to the place a person picked. With the daemon's destinations the rows
     /// hold no real address, so the place's host names decide; otherwise the row's own place.
     private func matches(_ row: NetworkRowText, place: String) -> Bool {
@@ -236,6 +255,7 @@ public final class RunNetworkModel {
     private func refilter() {
         let needle = searchText.trimmingCharacters(in: .whitespaces)
         var out: [NetworkRowText] = []
+        var listed = Set<String>()
         for row in built {
             switch filter {
             case .all: break
@@ -248,7 +268,6 @@ public final class RunNetworkModel {
             {
                 continue
             }
-            if let place = placeFilter, !matches(row, place: place) { continue }
             if !needle.isEmpty
                 && !EventRows.contains(
                     needle,
@@ -259,9 +278,13 @@ public final class RunNetworkModel {
             {
                 continue
             }
+            // A picked place keeps the other dots, so another can be picked.
+            listed.formUnion(places(of: row))
+            if let place = placeFilter, !matches(row, place: place) { continue }
             out.append(row)
         }
         rows = out
+        if listed != listedPlaces { listedPlaces = listed }
         if isFollowing {
             seenId = out.map(\.id).max() ?? seenId
             newEventCount = 0
@@ -273,4 +296,12 @@ public final class RunNetworkModel {
 
 extension RunNetworkModel: NetworkMapSource {
     public var mapRows: [NetworkRowText] { rows }
+
+    /// The dots of every listed row, or only those of the hovered row.
+    public var shownMap: NetworkMapSummary {
+        if let hoveredRow, let row = built.first(where: { $0.id == hoveredRow }) {
+            return map.keeping(places(of: row))
+        }
+        return map.keeping(listedPlaces)
+    }
 }

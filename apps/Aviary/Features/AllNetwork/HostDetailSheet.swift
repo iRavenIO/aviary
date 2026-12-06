@@ -6,8 +6,8 @@ import SwiftUI
 /// The requests of one host (amendment C67, point 11), opened by a click on a host of the
 /// Network page: the map of the loaded requests, then every request to the host in the page's
 /// filters, newest first, as Timeline rows, 50 a page with more on scroll. A hovered request
-/// rings its place; a click opens its full detail (`RunEventDetail`), and Back returns to the
-/// list.
+/// leaves only its place on the map; a click opens its full detail (`RunEventDetail`), and
+/// Back returns to the list.
 struct HostDetailSheet: View {
     @Environment(\.serviceReachable) private var serviceReachable
     let model: HostRequestsModel
@@ -67,9 +67,7 @@ struct HostDetailSheet: View {
                     .keyboardShortcut(.cancelAction)
             }
             if model.hasMap {
-                NetworkMapSection(
-                    model: model, live: false,
-                    hoveredPlaces: model.hoveredPlace.map { [$0] } ?? [])
+                NetworkMapSection(model: model, live: false)
             }
             if serviceReachable, let error = model.errorText {
                 ResultLine(text: error, tone: .failure)

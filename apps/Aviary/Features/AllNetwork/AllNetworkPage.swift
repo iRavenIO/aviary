@@ -7,8 +7,9 @@ import SwiftUI
 /// row with "Network rules", the map of the loaded hosts, the filters by time, agent and
 /// project, the chips All, Allowed and Blocked, then one row per host, the newest first, 20 a
 /// page with more on scroll. A click on a place of the map limits the hosts to it; a hovered
-/// host rings its places; a click on a host opens its requests (`HostDetailSheet`). The page
-/// asks for the first page when it appears; it has no timer and its map is not live.
+/// host leaves only its places on the map; a click on a host opens its requests
+/// (`HostDetailSheet`). The page asks for the first page when it appears; it has no timer and
+/// its map is not live.
 struct AllNetworkPage: View {
     /// While the service is away, `ServiceNotice` speaks for the page.
     @Environment(\.serviceReachable) private var serviceReachable
@@ -72,7 +73,7 @@ struct AllNetworkPage: View {
             }
             .padding(.bottom, Tokens.Spacing.s)
             if model.hasMap {
-                NetworkMapSection(model: model, live: false, hoveredPlaces: model.hoveredPlaces)
+                NetworkMapSection(model: model, live: false)
             }
             if let unplaced = model.unplacedBlockedText {
                 Text(verbatim: unplaced)

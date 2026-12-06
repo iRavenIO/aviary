@@ -831,6 +831,9 @@ struct SignInWaysModelTests {
         let setup = SetupModel(app: app, client: client, command: nil, defaults: defaults)
         #expect(setup.ways == nil)
         await setup.refresh()
+        // No agent is picked at first, so the step shows no ways until the person picks one.
+        #expect(setup.ways == nil)
+        setup.pickSignInAgent(SetupModel.agentId)
         #expect(setup.ways?.current == "subscription")
         #expect(setup.steps.first { $0.id == .signIn }!.done)
     }

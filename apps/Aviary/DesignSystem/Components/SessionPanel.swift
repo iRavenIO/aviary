@@ -181,24 +181,42 @@ public struct SessionTopCard<ModelFooter: View>: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// The key and the effort beside it; when the steps and the word do not fit beside the key
+    /// in the panel's column, the effort sits under the key, so the row never makes the panel
+    /// wider than its column.
     private func effortRow(_ effort: SessionTopEffort) -> some View {
-        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-            key("Effort")
-            Spacer(minLength: Tokens.Spacing.s)
-            if let picker = effort.picker {
-                SettingsMenu("Effort", picker: picker, disabled: isBusy) { bar(effort) }
-            } else {
-                bar(effort)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+                key("Effort")
+                Spacer(minLength: Tokens.Spacing.s)
+                effortValue(effort)
             }
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                key("Effort")
+                effortValue(effort)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    @ViewBuilder private func bar(_ effort: SessionTopEffort) -> some View {
-        if let level = effort.level {
-            EffortBar(level: level, count: effort.count, label: effort.word)
+    @ViewBuilder private func effortValue(_ effort: SessionTopEffort) -> some View {
+        if let picker = effort.picker {
+            SettingsMenu("Effort", picker: picker, disabled: isBusy) { bar(effort) }
         } else {
-            EmptyEffortBar(count: effort.count, label: effort.word)
+            bar(effort)
         }
+    }
+
+    /// The steps and the word, never wider than the panel's token: past it the word is cut.
+    private func bar(_ effort: SessionTopEffort) -> some View {
+        Group {
+            if let level = effort.level {
+                EffortBar(level: level, count: effort.count, label: effort.word)
+            } else {
+                EmptyEffortBar(count: effort.count, label: effort.word)
+            }
+        }
+        .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
     }
 }
 
@@ -229,10 +247,12 @@ struct EmptyEffortBar: View {
                             width: EffortBarMetrics.stepWidth, height: EffortBarMetrics.stepHeight)
                 }
             }
+            .fixedSize()
             Text(label)
                 .avTextStyle("caption")
                 .foregroundStyle(Color.av.textSecondary)
                 .lineLimit(1)
+                .truncationMode(.tail)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)

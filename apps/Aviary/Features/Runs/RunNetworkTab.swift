@@ -9,8 +9,6 @@ import SwiftUI
 struct RunNetworkTab: View {
     @State private var model: RunNetworkModel
     @State private var selection: Int?
-    /// The row under the pointer; its place is ringed on the map (C64, point 13).
-    @State private var hoveredRow: Int?
     let runActive: Bool
     /// A click on a row opens its window (ruling E28).
     let onOpen: (Int) -> Void
@@ -22,7 +20,8 @@ struct RunNetworkTab: View {
         hoveredRow: Int? = nil, onOpen: @escaping (Int) -> Void = { _ in }
     ) {
         self.trace = trace
-        self._hoveredRow = State(initialValue: hoveredRow)
+        // The row under the pointer is the model's: the map then shows only its places.
+        if let hoveredRow { model.hoveredRow = hoveredRow }
         self._model = State(initialValue: model)
         self._selection = State(initialValue: selection)
         self.runActive = runActive
@@ -33,7 +32,7 @@ struct RunNetworkTab: View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             TraceRangeLine(range: trace?.timeRange, onShowAll: { trace?.clearRange() })
             if model.hasMap {
-                NetworkMapSection(model: model, live: runActive, hoveredRow: hoveredRow)
+                NetworkMapSection(model: model, live: runActive)
             }
             AvScroll(.horizontal, showsIndicators: false) {
                 CoverageStrip(
@@ -96,8 +95,8 @@ struct RunNetworkTab: View {
         } else {
             NetworkTable(
                 rows: model.rows.map(EventRowMapper.content), selection: $selection,
-                newCount: model.newEventCount, hovered: hoveredRow,
-                onFollowing: { model.setFollowing($0) }, onHover: { hoveredRow = $0 })
+                newCount: model.newEventCount, hovered: model.hoveredRow,
+                onFollowing: { model.setFollowing($0) }, onHover: { model.hoveredRow = $0 })
             // The oldest rows are at the bottom (ruling L13), so the note stands there.
             if model.droppedCount > 0 {
                 Text(EventTabText.dropped(model.droppedCount, noun: "requests"))

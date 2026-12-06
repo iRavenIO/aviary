@@ -12,6 +12,14 @@ enum SetupWindowID {
     static let scene = "setup"
 }
 
+/// The Setup window's default size. The height is the measured height of the first view (every
+/// step, no agent picked, the installer's plan shown) at this width, so it opens with no
+/// scroll, and it still fits a 13-inch screen with the title bar (`SetupWindowFitTests`).
+enum SetupWindowSize {
+    static let width = 560.0
+    static let height = 770.0
+}
+
 /// The first-launch setup (plan M6b, ruling P6; owner's review of 6 December 2026, B2): one
 /// short flow of three steps. It builds no image (C64, point 22): the first run of an agent does. Each step shows its state (done, doing, or failed with the reason
 /// and "Try again"), one sentence and the one action that completes it. Nothing asks for an
@@ -81,7 +89,6 @@ struct SetupWindow: View {
             VStack(spacing: Tokens.Spacing.s) {
                 RavenMark()
                     .frame(width: Look.ravenSide, height: Look.ravenSide)
-                    .padding(.vertical, Tokens.Spacing.s)
                     .accessibilityHidden(true)
                 Text("Set up Aviary").avStyle("title").foregroundStyle(Color.av.textPrimary)
                 Text(
@@ -180,7 +187,10 @@ struct SetupWindow: View {
         case .signIn:
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 agentPicker
-                SignInWayRows(model: credentials, signIn: signIn)
+                // The ways show once the person picks an agent; none is picked at first.
+                if model.signInAgentId != nil {
+                    SignInWayRows(model: credentials, signIn: signIn)
+                }
                 mcpLine
                 if step.canSkip {
                     Button("Skip for now") { model.skipSignIn() }

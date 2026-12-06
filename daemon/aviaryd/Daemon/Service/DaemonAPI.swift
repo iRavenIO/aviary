@@ -347,9 +347,13 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 try Self.check(text: projectId, limit: Limit.nameBytes, what: "The project id")
             }
             var summaries: [RunSummary] = []
-            for run in try await services.reader.list(request) {
+            let runs = try await services.reader.list(request)
+            // Ruling E81: one call for the page; only ended runs are checked.
+            let refusals = await services.runs.resumeRefusals(runs)
+            for run in runs {
                 var summary = Self.summary(run, services)
                 summary.networkMode = await services.allow.networkMode(run: run)
+                summary.resumeRefusal = refusals[run.id]
                 summaries.append(summary)
             }
             return summaries
@@ -1529,6 +1533,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         summary.notes = await services.notes(id)
         if run.state == .running || run.state == .paused { summary.ending = ending }
         if run.state == .paused { summary.standby = await services.runs.isStandby(id) }
+        summary.resumeRefusal = await services.runs.resumeRefusals([run])[id]
         if run.state == .running {
             let live = await services.runs.livePermissionMode(id)
             summary.permissionMode = live.reported

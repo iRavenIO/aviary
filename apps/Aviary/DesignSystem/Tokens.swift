@@ -785,12 +785,20 @@ public enum Tokens {
     }
 
     /// The session panel at the right of a run (task G-1 of the premium plan): one fixed width,
-    /// whatever its values hold. A value that does not fit is cut with an ellipsis.
+    /// whatever its values hold. A value that does not fit is cut with an ellipsis. It stays at
+    /// 240 pt: wider, the run would lose its least width at the spec's least window (1024 pt)
+    /// with the sidebar open. Nothing in it may be wider than the column
+    /// (`RunSessionPanelFitRenderTests`).
     public enum Panel {
         public static let width = 240.0
         /// The widest a picker's label in the panel's top block may grow, chevron excluded: the
-        /// panel's width less its paddings, the key and the picker's own chrome.
-        public static let valueMaxWidth = 88.0
+        /// card's inner width (240 less 2 x 16 of the panel and 2 x 16 of the card, so 176) less
+        /// the key, the row's spacings and the picker's own chrome.
+        public static let valueMaxWidth = 76.0
+        /// The widest the Effort picker's label (the steps and the word) may grow, chevron
+        /// excluded: the card's inner width less the picker's chrome, for the row that puts the
+        /// picker under its key. The word is cut with an ellipsis past it.
+        public static let effortMaxWidth = 132.0
         /// The least width a run's Context and Settings tabs are laid out at (task G-3). In a
         /// narrower page they scroll sideways inside their own place, instead of cutting text.
         public static let leastTabWidth = 440.0

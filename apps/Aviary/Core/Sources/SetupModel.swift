@@ -125,9 +125,10 @@ public final class SetupModel {
     public private(set) var chosenAgentId: String?
     /// The agent `useSelectedAgent` keeps: the choice, else the recommended one.
     public var selectedAgentId: String
-    /// The agent whose sign-in ways the "Connect agents" step shows (C64, point 22). It starts at
-    /// the agent new runs use and is separate from it: connecting an agent does not pick it.
-    public private(set) var signInAgentId: String
+    /// The agent whose sign-in ways the "Connect agents" step shows (C64, point 22). Nil until
+    /// the person picks one (owner's test of 6 December 2026: no agent is selected at first),
+    /// and separate from the agent new runs use: connecting an agent does not pick it.
+    public private(set) var signInAgentId: String?
 
     /// Whether the shims and the block are in place, from the last `refresh`.
     public private(set) var commandInstalled = false
@@ -178,9 +179,7 @@ public final class SetupModel {
         self.commandSkipped = defaults.bool(forKey: Self.commandSkippedKey)
         self.signInSkipped = defaults.bool(forKey: Self.signInSkippedKey)
         self.app = app
-        let listed = self.agents
-        let start = known ?? Self.agentId
-        self.signInAgentId = listed.contains { $0.id == start } ? start : listed[0].id
+        self.signInAgentId = nil
         if let known { app.agentId = known }
         self.client = client
         self.waysClient = client as? any SignInWaysClient
@@ -204,8 +203,9 @@ public final class SetupModel {
         signInAgentId = agentId
     }
 
-    /// The sign-in ways of the agent the step shows, from the last good `refresh`.
-    public var ways: SignInWaysReply? { waysByAgent[signInAgentId] }
+    /// The sign-in ways of the agent the step shows, from the last good `refresh`; nil while no
+    /// agent is picked.
+    public var ways: SignInWaysReply? { signInAgentId.flatMap { waysByAgent[$0] } }
 
     /// Whether the agent has a way a run can take: the daemon's current way, else (a client that
     /// cannot list ways) a stored secret in one of the agent's slots.
@@ -265,9 +265,10 @@ public final class SetupModel {
     }
 
     /// The credential model of the "Connect agents" step: the same client as the step's own
-    /// check, for the agent the step shows.
+    /// check, for the agent the step shows. While no agent is picked it is made for the agent
+    /// new runs use, but the step does not show its ways.
     public func makeCredentialsModel() -> CredentialsModel {
-        CredentialsModel(client: client, agentId: signInAgentId)
+        CredentialsModel(client: client, agentId: signInAgentId ?? activeAgentId)
     }
 
     /// Whether every step is done or skipped.

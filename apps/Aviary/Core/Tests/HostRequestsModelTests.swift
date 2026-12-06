@@ -60,10 +60,16 @@ struct HostRequestsModelTests {
         #expect(sheet.map.dots.map(\.code) == ["DE"])
         #expect(sheet.map.unlocated == 1)
         #expect(sheet.hoveredPlace == nil)
+        #expect(sheet.shownMap.dots.map(\.code) == ["DE"])
         sheet.hoveredId = sheet.rows[0].id
         #expect(sheet.hoveredPlace == "DE")
+        #expect(sheet.shownMap.dots.map(\.code) == ["DE"])
+        // A hovered request with no place leaves no dot.
         sheet.hoveredId = sheet.rows[1].id
         #expect(sheet.hoveredPlace == nil)
+        #expect(sheet.shownMap.dots.isEmpty && sheet.shownMap.unlocated == 1)
+        sheet.hoveredId = nil
+        #expect(sheet.shownMap.dots.map(\.code) == ["DE"])
         sheet.placeFilter = "DE"
         #expect(sheet.shownRows.map(\.id) == [sheet.rows[0].id])
         sheet.selectedId = sheet.rows[1].id

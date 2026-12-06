@@ -14,6 +14,9 @@ struct RunSessionPanel: View {
     /// Loads the whole text of the events a background task's window shows; nil shows only what
     /// the events hold.
     var loader: (any EventBlobLoading)? = nil
+    /// The titles of the Session settings groups open at first; every group is closed by
+    /// default.
+    var openGroups: Set<String> = []
 
     private var use: SessionUse { SessionUse(events: feed?.events ?? []) }
 
@@ -26,9 +29,6 @@ struct RunSessionPanel: View {
                     autoPick: ModelAutoPickNote(events: feed?.events ?? []))
                 contextPart(use)
                 tokensPart(use)
-                BackgroundTasksSection(
-                    runId: feed?.runId ?? run.id, events: feed?.events ?? [],
-                    runActive: Formatting.isActive(feed?.runState ?? run.state), loader: loader)
                 group(
                     "Agent", rows: use.agentLines.map(Self.row),
                     note: use.hasAgentNumbers ? nil : SessionText.laterVersion)
@@ -93,8 +93,8 @@ struct RunSessionPanel: View {
     }
 
     /// A group of key and value rows, drawn as `SessionPanel` draws its Agent and Host groups
-    /// (copied from that component, where it is private), so the Background tasks group can sit
-    /// between the meter and these groups (ruling G2).
+    /// (copied from that component, where it is private). The key keeps its one line; the value
+    /// takes the rest of the column and is cut in the middle.
     private func group(_ title: String, rows: [KeyValueRow], note: String?) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             Text(title)
@@ -108,12 +108,15 @@ struct RunSessionPanel: View {
                         Text(row.key)
                             .font(Font.av(Tokens.textStyle("body")))
                             .foregroundStyle(Color.av.textSecondary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
                         Spacer(minLength: Tokens.Spacing.s)
                         Text(verbatim: row.value)
                             .font(Font.av(Tokens.textStyle("body")))
                             .foregroundStyle(Color.av.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                            .help(row.value)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -132,9 +135,16 @@ struct RunSessionPanel: View {
         KeyValueRow(key: line.key, value: line.value)
     }
 
+    /// The Session settings list. Its first group is the run's Background tasks (the owner's
+    /// word), shown even when the panel has no settings.
     @ViewBuilder private var settingsPart: some View {
+        let tasks = BackgroundTasksSection.group(
+            runId: feed?.runId ?? run.id, events: feed?.events ?? [],
+            runActive: Formatting.isActive(feed?.runState ?? run.state), loader: loader)
         if let settings {
-            SessionSettingsView(model: settings)
+            SessionSettingsView(model: settings, openGroups: openGroups, leadingGroup: tasks)
+        } else {
+            TasksOnlySettings(group: tasks, openGroups: openGroups)
         }
     }
 
@@ -142,5 +152,22 @@ struct RunSessionPanel: View {
         guard let start = run.startedAt else { return nil }
         let end = run.endedAt.map(Formatting.date(from:)) ?? now
         return SessionText.duration(end.timeIntervalSince(Formatting.date(from: start)))
+    }
+}
+
+/// The Session settings part when the panel has no settings: only the Background tasks group.
+private struct TasksOnlySettings: View {
+    let group: SettingsLeadingGroup
+    @State private var openGroups: Set<String>
+
+    init(group: SettingsLeadingGroup, openGroups: Set<String>) {
+        self.group = group
+        self._openGroups = State(initialValue: openGroups)
+    }
+
+    var body: some View {
+        SessionSettingsPanel(
+            rows: [], rules: [], canChange: false, hostInput: .constant(""),
+            leadingGroup: group, openGroups: $openGroups)
     }
 }

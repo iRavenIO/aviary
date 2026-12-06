@@ -146,10 +146,17 @@ struct SessionSettingsView: View {
     @Bindable var model: SessionSettingsModel
     /// The titles of the open groups; kept while the panel lives.
     @State private var openGroups: Set<String>
+    /// The group drawn first in the list (the run's Background tasks), shown even before the
+    /// policy is read.
+    let leadingGroup: SettingsLeadingGroup?
 
-    init(model: SessionSettingsModel, openGroups: Set<String> = []) {
+    init(
+        model: SessionSettingsModel, openGroups: Set<String> = [],
+        leadingGroup: SettingsLeadingGroup? = nil
+    ) {
         self.model = model
         self._openGroups = State(initialValue: openGroups)
+        self.leadingGroup = leadingGroup
     }
 
     /// The titles of the closed groups. Spec is silent: new words, after the Settings tab's
@@ -176,6 +183,10 @@ struct SessionSettingsView: View {
                         Text(SessionSettingsText.networkConfirmation(for: mode))
                     }
                 }
+        } else if let leadingGroup {
+            SessionSettingsPanel(
+                rows: [], rules: [], canChange: false, errorText: model.errorText,
+                hostInput: .constant(""), leadingGroup: leadingGroup, openGroups: $openGroups)
         } else if let error = model.errorText {
             Text(verbatim: error)
                 .avStyle("caption")
@@ -204,7 +215,7 @@ struct SessionSettingsView: View {
             openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
             onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil,
             groups: Self.groups(lines: lines, policy: policy, ruleCount: rules.count),
-            openGroups: $openGroups
+            leadingGroup: leadingGroup, openGroups: $openGroups
         )
     }
 

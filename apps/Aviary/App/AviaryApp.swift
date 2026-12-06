@@ -65,7 +65,7 @@ struct AviaryApp: App {
         }
         .defaultLaunchBehavior(launch == .setup ? .presented : .suppressed)
         .restorationBehavior(.disabled)
-        .defaultSize(width: 560, height: 640)
+        .defaultSize(width: SetupWindowSize.width, height: SetupWindowSize.height)
         .commands {
             CommandGroup(after: .appInfo) { SetupMenuItem() }
         }

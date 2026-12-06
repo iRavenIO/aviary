@@ -106,6 +106,30 @@ import Testing
         await f.remove()
     }
 
+    /// The real shape of a run: every exchange names av-proxy's connection, dialled at the
+    /// gateway's DNS pool; the servers' addresses are on av-injector's connections of the same
+    /// run and name. The host rows get the servers' addresses, as the run's own map does.
+    @Test func hostsGetTheServerAddressesOfTheirName() async throws {
+        let f = try NetworkFixture()
+        try await f.addRun(runA)
+        try await f.addRun(runB)
+        try await f.addConnection(runA, 5, address: "198.18.0.3", name: "api.anthropic.com")
+        try await f.addConnection(runA, 6, address: "160.79.104.10", name: "api.anthropic.com")
+        try await f.addConnection(runA, 9, address: "198.18.0.4", name: "github.com")
+        try await f.addConnection(runA, 10, address: "140.82.112.3", name: "github.com")
+        try await f.addConnection(
+            runA, 13, address: "91.189.91.157", name: "ntp.ubuntu.com", proto: "dns")
+        // Another run's connection of the same name does not count.
+        try await f.addConnection(runB, 10, address: "140.82.112.4", name: "github.com")
+        try await f.addNet(runA, ts: 10, request("api.anthropic.com", connection: 5))
+        try await f.addNet(runA, ts: 20, request("github.com", connection: 9))
+        try await f.addNet(runA, ts: 30, request("ntp.ubuntu.com"))
+        let page = try await page(f, NetworkHostsRequest())
+        #expect(page.rows.map(\.host) == ["ntp.ubuntu.com", "github.com", "api.anthropic.com"])
+        #expect(page.rows.map(\.addresses) == [[], ["140.82.112.3"], ["160.79.104.10"]])
+        await f.remove()
+    }
+
     @Test func pagingReturnsEachRowOnceNewestFirst() async throws {
         let f = try NetworkFixture()
         try await f.addRun(runA)

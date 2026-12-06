@@ -5,7 +5,7 @@ import Observation
 /// The detail sheet of one host of the Network page (amendment C67, point 11): every request to
 /// the host in the page's filters, newest first, 50 a page with more on scroll, through the
 /// `host` filter of `allEvents`. The map shows the places of the loaded requests; a hovered
-/// request rings its place. It holds no view code.
+/// request shows only its own. It holds no view code.
 @MainActor @Observable
 public final class HostRequestsModel: NetworkMapSource {
     public static let pageSize = 50
@@ -24,7 +24,7 @@ public final class HostRequestsModel: NetworkMapSource {
     public private(set) var hasLoaded = false
     /// A click on a dot of the sheet's map: only requests of that place.
     public var placeFilter: String?
-    /// The request under the pointer (an `ActivityRow` id); its place is ringed.
+    /// The request under the pointer (an `ActivityRow` id); the map then shows only its place.
     public var hoveredId: String?
     /// The request whose detail is open (an `ActivityRow` id); nil for none.
     public var selectedId: String?
@@ -81,6 +81,12 @@ public final class HostRequestsModel: NetworkMapSource {
             let index = rows.firstIndex(where: { $0.id == hoveredId })
         else { return nil }
         return NetworkMapModel.place(of: items[index].event, in: geo)?.id
+    }
+
+    /// Every loaded request's place, or only the hovered request's (none when it has no place).
+    public var shownMap: NetworkMapSummary {
+        guard let hoveredId, rows.contains(where: { $0.id == hoveredId }) else { return map }
+        return map.keeping(hoveredPlace.map { [$0] } ?? [])
     }
 
     /// The event of the open detail.
