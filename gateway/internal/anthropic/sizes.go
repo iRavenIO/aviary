@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"gitlab.com/koushamad/aviary/gateway/internal/streamread"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
@@ -121,13 +122,13 @@ func (s *reqSizes) toolDefs(raw []byte) {
 		return
 	}
 	l := newLexer(raw)
-	l.depth = 1
-	err := l.array(func(int) error {
-		span, err := l.raw()
+	l.Depth = 1
+	err := l.Array(func(int) error {
+		span, err := l.Raw()
 		if err != nil {
 			return err
 		}
-		server, mcp, err := toolIsMCP(span, l.depth)
+		server, mcp, err := toolIsMCP(span, l.Depth)
 		if err != nil {
 			return err
 		}
@@ -140,7 +141,7 @@ func (s *reqSizes) toolDefs(raw []byte) {
 		return nil
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	if err != nil {
 		s.bad = true
@@ -153,25 +154,25 @@ func (s *reqSizes) toolDefs(raw []byte) {
 // first mcpNameRead bytes of the name are read.
 func toolIsMCP(span []byte, depth int) (string, bool, error) {
 	l := newLexer(span)
-	l.depth = depth
+	l.Depth = depth
 	var name []byte
 	named := false
-	err := l.object(func(key string) error {
+	err := l.Object(func(key string) error {
 		if key != "name" {
-			return l.skip()
+			return l.Skip()
 		}
-		s, _, ok, err := l.text(mcpNameRead)
+		s, _, ok, err := l.Text(mcpNameRead)
 		if err == nil && !ok {
-			return errShape
+			return streamread.ErrShape
 		}
 		name, named = s, ok
 		return err
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	if err == nil && !named {
-		err = errShape
+		err = streamread.ErrShape
 	}
 	if err != nil {
 		return "", false, err

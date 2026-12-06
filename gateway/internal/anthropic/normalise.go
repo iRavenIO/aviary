@@ -8,6 +8,8 @@ import (
 	"hash"
 	"strings"
 	"unicode/utf8"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/streamread"
 )
 
 // digest is a SHA-256 sum.
@@ -149,7 +151,7 @@ func canonDigest(span []byte, skipKey string) (digest, error) {
 	if err := canonWrite(l, h, skipKey); err != nil {
 		return digest{}, err
 	}
-	if err := l.end(); err != nil {
+	if err := l.End(); err != nil {
 		return digest{}, err
 	}
 	var d digest
@@ -157,8 +159,8 @@ func canonDigest(span []byte, skipKey string) (digest, error) {
 	return d, nil
 }
 
-func canonWrite(l *lexer, h hash.Hash, skipKey string) error {
-	c, err := l.peek()
+func canonWrite(l *streamread.Lexer, h hash.Hash, skipKey string) error {
+	c, err := l.Peek()
 	if err != nil {
 		return err
 	}
@@ -172,9 +174,9 @@ func canonWrite(l *lexer, h hash.Hash, skipKey string) error {
 	switch {
 	case c == '{':
 		h.Write([]byte{'{'})
-		err := l.object(func(key string) error {
+		err := l.Object(func(key string) error {
 			if skipKey != "" && key == skipKey {
-				return l.skip()
+				return l.Skip()
 			}
 			lenPrefix('k', []byte(key))
 			return canonWrite(l, h, "")
@@ -183,23 +185,23 @@ func canonWrite(l *lexer, h hash.Hash, skipKey string) error {
 		return err
 	case c == '[':
 		h.Write([]byte{'['})
-		err := l.array(func(int) error { return canonWrite(l, h, "") })
+		err := l.Array(func(int) error { return canonWrite(l, h, "") })
 		h.Write([]byte{']'})
 		return err
 	case c == '"':
-		s, _, err := l.str(-1)
+		s, _, err := l.Str(-1)
 		lenPrefix('s', s)
 		return err
 	case c == '-' || (c >= '0' && c <= '9'):
-		b, err := l.number()
+		b, err := l.Number()
 		lenPrefix('n', b)
 		return err
 	}
-	start := l.pos
-	if err := l.skip(); err != nil {
+	lit, err := l.Raw() // Peek already read the space, so Raw starts here
+	if err != nil {
 		return err
 	}
-	lenPrefix('l', l.data[start:l.pos])
+	lenPrefix('l', lit)
 	return nil
 }
 
@@ -207,28 +209,28 @@ func canonWrite(l *lexer, h hash.Hash, skipKey string) error {
 // text block, an array holds blocks. depth is the nesting of the value.
 func readBlocks(content []byte, depth int, fn func(*block) error) error {
 	l := newLexer(content)
-	l.depth = depth
-	c, err := l.peek()
+	l.Depth = depth
+	c, err := l.Peek()
 	if err != nil {
 		return err
 	}
 	switch c {
 	case '"':
-		s, _, err := l.str(-1)
+		s, _, err := l.Str(-1)
 		if err != nil {
 			return err
 		}
-		if err := l.end(); err != nil {
+		if err := l.End(); err != nil {
 			return err
 		}
 		return fn(&block{typ: "text", text: s})
 	case '[':
-		err := l.array(func(int) error {
-			span, err := l.raw()
+		err := l.Array(func(int) error {
+			span, err := l.Raw()
 			if err != nil {
 				return err
 			}
-			b, err := readBlock(span, l.depth)
+			b, err := readBlock(span, l.Depth)
 			if err != nil {
 				return err
 			}
@@ -237,65 +239,65 @@ func readBlocks(content []byte, depth int, fn func(*block) error) error {
 		if err != nil {
 			return err
 		}
-		return l.end()
+		return l.End()
 	}
-	return errShape
+	return streamread.ErrShape
 }
 
 // readBlock reads one block object from its span.
 func readBlock(span []byte, depth int) (*block, error) {
 	l := newLexer(span)
-	l.depth = depth
+	l.Depth = depth
 	b := &block{span: span}
 	var resultContent, fText, fThink []byte
-	err := l.object(func(key string) error {
+	err := l.Object(func(key string) error {
 		switch key {
 		case "type":
-			s, _, _, err := l.text(64)
+			s, _, _, err := l.Text(64)
 			b.typ = string(s)
 			return err
 		case "text":
-			s, _, ok, err := l.text(-1)
+			s, _, ok, err := l.Text(-1)
 			if ok {
 				fText = s
 			}
 			return err
 		case "thinking":
-			s, _, ok, err := l.text(-1)
+			s, _, ok, err := l.Text(-1)
 			if ok {
 				fThink = s
 			}
 			return err
 		case "id", "tool_use_id":
-			s, cut, ok, err := l.text(129)
+			s, cut, ok, err := l.Text(129)
 			if ok {
 				b.id = string(s)
 				b.idBad = cut || !validToolID(b.id)
 			}
 			return err
 		case "name":
-			s, _, _, err := l.text(200)
+			s, _, _, err := l.Text(200)
 			b.name = string(s)
 			return err
 		case "input":
-			raw, err := l.raw()
+			raw, err := l.Raw()
 			b.input = raw
 			return err
 		case "content":
-			raw, err := l.raw()
+			raw, err := l.Raw()
 			resultContent = raw
 			return err
 		case "is_error":
-			v, ok, err := l.boolean()
+			v, ok, err := l.Boolean()
 			b.isError = v && ok
 			return err
 		}
-		return l.skip()
+		return l.Skip()
 	})
 	if err != nil {
 		return nil, err
 	}
-	if err := l.end(); err != nil {
+	if err := l.End(); err != nil {
 		return nil, err
 	}
 	switch b.typ {
@@ -344,27 +346,27 @@ func flatten(content []byte, depth int) (out []byte, inner, marks int, err error
 // read up to 16 bytes.
 func parseMessage(span []byte) (role string, content []byte, err error) {
 	l := newLexer(span)
-	l.depth = 1
-	err = l.object(func(key string) error {
+	l.Depth = 1
+	err = l.Object(func(key string) error {
 		switch key {
 		case "role":
-			s, _, _, err := l.text(16)
+			s, _, _, err := l.Text(16)
 			role = string(s)
 			return err
 		case "content":
-			content, err = l.raw()
+			content, err = l.Raw()
 			return err
 		}
-		return l.skip()
+		return l.Skip()
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	// Real requests also hold messages with the role "system" (seen on
 	// 3 December 2026), so any short role is taken; the caller decides
 	// what to show for it.
 	if err == nil && (role == "" || content == nil) {
-		err = errShape
+		err = streamread.ErrShape
 	}
 	return role, content, err
 }

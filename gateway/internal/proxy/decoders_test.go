@@ -1,0 +1,244 @@
+package proxy
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/anthropic"
+	"gitlab.com/koushamad/aviary/gateway/internal/httpcanon"
+	"gitlab.com/koushamad/aviary/gateway/internal/policy"
+	"gitlab.com/koushamad/aviary/gateway/internal/wire"
+)
+
+// fakeDecoder records what it is fed. It matches what its match function
+// says, and its calls panic in the method named by panicIn.
+type fakeDecoder struct {
+	match   func(host, method, path string) bool
+	panicIn string
+
+	mu    sync.Mutex
+	begun int
+	fed   []string
+}
+
+func (f *fakeDecoder) Matches(host, method, path string) bool { return f.match(host, method, path) }
+func (f *fakeDecoder) MaxRequestBytes() int                   { return anthropic.MaxRequestBytes }
+func (f *fakeDecoder) MaxResponseBytes() int                  { return anthropic.MaxResponseBytes }
+func (f *fakeDecoder) Begin(decodeInfo, time.Time) decodeCall {
+	f.mu.Lock()
+	f.begun++
+	f.mu.Unlock()
+	return &fakeCall{f: f}
+}
+
+func (f *fakeDecoder) counts() (int, []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.begun, append([]string(nil), f.fed...)
+}
+
+type fakeCall struct{ f *fakeDecoder }
+
+func (c *fakeCall) note(m string) {
+	c.f.mu.Lock()
+	c.f.fed = append(c.f.fed, m)
+	c.f.mu.Unlock()
+	if c.f.panicIn == m {
+		panic("test decoder fault in " + m)
+	}
+}
+func (c *fakeCall) RequestData([]byte, time.Time)             { c.note("RequestData") }
+func (c *fakeCall) RequestEnd(bool, time.Time)                { c.note("RequestEnd") }
+func (c *fakeCall) Gap(bool, time.Time)                       { c.note("Gap") }
+func (c *fakeCall) ResponseHead(int, string, bool, time.Time) { c.note("ResponseHead") }
+func (c *fakeCall) ResponseData([]byte, time.Time)            { c.note("ResponseData") }
+func (c *fakeCall) ResponseEnd(bool, time.Time)               { c.note("ResponseEnd") }
+func (c *fakeCall) Close()                                    { c.note("Close") }
+func openAIMatches(host, method, path string) bool {
+	return host == "api.openai.com" && method == "POST" && path == "/v1/responses"
+}
+func anyExchange(string, string, string) bool                      { return true }
+func newFake(match func(string, string, string) bool) *fakeDecoder { return &fakeDecoder{match: match} }
+
+// The registry names a decoder only for the Anthropic schema today.
+func TestDecoderRegistry(t *testing.T) {
+	set := newDecoderSet(func(wire.Event) {})
+	if len(set) != 1 {
+		t.Fatalf("registry %v", set)
+	}
+	if _, ok := set[anthropic.Schema].(anthropicDecoder); !ok {
+		t.Fatalf("%s has no Anthropic decoder", anthropic.Schema)
+	}
+	if set.pick(anthropic.Schema, anthropic.Host, "POST", "/v1/messages?beta=true") == nil {
+		t.Fatal("a Messages call under its schema is not decoded")
+	}
+}
+
+// Dispatch by the schema id of the rule and the decoder's own match. A rule
+// with a schema id never feeds another API's decoder; a rule without one
+// falls back to the decoder that matches (plan section 5, point 15).
+func TestDecoderDispatchRefusesTheWrongDecoder(t *testing.T) {
+	set := newDecoderSet(func(wire.Event) {})
+	openai := newFake(openAIMatches)
+	set["openai-responses"] = openai
+	cases := map[string][4]string{
+		"Anthropic body under the OpenAI schema":   {"openai-responses", "api.anthropic.com", "POST", "/v1/messages"},
+		"OpenAI path on the Anthropic host":        {"openai-responses", "api.anthropic.com", "POST", "/v1/responses"},
+		"Anthropic schema on the OpenAI host":      {anthropic.Schema, "api.openai.com", "POST", "/v1/responses"},
+		"unknown schema id":                        {"no-such-schema", "api.anthropic.com", "POST", "/v1/messages"},
+		"schema without a decoder":                 {"anthropic-count-tokens", "api.anthropic.com", "POST", "/v1/messages"},
+		"no schema on another host":                {"", "api.example.com", "POST", "/v1/messages"},
+		"no schema, Anthropic path on OpenAI host": {"", "api.openai.com", "POST", "/v1/messages"},
+		"no schema, another Anthropic endpoint":    {"", "api.anthropic.com", "POST", "/v1/messages/count_tokens"},
+		"no schema, another method":                {"", "api.anthropic.com", "GET", "/v1/messages"},
+		"another endpoint under the right schema":  {anthropic.Schema, "api.anthropic.com", "POST", "/v1/messages/count_tokens"},
+		"another method under the right schema":    {anthropic.Schema, "api.anthropic.com", "GET", "/v1/messages"},
+		"schema id differs only in case":           {"Anthropic-Messages", "api.anthropic.com", "POST", "/v1/messages"},
+		"OpenAI schema with a trailing space":      {"openai-responses ", "api.openai.com", "POST", "/v1/responses"},
+	}
+	for name, c := range cases {
+		if d := set.pick(c[0], c[1], c[2], c[3]); d != nil {
+			t.Errorf("%s: decoded by %T", name, d)
+		}
+	}
+	if set.pick("openai-responses", "api.openai.com", "POST", "/v1/responses") != openai {
+		t.Error("the OpenAI fake is not picked for its own traffic")
+	}
+	if _, ok := set.pick("", "api.anthropic.com", "POST", "/v1/messages").(anthropicDecoder); !ok {
+		t.Error("no schema on api.anthropic.com POST /v1/messages is not decoded")
+	}
+	if set.pick("", "api.openai.com", "POST", "/v1/responses") != openai {
+		t.Error("no schema on the OpenAI fake's own traffic is not decoded")
+	}
+}
+
+// The same refusal where the tee decides: begin takes the schema from the
+// exchange's decision and never starts a decoder call for the wrong one.
+func TestTapBeginUsesTheRuleSchema(t *testing.T) {
+	h := newHarness(t, nil, func(c *Config) { c.DisableCapture = true })
+	openai := newFake(openAIMatches)
+	h.srv.tap.decoders["openai-responses"] = openai
+	mk := func(schema, host, method, path string, ws bool) *exchange {
+		req := &httpcanon.Request{Method: method, Path: path, ContentLength: 2}
+		if ws {
+			req.WebSocket = &httpcanon.WebSocketOffer{}
+		}
+		return &exchange{req: req, d: policy.Decision{Allowed: true, Schema: schema}, rec: wire.Exchange{Host: host}}
+	}
+	for name, ex := range map[string]*exchange{
+		"Anthropic body under the OpenAI schema": mk("openai-responses", "api.anthropic.com", "POST", "/v1/messages", false),
+		"unknown schema id":                      mk("no-such-schema", "api.anthropic.com", "POST", "/v1/messages", false),
+		"no schema on another host":              mk("", "api.example.com", "POST", "/v1/messages", false),
+		"WebSocket without a schema":             mk("", "api.anthropic.com", "POST", "/v1/messages", true),
+		"WebSocket under the OpenAI schema":      mk("openai-responses", "api.openai.com", "POST", "/v1/responses", true),
+	} {
+		if tp := h.srv.tap.begin(ex); tp != nil {
+			t.Errorf("%s: a tap with decode %v", name, tp.decode)
+			tp.release()
+		}
+	}
+	tp := h.srv.tap.begin(mk("openai-responses", "api.openai.com", "POST", "/v1/responses", false))
+	if tp == nil || tp.dec != openai {
+		t.Fatalf("the OpenAI exchange is not given its decoder: %+v", tp)
+	}
+	if tp.limit(partReqBody) != anthropic.MaxRequestBytes+1 {
+		t.Errorf("limit %d", tp.limit(partReqBody))
+	}
+	tp.release()
+}
+
+func schemaRule(id, host, schema, method, path string) wire.Rule {
+	r := rule(id, host)
+	r.Methods, r.Paths, r.Schema = []string{method}, []string{path}, schema
+	return r
+}
+
+// A decoder that panics while it reads the answer costs the trace of that
+// exchange only. The guest gets every byte, the record counts them, and the
+// next exchange is decoded again.
+func TestDecoderPanicLeavesTheTrafficWhole(t *testing.T) {
+	h := newHarness(t, allowlist(schemaRule("anthropic", "api.anthropic.com", anthropic.Schema, "POST", "/v1/messages")))
+	fake := newFake(anthropic.Matches)
+	fake.panicIn = "ResponseData"
+	h.srv.tap.decoders[anthropic.Schema] = fake
+	sse := testdata(t, "turn1_response.sse")
+	h.script(chunkedAnswer("Content-Type: text/event-stream\r\n", splitEvents(sse)...))
+	for i := 1; i <= 2; i++ {
+		resp, body, _ := h.call("api.anthropic.com", post("api.anthropic.com", "/v1/messages", "", testdata(t, "turn1_request.json")))
+		if resp.StatusCode != 200 || !bytes.Equal(body, sse) {
+			t.Fatalf("exchange %d: status %d, the guest got %d bytes, want %d", i, resp.StatusCode, len(body), len(sse))
+		}
+		xs := exchangeByPath(h, "/v1/messages")
+		if len(xs) != i || xs[i-1].BytesDown != uint64(len(sse)) || xs[i-1].Decision != wire.DecisionAllowed {
+			t.Fatalf("exchanges %+v", xs)
+		}
+	}
+	begun, fed := fake.counts()
+	if begun != 2 {
+		t.Errorf("begun %d times, want 2", begun)
+	}
+	if n := strings.Count(strings.Join(fed, " "), "ResponseData"); n != 2 {
+		t.Errorf("ResponseData reached %d times, want once per exchange: %v", n, fed)
+	}
+	if !strings.Contains(string(h.logs.bytes()), "tap fault recovered") {
+		t.Error("the fault was not logged")
+	}
+	// The capture of the second exchange is whole: the fault of the first
+	// did not stop the tee.
+	xs := exchangeByPath(h, "/v1/messages")
+	if p := h.assemble()[xs[1].CaptureKey][wire.CapturePartRequestBody]; p == nil || !p.last {
+		t.Errorf("second capture %+v", p)
+	}
+}
+
+// A WebSocket upgrade to the Responses endpoint is refused by a rule that
+// allows POST only, and by a rule without websocket: true. Nothing reaches
+// the server, and nothing is captured or decoded.
+func TestWebSocketToResponsesIsRefused(t *testing.T) {
+	both := schemaRule("openai", "api.openai.com", "openai-responses", "POST", "/v1/responses")
+	both.Methods = []string{"GET", "POST"}
+	for name, r := range map[string]wire.Rule{
+		"POST only":         schemaRule("openai", "api.openai.com", "openai-responses", "POST", "/v1/responses"),
+		"websocket not set": both,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, allowlist(r))
+			fake := newFake(anyExchange)
+			h.srv.tap.decoders["openai-responses"] = fake
+			c, id := h.dial("api.openai.com", 443)
+			tc, err := h.tlsClient(c, "api.openai.com")
+			if err != nil {
+				t.Fatal(err)
+			}
+			br := bufio.NewReader(tc)
+			_, _ = io.WriteString(tc, "GET /v1/responses HTTP/1.1\r\nHost: api.openai.com\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"+
+				"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+			resp, err := http.ReadResponse(br, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Fatalf("status %d, want 403", resp.StatusCode)
+			}
+			_ = tc.Close()
+			h.connectionRecord(id)
+			if n := len(h.inj.requests()); n != 0 {
+				t.Errorf("%d requests reached the server", n)
+			}
+			xs := exchangeByPath(h, "/v1/responses")
+			if len(xs) != 1 || xs[0].Decision != wire.DecisionBlocked || xs[0].CaptureKey != 0 {
+				t.Errorf("exchanges %+v", xs)
+			}
+			if begun, _ := fake.counts(); begun != 0 || len(h.captures()) != 0 || len(h.events()) != 0 {
+				t.Errorf("begun %d, %d captures, %d events", begun, len(h.captures()), len(h.events()))
+			}
+		})
+	}
+}

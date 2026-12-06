@@ -9,14 +9,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gitlab.com/koushamad/aviary/gateway/internal/anthropic"
 	"gitlab.com/koushamad/aviary/gateway/internal/httpcanon"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
 // The tee (rulings E25, E26). Every inspected exchange is copied into a
 // bounded queue that one goroutine drains. That goroutine sends the capture
-// records and feeds the Anthropic decoder. The traffic never waits for it and
+// records and feeds the model decoders. The traffic never waits for it and
 // never fails because of it: a full queue drops the rest of a part and marks
 // it cut, and a panic is recovered.
 const (
@@ -119,7 +118,7 @@ type tapItem struct {
 	cut      bool // the part is cut: the capture says so
 	gap      bool // the tee dropped bytes: the decoder says so
 	at       time.Time
-	info     anthropic.Info
+	info     decodeInfo
 	status   int
 	ctype    string
 	encoded  bool
@@ -128,13 +127,13 @@ type tapItem struct {
 
 // tapper is the tee of one run.
 type tapper struct {
-	s       *Server
-	off     bool // capture and decoding are both off
-	capture bool
-	decode  bool
-	dec     *anthropic.Decoder
-	keys    atomic.Uint64
-	stopped atomic.Bool // capture stopped for the run
+	s        *Server
+	off      bool // capture and decoding are both off
+	capture  bool
+	decode   bool
+	decoders decoderSet // by schema id
+	keys     atomic.Uint64
+	stopped  atomic.Bool // capture stopped for the run
 
 	mu      sync.Mutex
 	queue   []tapItem
@@ -179,7 +178,7 @@ func newTapper(s *Server) *tapper {
 	}
 	t.off = !t.capture && !t.decode
 	if t.decode {
-		t.dec = anthropic.New(func(e wire.Event) { s.record(e) })
+		t.decoders = newDecoderSet(func(e wire.Event) { s.record(e) })
 	}
 	return t
 }
@@ -298,7 +297,7 @@ func (t *tapper) handle(it tapItem) {
 	switch it.kind {
 	case itemBegin:
 		if tp.decode {
-			tp.call = t.dec.Begin(it.info, it.at)
+			tp.call = tp.dec.Begin(it.info, it.at)
 		}
 	case itemData:
 		t.capData(tp, it.part, it.data)
@@ -413,11 +412,12 @@ type tap struct {
 	t      *tapper
 	key    uint64
 	decode bool
+	dec    decoder // set with decode
 	now    func() time.Time
 
 	// drain goroutine only
 	ps     [numParts]partState
-	call   *anthropic.Call
+	call   decodeCall
 	dead   bool
 	closed bool
 
@@ -445,18 +445,23 @@ func (t *tapper) begin(ex *exchange) *tap {
 	if t.capture && !t.stopped.Load() {
 		tp.key = t.keys.Add(1)
 	}
-	if t.decode && req.WebSocket == nil && anthropic.Matches(ex.rec.Host, req.Method, req.Path) {
-		tp.decode = true
+	// A WebSocket is never decoded: its frames pass no schema check.
+	if t.decode && req.WebSocket == nil {
+		if d := t.decoders.pick(ex.d.Schema, ex.rec.Host, req.Method, req.Path); d != nil {
+			tp.decode, tp.dec = true, d
+		}
 	}
 	if tp.key == 0 && !tp.decode {
 		return nil
 	}
 	at := tp.now()
-	info := anthropic.Info{ContentLength: req.ContentLength, Encoded: encodedBody(req.Header),
-		Beta:         strings.Join(req.Header.Values("anthropic-beta"), ","),
-		RequestClass: anthropic.RequestClassOf(req.Header.Values(anthropic.RequestClassHeader))}
-	if req.ContentLength == httpcanon.UnknownLength {
-		info.ContentLength = -1
+	var info decodeInfo
+	if tp.decode {
+		info = decodeInfo{ContentLength: req.ContentLength, Encoded: encodedBody(req.Header),
+			Header: append(httpcanon.Header(nil), req.Header...)}
+		if req.ContentLength == httpcanon.UnknownLength {
+			info.ContentLength = -1
+		}
 	}
 	t.put(tapItem{kind: itemBegin, tap: tp, info: info, at: at})
 	if tp.key != 0 {
@@ -501,9 +506,9 @@ func (tp *tap) limit(part int) int {
 		return CapturePartBytes
 	}
 	if part == partReqBody {
-		return anthropic.MaxRequestBytes + 1
+		return tp.dec.MaxRequestBytes() + 1
 	}
-	return anthropic.MaxResponseBytes + 1
+	return tp.dec.MaxResponseBytes() + 1
 }
 
 // feed copies bytes of a body into the queue. It never blocks. When the

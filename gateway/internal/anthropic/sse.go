@@ -1,99 +1,34 @@
 package anthropic
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"time"
 
+	"gitlab.com/koushamad/aviary/gateway/internal/streamread"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
 
-// sseFeed splits the answer into lines (LF, CR LF or CR) and dispatches an
-// event at each empty line, as the server-sent events format says. A line
-// over MaxLineBytes ends the decoding.
+// sseSink lets the shared server-sent events reader use the call's budget
+// and notes. The call's lock is held while it is in use.
+type sseSink struct {
+	c  *Call
+	at time.Time
+}
+
+func (k sseSink) Off() bool                       { return k.c.off }
+func (k sseSink) Hold(dst *[]byte, p []byte) bool { return k.c.appendHeld(dst, p) }
+func (k sseSink) Give(n int)                      { k.c.give(n) }
+func (k sseSink) Drop(dst *[]byte)                { k.c.drop(dst) }
+func (k sseSink) TooLong(reason string)           { k.c.fail(wire.EventOriginResponse, reason, k.at) }
+func (k sseSink) OverBudget() {
+	k.c.gap(wire.EventOriginResponse, "the decoder holds too much data", k.at)
+}
+func (k sseSink) Event(data []byte) { k.c.process(data, k.at) }
+
+// sseFeed reads the next bytes of a server-sent answer. A line over
+// MaxLineBytes ends the decoding.
 func (c *Call) sseFeed(p []byte, at time.Time) {
-	for len(p) > 0 && !c.off {
-		if c.skipLF {
-			c.skipLF = false
-			if p[0] == '\n' {
-				p = p[1:]
-				continue
-			}
-		}
-		i := bytes.IndexAny(p, "\r\n")
-		if i < 0 {
-			c.addLine(p, at)
-			return
-		}
-		c.addLine(p[:i], at)
-		if c.off {
-			return
-		}
-		c.endLine(at)
-		c.skipLF = p[i] == '\r'
-		p = p[i+1:]
-	}
-}
-
-func (c *Call) addLine(p []byte, at time.Time) {
-	if len(c.line)+len(p) > MaxLineBytes {
-		c.fail(wire.EventOriginResponse, "a server-sent line is longer than the limit", at)
-		c.drop(&c.line)
-		return
-	}
-	if !c.appendHeld(&c.line, p) {
-		c.gap(wire.EventOriginResponse, "the decoder holds too much data", at)
-	}
-}
-
-func (c *Call) endLine(at time.Time) {
-	line := c.line
-	defer func() {
-		c.give(len(line))
-		c.line = c.line[:0]
-	}()
-	if len(line) == 0 {
-		c.dispatch(at)
-		return
-	}
-	if line[0] == ':' {
-		return
-	}
-	name, val := line, []byte(nil)
-	if i := bytes.IndexByte(line, ':'); i >= 0 {
-		name, val = line[:i], line[i+1:]
-		if len(val) > 0 && val[0] == ' ' {
-			val = val[1:]
-		}
-	}
-	if string(name) != "data" {
-		return
-	}
-	if c.hasData {
-		if len(c.data)+1+len(val) > MaxLineBytes {
-			c.fail(wire.EventOriginResponse, "a server-sent event is longer than the limit", at)
-			return
-		}
-		if !c.appendHeld(&c.data, []byte{'\n'}) {
-			c.gap(wire.EventOriginResponse, "the decoder holds too much data", at)
-			return
-		}
-	}
-	c.hasData = true
-	if !c.appendHeld(&c.data, val) {
-		c.gap(wire.EventOriginResponse, "the decoder holds too much data", at)
-	}
-}
-
-func (c *Call) dispatch(at time.Time) {
-	if !c.hasData {
-		return
-	}
-	data := c.data
-	c.hasData = false
-	c.data = nil
-	c.process(data, at)
-	c.give(len(data))
+	c.sse.Feed(p, sseSink{c: c, at: at})
 }
 
 // process handles the JSON data of one event. Types it does not know are
@@ -108,32 +43,32 @@ func (c *Call) process(data []byte, at time.Time) {
 	var idxOK bool
 	var message, blk, delta, usageSpan, errSpan []byte
 	l := newLexer(data)
-	err := l.object(func(key string) error {
+	err := l.Object(func(key string) error {
 		var err error
 		switch key {
 		case "type":
 			var s []byte
-			s, _, _, err = l.text(64)
+			s, _, _, err = l.Text(64)
 			typ = string(s)
 		case "index":
-			idx, idxOK, err = l.count()
+			idx, idxOK, err = l.Count()
 		case "message":
-			message, err = l.raw()
+			message, err = l.Raw()
 		case "content_block":
-			blk, err = l.raw()
+			blk, err = l.Raw()
 		case "delta":
-			delta, err = l.raw()
+			delta, err = l.Raw()
 		case "usage":
-			usageSpan, err = l.raw()
+			usageSpan, err = l.Raw()
 		case "error":
-			errSpan, err = l.raw()
+			errSpan, err = l.Raw()
 		default:
-			err = l.skip()
+			err = l.Skip()
 		}
 		return err
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	if err != nil {
 		c.fail(wire.EventOriginResponse, "a server-sent event is not valid JSON of the expected form", at)
@@ -149,24 +84,24 @@ func (c *Call) process(data []byte, at time.Time) {
 		c.started = true
 		c.asst, c.asstOK = newMsgHasher("assistant"), true
 		ml := newLexer(message)
-		ml.depth = 1
+		ml.Depth = 1
 		var us []byte
-		err := ml.object(func(key string) error {
+		err := ml.Object(func(key string) error {
 			var err error
 			switch key {
 			case "model":
 				var s []byte
-				s, _, _, err = ml.text(200)
+				s, _, _, err = ml.Text(200)
 				c.model = string(s)
 			case "usage":
-				us, err = ml.raw()
+				us, err = ml.Raw()
 			default:
-				err = ml.skip()
+				err = ml.Skip()
 			}
 			return err
 		})
 		if err == nil {
-			err = ml.end()
+			err = ml.End()
 		}
 		if err == nil {
 			err = c.readUsage(us)
@@ -200,27 +135,27 @@ func (c *Call) process(data []byte, at time.Time) {
 		var dt string
 		var text, partial []byte
 		dl := newLexer(delta)
-		dl.depth = 1
-		err := dl.object(func(key string) error {
+		dl.Depth = 1
+		err := dl.Object(func(key string) error {
 			var err error
 			switch key {
 			case "type":
 				var s []byte
-				s, _, _, err = dl.text(64)
+				s, _, _, err = dl.Text(64)
 				dt = string(s)
 			case "text", "thinking":
 				var s []byte
-				s, _, _, err = dl.text(-1)
+				s, _, _, err = dl.Text(-1)
 				text = append(text, s...)
 			case "partial_json":
-				partial, _, _, err = dl.text(-1)
+				partial, _, _, err = dl.Text(-1)
 			default:
-				err = dl.skip()
+				err = dl.Skip()
 			}
 			return err
 		})
 		if err == nil {
-			err = dl.end()
+			err = dl.End()
 		}
 		if err != nil {
 			bad()
@@ -256,7 +191,7 @@ func (c *Call) process(data []byte, at time.Time) {
 		if bs.sum != nil {
 			copy(s[:], bs.sum.Sum(nil))
 		}
-		bs.text = trimPartial(bs.text)
+		bs.text = streamread.TrimPartial(bs.text)
 		c.emitBlock(bs, s, at)
 		c.give(len(bs.text) + len(bs.input))
 	case "message_delta":
@@ -266,19 +201,19 @@ func (c *Call) process(data []byte, at time.Time) {
 		}
 		if delta != nil {
 			dl := newLexer(delta)
-			dl.depth = 1
-			err := dl.object(func(key string) error {
+			dl.Depth = 1
+			err := dl.Object(func(key string) error {
 				if key != "stop_reason" {
-					return dl.skip()
+					return dl.Skip()
 				}
-				s, _, _, err := dl.text(64)
+				s, _, _, err := dl.Text(64)
 				if len(s) > 0 {
 					c.stop = string(s)
 				}
 				return err
 			})
 			if err == nil {
-				err = dl.end()
+				err = dl.End()
 			}
 			if err != nil {
 				bad()

@@ -7,8 +7,14 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.com/koushamad/aviary/gateway/internal/streamread"
 	"gitlab.com/koushamad/aviary/gateway/internal/wire"
 )
+
+// jsonLimits are the bounds of the lexer for Anthropic traffic.
+var jsonLimits = streamread.Limits{MaxDepth: MaxDepth, MaxObjectKeys: MaxObjectKeys, MaxKeyBytes: MaxKeyBytes}
+
+func newLexer(data []byte) *streamread.Lexer { return streamread.NewLexer(data, jsonLimits) }
 
 // Decoder is the state of one run: the threads, the chain hashes of the
 // messages already decoded, and the tool calls that wait for a result. All of
@@ -127,13 +133,10 @@ type Call struct {
 	started bool
 
 	// server-sent events
-	line    []byte
-	skipLF  bool
-	data    []byte
-	hasData bool
-	blocks  map[int64]*blockState
-	asst    *msgHasher
-	asstOK  bool
+	sse    streamread.SSE
+	blocks map[int64]*blockState
+	asst   *msgHasher
+	asstOK bool
 }
 
 type usage struct {
@@ -182,7 +185,8 @@ func (c *Call) Close() {
 	c.closed = true
 	c.d.used -= c.held
 	c.held = 0
-	c.req, c.body, c.line, c.data, c.blocks = nil, nil, nil, nil, nil
+	c.req, c.body, c.blocks = nil, nil, nil
+	c.sse.Reset()
 }
 
 // RequestData gives the next bytes of the request body.
@@ -256,6 +260,7 @@ func (c *Call) ResponseHead(status int, contentType string, encoded bool, at tim
 		c.fail(wire.EventOriginResponse, "the answer has a content-encoding", at)
 	case media == "text/event-stream":
 		c.mode = respSSE
+		c.sse = streamread.SSE{MaxLine: MaxLineBytes}
 		c.blocks = map[int64]*blockState{}
 	case media == "application/json":
 		c.mode = respJSON
@@ -313,7 +318,7 @@ func (c *Call) ResponseEnd(complete bool, at time.Time) {
 		switch {
 		case !complete:
 			c.fail(wire.EventOriginResponse, "the stream ended early", at)
-		case len(c.line) > 0 || c.hasData:
+		case c.sse.Pending():
 			c.fail(wire.EventOriginResponse, "the stream ended inside an event", at)
 		default:
 			c.fail(wire.EventOriginResponse, "the stream ended before message_stop", at)
@@ -558,27 +563,27 @@ func (c *Call) decodeRequest(at time.Time) {
 	d := c.d
 	var p reqParts
 	l := newLexer(c.req)
-	err := l.object(func(key string) error {
+	err := l.Object(func(key string) error {
 		var err error
 		switch key {
 		case "model":
-			p.model, _, _, err = l.text(200)
+			p.model, _, _, err = l.Text(200)
 		case "system":
-			p.system, err = l.raw()
+			p.system, err = l.Raw()
 		case "tools":
 			var raw []byte
-			raw, err = l.raw()
+			raw, err = l.Raw()
 			p.hasTools = nonEmptyList(raw)
 			p.tools = raw
 		case "messages":
-			p.messages, err = l.raw()
+			p.messages, err = l.Raw()
 		default:
-			err = l.skip()
+			err = l.Skip()
 		}
 		return err
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	if err != nil || p.messages == nil {
 		c.fail(wire.EventOriginRequest, "the request is not the JSON of a model request", at)
@@ -596,9 +601,9 @@ func (c *Call) decodeRequest(at time.Time) {
 	sizes.toolDefs(p.tools)
 	var msgs []msg
 	ml := newLexer(p.messages)
-	ml.depth = 1
-	err = ml.array(func(int) error {
-		span, err := ml.raw()
+	ml.Depth = 1
+	err = ml.Array(func(int) error {
+		span, err := ml.Raw()
 		if err != nil {
 			return err
 		}
@@ -621,7 +626,7 @@ func (c *Call) decodeRequest(at time.Time) {
 		return nil
 	})
 	if err == nil {
-		err = ml.end()
+		err = ml.End()
 	}
 	if err != nil || len(msgs) == 0 {
 		c.fail(wire.EventOriginRequest, "the messages are not what a model request holds", at)
@@ -788,24 +793,24 @@ func (c *Call) modelError(body []byte, at time.Time) {
 	var typ, msg []byte
 	if len(body) > 0 {
 		l := newLexer(body)
-		err := l.object(func(key string) error {
+		err := l.Object(func(key string) error {
 			if key != "error" {
-				return l.skip()
+				return l.Skip()
 			}
-			return l.object(func(k string) error {
+			return l.Object(func(k string) error {
 				var err error
 				switch k {
 				case "type":
-					typ, _, _, err = l.text(100)
+					typ, _, _, err = l.Text(100)
 				case "message":
-					msg, _, _, err = l.text(MaxEventText)
+					msg, _, _, err = l.Text(MaxEventText)
 				default:
-					err = l.skip()
+					err = l.Skip()
 				}
 				return err
 			})
 		})
-		if err != nil || l.end() != nil {
+		if err != nil || l.End() != nil {
 			typ, msg = nil, nil
 		}
 	}
@@ -828,26 +833,26 @@ func (c *Call) modelError(body []byte, at time.Time) {
 func (c *Call) decodeJSONAnswer(at time.Time) {
 	var typ, model, stop, content, usageSpan []byte
 	l := newLexer(c.body)
-	err := l.object(func(key string) error {
+	err := l.Object(func(key string) error {
 		var err error
 		switch key {
 		case "type":
-			typ, _, _, err = l.text(32)
+			typ, _, _, err = l.Text(32)
 		case "model":
-			model, _, _, err = l.text(200)
+			model, _, _, err = l.Text(200)
 		case "stop_reason":
-			stop, _, _, err = l.text(64)
+			stop, _, _, err = l.Text(64)
 		case "content":
-			content, err = l.raw()
+			content, err = l.Raw()
 		case "usage":
-			usageSpan, err = l.raw()
+			usageSpan, err = l.Raw()
 		default:
-			err = l.skip()
+			err = l.Skip()
 		}
 		return err
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	if err != nil || string(typ) != "message" || len(content) == 0 || strings.TrimSpace(string(content))[0] != '[' {
 		c.fail(wire.EventOriginResponse, "the answer is not a model message", at)
@@ -907,7 +912,7 @@ func (c *Call) emitBlock(bs *blockState, textSum digest, at time.Time) {
 	case "tool_use":
 		in, err := digest{}, error(nil)
 		if bs.over {
-			err = errShape
+			err = streamread.ErrShape
 		} else {
 			in, err = inputDigest(bs.input)
 		}
@@ -973,8 +978,8 @@ func (c *Call) readUsage(span []byte) error {
 		return nil
 	}
 	l := newLexer(span)
-	l.depth = 1
-	err := l.object(func(key string) error {
+	l.Depth = 1
+	err := l.Object(func(key string) error {
 		var dst *int64
 		var has *bool
 		switch key {
@@ -987,16 +992,16 @@ func (c *Call) readUsage(span []byte) error {
 		case "cache_creation_input_tokens":
 			dst, has = &c.usage.cw, &c.usage.hcw
 		default:
-			return l.skip()
+			return l.Skip()
 		}
-		n, ok, err := l.count()
+		n, ok, err := l.Count()
 		if ok {
 			*dst, *has = n, true
 		}
 		return err
 	})
 	if err == nil {
-		err = l.end()
+		err = l.End()
 	}
 	return err
 }

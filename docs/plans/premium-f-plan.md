@@ -529,3 +529,4 @@ You need: an OpenAI API key with a small spend limit.
 12. **Session id from the rollout file layout.** It is checked strictly. No id is better than a wrong one.
 13. **No guest change for the CA.** `SSL_CERT_FILE` is already set (`claudestate.go:17-19`). If step 3 shows TLS errors, add `CODEX_CA_CERTIFICATE` to `caVariables`.
 14. **The estimate rises to about 1,000,000 tokens.** The owner should weigh this against the weekly usage (69%, and 86% of the Fable week).
+15. **A rule without a schema id falls back to the decoder whose `Matches` is true, as before phase F.** The decoder only observes and never changes what is forwarded, and a person who replaced the built-in rule must not lose the trace; a rule with a schema id is decoded only when that schema names a registered decoder and its `Matches` is true, so an unknown schema or one provider's schema on another provider's host is never decoded.
