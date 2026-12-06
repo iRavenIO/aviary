@@ -99,6 +99,8 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
     static let minimum = CGSize(
         width: Tokens.Window.minimumWidth, height: Tokens.Window.minimumHeight)
     static let wide = CGSize(width: 1600, height: 1000)
+    /// The open sidebar as the app draws it, with its separator.
+    static let sidebar = SidebarLayout.fullWidth + 1
 
     private static func context(_ id: Int, tokens: Int64, sizes: Bool) -> Event {
         var attrs: [String: RecordJSON] = [
@@ -215,7 +217,7 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
     /// Task G-6: at the least window with the run list and the right panel both asked for, the
     /// side opened last stays and the run keeps its least width; a wide window keeps both.
     @Test func runKeepsItsLeastWidthWithBothSides() {
-        let row = Self.minimum.width - Tokens.Sidebar.width - 2 * Tokens.Spacing.contentPadding
+        let row = Self.minimum.width - Self.sidebar - 2 * Tokens.Spacing.contentPadding
         for keep in [ShellSide.runList, .trailing] {
             let shown = RunsLayout.shownSides(width: row, list: true, panel: true, keep: keep)
             #expect(shown.list != shown.panel)
@@ -225,7 +227,7 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
                 + (shown.panel ? Tokens.Panel.width + 1 : 0)
             #expect(row - sides >= RunsLayout.leastRunWidth)
         }
-        let wideRow = Self.wide.width - Tokens.Sidebar.width - 2 * Tokens.Spacing.contentPadding
+        let wideRow = Self.wide.width - Self.sidebar - 2 * Tokens.Spacing.contentPadding
         let wide = RunsLayout.shownSides(width: wideRow, list: true, panel: true, keep: .trailing)
         #expect(wide.list && wide.panel)
         let one = RunsLayout.shownSides(width: row, list: true, panel: false, keep: .trailing)

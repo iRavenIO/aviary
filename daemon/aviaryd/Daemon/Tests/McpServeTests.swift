@@ -39,6 +39,29 @@ import Testing
         }
     }
 
+    /// Owner's test, 6 December 2026: on a fresh install there is no Global file, and a way
+    /// was refused as "not valid here" because the new file had no header.
+    @Test func aWayIsSavedWhenNoGlobalFileExistsYet() async throws {
+        let box = try DaemonSandbox()
+        let root = ConfigRoot(path: box.sandbox.root)
+        try? FileManager.default.removeItem(atPath: root.globalFilePath)
+        let store = ConfigStore(
+            homeDirectory: box.sandbox.home, root: root, fileSystem: LocalConfigStoreFileSystem(),
+            physicalMemory: 16 << 30, clock: { Date() })
+        let mcp = LiveMcpServers(
+            store: store, root: root, homeDirectory: box.sandbox.home, projectId: { _ in nil })
+        try await mcp.setWay(SetMcpServerWayRequest(name: "MCP_DOCKER", way: .copy))
+        let global = try String(contentsOfFile: root.globalFilePath, encoding: .utf8)
+        #expect(global.hasPrefix("schema: 1\nkind: Global\n"))
+        #expect(global.contains("MCP_DOCKER"))
+        #expect(try await store.read(path: root.globalFilePath).diagnostics.isEmpty)
+        // A file of only comments keeps them and gains the header.
+        #expect(
+            LiveMcpServers.withHeader("# mine\n", global: true)
+                == "# mine\nschema: 1\nkind: Global\n")
+        #expect(LiveMcpServers.withHeader("", global: false) == "")
+    }
+
     @Test func theListNamesServersAndNeverHoldsASecret() async throws {
         let box = try DaemonSandbox()
         let home = URL(fileURLWithPath: box.sandbox.home)

@@ -790,9 +790,11 @@ public enum Tokens {
     /// with the sidebar open. Nothing in it may be wider than the column
     /// (`RunSessionPanelFitRenderTests`).
     public enum Panel {
-        public static let width = 240.0
+        /// The run list's width (`RunsLayout.sideColumnWidth`), so both side columns match
+        /// (owner's test, 6 December 2026).
+        public static let width = 260.0
         /// The widest a picker's label in the panel's top block may grow, chevron excluded: the
-        /// card's inner width (240 less 2 x 16 of the panel and 2 x 16 of the card, so 176) less
+        /// card's inner width (260 less 2 x 16 of the panel and 2 x 16 of the card, so 196) less
         /// the key, the row's spacings and the picker's own chrome.
         public static let valueMaxWidth = 76.0
         /// The widest the Effort picker's label (the steps and the word) may grow, chevron

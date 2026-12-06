@@ -114,8 +114,11 @@ struct LiveMcpServers: McpServing {
                 message: "The configuration file has problems, so \(dotted) was not saved. Fix "
                     + "the file first.")
         }
+        // A fresh install has no Global file yet: the written file needs its header, or the
+        // schema refuses it (owner's test, 6 December 2026).
+        let base = Self.withHeader(file.text, global: request.projectRoot == nil)
         let text = try AgentPermissionFile.setting(
-            keys: keys, to: .string(request.way.rawValue), in: file.text, path: path)
+            keys: keys, to: .string(request.way.rawValue), in: base, path: path)
         if text == file.text { return }
         let invalid = AviaryError(
             .configInvalid, message: "\(dotted) was not saved: the value is not valid here.")
@@ -125,6 +128,19 @@ struct LiveMcpServers: McpServing {
         } catch let error where error.code == .configInvalid {
             throw invalid
         }
+    }
+
+    /// `text`, or the header a new Global file starts with when `text` holds nothing. A
+    /// project file is written with its header when the project is created, so only the
+    /// Global file can be missing.
+    static func withHeader(_ text: String, global: Bool) -> String {
+        let holdsValues = text.split(whereSeparator: \.isNewline).contains {
+            let line = $0.trimmingCharacters(in: .whitespaces)
+            return !line.isEmpty && !line.hasPrefix("#")
+        }
+        guard global, !holdsValues else { return text }
+        let separator = text.isEmpty || text.hasSuffix("\n") ? "" : "\n"
+        return text + separator + "schema: 1\nkind: Global\n"
     }
 
     private func text(_ path: String) async -> (text: String, url: URL)? {
