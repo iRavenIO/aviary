@@ -1400,3 +1400,53 @@ sidebar is 220 pt and shows again once the window has room for it and the page.
 
 Reason: a fixed 1024 pt kept the window from a half-screen place on a small display, and the
 rail removes the need for it.
+
+### C62. The CLI sign-in reads the token itself, and `run` offers the sign-in (spec 7.9, 9; C51; first test, points 3, 4 and 5)
+
+`aviary sign-in` runs the way's command (for Claude Code: `claude setup-token`) in a terminal of
+its own with at least 200 columns, copies the output to the person's terminal, and reads the
+token with the reader the app uses (`TokenCapture` in AviaryKit, one copy for both). It stores
+the token when the command ends with status 0, or when a token was read and 1.5 s without
+output followed (C51). The token is never written to a file, a log, an error or a description.
+
+Pasting stays as the fallback. The prompt keeps what was typed before it (`TCSANOW`, not
+`TCSAFLUSH`), skips empty lines at the start and joins a token the terminal wrapped.
+
+At a terminal, `aviary <agent> run` with no sign-in asks "<Agent> has no sign-in. Sign in now?".
+On yes it runs the same sign-in and starts the run once more, one time only. Without a
+terminal, or on no, the old failure and exit status stay.
+
+A CLI menu collapses to one line after a choice: the question and the choice.
+
+Reason: the owner's first test. The sign-in failed in the CLI with "the secret is empty" while
+it worked in Settings, and a run without a sign-in only failed.
+
+Not exercised: a real `claude setup-token`, the real Keychain. The protocols and the storage
+schema do not change.
+
+### C63. Every build reads the Claude Code sign-in of this Mac, the preview too (C51, C55; first test, point 4; owner's yes of 6 December 2026)
+
+`KeychainScope` gets a fact of its own, `readsHostSignIn`. It is true for the real root
+(`~/.aviary`) and for the root that is exactly `<real home>/.aviary-preview`. A temporary
+root, a path with `..`, a symlink and a linked home never qualify. The build kind is not part
+of the condition: the owner said every build may read it. The service prefix of stored secrets
+does not change, and Aviary still reads the access token only, never a refresh token.
+
+Reason: the installed app is the preview build, and there the link way answered "This Aviary
+uses a test folder".
+
+Known limit: an `AVIARY_ROOT` set to exactly the preview path qualifies, as one set to
+`~/.aviary` already did. The review of this change did not count it as a hole; no test may use
+either path.
+
+### C64. Interface rulings of the first test (spec 4, 13; first test, points 6, 10, 15 and 21)
+
+- "Open Aviary" closes the Setup window.
+- The raven mark is one image of 512 px.
+- Review sits in the "All agents" group, above Activity.
+- An Activity row shows the agent kind and the session name as chips.
+- The review window names the project. After a full apply it closes, and a notice with Undo
+  and "Open review" stays for 30 s; the Review row keeps Undo.
+
+The other rulings of the plan (Setup's "Connect agents" step, Settings tabs, the Run Network
+hover, live sets in Review) are added here when they are built.

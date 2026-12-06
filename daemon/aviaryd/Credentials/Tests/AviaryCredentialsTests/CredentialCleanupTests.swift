@@ -152,6 +152,107 @@ import Testing
         #expect((label[kSecAttrLabel as String] as? String)?.contains("test root") == true)
     }
 
+    // MARK: Reading the sign-in of this Mac (C63)
+
+    /// Resolves every path to itself: the folder exists and has no link on its path.
+    private static func plainFolder(_ path: String) -> String? { path }
+
+    @Test func theRealRootAndTheExactPreviewRootReadTheHostSignIn() {
+        #expect(KeychainScope.real.readsHostSignIn)
+        let real = KeychainScope(
+            root: "/Users/a/.aviary", realRoot: "/Users/a/.aviary",
+            previewRoot: "/Users/a/.aviary-preview", resolve: Self.plainFolder)
+        #expect(real.readsHostSignIn)
+        let preview = KeychainScope(
+            root: "/Users/a/.aviary-preview", realRoot: "/Users/a/.aviary",
+            previewRoot: "/Users/a/.aviary-preview", resolve: Self.plainFolder)
+        #expect(preview.readsHostSignIn)
+        #expect(!preview.isReal)
+    }
+
+    /// Security negative test: the preview fact never changes the service prefix or the label.
+    @Test func thePreviewRootKeepsItsOwnPrefix() {
+        let root = "/Users/a/.aviary-preview"
+        let withFact = KeychainScope(
+            root: root, realRoot: "/Users/a/.aviary", previewRoot: root,
+            resolve: Self.plainFolder)
+        let without = KeychainScope(root: root, realRoot: "/Users/a/.aviary")
+        #expect(withFact.readsHostSignIn && !without.readsHostSignIn)
+        #expect(withFact.servicePrefix == without.servicePrefix)
+        #expect(withFact.labelPrefix == without.labelPrefix)
+        #expect(withFact.servicePrefix.hasPrefix("com.iraven.aviary.credential.root-"))
+        #expect(withFact.servicePrefix != KeychainScope.real.servicePrefix)
+    }
+
+    /// Security negative test: an `AVIARY_ROOT` that names another folder, a temporary root and
+    /// any root without a preview root never read the sign-in of this Mac.
+    @Test func otherRootsNeverReadTheHostSignIn() {
+        let previewRoot = "/Users/a/.aviary-preview"
+        for root in [
+            "/tmp/sandbox/.aviary", "/tmp/sandbox/.aviary-preview",
+            "/private/var/folders/x/T/.aviary-preview", "/Users/b/.aviary-preview",
+            "/Users/a/.aviary-preview/inner", "/Users/a/.aviary-preview2", "/Users/a",
+        ] {
+            let scope = KeychainScope(
+                root: root, realRoot: "/Users/a/.aviary", previewRoot: previewRoot,
+                resolve: Self.plainFolder)
+            #expect(!scope.readsHostSignIn, "root \(root)")
+        }
+        let noPreview = KeychainScope(
+            root: previewRoot, realRoot: "/Users/a/.aviary", resolve: Self.plainFolder)
+        #expect(!noPreview.readsHostSignIn)
+    }
+
+    /// Security negative test: a path with `.`, `..`, a double or trailing slash never qualifies,
+    /// even where it names the preview folder after standardising, and even when the preview
+    /// root itself is given in that form.
+    @Test func anUnusualPathNeverReadsTheHostSignIn() {
+        let previewRoot = "/Users/a/.aviary-preview"
+        for root in [
+            "/Users/a/x/../.aviary-preview", "/Users/a/./.aviary-preview",
+            "/Users//a/.aviary-preview", "/Users/a/.aviary-preview/", "Users/a/.aviary-preview",
+        ] {
+            #expect(KeychainScope.standardised(root).hasSuffix(".aviary-preview"))
+            let given = KeychainScope(
+                root: root, realRoot: "/Users/a/.aviary", previewRoot: previewRoot,
+                resolve: Self.plainFolder)
+            #expect(!given.readsHostSignIn, "root \(root)")
+            let both = KeychainScope(
+                root: root, realRoot: "/Users/a/.aviary", previewRoot: root,
+                resolve: Self.plainFolder)
+            #expect(!both.readsHostSignIn, "root and preview root \(root)")
+        }
+    }
+
+    /// Security negative test: a preview root that is a symlink, or under a linked folder, or
+    /// that does not exist, never qualifies. Real folders in a temporary directory.
+    @Test func aLinkedOrMissingPreviewRootNeverReadsTheHostSignIn() throws {
+        let manager = FileManager.default
+        let made = manager.temporaryDirectory.appendingPathComponent(
+            "scope-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: made, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: made) }
+        let base = try #require(KeychainScope.resolvedPath(made.path))
+        let home = base + "/home"
+        let target = home + "/.aviary-preview"
+        try manager.createDirectory(atPath: target, withIntermediateDirectories: true)
+        func scope(_ root: String) -> KeychainScope {
+            KeychainScope(root: root, realRoot: home + "/.aviary", previewRoot: root)
+        }
+        #expect(scope(target).readsHostSignIn, "the plain folder qualifies")
+
+        let other = base + "/other"
+        try manager.createDirectory(atPath: other, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(
+            atPath: other + "/.aviary-preview", withDestinationPath: target)
+        #expect(!scope(other + "/.aviary-preview").readsHostSignIn, "a link to the folder")
+
+        try manager.createSymbolicLink(atPath: base + "/linked-home", withDestinationPath: home)
+        #expect(!scope(base + "/linked-home/.aviary-preview").readsHostSignIn, "a linked home")
+
+        #expect(!scope(base + "/missing/.aviary-preview").readsHostSignIn, "a missing folder")
+    }
+
     /// Security negative test: a listing sees only its own scope's items. The real scope skips
     /// a test root's items and any `root-` name; a test scope skips the real items.
     @Test func eachScopeListsOnlyItsOwnItems() {

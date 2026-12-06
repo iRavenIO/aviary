@@ -1,5 +1,6 @@
 import AviaryAppCore
 import AviaryDesignSystem
+import AviaryKit
 import SwiftUI
 
 #if canImport(AppKit)

@@ -36,8 +36,72 @@ enum SecretInput {
         return Data(bytes)
     }
 
-    /// Asks on standard error with echo off, reads one line, and restores the terminal on
-    /// every path: a normal end, an error, and SIGINT, SIGTERM or SIGHUP.
+    /// The characters of a token: `A-Z`, `a-z`, `0-9`, `-` and `_`.
+    static func isTokenByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2D, 0x5F: true
+        default: false
+        }
+    }
+
+    /// A pasted secret from `fd` (C62). Empty lines before it are skipped, so a copy that starts
+    /// with a line break still works. When the first line holds only token characters, the
+    /// lines that follow at once (`ready` says more input is waiting) and hold only token
+    /// characters are joined to it, so a token the terminal wrapped is read whole. An empty line,
+    /// a line with any other character, or no more input ends it; such a line is dropped.
+    static func readPasted(
+        from fd: Int32, ready: (Int32) -> Bool = { SecretInput.inputWaiting($0) }
+    ) throws(SecretInputError) -> Data {
+        var line = try readLine(from: fd)
+        var skipped = 0
+        while isBlank(line) {
+            wipe(&line)
+            skipped += 1
+            // End of input or a run of empty lines with nothing after them.
+            guard skipped < 64, ready(fd) else { return Data() }
+            line = try readLine(from: fd)
+        }
+        guard line.allSatisfy(isTokenByte) else { return line }
+        var joined = line
+        wipe(&line)
+        while ready(fd) {
+            var next = try readLine(from: fd)
+            defer { wipe(&next) }
+            guard !next.isEmpty, next.allSatisfy(isTokenByte) else { break }
+            guard joined.count + next.count <= maximumBytes else {
+                wipe(&joined)
+                throw SecretInputError(message: "the secret is longer than \(maximumBytes) bytes.")
+            }
+            joined.append(next)
+        }
+        return joined
+    }
+
+    private static func isBlank(_ line: Data) -> Bool {
+        line.allSatisfy { $0 == 0x20 || $0 == 0x09 || $0 == 0x0D }
+    }
+
+    /// Whether more input waits on `fd` now or within a moment: the rest of one paste arrives
+    /// in the same burst. Not a limit on the person: the paste itself is never cut by time.
+    static func inputWaiting(_ fd: Int32) -> Bool {
+        var watched = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        while true {
+            let ready = poll(&watched, 1, 100)
+            if ready < 0 && errno == EINTR { continue }
+            return ready > 0 && watched.revents & Int16(POLLIN) != 0
+        }
+    }
+
+    static func wipe(_ data: inout Data) {
+        data.withUnsafeMutableBytes { buffer in
+            if let base = buffer.baseAddress { _ = memset_s(base, buffer.count, 0, buffer.count) }
+        }
+        data = Data()
+    }
+
+    /// Asks on standard error with echo off, reads the pasted secret, and restores the terminal
+    /// on every path: a normal end, an error, and SIGINT, SIGTERM or SIGHUP. `TCSANOW` keeps what
+    /// was pasted before the prompt showed.
     static func prompt(slot: String, from fd: Int32) throws(SecretInputError) -> Data {
         var original = termios()
         guard tcgetattr(fd, &original) == 0 else {
@@ -48,13 +112,13 @@ enum SecretInput {
         let guardian = TerminalGuard(descriptor: fd, original: original)
         guardian.arm()
         defer { guardian.restore() }
-        guard tcsetattr(fd, TCSAFLUSH, &quiet) == 0 else {
+        guard tcsetattr(fd, TCSANOW, &quiet) == 0 else {
             throw SecretInputError(message: "the terminal echo could not be turned off.")
         }
         let text = "Secret for \(slot) (not shown): "
         _ = text.withCString { Darwin.write(STDERR_FILENO, $0, strlen($0)) }
         defer { _ = Darwin.write(STDERR_FILENO, "\n", 1) }
-        return try readLine(from: fd)
+        return try readPasted(from: fd)
     }
 
     static func zero(_ bytes: inout [UInt8]) {

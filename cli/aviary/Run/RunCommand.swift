@@ -452,6 +452,50 @@ struct RunCommand: ContextCommand {
         return nil
     }
 
+    /// How one start request ended.
+    enum StartAttempt {
+        case started(StartedRun)
+        case failed(AviaryError)
+        case unknownFailure
+    }
+
+    /// Sends the start request once and shows its progress.
+    static func start(
+        _ request: StartRunRequest, connection: DaemonConnection, context: CLIContext
+    ) async -> StartAttempt {
+        let announced = Mutex(false)
+        // Styled: one spinner line that follows the daemon's steps. Plain: one line per step,
+        // as before.
+        let waiting = context.style.styled ? Waiting("Starting the run", context: context) : nil
+        do {
+            let started = try await connection.startRun(request) { progress in
+                // M1: the id comes with the first line, so a run whose starter went away can be
+                // found and stopped.
+                if let id = progress.runId, Self.firstTime(announced) {
+                    let shown = SafeText.clean(id, keepNewlines: false)
+                    let line =
+                        RunText.prefix + "run " + shown + " (stop it with: aviary stop " + shown
+                        + ")"
+                    if let waiting { waiting.note(line) } else { context.printError(line) }
+                }
+                let text = SafeText.clean(progress.text, keepNewlines: false)
+                if let waiting {
+                    waiting.update(text)
+                } else {
+                    context.printError(RunText.prefix + text)
+                }
+            }
+            waiting?.end()
+            return .started(started)
+        } catch let error as AviaryError {
+            waiting?.end()
+            return .failed(error)
+        } catch {
+            waiting?.end()
+            return .unknownFailure
+        }
+    }
+
     private func shown(_ text: String) -> String {
         "\"" + SafeText.clean(text, keepNewlines: false) + "\""
     }
@@ -486,35 +530,27 @@ struct RunCommand: ContextCommand {
         defer { connection.close() }
 
         let started: StartedRun
-        let announced = Mutex(false)
-        // Styled: one spinner line that follows the daemon's steps. Plain: one line per step,
-        // as before.
-        let waiting = context.style.styled ? Waiting("Starting the run", context: context) : nil
-        do {
-            started = try await connection.startRun(request) { progress in
-                // M1: the id comes with the first line, so a run whose starter went away can be
-                // found and stopped.
-                if let id = progress.runId, Self.firstTime(announced) {
-                    let shown = SafeText.clean(id, keepNewlines: false)
-                    let line =
-                        RunText.prefix + "run " + shown + " (stop it with: aviary stop " + shown
-                        + ")"
-                    if let waiting { waiting.note(line) } else { context.printError(line) }
-                }
-                let text = SafeText.clean(progress.text, keepNewlines: false)
-                if let waiting {
-                    waiting.update(text)
-                } else {
-                    context.printError(RunText.prefix + text)
-                }
+        var attempt = await Self.start(
+            request, connection: connection, context: context)
+        // C62: at a terminal only, a start without a sign-in offers one, then tries once more.
+        if case .failed(let error) = attempt, error.code == .credentialMissing,
+            services.atTerminal(services.standard), let offer = services.offerSignIn
+        {
+            context.result(.failure, SafeText.block(error.description, indent: "  "))
+            if await offer(request.agentId, connection, context) {
+                attempt = await Self.start(
+                    request, connection: connection, context: context)
+            } else {
+                return RunExit.status(for: error)
             }
-            waiting?.end()
-        } catch let error as AviaryError {
-            waiting?.end()
+        }
+        switch attempt {
+        case .started(let made):
+            started = made
+        case .failed(let error):
             context.result(.failure, SafeText.block(error.description, indent: "  "))
             return RunExit.status(for: error)
-        } catch {
-            waiting?.end()
+        case .unknownFailure:
             context.result(.failure, "the run could not start.")
             return ExitStatus.failure
         }

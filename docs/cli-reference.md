@@ -801,8 +801,9 @@ OVERVIEW: List the ways to sign in to an agent, and store the secret of one.
 
 Without --way at a terminal, the command lists the ways and asks which one to set up. When the way
 has a command that gets a token and you are at a terminal, the command runs in this terminal and
-its output is not read; then you paste the secret at a prompt that does not echo, or pipe it in on
-standard input. When the way links to a sign-in kept on this Mac, nothing is pasted: the daemon
+Aviary reads the token it prints and stores it. If no token is read, you paste it at a prompt that
+does not echo, or pipe it in on standard input; a pasted token may start with an empty line or be
+cut over lines. When the way links to a sign-in kept on this Mac, nothing is pasted: the daemon
 reads that sign-in at each run start and keeps no copy, and macOS may ask once to let Aviary read
 it. A run takes the way set with `aviary run --sign-in <way>`, else the one in the settings, else
 the one that holds a secret.

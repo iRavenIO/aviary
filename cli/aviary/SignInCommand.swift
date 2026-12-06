@@ -16,19 +16,19 @@ struct SignInServices: Sendable {
     var credential: CredentialServices
     /// Whether the person is at a terminal (standard input and output).
     var atTerminal: @Sendable () -> Bool
-    /// Runs `argv` with the person's own standard input, output and error, waits for it and
-    /// returns how it ended. Reads nothing from the program.
-    var runProgram: @Sendable (_ argv: [String]) -> HostProgramOutcome
+    /// Runs the setup command `argv` in a pseudo terminal, copies its output to the person's
+    /// terminal and reads the token that starts with `tokenPrefix` (C62). Called only at a
+    /// terminal.
+    var capture: @Sendable (_ argv: [String], _ tokenPrefix: String) async -> HostCaptureOutcome
     /// Shows the rows as an arrow-key menu and returns the person's choice, or nil when the
     /// terminal cannot be put in raw mode (the typed prompt is used then).
     var choose: @Sendable (_ rows: [String]) -> ChoiceMenuResult?
 
     static func live(context: CLIContext) -> SignInServices {
-        let environment = context.environment
-        return SignInServices(
+        SignInServices(
             credential: .live(context: context),
             atTerminal: { isatty(STDIN_FILENO) != 0 && isatty(STDOUT_FILENO) != 0 },
-            runProgram: { HostProgram.run($0, path: environment["PATH"]) },
+            capture: SignInCapture.live(context: context),
             choose: { Forms.choose(SignInCommand.wayQuestion, titles: $0, context: context) })
     }
 }
@@ -74,8 +74,9 @@ struct SignInCommand: ContextCommand {
         discussion: """
             Without --way at a terminal, the command lists the ways and asks which one to set \
             up. When the way has a command that gets a token and you are at a terminal, the \
-            command runs in this terminal and its output is not read; then you paste the secret at a prompt that \
-            does not echo, or pipe it in on standard input. When the way links to a sign-in \
+            command runs in this terminal and Aviary reads the token it prints and stores it. \
+            If no token is read, you paste it at a prompt that does not echo, or pipe it in on \
+            standard input; a pasted token may start with an empty line or be cut over lines. When the way links to a sign-in \
             kept on this Mac, nothing is pasted: the daemon reads that sign-in at each run \
             start and keeps no copy, and macOS may ask once to let Aviary read it. A run takes the way set with \
             `aviary run --sign-in <way>`, else the one in the settings, else the one that \
@@ -146,6 +147,58 @@ struct SignInCommand: ContextCommand {
             context: context)
         guard let connection = made else { return status }
         defer { connection.close() }
+        return await signIn(connection: connection, in: context, services: services)
+    }
+
+    /// The question `aviary run` asks when the agent has no sign-in (C62).
+    static func offerQuestion(agent: String) -> String {
+        "\(ImageText.safe(agent)) has no sign-in. Sign in now?"
+    }
+
+    /// C62: offered by `aviary run` at a terminal when the run start found no sign-in. Asks
+    /// with `ask`; on yes runs the sign-in of `agent` on the run's `connection`. True only when a
+    /// way was stored or linked.
+    static func offer(
+        agent: String, connection: DaemonConnection, context: CLIContext,
+        services: SignInServices, ask: (String) -> Bool
+    ) async -> Bool {
+        guard RunCommand.isSignInForm(agent), ask(offerQuestion(agent: agent)) else {
+            return false
+        }
+        return await signIn(
+            agent: agent, connection: connection, context: context, services: services)
+            == ExitStatus.valid
+    }
+
+    /// The sign-in flow of `agent` on a connection that is already open: the ways, the choice
+    /// and the store, as `aviary sign-in --agent <agent>`. Returns its exit status.
+    static func signIn(
+        agent: String, connection: DaemonConnection, context: CLIContext,
+        services: SignInServices
+    ) async -> Int32 {
+        guard RunCommand.isSignInForm(agent),
+            let command = try? SignInCommand.parse(["--agent", agent])
+        else { return ExitStatus.usage }
+        return await command.signIn(connection: connection, in: context, services: services)
+    }
+
+    /// Asks the question of `offer` at the terminal: a Yes and No menu with Yes first, else a
+    /// typed `[Y/n]` line. Enter on the typed line means yes.
+    static func askYes(_ question: String, context: CLIContext) -> Bool {
+        if let result = Forms.choose(
+            question, titles: ["Yes, sign in now", "No"], selected: 0, context: context)
+        {
+            return result == .picked(0)
+        }
+        context.writeError(question + " [Y/n] ")
+        guard let answer = context.readLine() else { return false }
+        let word = answer.trimmingCharacters(in: .whitespaces).lowercased()
+        return word.isEmpty || word == "y" || word == "yes"
+    }
+
+    private func signIn(
+        connection: DaemonConnection, in context: CLIContext, services: SignInServices
+    ) async -> Int32 {
         let reply: SignInWaysReply
         do {
             reply = try await connection.signInWays(SignInWaysRequest(agentId: agent))
@@ -215,22 +268,39 @@ struct SignInCommand: ContextCommand {
             return await link(chosen, connection: connection, in: context)
         }
         // Only at a terminal: a piped secret must not reach the command's standard input.
-        if case .hostCommand(let argv, _) = chosen.setup, services.atTerminal() {
-            context.print("Running: " + argv.map(ImageText.safe).joined(separator: " "))
-            switch services.runProgram(argv) {
-            case .exited(0): break
-            case .exited(let code):
-                context.printError(
-                    RunText.prefix + "the command ended with status \(code). You can still paste "
-                        + "the secret.")
-            case .notFound:
-                context.printError(
-                    RunText.prefix + "the program \(ImageText.safe(argv.first ?? "")) was not "
-                        + "found on PATH. You can still paste the secret.")
-            case .failedToStart:
-                context.printError(
-                    RunText.prefix + "the command could not be started. You can still paste "
-                        + "the secret.")
+        var tokenPrefix: String?
+        if case .hostCommand(let argv, let prefix) = chosen.setup {
+            tokenPrefix = prefix
+            if services.atTerminal() {
+                context.print("Running: " + argv.map(ImageText.safe).joined(separator: " "))
+                switch await services.capture(argv, prefix) {
+                case .token(var token):
+                    defer { CredentialCommand.Set.wipe(&token) }
+                    guard Self.isWholeToken(token, prefix: prefix) else {
+                        return usage(Self.cutTokenText, context)
+                    }
+                    return await save(chosen, secret: &token, connection: connection, in: context)
+                case .exited(0):
+                    context.printError(
+                        RunText.prefix + "the command printed no token Aviary could read. You can "
+                            + "still paste the secret.")
+                case .exited(let code):
+                    context.printError(
+                        RunText.prefix + "the command ended with status \(code). You can still "
+                            + "paste the secret.")
+                case .exitedWithToken(let code):
+                    context.printError(
+                        RunText.prefix + "the command ended with status \(code), so its token "
+                            + "was not stored. You can still paste the secret.")
+                case .notFound:
+                    context.printError(
+                        RunText.prefix + "the program \(ImageText.safe(argv.first ?? "")) was not "
+                            + "found on PATH. You can still paste the secret.")
+                case .failedToStart:
+                    context.printError(
+                        RunText.prefix + "the command could not be started. You can still paste "
+                            + "the secret.")
+                }
             }
         }
         var secret: Data
@@ -244,6 +314,32 @@ struct SignInCommand: ContextCommand {
         guard !secret.isEmpty else {
             return usage("the secret is empty; nothing was stored.", context)
         }
+        if let tokenPrefix, !Self.isWholeToken(secret, prefix: tokenPrefix) {
+            return usage(Self.cutTokenText, context)
+        }
+        return await save(chosen, secret: &secret, connection: connection, in: context)
+    }
+
+    /// What a token that is cut or holds other characters prints. Never the token.
+    static let cutTokenText =
+        "the secret is not a whole token of this way; nothing was stored. Copy the whole token "
+        + "and paste it again."
+
+    /// The format check of a token of a setup command: the way's prefix, then only the token's
+    /// characters (`A-Z`, `a-z`, `0-9`, `-`, `_`), at least as many as the reader asks for.
+    static func isWholeToken(_ token: Data, prefix: String) -> Bool {
+        let head = Array(prefix.utf8)
+        guard !head.isEmpty, token.count >= head.count + SignInTokenReader.minimumAfterPrefix,
+            token.count <= SignInTokenReader.capacity, token.starts(with: head)
+        else { return false }
+        return token.allSatisfy(SecretInput.isTokenByte)
+    }
+
+    /// Stores `secret` under the way's slot, header, format and hosts, and wipes it.
+    private func save(
+        _ chosen: SignInWay, secret: inout Data, connection: DaemonConnection,
+        in context: CLIContext
+    ) async -> Int32 {
         let request = SetCredentialRequest(
             slot: chosen.slot, label: chosen.title, kind: .header, header: chosen.header,
             format: chosen.format, hosts: chosen.hosts, placeholderPrefix: nil)

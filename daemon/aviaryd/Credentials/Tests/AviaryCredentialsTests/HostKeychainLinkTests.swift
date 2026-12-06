@@ -160,7 +160,7 @@ func claudeItem(
             (
                 .failure(.unavailable), .withoutPrompt,
                 "This Aviary uses a test folder, so it does not read the Claude Code sign-in of "
-                    + "this Mac."
+                    + "this Mac. Sign in with a token instead: aviary sign-in."
             ),
             (
                 .success("not json \(refreshMarker)"), .withoutPrompt,

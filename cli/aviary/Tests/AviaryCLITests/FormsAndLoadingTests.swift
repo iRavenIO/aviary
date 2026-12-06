@@ -149,7 +149,7 @@ extension RunWorld {
             credential: CredentialServices(
                 launcher: launcher(), readSecret: { _ throws(SecretInputError) in secret }),
             atTerminal: { context.interactive },
-            runProgram: { _ in .exited(0) },
+            capture: { _, _ in .exited(0) },
             choose: { Forms.choose(SignInCommand.wayQuestion, titles: $0, context: context) })
         return await command.perform(in: context, services: services)
     }

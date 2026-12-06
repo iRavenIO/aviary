@@ -17,6 +17,14 @@ struct RunServices: Sendable {
     var atTerminal: @Sendable (StandardDescriptors) -> Bool = {
         isatty($0.input) == 1 && isatty($0.output) == 1
     }
+    /// C62: called at a terminal when the run start failed with `credentialMissing`. Asks the
+    /// person and runs the sign-in of the agent on the same connection; true when a way was
+    /// stored. Nil: nothing is offered.
+    var offerSignIn:
+        (
+            @Sendable (_ agent: String, _ connection: DaemonConnection, _ context: CLIContext) async
+                -> Bool
+        )? = nil
 
     static func live(context: CLIContext) -> RunServices {
         RunServices(
@@ -26,7 +34,13 @@ struct RunServices: Sendable {
             standard: .process,
             signals: { SystemSignalSource() },
             clock: { Date() },
-            exitWait: 2)
+            exitWait: 2,
+            offerSignIn: { agent, connection, context in
+                await SignInCommand.offer(
+                    agent: agent, connection: connection, context: context,
+                    services: .live(context: context),
+                    ask: { SignInCommand.askYes($0, context: context) })
+            })
     }
 }
 

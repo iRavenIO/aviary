@@ -303,14 +303,16 @@ enum LiveServeServices {
                 dataFolder: setup.folder.root.path),
             database: database)
 
-        let keychainScope = KeychainScope(root: setup.configRoot.path, realRoot: realConfigRoot())
+        let keychainScope = KeychainScope(
+            root: setup.configRoot.path, realRoot: realConfigRoot(),
+            previewRoot: realPreviewRoot())
         let credentials = CredentialStore(
             database: database, secrets: KeychainSecretStore(scope: keychainScope))
-        // Ruling G5 (premium plan): only a daemon on the real root reads the sign-in another
-        // program keeps on this Mac; a daemon on a test folder never does.
+        // Ruling G5 (premium plan) and C63: only a daemon on the real root or on exactly the
+        // preview root reads the sign-in another program keeps on this Mac; a daemon on a test
+        // folder never does.
         let hostKeychain = HostKeychainLinks(
-            reader: keychainScope.isReal
-                ? SecurityHostKeychainReader() : RefusingHostKeychainReader())
+            reader: Self.hostKeychainReader(for: keychainScope))
         // Task 15: the gateways of runs, also the target of the Allow push (ruling G1).
         let runGateways = live.runGateways(credentials: credentials, links: hostKeychain)
 
@@ -616,6 +618,23 @@ enum LiveServeServices {
         services.goldenImages = goldenImages
         return services
     }
+}
+
+extension LiveServeServices {
+    /// The reader of the sign-in other programs keep on this Mac: the Keychain only when the
+    /// scope says so (`KeychainScope.readsHostSignIn`), otherwise a reader that refuses.
+    static func hostKeychainReader(for scope: KeychainScope) -> any HostKeychainReading {
+        scope.readsHostSignIn ? SecurityHostKeychainReader() : RefusingHostKeychainReader()
+    }
+}
+
+/// C63: `<real home>/.aviary-preview`, the root the preview build uses, from the user database
+/// like `realConfigRoot()`. With no entry it names no folder, so no root matches it.
+func realPreviewRoot() -> String {
+    guard let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir else {
+        return "/nonexistent/aviary-no-home-folder/.aviary-preview"
+    }
+    return String(cString: directory) + "/.aviary-preview"
 }
 
 /// Ruling G19, A-5: deletes the Keychain items that have no row in `credentials`, once at start.

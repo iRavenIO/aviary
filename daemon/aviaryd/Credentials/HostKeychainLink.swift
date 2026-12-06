@@ -97,7 +97,8 @@ public enum HostKeychainReadFailure: Error, Sendable, Equatable {
     case notFound
     /// macOS refused (the person said no, the Keychain is locked, or another status).
     case refused
-    /// This daemon does not read items of this Mac (a daemon on a test folder).
+    /// This daemon does not read items of this Mac (a daemon on a test folder; see
+    /// `KeychainScope.readsHostSignIn`).
     case unavailable
 }
 
@@ -200,7 +201,8 @@ private struct LoginKeychain: LoginKeychainOpening {
     }
 }
 
-/// The reader of a daemon that may not read items of this Mac: a daemon on a test folder.
+/// The reader of a daemon that may not read items of this Mac: a daemon on any root but the real
+/// root and the exact preview root (`KeychainScope.readsHostSignIn`, C63).
 public struct RefusingHostKeychainReader: HostKeychainReading {
     public init() {}
 
@@ -294,7 +296,7 @@ public enum HostKeychainLink {
         AviaryError(
             .invalidState,
             message: "This Aviary uses a test folder, so it does not read the \(source.program) "
-                + "sign-in of this Mac.")
+                + "sign-in of this Mac. Sign in with a token instead: aviary sign-in.")
     }
 
     public static func malformed(_ source: HostKeychainSource) -> AviaryError {

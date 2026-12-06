@@ -23,7 +23,7 @@ extension RunWorld {
     func signIn(
         _ arguments: [String], input: Result<Data, SecretInputError> = .success(Data()),
         answers: [String] = [], atTerminal: Bool = true,
-        program: HostProgramOutcome = .exited(0), ran: Ran = Ran(),
+        program: HostCaptureOutcome = .exited(0), ran: Ran = Ran(),
         menu: ChoiceMenuResult? = nil, rows: Rows = Rows()
     ) async throws -> Int32 {
         let command = try #require(
@@ -36,7 +36,7 @@ extension RunWorld {
                 launcher: launcher(),
                 readSecret: { _ throws(SecretInputError) in try input.get() }),
             atTerminal: { atTerminal },
-            runProgram: { argv in
+            capture: { argv, _ in
                 ran.argvs.withLock { $0.append(argv) }
                 return program
             },
@@ -56,6 +56,8 @@ extension RunWorld {
 
 @Suite(.serialized) struct SignInCommandTests {
     static let secret = Data("sk-ant-SECRET-0123456789".utf8)
+    /// A whole token of the oauth way: its prefix, then token characters only.
+    static let token = Data("sk-ant-oat01-SECRET0123456789abcdefABCDEF_-xyz".utf8)
 
     static let apiKey = SignInWay(
         credential: "anthropic", id: "api-key", title: "API key",
@@ -145,10 +147,10 @@ extension RunWorld {
         let ran = Ran()
         #expect(
             try await world.signIn(
-                [], input: .success(Self.secret), answers: ["oauth"], ran: ran) == 0)
+                [], input: .success(Self.token), answers: ["oauth"], ran: ran) == 0)
         #expect(ran.argvs.withLock { $0 } == [["claude", "setup-token", "--x"]])
         let stored = try #require(sets(world).first)
-        #expect(stored.secret == Self.secret)
+        #expect(stored.secret == Self.token)
         #expect(stored.request.slot == "anthropic-oauth")
         #expect(stored.request.header == "authorization")
         #expect(stored.request.format == "Bearer {secret}")
@@ -170,12 +172,12 @@ extension RunWorld {
         let ran = Ran()
         #expect(
             try await world.signIn(
-                ["--way", "oauth"], input: .success(Self.secret), atTerminal: false, ran: ran)
+                ["--way", "oauth"], input: .success(Self.token), atTerminal: false, ran: ran)
                 == 0)
         #expect(ran.argvs.withLock { $0.isEmpty })
         #expect(!world.stdout.contains("Running:"))
         let stored = try #require(sets(world).first)
-        #expect(stored.secret == Self.secret)
+        #expect(stored.secret == Self.token)
         #expect(stored.request.slot == "anthropic-oauth")
     }
 
@@ -183,7 +185,7 @@ extension RunWorld {
         let world = try makeWorld()
         #expect(
             try await world.signIn(
-                ["--way", "oauth"], input: .success(Self.secret), program: .notFound) == 0)
+                ["--way", "oauth"], input: .success(Self.token), program: .notFound) == 0)
         #expect(world.stderr.contains("was not found on PATH"))
         #expect(sets(world).count == 1)
     }
@@ -192,7 +194,7 @@ extension RunWorld {
         let world = try makeWorld()
         #expect(
             try await world.signIn(
-                ["--way", "oauth"], input: .success(Self.secret), program: .exited(3)) == 0)
+                ["--way", "oauth"], input: .success(Self.token), program: .exited(3)) == 0)
         #expect(world.stderr.contains("status 3"))
         #expect(sets(world).count == 1)
     }
@@ -270,7 +272,7 @@ extension RunWorld {
                     return Self.secret
                 }),
             atTerminal: { true },
-            runProgram: { argv in
+            capture: { argv, _ in
                 ran.argvs.withLock { $0.append(argv) }
                 return .exited(0)
             },
@@ -329,6 +331,159 @@ extension RunWorld {
         #expect(!world.stdout.contains("Aviary now uses"))
         #expect(asked(world).last?.link == "claude-code-mac")
         #expect(sets(world).isEmpty)
+    }
+
+    // MARK: Capturing the token (C62)
+
+    private func noTokenShown(_ world: RunWorld) {
+        let shown = Data((world.stdout + world.stderr).utf8)
+        #expect(shown.range(of: Self.token) == nil)
+        #expect(shown.range(of: Data("SECRET0123456789".utf8)) == nil)
+    }
+
+    @Test func aCapturedTokenIsStoredWithoutAPaste() async throws {
+        let world = try makeWorld()
+        let read = Mutex(0)
+        let command = try #require(
+            try AviaryCommand.parseAsRoot(["sign-in", "--way", "oauth"]) as? SignInCommand)
+        let services = SignInServices(
+            credential: CredentialServices(
+                launcher: world.launcher(),
+                readSecret: { _ throws(SecretInputError) in
+                    read.withLock { $0 += 1 }
+                    return Self.secret
+                }),
+            atTerminal: { true },
+            capture: { argv, prefix in
+                #expect(argv == ["claude", "setup-token", "--x"])
+                #expect(prefix == "sk-ant-oat")
+                return .token(Self.token)
+            },
+            choose: { _ in nil })
+        #expect(await command.perform(in: world.context, services: services) == 0)
+        #expect(read.withLock { $0 } == 0)
+        let stored = try #require(sets(world).first)
+        #expect(sets(world).count == 1)
+        #expect(stored.secret == Self.token)
+        #expect(stored.request.slot == "anthropic-oauth")
+        noTokenShown(world)
+    }
+
+    /// Security negative test: a token with a status other than 0 is not stored, and the paste
+    /// that follows is the one stored; no token text is printed.
+    @Test func aTokenWithAFailingStatusIsNotStored() async throws {
+        let world = try makeWorld()
+        #expect(
+            try await world.signIn(
+                ["--way", "oauth"], input: .success(Data()), program: .exitedWithToken(1)) == 64)
+        #expect(sets(world).isEmpty)
+        #expect(world.stderr.contains("status 1, so its token was not stored"))
+        noTokenShown(world)
+    }
+
+    /// Security negative test: a cut token, captured or pasted, fails the format check and
+    /// stores nothing; the error holds no token text.
+    @Test func aCutTokenStoresNothing() async throws {
+        let cut = Data(Self.token.prefix(18))
+        let pasted = try makeWorld()
+        #expect(
+            try await pasted.signIn(
+                ["--way", "oauth"], input: .success(cut), program: .exited(0)) == 64)
+        #expect(sets(pasted).isEmpty)
+        #expect(pasted.stderr.contains("not a whole token"))
+        #expect(Data((pasted.stdout + pasted.stderr).utf8).range(of: cut) == nil)
+
+        let captured = try makeWorld()
+        #expect(
+            try await captured.signIn(["--way", "oauth"], program: .token(cut)) == 64)
+        #expect(sets(captured).isEmpty)
+        #expect(Data((captured.stdout + captured.stderr).utf8).range(of: cut) == nil)
+
+        var spaced = Self.token
+        spaced.insert(0x20, at: 30)
+        let other = try makeWorld()
+        #expect(try await other.signIn(["--way", "oauth"], input: .success(spaced)) == 64)
+        #expect(sets(other).isEmpty)
+    }
+
+    @Test func theFormatCheck() {
+        let prefix = "sk-ant-oat"
+        #expect(SignInCommand.isWholeToken(Self.token, prefix: prefix))
+        #expect(!SignInCommand.isWholeToken(Self.token, prefix: ""))
+        #expect(!SignInCommand.isWholeToken(Data("sk-ant-oat01-short".utf8), prefix: prefix))
+        #expect(
+            !SignInCommand.isWholeToken(
+                Data(("x" + String(repeating: "a", count: 40)).utf8), prefix: prefix))
+        #expect(!SignInCommand.isWholeToken(Self.token + Data("\n".utf8), prefix: prefix))
+        #expect(!SignInCommand.isWholeToken(Self.token + Data("=".utf8), prefix: prefix))
+    }
+
+    @Test func theCapturedOutcomePrintsNoToken() {
+        let outcome = HostCaptureOutcome.token(Self.token)
+        var dumped = ""
+        dump(outcome, to: &dumped)
+        for text in ["\(outcome)", String(reflecting: outcome), dumped] {
+            #expect(!text.contains("SECRET0123456789"))
+        }
+    }
+
+    // MARK: A robust paste (C62)
+
+    private func pasted(_ text: String) -> Data? {
+        let pair = Pair.pipePair()
+        defer { close(pair.a) }
+        _ = Data(text.utf8).withUnsafeBytes { write(pair.b, $0.baseAddress, $0.count) }
+        close(pair.b)
+        // A pipe with all its bytes written: more input waits until its end.
+        return try? SecretInput.readPasted(from: pair.a, ready: { _ in true })
+    }
+
+    @Test func aPasteSkipsLeadingEmptyLinesAndJoinsAWrappedToken() {
+        let token = String(decoding: Self.token, as: UTF8.self)
+        let head = String(token.prefix(20))
+        let tail = String(token.dropFirst(20))
+        #expect(pasted("\n" + token + "\n") == Self.token)
+        #expect(pasted("\r\n \n\n" + token + "\r\n") == Self.token)
+        #expect(pasted(head + "\n" + tail + "\n") == Self.token)
+        #expect(pasted("\n" + head + "\r\n" + tail) == Self.token)
+        // An empty line or a line with other characters ends the token.
+        #expect(pasted(head + "\n\n" + tail + "\n") == Data(head.utf8))
+        #expect(pasted(head + "\nnot part of it\n") == Data(head.utf8))
+        // A secret with other characters is one line, as before.
+        #expect(pasted("a b=c\nmore\n") == Data("a b=c".utf8))
+        #expect(pasted("") == Data())
+        #expect(pasted("\n\n") == Data())
+    }
+
+    /// Security negative test: a token pasted before the prompt turned echo off is kept
+    /// (`TCSANOW`, not `TCSAFLUSH`), read whole with its leading line break and its wrap, and the
+    /// prompt prints none of it.
+    @Test func aTokenPastedBeforeThePromptIsReadWhole() async throws {
+        let terminal = Pair.pty()
+        defer {
+            close(terminal.a)
+            close(terminal.b)
+        }
+        let token = String(decoding: Self.token, as: UTF8.self)
+        let typed = "\n" + token.prefix(20) + "\n" + token.dropFirst(20) + "\n"
+        _ = typed.withCString { write(terminal.a, $0, strlen($0)) }
+        // Read the echo back, so a prompt that flushes does not wait for it to drain.
+        _ = fcntl(terminal.a, F_SETFL, fcntl(terminal.a, F_GETFL) | O_NONBLOCK)
+        var echoed = [UInt8](repeating: 0, count: 4096)
+        while read(terminal.a, &echoed, echoed.count) > 0 {}
+        let slave = terminal.b
+        let task = Task.detached { try SecretInput.prompt(slot: "demo", from: slave) }
+        // Once echo is off, an empty line follows, so a prompt that dropped the paste ends with
+        // nothing instead of waiting. Bounded by steps, not by a limit on the run.
+        for _ in 0..<500 {
+            var now = termios()
+            tcgetattr(slave, &now)
+            if now.c_lflag & tcflag_t(ECHO) == 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        _ = "\n".withCString { write(terminal.a, $0, strlen($0)) }
+        let got = try await task.value
+        #expect(got == Self.token)
     }
 
     @Test func hostProgramResolutionNeverUsesAShell() throws {
