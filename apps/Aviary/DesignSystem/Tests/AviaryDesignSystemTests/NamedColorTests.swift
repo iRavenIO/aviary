@@ -40,7 +40,7 @@ import Testing
         let names = Set(Tokens.allColors.map(\.name))
         let wanted =
             [
-                "glow", "edge", "edgeFaint", "sidebarTint", "rowHover", "selection", "fieldBorder",
+                "glow", "edge", "edgeFaint", "rowHover", "selection", "fieldBorder",
                 "focusRing",
             ]
             + CategoryTint.allCases.map(\.tokenName) + (0...4).map { "effortLevel\($0)" }

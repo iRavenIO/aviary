@@ -133,7 +133,9 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
 
     /// The page as the window draws it with the sidebar open: the sidebar, then the Runs page
     /// with the run list, the run's tab and the session panel.
-    private func window(tab: TraceTab) async throws -> some View {
+    /// With `inline` false the page is laid out as the app does it (task G-6): the session panel
+    /// goes into the Runs page's right panel and the run list is open beside it.
+    private func window(tab: TraceTab, inline: Bool = true) async throws -> some View {
         let model = try await ModelFixture.model(runs: ModelFixture.sampleRuns)
         let run = try #require(model.visibleRuns.first)
         model.selectedRunID = run.id
@@ -158,10 +160,11 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
             client: GrowthSettingsClient())
         await settingsTab.load()
         let page = RunsPage(
-            model: model, now: { ModelFixture.now }, rightPanelShown: .constant(false),
+            model: model, now: { ModelFixture.now }, runListShown: .constant(true),
+            rightPanelShown: .constant(!inline),
             traceBuilder: { run in
                 RunTracePage(
-                    run: run, now: ModelFixture.now, showsPanel: true,
+                    run: run, now: ModelFixture.now, showsPanel: inline,
                     timeline: RunTimelineModel(sharing: feed, runActive: true),
                     network: RunNetworkModel(client: client, sharing: feed, runActive: true),
                     feed: feed, settings: settings, tab: .constant(tab),
@@ -174,8 +177,9 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
         }
     }
 
+    @discardableResult
     private func render(_ view: some View, name: String, scheme: ColorScheme, size: CGSize)
-        throws
+        async throws -> NSView
     {
         // An AppKit host, not `ImageRenderer`: the scroll views of the page draw only there,
         // and the static layout of the other pictures would let the tab bar push the page wide.
@@ -184,6 +188,10 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
                 .environment(\.colorScheme, scheme))
         host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        // The run's page puts its session panel into the right panel on its first change; a
+        // few turns of the main actor let that land before the picture is taken.
+        for _ in 0..<5 { await Task.yield() }
         host.layoutSubtreeIfNeeded()
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -195,25 +203,67 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
         try png.write(
             to: Self.renderDirectory.appendingPathComponent(
                 "\(name)-\(scheme == .dark ? "dark" : "light").png"))
+        return host
+    }
+
+    /// The scroll views of a view tree.
+    private func scrollViews(in view: NSView) -> [NSScrollView] {
+        let own = (view as? NSScrollView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
+    /// Task G-6: at the least window with the run list and the right panel both asked for, the
+    /// side opened last stays and the run keeps its least width; a wide window keeps both.
+    @Test func runKeepsItsLeastWidthWithBothSides() {
+        let row = Self.minimum.width - Tokens.Sidebar.width - 2 * Tokens.Spacing.contentPadding
+        for keep in [ShellSide.runList, .trailing] {
+            let shown = RunsLayout.shownSides(width: row, list: true, panel: true, keep: keep)
+            #expect(shown.list != shown.panel)
+            #expect(shown.list == (keep == .runList))
+            let sides =
+                (shown.list ? RunsLayout.listWidth(row: row, panel: shown.panel) + 1 : 0)
+                + (shown.panel ? Tokens.Panel.width + 1 : 0)
+            #expect(row - sides >= RunsLayout.leastRunWidth)
+        }
+        let wideRow = Self.wide.width - Tokens.Sidebar.width - 2 * Tokens.Spacing.contentPadding
+        let wide = RunsLayout.shownSides(width: wideRow, list: true, panel: true, keep: .trailing)
+        #expect(wide.list && wide.panel)
+        let one = RunsLayout.shownSides(width: row, list: true, panel: false, keep: .trailing)
+        #expect(one.list && !one.panel)
+    }
+
+    /// Task G-6: the picture of the run page at 1024 by 680 with the run list and the right
+    /// panel both asked for. No tall scroll view of the page scrolls sideways.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func bothSidesAtTheLeastSize(scheme: ColorScheme) async throws {
+        let host = try await render(
+            try await window(tab: .context, inline: false),
+            name: "run-page-growth-both-sides-1024", scheme: scheme, size: Self.minimum)
+        for scroll in scrollViews(in: host) where scroll.frame.height > 120 {
+            let document = scroll.documentView?.frame.width ?? 0
+            #expect(
+                document <= scroll.contentView.bounds.width + 1,
+                "a scroll view \(scroll.frame) is \(document) wide")
+        }
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func contextAtTheLeastSize(scheme: ColorScheme) async throws {
-        try render(
+        try await render(
             try await window(tab: .context), name: "run-page-growth-context-1024",
             scheme: scheme, size: Self.minimum)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func contextWide(scheme: ColorScheme) async throws {
-        try render(
+        try await render(
             try await window(tab: .context), name: "run-page-growth-context-1600",
             scheme: scheme, size: Self.wide)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func settingsAtTheLeastSize(scheme: ColorScheme) async throws {
-        try render(
+        try await render(
             try await window(tab: .settings), name: "run-page-growth-settings-1024",
             scheme: scheme, size: Self.minimum)
     }

@@ -179,7 +179,7 @@ import Testing
         // (fill, the surface under it)
         let layers = [
             ("rowHover", "bgCard"), ("rowHover", "bgWindow"), ("selection", "bgSidebar"),
-            ("selection", "bgWindow"), ("sidebarTint", "bgSidebar"), ("glow", "bgWindow"),
+            ("selection", "bgWindow"), ("glow", "bgWindow"),
         ]
         for appearance in ["dark", "light"] {
             for (fillName, groundName) in layers {

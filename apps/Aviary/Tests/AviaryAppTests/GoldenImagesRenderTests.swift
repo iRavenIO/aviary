@@ -86,6 +86,51 @@ import Testing
         try render(ImagesPage(model: model), name: "golden-many", scheme: scheme, height: 1800)
     }
 
+    /// Task G-6: with many golden images the page is taller than the least window (680 pt).
+    /// Hosted in AppKit at that size it scrolls inside itself, up and down only, so no row is
+    /// cut at the bottom.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func manyScrollsAtTheLeastHeight(scheme: ColorScheme) async throws {
+        let model = try await model(
+            (1...6).map { Self.image($0, tag: "python", version: "v0.1.\($0)") })
+        let size = CGSize(width: Self.minimumPageWidth, height: Tokens.Window.minimumHeight)
+        let host = NSHostingView(
+            rootView: ImagesPage(model: model).frame(width: size.width, height: size.height)
+                .environment(\.colorScheme, scheme))
+        host.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        // The page's `ViewThatFits` took its scroll view: one as large as the page, with a
+        // vertical scroller. SwiftUI keeps its own document size, so the rows below the fold
+        // are shown by the tall picture of `manyAtTheLeastWidth`.
+        let page = scrollViews(in: host).first { $0.frame.size == size }
+        #expect(page?.hasVerticalScroller == true, "the page does not scroll inside itself")
+        #expect(page?.hasHorizontalScroller != true)
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        try FileManager.default.createDirectory(
+            at: Self.renderDirectory, withIntermediateDirectories: true)
+        try png.write(
+            to: Self.renderDirectory.appendingPathComponent(
+                "golden-many-680-\(scheme == .dark ? "dark" : "light").png"))
+    }
+
+    /// Task G-6: the same page at the least window's width, tall enough for every row.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func manyAtTheLeastWidth(scheme: ColorScheme) async throws {
+        let model = try await model(
+            (1...6).map { Self.image($0, tag: "python", version: "v0.1.\($0)") })
+        try render(
+            ImagesPage(model: model), name: "golden-many-1024", scheme: scheme,
+            width: Self.minimumPageWidth, height: 1800)
+    }
+
+    private func scrollViews(in view: NSView) -> [NSScrollView] {
+        let own = (view as? NSScrollView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { scrollViews(in: $0) }
+    }
+
     /// The owner's test found pages that break on a long value: the tag and path are cut in
     /// the middle and the buttons keep their place at the window's minimum width.
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])

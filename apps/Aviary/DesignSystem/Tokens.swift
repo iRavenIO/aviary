@@ -644,10 +644,6 @@ public enum Tokens {
             usedFor: "The bottom of the card's edge gradient",
             darkAlpha: 0.03, lightAlpha: 0.02),
         ColorToken(
-            name: "sidebarTint", dark: "#000000", light: "#F4F3F8",
-            usedFor: "Laid over the sidebar's material so it reads as Aviary's sidebar",
-            darkAlpha: 0.28, lightAlpha: 0.55),
-        ColorToken(
             name: "rowHover", dark: "#FFFFFF", light: "#000000",
             usedFor: "A row of a card or list under the pointer",
             darkAlpha: 0.09, lightAlpha: 0.06),

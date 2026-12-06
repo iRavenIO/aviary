@@ -74,7 +74,6 @@ private let fixtureFrame:
         ("glow", "#6335C4", 0.30, "#5B2FC2", 0.07),
         ("edge", "#FFFFFF", 0.12, "#000000", 0.06),
         ("edgeFaint", "#FFFFFF", 0.03, "#000000", 0.02),
-        ("sidebarTint", "#000000", 0.28, "#F4F3F8", 0.55),
         ("rowHover", "#FFFFFF", 0.09, "#000000", 0.06),
         ("selection", "#FFFFFF", 0.10, "#E7E1FA", 1),
         ("fieldBorder", "#6A7394", 1, "#86839A", 1),

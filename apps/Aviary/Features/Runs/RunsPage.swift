@@ -24,6 +24,10 @@ struct RunsPage: View {
     @Binding var rightPanelShown: Bool
     /// What the right panel shows: the open run's page puts its session panel here.
     @State private var rightPanel = RightPanelSlot()
+    /// The side that stays when the row is too narrow for both (task G-6): the one opened last.
+    @State private var narrowKeeps: ShellSide = .trailing
+    /// Whether the row is wide enough for the run list, the run and the right panel.
+    @State private var fitsBothSides = true
 
     init(
         model: AppModel, now: @escaping () -> Date = { Date() },
@@ -63,34 +67,27 @@ struct RunsPage: View {
                     .avStyle("caption")
                     .foregroundStyle(Color.av.errorWord)
             }
-            HStack(alignment: .top, spacing: 0) {
-                if runListShown {
-                    listColumn
-                        .shellPanelWidth(.runList)
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                    columnSeparator
-                }
-                // Task G-3: the run takes what the columns leave, never more; its tabs scroll or
-                // wrap inside it, so a long value cannot push it under the right panel.
-                runArea
-                    .padding(.leading, runListShown ? Tokens.Spacing.l : 0)
-                    .frame(
-                        minWidth: 0, maxWidth: .infinity, maxHeight: .infinity,
-                        alignment: .topLeading
-                    )
-                    .clipped()
-                if rightPanelShown {
-                    columnSeparator
-                    // The panel's content pads itself.
-                    ShellRightPanel(slot: rightPanel)
-                        .shellPanelWidth(.trailing)
-                }
+            GeometryReader { geometry in
+                columns(width: geometry.size.width)
+                    .onChange(of: geometry.size.width >= RunsLayout.bothSidesWidth, initial: true) {
+                        _, fits in
+                        fitsBothSides = fits
+                        closeHiddenSide()
+                    }
             }
         }
         .environment(rightPanel)
         .padding(Tokens.Spacing.contentPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.av.bgWindow)
+        .onChange(of: runListShown) { _, shown in
+            if shown { narrowKeeps = .runList }
+            closeHiddenSide()
+        }
+        .onChange(of: rightPanelShown) { _, shown in
+            if shown { narrowKeeps = .trailing }
+            closeHiddenSide()
+        }
         // Asks the daemon about the change sets of ended runs when the list changes (test UX-4).
         .task(id: model.runs) { await model.changes.refresh(runs: model.runs) }
         // A run that ended closes its shell terminals (ruling J3).
@@ -102,6 +99,46 @@ struct RunsPage: View {
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text(AppModel.stopConfirmation)
+        }
+    }
+
+    /// Task G-6: in a row too narrow for both columns the side opened last stays and the other
+    /// closes, so its toggle shows what the page shows.
+    private func closeHiddenSide() {
+        let shown = RunsLayout.shownSides(
+            width: fitsBothSides ? .infinity : 0, list: runListShown, panel: rightPanelShown,
+            keep: narrowKeeps)
+        if shown.list != runListShown { runListShown = shown.list }
+        if shown.panel != rightPanelShown { rightPanelShown = shown.panel }
+    }
+
+    /// The run list, the open run and the right panel, in a row of the given width.
+    private func columns(width: CGFloat) -> some View {
+        let shown = RunsLayout.shownSides(
+            width: width, list: runListShown, panel: rightPanelShown, keep: narrowKeeps)
+        return HStack(alignment: .top, spacing: 0) {
+            if shown.list {
+                // Task G-6: narrowed when the run would get less than its least width.
+                listColumn
+                    .frame(width: RunsLayout.listWidth(row: width, panel: shown.panel))
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+                columnSeparator
+            }
+            // Task G-3: the run takes what the columns leave, never more; its tabs scroll or
+            // wrap inside it, so a long value cannot push it under the right panel.
+            runArea
+                .padding(.leading, shown.list ? Tokens.Spacing.l : 0)
+                .frame(
+                    minWidth: 0, maxWidth: .infinity, maxHeight: .infinity,
+                    alignment: .topLeading
+                )
+                .clipped()
+            if shown.panel {
+                columnSeparator
+                // The panel's content pads itself.
+                ShellRightPanel(slot: rightPanel)
+                    .shellPanelWidth(.trailing)
+            }
         }
     }
 

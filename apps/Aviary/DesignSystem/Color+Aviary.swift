@@ -47,7 +47,6 @@ public struct AviaryColors: Sendable {
     public var edgeGradient: LinearGradient {
         LinearGradient(colors: [edge, edgeFaint], startPoint: .top, endPoint: .bottom)
     }
-    public var sidebarTint: Color { named("sidebarTint") }
     public var rowHover: Color { named("rowHover") }
     public var selection: Color { named("selection") }
     /// Ruling G11: every field has a border and a focus ring.

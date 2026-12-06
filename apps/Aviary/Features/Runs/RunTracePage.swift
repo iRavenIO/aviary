@@ -522,6 +522,33 @@ private struct FileDropTarget: ViewModifier {
 /// The size of the run list column of the session page.
 enum RunsLayout {
     static let sideColumnWidth: CGFloat = 260
+
+    /// The least width of the run's place between the columns (task G-6): the tabs' least
+    /// width, the trace's own side paddings and the gap after the run list.
+    static let leastRunWidth: CGFloat =
+        Tokens.Panel.leastTabWidth + 2 * Tokens.Spacing.l + Tokens.Spacing.l
+
+    /// The least width of the page's row that holds the run list at its least width, the run
+    /// and the right panel, with the two separators.
+    static let bothSidesWidth: CGFloat =
+        ShellPanelMetrics.minWidth + 1 + leastRunWidth + 1 + Tokens.Panel.width
+
+    /// The run list's width in a row of the given width (task G-6): its own width, narrowed
+    /// down to the panels' least width when the run would get less than its least width.
+    static func listWidth(row: CGFloat, panel: Bool) -> CGFloat {
+        let others = leastRunWidth + 1 + (panel ? Tokens.Panel.width + 1 : 0)
+        return min(sideColumnWidth, max(ShellPanelMetrics.minWidth, row - others))
+    }
+
+    /// Which columns show in a row of the given width (task G-6). When both are asked for and
+    /// the row is too narrow for both and the run's least width, only `keep` shows: the run
+    /// keeps its least width and never scrolls sideways.
+    static func shownSides(
+        width: CGFloat, list: Bool, panel: Bool, keep: ShellSide
+    ) -> (list: Bool, panel: Bool) {
+        guard list, panel, width < bothSidesWidth else { return (list, panel) }
+        return keep == .runList ? (true, false) : (false, true)
+    }
 }
 
 /// The text of a tab when the app has no daemon to ask.
