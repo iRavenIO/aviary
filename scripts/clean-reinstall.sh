@@ -17,7 +17,9 @@
 # It never calls sudo. When a step needs it, it prints the exact command and stops or goes on
 # as the step says. It never touches another app.
 #
-# Usage, from the repository root: scripts/clean-reinstall.sh [--all] [--yes] [--dry-run]
+# With --remove-only it stops after the removal; scripts/install-aviary.sh does the rest.
+#
+# Usage, from the repository root: scripts/clean-reinstall.sh [--all] [--yes] [--dry-run] [--remove-only]
 set -euo pipefail
 
 bundle_id="com.iraven.aviary"
@@ -35,16 +37,18 @@ out_dir="$repo/.build/installer/premium"
 
 say() { echo "clean-reinstall: $*"; }
 fail() { echo "clean-reinstall: $*" >&2; exit 1; }
-usage() { echo "usage: scripts/clean-reinstall.sh [--all] [--yes] [--dry-run]" >&2; exit 64; }
+usage() { echo "usage: scripts/clean-reinstall.sh [--all] [--yes] [--dry-run] [--remove-only]" >&2; exit 64; }
 
 all=no
 yes=no
 dry=no
+remove_only=no
 for arg in "$@"; do
   case "$arg" in
     --all) all=yes ;;
     --yes) yes=yes ;;
     --dry-run) dry=yes ;;
+    --remove-only) remove_only=yes ;;
     *) usage ;;
   esac
 done
@@ -92,6 +96,9 @@ remove_path() {
     say "would remove $path"
     return 0
   fi
+  # Aviary locks a finished base image with the user immutable flag; rm refuses such a file.
+  /usr/bin/chflags -R nouchg -- "$path" 2>/dev/null || true
+  /bin/chmod -R u+w -- "$path" 2>/dev/null || true
   rm -rf -- "$path"
   say "removed $path"
 }
@@ -306,23 +313,15 @@ else
 fi
 
 # ---- 7. Build, make the disk image, open it -----------------------------------------------
+if [ "$remove_only" = yes ]; then
+  if [ "$dry" = yes ]; then say "dry run done; nothing was removed."; else say "removal done. Next: scripts/install-aviary.sh"; fi
+  exit 0
+fi
 say "step 7: build the app when needed, make the disk image and open it"
 cd "$repo"
-need_build=no
-if [ ! -f "$built/Contents/Info.plist" ]; then
-  need_build=yes
-elif [ -n "$(find apps daemon cli gateway guest -type f -newer "$built/Contents/Info.plist" -print -quit 2>/dev/null)" ]; then
-  need_build=yes
-fi
 if [ "$dry" = yes ]; then
-  say "  would run: $([ "$need_build" = yes ] && echo "make app, then ")scripts/make-dmg.sh, then open the newest .dmg in $out_dir"
+  scripts/install-aviary.sh --dry-run
   say "dry run done; nothing was removed."
   exit 0
 fi
-[ "$need_build" = no ] || make app
-scripts/make-dmg.sh
-# shellcheck disable=SC2012 # the names are Aviary-<version>[-<commit>].dmg
-dmg=$(ls -t "$out_dir"/Aviary-*.dmg 2>/dev/null | head -n 1 || true)
-[ -n "$dmg" ] || fail "no disk image in $out_dir"
-/usr/bin/open "$dmg"
-say "Drag Aviary to Applications, then open it from there."
+exec scripts/install-aviary.sh
