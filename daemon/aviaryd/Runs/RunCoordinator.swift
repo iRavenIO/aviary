@@ -401,7 +401,10 @@ public actor RunCoordinator {
         session.warnings = warnings
         session.resumeArgs = resume?.arguments ?? []
         // Amendment C33: checked again here; a stored value that fails is noted, never passed.
-        let model = launch.modelArguments(model: config.agentModel, effort: config.agentEffort)
+        // Amendment C75: with Auto the effort is Auto too; the agent keeps its own default
+        // for the model Auto chose, so no effort is passed.
+        let model = launch.modelArguments(
+            model: config.agentModel, effort: autoAsked ? nil : config.agentEffort)
         session.modelArgs = model.arguments
         session.contextArgs = context.arguments
         session.mcpArgs = mcp.arguments

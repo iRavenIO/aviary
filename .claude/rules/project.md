@@ -78,6 +78,11 @@ the end. The managing session reads that as leave to pass the Fable mark for poi
 closing the plan (gate, installer, test plan, handover). The 85% mark of "Weekly, all models"
 stays.
 
+Session panel (owner, 6 December 2026): the owner was told that "Weekly, all models" was at 83%
+and "Weekly, Fable" at 96%, and asked in words for the session panel work to be built now (one
+token bar with turn colours and cost, Auto effort, the model beside the effort, the subagents
+list), with the use kept low. The managing session builds it itself, in small steps.
+
 Phase G (owner, 5 December 2026): after phase F, one phase that looks for graphic faults and
 fixes them (`docs/plans/premium-plan.md`, phase G). The second full gate and the signed
 package come after it.

@@ -1700,3 +1700,21 @@ points 1 and 4 to 7).
 
 Not verified in a VM: that Claude Code 2.1.332 reads `/etc/claude-code/CLAUDE.md` and takes the
 variable for a subagent with no model.
+
+### C75. Effort follows Auto, and the session panel shows subagents and cost (owner's request, 6 December 2026)
+
+- When the run's model is Auto, its effort is Auto too. The daemon passes no effort flag, so the
+  agent keeps its own default for the model Auto chose. The panel shows the effort as "Auto"
+  with no step filled and no picker; it cannot be changed there.
+- The model's short name stands small beside the effort bar. With Auto the model label reads
+  "Auto · <model>" once Auto has chosen.
+- A Subagents group lists each call of the agent's `Agent` (or `Task`) tool, live: its type,
+  whether it still runs, the session's effort, and its model (the call's own `model`, else the
+  model of the first subagent request after it). Claude Code sends no per-subagent effort, so
+  every subagent shows the session's effort.
+- The Tokens group keeps the session bar and its legend. The per-turn bars become one bar with
+  a colour per turn, and the cost at API list prices (`ModelPrices`, read on 6 December 2026;
+  5-minute cache writes). Calls of a model not in the table are left out, and the caption says
+  so.
+
+Not verified in a VM: that the `Agent` tool's input reaches the trace with `subagent_type`.

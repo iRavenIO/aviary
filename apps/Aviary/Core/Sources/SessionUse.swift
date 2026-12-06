@@ -22,6 +22,11 @@ public struct SessionUse: Sendable, Equatable {
     /// The tokens of each model of the run, largest total first.
     public var modelTokens: [ModelTokens] = []
     public var costUsd: Double?
+    /// The run's cost at API list prices (`ModelPrices`), from every model call; nil when no
+    /// call had a price.
+    public var priceCost: Double?
+    /// True when at least one call named a model without a price, so `priceCost` leaves it out.
+    public var priceCostMissing = false
     /// The sizes in bytes of the parts of the newest main-thread request (ruling H5), in a fixed
     /// order; empty when that event carried no valid split (older runs).
     public var contextParts: [ContextPart] = []
@@ -53,6 +58,8 @@ public struct SessionUse: Sendable, Equatable {
         var perModel: [String: Int64] = [:]
         var cost: Double?
         var perTurn: [TurnTokens] = []
+        var priced: Double?
+        var unpriced = false
 
         for event in events {
             switch event.kind {
@@ -83,6 +90,16 @@ public struct SessionUse: Sendable, Equatable {
                     perTurn[perTurn.count - 1].split.add(
                         input: counts[0], cacheRead: counts[2], cacheWrite: counts[3],
                         output: counts[1])
+                    let callCost = ModelPrices.cost(
+                        model: Self.text(event, TraceKeys.model), input: counts[0],
+                        cacheRead: counts[2], cacheWrite: counts[3], output: counts[1])
+                    if let callCost {
+                        priced = Self.add(priced, callCost)
+                        perTurn[perTurn.count - 1].cost =
+                            Self.add(perTurn[perTurn.count - 1].cost, callCost)
+                    } else {
+                        unpriced = true
+                    }
                 }
                 // Spec is silent: a call that names no model is left out of the per-model lines.
                 if let name = Self.text(event, TraceKeys.model), let eventTotal {
@@ -122,6 +139,8 @@ public struct SessionUse: Sendable, Equatable {
         modelTokens = perModel.map { ModelTokens(model: $0.key, total: $0.value) }
             .sorted { $0.total != $1.total ? $0.total > $1.total : $0.model < $1.model }
         costUsd = cost
+        priceCost = priced
+        priceCostMissing = unpriced
     }
 
     /// Whether the agent reported any number at all.
@@ -397,6 +416,8 @@ public struct TurnTokens: Sendable, Equatable, Identifiable {
     /// The prompt's number, from 1. Calls before the first prompt count to turn 1.
     public let turn: Int
     public var split: TokenSplit
+    /// The turn's cost at API list prices; nil when none of its calls had a price.
+    public var cost: Double?
 
     public var id: Int { turn }
 

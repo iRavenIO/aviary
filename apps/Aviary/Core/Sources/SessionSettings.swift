@@ -76,6 +76,13 @@ public enum SessionSettingsText {
     public static let autoModelId = StartRunRequest.autoModel
     /// The title of the Auto choice.
     public static let autoModelChoice = "Auto (chosen on this Mac)"
+    /// The effort's word while the model is Auto (amendment C75).
+    public static let autoEffortWord = "Auto"
+
+    /// The model's label while it is Auto: "Auto · Sonnet 5.5", or "Auto" before the pick.
+    public static func autoModelLabel(chosen: String?) -> String {
+        chosen.map { "Auto · \($0)" } ?? "Auto"
+    }
 
     /// The options of the Model picker from a read list (plan rulings I1 and K1): Default,
     /// Auto when `offersAuto` (amendment C69), the list's entries with their labels and the

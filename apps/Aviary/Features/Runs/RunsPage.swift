@@ -137,6 +137,9 @@ struct RunsPage: View {
                 // The panel's content pads itself.
                 ShellRightPanel(slot: rightPanel)
                     .shellPanelWidth(.trailing)
+                    // Owner's test, 6 December 2026: the panel's right margin is as small as its
+                    // left one, so it reaches into the page's 24 pt and keeps 12 pt of it.
+                    .padding(.trailing, Tokens.Spacing.m - Tokens.Spacing.contentPadding)
             }
         }
     }

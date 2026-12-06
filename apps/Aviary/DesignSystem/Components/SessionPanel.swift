@@ -91,12 +91,18 @@ public struct SessionTopEffort {
     public let count: Int
     public let word: String
     public let picker: SettingsPicker?
+    /// The model's short name, drawn small beside the bar (owner's request, 6 December 2026).
+    public let modelName: String?
 
-    public init(level: Int?, count: Int, word: String, picker: SettingsPicker? = nil) {
+    public init(
+        level: Int?, count: Int, word: String, picker: SettingsPicker? = nil,
+        modelName: String? = nil
+    ) {
         self.level = level
         self.count = count
         self.word = word
         self.picker = picker
+        self.modelName = modelName
     }
 }
 
@@ -209,14 +215,24 @@ public struct SessionTopCard<ModelFooter: View>: View {
 
     /// The steps and the word, never wider than the panel's token: past it the word is cut.
     private func bar(_ effort: SessionTopEffort) -> some View {
-        Group {
-            if let level = effort.level {
-                EffortBar(level: level, count: effort.count, label: effort.word)
-            } else {
-                EmptyEffortBar(count: effort.count, label: effort.word)
+        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+            Group {
+                if let level = effort.level {
+                    EffortBar(level: level, count: effort.count, label: effort.word)
+                } else {
+                    EmptyEffortBar(count: effort.count, label: effort.word)
+                }
+            }
+            .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
+            if let name = effort.modelName {
+                Text(verbatim: name)
+                    .font(Font.av(Tokens.textStyle("caption")))
+                    .foregroundStyle(Color.av.textTertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel("Model \(name)")
             }
         }
-        .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
     }
 }
 
@@ -282,5 +298,70 @@ private struct SessionPanelGallery: View {
             )
         }
         .frame(width: 260)
+    }
+}
+
+/// One subagent of the session panel's Subagents group (owner's request, 6 December 2026): its
+/// name, then the effort bar and the model small beside it, as the top block draws them.
+public struct SubagentPanelRow: View {
+    let name: String
+    let detail: String?
+    let isRunning: Bool
+    let effort: SessionTopEffort?
+    let model: String?
+
+    public init(
+        name: String, detail: String?, isRunning: Bool, effort: SessionTopEffort?, model: String?
+    ) {
+        self.name = name
+        self.detail = detail
+        self.isRunning = isRunning
+        self.effort = effort
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack(spacing: Tokens.Spacing.xs) {
+                Circle()
+                    .fill(isRunning ? Color.av.accent : Color.av.textTertiary)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+                Text(verbatim: name)
+                    .font(Font.av(Tokens.textStyle("body")))
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+                if let effort {
+                    Group {
+                        if let level = effort.level {
+                            EffortBar(level: level, count: effort.count, label: effort.word)
+                        } else {
+                            EmptyEffortBar(count: effort.count, label: effort.word)
+                        }
+                    }
+                    .frame(maxWidth: Tokens.Panel.effortMaxWidth, alignment: .leading)
+                }
+                if let model {
+                    Text(verbatim: model)
+                        .font(Font.av(Tokens.textStyle("caption")))
+                        .foregroundStyle(Color.av.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.leading, 6 + Tokens.Spacing.xs)
+        }
+        .help(detail ?? name)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        var parts: [String] = [name, isRunning ? "running" : "done"]
+        if let model { parts.append("model " + model) }
+        if let effort { parts.append("effort " + effort.word) }
+        return parts.joined(separator: ", ")
     }
 }

@@ -89,7 +89,11 @@ private struct SessionTopLive: View {
         let picker = SettingsPicker(
             options: model.modelOptions, selection: model.modelSelection,
             onPick: { id in Task { await model.pickModel(id) } })
-        let name = picker.selectedTitle
+        var name = picker.selectedTitle
+        // With Auto the label names the model it chose, not the long choice text.
+        if policy.agentModel == SessionSettingsText.autoModelId {
+            name = SessionSettingsText.autoModelLabel(chosen: shownModel)
+        }
         // The help text holds the full id; Default has none.
         let full = policy.agentModel.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
         return SessionTopModel(
@@ -99,6 +103,12 @@ private struct SessionTopLive: View {
 
     private var topEffort: SessionTopEffort? {
         guard let levels = policy.agentEffortLevels else { return nil }
+        // Amendment C75: with Auto the effort is Auto too and cannot be changed here.
+        if policy.agentModel == SessionSettingsText.autoModelId {
+            return SessionTopEffort(
+                level: nil, count: levels.count, word: SessionSettingsText.autoEffortWord,
+                modelName: shownModel)
+        }
         return SessionTopEffort(
             level: SessionSettingsText.effortIndex(policy.agentEffort, levels: levels),
             count: levels.count, word: SessionSettingsText.agentValue(policy.agentEffort),
@@ -106,7 +116,13 @@ private struct SessionTopLive: View {
                 options: SessionSettingsText.agentOptions(
                     list: levels, current: policy.agentEffort),
                 selection: policy.agentEffort ?? "",
-                onPick: { id in Task { await model.setAgentEffort(id) } }))
+                onPick: { id in Task { await model.setAgentEffort(id) } }),
+            modelName: shownModel)
+    }
+
+    /// The model the run uses, short: the one Auto chose, else the one the events name.
+    private var shownModel: String? {
+        (autoPick?.model ?? reportedModel).map(ModelName.short)
     }
 
     /// Where the Model picker's list came from, with the reason in a tooltip, and Refresh,

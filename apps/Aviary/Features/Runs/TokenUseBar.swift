@@ -4,10 +4,16 @@ import SwiftUI
 
 /// The token use of a run (owner's request, 6 December 2026, `docs/plans/model-usage-plan.md`):
 /// one bar for the whole session split into fresh input, cache read, cache write and output, the
-/// share of the input that came from the cache, then one thin bar per turn, newest first.
+/// share of the input that came from the cache, then a second bar split by turn, one colour per
+/// turn, with each turn's tokens and its cost at API list prices (owner's test, 6 December 2026:
+/// two bars, not one bar per turn).
 struct TokenUseBar: View {
     let session: TokenSplit
     let turns: [TurnTokens]
+    /// The run's cost at API list prices; nil when no call had a price.
+    var cost: Double? = nil
+    /// True when some call's model had no price, so `cost` leaves it out.
+    var costMissing = false
 
     /// The newest turns shown; older ones stay in the session's sums.
     static let shownTurns = 12
@@ -87,24 +93,77 @@ struct TokenUseBar: View {
         }
     }
 
-    /// One thin bar per turn, against the largest shown turn, so the bars compare.
+    /// The colours of the turns, in turn order; they repeat after the last.
+    static let turnTints: [CategoryTint] = [
+        .teal, .violet, .amber, .sky, .pink, .indigo, .orange, .cyan,
+    ]
+
+    static func turnTint(_ index: Int) -> CategoryTint { turnTints[index % turnTints.count] }
+
+    /// One segment per turn, in turn order, each in its turn's colour.
+    static func turnSegments(_ turns: [TurnTokens]) -> [MeterSegment] {
+        turns.enumerated().map { index, turn in
+            MeterSegment(
+                id: "turn\(turn.turn)", name: "Turn \(turn.turn)",
+                value: Double(turn.split.total), tint: turnTint(index),
+                figure: SessionText.compact(turn.split.total))
+        }
+    }
+
+    /// "$1.23 at API prices", with a note when some calls had no price; nil with no price.
+    static func costText(_ cost: Double?, missing: Bool) -> String? {
+        guard let cost else { return nil }
+        return SessionText.cost(cost) + " at API prices" + (missing ? ", some calls unpriced" : "")
+    }
+
+    /// The second bar: the session's tokens split by turn, then one line per turn, newest first.
     private var turnList: some View {
-        let shown = Array(turns.suffix(Self.shownTurns).reversed())
-        let largest = Double(max(1, shown.map(\.split.total).max() ?? 1))
+        let all = Self.turnSegments(turns)
+        let total = Double(max(1, turns.map(\.split.total).reduce(0, +)))
+        let shown = Array(turns.enumerated().suffix(Self.shownTurns).reversed())
         return VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text("By turn")
-                .font(Font.av(Tokens.textStyle("caption")))
-                .foregroundStyle(Color.av.textTertiary)
-                .padding(.top, Tokens.Spacing.xs)
-            ForEach(shown) { turn in
-                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                    Text(verbatim: Self.turnText(turn))
-                        .font(Font.av(Tokens.textStyle("caption")))
-                        .foregroundStyle(Color.av.textSecondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text("By turn")
+                    .font(Font.av(Tokens.textStyle("bodyStrong")))
+                    .foregroundStyle(Color.av.textPrimary)
+                Spacer(minLength: Tokens.Spacing.s)
+                if let cost {
+                    Text(verbatim: SessionText.cost(cost))
+                        .font(Font.av(Tokens.textStyle("bodyStrong")))
+                        .foregroundStyle(Color.av.textPrimary)
                         .monospacedDigit()
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    SegmentedMeterBar(segments: Self.segments(turn.split), limit: largest)
+                }
+            }
+            .padding(.top, Tokens.Spacing.s)
+            SegmentedMeterBar(segments: all, limit: total)
+            if let note = Self.costText(cost, missing: costMissing) {
+                Text(verbatim: note)
+                    .font(Font.av(Tokens.textStyle("caption")))
+                    .foregroundStyle(Color.av.textSecondary)
+            }
+            VStack(spacing: Tokens.Spacing.xs) {
+                ForEach(shown, id: \.element.id) { index, turn in
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Circle()
+                            .fill(Color.av.tint(Self.turnTint(index)))
+                            .frame(width: 8, height: 8)
+                        Text(verbatim: "Turn \(turn.turn)")
+                            .font(Font.av(Tokens.textStyle("caption")))
+                            .foregroundStyle(Color.av.textSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: Tokens.Spacing.s)
+                        Text(verbatim: SessionText.compact(turn.split.total))
+                            .font(Font.av(Tokens.textStyle("caption")))
+                            .foregroundStyle(Color.av.textPrimary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                        Text(verbatim: turn.cost.map(SessionText.cost) ?? "")
+                            .font(Font.av(Tokens.textStyle("caption")))
+                            .foregroundStyle(Color.av.textSecondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .frame(minWidth: 48, alignment: .trailing)
+                    }
                 }
             }
         }
@@ -114,7 +173,8 @@ struct TokenUseBar: View {
         let parts = Self.segments(session).map { "\($0.name) \($0.figure)" }
         let cache = [Self.cacheText(session)].compactMap { $0 }
         let newest = turns.last.map { [Self.turnText($0)] } ?? []
-        return ([SessionText.compact(session.total) + " tokens"] + parts + cache + newest)
+        let money = [Self.costText(cost, missing: costMissing)].compactMap { $0 }
+        return ([SessionText.compact(session.total) + " tokens"] + parts + cache + money + newest)
             .joined(separator: ", ")
     }
 }

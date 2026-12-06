@@ -27,6 +27,7 @@ struct RunSessionPanel: View {
                 SessionTopBlock(
                     settings: settings, meter: meter, reportedModel: use.model,
                     autoPick: ModelAutoPickNote(events: feed?.events ?? []))
+                subagentsPart
                 contextPart(use)
                 tokensPart(use)
                 group(
@@ -35,12 +36,46 @@ struct RunSessionPanel: View {
                 group("Host", rows: use.hostLines(duration: durationText).map(Self.row), note: nil)
                 settingsPart
             }
-            // Even margins on both sides (owner's test, 6 December 2026): at the left the run's
-            // own 16 pt, the separator and 8 pt; at the right only the page's 24 pt.
-            .padding(.leading, Tokens.Spacing.s)
+            // Even margins on both sides (owner's test, 6 December 2026): 12 pt after the
+            // separator at the left, 12 pt of the page's margin at the right (RunsPage).
+            .padding(.leading, Tokens.Spacing.m)
             .padding(.bottom, Tokens.Spacing.l)
         }
         .accessibilityLabel("Session")
+    }
+
+    /// The subagents the run started, live (owner's request, 6 December 2026). A subagent
+    /// keeps the session's effort; its model is the one its call or its requests name.
+    @ViewBuilder private var subagentsPart: some View {
+        let rows = SubagentList.rows(events: feed?.events ?? [])
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                Text("Subagents")
+                    .font(Font.av(Tokens.textStyle("section")))
+                    .foregroundStyle(Color.av.textTertiary)
+                    .textCase(.uppercase)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(rows) { row in
+                    SubagentPanelRow(
+                        name: row.name, detail: row.detail, isRunning: row.isRunning,
+                        effort: subagentEffort, model: row.model)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private var subagentEffort: SessionTopEffort? {
+        guard let policy = settings?.policy, let levels = policy.agentEffortLevels else {
+            return nil
+        }
+        if policy.agentModel == SessionSettingsText.autoModelId {
+            return SessionTopEffort(
+                level: nil, count: levels.count, word: SessionSettingsText.autoEffortWord)
+        }
+        return SessionTopEffort(
+            level: SessionSettingsText.effortIndex(policy.agentEffort, levels: levels),
+            count: levels.count, word: SessionSettingsText.agentValue(policy.agentEffort))
     }
 
     /// The Tokens group (ruling G1): the sums of every model call, then one line per model when
@@ -54,7 +89,9 @@ struct RunSessionPanel: View {
                 .accessibilityAddTraits(.isHeader)
             // The bar's legend holds the same numbers, so the table shows only without it.
             if let split = use.tokenSplit {
-                TokenUseBar(session: split, turns: use.turnTokens)
+                TokenUseBar(
+                    session: split, turns: use.turnTokens, cost: use.priceCost,
+                    costMissing: use.priceCostMissing)
             } else {
                 KeyValueTable(rows: use.tokenLines.map(Self.row))
             }
