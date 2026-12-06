@@ -8,8 +8,6 @@ struct ContextSplitView: View {
     let rows: [ContextShare]
     let free: ContextShare?
 
-    static let caption = "Estimated from the size of each part"
-
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             bar
@@ -17,9 +15,6 @@ struct ContextSplitView: View {
                 ForEach(rows) { row in line(row) }
                 if let free { line(free) }
             }
-            Text(Self.caption)
-                .font(Font.av(Tokens.textStyle("caption")))
-                .foregroundStyle(Color.av.textTertiary)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)

@@ -1002,7 +1002,7 @@ Install the preview (`make install-preview`) and open the app.
 6. Start a run and let the agent work for some turns. Expected: under the context meter a
    coloured bar and rows (System prompt, Agent tools, MCP tools, Reminders, Your text, Agent
    text, Tool calls, Tool results, Images and other, Latest answer, Free space) with tokens
-   and percent, and the line "Estimated from the size of each part". A run recorded before
+   and percent, with no sentence under them. A run recorded before
    this build shows the meter alone.
 7. Open Settings, card Data. Expected: the number of ended runs and their size. Click
    "Delete all ended runs". Expected: a window that says what goes and that it cannot be

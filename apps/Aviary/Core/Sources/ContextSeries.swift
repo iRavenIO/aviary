@@ -460,8 +460,6 @@ public enum ContextTabText {
     public static let noFullMark = "The size of the window is not known."
     public static let estimated = "Estimated from the size of each part."
     public static let overheadTitle = "Fixed overhead"
-    public static let overheadMeaning =
-        "Paid on every request. The rest grows with the conversation."
     public static let subagentNote = "Subagent requests are drawn below the main line."
     public static let settingsNote =
         "Saved for the project. They hold from the next start or Resume."

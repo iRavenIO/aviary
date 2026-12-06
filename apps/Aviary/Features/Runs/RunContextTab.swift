@@ -772,7 +772,8 @@ struct ContextNowMeter: View {
     }
 }
 
-/// The fixed overhead (ruling X3): one number, with its meaning.
+/// The fixed overhead (ruling X3): one number, with no sentence under it (owner's request,
+/// 6 December 2026).
 struct ContextOverheadLine: View {
     let overhead: ContextOverhead
 
@@ -791,10 +792,6 @@ struct ContextOverheadLine: View {
                     overheadValue.fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text(ContextTabText.overheadMeaning + " " + ContextTabText.estimated)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
