@@ -49,4 +49,33 @@ import Testing
         #expect(outcome.refusal == nil)
         #expect(outcome.inbound == Self.cleaned)
     }
+
+    @Test func anImageSessionVMsAnswerIsPassedOn() async throws {
+        let outcome = try await send(Self.cleaned, kind: .session)
+        #expect(outcome.refusal == nil)
+        #expect(outcome.inbound == Self.cleaned)
+    }
+
+    private func shellRefusal(kind: GuestVMKind) async -> String? {
+        let channels = GuestChannels(
+            connector: TestConnector(), settings: Fixture.fastSettings(),
+            clock: SuspendingTelemetryClock(), handlers: Recorder().handlers, kind: kind)
+        defer { Task { await channels.close() } }
+        do {
+            // A size outside the limits: a kind that may open shells fails on the size, after
+            // the kind check, and nothing is connected.
+            _ = try await channels.openShell(rows: 0, columns: 0)
+            return nil
+        } catch {
+            return error.message
+        }
+    }
+
+    /// Security negative test: a golden or base build VM opens no shell; an image session VM
+    /// and a run VM pass the kind check.
+    @Test func onlyRunAndSessionVMsOpenShells() async {
+        #expect(await shellRefusal(kind: .build) == "A build VM has no shell terminals.")
+        #expect(await shellRefusal(kind: .session) == ShellLimits.sizeMessage)
+        #expect(await shellRefusal(kind: .run) == ShellLimits.sizeMessage)
+    }
 }

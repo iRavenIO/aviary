@@ -582,3 +582,9 @@ validates `ConfigureRun.mountPath` (E4a reuses that check for `configureSession`
   insert leaves a custom image folder with no row; the restart sweep must remove such a
   folder and must keep every folder that has a row. E8 checks both.
 - The project path of a custom image must equal the project's root folder exactly.
+- E4d added a `.session` kind in `GuestChannels.swift` and `VMManager.swift`: without it a
+  session VM could not open a shell. A golden image has its own manifest type.
+- E4e is cut in two. E4e-1 (done): the API checks in `DaemonAPI.swift` and `ServeTypes.swift`.
+  E4e-2 (open): the live service and its wiring, the project copy (look at `WorkspaceBuilder`;
+  it needs a run id and writes under `runs/`, so a session needs its own folder), the run
+  banner, the sweep of custom folders with no row, `endAll` at daemon stop.

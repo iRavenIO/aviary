@@ -1050,60 +1050,137 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
 
     // MARK: Golden images (premium plan E, section 1.14). Protocol 26.
     //
-    // Task E4e wires these calls to the custom image store and the session driver. Until then
-    // each one is refused, so a client of protocol 26 gets a clear answer and nothing changes.
+    // The daemon trusts no client: every request is decoded (which checks it), checked again
+    // here, and only then handed to `services.goldenImages`, which resolves the root to a
+    // registered project and refuses an unknown agent.
 
-    private static let goldenImagesNotReady = AviaryError(
-        .invalidState, message: "Golden images are not available in this build of Aviary.")
-
-    private func refuseGoldenImage(_ reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        respond(reply) { () async throws(AviaryError) -> CustomImageDone in
-            throw Self.goldenImagesNotReady
+    /// Decodes a golden image request; any fault is one plain refusal.
+    private static func goldenRequest<T: Decodable>(_ type: T.Type, _ data: Data)
+        throws(AviaryError) -> T
+    {
+        do {
+            return try XPCEnvelope.decode(type, from: data)
+        } catch {
+            throw AviaryError(.invalidState, message: "The request is not valid.")
         }
     }
 
     func listCustomImages(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> [CustomImageSummary] in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(ListCustomImagesRequest.self, request)
+            try checked.validate()
+            return try await services.goldenImages.list(
+                projectRoot: checked.projectRoot, agentId: checked.agentId)
+        }
     }
 
     func startImageSession(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ImageSessionStarted in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(StartImageSessionRequest.self, request)
+            try checked.validate()
+            if let tag = checked.tag { _ = try CustomImageTag.parse(tag.rawValue) }
+            if let source = checked.sourceId {
+                _ = try CustomImageLimits.parse(source.rawValue, as: CustomImageID.self)
+            }
+            return try await services.goldenImages.startSession(checked)
+        }
     }
 
     func imageSessionStatus(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> ImageSessionStatusReply in
+            let id = try CustomImageLimits.parse(sessionId, as: BuildID.self)
+            return try await services.goldenImages.sessionStatus(id)
+        }
     }
 
     func openImageSessionShell(
         sessionId: String, rows: Int, columns: Int,
         reply: @escaping @Sendable (FileHandle?, Data?) -> Void
     ) {
-        reply(
-            nil,
-            XPCEnvelope.reply(
-                Result<CustomImageDone, AviaryError>.failure(Self.goldenImagesNotReady)
-            )
-            .error)
+        let services = services
+        let state = state
+        Task {
+            let shell: FileHandle
+            do throws(AviaryError) {
+                guard !state.isStopping else { throw AviaryError.daemonStopping }
+                let id = try CustomImageLimits.parse(sessionId, as: BuildID.self)
+                try CustomImageLimits.checkShellSize(rows: rows, columns: columns)
+                shell = try await services.goldenImages.openSessionShell(
+                    id, rows: rows, columns: columns)
+            } catch {
+                let refusal = Result<CustomImageDone, AviaryError>.failure(error)
+                reply(nil, XPCEnvelope.reply(refusal).error)
+                return
+            }
+            reply(shell, nil)
+            // As for `openShell`: the system holds its own copy now.
+            Self.closeDaemonCopy(of: shell)
+        }
     }
 
     func createCustomImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> CreateCustomImageReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(CreateCustomImageRequest.self, request)
+            _ = try CustomImageLimits.parse(checked.sessionId.rawValue, as: BuildID.self)
+            if let tag = checked.tag { _ = try CustomImageTag.parse(tag.rawValue) }
+            return try await services.goldenImages.create(checked)
+        }
     }
 
     func cancelImageSession(sessionId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> CustomImageDone in
+            let id = try CustomImageLimits.parse(sessionId, as: BuildID.self)
+            try await services.goldenImages.cancelSession(id)
+            return CustomImageDone()
+        }
     }
 
     func renameCustomImageTag(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> CustomImageDone in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(RenameCustomImageTagRequest.self, request)
+            let id = try CustomImageLimits.parse(checked.imageId.rawValue, as: CustomImageID.self)
+            if let tag = checked.newTag { _ = try CustomImageTag.parse(tag.rawValue) }
+            try await services.goldenImages.renameTag(id, to: checked.newTag)
+            return CustomImageDone()
+        }
     }
 
     func deleteCustomImage(imageId: String, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> CustomImageDone in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let id = try CustomImageLimits.parse(imageId, as: CustomImageID.self)
+            try await services.goldenImages.delete(id)
+            return CustomImageDone()
+        }
     }
 
     func setCustomImageChoice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        refuseGoldenImage(reply)
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> CustomImageDone in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let checked = try Self.goldenRequest(SetCustomImageChoiceRequest.self, request)
+            try checked.validate()
+            if case .tag(let tag) = checked.choice { _ = try CustomImageTag.parse(tag.rawValue) }
+            try await services.goldenImages.setChoice(checked)
+            return CustomImageDone()
+        }
     }
 
     // MARK: Context commands (amendment C47). Protocol 20.

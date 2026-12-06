@@ -1,4 +1,5 @@
 import AviaryKit
+import AviaryTelemetry
 import Foundation
 import Synchronization
 import Testing
@@ -766,5 +767,15 @@ private func rules(
             #expect(error.message.contains("entitlement"), "message: \(error.message)")
             #expect(!FileManager.default.fileExists(atPath: fixture.efiStore().path))
         }
+    }
+}
+
+/// Premium plan 1.9: only an image session VM, of the build VMs, gets channels that open shells.
+@Suite("Guest kind of a role") struct GuestKindOfRoleTests {
+    @Test func onlyTheImageSessionOfTheBuildRolesOpensShells() {
+        #expect(VMManager.guestKind(of: .run) == .run)
+        #expect(VMManager.guestKind(of: .imageSession) == .session)
+        #expect(VMManager.guestKind(of: .goldenBuild) == .build)
+        #expect(VMManager.guestKind(of: .baseBuild) == .build)
     }
 }

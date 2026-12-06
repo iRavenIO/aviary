@@ -135,6 +135,59 @@ struct UnavailableImageBuilds: ImageBuilding {
     { throw Self.error }
 }
 
+/// The golden image calls (premium plan E, section 1.14). `DaemonAPI` has checked every argument
+/// again before it calls one of these: the root and the agent id have their form, the ids are
+/// of their kind, the tag and the choice are valid, the shell size is in its limits. The service
+/// resolves the root to a registered project (a symlink and an unknown folder are refused) and
+/// refuses an agent it does not know.
+protocol GoldenImageManaging: Sendable {
+    func list(projectRoot: String?, agentId: String?) async throws(AviaryError)
+        -> [CustomImageSummary]
+    func startSession(_ request: StartImageSessionRequest) async throws(AviaryError)
+        -> ImageSessionStarted
+    func sessionStatus(_ id: BuildID) async throws(AviaryError) -> ImageSessionStatusReply
+    func openSessionShell(_ id: BuildID, rows: Int, columns: Int) async throws(AviaryError)
+        -> FileHandle
+    func create(_ request: CreateCustomImageRequest) async throws(AviaryError)
+        -> CreateCustomImageReply
+    func cancelSession(_ id: BuildID) async throws(AviaryError)
+    func renameTag(_ id: CustomImageID, to tag: CustomImageTag?) async throws(AviaryError)
+    func delete(_ id: CustomImageID) async throws(AviaryError)
+    func setChoice(_ request: SetCustomImageChoiceRequest) async throws(AviaryError)
+}
+
+/// The golden image calls before they are wired: each one answers that it is not available.
+struct UnavailableGoldenImages: GoldenImageManaging {
+    static var error: AviaryError {
+        AviaryError(
+            .invalidState, message: "Golden images are not available in this build of Aviary.")
+    }
+
+    func list(projectRoot: String?, agentId: String?) async throws(AviaryError)
+        -> [CustomImageSummary]
+    { throw Self.error }
+    func startSession(_ request: StartImageSessionRequest) async throws(AviaryError)
+        -> ImageSessionStarted
+    { throw Self.error }
+    func sessionStatus(_ id: BuildID) async throws(AviaryError) -> ImageSessionStatusReply {
+        throw Self.error
+    }
+    func openSessionShell(_ id: BuildID, rows: Int, columns: Int) async throws(AviaryError)
+        -> FileHandle
+    { throw Self.error }
+    func create(_ request: CreateCustomImageRequest) async throws(AviaryError)
+        -> CreateCustomImageReply
+    { throw Self.error }
+    func cancelSession(_ id: BuildID) async throws(AviaryError) { throw Self.error }
+    func renameTag(_ id: CustomImageID, to tag: CustomImageTag?) async throws(AviaryError) {
+        throw Self.error
+    }
+    func delete(_ id: CustomImageID) async throws(AviaryError) { throw Self.error }
+    func setChoice(_ request: SetCustomImageChoiceRequest) async throws(AviaryError) {
+        throw Self.error
+    }
+}
+
 /// The credential methods of ruling G14. `DaemonAPI` has checked every argument before it calls
 /// one of these: the slot name, the label, the kind, the hosts and the placeholder prefix are
 /// valid, and the secret is already a `Secret`.
@@ -439,6 +492,8 @@ struct ServeServices: Sendable {
     }
     /// The image builds of ruling T14. The default answers "not available".
     var images: any ImageBuilding = UnavailableImageBuilds()
+    /// The golden image calls (premium plan E). The default answers "not available".
+    var goldenImages: any GoldenImageManaging = UnavailableGoldenImages()
     /// The credentials block of an agent's definition (wave 14, ruling N1), or nil for an agent
     /// whose definition does not exist. The default knows no agent.
     var agentCredentials: @Sendable (_ agentId: String) -> [RunAgentCredential]? = { _ in nil }

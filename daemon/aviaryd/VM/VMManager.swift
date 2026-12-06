@@ -965,7 +965,7 @@ public actor VMManager {
         }
         let channels = GuestChannels(
             connector: driver.connector, settings: channelSettings, clock: clock,
-            handlers: handlers, kind: role == .run ? .run : .build)
+            handlers: handlers, kind: Self.guestKind(of: role))
         made.channels = channels
 
         let fault = VMFaultNote()
@@ -1184,6 +1184,16 @@ public actor VMManager {
         let outcome = Self.reason(reason, fault: entry.fault.message)
         await finish(entry, reason: outcome)
         return .success(outcome)
+    }
+
+    /// The kind of guest channels of a role: an image session VM may open shells, the other
+    /// build VMs may not.
+    static func guestKind(of role: LinuxVMRole) -> GuestVMKind {
+        switch role {
+        case .run: .run
+        case .imageSession: .session
+        case .goldenBuild, .baseBuild: .build
+        }
     }
 
     /// A stop asked for because of a fault is never a clean power-off (see `stop(_:fault:)`).

@@ -474,10 +474,12 @@ public struct GuestChannelsStatus: Sendable, Equatable {
 // MARK: Guest channels
 
 /// The kind of VM the channels belong to. A run VM also opens the terminal channel (port 1021);
-/// a build VM never does.
+/// a build VM never does. An image session VM is a build VM that also opens root shells (port
+/// 1019, premium plan 1.9); everything else of it is a build VM.
 public enum GuestVMKind: Sendable, Equatable, Hashable {
     case build
     case run
+    case session
 }
 
 /// Takes the frames the guest sends on the terminal channel, in order. Called on the channels'
@@ -719,7 +721,7 @@ public actor GuestChannels {
     /// whose guest said hello with protocol 3 or later only.
     public func openShell(rows: Int, columns: Int) async throws(AviaryError) -> any GuestConnection
     {
-        guard kind == .run else {
+        guard kind == .run || kind == .session else {
             throw AviaryError(.invalidState, message: "A build VM has no shell terminals.")
         }
         guard ShellLimits.dimension.contains(rows), ShellLimits.dimension.contains(columns) else {
