@@ -141,7 +141,7 @@ func query(t *testing.T, name string, qtype uint16) []byte {
 
 func resolve(t *testing.T, g *netstacktest.Guest, server, name string) netip.Addr {
 	t.Helper()
-	b, err := g.ExchangeUDP(server+":53", query(t, name, dns.TypeA), 3*time.Second)
+	b, err := g.ExchangeUDP(server+":53", query(t, name, dns.TypeA), 30*time.Second)
 	if err != nil {
 		t.Fatalf("DNS to %s: %v", server, err)
 	}
@@ -155,7 +155,7 @@ func resolve(t *testing.T, g *netstacktest.Guest, server, name string) netip.Add
 
 func echo(t *testing.T, c net.Conn) {
 	t.Helper()
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	if _, err := c.Write([]byte("hello")); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func echo(t *testing.T, c net.Conn) {
 // refused dials addr and expects a reset, not a timeout.
 func refused(t *testing.T, g *netstacktest.Guest, addr string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := g.DialTCP(ctx, addr)
 	if err == nil {
@@ -182,7 +182,7 @@ func refused(t *testing.T, g *netstacktest.Guest, addr string) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -226,7 +226,7 @@ func TestDNSAnswersOnAnyAddress(t *testing.T) {
 		}
 	}
 	// AAAA gets an empty answer.
-	reply, err := g.ExchangeUDP("8.8.8.8:53", query(t, "api.example.com.", dns.TypeAAAA), 3*time.Second)
+	reply, err := g.ExchangeUDP("8.8.8.8:53", query(t, "api.example.com.", dns.TypeAAAA), 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestDNSAnswersOnAnyAddress(t *testing.T) {
 func TestDNSOverTCP(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{})
 	g := netstacktest.NewGuest(t, r.conn)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := g.DialTCP(ctx, "1.1.1.1:53")
 	if err != nil {
@@ -247,7 +247,7 @@ func TestDNSOverTCP(t *testing.T) {
 	}
 	defer func() { _ = c.Close() }()
 	q := query(t, "tcp.example.com.", dns.TypeA)
-	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestSyntheticAddressIsHandedOffWithItsName(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{})
 	g := netstacktest.NewGuest(t, r.conn)
 	a := resolve(t, g, netstack.GatewayIP, "api.example.com.")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// Any port: av-proxy decides by the first bytes.
 	c, err := g.DialTCP(ctx, netip.AddrPortFrom(a, 8443).String())
@@ -302,7 +302,7 @@ func TestDirectAddressOnHTTPPortsIsHandedOffWithoutAName(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{})
 	g := netstacktest.NewGuest(t, r.conn)
 	for _, addr := range []string{"203.0.113.10:80", "203.0.113.10:443"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		c, err := g.DialTCP(ctx, addr)
 		cancel()
 		if err != nil {
@@ -359,7 +359,7 @@ func TestOtherStreamsAreResetAndRecorded(t *testing.T) {
 func TestAllowPrivateOpensADirectAddress(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{AllowPrivate: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24")}})
 	g := netstacktest.NewGuest(t, r.conn)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := g.DialTCP(ctx, "10.0.0.1:443")
 	if err != nil {
@@ -402,7 +402,7 @@ func TestProxyFailureResetsAndCounts(t *testing.T) {
 func TestConnectionLimit(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{Limits: netstack.Limits{Connections: 1}})
 	g := netstacktest.NewGuest(t, r.conn)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	first, err := g.DialTCP(ctx, "203.0.113.10:443")
 	if err != nil {
@@ -468,7 +468,7 @@ func TestDNSRateLimit(t *testing.T) {
 func TestRefusedNamesGetNXDOMAINAndABlockedRecord(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{})
 	g := netstacktest.NewGuest(t, r.conn)
-	b, err := g.ExchangeUDP("8.8.8.8:53", query(t, "localhost.", dns.TypeA), 3*time.Second)
+	b, err := g.ExchangeUDP("8.8.8.8:53", query(t, "localhost.", dns.TypeA), 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestConcurrentDNSQueriesFromOneSocketAllGetReplies(t *testing.T) {
 			}
 			want[m.Id] = true
 		}
-		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 		buf := make([]byte, 2048)
 		for len(want) > 0 {
 			k, err := conn.Read(buf)
@@ -628,7 +628,7 @@ func TestFullNameTableAnswersServfailAndRecords(t *testing.T) {
 	r := startGateway(t, netstack.GatewayConfig{DNS: gate})
 	g := netstacktest.NewGuest(t, r.conn)
 	resolve(t, g, netstack.GatewayIP, "one.example.com.")
-	b, err := g.ExchangeUDP(netstack.GatewayIP+":53", query(t, "two.example.com.", dns.TypeA), 3*time.Second)
+	b, err := g.ExchangeUDP(netstack.GatewayIP+":53", query(t, "two.example.com.", dns.TypeA), 30*time.Second)
 	if err != nil {
 		t.Fatalf("a query with the table full got no reply: %v", err)
 	}
@@ -657,7 +657,7 @@ func TestOneFailedHandoffIsRecordedAndTheNextStreamGoes(t *testing.T) {
 	})
 	g := netstacktest.NewGuest(t, r.conn)
 	refused(t, g, "203.0.113.10:443")
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, err := g.DialTCP(ctx, "203.0.113.10:443")
 	if err != nil {

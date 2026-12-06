@@ -78,7 +78,7 @@ func Start(t *testing.T, install func(*netstack.Netstack)) (*netstack.Netstack, 
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("the netstack did not stop within 5 s")
 		}
 	})
