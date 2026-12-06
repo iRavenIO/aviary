@@ -204,6 +204,9 @@ struct RunTracePage: View {
         // The settings are read again as events arrive, and when the run ends.
         .task(id: SettingsKey(count: feed?.events.count ?? 0, active: runActive)) {
             await settings?.load()
+            // The panel's Context size row needs the run's settings before the Settings tab
+            // is opened (owner's test, 6 December 2026).
+            if settingsTab?.isLoaded == false { await settingsTab?.load() }
         }
         .onDisappear { feed?.hide() }
         .onChange(of: runActive) { feed?.show(runActive: runActive) }

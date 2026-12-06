@@ -26,7 +26,7 @@ import Testing
     }
 
     /// Owner's request, 6 December 2026: the panel names the model in full, never a letter;
-    /// Auto is the word alone (its steps show the model); Default follows the model the run uses.
+    /// Auto and Default are the word alone; the steps show the model the run uses.
     @Test func theModelIsShownByItsName() {
         #expect(SessionSettingsText.modelShownName(setting: "claude-fable-5-2", running: nil)
             == "Fable 5.2")
@@ -36,7 +36,7 @@ import Testing
         #expect(SessionSettingsText.modelShownName(
             setting: SessionSettingsText.autoModelId, running: nil) == "Auto")
         #expect(SessionSettingsText.modelShownName(setting: nil, running: "Opus 5.5")
-            == "Default · Opus 5.5")
+            == "Default")
         #expect(SessionSettingsText.modelShownName(setting: "", running: nil) == "Default")
     }
 

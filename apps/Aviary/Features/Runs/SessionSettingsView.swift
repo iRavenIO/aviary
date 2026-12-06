@@ -78,7 +78,8 @@ private struct SessionTopLive: View {
                 ? SessionSettingsText.modelNextStart : nil,
             isBusy: model.isBusy
         ) {
-            if let autoPick { AutoPickLine(note: autoPick) }
+            // The Auto line only while the model is Auto (owner's test, 6 December 2026).
+            if isAuto, let autoPick { AutoPickLine(note: autoPick) }
             if let list = model.modelList { modelListRow(list) }
         }
         // Plan ruling I1: the list is read when the picker first shows; the catalog asks the
@@ -109,8 +110,9 @@ private struct SessionTopLive: View {
         let full = policy.agentModel.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
         // The model as a ladder by price (owner's request, 6 December 2026); with Auto the step
         // is the model Auto chose.
-        let isAuto = policy.agentModel == SessionSettingsText.autoModelId
-        let current = isAuto ? (autoPick?.model ?? reportedModel) : policy.agentModel
+        let setting = policy.agentModel.flatMap { $0.isEmpty ? nil : $0 }
+        let current = isAuto
+            ? (autoPick?.model ?? reportedModel) : (setting ?? reportedModel)
         let ladder = SessionSettingsText.modelLadder(
             models: model.modelEntries.map(\.value), current: current
         ).map {

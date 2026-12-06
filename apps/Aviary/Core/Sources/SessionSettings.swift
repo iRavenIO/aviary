@@ -109,18 +109,17 @@ public enum SessionSettingsText {
 
     /// The model's name in the panel (owner's request, 6 December 2026): a set model by its
     /// short name ("Fable 5.2"); Auto as the word alone, since the steps show the model it
-    /// chose; Default with the model the run uses ("Default · Opus 5.5"), or the word alone
-    /// before the run names one. `running` is a short name already.
+    /// chose; Default as the word alone too, its steps showing the model the run uses.
+    /// `running` is a short name already.
     public static func modelShownName(setting: String?, running: String?) -> String {
-        let word: String
-        if let setting, !setting.isEmpty {
-            guard setting == autoModelId else { return ModelName.short(setting) }
-            // Auto is the word alone: the steps show which model it chose (owner's request).
-            return "Auto"
-        } else {
-            word = defaultChoice
+        guard let setting, !setting.isEmpty else {
+            // Default is the word alone too: the steps show the model the run uses, and the
+            // longer "Default · Fable" did not fit the box (owner's test, 6 December 2026).
+            return defaultChoice
         }
-        return running.map { "\(word) · \($0)" } ?? word
+        guard setting == autoModelId else { return ModelName.short(setting) }
+        // Auto is the word alone: the steps show which model it chose (owner's request).
+        return "Auto"
     }
 
     /// The model's label while it is Auto: "Auto · Sonnet 5.5", or "Auto" before the pick.

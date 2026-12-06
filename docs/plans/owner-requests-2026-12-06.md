@@ -96,3 +96,13 @@ At the top of the sidebar: machine, project folder and path, git branch, and a R
 toggle. Owner, 6 December 2026: Remote Control is for Claude Code only; other agents do not
 show it. The owner will see its plan before it is built. Recorded in
 `docs/plans/coming-features-plan.md`. Not planned or built.
+
+## 6. Owner's test of preview .6 (6 December 2026)
+
+- Model Default showed "Def…able": Default is now the word alone; its steps show the run's model.
+- The Auto line showed under Default: it shows only while the model is Auto.
+- Context size was missing: the run's settings are now read for the panel, not only when the
+  Settings tab opens.
+- The panel renders are drawn 260 wide, the real panel's width.
+- Open: the main window's close (the owner wants nothing left on screen) and the Environment
+  card (`docs/plans/environment-plan.md`).

@@ -111,7 +111,7 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
             SessionSettingsView(model: settings, openGroups: open)
         }
         .padding(Tokens.Spacing.m)
-        .frame(width: 320, height: open.isEmpty ? 560 : 900, alignment: .topLeading)
+        .frame(width: 260, height: open.isEmpty ? 560 : 900, alignment: .topLeading)
         .background(Color(nsColor: scheme == .dark ? .black : .white))
         .environment(\.colorScheme, scheme)
         .environment(\.avStaticLayout, true)
@@ -195,6 +195,16 @@ private struct PickerCatalogRunner: ModelCatalogProcessRunner {
         try await render(
             model: "claude-fable-5-2", name: "owner-panel-fable", scheme: scheme,
             policy: Self.claudePolicy(model: "claude-fable-5-2"), contextSize: "600000")
+    }
+
+    /// The owner's test of preview .6: Default with a run that once chose by Auto. The box
+    /// says Default with the run's model in its steps, and no Auto line shows.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func claudeModelDefault(scheme: ColorScheme) async throws {
+        let note = ModelAutoPickNote(model: "claude-fable-5-2", reason: .firstListed)
+        try await render(
+            model: "claude-fable-5-2", name: "owner-panel-default", scheme: scheme,
+            policy: Self.claudePolicy(model: nil), autoPick: note, contextSize: "400000")
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
