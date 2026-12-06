@@ -63,11 +63,23 @@ struct ReviewWindowRoot: View {
         .frame(minWidth: 800, minHeight: 520)
         .task(id: runId) {
             guard let runId, let client = appModel.changesClient else { return }
-            let made = ReviewModel(runId: runId, client: client)
+            let made = ReviewModel(
+                runId: runId, client: client,
+                projectName: appModel.runs.first { $0.id == runId }?.projectId)
             let changes = appModel.changes
             made.didChange = { changes.invalidate(runId) }
             review = made
             await made.load()
+        }
+        // C64: after a full apply the window closes by itself and the main window shows the
+        // notice. A part apply keeps the window open. An Undo before the delay ends keeps it
+        // open too.
+        .task(id: review?.appliedNotice) {
+            guard let notice = review?.appliedNotice else { return }
+            try? await Task.sleep(for: .seconds(AppliedNotice.closeDelaySeconds))
+            guard !Task.isCancelled, review?.appliedNotice == notice else { return }
+            AppliedNotices.shared.show(notice)
+            dismiss()
         }
     }
 }
@@ -281,8 +293,9 @@ struct ReviewView: View {
                 .buttonStyle(.secondaryPill)
                 .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Decide later")
-            if !model.isLive {
-                Button(model.approveTitle) {
+            // C64: no primary button once nothing is left to apply.
+            if !model.isLive, !model.isFullyApplied, let approveTitle = model.approveTitle {
+                Button(approveTitle) {
                     Task {
                         applying = true
                         await model.apply()

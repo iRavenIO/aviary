@@ -90,7 +90,7 @@ private final class FixedAllEventsClient: AllEventsClient, @unchecked Sendable {
             height: 700)
     }
 
-    @Test func rowLineFallsBackToAgentAndProject() {
+    @Test func sessionNameFallsBackToAgentAndProject() {
         let item = Self.item(
             1, run: "run_01HZX3K5M7N9P2Q4R6S8T0V2W5", agent: "codex", project: "notes-api",
             title: nil, kind: .net, summary: "GET", secondsAgo: 0)
@@ -100,6 +100,6 @@ private final class FixedAllEventsClient: AllEventsClient, @unchecked Sendable {
             item, today: calendar.startOfDay(for: Self.now), calendar: calendar)
         let expected = RunTitle.title(
             agent: RunsRowMapper.agentName("codex"), project: "notes-api")
-        #expect(ActivityRowView(row: row).runLine == expected)
+        #expect(ActivityRowView(row: row).sessionName == expected)
     }
 }

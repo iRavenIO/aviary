@@ -16,11 +16,15 @@ protocol KeyTerminal: AnyObject {
     /// The alternate screen left (when `enter` entered it), raw mode off and the cursor shown.
     /// Called once on every path after a successful `enter`.
     func restore()
+    /// The width of the terminal in columns, to count wrapped rows. 80 when it is not known.
+    var columns: Int { get }
 }
 
 extension KeyTerminal {
     /// Raw mode on and the cursor hidden, on the normal screen: what a form uses.
     func enter() -> Bool { enter(fullScreen: false) }
+
+    var columns: Int { 80 }
 }
 
 /// The sequences of the alternate screen, the full-screen view of `aviary` with no words.
@@ -82,6 +86,8 @@ final class LiveKeyTerminal: KeyTerminal {
     func write(_ text: String) {
         TerminalWriter.standardError.write(text)
     }
+
+    var columns: Int { HomeServices.liveSize().columns }
 
     func restore() {
         if fullScreen { write(AlternateScreen.leave) }

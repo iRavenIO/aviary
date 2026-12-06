@@ -40,7 +40,8 @@ enum SidebarGroup: CaseIterable, Hashable {
 }
 
 /// The pages of the sidebar, top to bottom (premium plan G2, C2 and C3): Dashboard, Runs,
-/// Review, Activity, Network, Images, Settings. All are real pages.
+/// Review, Activity, Network, Images, Settings. All are real pages. "Work" holds Dashboard and
+/// Runs; Review heads "All agents", above Activity and Network (C64).
 enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
     case dashboard = "Dashboard"
     case runs = "Runs"
@@ -68,8 +69,8 @@ enum SidebarPage: String, CaseIterable, Hashable, Identifiable {
 
     var group: SidebarGroup {
         switch self {
-        case .dashboard, .runs, .review: .work
-        case .activity, .network: .allAgents
+        case .dashboard, .runs: .work
+        case .review, .activity, .network: .allAgents
         case .images: .environment
         case .settings: .footer
         }

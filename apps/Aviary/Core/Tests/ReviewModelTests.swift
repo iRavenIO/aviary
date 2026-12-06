@@ -222,10 +222,74 @@ private func loaded(
         await model.apply()
         #expect(client.applied.first?.selections == ["a.txt", "b.txt"])
         #expect(model.outcome?.kind == .applied)
-        #expect(model.outcome?.headline == "Applied 2 files")
+        #expect(model.outcome?.headline == "Applied 2 files.")
         #expect(model.canUndo)
         // The decided rows are no longer ticked; c.txt was never ticked.
         #expect(model.selection.isEmpty)
+        // A part apply: c.txt is still pending, so the window stays and keeps its button.
+        #expect(!model.isFullyApplied)
+        #expect(model.appliedNotice == nil)
+        #expect(model.approveTitle == "Approve and apply 0 files")
+    }
+
+    @Test func aFullApplyNamesTheProjectAndMakesANotice() async {
+        let rows = [change("a.txt"), change("b.txt")]
+        let (model, client) = await loaded(rows)
+        model.projectName = "notes-api"
+        #expect(model.approveTitle == "Approve and apply 2 files")
+        let done = summary(state: .applied, total: 2, undoable: "ap1")
+        client.applyReply = ApplyResult(
+            applyId: "ap1", status: .applied,
+            rows: [
+                ApplyRowResult(path: "a.txt", outcome: .applied, decision: .applied),
+                ApplyRowResult(path: "b.txt", outcome: .applied, decision: .applied),
+            ], changeSet: done)
+        client.set(
+            summary: done,
+            rows: [change("a.txt", decision: .applied), change("b.txt", decision: .applied)])
+        await model.apply()
+        #expect(model.outcome?.headline == "Applied 2 files to notes-api.")
+        #expect(model.isFullyApplied)
+        #expect(!model.hasPending)
+        #expect(model.approveTitle == nil)
+        #expect(
+            model.appliedNotice
+                == AppliedNotice(runId: "r1", project: "notes-api", count: 2, applyId: "ap1"))
+        #expect(model.appliedNotice?.text == "Applied 2 files to notes-api.")
+    }
+
+    @Test func noApproveTitleWhenNothingIsPending() async {
+        let (model, _) = await loaded(
+            [change("a.txt", decision: .skipped), change("b.txt", decision: .discarded)],
+            summary: summary(state: .discarded, total: 2))
+        #expect(model.approveTitle == nil)
+        #expect(!model.isFullyApplied)
+        let (held, _) = await loaded([change("a.txt", decision: .held)])
+        #expect(held.approveTitle != nil)
+    }
+
+    @Test func undoFromOutsideTheWindow() async {
+        let client = FakeChangesClient()
+        client.undoReply = ApplyResult(applyId: "ap1", status: .undone)
+        #expect(await AppliedUndo.run(client: client, runId: "r1", applyId: "ap1") == nil)
+        #expect(client.undone == [ApplyRef(runId: "r1", applyId: "ap1")])
+        client.undoReply = ApplyResult(applyId: "ap1", status: .undone, undoPending: true)
+        #expect(
+            await AppliedUndo.run(client: client, runId: "r1", applyId: "ap1")
+                == AppliedUndo.failedSentence)
+        client.undoReply = ApplyResult(applyId: "ap1", status: .rolledBack)
+        #expect(
+            await AppliedUndo.run(client: client, runId: "r1", applyId: "ap1")
+                == AppliedUndo.failedSentence)
+        #expect(
+            await AppliedUndo.run(client: nil, runId: "r1", applyId: "ap1")
+                == AppliedUndo.unavailableSentence)
+    }
+
+    @Test func appliedNoticeText() {
+        #expect(AppliedNotice.text(count: 1, project: "p") == "Applied 1 file to p.")
+        #expect(AppliedNotice.text(count: 3, project: nil) == "Applied 3 files.")
+        #expect(AppliedNotice.text(count: 3, project: "") == "Applied 3 files.")
     }
 
     @Test func rolledBackReplyNamesTheStoppingRow() async {
@@ -331,7 +395,7 @@ private func loaded(
         #expect(
             client.resumed == [ResumeApplyRequest(runId: "r1", applyId: "ap2", choice: .finish)])
         #expect(model.interrupted == nil)
-        #expect(model.outcome?.headline == "Applied 1 file")
+        #expect(model.outcome?.headline == "Applied 1 file.")
     }
 
     @Test func resumeIsRefusedWithoutAnInterruptedApply() async {

@@ -1,7 +1,7 @@
 {
   "images" : [
-    { "filename" : "raven-32.png", "idiom" : "universal", "scale" : "1x" },
-    { "filename" : "raven-64.png", "idiom" : "universal", "scale" : "2x" }
+    { "filename" : "raven-512.png", "idiom" : "universal" }
   ],
-  "info" : { "author" : "xcode", "version" : 1 }
+  "info" : { "author" : "xcode", "version" : 1 },
+  "properties" : { "preserves-vector-representation" : false }
 }

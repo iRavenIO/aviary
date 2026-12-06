@@ -42,6 +42,8 @@ public struct ReviewListItem: Equatable, Sendable, Identifiable {
     /// Lines added and removed, when the daemon counted them; nil when the set lacks them.
     public var addedLines: Int?
     public var removedLines: Int?
+    /// The apply Undo would reverse, while the daemon names one (C64): the row keeps Undo.
+    public var undoableApplyId: String?
 
     public var id: String { run.id }
     public var runId: String { run.id }
@@ -57,8 +59,9 @@ public struct ReviewListItem: Equatable, Sendable, Identifiable {
 
     public init(
         run: RunSummary, changeSetId: String, changeCount: Int, state: ReviewListState,
-        addedLines: Int? = nil, removedLines: Int? = nil
+        addedLines: Int? = nil, removedLines: Int? = nil, undoableApplyId: String? = nil
     ) {
+        self.undoableApplyId = undoableApplyId
         self.run = run
         self.changeSetId = changeSetId
         self.changeCount = changeCount
@@ -145,7 +148,8 @@ public final class ReviewListModel {
                         run: run, changeSetId: latest.changeSet.id, changeCount: latest.total,
                         state: ReviewListState(latest.changeSet.state),
                         addedLines: latest.changeSet.stats?.addedLines,
-                        removedLines: latest.changeSet.stats?.removedLines))
+                        removedLines: latest.changeSet.stats?.removedLines,
+                        undoableApplyId: latest.undoableApplyId))
             case .some(.failure), .none:
                 failed += 1
                 if let old = before[run.id] { found.append(old) }

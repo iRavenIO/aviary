@@ -121,10 +121,60 @@ enum ChoiceMenu {
         return text
     }
 
+    /// The rows `line` takes on a terminal `columns` wide, counting wrapped rows. Colour
+    /// sequences take no columns.
+    static func rows(_ line: String, columns: Int) -> Int {
+        let width = TextWidth.of(withoutColour(line))
+        guard columns > 0, width > 0 else { return 1 }
+        return (width + columns - 1) / columns
+    }
+
+    private static func withoutColour(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+    }
+
+    /// The text that replaces the question, the menu and the hint with one line (C62): the
+    /// question, two spaces and the choice, or "left" after Esc. The cursor stands below the
+    /// hint when it is written. Without a question a choice leaves only its title and Esc
+    /// leaves nothing.
+    static func collapse(
+        question: String?, lines: [String], result: ChoiceMenuResult, titles: [String],
+        style: TerminalStyle, columns: Int
+    ) -> String {
+        let cleaned = question.map { SafeText.clean($0, keepNewlines: false) }
+        var up = lines.reduce(0) { $0 + rows($1, columns: columns) }
+        if let cleaned { up += rows(cleaned, columns: columns) }
+        var text = "\r"
+        if up > 0 { text += "\u{1B}[\(up)A" }
+        text += "\u{1B}[J"
+        let answer: String?
+        switch result {
+        case .picked(let index) where titles.indices.contains(index):
+            answer = ImageText.safe(titles[index])
+        case .picked:
+            answer = nil
+        case .left:
+            answer = cleaned == nil ? nil : "left"
+        }
+        switch (cleaned, answer) {
+        case (let question?, let answer?):
+            text += style.title(question) + "  " + answer + "\r\n"
+        case (let question?, nil):
+            text += style.title(question) + "\r\n"
+        case (nil, let answer?):
+            text += answer + "\r\n"
+        case (nil, nil):
+            break
+        }
+        return text
+    }
+
     /// Shows the menu with `terminal` and reads its keys. Returns nil when the terminal cannot
     /// be put in raw mode, so the caller can fall back to a typed prompt. The terminal is put
     /// back (raw mode off, cursor shown) on every path once it was entered: a choice, Esc,
-    /// Ctrl-C, the end of the input and a thrown read error.
+    /// Ctrl-C, the end of the input and a thrown read error. Once the menu ends, it is
+    /// replaced by one line with the question and the answer (`collapse`).
     static func run(
         titles: [String], style: TerminalStyle, terminal: any KeyTerminal,
         question: String? = nil, selected: Int = 0
@@ -138,14 +188,22 @@ enum ChoiceMenu {
         }
         var state = ChoiceMenuState(count: titles.count, selected: selected)
         var drawn = false
+        var shown: [String] = []
+        let finish = { (result: ChoiceMenuResult) -> ChoiceMenuResult in
+            terminal.write(
+                collapse(
+                    question: question, lines: shown, result: result, titles: titles,
+                    style: style, columns: terminal.columns))
+            return result
+        }
         do {
             while true {
-                terminal.write(
-                    frame(
-                        lines(titles: titles, selected: state.selected, colour: style.styled),
-                        redraw: drawn))
+                shown = lines(titles: titles, selected: state.selected, colour: style.styled)
+                terminal.write(frame(shown, redraw: drawn))
                 drawn = true
-                guard let byte = try terminal.readByte(timeoutTenths: nil) else { return .left }
+                guard let byte = try terminal.readByte(timeoutTenths: nil) else {
+                    return finish(.left)
+                }
                 var result = state.feed([byte])
                 while result == nil, state.inEscape {
                     // A lone ESC is told from an arrow by a short wait for the next byte.
@@ -156,10 +214,10 @@ enum ChoiceMenu {
                         break
                     }
                 }
-                if let result { return result }
+                if let result { return finish(result) }
             }
         } catch {
-            return .left
+            return finish(.left)
         }
     }
 }

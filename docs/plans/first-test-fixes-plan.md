@@ -536,3 +536,29 @@ Notes: J7 and K4 both edit `LiveServeServices.swift`, so they are in waves 17 an
 - The local model's pick of a model on real prompts (S17 tests sample prompts only).
 - MCP servers from his own `~/.claude.json` and `~/.codex/config.toml`, and a server on the Mac's loopback reached from a real run (S19 uses fixtures).
 - Memory links across real runs of two projects, and how an agent uses the copied notebook.
+
+## The owner's answers (6 December 2026)
+
+1. Decision 1 (C63): yes. Every build, the preview too, may read the Claude Code sign-in of
+   this Mac. F11a and F11b build the full change, not only the message.
+2. Decision 2 (C68): option A. Apply at a turn end while the run goes on. Option B is not built.
+3. Decision 8 (MCP): yes to (a), (b) and (c).
+4. Decisions 3 and 4: Allow all is the default, and the live permission sync (tier 2) is built.
+5. Decisions 5, 6, 7 and 9: the managing session takes the plan's recommendation.
+
+### Point 22: Setup connects agents and does not build the image
+
+The owner's words, in short: building the base image in Setup takes too long. Leave it to the
+person's first run. In its place Setup connects agents.
+
+- Setup has no step that builds or waits for a base image. The first run of an agent builds
+  that agent's image and shows the progress there. Setup says so in one line.
+- Step "Sign in to Claude Code" becomes "Connect agents". It lists every agent Aviary
+  supports. The person connects one, several or none, and can go on with none.
+- Connecting an agent is where Aviary asks for what it needs for that agent: the sign-in way
+  (point 1), reading the agent's sign-in of this Mac (decision 1), and reading the agent's
+  MCP servers of this Mac (point 19, decision 8). Each one is a clear choice the person can
+  refuse.
+- Settings shows the same per agent (point 9), with "Connect" and "Disconnect".
+- This replaces tasks of point 1 where they overlap. It is built with point 1 in stage 2; the
+  MCP choice appears when point 19 is built.

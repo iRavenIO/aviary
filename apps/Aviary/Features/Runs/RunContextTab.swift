@@ -726,16 +726,18 @@ struct ContextOverheadLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                Text(ContextTabText.overheadTitle)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
-                Spacer(minLength: Tokens.Spacing.s)
-                Text(verbatim: value)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .monospacedDigit()
-                    .lineLimit(1)
+            // The number goes under its title when the two do not fit in one row, so a narrow
+            // place (the session panel) never gets a row wider than itself.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                    overheadTitle
+                    Spacer(minLength: Tokens.Spacing.s)
+                    overheadValue.lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    overheadTitle
+                    overheadValue.fixedSize(horizontal: false, vertical: true)
+                }
             }
             Text(ContextTabText.overheadMeaning + " " + ContextTabText.estimated)
                 .avStyle("caption")
@@ -743,6 +745,19 @@ struct ContextOverheadLine: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var overheadTitle: some View {
+        Text(ContextTabText.overheadTitle)
+            .avStyle("body")
+            .foregroundStyle(Color.av.textSecondary)
+    }
+
+    private var overheadValue: some View {
+        Text(verbatim: value)
+            .avStyle("body")
+            .foregroundStyle(Color.av.textPrimary)
+            .monospacedDigit()
     }
 
     private var value: String {

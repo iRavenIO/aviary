@@ -153,7 +153,8 @@ extension View {
             case .trailing:
                 // Task G-1: one fixed width from the token; content that is wider is cut here and
                 // never pushes into the run's page.
-                frame(width: Tokens.Panel.width).clipped()
+                // Left-aligned, so a row that is still too wide loses its end, never its start.
+                frame(width: Tokens.Panel.width, alignment: .leading).clipped()
             case .bottom:
                 // The shell terminals' part takes a share of the tab's height, not a width.
                 self

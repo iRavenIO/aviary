@@ -40,6 +40,8 @@ public struct ReviewOutcome: Equatable, Sendable {
 @MainActor @Observable
 public final class ReviewModel {
     public let runId: String
+    /// The run's project, named in the headline of an apply (C64). Nil when not known.
+    public var projectName: String?
 
     // MARK: State
 
@@ -71,8 +73,12 @@ public final class ReviewModel {
     /// again.
     @ObservationIgnored public var didChange: (@MainActor () -> Void)?
 
-    public init(runId: String, client: any ChangesClient, timeZone: TimeZone = .current) {
+    public init(
+        runId: String, client: any ChangesClient, timeZone: TimeZone = .current,
+        projectName: String? = nil
+    ) {
         self.runId = runId
+        self.projectName = projectName
         self.client = client
         self.timeZone = timeZone
     }
@@ -302,9 +308,36 @@ public final class ReviewModel {
         selection.count == 1 ? "Apply 1 file" : "Apply \(selection.count) files"
     }
 
-    /// The main button of the merge request view: "Approve and apply 3 files".
-    public var approveTitle: String {
-        "Approve and apply " + (selection.count == 1 ? "1 file" : "\(selection.count) files")
+    /// The main button of the merge request view: "Approve and apply 3 files". Nil when no
+    /// row is left to decide, so the window shows no button that would apply nothing (C64).
+    public var approveTitle: String? {
+        guard hasPending else { return nil }
+        return "Approve and apply "
+            + (selection.count == 1 ? "1 file" : "\(selection.count) files")
+    }
+
+    /// Whether a row of the set is still undecided (pending or held).
+    public var hasPending: Bool {
+        rows.contains { $0.change.decision == .pending || $0.change.decision == .held }
+    }
+
+    /// Whether the last reply applied the change set in full: the apply finished and the set
+    /// is `applied`. A part apply (`partial`) is not (C64).
+    public var isFullyApplied: Bool {
+        guard let result, result.status == .applied, !result.undoPending else { return false }
+        return summary?.changeSet.state == .applied
+    }
+
+    /// The notice the window hands to the main window after a full apply, else nil.
+    public var appliedNotice: AppliedNotice? {
+        guard isFullyApplied, let result else { return nil }
+        return AppliedNotice(
+            runId: runId, project: projectName, count: Self.appliedCount(result),
+            applyId: summary?.undoableApplyId ?? result.applyId)
+    }
+
+    private static func appliedCount(_ result: ApplyResult) -> Int {
+        result.rows.filter { $0.outcome == .applied || $0.outcome == .alreadyEqual }.count
     }
 
     // MARK: Viewed
@@ -530,7 +563,6 @@ public final class ReviewModel {
         }
         switch result.status {
         case .applied:
-            let done = result.rows.filter { $0.outcome == .applied || $0.outcome == .alreadyEqual }
             var details: [String] = []
             let skipped = result.rows.filter { $0.outcome == .skipped }.count
             if skipped > 0 { details.append(Self.count(skipped, "file") + " kept as it was") }
@@ -551,7 +583,8 @@ public final class ReviewModel {
             }
             return ReviewOutcome(
                 kind: .applied,
-                headline: "Applied " + Self.count(done.count, "file"),
+                headline: AppliedNotice.text(
+                    count: Self.appliedCount(result), project: projectName),
                 details: details, stoppedRow: nil, kept: kept)
         case .rolledBack:
             var details = ["Nothing was applied. The project is as it was."]

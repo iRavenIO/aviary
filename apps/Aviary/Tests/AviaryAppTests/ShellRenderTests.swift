@@ -72,8 +72,8 @@ import Testing
     /// the bottom, and each page has a tile colour.
     @Test func sidebarGroupsAreData() {
         #expect(SidebarGroup.ordered == [.work, .allAgents, .environment, .footer])
-        #expect(SidebarGroup.work.pages == [.dashboard, .runs, .review])
-        #expect(SidebarGroup.allAgents.pages == [.activity, .network])
+        #expect(SidebarGroup.work.pages == [.dashboard, .runs])
+        #expect(SidebarGroup.allAgents.pages == [.review, .activity, .network])
         #expect(SidebarGroup.allAgents.title == "All agents")
         #expect(SidebarGroup.environment.pages == [.images])
         #expect(SidebarGroup.footer.pages == [.settings])

@@ -80,6 +80,55 @@ enum AppWindow {
     }
 }
 
+/// The notice of a full apply that the Review window hands to the main window (C64). One at a
+/// time; a newer one replaces it.
+@MainActor @Observable final class AppliedNotices {
+    static let shared = AppliedNotices()
+
+    private(set) var current: AppliedNotice?
+
+    func show(_ notice: AppliedNotice) { current = notice }
+
+    /// Clears `notice` if it is still the one shown.
+    func clear(_ notice: AppliedNotice) {
+        if current == notice { current = nil }
+    }
+}
+
+/// The card of a full apply (C64): "Applied 2 files to my-project." with Undo and "Open
+/// review". Undo shows only while the apply can be undone; a failed Undo shows its sentence.
+struct AppliedNoticeCard: View {
+    let notice: AppliedNotice
+    var undoing = false
+    var failure: String?
+    let onUndo: () -> Void
+    let onOpenReview: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            NoticeCard(
+                title: notice.text,
+                message: failure
+                    ?? (notice.applyId == nil
+                        ? "Open the review to see the files."
+                        : "Undo puts the files back as they were before the apply."),
+                symbol: failure == nil ? "checkmark.circle" : "exclamationmark.triangle",
+                tone: failure == nil ? Color.av.accent : Color.av.errorWord)
+            HStack(spacing: Tokens.Spacing.s) {
+                if notice.applyId != nil {
+                    Button("Undo", action: onUndo)
+                        .buttonStyle(.secondaryPill(busy: undoing))
+                        .disabled(undoing)
+                        .accessibilityLabel("Undo the apply")
+                }
+                Button("Open review", action: onOpenReview)
+                    .buttonStyle(.secondaryPill)
+            }
+            .padding(.trailing, Tokens.Spacing.m)
+        }
+    }
+}
+
 /// The main window (spec 5.1): the window's one ground (`WindowBackdrop`), the sidebar (open or
 /// as the rail) and the page. The right panel is a column of the Runs page, not of the window
 /// (ruling H1). The window shows its own buttons and no title (ruling E100): the panel toggles
@@ -100,6 +149,9 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var openedAtStart = false
+    private var notices: AppliedNotices { AppliedNotices.shared }
+    @State private var undoingNotice = false
+    @State private var noticeFailure: String?
 
     var body: some View {
         GeometryReader { proxy in
@@ -119,6 +171,9 @@ struct RootView: View {
                         rightPanelShown: runs ? $navigation.rightPanelShown : nil,
                         clearsWindowButtons: mode == .rail)
                     ServiceNotice(model: model)
+                    if let notice = notices.current {
+                        appliedNotice(notice)
+                    }
                     page
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .environment(\.serviceReachable, model.service.isRunning)
@@ -143,6 +198,40 @@ struct RootView: View {
         }
         .onChange(of: navigation.selectedRunId) { _, id in
             if let id { model.selectedRunID = id }
+        }
+        // C64: the notice of a full apply stays for 30 s.
+        .task(id: notices.current) {
+            guard let notice = notices.current else { return }
+            undoingNotice = false
+            noticeFailure = nil
+            try? await Task.sleep(for: .seconds(AppliedNotice.shownSeconds))
+            guard !Task.isCancelled else { return }
+            notices.clear(notice)
+        }
+    }
+
+    private func appliedNotice(_ notice: AppliedNotice) -> some View {
+        AppliedNoticeCard(
+            notice: notice, undoing: undoingNotice, failure: noticeFailure,
+            onUndo: { undo(notice) },
+            onOpenReview: {
+                openWindow(id: ReviewWindowID.scene, value: notice.runId)
+                notices.clear(notice)
+            }
+        )
+        .padding(.horizontal, Tokens.Spacing.contentPadding)
+        .padding(.bottom, Tokens.Spacing.s)
+    }
+
+    private func undo(_ notice: AppliedNotice) {
+        guard !undoingNotice, let applyId = notice.applyId else { return }
+        undoingNotice = true
+        Task {
+            let failure = await AppliedUndo.run(
+                client: model.changesClient, runId: notice.runId, applyId: applyId)
+            model.changes.invalidate(notice.runId)
+            undoingNotice = false
+            if let failure { noticeFailure = failure } else { notices.clear(notice) }
         }
     }
 

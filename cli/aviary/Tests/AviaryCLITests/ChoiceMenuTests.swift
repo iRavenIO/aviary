@@ -108,6 +108,93 @@ import Testing
     }
 }
 
+/// A keyboard of a set width that records what was drawn.
+final class NarrowKeys: KeyTerminal, @unchecked Sendable {
+    private var bytes: [UInt8]
+    let columns: Int
+    private let opens: Bool
+    private(set) var drawn = ""
+
+    init(_ bytes: [UInt8], columns: Int = 80, opens: Bool = true) {
+        self.bytes = bytes
+        self.columns = columns
+        self.opens = opens
+    }
+
+    func enter(fullScreen: Bool) -> Bool { opens }
+    func readByte(timeoutTenths: UInt8?) throws -> UInt8? {
+        bytes.isEmpty ? nil : bytes.removeFirst()
+    }
+    func write(_ text: String) { drawn += text }
+    func restore() {}
+}
+
+@Suite struct ChoiceMenuCollapseTests {
+    private let esc = "\u{1B}"
+
+    /// The text written after the last drawing of the menu.
+    private func tail(_ drawn: String) -> String {
+        let hint = ChoiceMenu.hint + "\r\n"
+        guard let range = drawn.range(of: hint, options: .backwards) else { return drawn }
+        return String(drawn[range.upperBound...])
+    }
+
+    @Test func aPickLeavesTheQuestionAndTheChoice() {
+        let keys = NarrowKeys([0x1B, 0x5B, 0x42, 0x0D])
+        let result = ChoiceMenu.run(
+            titles: ["One", "Two"], style: .plain, terminal: keys, question: "Which one?")
+        #expect(result == .picked(1))
+        // The question, two rows and the hint: four rows up, erased, one line written.
+        #expect(tail(keys.drawn) == "\r\(esc)[4A\(esc)[JWhich one?  Two\r\n")
+    }
+
+    @Test func escLeavesTheQuestionAndLeft() {
+        let keys = NarrowKeys([0x1B])
+        let result = ChoiceMenu.run(
+            titles: ["One", "Two"], style: .plain, terminal: keys, question: "Which one?")
+        #expect(result == .left)
+        #expect(tail(keys.drawn) == "\r\(esc)[4A\(esc)[JWhich one?  left\r\n")
+    }
+
+    @Test func wrappedRowsAreCountedAtTheTerminalWidth() {
+        // At 20 columns: the question takes 2 rows, "> " plus a 30 column title 2, "  B" 1,
+        // and the 51 column hint 3: eight rows.
+        let title = String(repeating: "x", count: 30)
+        let keys = NarrowKeys([0x0D], columns: 20)
+        let result = ChoiceMenu.run(
+            titles: [title, "B"], style: .plain, terminal: keys,
+            question: "A question that is long")
+        #expect(result == .picked(0))
+        let want = "\r\(esc)[8A\(esc)[J" + "A question that is long  \(title)\r\n"
+        #expect(tail(keys.drawn) == want)
+    }
+
+    @Test func colourTakesNoColumns() {
+        #expect(ChoiceMenu.rows("\(esc)[7m> abc\(esc)[0m", columns: 5) == 1)
+        #expect(ChoiceMenu.rows("", columns: 5) == 1)
+        #expect(ChoiceMenu.rows("abcdef", columns: 5) == 2)
+        #expect(ChoiceMenu.rows("abcde", columns: 5) == 1)
+        #expect(ChoiceMenu.rows("\u{4E2D}\u{6587}\u{4E2D}", columns: 5) == 2)
+    }
+
+    @Test func withoutAQuestionAPickLeavesOnlyTheChoice() {
+        let keys = NarrowKeys([0x0D])
+        let picked = ChoiceMenu.run(titles: ["One", "Two"], style: .plain, terminal: keys)
+        #expect(picked == .picked(0))
+        #expect(tail(keys.drawn) == "\r\(esc)[3A\(esc)[JOne\r\n")
+        let left = NarrowKeys([0x03])
+        #expect(ChoiceMenu.run(titles: ["One"], style: .plain, terminal: left) == .left)
+        #expect(tail(left.drawn) == "\r\(esc)[2A\(esc)[J")
+    }
+
+    @Test func noFormWritesNothing() {
+        let keys = NarrowKeys([0x0D], opens: false)
+        #expect(
+            ChoiceMenu.run(titles: ["One"], style: .plain, terminal: keys, question: "Q?") == nil)
+        #expect(keys.drawn.isEmpty)
+    }
+}
+
 @Suite(.serialized) struct SignInMenuTests {
     private func makeWorld() throws -> RunWorld {
         let world = try RunWorld()

@@ -22,6 +22,7 @@ struct SetupWindow: View {
     @State private var credentials: CredentialsModel
     @State private var signIn: SignInSetupModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
     /// "Check again" is running (G9: the button turns busy until the steps are read).
     @State private var checking = false
 
@@ -68,7 +69,8 @@ struct SetupWindow: View {
         }
     }
 
-    private var content: some View {
+    /// The steps without the scroll view, so a render test can draw them.
+    var content: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
             VStack(spacing: Tokens.Spacing.s) {
                 RavenMark()
@@ -93,7 +95,7 @@ struct SetupWindow: View {
                 Button("Check again") { checkAgain() }
                     .buttonStyle(.secondaryPill(busy: checking))
                 if model.allDone {
-                    Button("Open Aviary") { show(.runs) }
+                    Button("Open Aviary") { openAviary() }
                         .buttonStyle(.primaryPill)
                 }
             }
@@ -245,6 +247,13 @@ struct SetupWindow: View {
         } else {
             Button(title, action: action).buttonStyle(.secondaryPill(busy: busy))
         }
+    }
+
+    /// "Open Aviary" (C64): the main window opens on Runs and Setup closes, so only one
+    /// window is left in front.
+    private func openAviary() {
+        show(.runs)
+        dismissWindow(id: SetupWindowID.scene)
     }
 
     private func show(_ page: SidebarPage) {

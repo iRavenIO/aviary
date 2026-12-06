@@ -14,6 +14,9 @@ struct ReviewPage: View {
     private let now: () -> Date
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
+    /// The run whose Undo is running, and the sentence of a failed Undo.
+    @State private var undoing: String?
+    @State private var undoFailure: String?
 
     /// `list` and `now` are for tests and renders; the app passes only the model.
     init(
@@ -68,6 +71,9 @@ struct ReviewPage: View {
             if serviceReachable, let line = list.errorLine {
                 ResultLine(text: line, tone: .failure)
             }
+            if let undoFailure {
+                ResultLine(text: undoFailure, tone: .failure)
+            }
             // One card per project, projects with open merge requests first (premium plan C4).
             ForEach(list.groups) { group in
                 SectionCard(group.project) {
@@ -101,42 +107,73 @@ struct ReviewPage: View {
     static let loadingSentence = "Reading the runs with changes."
 
     private func row(_ item: ReviewListItem) -> some View {
-        Button {
-            openWindow(id: ReviewWindowID.scene, value: item.run.id)
-        } label: {
-            HStack(spacing: Tokens.Spacing.m) {
-                AgentBadge(
-                    RunsRowMapper.agentName(item.agentId),
-                    colour: RunsRowMapper.agentColor(item.agentId))
-                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                    Text(verbatim: Self.heading(item))
-                        .avStyle("bodyStrong")
-                        .foregroundStyle(Color.av.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(verbatim: endedText(item))
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.textSecondary)
-                }
-                Spacer(minLength: Tokens.Spacing.m)
-                Text(verbatim: item.countText)
+        HStack(spacing: Tokens.Spacing.m) {
+            Button {
+                openWindow(id: ReviewWindowID.scene, value: item.run.id)
+            } label: {
+                rowLabel(item).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                "\(RunsRowMapper.agentName(item.agentId)), \(Self.heading(item)), "
+                    + "\(item.countText)\(item.linesText.map { ", \($0) lines" } ?? ""), "
+                    + "\(item.state.title). Open the review.")
+            // C64: the row keeps Undo while the daemon names an apply to undo.
+            if let applyId = item.undoableApplyId {
+                Button("Undo") { undo(item, applyId: applyId) }
+                    .buttonStyle(.secondaryPill(busy: undoing == item.runId))
+                    .disabled(undoing != nil)
+                    .accessibilityLabel("Undo the last apply of \(Self.heading(item))")
+            }
+        }
+        .rowCardFrame()
+    }
+
+    private func rowLabel(_ item: ReviewListItem) -> some View {
+        HStack(spacing: Tokens.Spacing.m) {
+            AgentBadge(
+                RunsRowMapper.agentName(item.agentId),
+                colour: RunsRowMapper.agentColor(item.agentId))
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                Text(verbatim: Self.heading(item))
+                    .avStyle("bodyStrong")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Text(verbatim: endedText(item))
                     .avStyle("caption")
                     .foregroundStyle(Color.av.textSecondary)
-                if let lines = item.linesText {
-                    Text(verbatim: lines)
-                        .avStyle("mono")
-                        .foregroundStyle(Color.av.textSecondary)
-                        .monospacedDigit()
-                }
-                stateChip(item)
             }
-            .rowCardFrame()
+            Spacer(minLength: Tokens.Spacing.m)
+            Text(verbatim: item.countText)
+                .avStyle("caption")
+                .foregroundStyle(Color.av.textSecondary)
+            if let lines = item.linesText {
+                Text(verbatim: lines)
+                    .avStyle("mono")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .monospacedDigit()
+            }
+            stateChip(item)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(
-            "\(RunsRowMapper.agentName(item.agentId)), \(Self.heading(item)), "
-                + "\(item.countText)\(item.linesText.map { ", \($0) lines" } ?? ""), "
-                + "\(item.state.title). Open the review.")
+    }
+
+    private func undo(_ item: ReviewListItem, applyId: String) {
+        guard undoing == nil else { return }
+        undoing = item.runId
+        Task {
+            let failure = await AppliedUndo.run(
+                client: model.changesClient, runId: item.runId, applyId: applyId)
+            model.changes.invalidate(item.runId)
+            if let notice = AppliedNotices.shared.current, notice.runId == item.runId,
+                failure == nil
+            {
+                AppliedNotices.shared.clear(notice)
+            }
+            undoFailure = failure
+            await list.refresh(runs: model.runs)
+            undoing = nil
+        }
     }
 
     /// The run's own name when it has one, else its project.

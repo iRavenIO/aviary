@@ -144,8 +144,8 @@ struct ActivityPage: View {
     private var hasFilter: Bool { model.agentFilter != nil || model.projectFilter != nil }
 }
 
-/// One step of the Activity list: the time, the step's type badge, the agent's badge, the
-/// step's text and, under it, the run's title and project.
+/// One step of the Activity list (C64): the time, the step's type badge, then two chips, the
+/// agent kind in the agent's colour and the session name, then the step's text.
 struct ActivityRowView: View {
     let row: ActivityRow
 
@@ -153,14 +153,17 @@ struct ActivityRowView: View {
         Tokens.timelineType(word: row.step.badgeType) ?? Tokens.timelineTypes[0]
     }
 
-    /// The run's own name and the project, or the agent and project when it has no name.
-    var runLine: String {
-        let agent = RunsRowMapper.agentName(row.agentId)
+    /// The session's name: the run's own title, or the agent and project when it has none.
+    var sessionName: String {
         guard let title = row.runTitle, !title.isEmpty else {
-            return RunTitle.title(agent: agent, project: row.projectId)
+            return RunTitle.title(
+                agent: RunsRowMapper.agentName(row.agentId), project: row.projectId)
         }
-        return title + " · " + row.projectId
+        return title
     }
+
+    /// Spec is silent: the widest the session chip grows before its name is cut.
+    static let sessionChipWidth = 220.0
 
     /// The widest time: a day before today. The font is monospaced, so any day and month of
     /// the same length is as wide.
@@ -204,20 +207,18 @@ struct ActivityRowView: View {
             Self.column(Self.agentNames, shown: RunsRowMapper.agentName(row.agentId)) { name in
                 AgentBadge(name, colour: RunsRowMapper.agentColor(row.agentId))
             }
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                Text(verbatim: row.step.summary)
-                    .avStyle("body")
-                    .foregroundStyle(
-                        row.step.isError ? Color.av.stateFailed : Color.av.textPrimary
-                    )
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Text(verbatim: runLine)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
+            AgentBadge(sessionName, colour: Color.av.textSecondary)
+                // As wide as the name needs, at most `sessionChipWidth`; a longer name is cut.
+                .frame(maxWidth: Self.sessionChipWidth, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+            Text(verbatim: row.step.summary)
+                .avStyle("body")
+                .foregroundStyle(
+                    row.step.isError ? Color.av.stateFailed : Color.av.textPrimary
+                )
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(-1)
             Spacer(minLength: 0)
         }
         .rowCardFrame()
@@ -225,7 +226,7 @@ struct ActivityRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(row.timeText), \(RunsRowMapper.agentName(row.agentId)), "
-                + "\(row.step.badgeWord.lowercased()), \(row.step.summary). \(runLine)"
+                + "\(row.step.badgeWord.lowercased()), \(row.step.summary). \(sessionName)"
         )
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Opens the run.")
