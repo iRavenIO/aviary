@@ -149,6 +149,18 @@ for the owner before it starts: the Allow answer for `run.network.disable`.
 - What the installer must do and check so that Aviary works on every supported Mac, and what
   is still unknown: `docs/installer-notes.md`.
 
+### 3.9 Coming soon, not started (owner, 6 December 2026)
+
+Four later features, planned in `docs/plans/coming-features-plan.md`. Nothing of them is built.
+
+1. Always-on runs: a run stays up and comes back after a Mac restart.
+2. Live folder: the project folder itself is shared into the VM, with no review step.
+3. Containers in the VM: Docker inside a run's VM, behind Aviary's gateway.
+4. Docker Sandboxes (`sbx`) as a second engine, after a spike. The research is in
+   `docs/research/sbx-engine.md`. The plan lists what a person loses with sbx.
+
+Each one waits on decisions of the owner; the plan lists them at its top.
+
 ## 4. Two releases
 
 The owner wants an app with every section visible, some marked "Coming soon", before the full
