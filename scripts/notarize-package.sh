@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sends a signed package or disk image to Apple's notary service, waits for the answer and
-# staples the ticket to it. This sends the build to Apple: only the owner runs it, or a
-# session he asked to in words.
+# staples the ticket to it. This sends the build to Apple. Every release runs it (owner's rule,
+# 7 December 2026); scripts/release.sh calls it.
 #
 # The App Store Connect key comes from Vault at kv/platform/apple-notary (fields issuer_id,
 # key_id, key_path, team_id). VAULT_ADDR and VAULT_TOKEN must be set. No value is printed.

@@ -5,12 +5,20 @@ export CGO_ENABLED = 0
 GO_MODULES := gateway guest/linux imagebuilder helpers/av-diff
 SWIFT_DIRS := shared daemon apps cli tools tests
 
+# Versions, as Preen does them (owner's request, 7 December 2026). A release is a commit with a
+# tag vN.N.N: the version is that number. Any other commit gets the number in project.yml, the
+# next release. The build number is the commit count, eight digits. Both can be given on the
+# command line.
+VERSION ?= $(or $(shell git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null | sed 's/^v//'),$(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml))
+BUILD_NUMBER ?= $(shell printf '%08d' $$(git rev-list --count HEAD 2>/dev/null || echo 0))
+# The version stamped into the guest (spec 14.3: it reports it in hello, which is only logged).
+# It stays fixed: the base image's key holds the guest binary's digest, so a new stamp in each
+# release would make every base image out of date. Change it only with the guest's protocol.
+APP_VERSION := 0.0.0
+
 XCODEBUILD := xcodebuild -project Aviary.xcodeproj -scheme Aviary -configuration Debug \
 	-derivedDataPath .build/xcode CODE_SIGN_IDENTITY=- \
-	-skipPackagePluginValidation
-
-# The app version stamped into the guest (spec 14.3: the guest reports its version in hello).
-APP_VERSION ?= $(shell sed -n 's/.*MARKETING_VERSION: "\(.*\)"/\1/p' project.yml)
+	-skipPackagePluginValidation MARKETING_VERSION=$(VERSION) CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
 
 .PHONY: geo-data build build-go build-swift test test-go test-swift test-integration integration-build lint lint-swift lint-go schemas schemas-write package bootstrap app test-xcode m0-gate check-release-network m1-gate m1-fuzz m1-integration m2-gate m2-integration m6-gate m2b-gate m2b-integration m3-gate m3-integration m4-gate m4-integration cli-reference cli-reference-check
 
@@ -130,6 +138,13 @@ package-preview:
 .PHONY: dmg-preview
 dmg-preview:
 	scripts/make-dmg.sh
+
+# A release (owner's rule, 7 December 2026): every released build is signed and notarized.
+# Run it on a clean main at a pushed tag vN.N.N. It builds the app, makes Aviary-<version>.dmg,
+# sends it to Apple's notary service, staples the ticket and prints its SHA-256.
+.PHONY: release
+release:
+	scripts/release.sh
 
 bootstrap:
 	@if [ -f project.yml ]; then xcodegen generate; else echo "no project.yml yet, nothing to generate"; fi

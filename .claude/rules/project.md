@@ -136,6 +136,16 @@ itself and does not ask the owner.
 - Keep the structure cheap to change: when one change must touch many areas, fix the cause.
 - State the time and tokens of a stage in its report.
 
+## Versions and releases (owner, 7 December 2026)
+
+- Versions follow Preen: `N.N.N`, tag `vN.N.N`, build number the commit count in eight digits
+  (`Makefile`, `VERSION` and `BUILD_NUMBER`). `project.yml` holds the next release's number;
+  raise it after each release.
+- Every released build is signed with the Developer ID and notarized by Apple, with no
+  exception. Make it with `make release` (`scripts/release.sh`) at a pushed `vN.N.N` tag. The
+  owner gave a standing go-ahead to send release builds to Apple's notary service.
+- Hand the image to the iRaven session with a prompt that gives its path, size and SHA-256.
+
 ## Fixed rules
 
 - Use the Aviary names everywhere (ADR 0001), never `agentbox` or `ab-`.

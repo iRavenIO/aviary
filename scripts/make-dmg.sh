@@ -54,7 +54,7 @@ plist="$built/Contents/Info.plist"
 bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
 commit=$(git rev-parse --short HEAD)
-if git describe --tags --exact-match HEAD >/dev/null 2>&1; then
+if git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD >/dev/null 2>&1; then
   dmg="$out_dir/Aviary-$version.dmg"
 else
   dmg="$out_dir/Aviary-$version-$commit.dmg"

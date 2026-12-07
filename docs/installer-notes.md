@@ -41,7 +41,7 @@ What the installer must do:
 | `aviaryd` needs the entitlement `com.apple.security.virtualization` (`packaging/aviaryd.entitlements`) | Tested |
 | The preview is a Debug build with an ad hoc signature (`codesign --sign -`) | Tested |
 | An unsigned Release build refuses XPC connections, by design | From the code |
-| A build signed with a Developer ID and notarized | Done for the disk image on 7 December 2026 (`scripts/notarize-package.sh` takes a .dmg) |
+| A build signed with a Developer ID and notarized | Tested, 7 December 2026; every release does it (`make release`) |
 
 What the installer must do:
 
