@@ -500,7 +500,9 @@ struct StandbyTerminalGate: TerminalStandbyGate {
         // next turn does not start during the apply. A resize is not input and goes on.
         if Self.isInput(frame), let applyHold { await applyHold.admit(Self.submitsLine(frame)) }
         // Amendment C47: before any wait, so a typing of the daemon that comes later sees it.
-        if Self.isInput(frame) { clock.inputArrived(submitted: Self.endsWithSubmit(frame)) }
+        if Self.isInput(frame), Self.changesInputBox(frame) {
+            clock.inputArrived(submitted: Self.endsWithSubmit(frame))
+        }
         clock.activity()
         if clock.isStanding { try await wake() }
         if Self.submitsLine(frame) { clock.lineSubmitted() }
@@ -519,6 +521,40 @@ struct StandbyTerminalGate: TerminalStandbyGate {
     static func endsWithSubmit(_ frame: TerminalFrame) -> Bool {
         guard case .data(let bytes) = frame, let last = bytes.last else { return false }
         return last == 0x0D || last == 0x0A
+    }
+
+    /// Whether data input can change the text in the agent's input box. Data made only of
+    /// escape sequences (mouse reports of a click or a selection, focus reports, arrows, the
+    /// terminal's own replies) leaves the box as it was, so it does not count as unsent text
+    /// (owner's run, 7 December 2026: a selection kept refusing the live permission change).
+    /// Any other byte counts, as do signals and the end of input.
+    static func changesInputBox(_ frame: TerminalFrame) -> Bool {
+        guard case .data(let bytes) = frame else { return true }
+        var index = bytes.startIndex
+        while index < bytes.endIndex {
+            guard bytes[index] == 0x1B else { return true }
+            index = bytes.index(after: index)
+            guard index < bytes.endIndex else { return false }
+            switch bytes[index] {
+            case 0x5B:  // CSI: parameters and intermediates up to a final byte 0x40 to 0x7E.
+                index = bytes.index(after: index)
+                var parameters: [UInt8] = []
+                while index < bytes.endIndex, !(0x40...0x7E).contains(bytes[index]) {
+                    parameters.append(bytes[index])
+                    index = bytes.index(after: index)
+                }
+                // Bracketed paste carries text: ESC [ 200 ~ opens it.
+                if index < bytes.endIndex, bytes[index] == 0x7E, parameters == Array("200".utf8) {
+                    return true
+                }
+            case 0x4F:  // SS3: one more byte (arrows and function keys in application mode).
+                index = bytes.index(after: index)
+            default:  // Option with a key types into the box.
+                return true
+            }
+            if index < bytes.endIndex { index = bytes.index(after: index) }
+        }
+        return false
     }
 
     /// Amendment C47: a frame that carries input to the agent: any data byte, a signal or the
