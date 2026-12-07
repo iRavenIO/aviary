@@ -458,7 +458,7 @@ sign-in it needs (Vault first), and which hosts the gateway must allow.
 
 ## Agent browser (owner's request, 7 December 2026)
 
-Recorded, not planned. For a later version.
+Recorded, not planned. For a later version. Decision record: `docs/adr/0009-agent-browser-cookies-in-gateway.md`.
 
 ### Decided by the owner
 
