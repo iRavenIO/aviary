@@ -726,8 +726,11 @@ public final class SessionSettingsModel {
     public func cancelNetworkMode() { pendingNetworkMode = nil }
 
     /// Sends the confirmed switch; the mode shows only after the reload.
-    public func confirmNetworkMode() async {
-        guard let mode = pendingNetworkMode else { return }
+    ///
+    /// The dialog's button passes the mode it showed: SwiftUI dismisses the dialog, and so calls
+    /// `cancelNetworkMode()`, before the button's task runs, so the pending mode is gone by then.
+    public func confirmNetworkMode(_ shown: NetworkMode? = nil) async {
+        guard let mode = shown ?? pendingNetworkMode else { return }
         pendingNetworkMode = nil
         guard canSwitchNetwork, !isBusy else { return }
         isBusy = true

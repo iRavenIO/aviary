@@ -249,7 +249,7 @@ struct SessionSettingsView: View {
                 ) {
                     if let mode = model.pendingNetworkMode {
                         Button("Switch to \(SessionSettingsText.networkMode(mode))") {
-                            Task { await model.confirmNetworkMode() }
+                            Task { await model.confirmNetworkMode(mode) }
                         }
                     }
                     Button("Cancel", role: .cancel) { model.cancelNetworkMode() }

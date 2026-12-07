@@ -436,6 +436,17 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         #expect(SessionSettingsText.openModeRow == "All hosts are allowed (open mode)")
     }
 
+    /// SwiftUI dismisses the dialog (and so cancels) before the button's task runs; the mode the
+    /// button showed is still sent (owner's run, 7 December 2026: "Switch to Open" did nothing).
+    @Test func theDialogsModeIsSentAfterTheDismissalCancelled() async {
+        let (model, client) = make()
+        await model.load()
+        model.allowAllHosts()
+        model.cancelNetworkMode()
+        await model.confirmNetworkMode(.open)
+        #expect(client.modes == [.open] && model.policy?.networkMode == .open)
+    }
+
     @Test func noAllowAllHostsWhenTheModeIsFixed() async {
         let (model, _) = make(changeable: false)
         await model.load()
