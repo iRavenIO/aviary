@@ -1,11 +1,12 @@
 #!/bin/bash
-# Sends a signed package to Apple's notary service, waits for the answer and staples the
-# ticket to the package. This sends the build to Apple: only the owner runs it.
+# Sends a signed package or disk image to Apple's notary service, waits for the answer and
+# staples the ticket to it. This sends the build to Apple: only the owner runs it, or a
+# session he asked to in words.
 #
 # The App Store Connect key comes from Vault at kv/platform/apple-notary (fields issuer_id,
 # key_id, key_path, team_id). VAULT_ADDR and VAULT_TOKEN must be set. No value is printed.
 #
-# Usage: scripts/notarize-package.sh <Aviary-...pkg>
+# Usage: scripts/notarize-package.sh <Aviary-...pkg | Aviary-...dmg>
 set -euo pipefail
 
 say() { echo "notarize-package: $*"; }
@@ -26,11 +27,23 @@ team_id=$(field team_id)
 key_path="${key_path/#\~/$HOME}"
 [ -f "$key_path" ] || fail "the key file named in Vault (key_path) does not exist"
 
-say "checking the package signature first"
-/usr/sbin/pkgutil --check-signature "$pkg" >/dev/null || fail "$pkg is not signed"
-if ! /usr/sbin/pkgutil --check-signature "$pkg" | grep -q "($team_id)"; then
-  fail "$pkg is not signed by the team in Vault"
-fi
+say "checking the signature first"
+case "$pkg" in
+  *.dmg)
+    /usr/bin/codesign --verify --strict "$pkg" || fail "$pkg is not signed"
+    signer=$(/usr/bin/codesign -dv "$pkg" 2>&1)
+    if ! grep -qx "TeamIdentifier=$team_id" <<<"$signer"; then
+      fail "$pkg is not signed by the team in Vault"
+    fi
+    assess=(--assess --type open --context context:primary-signature --verbose=2) ;;
+  *.pkg)
+    /usr/sbin/pkgutil --check-signature "$pkg" >/dev/null || fail "$pkg is not signed"
+    if ! /usr/sbin/pkgutil --check-signature "$pkg" | grep -q "($team_id)"; then
+      fail "$pkg is not signed by the team in Vault"
+    fi
+    assess=(--assess --type install --verbose=2) ;;
+  *) fail "$pkg is neither a .pkg nor a .dmg" ;;
+esac
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
@@ -48,5 +61,5 @@ fi
 
 xcrun stapler staple "$pkg"
 xcrun stapler validate "$pkg"
-/usr/sbin/spctl --assess --type install --verbose=2 "$pkg"
+/usr/sbin/spctl "${assess[@]}" "$pkg"
 say "done: $pkg is notarized and stapled"
