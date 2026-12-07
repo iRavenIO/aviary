@@ -513,3 +513,30 @@ Recorded, not planned. For a later version. Decision record: `docs/adr/0009-agen
 Open before planning: the CDP relay and its trace event (trace contract change), the gateway
 cookie jar (an amendment to the gateway part of the specification), the password amendment,
 and the base image size with Chromium.
+
+## Open requests (owner, 7 December 2026)
+
+### Package registries for agents
+
+Seen in a real run: the Skein agent could not install anything. The gateway allows only the
+Anthropic hosts for Claude Code, so `pypi.org`, `files.pythonhosted.org` and `github.com`
+returned 403, and the agent (rightly) refused to go around the block.
+
+- A "Package registries" allow preset (PyPI, npm, GitHub over https) that the person can turn
+  on per run or per project.
+- A line in `AgentGuide.sandboxNote` (`daemon/aviaryd/Runs/AgentGuide.swift`): the VM is
+  disposable, installing is expected, and a blocked host is reported to the person by name.
+- Git over SSH from the VM has no key; say so in the guide or offer https.
+
+### Copy from the terminal does not reach the Mac
+
+Seen in a real run: selecting text in Claude Code shows "sent 4070 chars via OSC 52", but the
+Mac's clipboard stays unchanged and the run page shows no "The agent copied" note. So
+`TerminalClipboardGate.offer` (`apps/Aviary/Core/Sources/TerminalLink.swift`) refused it.
+
+- Find why in a VM: whether the release of the drag reaches the event monitor of
+  `RunTerminalTab.swift` (around line 483) and calls `noteGesture()`, whether the OSC 52
+  arrives within the one-second window, and whether Claude Code wraps it (tmux passthrough).
+- Fix it without weakening ruling L9: the guest still sets the clipboard only after the
+  person's own gesture in that view.
+- Workaround until then: hold Option while selecting, then press Command-C.
