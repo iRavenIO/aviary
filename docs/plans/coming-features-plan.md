@@ -516,7 +516,7 @@ and the base image size with Chromium.
 
 ## Open requests (owner, 7 December 2026)
 
-### Package registries for agents
+### Package registries for agents (done, 9ff630f)
 
 Seen in a real run: the Skein agent could not install anything. The gateway allows only the
 Anthropic hosts for Claude Code, so `pypi.org`, `files.pythonhosted.org` and `github.com`
@@ -528,7 +528,7 @@ returned 403, and the agent (rightly) refused to go around the block.
   disposable, installing is expected, and a blocked host is reported to the person by name.
 - Git over SSH from the VM has no key; say so in the guide or offer https.
 
-### Copy from the terminal does not reach the Mac
+### Copy from the terminal does not reach the Mac (done, 870f9d9, amendment C80)
 
 Seen in a real run: selecting text in Claude Code shows "sent 4070 chars via OSC 52", but the
 Mac's clipboard stays unchanged and the run page shows no "The agent copied" note. So

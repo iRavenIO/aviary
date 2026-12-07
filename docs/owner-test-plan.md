@@ -2167,3 +2167,23 @@ code; which rows they remove was not seen in a VM.
 
 Not verified: steps 1 to 3 in the installed app. The click rule has a test and the panel a
 render picture.
+
+## 50. Release 0.1.1: live permissions, Settings grid, registries, terminal copy (7 December 2026)
+
+1. In a running Claude Code run, open the session panel, Network, and press "Switch to Open".
+   Expected: the dialog closes and the mode shows Open.
+2. Select text in the agent's terminal with the mouse, then change the agent permission in
+   the panel. Expected: the change is not refused for unsent text.
+3. Open Settings and a run's Settings tab in a wide window. Expected: short cards share a
+   row, two or three by width; lists, folders and ports keep the full width.
+4. In a run with the allowlist, open the session panel, Network. Press "Allow package
+   registries". Expected: PyPI, npm and GitHub hosts join the Allowed list; the button
+   goes away. `pip install requests` in the VM works.
+5. In Claude Code, select text with the mouse (no Option key), wait for "sent ... via OSC
+   52", then press Command-V in another Mac app. Expected: the text pastes and the run page
+   shows "The agent copied". A drag that ends outside the terminal counts too.
+
+Not verified: steps 1, 2, 4 and 5 in the installed app; they have model and gate tests. If
+step 5 fails, run `log show --last 5m --predicate 'subsystem == "com.iraven.aviary" AND
+category == "clipboard"'` to see the refusal reason. Open: an independent security review
+of amendment C80 (the three-second window and the drag that leaves the view).
