@@ -207,19 +207,39 @@ private func feed(_ guardian: inout TerminalOutputGuard, _ text: String) -> Stri
         #expect(gate.refused == 1)
     }
 
-    @Test func aGestureWithinOneSecondWrites() {
+    @Test func aGestureWithinTheWindowWrites() {
         let (gate, board, clock) = gate()
         gate.noteGesture()
-        clock.now += 1
+        clock.now += TerminalClipboardGate.window
         #expect(gate.offer("text"))
         #expect(board.writes == ["text"])
         #expect(gate.written == 1)
     }
 
-    @Test func aGestureOlderThanOneSecondIsRefused() {
+    /// Amendment C80: Claude Code's copy came up to about three seconds after the release.
+    @Test func aCopyTwoAndAHalfSecondsAfterTheClickWrites() {
         let (gate, board, clock) = gate()
         gate.noteGesture()
-        clock.now += 1.001
+        clock.now += 2.5
+        #expect(gate.offer("text") && board.writes == ["text"])
+    }
+
+    @Test func eachRefusalNamesItsReason() {
+        let (gate, board, clock) = gate()
+        #expect(!gate.offer("text") && gate.lastRefusal == .noClick)
+        gate.noteGesture()
+        board.changeCount += 1
+        #expect(!gate.offer("text") && gate.lastRefusal == .clipboardChanged)
+        gate.noteGesture()
+        #expect(!gate.offer("\u{1B}") && gate.lastRefusal == .badText)
+        clock.now += TerminalClipboardGate.window + 0.001
+        #expect(!gate.offer("text") && gate.lastRefusal == .tooLate)
+    }
+
+    @Test func aGestureOlderThanTheWindowIsRefused() {
+        let (gate, board, clock) = gate()
+        gate.noteGesture()
+        clock.now += TerminalClipboardGate.window + 0.001
         #expect(!gate.offer("text"))
         clock.now += 60
         #expect(!gate.offer("text"))

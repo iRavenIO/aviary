@@ -1786,3 +1786,21 @@ body and was refused, and the agent retried without end. The run could not go on
 Open: the owner put the independent security review of this change off. It is listed in
 `docs/plans/owner-requests-2026-12-06.md`, section 8, and must be done before a release
 that is not a preview.
+
+### C80. The clipboard gate waits three seconds and counts a drag that leaves the view (owner's run, 7 December 2026)
+
+Changes ruling L9 of wave 12 (plan `docs/plans/m5-wave12-plan.md`), which opened the gate for
+1 second after a release in the view.
+
+Reason: in the owner's run Claude Code said "sent N chars via OSC 52" after each selection, but
+the Mac's clipboard did not change. The run's recording shows plain OSC 52 sets ended by BEL,
+which the guard reads correctly. Many came 0.3 to 2.9 seconds after the last redraw of the
+selection, so a one-second window refused them.
+
+- The window is 3 seconds. It still opens only on the person's own release in that view, with
+  mouse reporting on and neither Option nor Command held, and still allows one write per click
+  while the clipboard is unchanged.
+- A left button that went down in the view opens the gate on its release even when the release
+  is outside the view (a selection dragged past the edge).
+- Each refusal is logged with its reason (subsystem `com.iraven.aviary`, category `clipboard`),
+  never with the text.

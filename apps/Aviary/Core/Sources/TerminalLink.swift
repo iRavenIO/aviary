@@ -3,6 +3,7 @@ import AviaryKit
 import Darwin
 import Foundation
 import Observation
+import os
 
 // The Terminal tab's side of the terminal channel (ruling E75, changed by L9 of wave 12).
 //
@@ -469,8 +470,22 @@ extension NSPasteboard: TerminalPasteboard {
 /// click. Keys, the Mac's own selection and its Copy never open it. A refused text is dropped
 /// without a word and counted.
 @MainActor public final class TerminalClipboardGate {
-    /// How long after a click the guest may set the clipboard, in seconds.
-    public static let window: TimeInterval = 1
+    /// How long after a click the guest may set the clipboard, in seconds. Amendment C80: three
+    /// seconds, not one. Claude Code sends its copy up to about three seconds after the release
+    /// (the owner's run of 7 December 2026), so one second refused it.
+    public static let window: TimeInterval = 3
+
+    /// Why a text was refused, for the log. The text itself is never logged.
+    public enum Refusal: String, Sendable {
+        case noClick = "no click"
+        case tooLate = "the click is too old"
+        case clipboardChanged = "the clipboard changed since the click"
+        case badText = "the text is empty or too long"
+    }
+
+    /// The reason of the last refusal; nil after a write.
+    public private(set) var lastRefusal: Refusal?
+    private static let log = Logger(subsystem: "com.iraven.aviary", category: "clipboard")
 
     public private(set) var written = 0
     public private(set) var refused = 0
@@ -511,22 +526,30 @@ extension NSPasteboard: TerminalPasteboard {
     @discardableResult
     public func offer(_ text: String) -> Bool {
         let now = clock()
-        guard let lastGesture, now >= lastGesture, now - lastGesture <= Self.window,
-            pasteboard.changeCount == changeCountAtGesture
-        else {
-            refused += 1
-            return false
+        guard let lastGesture else { return refuse(.noClick) }
+        guard now >= lastGesture, now - lastGesture <= Self.window else {
+            return refuse(.tooLate)
+        }
+        guard pasteboard.changeCount == changeCountAtGesture else {
+            return refuse(.clipboardChanged)
         }
         let cleaned = TerminalClipboard.clean(text)
         guard !cleaned.isEmpty, cleaned.utf8.count <= TerminalClipboard.maxDecodedBytes else {
-            refused += 1
-            return false
+            return refuse(.badText)
         }
         self.lastGesture = nil
+        lastRefusal = nil
         pasteboard.writePlainText(cleaned)
         written += 1
         onWrite?(cleaned.count)
         return true
+    }
+
+    private func refuse(_ reason: Refusal) -> Bool {
+        refused += 1
+        lastRefusal = reason
+        Self.log.info("OSC 52 text refused: \(reason.rawValue, privacy: .public)")
+        return false
     }
 
     /// The quiet note shown under the terminal after a write.

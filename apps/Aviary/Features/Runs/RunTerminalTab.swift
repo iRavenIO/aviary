@@ -409,6 +409,9 @@ final class FileTerminalView: TerminalView {
     var dropRunning = false
 
     private var monitor: Any?
+    /// Whether the left button went down in this view; its release opens the gate wherever it
+    /// is (amendment C80).
+    private var pressedHere = false
     /// What is left of a line of a trackpad's scrolling.
     private var scrollRemainder = 0.0
 
@@ -469,7 +472,8 @@ final class FileTerminalView: TerminalView {
         guard let window, event.window === window else { return false }
         switch event.type {
         case .leftMouseDown:
-            guard isUnder(event) else { return false }
+            pressedHere = isUnder(event)
+            guard pressedHere else { return false }
             if event.modifierFlags.contains(.option) {
                 // A selection of the Mac's own: SwiftTerm makes it when mouse reporting is
                 // off. It stays off while the selection is there, so streaming output does
@@ -482,7 +486,10 @@ final class FileTerminalView: TerminalView {
             return false
         case .leftMouseUp, .otherMouseUp:
             let flags = event.modifierFlags
-            if isUnder(event),
+            // A selection dragged past the view's edge still counts (amendment C80).
+            let started = event.type == .leftMouseUp && pressedHere
+            if event.type == .leftMouseUp { pressedHere = false }
+            if started || isUnder(event),
                 TerminalClipboardGate.opens(
                     button: event.buttonNumber,
                     programHasMouse: allowMouseReporting && terminal.mouseMode != .off,
