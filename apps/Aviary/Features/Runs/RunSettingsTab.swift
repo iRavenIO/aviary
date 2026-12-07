@@ -59,9 +59,24 @@ struct RunSettingsTab: View {
                 .avStyle("body")
                 .foregroundStyle(Color.av.textSecondary)
         } else {
+            let sections = model.sections(choices: choices)
             AvScroll {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
-                    ForEach(model.sections(choices: choices)) { section in
+                    // Short cards share a row, two or three by the width (owner's request,
+                    // 7 December 2026); a card with a list of rules keeps the full width.
+                    LazyVGrid(
+                        columns: [
+                            GridItem(
+                                .adaptive(minimum: Self.cardMinWidth), spacing: Tokens.Spacing.l,
+                                alignment: .top)
+                        ],
+                        alignment: .leading, spacing: Tokens.Spacing.l
+                    ) {
+                        ForEach(sections.filter { !Self.isWide($0) }) { section in
+                            sectionView(section)
+                        }
+                    }
+                    ForEach(sections.filter(Self.isWide)) { section in
                         sectionView(section)
                     }
                 }
@@ -95,6 +110,18 @@ struct RunSettingsTab: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
         }
+    }
+
+    /// The narrowest a card in the grid gets before the grid drops a column.
+    static let cardMinWidth: CGFloat = 400
+
+    /// A card that keeps the full width: it holds a list of rules or folders.
+    static func isWide(_ section: RunSettingSection) -> Bool {
+        section.group == .firewall || section.group == .ports || section.group == .folders
+            || section.items.contains {
+                if case .list = $0.control { return true }
+                return $0.control == .folders
+            }
     }
 
     /// The fixed texts under the Firewall and Ports groups (rulings M1, M6, M7, M9).

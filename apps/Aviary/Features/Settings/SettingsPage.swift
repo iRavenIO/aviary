@@ -105,6 +105,18 @@ struct SettingsPage: View {
 
     @ViewBuilder private var generalTab: some View {
         StatTileRow(tiles)
+        // The cards share a row when the window is wide (owner's request, 7 December 2026).
+        LazyVGrid(
+            columns: [
+                GridItem(.adaptive(minimum: 400), spacing: Tokens.Spacing.cardGap, alignment: .top)
+            ],
+            alignment: .leading, spacing: Tokens.Spacing.cardGap
+        ) {
+            generalCards
+        }
+    }
+
+    @ViewBuilder private var generalCards: some View {
         SectionCard("General") {
             generalRows
         }
