@@ -452,6 +452,37 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         await model.load()
         #expect(!model.canAllowAll)
     }
+
+    /// Owner's request, 7 December 2026: one button allows what installing packages needs.
+    @Test func allowPackageRegistriesAddsEachMissingHostOnce() async {
+        let (model, client) = make()
+        await model.load()
+        #expect(model.canAllowRegistries)
+        await model.allowPackageRegistries()
+        #expect(client.added == SessionSettingsModel.packageRegistries)
+        #expect(model.missingRegistries.isEmpty && !model.canAllowRegistries)
+        await model.allowPackageRegistries()
+        #expect(client.added.count == SessionSettingsModel.packageRegistries.count)
+    }
+
+    @Test func aRefusalStopsTheRegistriesAndShows() async {
+        let (model, client) = make()
+        await model.load()
+        client.refuse(AviaryError(.invalidState, message: "no"))
+        await model.allowPackageRegistries()
+        #expect(client.added.isEmpty && model.errorText == "no")
+    }
+
+    @Test func noRegistriesButtonInOpenModeOrWhenFixed() async {
+        let (fixed, _) = make(live: false)
+        await fixed.load()
+        #expect(!fixed.canAllowRegistries)
+        let (open, _) = make()
+        await open.load()
+        open.allowAllHosts()
+        await open.confirmNetworkMode()
+        #expect(!open.canAllowRegistries)
+    }
 }
 
 /// The Model and Effort pickers (ruling G3, amendment C33).

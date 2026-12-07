@@ -289,6 +289,8 @@ struct SessionSettingsView: View {
             onRemove: { ids in Task { await model.remove(ruleIds: ids) } },
             openModeNote: policy.networkMode == .open ? SessionSettingsText.openModeRow : nil,
             onAllowAll: model.canAllowAll ? { model.allowAllHosts() } : nil,
+            onAllowRegistries: model.canAllowRegistries
+                ? { Task { await model.allowPackageRegistries() } } : nil,
             groups: Self.groups(lines: lines, policy: policy, ruleCount: rules.count),
             leadingGroup: leadingGroup, openGroups: $openGroups
         )

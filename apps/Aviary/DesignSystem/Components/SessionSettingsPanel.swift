@@ -259,6 +259,8 @@ public struct SessionSettingsPanel: View {
     let openModeNote: String?
     /// The button "Allow all hosts" of allowlist mode; nil hides it.
     let onAllowAll: (() -> Void)?
+    /// The button "Allow package registries"; nil hides it.
+    let onAllowRegistries: (() -> Void)?
     let groups: [SettingsGroup]
     /// A group drawn before `groups`, closed unless its title is in `openGroups`.
     let leadingGroup: SettingsLeadingGroup?
@@ -271,6 +273,7 @@ public struct SessionSettingsPanel: View {
         isBusy: Bool = false, errorText: String? = nil, hostInput: Binding<String>,
         onAllow: @escaping () -> Void = {}, onRemove: @escaping ([String]) -> Void = { _ in },
         openModeNote: String? = nil, onAllowAll: (() -> Void)? = nil,
+        onAllowRegistries: (() -> Void)? = nil,
         groups: [SettingsGroup] = [], leadingGroup: SettingsLeadingGroup? = nil,
         openGroups: Binding<Set<String>> = .constant([])
     ) {
@@ -286,6 +289,7 @@ public struct SessionSettingsPanel: View {
         self.onRemove = onRemove
         self.openModeNote = openModeNote
         self.onAllowAll = onAllowAll
+        self.onAllowRegistries = onAllowRegistries
         self.groups = groups
         self.leadingGroup = leadingGroup
         self._openGroups = openGroups
@@ -435,6 +439,13 @@ public struct SessionSettingsPanel: View {
             }
         }
         .padding(.top, Tokens.Spacing.xs)
+        if let onAllowRegistries {
+            Button("Allow package registries", action: onAllowRegistries)
+                .buttonStyle(.secondaryPill)
+                .disabled(isBusy || !canChange)
+                .help("PyPI, npm and GitHub downloads, so the agent can install packages")
+                .accessibilityHint("Adds the hosts of PyPI, npm and GitHub to this run")
+        }
         if let openModeNote {
             Text(verbatim: openModeNote)
                 .font(Font.av(Tokens.textStyle("body")))

@@ -36,6 +36,10 @@ public enum AgentGuide {
         request to another host fails.
         - When something you need is blocked, say what and why. The person can allow it on \
         Aviary's Network page. Do not try to work around the block.
+        - The VM is yours to change: installing packages and tools there is expected. When a \
+        download fails because its host is blocked, tell the person the exact host name, so \
+        they can allow it (the session panel has one button for PyPI, npm and GitHub).
+        - Git over SSH has no key here. Use HTTPS remotes.
 
         """
 

@@ -890,6 +890,43 @@ public final class SessionSettingsModel {
     /// "Allow all hosts" is the switch to open mode, with the same confirmation.
     public func allowAllHosts() { requestNetworkMode(.open) }
 
+    /// The hosts an agent needs to install packages: PyPI, npm and GitHub downloads (owner's
+    /// request, 7 December 2026). The button adds them as ordinary rules of the run.
+    public static let packageRegistries = [
+        "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "github.com",
+        "codeload.github.com", "objects.githubusercontent.com",
+    ]
+
+    /// The registries the run does not allow yet, in the order of `packageRegistries`.
+    public var missingRegistries: [String] {
+        let ids = Set(policy?.rules.map(\.id) ?? [])
+        return Self.packageRegistries.filter { !ids.contains(Self.ruleId(forHost: $0)) }
+    }
+
+    /// Whether the button "Allow package registries" shows: an allowlist run that can change
+    /// and lacks at least one of them.
+    public var canAllowRegistries: Bool {
+        canChange && policy?.networkMode == .allowlist && !missingRegistries.isEmpty
+    }
+
+    /// Adds every missing registry, one rule each. The first refusal stops the rest and shows.
+    public func allowPackageRegistries() async {
+        guard canAllowRegistries, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        for host in missingRegistries {
+            do {
+                _ = try await client.addHost(
+                    runId: runId, ruleId: Self.ruleId(forHost: host), host: host)
+            } catch {
+                await reload()
+                errorText = Self.describe(error, fallback: Self.changeFailed)
+                return
+            }
+        }
+        await reload()
+    }
+
     private func reload() async {
         do {
             policy = try await client.runPolicy(runId: runId)
