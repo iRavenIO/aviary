@@ -467,28 +467,31 @@ Recorded, not planned. For a later version.
 - The person can take over the same tab at any time and work in it. How far the agent may go
   in the browser is the person's choice; there is no fixed default level.
 - The tab opens `https://iraven.io` by default.
-- Three browser profiles. A profile holds cookies, site storage and site permissions.
-
-  | Profile | Used by | Kept |
-  |---|---|---|
-  | All projects | every run of every project | yes |
-  | This project | the runs of one project | yes |
-  | This run | one run only | no, deleted at run end |
-
-- Direction: what a project's session saves (cookies, sign-ins) is saved in "All projects"
-  as well, automatically. "This run" is sealed: nothing comes into it and nothing goes up
-  from it. Permissions do not pass from a higher profile down to a lower one.
+- No named browser profiles. The session cookies live outside the VM, like tokens: the
+  gateway holds them on the Mac and injects them. The Chromium profile in the VM is thrown
+  away at the end of every run.
+  - The gateway takes each HttpOnly cookie out of `Set-Cookie` before the response reaches
+    the VM, keeps it, and adds it to later requests that match it. Chromium never sees it, so
+    the agent cannot read or send it out.
+  - Cookies that page scripts must read (not HttpOnly, for example a CSRF token) stay in the
+    browser for the run, or a site breaks.
+  - Not covered: sign-in tokens a site keeps in localStorage or IndexedDB. They stay in the
+    run's browser and go with it.
+- Each kept cookie has a scope: this run, this project, all projects. Direction: what a
+  project's session saves is saved for all projects as well, automatically. "This run" is
+  sealed: nothing comes into it and nothing goes up from it. Permissions do not pass from a
+  higher scope down to a lower one.
 - The person chooses the scope at the Allow prompt: this run, this project, all projects.
 
 ### Safeguards proposed by the managing session (owner agreed)
 
-- A profile page lists what went up to "All projects", from which run, with an undo.
-- The person names the sites that may go up to "All projects" at all.
-- The gateway keeps cookies of a shared profile from leaving for other hosts, as it does for
-  credentials.
+- A cookie page lists what went up to "all projects", from which run, with an undo.
+- The person names the sites whose cookies may go up to "all projects" at all.
 - Reason: a page can trick an agent into signing in to an attacker's account; with automatic
-  upward saving, every project would then use that account. A tricked agent could also send
-  the shared cookies out.
+  upward saving, every project would then use that account.
+- The gateway's cookie rules (Domain, Path, Secure, SameSite, expiry) are security code: they
+  get negative tests and an independent review.
+- Chromium in the VM may not use QUIC, so all its traffic passes the gateway.
 
 ### Proposed answers to the owner's questions (not decided)
 
@@ -507,6 +510,6 @@ Recorded, not planned. For a later version.
   person's mouse and keys. While the person holds the tab the agent's input is paused, and
   the log marks those steps as the person's.
 
-Open before planning: the CDP relay and its trace event (trace contract change), how two runs
-share a kept profile at once (Chromium locks a profile folder), the password amendment, and
-the base image size with Chromium.
+Open before planning: the CDP relay and its trace event (trace contract change), the gateway
+cookie jar (an amendment to the gateway part of the specification), the password amendment,
+and the base image size with Chromium.
