@@ -465,6 +465,27 @@ final class FakePolicyClient: RunPolicyClient, @unchecked Sendable {
         #expect(client.added.count == SessionSettingsModel.packageRegistries.count)
     }
 
+    /// Owner's request, 8 December 2026: the list covers every common language, Ubuntu,
+    /// GitHub and GitLab; each host passes the same check as a typed host and gets its own id.
+    @Test func everyRegistryHostIsValidAndHasItsOwnRule() {
+        let hosts = SessionSettingsModel.packageRegistries
+        for host in hosts {
+            guard case .valid = SessionSettingsModel.check(host: host) else {
+                Issue.record("not a valid host: \(host)")
+                continue
+            }
+        }
+        #expect(Set(hosts).count == hosts.count)
+        #expect(Set(hosts.map(SessionSettingsModel.ruleId(forHost:))).count == hosts.count)
+        for needed in [
+            "pypi.org", "registry.npmjs.org", "crates.io", "proxy.golang.org", "rubygems.org",
+            "repo.maven.apache.org", "api.nuget.org", "packagist.org", "archive.ubuntu.com",
+            "github.com", "gitlab.com",
+        ] {
+            #expect(hosts.contains(needed))
+        }
+    }
+
     @Test func aRefusalStopsTheRegistriesAndShows() async {
         let (model, client) = make()
         await model.load()

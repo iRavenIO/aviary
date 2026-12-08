@@ -2222,3 +2222,17 @@ Amendment C81.
 Not verified: none of this ran in a VM. Tests check the guide text, the start arguments of a
 resume and the `auto` log lines. Whether the agent follows the guide is up to the model.
 
+## 53. "Allow package registries" covers every common language, Ubuntu, GitHub and GitLab (8 December 2026)
+
+1. Start a run in allowlist mode. In the session panel press "Allow package registries".
+   Expected: 66 hosts join the Allowed list, among them pypi.org, registry.npmjs.org,
+   crates.io, proxy.golang.org, rubygems.org, repo.maven.apache.org, api.nuget.org,
+   packagist.org, archive.ubuntu.com, github.com, `*.githubusercontent.com` and gitlab.com.
+2. In the run, ask the agent to install one package each with pip, npm, cargo, go, gem and
+   apt, and to clone one public repository from GitHub and one from GitLab over HTTPS.
+   Expected: each works, and the Network page shows no refused rows for them.
+
+Not verified: no VM run. A test checks that every host is valid and gets its own rule id.
+Some tools also fetch from hosts not on the list (a mirror, a CDN); the Network page names
+them, and they can be added by hand.
+

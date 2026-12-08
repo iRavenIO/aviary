@@ -1,7 +1,7 @@
-import os
 import AviaryKit
 import Foundation
 import Observation
+import os
 
 /// The three calls of the Session settings part (M5 rulings E31, E32, E34).
 public protocol RunPolicyClient: Sendable {
@@ -906,11 +906,39 @@ public final class SessionSettingsModel {
     /// "Allow all hosts" is the switch to open mode, with the same confirmation.
     public func allowAllHosts() { requestNetworkMode(.open) }
 
-    /// The hosts an agent needs to install packages: PyPI, npm and GitHub downloads (owner's
-    /// request, 7 December 2026). The button adds them as ordinary rules of the run.
+    /// The hosts an agent needs to install packages in any common language, the VM's own
+    /// Ubuntu packages, and code from GitHub, GitLab and Bitbucket (owner's requests, 7 and 8
+    /// December 2026). The button adds them as ordinary rules of the run, one rule per host.
     public static let packageRegistries = [
-        "pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "github.com",
-        "codeload.github.com", "objects.githubusercontent.com",
+        // Python
+        "pypi.org", "files.pythonhosted.org", "conda.anaconda.org", "repo.anaconda.com",
+        // JavaScript and TypeScript
+        "registry.npmjs.org", "registry.yarnpkg.com", "repo.yarnpkg.com", "nodejs.org",
+        "jsr.io", "npm.jsr.io", "deno.land", "dl.deno.land", "bun.sh",
+        // Rust
+        "crates.io", "index.crates.io", "static.crates.io", "static.rust-lang.org", "sh.rustup.rs",
+        // Go
+        "proxy.golang.org", "sum.golang.org", "go.dev", "dl.google.com", "gopkg.in",
+        // Ruby
+        "rubygems.org", "index.rubygems.org",
+        // PHP
+        "packagist.org", "repo.packagist.org", "getcomposer.org",
+        // Java and Kotlin
+        "repo.maven.apache.org", "repo1.maven.org", "plugins.gradle.org", "services.gradle.org",
+        "downloads.gradle.org",
+        // .NET
+        "api.nuget.org", "globalcdn.nuget.org", "builds.dotnet.microsoft.com", "dot.net",
+        // Dart, Elixir, Haskell, Swift, R, Perl
+        "pub.dev", "storage.googleapis.com", "hex.pm", "repo.hex.pm", "builds.hex.pm",
+        "hackage.haskell.org", "downloads.haskell.org", "download.swift.org",
+        "cloud.r-project.org", "cran.r-project.org", "cpan.metacpan.org",
+        // The VM's own packages (Ubuntu 24.04)
+        "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "ppa.launchpadcontent.net",
+        // GitHub
+        "github.com", "api.github.com", "codeload.github.com", "*.githubusercontent.com",
+        "ghcr.io",
+        // GitLab and Bitbucket
+        "gitlab.com", "registry.gitlab.com", "bitbucket.org", "api.bitbucket.org",
     ]
 
     /// The registries the run does not allow yet, in the order of `packageRegistries`.

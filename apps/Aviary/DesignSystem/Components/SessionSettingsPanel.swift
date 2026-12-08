@@ -443,8 +443,12 @@ public struct SessionSettingsPanel: View {
             Button("Allow package registries", action: onAllowRegistries)
                 .buttonStyle(.secondaryPill)
                 .disabled(isBusy || !canChange)
-                .help("PyPI, npm and GitHub downloads, so the agent can install packages")
-                .accessibilityHint("Adds the hosts of PyPI, npm and GitHub to this run")
+                .help(
+                    "The package hosts of common languages, Ubuntu, GitHub, GitLab and Bitbucket, so the agent can install packages"
+                )
+                .accessibilityHint(
+                    "Adds the package hosts of common languages, Ubuntu, GitHub, GitLab and Bitbucket to this run"
+                )
         }
         if let openModeNote {
             Text(verbatim: openModeNote)
