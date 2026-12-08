@@ -70,7 +70,9 @@ public final class ContextPageModel {
     public private(set) var generalNotes: [String] = []
     public private(set) var isLoading = false
     public private(set) var hasLoaded = false
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "ContextPageModel") }
+    }
     /// The server whose way is being saved (its row id).
     public private(set) var savingId: String?
     /// The project whose overrides are shown and written; nil for Global.

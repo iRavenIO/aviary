@@ -18,7 +18,9 @@ public final class EventFeed {
     public private(set) var events: [Event] = []
     public private(set) var runState: RunState?
     public private(set) var hasLoaded = false
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "EventFeed") }
+    }
     /// How many of the oldest events were dropped because of `maxKept`.
     public private(set) var droppedCount = 0
 

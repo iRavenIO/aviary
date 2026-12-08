@@ -14,7 +14,9 @@ import Observation
     /// True once a list has come.
     public private(set) var loaded = false
     /// The last action's failure, as one sentence.
-    public private(set) var error: String?
+    public private(set) var error: String? {
+        didSet { AppLog.showed(error, on: "GoldenImagesModel") }
+    }
     /// The last action's success, as one sentence.
     public private(set) var notice: String?
     /// The golden image whose delete waits for the confirm.

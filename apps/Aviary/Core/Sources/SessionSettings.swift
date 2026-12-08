@@ -451,7 +451,10 @@ public final class SessionSettingsModel {
     public private(set) var policy: RunPolicyReply?
     /// The error of the last failed load or change, as one sentence; nil when there is none.
     public private(set) var errorText: String? {
-        didSet { if errorText != nil { failures += 1 } }
+        didSet {
+            if errorText != nil { failures += 1 }
+            AppLog.showed(errorText, on: "SessionSettings")
+        }
     }
     /// How many failures were set, so the same one twice shows its toast again.
     public private(set) var failures = 0

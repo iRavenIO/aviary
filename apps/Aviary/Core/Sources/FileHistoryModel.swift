@@ -77,7 +77,9 @@ public final class FileHistoryModel {
     public private(set) var rows: [FileHistoryRow] = []
     public private(set) var truncated = false
     public private(set) var isLoaded = false
-    public private(set) var failure: String?
+    public private(set) var failure: String? {
+        didSet { AppLog.showed(failure, on: "FileHistoryModel") }
+    }
     public private(set) var expanded: Set<String> = []
     public private(set) var diffs: [String: FileHistoryDiffState] = [:]
 

@@ -2191,3 +2191,16 @@ of amendment C80 (the three-second window and the drag that leaves the view).
 Logs (release 0.1.2): after a switch in the session panel, run `log show --last 5m
 --predicate 'subsystem == "com.iraven.aviary"'`. Expected: a line "network switch to ...
 sent" from the app and "setNetworkMode ok" (or "refused" with the reason) from the daemon.
+
+## 51. Logs at every level (8 December 2026)
+
+1. Use the app for a few minutes: start a run, switch the network mode, add a host, stop
+   the run.
+2. Run `scripts/collect-logs.sh 10m` from the repository.
+   Expected: a file with lines in the categories `app`, `client`, `api`, `runs`, `vm` and
+   `gateway`. Each change shows twice: `app <call> ok` and `daemon <call> ok`. A blocked
+   request shows as `run <id> proxy: request to <host> blocked`.
+3. Search the file for a secret or a file name. Expected: none.
+
+Not verified: the lines in the installed app. The tests wrote `vm`, `client`, `app`,
+`session-settings` and `clipboard` lines, seen with `/usr/bin/log show`.

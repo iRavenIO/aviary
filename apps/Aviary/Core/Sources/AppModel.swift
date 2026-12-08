@@ -82,7 +82,9 @@ public final class AppModel {
     /// of M5). False until the first answer, so the app never builds by itself before it knows.
     public private(set) var autoRebuild = false
     /// A sentence about the last action that failed (stop, label, delete, resume), or nil.
-    public private(set) var actionError: String?
+    public private(set) var actionError: String? {
+        didSet { AppLog.showed(actionError, on: "AppModel") }
+    }
     /// The daemon's versions from the last `hello`.
     public private(set) var daemonInfo: DaemonInfo?
     /// Free bytes on the data folder's volume, or nil when unknown.

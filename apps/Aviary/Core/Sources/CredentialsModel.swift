@@ -29,7 +29,9 @@ public final class CredentialsModel: SignInTokenSink {
     /// The way the removal question is about, or nil when it is about a bare slot.
     public private(set) var pendingRemovalWay: SignInWay?
     /// One sentence, or nil.
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "CredentialsModel") }
+    }
     /// The tone of `errorText`: `.failure` when an action failed, `.notice` when nothing was
     /// done and the person only has to act (an empty field). Read it only while `errorText`
     /// is set.

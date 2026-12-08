@@ -176,3 +176,7 @@ builds them itself in small steps, and keeps the use low.
 
 Proof before an installer (owner, 6 December 2026): plan the requested work, build it, prove
 it with pictures, then tell the owner to check. Build the installer only after his OK.
+
+Logging plan (owner, 8 December 2026): the owner was told that "Weekly, all models" was at 91%
+and "Weekly, Fable" at 100%, and answered "Build it all now" for the logging plan
+(`docs/plans/logging-plan.md`). The managing session builds it itself, keeping the use low.

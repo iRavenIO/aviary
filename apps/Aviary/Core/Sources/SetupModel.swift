@@ -79,7 +79,9 @@ public struct CommandStepInput: Sendable, Equatable {
     public var available: Bool
     public var installed: Bool
     public var installing = false
-    public var error: String?
+    public var error: String? {
+        didSet { AppLog.showed(error, on: "SetupModel") }
+    }
     public var skipped = false
     /// The startup file, with `~`, such as `~/.zshrc`.
     public var startupFile: String

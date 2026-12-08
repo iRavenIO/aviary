@@ -20,7 +20,9 @@ public final class HostRequestsModel: NetworkMapSource {
     public private(set) var map = NetworkMapSummary.empty
     public private(set) var isLoading = false
     public private(set) var isLoadingMore = false
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "HostRequestsModel") }
+    }
     public private(set) var hasLoaded = false
     /// A click on a dot of the sheet's map: only requests of that place.
     public var placeFilter: String?

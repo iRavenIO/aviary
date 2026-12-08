@@ -70,7 +70,9 @@ public final class ActivityModel {
     public private(set) var timeRange: ActivityTimeRange = .today
     public private(set) var isLoading = false
     public private(set) var isLoadingMore = false
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "ActivityModel") }
+    }
     /// Whether a first page has come back since the model was made.
     public private(set) var hasLoaded = false
 

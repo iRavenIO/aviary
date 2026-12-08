@@ -807,7 +807,31 @@ public final class DaemonConnection: @unchecked Sendable {
 
     // MARK: Plumbing
 
+    private static let log = AviaryLog.logger("client")
+
+    /// Every call writes one outcome line (logging plan): its name, the time it took and, when
+    /// it failed, the daemon's sentence.
     private func call<T: Sendable>(
+        function: String = #function,
+        _ start: (any AviaryDaemonProtocol, PendingCall<T>) -> Void
+    ) async throws -> T {
+        let name = AviaryLog.callName(function)
+        let began = ContinuousClock.now
+        do {
+            let value = try await send(start)
+            AviaryLog.outcome(
+                Self.log, side: "app", call: name, ms: AviaryLog.milliseconds(since: began),
+                error: nil)
+            return value
+        } catch {
+            AviaryLog.outcome(
+                Self.log, side: "app", call: name, ms: AviaryLog.milliseconds(since: began),
+                error: Self.map(error))
+            throw error
+        }
+    }
+
+    private func send<T: Sendable>(
         _ start: (any AviaryDaemonProtocol, PendingCall<T>) -> Void
     ) async throws -> T {
         try await withCheckedThrowingContinuation {

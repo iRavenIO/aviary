@@ -43,16 +43,30 @@ public struct StoredRunRecords: RunRecords {
         // The lifecycle event (ruling E5) is written in the same transaction as the move, so a
         // move that fails leaves no event and an event never exists without its move.
         let fallback = now()
-        try await write { db in
-            let before = try db.run(id: id)?.state
-            try db.updateRunState(id: id, to: state, startedAt: startedAt, endedAt: endedAt)
-            if let event = try db.lifecycleEvent(
-                id, from: before, to: state, at: endedAt ?? startedAt ?? fallback)
-            {
-                try db.appendEvent(event)
+        let before: RunState?
+        do throws(AviaryError) {
+            before = try await write { db in
+                let before = try db.run(id: id)?.state
+                try db.updateRunState(id: id, to: state, startedAt: startedAt, endedAt: endedAt)
+                if let event = try db.lifecycleEvent(
+                    id, from: before, to: state, at: endedAt ?? startedAt ?? fallback)
+                {
+                    try db.appendEvent(event)
+                }
+                return before
             }
+        } catch {
+            Self.log.error(
+                "run \(id.rawValue, privacy: .public) move to \(state.rawValue, privacy: .public) failed: \(error.message, privacy: .public)"
+            )
+            throw error
         }
+        Self.log.notice(
+            "run \(id.rawValue, privacy: .public) \(before?.rawValue ?? "new", privacy: .public) -> \(state.rawValue, privacy: .public)"
+        )
     }
+
+    private static let log = AviaryLog.logger("runs")
 
     public func setVM(_ id: RunID, vm: VMID) async throws(AviaryError) {
         try await write { try $0.setRunVM(id: id, vmId: vm) }

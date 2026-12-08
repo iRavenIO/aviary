@@ -127,7 +127,9 @@ public final class MemoryPageModel {
     public private(set) var decidedProposals: [MemoryProposalLine] = []
     public private(set) var isLoading = false
     public private(set) var hasLoaded = false
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "MemoryPageModel") }
+    }
     /// The plain sentence after an accept was refused because the proposal or its notebook
     /// changed since it was shown.
     public private(set) var staleText: String?

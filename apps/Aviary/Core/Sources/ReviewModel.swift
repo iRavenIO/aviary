@@ -61,7 +61,9 @@ public final class ReviewModel {
     public private(set) var result: ApplyResult?
     public private(set) var isLoaded = false
     public private(set) var isBusy = false
-    public private(set) var errorText: String?
+    public private(set) var errorText: String? {
+        didSet { AppLog.showed(errorText, on: "ReviewModel") }
+    }
     /// Paths the person marked "Viewed" (premium plan C5). Kept for the model's life only. It is
     /// a reading aid: it has no effect on the selection or on what Apply sends.
     public private(set) var viewed: Set<String> = []

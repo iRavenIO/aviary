@@ -1,6 +1,7 @@
 import AviaryKit
 import AviaryStorage
 import Foundation
+import os
 import GRDB
 import Synchronization
 
@@ -63,6 +64,8 @@ public final class RecordSink: Sendable {
     /// One log line for a connection that did not complete or a request that was blocked; nil
     /// for every other record. It holds the host, the port, the status and the reason, never a
     /// path or a header.
+    static let systemLog = AviaryLog.logger("gateway")
+
     static func faultLine(_ message: GatewayRecordMessage) -> String? {
         func plain(_ text: String) -> String {
             String(
@@ -341,6 +344,13 @@ public final class RecordSink: Sendable {
                     lines.append("gateway records: \(vm.rawValue) \(record.helper.name): \(fault)")
                 }
                 return .nothing
+            }
+            // Logging plan: a refused connection or a blocked request of a run is one line in
+            // the system log too, with the host and the reason, never a path or a header.
+            if let fault = Self.faultLine(record.message) {
+                Self.systemLog.notice(
+                    "run \(run.rawValue, privacy: .public) \(record.helper.name, privacy: .public): \(fault, privacy: .public)"
+                )
             }
             let item: Item
             switch record.message {

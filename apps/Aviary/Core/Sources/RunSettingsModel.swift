@@ -174,7 +174,9 @@ public final class RunSettingsModel {
     public let projectPath: String
     public private(set) var rows: [RunSettingRow] = []
     public private(set) var isLoaded = false
-    public private(set) var loadError: String?
+    public private(set) var loadError: String? {
+        didSet { AppLog.showed(loadError, on: "RunSettingsModel") }
+    }
     public private(set) var rowErrors: [RunSettingKey: String] = [:]
     public private(set) var savingKey: RunSettingKey?
     /// The drafts of the number rows, before Save.

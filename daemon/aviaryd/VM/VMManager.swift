@@ -7,6 +7,12 @@ import Foundation
 import GRDB
 import Synchronization
 import Virtualization
+import os
+
+/// The VM part of the system log (logging plan).
+enum VMLog {
+    static let log = AviaryLog.logger("vm")
+}
 
 // The VM manager of spec 8.8 (steps 2, 3, 6, 7 and 10), 8.11 and 13.9 to 13.12, for run and
 // build VMs alike.
@@ -330,6 +336,8 @@ public struct DatabaseVMRecords: VMRecordStore {
                     deleteAfter: deleteAfter)
             }
         }
+        VMLog.log.notice(
+            "vm \(id.rawValue, privacy: .public) -> \(state.rawValue, privacy: .public)")
     }
 
     public func vmsLeftRunning() async throws(AviaryError) -> [VM] {
@@ -1103,6 +1111,8 @@ public actor VMManager {
         }
         if entry.signal.value == nil, entry.fault.set(fault) {
             entry.console.logOnly("aviaryd: stopping \(id.rawValue): \(fault)")
+            VMLog.log.error(
+                "vm \(id.rawValue, privacy: .public) stopping for a fault: \(fault, privacy: .public)")
         }
         return try await stop(id)
     }
@@ -1333,6 +1343,8 @@ public actor VMManager {
     /// `cleanupFailed`, the VM runs on and does not gain the reason. A pause that returns after
     /// its limit is undone: the VM is resumed (plan ruling T10).
     public func pauseAll(reason: VMPauseReason, message: String) async -> VMPauseChange {
+        VMLog.log.notice(
+            "vm pause all, reason \(String(describing: reason), privacy: .public): \(message, privacy: .public)")
         await takePauseTurn()
         defer { endPauseTurn() }
         var change = VMPauseChange()
@@ -1379,7 +1391,8 @@ public actor VMManager {
     /// reported as `cleanupFailed` and the VM keeps the reason, so it stays paused; the caller
     /// may try again.
     public func resumeAll(reason: VMPauseReason) async -> VMPauseChange {
-        await resumeAll(reason: reason, only: nil)
+        VMLog.log.notice("vm resume all, reason \(String(describing: reason), privacy: .public)")
+        return await resumeAll(reason: reason, only: nil)
     }
 
     /// `resumeAll(reason:)`, or with `only` a new try for that VM alone after a late resume
