@@ -2236,3 +2236,11 @@ Not verified: no VM run. A test checks that every host is valid and gets its own
 Some tools also fetch from hosts not on the list (a mirror, a CDN); the Network page names
 them, and they can be added by hand.
 
+
+## 54. The version beside the name (0.1.5)
+
+1. Open Aviary with the sidebar open.
+   Expected: "v0.1.5" stands in grey beside "Aviary" at the top of the sidebar. It matches
+   the version in Settings, About.
+
+Not verified: seen only in a render test, not yet in an installed 0.1.5.

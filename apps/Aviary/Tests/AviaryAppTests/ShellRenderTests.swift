@@ -40,7 +40,7 @@ import Testing
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
     func sidebar(scheme: ColorScheme) throws {
         try Self.render(
-            SidebarView(selection: .constant(.runs), activeRunCount: 2),
+            SidebarView(selection: .constant(.runs), activeRunCount: 2, version: "0.1.5"),
             name: "sidebar", scheme: scheme, width: 240, height: 680)
     }
 

@@ -232,10 +232,13 @@ struct RootView: View {
     @ViewBuilder private func sidebar(_ mode: SidebarMode) -> some View {
         switch mode {
         case .full:
-            SidebarView(selection: $navigation.page, activeRunCount: model.activeRunCount)
-                .padding(.top, ShellPanelMetrics.barHeight)
-                .frame(width: SidebarLayout.fullWidth)
-                .transition(.move(edge: .leading).combined(with: .opacity))
+            SidebarView(
+                selection: $navigation.page, activeRunCount: model.activeRunCount,
+                version: model.appVersion
+            )
+            .padding(.top, ShellPanelMetrics.barHeight)
+            .frame(width: SidebarLayout.fullWidth)
+            .transition(.move(edge: .leading).combined(with: .opacity))
         case .rail:
             SidebarRail(selection: $navigation.page, activeRunCount: model.activeRunCount)
                 .padding(.top, ShellPanelMetrics.barHeight)

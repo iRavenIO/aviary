@@ -125,10 +125,11 @@ private struct SidebarGround: View {
                     .overlay(alignment: .trailing) {
                         LinearGradient(
                             colors: [Color.av.cardShadow, .clear], startPoint: .leading,
-                            endPoint: .trailing)
-                            .frame(width: Self.shadowWidth)
-                            .offset(x: Self.shadowWidth)
-                            .allowsHitTesting(false)
+                            endPoint: .trailing
+                        )
+                        .frame(width: Self.shadowWidth)
+                        .offset(x: Self.shadowWidth)
+                        .allowsHitTesting(false)
                     }
             }
         }
@@ -143,6 +144,8 @@ private struct SidebarGround: View {
 struct SidebarView: View {
     @Binding var selection: SidebarPage
     var activeRunCount: Int = 0
+    /// The app's version, shown beside the name (owner's request, 8 December 2026).
+    var version: String?
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -154,6 +157,12 @@ struct SidebarView: View {
                 Text("Aviary")
                     .avStyle("brand")
                     .foregroundStyle(Color.av.textPrimary)
+                if let version {
+                    Text(verbatim: "v\(version)")
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                        .accessibilityLabel("Version \(version)")
+                }
             }
             .padding(.horizontal, Tokens.Spacing.s)
             .padding(.bottom, Tokens.Spacing.xs)
