@@ -188,6 +188,8 @@ public protocol RunCheckpointing: Sendable {
 /// Every failure point cleans up and leaves the run recorded Failed with its reason.
 public actor RunCoordinator {
     public static let idGenerator = ULIDGenerator()
+    /// Amendment C81: the Auto choices of a run start.
+    static let autoLog = AviaryLog.logger("auto")
 
     /// What the CLI and the app read after a run ended.
     private struct Report {
@@ -405,6 +407,12 @@ public actor RunCoordinator {
         // for the model Auto chose, so no effort is passed.
         let model = launch.modelArguments(
             model: config.agentModel, effort: autoAsked ? nil : config.agentEffort)
+        // Amendment C81: every Auto choice goes to the system log, with its reason.
+        if autoAsked {
+            Self.autoLog.notice(
+                "run \(id.rawValue, privacy: .public) auto model \(modelPick?.model ?? "agent default", privacy: .public) reason \(modelPick?.reason.rawValue ?? "none", privacy: .public); effort agent default; context \(context.arguments.isEmpty ? "agent default" : context.arguments.joined(separator: " "), privacy: .public)\(applied == nil ? "" : " (applied)", privacy: .public); subagents chosen by the agent per task"
+            )
+        }
         session.modelArgs = model.arguments
         session.contextArgs = context.arguments
         session.mcpArgs = mcp.arguments
@@ -2194,6 +2202,17 @@ public actor RunCoordinator {
                 source.projectId == projectId, source.agentId == request.agentId,
                 let model = ModelAuto.recordedModel(of: source)
             else { return nil }
+            // Amendment C81: a resume whose new task asks for design or complex work may step
+            // up to the strongest model; otherwise it keeps the model of the run it resumes.
+            if let picker = parts.modelPick, request.prompt != nil,
+                let pick = await picker.pick(
+                    projectId: projectId, agentId: request.agentId,
+                    models: models.filter(AgentModelValue.isValid), prompt: request.prompt,
+                    askModel: false),
+                pick.reason == .designTask, pick.model != model, models.contains(pick.model)
+            {
+                return pick
+            }
             return RunModelPick(model: model, reason: .keptFromResumedRun)
         }
         let valid = models.filter(AgentModelValue.isValid)
@@ -2304,13 +2323,9 @@ public actor RunCoordinator {
         if s.request.agentId == AgentGuide.agentId {
             out.merge(AgentGuide.quietEnvironment) { _, new in new }
         }
-        // Amendment C74: with Auto, a subagent that names no model gets a smaller one. The
-        // configuration's own value comes after, so the person can set another.
-        if s.request.agentId == AgentGuide.agentId,
-            let smaller = AgentGuide.subagentModel(for: s.autoModel)
-        {
-            out[AgentGuide.subagentModelVariable] = smaller
-        }
+        // Amendment C81 (replaces the subagent part of C74): Aviary no longer forces one
+        // subagent model, since that variable overrides the model the agent names per call.
+        // The agent chooses each subagent's model and effort by its task (`AgentGuide`).
         out.merge(s.config.environment) { _, new in new }
         out.merge(s.launch.environment) { _, new in new }
         return out

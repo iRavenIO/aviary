@@ -2015,10 +2015,8 @@ makes before its first prompt counts to turn 1.
    project folder and the gateway, and nothing about saving tokens.
 2. Start a run with model Auto. Ask the same. Expected: the same note plus the section
    "Working with fewer tokens (model Auto)".
-3. In the Auto run, ask: "Run `echo $CLAUDE_CODE_SUBAGENT_MODEL`". Expected: one step below the
-   model Auto picked (Opus gives `sonnet`, Sonnet gives `haiku`).
-4. In the Auto run, ask the agent to give a file search to a subagent. Expected: the Model part
-   of the panel lists the smaller model beside the main one.
+3. Steps 3 and 4 are replaced by section 52 (amendment C81): Aviary no longer sets
+   `CLAUDE_CODE_SUBAGENT_MODEL`.
 
 Not verified: none of this ran in a VM; tests check the files and the variable the daemon
 sends. A project image or a custom image gets no note.
@@ -2204,3 +2202,23 @@ sent" from the app and "setNetworkMode ok" (or "refused" with the reason) from t
 
 Not verified: the lines in the installed app. The tests wrote `vm`, `client`, `app`,
 `session-settings` and `clipboard` lines, seen with `/usr/bin/log show`.
+
+## 52. Auto: the agent chooses each subagent's model; a resume can step up (8 December 2026)
+
+Amendment C81.
+
+1. Start a Claude Code run with model Auto. Ask it to search the project with one subagent and
+   to review the design of one module with another. Expected: the panel's subagent list shows
+   a cheap model (Haiku) for the search and a stronger one (Opus) for the review.
+2. In that run, ask: "Run `echo $CLAUDE_CODE_SUBAGENT_MODEL`". Expected: an empty line.
+3. Resume a run that used Sonnet with the task "design the new storage layer". Expected: the
+   panel says "Auto chose Fable" or "Auto chose Opus" (the strongest model of the list), with
+   the reason "the task asks for design or complex work".
+4. Resume the same run with a plain task, such as "fix the typo". Expected: it keeps Sonnet,
+   "kept from the run this one resumes".
+5. Run `scripts/collect-logs.sh 10m` and search for `auto model`. Expected: one line per run
+   start with the model, the reason, the effort and the context size.
+
+Not verified: none of this ran in a VM. Tests check the guide text, the start arguments of a
+resume and the `auto` log lines. Whether the agent follows the guide is up to the model.
+

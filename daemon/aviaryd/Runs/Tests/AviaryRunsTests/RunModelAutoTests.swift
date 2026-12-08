@@ -15,6 +15,8 @@ final class FakeModelPick: RunModelPicking, Sendable {
     /// Whether each pick could ask the on-device model.
     let asks = Mutex<[Bool]>([])
     let applied = Mutex<[(RunModelPick, RunID)]>([])
+    /// The reason of each answer.
+    let reason = Mutex<ModelPickReason>(.chosenFromPrompt)
 
     init(answer: String?) { self.answer = Mutex(answer) }
 
@@ -27,7 +29,8 @@ final class FakeModelPick: RunModelPicking, Sendable {
         prompts.withLock { $0.append(prompt?.text) }
         asks.withLock { $0.append(askModel) }
         models.withLock { $0.append(list) }
-        return answer.withLock { $0 }.map { RunModelPick(model: $0, reason: .chosenFromPrompt) }
+        let why = reason.withLock { $0 }
+        return answer.withLock { $0 }.map { RunModelPick(model: $0, reason: why) }
     }
 
     func recordApplied(_ pick: RunModelPick, run: RunID) async {
@@ -143,6 +146,28 @@ final class FakeModelPick: RunModelPicking, Sendable {
         #expect(pick.applied.withLock { $0.last?.0.reason } == .keptFromResumedRun)
         w.agentExits()
         _ = await w.coordinator.end(of: started.runId)
+    }
+
+    /// Amendment C81: a resume whose new task asks for design steps up; any other answer of the
+    /// picker keeps the earlier model.
+    @Test func aResumeWithADesignTaskStepsUp() async throws {
+        for (reason, expected) in [
+            (ModelPickReason.designTask, "opus"), (ModelPickReason.chosenFromPrompt, "sonnet"),
+        ] {
+            let pick = FakeModelPick(answer: "sonnet")
+            let w = Self.world(pick)
+            w.config.set(Self.auto())
+            let first = try await RunResumeTests.firstRun(w, files: [".claude/notes"])
+            pick.answer.withLock { $0 = "opus" }
+            pick.reason.withLock { $0 = reason }
+            var request = Self.request(w, prompt: "design the new storage layer")
+            request.resumeOf = first.rawValue
+            let started = try await w.coordinator.start(request)
+            #expect(try RunResumeTests.argv(w, started.runId).contains(expected))
+            #expect(pick.asks.withLock { $0.last } == false)
+            w.agentExits()
+            _ = await w.coordinator.end(of: started.runId)
+        }
     }
 
     /// Security negative test: a task text that looks like an option, holds newlines or holds

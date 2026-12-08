@@ -4,18 +4,15 @@ import Foundation
 // `docs/plans/model-usage-plan.md`, points 4 to 7).
 //
 // Every run gets a short note on where it runs and the habits that cut tokens without lowering
-// the quality of the work (amendment C77: the habits no longer wait for Auto). With model Auto
-// its subagents also get a smaller model through `CLAUDE_CODE_SUBAGENT_MODEL`. The
+// the quality of the work (amendment C77: the habits no longer wait for Auto). Since amendment
+// C81 the agent chooses each subagent's model and effort by its task; Aviary forces none. The
 // text goes into Claude Code's managed memory (`RunMemoryCopy.claudeManagedMemoryPath`), so it is
 // read once at start and then cached; no hook prints anything, so no hook costs tokens.
 
-/// The guide's text and the subagent model of a Claude Code run.
+/// The guide's text of a Claude Code run.
 public enum AgentGuide {
     /// The only agent that gets the guide: its managed memory is a root-owned file.
     public static let agentId = "claude-code"
-
-    /// The variable Claude Code reads for the model of a subagent that names none.
-    public static let subagentModelVariable = "CLAUDE_CODE_SUBAGENT_MODEL"
 
     /// The switches that stop Claude Code's side requests in the VM (owner's request,
     /// 7 December 2026): the updater, telemetry, error reports and the install of the official
@@ -49,8 +46,8 @@ public enum AgentGuide {
 
         The person wants work of full quality at the lowest token cost. Save tokens only where \
         it costs no quality:
-        - Give simple side work (searching files, reading logs, running tests) to a subagent. \
-        Subagents get a smaller model by default. Ask each for a short summary.
+        - Give side work to a subagent with a narrow brief, so its context stays small. Ask \
+        each for a short summary.
         - Send long command output to a file, then read only the lines you need (grep, or \
         Read with an offset and a limit).
         - Read only the part of a file you need, and do not read a file again unless it changed.
@@ -60,22 +57,25 @@ public enum AgentGuide {
 
         """
 
+    /// How to choose each subagent's model and effort (amendment C81). Every run gets it.
+    public static let subagentChoice = """
+        # Choose the model and effort of each subagent
+
+        Aviary sets no subagent model. Choose one on every Agent call, by the task:
+        - haiku: searching, reading files or logs, running tests, small edits.
+        - sonnet: writing and fixing code, routine reviews.
+        - opus: architecture, design, technical or security review, hard bugs.
+        - fable, when your model list has it: only a narrow question opus could not settle.
+        Set the effort the same way when the tool takes one: low for routine work, high for \
+        design and review. If your own model does not fit the task, tell the person: they can \
+        change the model, effort and context size in Aviary's session panel.
+
+        """
+
     /// The guide of a run of `agentId`; nil for another agent. `auto` (the run's model was
     /// picked by Auto) no longer changes the text (amendment C77); it is kept for the callers.
     public static func text(agentId: String, auto: Bool) -> String? {
         guard agentId == Self.agentId else { return nil }
-        return sandboxNote + "\n" + autoHabits
-    }
-
-    /// The subagent model of a run whose main model Auto picked: one step smaller (Fable gives
-    /// Opus, Opus gives Sonnet, Sonnet and Haiku give Haiku). Nil for a model outside these
-    /// families, so Claude Code keeps its own choice. A full model ID maps to the alias, which
-    /// Claude Code resolves.
-    public static func subagentModel(for model: String?) -> String? {
-        guard let model = model?.lowercased() else { return nil }
-        let steps: [(family: String, smaller: String)] = [
-            ("fable", "opus"), ("opus", "sonnet"), ("sonnet", "haiku"), ("haiku", "haiku"),
-        ]
-        return steps.first { model.contains($0.family) }?.smaller
+        return sandboxNote + "\n" + autoHabits + "\n" + subagentChoice
     }
 }

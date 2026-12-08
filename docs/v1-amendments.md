@@ -1804,3 +1804,28 @@ selection, so a one-second window refused them.
   is outside the view (a selection dragged past the edge).
 - Each refusal is logged with its reason (subsystem `com.iraven.aviary`, category `clipboard`),
   never with the text.
+
+### C81. Auto lets the agent choose each subagent's model; a resume can step up; every choice is logged (owner, 8 December 2026)
+
+Changes the subagent part of C74 and the resume rule of C69.
+
+Reason: the owner saw both subagents of a run on Haiku while the work needed design and review.
+He asked for the model to choose by the work it does or gives to a subagent, for the model,
+the effort and the context size. He also asked for the two faults found to be fixed: a resume
+never reconsidered the model, and the Auto choices were not in the system log.
+
+- Aviary no longer sets `CLAUDE_CODE_SUBAGENT_MODEL`. That variable overrides the model the
+  agent names on each Agent call, so it forced one model on every subagent.
+- The agent guide tells Claude Code to choose the model and effort of each subagent by its
+  task: Haiku for search, logs and tests; Sonnet for code; Opus for architecture, design and
+  review; Fable, when listed, only for a narrow question Opus could not settle. It tells the
+  agent to say so when its own model does not fit; the person changes the main model, effort
+  and context size in the session panel.
+- A resume still keeps the model of the run it resumes, unless its new task asks for design
+  or complex work (the design words of C78). Then it takes the strongest model.
+- Each run start under Auto writes one `notice` line, category `auto`: the model, the reason,
+  the effort and the context size. No task text.
+
+Not changed: the main agent cannot switch its own model during a run. Claude Code chooses a
+subagent's context size; Aviary cannot set it.
+

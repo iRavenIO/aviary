@@ -18,7 +18,7 @@ import Testing
         #expect(auto.hasPrefix(AgentGuide.sandboxNote))
         #expect(auto.contains(AgentGuide.autoHabits))
         // Short enough to cost little and to leave room for a notebook copy.
-        #expect(auto.utf8.count < 1_600)
+        #expect(auto.utf8.count < 2_600)
     }
 
     /// Owner's request, 7 December 2026: a Claude Code run sends no side requests.
@@ -31,13 +31,12 @@ import Testing
         #expect(AgentGuide.quietEnvironment.count == 2)
     }
 
-    @Test func theSubagentModelIsOneStepSmaller() {
-        #expect(AgentGuide.subagentModel(for: "fable") == "opus")
-        #expect(AgentGuide.subagentModel(for: "claude-opus-5-5") == "sonnet")
-        #expect(AgentGuide.subagentModel(for: "Sonnet") == "haiku")
-        #expect(AgentGuide.subagentModel(for: "haiku") == "haiku")
-        #expect(AgentGuide.subagentModel(for: "gpt-5") == nil)
-        #expect(AgentGuide.subagentModel(for: nil) == nil)
+    /// Amendment C81: the agent chooses each subagent's model by its task.
+    @Test func theAgentChoosesEachSubagentModel() {
+        let text = AgentGuide.text(agentId: "claude-code", auto: true) ?? ""
+        #expect(text.contains(AgentGuide.subagentChoice))
+        for model in ["haiku", "sonnet", "opus", "fable"] { #expect(text.contains(model)) }
+        #expect(!text.contains("smaller model by default"))
     }
 
     /// The guide goes only to Claude Code on Aviary's own image with system files, and never

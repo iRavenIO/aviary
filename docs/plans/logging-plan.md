@@ -25,6 +25,7 @@ traced to the level where it happened.
 | VM | `vm` | `VMManager.updateVM`, `stop(_:fault:)`, `pauseAll`, `resumeAll` | Each VM state, a stop for a fault, pausing and resuming all |
 | Gateway | `gateway` | `RecordSink` (runs and build VMs), `HelperSupervisor` | Each refused connection and blocked request: host, port, reason |
 | Config | `config` | `ConfigStore` | Each load and save (already in place) |
+| Auto | `auto` | `RunCoordinator.start` | Each run start under Auto: model, reason, effort, context (C81) |
 | Terminal | `terminal`, `clipboard` | `TerminalFanOut`, `TerminalClipboardGate` | Terminal attach faults; each clipboard refusal and its reason |
 
 A call that reaches neither side shows as an `app` line with no `daemon` line. A call the
