@@ -520,8 +520,10 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     // MARK: Helpers
 
     /// Runs `work` in a task and sends its result, or its error, as the reply.
+    /// A `logged` name writes one line per call with its outcome: the changes to a run's
+    /// settings, so a switch that never arrived or was refused shows in the log.
     private func respond<T: Encodable & Sendable>(
-        _ reply: @escaping @Sendable (Data?, Data?) -> Void,
+        _ reply: @escaping @Sendable (Data?, Data?) -> Void, logged name: String? = nil,
         _ work: @escaping @Sendable () async throws(AviaryError) -> T
     ) {
         Task {
@@ -530,6 +532,15 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                 result = .success(try await work())
             } catch {
                 result = .failure(error)
+            }
+            if let name {
+                switch result {
+                case .success: Self.logger.notice("\(name, privacy: .public) ok")
+                case .failure(let error):
+                    Self.logger.notice(
+                        "\(name, privacy: .public) refused \(error.code.rawValue, privacy: .public): \(error.message, privacy: .public)"
+                    )
+                }
             }
             let made = XPCEnvelope.reply(result)
             reply(made.payload, made.error)
@@ -683,7 +694,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func setNetworkMode(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state
-        respond(reply) { () async throws(AviaryError) -> SetNetworkModeReply in
+        respond(reply, logged: "setNetworkMode") { () async throws(AviaryError) -> SetNetworkModeReply in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             guard request.count <= Limit.allowRequestBytes else {
                 throw Self.tooLarge("The request")
@@ -706,7 +717,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func setAgentPermissions(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state
-        respond(reply) { () async throws(AviaryError) -> SetAgentPermissionsReply in
+        respond(reply, logged: "setAgentPermissions") { () async throws(AviaryError) -> SetAgentPermissionsReply in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             guard request.count <= Limit.allowRequestBytes else {
                 throw Self.tooLarge("The request")
@@ -749,7 +760,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state
-        respond(reply) { () async throws(AviaryError) -> SetAgentModelReply in
+        respond(reply, logged: "setAgentModel") { () async throws(AviaryError) -> SetAgentModelReply in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             guard request.count <= Limit.allowRequestBytes else {
                 throw Self.tooLarge("The request")
@@ -786,7 +797,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state
-        respond(reply) { () async throws(AviaryError) -> SetProjectSettingReply in
+        respond(reply, logged: "setProjectSetting") { () async throws(AviaryError) -> SetProjectSettingReply in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             guard request.count <= Limit.allowRequestBytes else {
                 throw Self.tooLarge("The request")
@@ -888,7 +899,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state
-        respond(reply) { () async throws(AviaryError) -> RemoveRuleReply in
+        respond(reply, logged: "removeRule") { () async throws(AviaryError) -> RemoveRuleReply in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             guard request.count <= Limit.allowRequestBytes else {
                 throw Self.tooLarge("The request")
@@ -916,7 +927,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     func allowRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services
         let state = state
-        respond(reply) { () async throws(AviaryError) -> AllowRuleReply in
+        respond(reply, logged: "allowRule") { () async throws(AviaryError) -> AllowRuleReply in
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             guard request.count <= Limit.allowRequestBytes else {
                 throw Self.tooLarge("The request")

@@ -1,3 +1,4 @@
+import os
 import AviaryKit
 import Foundation
 import Observation
@@ -603,6 +604,8 @@ public final class SessionSettingsModel {
     /// A network mode the person picked and has not yet confirmed. The picker still shows the
     /// run's own mode until the daemon has answered and the policy was read again.
     public private(set) var pendingNetworkMode: NetworkMode?
+    /// One line per network switch, so a switch that did nothing shows in the log.
+    static let log = Logger(subsystem: "com.iraven.aviary", category: "session-settings")
 
     /// The host the person typed, or the reason it cannot be sent.
     public enum HostCheck: Equatable, Sendable {
@@ -730,15 +733,25 @@ public final class SessionSettingsModel {
     /// The dialog's button passes the mode it showed: SwiftUI dismisses the dialog, and so calls
     /// `cancelNetworkMode()`, before the button's task runs, so the pending mode is gone by then.
     public func confirmNetworkMode(_ shown: NetworkMode? = nil) async {
-        guard let mode = shown ?? pendingNetworkMode else { return }
+        guard let mode = shown ?? pendingNetworkMode else {
+            Self.log.notice("network switch skipped: no mode")
+            return
+        }
         pendingNetworkMode = nil
-        guard canSwitchNetwork, !isBusy else { return }
+        guard canSwitchNetwork, !isBusy else {
+            Self.log.notice(
+                "network switch to \(mode.rawValue, privacy: .public) skipped: busy \(self.isBusy, privacy: .public)"
+            )
+            return
+        }
         isBusy = true
         defer { isBusy = false }
         do {
             _ = try await client.setNetworkMode(runId: runId, mode: mode)
+            Self.log.notice("network switch to \(mode.rawValue, privacy: .public) sent")
         } catch {
             errorText = Self.describe(error, fallback: Self.changeFailed)
+            Self.log.notice("network switch to \(mode.rawValue, privacy: .public) failed")
             return
         }
         await reload()
