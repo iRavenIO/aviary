@@ -138,6 +138,9 @@ itself and does not ask the owner.
 - No silent hangs (owner, 11 December 2026): every build and test, by the managing session or a
   builder, runs under `scripts/timed.sh` with the limits of `docs/plans/builder-rules.md`. A
   background wait that can pass 15 minutes gets a check of its progress every 10 minutes.
+- One test run (owner, 11 December 2026): the builder's timed run is the run. The managing
+  session checks its log (status line, counts, failures) instead of running the tests again,
+  and runs a test itself only when the log is missing or unclear. The full gate stays.
 - Small reads and edits (owner, 11 December 2026): the managing session hands reading logs and
   long files, and mechanical edits, to an agent on the smallest model (Haiku), which answers in
   a few lines. Security-relevant code and reviews stay with the stronger model.
