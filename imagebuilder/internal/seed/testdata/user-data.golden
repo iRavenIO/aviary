@@ -212,14 +212,28 @@ write_files:
           exit 1
           ;;
       esac
-      cmd=$(command -v "$1" 2>/dev/null) || cmd=
-      case "$cmd" in
-        /*) ;;
+      # The program is looked up in PATH as a file, never as a shell word: `command -v true` names a
+      # builtin, which sudo cannot run, and `sudo true` is the command the messages below tell the
+      # person to use. Only absolute PATH entries count.
+      cmd=
+      case "$1" in
+        /*) [ -f "$1" ] && [ -x "$1" ] && cmd=$1 ;;
+        */*) ;;
         *)
-          echo "aviary: $1: no such program" >&2
-          exit 127
+          oldifs=$IFS
+          IFS=:
+          for dir in $PATH; do
+            case "$dir" in
+              /*) [ -f "$dir/$1" ] && [ -x "$dir/$1" ] && { cmd=$dir/$1; break; } ;;
+            esac
+          done
+          IFS=$oldifs
           ;;
       esac
+      if [ -z "$cmd" ]; then
+        echo "aviary: $1: no such program" >&2
+        exit 127
+      fi
       shift
       # A rule for one command cannot name these words exactly; the guest refuses them too.
       for word in "$@"; do

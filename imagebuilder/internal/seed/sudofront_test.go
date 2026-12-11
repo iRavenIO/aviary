@@ -131,6 +131,26 @@ func TestSudoFrontUnknownProgramAsksNothing(t *testing.T) {
 	}
 }
 
+// A name that is also a shell builtin (`true`, the command the front's own messages name) is
+// found as a file in PATH and asked for like any program.
+func TestSudoFrontFindsABuiltinNameAsAFile(t *testing.T) {
+	code, _, stderr, calls := runFront(t, "1", "0", "0", "true")
+	if code != 0 || stderr != "" || !strings.HasPrefix(calls, "request [root] [--] [/") ||
+		!strings.Contains(calls, "/true]") {
+		t.Fatalf("code %d stderr %q calls %q", code, stderr, calls)
+	}
+}
+
+// Negative: a relative path and a relative PATH entry are never used.
+func TestSudoFrontIgnoresRelativePrograms(t *testing.T) {
+	for _, name := range []string{"./ls", "bin/ls", "../ls"} {
+		code, _, stderr, calls := runFront(t, "1", "0", "0", name)
+		if code != 127 || !strings.Contains(stderr, "no such program") || calls != "" {
+			t.Fatalf("%q: code %d stderr %q calls %q", name, code, stderr, calls)
+		}
+	}
+}
+
 func TestSudoFrontWithoutArgumentsAsksNothing(t *testing.T) {
 	code, _, _, calls := runFront(t, "1", "0", "1")
 	if code != 1 || calls != "sudo []\n" {
