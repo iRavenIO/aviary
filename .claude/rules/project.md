@@ -189,3 +189,6 @@ written. Stage G gets its own plan and approval.
 Stage H (owner, 11 December 2026): the owner asked for a herdr view of a run (right sidebar,
 Timeline and Network tabs) and answered "after F". It is part of the go-ahead above; the
 managing session chose herdr-app with a mod, and the brew install of herdr-app at spike SH-1.
+Stage R (owner, 11 December 2026): the person and the agent must be able to install software in
+the run's VM, asking for root the same way as for the network. The managing session added
+stage R (`docs/plans/next-version-plan.md`, section 10c) and builds it after F, before H.

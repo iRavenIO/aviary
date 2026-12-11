@@ -806,6 +806,33 @@ sidebar with Environment, tokens and state, tabs Timeline and Network); `aviary 
 to copy the mod into the herdr config folder (never overwrite a changed file); the
 dependency in the install docs; records and gate.
 
+## 10c. Stage R: root on request (built after F, before H)
+
+Owner's request, 11 December 2026: the person and the agent must be able to install software in
+the run's VM. When it needs root, it asks, the same way as for the network (stage C).
+
+Today the agent user has no sudo and a locked password (spec 8.3), so `sudo` cannot work.
+
+How it works:
+
+- The image gets a `sudo` front at `/usr/local/bin/sudo`, ahead of the real one in `PATH`. When
+  the agent user has no grant, it runs `aviary-request root --reason "<the command>"` and waits.
+- A new request kind `root` in the request book (C2). The dialog shows "The agent asks for root"
+  and the command. Answers: Deny, Allow once (this one command), Allow for this session.
+  "Always for this project" is not offered.
+- On an allow, the guest agent writes `/etc/sudoers.d/aviary-run` (`agent ALL=(ALL) NOPASSWD:
+  ALL`, mode 0440) and the front runs the real `sudo`. For "once", the guest removes the file
+  when that command ends, or after 10 minutes. For "session", the file stays until the run ends.
+- The image check (`clean/session.go`) keeps refusing a saved image that gives the agent root;
+  the guest removes the file before any save.
+- The person's own terminal in the run is the agent user too, so the same dialog serves both.
+- Rules R-C2 to R-C7 apply; R-C4's bounds count root requests as well.
+
+Expected tasks (about 5): kind `root` in Kit, the book and the dialog; the guest frame and the
+sudoers file (boundary); the `sudo` front in the image template; the guide sentence; records
+(amendment to spec 8.3), an integration scenario (`sudo apt-get install -y jq` asked, allowed,
+installed; denied, not installed) and an independent review of the guest part.
+
 ## 11. Stage G: the agent browser (outline; its own plan before building)
 
 Decided already (ADR 0009 and `coming-features-plan.md`, lines 459 to 516): one Chromium
