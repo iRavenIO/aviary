@@ -791,6 +791,41 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// The open access requests of one run or of all runs. Read only.
+    func accessRequests(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> [AccessRequest] in
+            guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
+            let parsed = try XPCEnvelope.decode(AccessRequestsRequest.self, from: request)
+            var run: RunID?
+            if let text = parsed.runId { run = try Self.runID(text) }
+            return await services.accessRequests.open(run: run)
+        }
+    }
+
+    /// Answers one open request. An id that is not open, or a run that does not exist, is
+    /// `notFound`. No message quotes the request's text.
+    func answerAccessRequest(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> AccessRequest in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
+            let parsed = try XPCEnvelope.decode(AnswerAccessRequestRequest.self, from: request)
+            let run = try Self.runID(parsed.runId)
+            guard parsed.id.utf8.count <= Limit.nameBytes, !parsed.id.isEmpty else {
+                throw AviaryError(.notFound, message: "The request does not exist.")
+            }
+            guard
+                let answered = try await services.accessRequests.answer(
+                    run: run, id: parsed.id, answer: parsed.answer)
+            else {
+                throw AviaryError(.notFound, message: "The request does not exist.")
+            }
+            return answered
+        }
+    }
+
     func importFiles(
         request: Data, files: [FileHandle], reply: @escaping @Sendable (Data?, Data?) -> Void
     ) {

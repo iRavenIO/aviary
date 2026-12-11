@@ -516,6 +516,31 @@ extension LiveDaemonClient: RunSettingsClient {
     }
 }
 
+/// The open access requests and their answers (next version plan, stage C, protocol 39). A
+/// protocol of its own, so a client that does not show requests needs no stub.
+public protocol AccessRequestsClient: Sendable {
+    /// The open requests of one run, or of all runs when `runId` is nil.
+    func accessRequests(runId: String?) async throws -> [AccessRequest]
+    /// Answers one open request and returns it. An id that is not open is `notFound`.
+    @discardableResult
+    func answerAccessRequest(runId: String, id: String, answer: AccessAnswer) async throws
+        -> AccessRequest
+}
+
+extension LiveDaemonClient: AccessRequestsClient {
+    public func accessRequests(runId: String?) async throws -> [AccessRequest] {
+        try await perform { try await $0.accessRequests(AccessRequestsRequest(runId: runId)) }
+    }
+
+    @discardableResult
+    public func answerAccessRequest(runId: String, id: String, answer: AccessAnswer) async throws
+        -> AccessRequest
+    {
+        let request = AnswerAccessRequestRequest(runId: runId, id: id, answer: answer)
+        return try await perform(retry: false) { try await $0.answerAccessRequest(request) }
+    }
+}
+
 extension EventsPage {
     /// The notices of a changed Mac copy in this page (ruling L7), oldest first. An event that
     /// breaks the type's limits is left out.

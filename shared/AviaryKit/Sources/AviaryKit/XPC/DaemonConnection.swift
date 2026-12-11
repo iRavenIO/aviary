@@ -673,6 +673,30 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// The open access requests of one run, or of all runs when `runId` is nil.
+    public func accessRequests(_ request: AccessRequestsRequest = AccessRequestsRequest())
+        async throws -> [AccessRequest]
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.accessRequests(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Answers one open access request and returns it.
+    public func answerAccessRequest(_ request: AnswerAccessRequestRequest) async throws
+        -> AccessRequest
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.answerAccessRequest(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Copies the files behind `files` into the inbox of a Running run (ruling I2). `files[i]`
     /// goes with `request.names[i]`. The handles stay the caller's to close.
     public func importFiles(_ request: ImportFilesRequest, files: [FileHandle]) async throws

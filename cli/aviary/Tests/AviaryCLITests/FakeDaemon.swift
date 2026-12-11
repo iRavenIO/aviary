@@ -69,6 +69,7 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     let changes = Mutex(ChangeFake())
     /// The settings methods' answers and record (`FakeDaemonSettingsStubs.swift`).
     let settings = Mutex(SettingsFake())
+    let access = Mutex(AccessFake())
     /// The `events` answers and record (`FakeDaemonContextStubs.swift`).
     let eventsFake = Mutex(EventsFake())
     /// The `allEvents` answers and record (`FakeDaemonAllEventsStubs.swift`).
@@ -238,6 +239,14 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
 
     func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         answerSetProjectSetting(request: request, reply: reply)
+    }
+
+    func accessRequests(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerAccessRequests(request: request, reply: reply)
+    }
+
+    func answerAccessRequest(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        answerAnswerAccessRequest(request: request, reply: reply)
     }
 
     func importFiles(

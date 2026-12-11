@@ -265,6 +265,21 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void
     )
 
+    /// `accessRequests(AccessRequestsRequest) -> [AccessRequest]`: the open access requests of
+    /// one run, or of all runs when `runId` is nil (next version plan, stage C). Read only.
+    /// Protocol 39.
+    func accessRequests(
+        request: Data,
+        reply: @escaping @Sendable (_ requests: Data?, _ error: Data?) -> Void
+    )
+
+    /// `answerAccessRequest(AnswerAccessRequestRequest) -> AccessRequest`: answers one open
+    /// request and returns it. An id that is not open is `notFound`. Protocol 39.
+    func answerAccessRequest(
+        request: Data,
+        reply: @escaping @Sendable (_ answered: Data?, _ error: Data?) -> Void
+    )
+
     /// `importFiles(ImportFilesRequest, files) -> ImportFilesReply`: copies files into the inbox
     /// of a Running run, `vms/<vm-id>/share/inbox/`, which the guest sees as
     /// `/mnt/share/inbox/` (ruling I2, amendment C34). `files` are open file handles, one for

@@ -474,6 +474,8 @@ struct ServeServices: Sendable {
     var hostKeychain: HostKeychainLinks = .refusing()
     /// Allow of ruling G1. The default answers "not available".
     var allow: any AllowRuleAdding = UnavailableAllow()
+    /// The open access requests and their answers (stage C). The default knows none.
+    var accessRequests: any AccessRequestServing = NoAccessRequests()
     /// The MCP calls of amendment C71 (task J7). The default answers "not available".
     var mcp: any McpServing = UnavailableMcp()
     /// The memory calls of design C72 (task K4). The default answers "not available".

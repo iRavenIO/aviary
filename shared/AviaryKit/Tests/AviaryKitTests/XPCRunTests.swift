@@ -168,6 +168,33 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func accessRequests(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(AccessRequestsRequest.self, from: request)
+        let result: Result<[AccessRequest], AviaryError> =
+            decoded.map {
+                .success([
+                    AccessRequest(
+                        id: "r1", runId: $0.runId ?? "run-1", kind: .host, target: "example.com",
+                        port: 443, reason: "to fetch docs", source: .agent, raisedAt: 5)
+                ])
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func answerAccessRequest(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(AnswerAccessRequestRequest.self, from: request)
+        let result: Result<AccessRequest, AviaryError> =
+            decoded.map {
+                .success(
+                    AccessRequest(
+                        id: $0.id, runId: $0.runId, kind: .host, target: "example.com",
+                        source: .gateway, raisedAt: 5))
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
     func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(SetProjectSettingRequest.self, from: request)
         let result: Result<SetProjectSettingReply, AviaryError> =
@@ -456,6 +483,23 @@ final class XPCRunTests: XCTestCase {
         listener.resume()
         let connection = DaemonConnection(endpoint: listener.endpoint, policy: .debug())
         return (listener, connection)
+    }
+
+    func testAccessRequestCallsRoundTrip() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let all = try await connection.accessRequests()
+        XCTAssertEqual(all.map(\.runId), ["run-1"])
+        let one = try await connection.accessRequests(AccessRequestsRequest(runId: "run-9"))
+        XCTAssertEqual(one.first?.runId, "run-9")
+        XCTAssertEqual(one.first?.reason, "to fetch docs")
+        let answered = try await connection.answerAccessRequest(
+            AnswerAccessRequestRequest(runId: "run-9", id: "r1", answer: .session))
+        XCTAssertEqual(answered.id, "r1")
+        XCTAssertEqual(answered.runId, "run-9")
     }
 
     func testRoundTripOfEveryMethod() async throws {
