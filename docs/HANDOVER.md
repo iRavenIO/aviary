@@ -224,7 +224,7 @@ Open, in this order:
 
 The owner's own data: the Skein chain (preview data) has runs A to D; he applied A's changes;
 no run is live. Docker Desktop was seen running on the Mac (not ours, left alone).
-The last installed build is named in the owner's clipboard command (`.build/kept/`).
+The last build for the owner: `.build/kept/Aviary-4fc5edf.app`, installed with `scripts/reinstall-preview.sh --from` it (keeps data).
 
 ### State on 3 December 2026, M5 wave 1 built (the live trace)
 
