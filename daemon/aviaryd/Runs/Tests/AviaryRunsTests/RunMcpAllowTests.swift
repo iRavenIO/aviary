@@ -73,19 +73,19 @@ import Testing
 
     static let source = #"{"mcpServers":{"github":{"command":"gh-mcp"},"other":{"m":"LEAK"}}}"#
 
-    /// The argv order: the agent's own, the model, the context size, the MCP arguments, then
+    /// The argv order: the agent's own, the model, the MCP arguments, then
     /// the configuration's arguments and the person's. The home file is the filtered file.
-    @Test func aListAddsTheArgumentsAfterTheContextSizeAndSendsTheFile() async throws {
+    @Test func aListAddsTheArgumentsAfterTheModelAndSendsTheFile() async throws {
         let w = try world(file: Self.source)
         w.config.set(
             FrozenRunConfig(
                 agentArguments: ["--verbose"], configHash: "h", agentModel: "opus",
-                contextSize: "250000", mcpAllow: ["github"]))
+                mcpAllow: ["github"]))
         _ = try await w.startRunning()
         let configure = try configure(w)
         #expect(
             configure.argv == [
-                "claude", "--model", "opus", "--autocompact", "250000",
+                "claude", "--model", "opus",
             ] + Self.passed + ["--verbose", "--version"])
         #expect(
             configure.homeFiles == [

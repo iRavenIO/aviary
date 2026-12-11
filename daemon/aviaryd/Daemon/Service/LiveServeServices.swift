@@ -402,10 +402,6 @@ enum LiveServeServices {
         // A diff cut short by a crash leaves copies of file content: remove them.
         history.sweepStaleWork()
 
-        // Amendment C45, C47: one ledger for the advice steps of clients and the daemon's acts,
-        // and (stage 4, ruling B4) the sizes the daemon applied at a run's start.
-        let adviceLedger = AdviceLedger(folder: LiveAdvice.folder(setup.folder))
-        let actMarkBox = ActMarkForgetting.Box()
         let parts = RunCoordinatorParts(
             records: StoredRunRecords(database: database), projects: projects,
             config: LiveRunConfigResolver(
@@ -437,18 +433,10 @@ enum LiveServeServices {
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) },
             checkpoints: checkpoints, history: history,
-            cleanup: ActMarkForgetting(
-                inner: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder),
-                box: actMarkBox))
+            cleanup: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder))
 
         var standbyParts = parts
         standbyParts.standby = standby
-        // Stage 4, rulings B1 to B4: the apply level of auto.context at a run's start.
-        standbyParts.contextApply = LiveContextApply(
-            database: database, ledger: adviceLedger, now: { Date().epochMicroseconds })
-        // Amendment C69: model Auto at a run's start.
-        standbyParts.modelPick = LiveModelPick(
-            database: database, now: { Date().epochMicroseconds }, ranker: LocalModelRanker())
         // Amendment C71: the person's own MCP files, read at the start of a run whose
         // configuration sets a server to connect or copy. The home is the setup's, so a test
         // setup never reads the real one.
@@ -478,16 +466,6 @@ enum LiveServeServices {
         }
         let coordinator = RunCoordinator(parts: standbyParts)
 
-        let adviceSizeRange: @Sendable (String) -> ClosedRange<Int>? = { id in
-            (try? resources.definition(id))?.modelOptions.contextSizeRange
-        }
-        let actMark = ActMark(
-            parts: LiveActMarkParts(
-                database: database, ledger: adviceLedger, runs: coordinator,
-                sizeRange: adviceSizeRange, now: { Date().epochMicroseconds }))
-        // Review F4: the end-of-run clean-up forgets the run's act state from now on.
-        actMarkBox.set(actMark)
-        // Set once the coordinator exists, so the act at the act mark can type and pause.
         live.sink.setTurnEnd { run, turn in
             // Amendment C68: the number of the turn that ended, before its listing is made.
             changes.applyGate.turnNumbered(run: run, turn: turn)
@@ -501,15 +479,6 @@ enum LiveServeServices {
                 // live gap. The block lasts that long, so the trailing one never meets a frozen
                 // VM; the block's end then gives it a full idle limit more.
                 try? await Task.sleep(for: ChangeService.defaultLiveGap)
-            }
-            // Amendment C47: after the batch that ends the turn is written. Its own task: the
-            // live change set's block above must not hold the act back.
-            Task {
-                switch await actMark.turnEnded(run: run, turn: turn) {
-                case .applied: turnLog.write("Run \(run.rawValue): acted at the act mark.")
-                case .fellBack: turnLog.write("Run \(run.rawValue): held back at the act mark.")
-                case .atCap, .none: break
-                }
             }
         }
         // Plan ruling T5, ADR 0007: the sleep watch and the disk watch run as long as the
@@ -622,24 +591,6 @@ enum LiveServeServices {
             allow: allow, mcp: mcp,
             changes: changes,
             events: StoredEvents(database: database),
-            advice: LiveAdvice(
-                database: database, ledger: adviceLedger, sizeRange: adviceSizeRange,
-                now: { Date().epochMicroseconds }, ranker: LocalModelRanker(),
-                // Ruling B5: undo sets auto.context through the Settings tab's own path.
-                setProjectSetting: { (request, run) async throws(AviaryError) in
-                    try await allow.setProjectSetting(request, run: run)
-                },
-                // Review M4: the level the project resolves to now, as a new run's start
-                // resolves it (without the run level).
-                projectLevel: { run in
-                    guard let project = try? await records.find(id: run.projectId),
-                        let resolved = try? resolver.resolve(
-                            loader.load(), projectFolder: project.path),
-                        let tree = try? JSONDecoder().decode(
-                            RecordJSON.self, from: resolved.config.canonicalJSON)
-                    else { return nil }
-                    return ContextApply.level(of: tree)
-                }),
             recoverBuilds: { () async throws(AviaryError) -> [String] in
                 try await live.recoverBuilds()
             },
@@ -1129,89 +1080,6 @@ struct LiveAllowRules: AllowRuleAdding {
             model, effort, options.takesModel ? options.models : nil,
             options.takesEffort ? options.effortLevels : nil
         )
-    }
-
-    /// Saves the agent's model and effort level in the run's project file (amendment C33). Nil
-    /// leaves a value as it is, an empty string removes it. Each value is checked against the
-    /// run's agent before anything is read or written; the launch checks it again. A running
-    /// agent is not touched: the values hold from the next start or Resume.
-    func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
-        -> SetAgentModelReply
-    {
-        let options = agentOptions(run.agentId)
-        if let model, !model.isEmpty {
-            guard options.takesModel else {
-                throw AviaryError(
-                    .invalidState, message: "The agent \(run.agentId) takes no model setting.")
-            }
-            guard AgentModelValue.isValid(model) else {
-                throw AviaryError(
-                    .invalidState,
-                    message: "The model name is not valid. Use 1 to 64 letters, digits, '.', "
-                        + "'-', '_', '[' or ']', not starting with '-'.")
-            }
-        }
-        if let effort, !effort.isEmpty {
-            guard options.takesEffort else {
-                throw AviaryError(
-                    .invalidState, message: "The agent \(run.agentId) takes no effort setting.")
-            }
-            guard AgentModelValue.isValid(effort), options.effortLevels.contains(effort) else {
-                throw AviaryError(
-                    .invalidState,
-                    message: "The effort level is not valid. Use one of "
-                        + options.effortLevels.joined(separator: ", ") + ".")
-            }
-        }
-        await gate.acquire()
-        defer { gate.release() }
-        guard let path = root.projectFilePath(id: run.projectId) else {
-            throw AviaryError(
-                .invalidState, message: "The run \(run.id.rawValue) has no project file.")
-        }
-        let file = try await store.read(path: path)
-        guard file.diagnostics.isEmpty else {
-            throw AviaryError.configInvalid(
-                file.diagnostics,
-                message: "The project file has problems, so the setting was not saved. Fix the "
-                    + "file first.")
-        }
-        let url = URL(fileURLWithPath: path)
-        let oldModel = AgentPermissionFile.string("model", in: file.text, url: url)
-        let oldEffort = AgentPermissionFile.string("effort", in: file.text, url: url)
-        var text = file.text
-        if let model {
-            text = try AgentPermissionFile.setting(
-                "model", to: model.isEmpty ? nil : .string(model), in: text, path: path)
-        }
-        if let effort {
-            text = try AgentPermissionFile.setting(
-                "effort", to: effort.isEmpty ? nil : .string(effort), in: text, path: path)
-        }
-        let newModel = model.map { $0.isEmpty ? nil : $0 } ?? oldModel
-        let newEffort = effort.map { $0.isEmpty ? nil : $0 } ?? oldEffort
-        // The values the file already has: no write and no event (review L3).
-        if text == file.text {
-            return SetAgentModelReply(runId: run.id.rawValue, model: newModel, effort: newEffort)
-        }
-        let problems = try await store.validate(path: path, text: text)
-        guard problems.isEmpty else {
-            throw AviaryError.configInvalid(
-                problems, message: "The setting was not saved: the project file would not be valid."
-            )
-        }
-        _ = try await store.save(path: path, text: text, baseHash: file.hash)
-        func json(_ value: String?) -> RecordJSON { value.map { .string($0) } ?? .null }
-        await writeEvent(
-            run: run.id,
-            summary: "Agent model: \(newModel ?? "default"), effort: \(newEffort ?? "default"), "
-                + "from the next start",
-            attrs: [
-                "note": .string("agent-model-changed"), "modelFrom": json(oldModel),
-                "modelTo": json(newModel), "effortFrom": json(oldEffort),
-                "effortTo": json(newEffort),
-            ])
-        return SetAgentModelReply(runId: run.id.rawValue, model: newModel, effort: newEffort)
     }
 
     /// One `system` event of the host: who changed what and when (ruling E32). A failed write is
@@ -2129,32 +1997,6 @@ final class ServeWatches: Sendable {
         case .resumed(let ids): "Free disk space is back. Resumed: \(names(ids))."
         case .unreadable(let message): "The free disk space could not be read: \(message)"
         }
-    }
-}
-
-/// Review F4: forgets a run's state of the act at the act mark when the run ends, then runs the
-/// inner clean-up. The `ActMark` needs the coordinator, which needs this clean-up first, so it
-/// comes through a box that is set once the `ActMark` exists.
-struct ActMarkForgetting: RunCleaning {
-    /// Holds the `ActMark` once it exists.
-    final class Box: Sendable {
-        private let mark = Mutex<ActMark?>(nil)
-
-        func set(_ value: ActMark) { mark.withLock { $0 = value } }
-        var value: ActMark? { mark.withLock { $0 } }
-    }
-
-    let inner: any RunCleaning
-    let box: Box
-
-    func runEnded(run: RunID) async -> [String] {
-        box.value?.forget(run)
-        return await inner.runEnded(run: run)
-    }
-
-    func runEndedWithoutWork(run: RunID) async -> [String] {
-        box.value?.forget(run)
-        return await inner.runEndedWithoutWork(run: run)
     }
 }
 

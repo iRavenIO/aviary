@@ -3,10 +3,8 @@ import Foundation
 // The guide Aviary gives Claude Code at start (amendment C74; owner's request, 6 December 2026,
 // `docs/plans/model-usage-plan.md`, points 4 to 7).
 //
-// Every run gets a short note on where it runs and the habits that cut tokens without lowering
-// the quality of the work (amendment C77: the habits no longer wait for Auto). Since amendment
-// C81 the agent chooses each subagent's model and effort by its task; Aviary forces none. The
-// text goes into Claude Code's managed memory (`RunMemoryCopy.claudeManagedMemoryPath`), so it is
+// Every run gets a short note on where it runs. Aviary gives no advice on models, subagents or
+// tokens. The text goes into Claude Code's managed memory (`RunMemoryCopy.claudeManagedMemoryPath`), so it is
 // read once at start and then cached; no hook prints anything, so no hook costs tokens.
 
 /// The guide's text of a Claude Code run.
@@ -41,42 +39,10 @@ public enum AgentGuide {
 
         """
 
-    /// The habits that cut tokens. Every run gets them (amendment C77).
-    public static let autoHabits = """
-        # Good work with fewer tokens
-
-        The person wants work of full quality at the lowest token cost. Save tokens only where \
-        it costs no quality:
-        - Give side work to a subagent with a narrow brief, so its context stays small. Ask \
-        each for a short summary.
-        - Send long command output to a file, then read only the lines you need (grep, or \
-        Read with an offset and a limit).
-        - Read only the part of a file you need, and do not read a file again unless it changed.
-        - Be specific: open the files the task names before searching widely.
-        - Keep replies short. Spend effort on hard design and security questions, not on \
-        routine steps.
-
-        """
-
-    /// How to choose each subagent's model and effort (amendment C81). Every run gets it.
-    public static let subagentChoice = """
-        # Choose the model and effort of each subagent
-
-        Aviary sets no subagent model. Choose one on every Agent call, by the task:
-        - haiku: searching, reading files or logs, running tests, small edits.
-        - sonnet: writing and fixing code, routine reviews.
-        - opus: architecture, design, technical or security review, hard bugs.
-        - fable, when your model list has it: only a narrow question opus could not settle.
-        Set the effort the same way when the tool takes one: low for routine work, high for \
-        design and review. If your own model does not fit the task, tell the person: they can \
-        change the model, effort and context size in Aviary's session panel.
-
-        """
-
-    /// The guide of a run of `agentId`; nil for another agent. `auto` (the run's model was
-    /// picked by Auto) no longer changes the text (amendment C77); it is kept for the callers.
-    public static func text(agentId: String, auto: Bool) -> String? {
+    /// The guide of a run of `agentId`; nil for another agent. Stage B of the next version
+    /// plan replaces the sandbox note.
+    public static func text(agentId: String) -> String? {
         guard agentId == Self.agentId else { return nil }
-        return sandboxNote + "\n" + autoHabits + "\n" + subagentChoice
+        return sandboxNote
     }
 }

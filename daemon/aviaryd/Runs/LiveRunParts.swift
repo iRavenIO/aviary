@@ -1167,7 +1167,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             ports: (run.ports ?? []).compactMap(PortChecks.parse).map {
                 PortForwardEntry(macPort: $0.macPort, guestPort: $0.guestPort)
             },
-            contextSize: run.context?.size, mcpAllow: run.agent?.mcp?.allow,
+            mcpAllow: run.agent?.mcp?.allow,
             agentSignIn: run.agent?.signIn,
             agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 },
             agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId),

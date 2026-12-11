@@ -4,21 +4,14 @@ import Testing
 
 @testable import AviaryRuns
 
-/// Amendment C74: the guide Claude Code gets at start and the subagent model with Auto.
+/// Amendment C74: the guide Claude Code gets at start.
 @Suite struct AgentGuideTests {
     static let managedPath = "/etc/claude-code/managed-settings.d/50-aviary-run.json"
 
-    /// Amendment C77: every Claude Code run gets the habits, with or without Auto.
-    @Test func onlyClaudeCodeGetsTheGuideAndEveryRunGetsTheHabits() {
-        #expect(AgentGuide.text(agentId: "codex", auto: true) == nil)
-        let plain = AgentGuide.text(agentId: "claude-code", auto: false) ?? ""
-        #expect(plain.hasPrefix(AgentGuide.sandboxNote))
-        #expect(plain.contains(AgentGuide.autoHabits))
-        let auto = AgentGuide.text(agentId: "claude-code", auto: true) ?? ""
-        #expect(auto.hasPrefix(AgentGuide.sandboxNote))
-        #expect(auto.contains(AgentGuide.autoHabits))
-        // Short enough to cost little and to leave room for a notebook copy.
-        #expect(auto.utf8.count < 2_600)
+    /// Every Claude Code run gets the sandbox note and nothing else.
+    @Test func onlyClaudeCodeGetsTheGuide() {
+        #expect(AgentGuide.text(agentId: "codex") == nil)
+        #expect(AgentGuide.text(agentId: "claude-code") == AgentGuide.sandboxNote)
     }
 
     /// Owner's request, 7 December 2026: a Claude Code run sends no side requests.
@@ -29,14 +22,6 @@ import Testing
                 == "1")
         // No switch may turn off work the person asked for.
         #expect(AgentGuide.quietEnvironment.count == 2)
-    }
-
-    /// Amendment C81: the agent chooses each subagent's model by its task.
-    @Test func theAgentChoosesEachSubagentModel() {
-        let text = AgentGuide.text(agentId: "claude-code", auto: true) ?? ""
-        #expect(text.contains(AgentGuide.subagentChoice))
-        for model in ["haiku", "sonnet", "opus", "fable"] { #expect(text.contains(model)) }
-        #expect(!text.contains("smaller model by default"))
     }
 
     /// The guide goes only to Claude Code on Aviary's own image with system files, and never

@@ -52,8 +52,8 @@ final class World: Sendable {
         standbyClock: (any TelemetryClock)? = nil, standbyIdle: Duration = .seconds(60),
         standby: StandbyClocks? = nil, modelOptions: AgentModelOptions = .none,
         context: AgentDefinition.Context? = nil, mcpFolder: String? = nil,
-        hookSets: [String: Data] = [:], contextApply: (any RunContextApplying)? = nil,
-        promptArgs: [String]? = nil, modelPick: (any RunModelPicking)? = nil,
+        hookSets: [String: Data] = [:],
+        promptArgs: [String]? = nil,
         hostMcpRead: (@Sendable () -> HostMcpRead)? = nil,
         memoryNotebook: (
             @Sendable (String, String) async -> (
@@ -102,8 +102,6 @@ final class World: Sendable {
         // Amendment C46: the folder whose `.mcp.json` the real reader reads, instead of the
         // project path, which does not exist.
         if let mcpFolder { parts.mcpFolder = { _ in mcpFolder } }
-        parts.contextApply = contextApply
-        parts.modelPick = modelPick
         // Amendment C71: the Mac's MCP files, from fixtures.
         if let hostMcpRead { parts.hostMcpRead = hostMcpRead }
         // Design C72: the notebook of the pair's memory links.

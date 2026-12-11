@@ -992,19 +992,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             // Review M1: a shutdown must not cut a delete between its commit and the folder.
             guard !state.isStopping else { throw AviaryError.daemonStopping }
             let checked = try ChangeRequests.deleteRun(request)
-            let deleted: DeleteRunReply
-            do throws(AviaryError) {
-                deleted = try await services.changes.deleteRun(checked)
-            } catch {
-                // A delete that threw after its commit still takes the records (review L5).
-                if let id = RunID(rawValue: checked.runId) {
-                    await services.advice.forgetIfGone(id)
-                }
-                throw error
-            }
-            // Amendment C45: the run's advice records go with its other data.
-            if let id = RunID(rawValue: deleted.runId) { await services.advice.forget(id) }
-            return deleted
+            return try await services.changes.deleteRun(checked)
         }
     }
 

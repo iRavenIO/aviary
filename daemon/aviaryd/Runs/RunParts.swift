@@ -39,10 +39,6 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// checked again against the agent's definition at launch; a value that fails is not passed.
     public var agentModel: String?
     public var agentEffort: String?
-    /// `run.context.size` as the effective configuration holds it (amendment C45): `auto` or a
-    /// decimal number of tokens. Nil means `auto`. It is checked again at launch against the
-    /// configuration's range and the agent definition's `context.sizeRange`.
-    public var contextSize: String?
     /// `run.agent.mcp.allow` as resolved (amendment C46): the MCP server names the run keeps.
     /// Nil: not set, Aviary adds nothing. Empty: no MCP server at all.
     public var mcpAllow: [String]?
@@ -87,7 +83,7 @@ public struct FrozenRunConfig: Sendable, Equatable {
         effectiveConfig: RecordJSON = .object([:]), configOrigins: RecordJSON = .object([:]),
         configHash: String = "", network: ConfigRun.Network = ConfigRun.Network(),
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
-        ports: [PortForwardEntry] = [], contextSize: String? = nil, mcpAllow: [String]? = nil,
+        ports: [PortForwardEntry] = [], mcpAllow: [String]? = nil,
         agentSignIn: String? = nil, agentHookSet: String? = nil, agentEnabled: Bool = true,
         mcpWays: [String: McpWay] = [:]
     ) {
@@ -96,7 +92,6 @@ public struct FrozenRunConfig: Sendable, Equatable {
         self.mcpAllow = mcpAllow
         self.agentSignIn = agentSignIn
         self.agentHookSet = agentHookSet
-        self.contextSize = contextSize
         self.ports = ports
         self.volumes = volumes
         self.agentModel = agentModel
@@ -263,80 +258,6 @@ extension RunAgentLaunch {
             }
         }
         return (arguments, warnings)
-    }
-}
-
-extension RunAgentLaunch {
-    /// What a run starts with for `run.context.size` (amendment C45).
-    public struct ContextStart: Sendable, Equatable {
-        /// The arguments that set the size; empty for `auto`.
-        public var arguments: [String]
-        /// The size the run started with: `auto` or the decimal number.
-        public var size: String
-        /// The tokens at which the agent compacts: the number, or for `auto` the definition's
-        /// `autoCompact` for the run's model when it can be known. Nil when not known.
-        public var compactAt: Int?
-        /// A plain note when a size from the Global or Project level was not passed.
-        public var note: String?
-    }
-
-    /// The arguments for the resolved `run.context.size`. `auto` (or nil) adds none. A number
-    /// must pass the configuration's check (`ContextChecks.sizeProblem`) and lie in the
-    /// definition's `context.sizeRange`; only the integer, formatted here, reaches the list.
-    ///
-    /// A number the agent cannot take (no `sizeArgs`, or outside its `sizeRange`) is refused
-    /// when `fromRun` is true: the person asked for it for this run. From the Global or Project
-    /// level it is a preference across agents, so it is not passed, the run starts with `auto`
-    /// and says so in `note`, as amendment C33 does for the model.
-    public func contextStart(size: String?, model: String?, fromRun: Bool) throws(AviaryError)
-        -> ContextStart
-    {
-        let text = size ?? ContextChecks.auto
-        if text == ContextChecks.auto { return autoContext(model: model, note: nil) }
-        guard ContextChecks.sizeProblem(text) == nil, let tokens = ContextChecks.tokens(text) else {
-            throw AviaryError(
-                .configInvalid,
-                message: "run.context.size must be auto or a number of tokens from "
-                    + "\(ContextChecks.minimumSize) to \(ContextChecks.maximumSize).")
-        }
-        guard let context, context.sizeArgs != nil, let range = context.sizeRange else {
-            if !fromRun {
-                return autoContext(
-                    model: model,
-                    note: "\(displayName) takes no context size setting, so run.context.size is "
-                        + "not passed.")
-            }
-            throw AviaryError(
-                .invalidState,
-                message: "\(displayName) has no context size setting, so run.context.size "
-                    + "\(tokens) cannot be used. Set run.context.size to auto, or remove it.")
-        }
-        guard range.contains(tokens) else {
-            if !fromRun {
-                return autoContext(
-                    model: model,
-                    note: "\(displayName) takes a context size from \(range.lowerBound) to "
-                        + "\(range.upperBound) tokens, so run.context.size \(tokens) is not "
-                        + "passed.")
-            }
-            throw AviaryError(
-                .invalidState,
-                message: "\(displayName) takes a context size from \(range.lowerBound) to "
-                    + "\(range.upperBound) tokens, so run.context.size \(tokens) cannot be used.")
-        }
-        guard let arguments = context.sizeArguments(tokens) else {
-            throw AviaryError(
-                .internal,
-                message: "The definition of \(displayName) has a sizeArgs entry that is not "
-                    + "safe to pass, so the run was not started.")
-        }
-        return ContextStart(arguments: arguments, size: String(tokens), compactAt: tokens)
-    }
-
-    private func autoContext(model: String?, note: String?) -> ContextStart {
-        ContextStart(
-            arguments: [], size: ContextChecks.auto,
-            compactAt: context?.window(forModel: model)?.autoCompact, note: note)
     }
 }
 
@@ -1027,9 +948,6 @@ public enum RunHostNotice: Sendable, Equatable {
 public enum RunHostEvent: Sendable, Equatable {
     /// The run went on standby: idle for the limit, or paused by hand.
     case standby(byHand: Bool)
-    /// The run went on standby because its context passed the act mark and `atAct` is
-    /// `pause` (amendment C47).
-    case standbyAtActMark
     /// The run woke from standby, and why.
     case wake(RunWakeCause)
     /// The run is ending and its VM could not be woken from standby, twice: the agent's state
@@ -1039,7 +957,7 @@ public enum RunHostEvent: Sendable, Equatable {
     /// The value of the event's `event` attribute.
     public var name: String {
         switch self {
-        case .standby, .standbyAtActMark: "standby"
+        case .standby: "standby"
         case .wake, .wakeFailed: "wake"
         }
     }
@@ -1055,8 +973,6 @@ public enum RunHostEvent: Sendable, Equatable {
         switch self {
         case .standby(let byHand):
             byHand ? "Standby: paused by hand" : "Standby: no terminal activity for a minute"
-        case .standbyAtActMark:
-            "Standby: paused when the context passed the act mark"
         case .wake(let cause):
             "Wake: \(cause.text)"
         case .wakeFailed(let reason):
@@ -1419,128 +1335,5 @@ public struct RunTimings: Sendable, Equatable {
         self.readyWait = readyWait
         self.stopGrace = stopGrace
         self.stateTransfer = stateTransfer
-    }
-}
-
-// MARK: Model Auto
-
-/// The model the daemon picked at the start of a run with model `auto` (amendment C69), and
-/// how. It names a model and a reason only, never task text.
-public struct RunModelPick: Sendable, Equatable {
-    /// One of the definition's models.
-    public var model: String
-    public var reason: ModelPickReason
-    /// `localModel` only when the model on this Mac made the pick that is used.
-    public var provider: AdviceProvider
-    /// The local model's version when `provider` is `localModel`.
-    public var modelVersion: String?
-    /// The bytes sent to the local model, 0 for the rules.
-    public var inputBytes: Int64
-    public var durationMs: Int64
-
-    public init(
-        model: String, reason: ModelPickReason, provider: AdviceProvider = .rules,
-        modelVersion: String? = nil, inputBytes: Int64 = 0, durationMs: Int64 = 0
-    ) {
-        self.model = model
-        self.reason = reason
-        self.provider = provider
-        self.modelVersion = modelVersion
-        self.inputBytes = inputBytes
-        self.durationMs = durationMs
-    }
-
-    /// The `advisor` step of the pick: domain `model`, result `applied`.
-    public var step: AdvisorStep {
-        AdvisorStep(
-            domain: .model, provider: provider,
-            modelVersion: provider == .localModel ? modelVersion : nil, inputBytes: inputBytes,
-            durationMs: durationMs, suggestionId: .modelAtStart, result: .applied, model: model,
-            reason: reason)
-    }
-}
-
-/// The daemon's part of model Auto: the pick from the project's history and the task text,
-/// and the record of the pick. The live conformance reads the database and asks the model on
-/// this Mac.
-public protocol RunModelPicking: Sendable {
-    /// The pick among `models`, the definition's list in its order, for a new run of
-    /// `projectId` and `agentId`. `prompt` is given only when the run may ask the model on this
-    /// Mac (`auto.provider = local-model`). Never throws: any failure gives the rule pick. A
-    /// pick outside `models` is not used; the coordinator then takes the first model.
-    /// `askModel` is false when only the rules may read the task text (`auto.provider =
-    /// rules`); the design words of amendment C78 are a rule and read it either way.
-    func pick(
-        projectId: String, agentId: String, models: [String], prompt: RunPrompt?, askModel: Bool
-    ) async -> RunModelPick?
-    /// Writes the one `advisor` event of the pick in `run`. A failure is not thrown.
-    func recordApplied(_ pick: RunModelPick, run: RunID) async
-}
-
-/// Model Auto at start (amendment C69): when to pick, and what the run records.
-public enum ModelAuto {
-    /// True when the run asks for the pick: `run.agent.model` is `auto`, or no level names a
-    /// model and `auto.model` is `apply`. Spec is silent on `apply` without `auto`: it is read
-    /// as the context domain's apply level, which acts only when no level sets a value.
-    public static func asksForPick(model: String?, effectiveConfig: RecordJSON) -> Bool {
-        if model == AutoModelChecks.autoValue { return true }
-        return model == nil && level(of: effectiveConfig) == .apply
-    }
-
-    /// `auto.model` of a frozen configuration; `off` when absent or unknown.
-    public static func level(of effectiveConfig: RecordJSON) -> AdviceLevel {
-        guard case .object(let root) = effectiveConfig, case .object(let auto)? = root["auto"],
-            case .string(let text)? = auto["model"]
-        else { return .off }
-        return AdviceLevel(rawValue: text) ?? .off
-    }
-
-    /// `auto.provider` of a frozen configuration; `rules` when absent or unknown.
-    public static func provider(of effectiveConfig: RecordJSON) -> AdviceProvider {
-        guard case .object(let root) = effectiveConfig, case .object(let auto)? = root["auto"],
-            case .string(let text)? = auto["provider"]
-        else { return .rules }
-        return AdviceProvider(rawValue: text) ?? .rules
-    }
-
-    /// The tree `AutoModelChecks.refusals` reads: `run.agent.model` and `auto.model` only.
-    public static func checkTree(model: String?, effectiveConfig: RecordJSON) -> ConfigNode {
-        let mark = SourceMark(file: "", line: 1, column: 1)
-        func node(_ entries: [(String, ConfigNode)]) -> ConfigNode {
-            ConfigNode(
-                .mapping(entries.map { ConfigNode.Entry(key: $0.0, keyMark: mark, value: $0.1) }),
-                mark: mark)
-        }
-        func text(_ value: String) -> ConfigNode { ConfigNode(.string(value), mark: mark) }
-        var top: [(String, ConfigNode)] = []
-        if let model { top.append(("run", node([("agent", node([("model", text(model))]))]))) }
-        if case .object(let root) = effectiveConfig, case .object(let auto)? = root["auto"],
-            case .string(let level)? = auto["model"]
-        {
-            top.append(("auto", node([("model", text(level))])))
-        }
-        return node(top)
-    }
-
-    /// The model a stored run ran with: the pick in `runs.stats.model`, else `run.agent.model`
-    /// of its frozen configuration when that names a model. Nil when neither is known or the
-    /// value fails the model check.
-    public static func recordedModel(of run: Run) -> String? {
-        if case .object(let stats)? = run.stats, case .object(let model)? = stats["model"],
-            case .string(let name)? = model["name"]
-        {
-            return AgentModelValue.isValid(name) ? name : nil
-        }
-        guard case .object(let root)? = run.effectiveConfig,
-            case .object(let section)? = root["run"], case .object(let agent)? = section["agent"],
-            case .string(let name)? = agent["model"], name != AutoModelChecks.autoValue,
-            AgentModelValue.isValid(name)
-        else { return nil }
-        return name
-    }
-
-    /// `runs.stats.model`: the model picked and why.
-    public static func stats(_ pick: RunModelPick) -> RecordJSON {
-        .object(["name": .string(pick.model), "reason": .string(pick.reason.rawValue)])
     }
 }

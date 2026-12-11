@@ -69,14 +69,6 @@ public struct RunCoordinatorParts: Sendable {
         @Sendable (_ runId: RunID, _ projectId: String, _ agentId: String) async -> [String] = {
             _, _, _ in []
         }
-    /// The apply level of `auto.context` (rulings B1 to B4 of `context-stage4-plan.md`): the
-    /// candidate size from an earlier run and its record. Nil: nothing is ever applied.
-    public var contextApply: (any RunContextApplying)?
-    /// Model Auto (amendment C69): the pick from the project's history and the task text, and
-    /// its `advisor` event. Nil: a run with model `auto` starts with the definition's first
-    /// model and no event is written.
-    public var modelPick: (any RunModelPicking)?
-
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
         config: any RunConfigResolving, agents: any RunAgentCatalog, images: any RunImageSource,
@@ -189,7 +181,6 @@ public protocol RunCheckpointing: Sendable {
 public actor RunCoordinator {
     public static let idGenerator = ULIDGenerator()
     /// Amendment C81: the Auto choices of a run start.
-    static let autoLog = AviaryLog.logger("auto")
 
     /// What the CLI and the app read after a run ended.
     private struct Report {
@@ -313,33 +304,15 @@ public actor RunCoordinator {
                 message: "\(launch.displayName) takes no task text: its definition has no valid "
                     + "launch.promptArgs. Start it without a prompt.")
         }
-        // Amendment C69: model Auto is resolved here, once, before anything reads the model.
-        // From now on `config.agentModel` is the model the run starts with, never `auto`, and
-        // it holds for the whole run.
-        let modelPick = try await resolveAutoModel(
-            request, config: config, launch: launch, projectId: project.id)
-        let autoAsked = ModelAuto.asksForPick(
-            model: config.agentModel, effectiveConfig: config.effectiveConfig)
-        if autoAsked { config.agentModel = modelPick?.model }
+        // Auto is no longer known: a request or setting that still says `auto` means no model.
+        var retiredAuto: [String] = []
+        if config.agentModel == "auto" {
+            config.agentModel = nil
+            retiredAuto = ["Auto is no longer available; the agent uses its own default model."]
+        }
         // Wave 14 ruling N6: the run's sign-in way, from any level, must be a way of the
         // agent's definition. Refused before a run exists.
         try RunSignIn.check(config.agentSignIn, credentials: launch.credentials)
-        // Amendment C45: the size is checked again here against the configuration's range and
-        // the definition's. A number the agent cannot take is refused only when the start
-        // request set it (the Run level wins the fold, so a request value is the resolved one);
-        // from the Global or Project level it is noted and not passed.
-        var context = try launch.contextStart(
-            size: config.contextSize, model: config.agentModel,
-            fromRun: request.contextSize != nil)
-        // Rulings B1 to B3 of the stage 4 plan: under `auto.context = apply`, with no size from
-        // any level, the rules on the newest completed run of this project and agent may set
-        // the size for this run only. Any failure there starts the run as without apply.
-        // Review L2: a resumed run continues a conversation and is not a new run, so it gets
-        // no applied size.
-        let applied = await ContextApply.choose(
-            config: config, request: request, launch: launch, projectId: project.id,
-            source: request.resumeOf == nil ? parts.contextApply : nil, autoModel: autoAsked)
-        if let applied { context = applied.start }
         // Amendment C46: the person's own arguments are checked against the MCP switches and
         // the project's `.mcp.json` is read now, so a refusal comes before a run exists.
         // Amendment C71: the Mac's servers whose way is connect or copy join the same file.
@@ -403,25 +376,14 @@ public actor RunCoordinator {
         session.warnings = warnings
         session.resumeArgs = resume?.arguments ?? []
         // Amendment C33: checked again here; a stored value that fails is noted, never passed.
-        // Amendment C75: with Auto the effort is Auto too; the agent keeps its own default
-        // for the model Auto chose, so no effort is passed.
-        let model = launch.modelArguments(
-            model: config.agentModel, effort: autoAsked ? nil : config.agentEffort)
-        // Amendment C81: every Auto choice goes to the system log, with its reason.
-        if autoAsked {
-            Self.autoLog.notice(
-                "run \(id.rawValue, privacy: .public) auto model \(modelPick?.model ?? "agent default", privacy: .public) reason \(modelPick?.reason.rawValue ?? "none", privacy: .public); effort agent default; context \(context.arguments.isEmpty ? "agent default" : context.arguments.joined(separator: " "), privacy: .public)\(applied == nil ? "" : " (applied)", privacy: .public); subagents chosen by the agent per task"
-            )
-        }
+        let model = launch.modelArguments(model: config.agentModel, effort: config.agentEffort)
         session.modelArgs = model.arguments
-        session.contextArgs = context.arguments
         session.mcpArgs = mcp.arguments
         session.mcpFile = mcp.file
         session.hostMcp = hostNetwork
         session.managedFile = managedFile
         session.managedFileWithReport = managedReport.file
         session.managedReportNote = managedReport.note
-        session.autoModel = autoAsked ? modelPick?.model : nil
         // Design C72: the notebook of the pair's links, as a read-only copy. A failure to read
         // it does not stop the run; it is noted.
         let memory = await parts.memoryNotebook(project.id, request.agentId)
@@ -436,17 +398,11 @@ public actor RunCoordinator {
         }
         session.memoryCopyNoted = image != nil
         for note in [memory.note, copyNote].compactMap({ $0 }) { session.warnings.append(note) }
-        for warning in model.warnings + (context.note.map { [$0] } ?? []) + host.notes + mcp.notes {
+        for warning in retiredAuto + model.warnings + host.notes + mcp.notes {
             session.warnings.append(warning)
             note(session, warning)
         }
         var row = Self.row(session, state: phase == .queued ? .queued : .starting)
-        row.stats = Self.contextStats(context)
-        if let modelPick, case .object(var members)? = row.stats {
-            // Amendment C69: the pick, so a later run's history and a resume read it.
-            members["model"] = ModelAuto.stats(modelPick)
-            row.stats = .object(members)
-        }
         if let source = resume?.source {
             // E81: title and pin carry over.
             row.resumeOf = source.id.rawValue
@@ -460,11 +416,6 @@ public actor RunCoordinator {
         }
         try await parts.records.insert(row)
         try? await parts.records.touchProject(project.id, at: parts.now())
-        // Ruling B4: the record of the size applied, once the run exists. It never fails the
-        // start.
-        if let applied { await parts.contextApply?.recordApplied(applied.choice, run: id) }
-        // Amendment C69: the one `advisor` event of the model pick. It never fails the start.
-        if let modelPick { await parts.modelPick?.recordApplied(modelPick, run: id) }
         sessions[id] = session
         session.driveTask = Task { await self.drive(session) }
 
@@ -747,16 +698,6 @@ public actor RunCoordinator {
     /// stopped or ended) or whose agent is in its turn (review M1), and with `notFound` for a
     /// run the daemon does not know.
     public func pause(_ id: RunID) async throws(AviaryError) {
-        try await pause(id, atActMark: false)
-    }
-
-    /// Amendment C47: the pause at the act mark. It is a Pause by hand in every check, so a busy
-    /// turn refuses it as it refuses Pause; only its lifecycle event names the act mark.
-    public func pauseAtActMark(_ id: RunID) async throws(AviaryError) {
-        try await pause(id, atActMark: true)
-    }
-
-    private func pause(_ id: RunID, atActMark: Bool) async throws(AviaryError) {
         guard let s = sessions[id] else {
             if reports[id] != nil { throw Self.notPausable(id) }
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
@@ -778,64 +719,9 @@ public actor RunCoordinator {
                 throw clock.isTurnBusy ? Self.agentWorking(id) : Self.notPausable(id)
             }
         }
-        if let error = await enterStandby(
-            s, vm: vm, byHand: true, event: atActMark ? .standbyAtActMark : nil)
-        {
+        if let error = await enterStandby(s, vm: vm, byHand: true, event: nil) {
             throw error
         }
-    }
-
-    // MARK: Context commands (amendment C47)
-
-    /// Types the agent's own compact or clear command into the agent's terminal of run `id`,
-    /// then one carriage return as a second frame. The text comes only from the bundled agent
-    /// definition the run started with and must be a prompt command (`/` and 1 to 31 ASCII
-    /// letters, digits, `-` or `_`). The run must be Running (not on standby, not paused, not
-    /// being stopped or ended), with no turn open or busy and no unsent input in its box.
-    /// The last three are checked by the run's standby clock in the same step as the send
-    /// begins (`TerminalFanOut.type`). Throws `notFound` only for a run the daemon does not
-    /// know; every other refusal is a reply with `typed` false and a plain reason.
-    public func typeContextCommand(
-        _ id: RunID, _ command: ContextCommand
-    ) async throws(AviaryError) -> TypeContextCommandReply {
-        guard let s = sessions[id] else {
-            if reports[id] != nil { return Self.notTyped("The run is not Running.") }
-            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
-        }
-        guard s.phase == .running, !stoppingRuns.contains(id), !endWorkRuns.contains(id) else {
-            return Self.notTyped("The run is not Running.")
-        }
-        guard !s.onStandby, s.standbyPause == nil, !pausedRuns.contains(id) else {
-            return Self.notTyped("The run is paused.")
-        }
-        guard s.standby != nil, let terminal = s.terminal else {
-            return Self.notTyped("The run's terminal cannot take a typed command.")
-        }
-        let text: String? =
-            switch command {
-            case .compact: s.launch.context?.compactCommand
-            case .clear: s.launch.context?.clearCommand
-            }
-        guard let text else {
-            return Self.notTyped(
-                "The agent's definition names no \(command.rawValue) command.")
-        }
-        // Checked again here, on the daemon's side, at the moment of typing.
-        guard AgentDefinition.Context.isPromptCommand(text) else {
-            return Self.notTyped(
-                "The agent's definition names a \(command.rawValue) command that is not valid.")
-        }
-        if let reason = await terminal.relay.typeCommand([Array(text.utf8), [0x0D]]) {
-            return Self.notTyped(reason)
-        }
-        // Review N7: `/clear` sends no model request, so the turn its typing opened would
-        // block Pause until it expires. It ends here.
-        if command == .clear { terminal.relay.releaseTyping() }
-        return TypeContextCommandReply(typed: true)
-    }
-
-    private static func notTyped(_ reason: String) -> TypeContextCommandReply {
-        TypeContextCommandReply(typed: false, reason: reason)
     }
 
     // MARK: Context files (rulings S6, S7, S9 of the context plan)
@@ -2149,14 +2035,6 @@ public actor RunCoordinator {
 
     /// R2: what v1 refuses. The CLI refuses these first; the daemon does not trust it.
     private static func refuseUnsupported(_ request: StartRunRequest) throws(AviaryError) {
-        // Amendment C45: the Run level's size passes the configuration's own check before
-        // anything else. The message never quotes the text of the request.
-        if let size = request.contextSize, ContextChecks.sizeProblem(size) != nil {
-            throw AviaryError(
-                .configInvalid,
-                message: "run.context.size must be auto or a number of tokens from "
-                    + "\(ContextChecks.minimumSize) to \(ContextChecks.maximumSize).")
-        }
         if let mode = request.filesystemMode, mode != .isolated {
             throw notInThisVersion("filesystem mode \(mode.rawValue)")
         }
@@ -2173,59 +2051,6 @@ public actor RunCoordinator {
     static func promptArguments(_ s: RunSession) -> [String] {
         guard let prompt = s.request.prompt else { return [] }
         return s.launch.promptArguments(prompt) ?? []
-    }
-
-    /// Amendment C69: the model of a run that asks for model Auto, or nil when it does not ask.
-    /// `AutoModelChecks` refuses Auto for an agent whose definition lists no models, before a
-    /// run exists. A resumed run keeps the model of the run it continues (nil when that is not
-    /// known: no model is passed). A new run takes the pick of `parts.modelPick` when it is one
-    /// of the definition's models, else the first model. The task text reaches the pick only
-    /// under `auto.provider = local-model`.
-    private func resolveAutoModel(
-        _ request: StartRunRequest, config: FrozenRunConfig, launch: RunAgentLaunch,
-        projectId: String
-    ) async throws(AviaryError) -> RunModelPick? {
-        let models = launch.modelOptions.models
-        let tree = ModelAuto.checkTree(
-            model: config.agentModel, effectiveConfig: config.effectiveConfig)
-        if let refusal = AutoModelChecks.refusals(tree: tree, agentModels: models).first {
-            throw AviaryError(.configInvalid, message: refusal.message)
-        }
-        // An agent with no models has nothing to pick from: `auto.model: apply` has no effect.
-        guard !models.isEmpty,
-            ModelAuto.asksForPick(model: config.agentModel, effectiveConfig: config.effectiveConfig)
-        else { return nil }
-        if let text = request.resumeOf {
-            // The resume check refuses a bad source later, before a run exists.
-            guard let id = RunID(rawValue: text),
-                let source = try? await parts.records.storedRun(id),
-                source.projectId == projectId, source.agentId == request.agentId,
-                let model = ModelAuto.recordedModel(of: source)
-            else { return nil }
-            // Amendment C81: a resume whose new task asks for design or complex work may step
-            // up to the strongest model; otherwise it keeps the model of the run it resumes.
-            if let picker = parts.modelPick, request.prompt != nil,
-                let pick = await picker.pick(
-                    projectId: projectId, agentId: request.agentId,
-                    models: models.filter(AgentModelValue.isValid), prompt: request.prompt,
-                    askModel: false),
-                pick.reason == .designTask, pick.model != model, models.contains(pick.model)
-            {
-                return pick
-            }
-            return RunModelPick(model: model, reason: .keptFromResumedRun)
-        }
-        let valid = models.filter(AgentModelValue.isValid)
-        let askModel = ModelAuto.provider(of: config.effectiveConfig) == .localModel
-        if let picker = parts.modelPick,
-            let pick = await picker.pick(
-                projectId: projectId, agentId: request.agentId, models: valid,
-                prompt: request.prompt, askModel: askModel),
-            valid.contains(pick.model)
-        {
-            return pick
-        }
-        return valid.first.map { RunModelPick(model: $0, reason: .firstListed) }
     }
 
     private static func refuseUnsupported(_ config: FrozenRunConfig) throws(AviaryError) {
@@ -2284,14 +2109,6 @@ public actor RunCoordinator {
         return String(cString: resolved)
     }
 
-    /// `runs.stats.context` (amendment C45): the size the run started with and, when known, the
-    /// tokens at which the agent compacts. The `Run started` event copies both.
-    static func contextStats(_ context: RunAgentLaunch.ContextStart) -> RecordJSON {
-        var members: [String: RecordJSON] = ["size": .string(context.size)]
-        if let compactAt = context.compactAt { members["compactAt"] = .int(Int64(compactAt)) }
-        return .object(["context": .object(members)])
-    }
-
     private static func row(_ s: RunSession, state: RunState) -> Run {
         let config = s.config
         return Run(
@@ -2345,7 +2162,7 @@ public actor RunCoordinator {
             // C46: the MCP allowlist's arguments come after the context size arguments.
             // C69: the task text comes last, after `--`, as the definition's `promptArgs` say.
             argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
-                + s.modelArgs + s.contextArgs + s.mcpArgs + s.resumeArgs
+                + s.modelArgs + s.mcpArgs + s.resumeArgs
                 + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
             // C46: the MCP allowlist's file, only when the list is set.
@@ -2359,10 +2176,8 @@ public actor RunCoordinator {
                 ? ManagedRunSettings.contextFiles(s.launch.context) : [])
     }
 
-    /// Amendment C74: the agent guide of the run, with the Auto habits when Auto picked its
-    /// model.
     static func guide(_ s: RunSession) -> String? {
-        AgentGuide.text(agentId: s.request.agentId, auto: s.autoModel != nil)
+        AgentGuide.text(agentId: s.request.agentId)
     }
 
     /// Design C72: the read-only notebook copy of a linked pair.

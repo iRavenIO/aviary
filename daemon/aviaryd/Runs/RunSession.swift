@@ -180,9 +180,7 @@ final class RunSession {
     /// The arguments that choose the agent's model and effort level, checked against the
     /// definition when the run was made (amendment C33). Empty when neither is set or valid.
     var modelArgs: [String] = []
-    /// The context size arguments (amendment C45), checked and formatted at the start.
-    var contextArgs: [String] = []
-    /// The MCP allowlist's arguments (amendment C46), after `contextArgs` in the argv. Empty
+    /// The MCP allowlist's arguments (amendment C46), after `modelArgs` in the argv. Empty
     /// when `run.agent.mcp.allow` is not set or the agent has no `mcpArgs`.
     var mcpArgs: [String] = []
     /// The MCP allowlist's file for the agent's home (amendment C46). Nil when not sent.
@@ -198,9 +196,6 @@ final class RunSession {
     var managedFileWithReport: RunSystemFile?
     /// The note when the hook did not fit; given once, when a guest of protocol 8 configures.
     var managedReportNote: String?
-    /// The model Auto picked for this run (amendment C69); nil when the person chose one.
-    /// Amendment C74: it decides the agent guide and the subagent model.
-    var autoModel: String?
     /// The notebook text of the pair's memory links (design C72). Nil without a link.
     var memoryNotebook: (text: String, cut: Bool)?
     /// True once the copy's note (design C72) was given, at start or, for a queued run, at
