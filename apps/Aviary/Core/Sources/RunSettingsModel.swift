@@ -797,3 +797,29 @@ public enum GoldenChoiceText {
         }
     }
 }
+
+/// The texts of the Block list editor of the Network tab (next version plan, D3).
+public enum BlockListText {
+    public static let title = "Block list"
+    /// In the allow-list mode the list reads as a veto over the allow list.
+    public static let allowListNote = "Never allowed, even if asked."
+    public static let openNote = "Never reached, even though the network is open."
+    /// There is no call that puts a block into a running gateway: the list is saved for the
+    /// project (`setProjectSetting`) and read at the next start.
+    public static let nextRun = "Applies from the next run"
+    public static let empty = "No host is blocked."
+}
+
+extension RunSettingsModel {
+    /// The line under the Block list title: it depends on the run's network mode.
+    public var blockListNote: String {
+        row(.networkMode)?.value == NetworkMode.open.rawValue
+            ? BlockListText.openNote : BlockListText.allowListNote
+    }
+
+    /// True when the project's block list can be edited from this window.
+    public var canEditBlockList: Bool { canEdit(.networkDeny) }
+
+    /// How many hosts the project's block list holds, for the title.
+    public var blockListCount: Int { editableList(.networkDeny).count }
+}

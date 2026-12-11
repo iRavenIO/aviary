@@ -133,8 +133,7 @@ public enum SessionSettingsText {
 
     public static func networkMode(_ mode: NetworkMode) -> String {
         switch mode {
-        case .allowlist: "Allowlist"
-        case .open: "Open"
+        case .allowlist, .open: RunSettingKey.networkModeLabel(mode.rawValue) ?? mode.rawValue
         case .blocked: "Blocked"
         case .agentMcp: "Agent and its MCP servers only"
         }

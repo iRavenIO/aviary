@@ -93,7 +93,7 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
         #expect(all.first { $0.key == .vmCpus }?.level == "Global")
         #expect(!all.contains { $0.key == .agentModel || $0.key == .agentEffort })
         #expect(all.first { $0.key == .agentPermissions }?.value == "Ask each time")
-        #expect(all.first { $0.key == .networkMode }?.value == "Allowlist")
+        #expect(all.first { $0.key == .networkMode }?.value == "Allow list")
     }
 
     @Test func controlsFollowTheFixedSetsAndReadOnlyRows() async {

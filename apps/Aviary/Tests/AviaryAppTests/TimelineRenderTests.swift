@@ -24,6 +24,30 @@ private final class StaticEventsClient: EventsClient, @unchecked Sendable {
     func networkCoverage(runId: String) async throws -> NetworkCoverage { coverage }
 }
 
+/// A daemon that answers the run's settings with fixed rows: the mode and a block list.
+private final class BlockListSettingsClient: RunSettingsClient, @unchecked Sendable {
+    let rows: [RunSettingRow]
+
+    init(mode: String, deny: [String]) {
+        rows = [
+            RunSettingRow(key: "run.network.mode", value: mode, level: .project, savable: true),
+            RunSettingRow(
+                key: "run.network.deny", value: deny.joined(separator: ", "), values: deny,
+                level: .project, savable: true, projectValues: deny),
+        ]
+    }
+
+    func runSettings(runId: String) async throws -> RunSettingsReply {
+        RunSettingsReply(runId: runId, rows: rows)
+    }
+
+    func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
+        async throws -> SetProjectSettingReply
+    {
+        SetProjectSettingReply(runId: runId, key: key, value: value, values: values)
+    }
+}
+
 /// Renders the Timeline and Network tabs, in both colour schemes, to `.build/render/`. It checks
 /// only that each image is a non-empty PNG; looks are judged by a person.
 @MainActor @Suite struct TimelineRenderTests {
@@ -177,5 +201,23 @@ private final class StaticEventsClient: EventsClient, @unchecked Sendable {
             RunNetworkTab(model: model, runActive: false, hoveredRow: 5)
                 .frame(width: 960, height: 560),
             name: "network-hovered", scheme: scheme)
+    }
+
+    /// D3: the Block list editor above the requests, in both network modes and both schemes.
+    @Test(arguments: [("allowlist", ColorScheme.dark), ("open", ColorScheme.light)])
+    func networkBlockList(mode: String, scheme: ColorScheme) async throws {
+        let model = await networkModel(Self.sample)
+        let settings = RunSettingsModel(
+            runId: Self.runId.rawValue, projectPath: "/Users/me/project",
+            client: BlockListSettingsClient(
+                mode: mode, deny: ["*.tracker.example", "ads.example.com"]))
+        await settings.load()
+        #expect(settings.blockListCount == 2)
+        try render(
+            RunNetworkTab(
+                model: model, runActive: true, blockList: settings, blockListOpen: true
+            )
+            .frame(width: 960, height: 640),
+            name: "network-blocklist-\(mode)", scheme: scheme)
     }
 }

@@ -826,7 +826,11 @@ OPTIONS:
 ```text
 OVERVIEW: List the hosts the runs of all agents reached.
 
-USAGE: aviary network [--agent <id>] [--project <id>] [--since <duration>] [--json] [--blocked] [--limit <n>]
+"network block" and "network unblock" change the project's block list (run.network.deny): hosts the
+run may never reach, in either network mode. A change is saved for the project and holds from the
+next start or Resume.
+
+USAGE: aviary network [--agent <id>] [--project <id>] [--since <duration>] [--json] [--blocked] [--limit <n>] <subcommand>
 
 OPTIONS:
   --agent <id>            Only the runs of this agent.
@@ -835,6 +839,44 @@ OPTIONS:
   --json                  Print JSON in place of the table.
   --blocked               Only the hosts with at least one blocked request.
   --limit <n>             The most network events to read, 1 to 2000 (default 2000).
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  block                   Add a host to the project's block list. It holds from the next start.
+  unblock                 Remove a host from the project's block list. It holds from the next start.
+
+  See 'aviary help network <subcommand>' for detailed help.
+```
+
+## aviary network block
+
+```text
+OVERVIEW: Add a host to the project's block list. It holds from the next start.
+
+USAGE: aviary network block <run> <host>
+
+ARGUMENTS:
+  <run>                   The id of the run.
+  <host>                  The host to block, such as tracker.example or *.tracker.example.
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary network unblock
+
+```text
+OVERVIEW: Remove a host from the project's block list. It holds from the next start.
+
+USAGE: aviary network unblock <run> <host>
+
+ARGUMENTS:
+  <run>                   The id of the run.
+  <host>                  The host to take off the block list.
+
+OPTIONS:
   --version               Show the version.
   -h, --help              Show help information.
 ```

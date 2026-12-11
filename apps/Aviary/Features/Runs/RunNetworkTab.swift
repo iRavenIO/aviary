@@ -14,12 +14,18 @@ struct RunNetworkTab: View {
     let onOpen: (Int) -> Void
     /// The range shared by the page, shown here too; "Show all" clears it for every tab.
     let trace: RunTraceModel?
+    /// The run's settings, for the Block list editor; nil shows no editor.
+    let blockList: RunSettingsModel?
+    @State private var blockListOpen: Bool
 
     init(
         model: RunNetworkModel, runActive: Bool, selection: Int? = nil, trace: RunTraceModel? = nil,
-        hoveredRow: Int? = nil, onOpen: @escaping (Int) -> Void = { _ in }
+        hoveredRow: Int? = nil, blockList: RunSettingsModel? = nil, blockListOpen: Bool = false,
+        onOpen: @escaping (Int) -> Void = { _ in }
     ) {
         self.trace = trace
+        self.blockList = blockList
+        self._blockListOpen = State(initialValue: blockListOpen)
         // The row under the pointer is the model's: the map then shows only its places.
         if let hoveredRow { model.hoveredRow = hoveredRow }
         self._model = State(initialValue: model)
@@ -31,6 +37,7 @@ struct RunNetworkTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             TraceRangeLine(range: trace?.timeRange, onShowAll: { trace?.clearRange() })
+            if let blockList { blockListSection(blockList) }
             if model.hasMap {
                 NetworkMapSection(model: model, live: runActive)
             }
@@ -46,7 +53,10 @@ struct RunNetworkTab: View {
             content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { model.show() }
+        .onAppear {
+            model.show()
+            if let blockList, !blockList.isLoaded { Task { await blockList.load() } }
+        }
         .onDisappear { model.hide() }
         .onChange(of: runActive) { model.setRunActive(runActive) }
         .onChange(of: selection) {
@@ -55,6 +65,46 @@ struct RunNetworkTab: View {
                 selection = nil
             }
         }
+    }
+
+    /// The block list beside the requests (next version plan, D3): the project's
+    /// `run.network.deny`, in both network modes. It is saved with `setProjectSetting` and
+    /// read at the next start, as the text under it says.
+    private func blockListSection(_ settings: RunSettingsModel) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            HStack(spacing: Tokens.Spacing.s) {
+                Text(verbatim: "\(BlockListText.title) (\(settings.blockListCount))")
+                    .avStyle("body")
+                    .foregroundStyle(Color.av.textPrimary)
+                Text(verbatim: settings.blockListNote)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                    .lineLimit(1)
+                Spacer(minLength: Tokens.Spacing.s)
+                Button(blockListOpen ? "Hide" : "Edit") { blockListOpen.toggle() }
+                    .buttonStyle(.chip)
+                    .accessibilityLabel(
+                        blockListOpen ? "Hide the block list" : "Edit the block list")
+            }
+            if blockListOpen {
+                RunSettingListEditor(
+                    model: settings, key: .networkDeny, title: BlockListText.title, kind: .hosts,
+                    entries: settings.entries(.networkDeny), countries: [],
+                    emptyText: BlockListText.empty)
+                Text(verbatim: BlockListText.nextRun)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textTertiary)
+                if let error = settings.rowErrors[.networkDeny] {
+                    Text(verbatim: error)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.errorWord)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(Tokens.Spacing.s)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.av.bgCard, in: RoundedRectangle(cornerRadius: Tokens.Radius.card))
     }
 
     private var counts: CoverageCounts {

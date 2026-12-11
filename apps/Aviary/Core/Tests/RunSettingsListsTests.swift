@@ -101,6 +101,23 @@ private let countries = [
         #expect(client.saves.count == 3)
     }
 
+    @Test func theBlockListNoteFollowsTheNetworkMode() async {
+        let allow = model(FakeRunSettingsClient(rows: firewallSettingRows(deny: ["a.example"])))
+        await allow.load()
+        #expect(allow.blockListNote == BlockListText.allowListNote)
+        #expect(allow.blockListCount == 1)
+        #expect(allow.canEditBlockList)
+        var rows = firewallSettingRows()
+        rows.removeAll { $0.key == "run.network.mode" }
+        rows.append(
+            RunSettingRow(key: "run.network.mode", value: "open", level: .project, savable: true))
+        let open = model(FakeRunSettingsClient(rows: rows))
+        await open.load()
+        #expect(open.blockListNote == BlockListText.openNote)
+        #expect(open.blockListCount == 0)
+        #expect(!BlockListText.nextRun.contains("\u{2014}"))
+    }
+
     @Test func aWrongHostOrADuplicateIsRefusedBeforeTheCall() async {
         let client = FakeRunSettingsClient(rows: firewallSettingRows(bypass: ["bank.example"]))
         let model = model(client)

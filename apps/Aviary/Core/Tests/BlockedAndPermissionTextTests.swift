@@ -15,7 +15,7 @@ import Testing
         #expect(
             SessionSettingsText.networkModeOption(.blocked, agent: nil)
                 == "Blocked: only the agent's own service")
-        #expect(SessionSettingsText.networkModeOption(.open, agent: "Codex") == "Open")
+        #expect(SessionSettingsText.networkModeOption(.open, agent: "Codex") == "Open, with a block list")
         #expect(SessionSettingsText.networkMode(.blocked) == "Blocked")
         #expect(SessionSettingsText.agentName(id: "claude-code") == "Claude Code")
         #expect(SessionSettingsText.agentName(id: "something-else") == nil)

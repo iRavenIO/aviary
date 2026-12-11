@@ -354,7 +354,7 @@ struct RunTracePage: View {
                 if let network {
                     RunNetworkTab(
                         model: network, runActive: runActive, trace: traceModel,
-                        onOpen: { detailId = $0 })
+                        blockList: settingsTab, onOpen: { detailId = $0 })
                 } else {
                     RunTabPlaceholder()
                 }

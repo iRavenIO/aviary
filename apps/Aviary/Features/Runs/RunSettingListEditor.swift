@@ -13,6 +13,8 @@ struct RunSettingListEditor: View {
     let kind: RunSettingListKind
     let entries: [RunSettingEntry]
     let countries: [RunSettingCountry]
+    /// The text of an empty list; nil takes the one of the kind.
+    var emptyText: String?
 
     @State private var text = ""
     @State private var macPort = ""
@@ -22,7 +24,7 @@ struct RunSettingListEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            Self.entryList(entries, emptyText: emptyText) { value in
+            Self.entryList(entries, emptyText: emptyLine) { value in
                 Task { await model.removeEntry(key, value) }
             } busy: {
                 model.savingKey != nil
@@ -33,7 +35,12 @@ struct RunSettingListEditor: View {
 
     private var busy: Bool { model.savingKey != nil }
 
-    private var emptyText: String {
+    private var emptyLine: String {
+        if let emptyText { return emptyText }
+        return defaultEmptyText
+    }
+
+    private var defaultEmptyText: String {
         switch kind {
         case .countries: RunSettingsText.noCountries
         // Amendment C46: not set and an empty list read differently.

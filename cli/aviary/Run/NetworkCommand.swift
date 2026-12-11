@@ -6,7 +6,13 @@ import Foundation
 /// network events of `allEvents` (`networkOnly`), most requests first.
 struct NetworkCommand: ContextCommand {
     static let configuration = CommandConfiguration(
-        commandName: "network", abstract: "List the hosts the runs of all agents reached.")
+        commandName: "network", abstract: "List the hosts the runs of all agents reached.",
+        discussion: """
+            \"network block\" and \"network unblock\" change the project's block list \
+            (run.network.deny): hosts the run may never reach, in either network mode. A change \
+            is saved for the project and holds from the next start or Resume.
+            """,
+        subcommands: [Block.self, Unblock.self])
 
     /// Events per call.
     static let pageSize = AllEventsRequest.defaultLimit
@@ -161,4 +167,108 @@ struct NetworkJSON: Encodable {
     var events: Int
     /// True when older events were left unread.
     var cut: Bool
+}
+
+extension NetworkCommand {
+    /// Reads the project's block list through the run, changes it and saves it whole, as the
+    /// app's editor does (`setProjectSetting`, key `run.network.deny`). The host is checked here
+    /// with the rule of the schema; the daemon checks it again.
+    static func changeBlockList(
+        runId: String, host: String, add: Bool, in context: CLIContext, services: RunServices
+    ) async -> Int32 {
+        let entry = host.trimmingCharacters(in: .whitespaces)
+        guard ProjectSettingLimits.isHostPatternForm(entry) else {
+            context.printError(
+                "aviary: " + SafeText.clean(entry, keepNewlines: false)
+                    + " is not a host name; give a name such as tracker.example or *.tracker.example"
+            )
+            return ExitStatus.usage
+        }
+        let key = RunSettingKey.networkDeny.rawValue
+        let (made, status) = await SettingsCommand.connect(services, context: context)
+        guard let connection = made else { return status }
+        defer { connection.close() }
+        do {
+            let rows = try await connection.runSettings(RunSettingsRequest(runId: runId)).rows
+            var list = rows.first { $0.key == key }?.projectValues ?? []
+            if add {
+                guard !list.contains(entry) else {
+                    context.print(
+                        SafeText.clean(entry, keepNewlines: false)
+                            + " is already on the block list.")
+                    return ExitStatus.valid
+                }
+                guard list.count < ProjectSettingLimits.maxHostPatterns else {
+                    context.printError(
+                        "aviary: the block list holds at most \(ProjectSettingLimits.maxHostPatterns) hosts"
+                    )
+                    return ExitStatus.usage
+                }
+                list.append(entry)
+            } else {
+                guard list.contains(entry) else {
+                    context.print(
+                        SafeText.clean(entry, keepNewlines: false)
+                            + " is not on the project's block list.")
+                    return ExitStatus.valid
+                }
+                list.removeAll { $0 == entry }
+            }
+            var request = SetProjectSettingRequest(runId: runId, key: key)
+            request.values = list.isEmpty ? nil : list
+            _ = try await connection.setProjectSetting(request)
+            context.print(
+                SafeText.clean(entry, keepNewlines: false)
+                    + (add ? " is on the block list." : " is off the block list.")
+                    + " It holds from the next start or Resume.")
+            return ExitStatus.valid
+        } catch {
+            return SettingsCommand.report(
+                error, what: "the block list could not be changed.", context: context)
+        }
+    }
+
+    struct Block: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Add a host to the project's block list. It holds from the next start.")
+
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"), completion: .runIds)
+        var runId: String
+
+        @Argument(
+            help: ArgumentHelp(
+                "The host to block, such as tracker.example or *.tracker.example.",
+                valueName: "host"))
+        var host: String
+
+        func perform(in context: CLIContext) async -> Int32 {
+            await perform(in: context, services: .live(context: context))
+        }
+
+        func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+            await NetworkCommand.changeBlockList(
+                runId: runId, host: host, add: true, in: context, services: services)
+        }
+    }
+
+    struct Unblock: ContextCommand {
+        static let configuration = CommandConfiguration(
+            abstract: "Remove a host from the project's block list. It holds from the next start.")
+
+        @Argument(help: ArgumentHelp("The id of the run.", valueName: "run"), completion: .runIds)
+        var runId: String
+
+        @Argument(
+            help: ArgumentHelp("The host to take off the block list.", valueName: "host"))
+        var host: String
+
+        func perform(in context: CLIContext) async -> Int32 {
+            await perform(in: context, services: .live(context: context))
+        }
+
+        func perform(in context: CLIContext, services: RunServices) async -> Int32 {
+            await NetworkCommand.changeBlockList(
+                runId: runId, host: host, add: false, in: context, services: services)
+        }
+    }
 }
