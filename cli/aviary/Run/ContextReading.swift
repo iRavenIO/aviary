@@ -1,16 +1,12 @@
 import AviaryKit
 import Foundation
 
-/// What `aviary context <run>` prints (plan `docs/plans/context-plan.md`, rulings X2, X3, X8
-/// and X9), computed from a run's events alone. A pure value: no daemon, no clock, no file.
+/// What `aviary context <run>` prints (plan `docs/plans/context-plan.md`, rulings X2, X3 and X9),
+/// computed from a run's events alone. A pure value: no daemon, no clock, no file.
 ///
 /// Kept small and in one place on purpose: a shared function will replace it later, so the
 /// command reads only the properties below.
 struct ContextReading: Sendable, Equatable {
-    /// The default marks of `run.context.warnAt` and `run.context.actAt` (amendment C45).
-    static let defaultWarnAt = ProjectSettingLimits.contextWarnAtDefault
-    static let defaultActAt = ProjectSettingLimits.contextActAtDefault
-
     /// One part of the newest main request: its bytes, its share of all parts and its tokens
     /// estimated from that share (ruling X2: the split is measured in bytes).
     struct Part: Sendable, Equatable {
@@ -49,20 +45,8 @@ struct ContextReading: Sendable, Equatable {
     var tokens: Int64?
     /// The window that request reported.
     var window: Int64?
-    /// The run's compaction size from its first "Run started" event, when known.
+    /// The run's compaction size from its first "Run started" event, when known (older runs).
     var compactAt: Int64?
-    /// The run's context size setting from the same event (`auto` or a number, as text).
-    var contextSize: String?
-    var warnAt: Int
-    var actAt: Int
-    /// True when any request of any class reached the warn mark (ruling X8; the class is the
-    /// agent's own word, so no request is left out).
-    var passedWarn = false
-    var passedAct = false
-    /// Compactions seen, by the shared rule `ContextAdvice.compactionCount` (the requests of
-    /// class `compaction`, or the drops of a main request to under half of the one before,
-    /// whichever count is higher), so the app, the CLI and the records cannot differ.
-    var compactions = 0
     /// Empty when the newest main request carried no valid split (older runs).
     var parts: [Part] = []
     var mcpServers: [MCPServerUse] = []
@@ -92,27 +76,15 @@ struct ContextReading: Sendable, Equatable {
             tokens: fixed.reduce(Int64(0)) { $0 + $1.tokens })
     }
 
-    init(events: [Event], warnAt: Int = defaultWarnAt, actAt: Int = defaultActAt) {
-        self.warnAt = warnAt
-        self.actAt = actAt
+    init(events: [Event]) {
         var newestMain: Event?
-        var marked: [(tokens: Int64, window: Int64?)] = []
         for event in events.sorted(by: { $0.id < $1.id }) {
-            if event.kind == .lifecycle, event.trust == .host, compactAt == nil,
-                contextSize == nil
-            {
-                // Only the daemon's own event; the first one that names them.
+            if event.kind == .lifecycle, event.trust == .host, compactAt == nil {
+                // Only the daemon's own event; the first one that names it (older runs).
                 compactAt = Self.count(event, "compactAt")
-                if case .object(let attrs)? = event.attrs,
-                    case .string(let size)? = attrs["contextSize"]
-                {
-                    contextSize = size
-                }
             }
             guard event.kind == .context else { continue }
             requests += 1
-            let used = Self.count(event, TraceKeys.contextTokens)
-            if let used { marked.append((used, Self.count(event, TraceKeys.contextWindow))) }
             switch event.requestClass {
             case nil, .main?:
                 mainRequests += 1
@@ -120,17 +92,6 @@ struct ContextReading: Sendable, Equatable {
             default:
                 break
             }
-        }
-        compactions = ContextAdvice.compactionCount(events: events)
-        // Every class counts against the marks; the full mark is the run's compaction size,
-        // else the request's own window.
-        for (used, window) in marked {
-            let run = compactAt.flatMap { $0 > 0 ? $0 : nil }
-            guard let mark = run ?? window.flatMap({ $0 > 0 ? $0 : nil }),
-                let share = Self.percent(used, of: mark)
-            else { continue }
-            if share >= warnAt { passedWarn = true }
-            if share >= actAt { passedAct = true }
         }
         guard let newestMain else { return }
         model = Self.text(newestMain, TraceKeys.model)

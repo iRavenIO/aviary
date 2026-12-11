@@ -73,9 +73,7 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
             memoryRange: 1...64)
     }
 
-    private let choices = RunSettingChoices(
-        models: SessionSettingsText.modelEntries(list: ["opus", "sonnet"]),
-        efforts: ["low", "high"])
+    private let choices = RunSettingChoices()
 
     @Test func rowsAreGroupedWithTheirLevels() async {
         let model = model(FakeRunSettingsClient(rows: sampleSettingRows()))
@@ -84,16 +82,16 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
         // The sample rows hold no key of the Firewall or Ports group, so those groups are left
         // out.
         #expect(sections.map(\.group) == [.agent, .virtualMachine, .network, .folders, .image])
-        #expect(sections[0].items.map(\.title) == ["Model", "Effort", "Permissions"])
+        #expect(sections[0].items.map(\.title) == ["Permissions"])
         #expect(sections[1].items.map(\.title) == ["Profile", "CPUs", "Memory"])
         #expect(sections[2].items.map(\.title) == ["Mode", "Allowed hosts"])
         #expect(sections[3].items.map(\.title) == ["Folder access", "Further folders"])
         #expect(sections[4].items.map(\.title) == ["Image"])
         let all = sections.flatMap(\.items)
-        #expect(all.count == 11)
+        #expect(all.count == 9)
         #expect(all.map(\.level).contains("This run"))
         #expect(all.first { $0.key == .vmCpus }?.level == "Global")
-        #expect(all.first { $0.key == .agentModel }?.level == "Agent")
+        #expect(!all.contains { $0.key == .agentModel || $0.key == .agentEffort })
         #expect(all.first { $0.key == .agentPermissions }?.value == "Ask each time")
         #expect(all.first { $0.key == .networkMode }?.value == "Allowlist")
     }
@@ -120,16 +118,6 @@ func sampleSettingRows(projectFolders: [String]? = nil) -> [RunSettingRow] {
         }
         #expect(options.map(\.id) == ["allowlist", "open", "blocked"])
         #expect(selection == "allowlist")
-        guard case .picker(let models, _)? = control(.agentModel) else {
-            Issue.record("no model picker")
-            return
-        }
-        #expect(models.map(\.id) == ["", "auto", "opus", "sonnet"])
-        // Task G-4: the titles are the session panel's, and "Other" stays in the panel.
-        #expect(models.map(\.title) == ["Default", "Auto (chosen on this Mac)", "Opus", "Sonnet"])
-        // With no list from the run, the model row is read-only: never free text.
-        let bare = model.sections(choices: RunSettingChoices()).flatMap(\.items)
-        #expect(bare.first { $0.key == .agentModel }?.control == .readOnly)
     }
 
     @Test func aSaveCallsTheDaemonAndReloads() async {

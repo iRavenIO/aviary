@@ -3,12 +3,10 @@ import Foundation
 
 /// The Context tab of a run (rulings X1 to X4 and X7 of `docs/plans/context-plan.md`), as a pure
 /// function of the run's events: every `context` event in id order, the newest main request,
-/// the full mark, the compactions and whether the run passed the warn and act marks.
+/// the full mark and the compactions.
 ///
 /// - The meter and the Parts follow the newest main request: `requestClass` nil or `main`, and
 ///   not a side call. `subagent`, `workflow`, `compaction` and `auxiliary` do not move them.
-/// - The warn and act marks look at every request whatever its class (amendment C44): the class
-///   is the agent's own word, so it cannot hold a mark back.
 public struct ContextSeries: Sendable, Equatable {
     /// Every `context` event of the run, oldest first.
     public let requests: [ContextRequest]
@@ -17,16 +15,8 @@ public struct ContextSeries: Sendable, Equatable {
     /// Where the agent compacts, from the run's first "Run started" event (amendment C45); nil
     /// for an older run or when the daemon did not know it.
     public let compactAt: Int64?
-    /// The context size the run started with (`auto` or digits), from the same event.
-    public let startSize: String?
-    /// The marks, in percent of the full mark.
-    public let marks: ContextMarks
     /// The newest main request; nil when the run has none.
     public let newestMain: ContextRequest?
-    /// True when some request, of any class, reached the warn mark.
-    public let passedWarn: Bool
-    /// True when some request, of any class, reached the act mark.
-    public let passedAct: Bool
     /// The largest share of its full mark any request reached, of any class; nil with no mark.
     public let peakFraction: Double?
     /// The newest main request's split, read with `SessionUse`; nil when it carried no sizes.
@@ -37,8 +27,7 @@ public struct ContextSeries: Sendable, Equatable {
     /// The newest main request's event, for the side bar's split by kind.
     public let newestMainEvent: Event?
 
-    public init(events: [Event], marks: ContextMarks = ContextMarks()) {
-        self.marks = marks
+    public init(events: [Event]) {
         var start: Event?
         var contexts: [Event] = []
         for event in events {
@@ -47,8 +36,7 @@ public struct ContextSeries: Sendable, Equatable {
             case .lifecycle:
                 // Only the host writes the start record; the first one with the attribute counts.
                 if event.trust == .host,
-                    Self.count(event, Self.compactAtKey) != nil
-                        || Self.text(event, Self.contextSizeKey) != nil,
+                    Self.count(event, Self.compactAtKey) != nil,
                     start.map({ event.id < $0.id }) ?? true
                 {
                     start = event
@@ -61,7 +49,6 @@ public struct ContextSeries: Sendable, Equatable {
             $0 > 0 ? $0 : nil
         }
         self.compactAt = compactAt
-        startSize = start.flatMap { Self.text($0, Self.contextSizeKey) }
 
         var requests: [ContextRequest] = []
         requests.reserveCapacity(sorted.count)
@@ -107,22 +94,16 @@ public struct ContextSeries: Sendable, Equatable {
         parts = newestMainEvent.flatMap(ContextParts.init(event:))
         self.newestMainEvent = newestMainEvent
 
-        // The marks look at every request whatever its class.
+        // The peak looks at every request whatever its class.
         let fallbackWindow = newest?.window ?? requests.last { $0.window != nil }?.window
-        var warn = false
-        var act = false
         var peak: Double?
         for request in requests {
             guard let tokens = request.tokens,
                 let mark = compactAt ?? request.window ?? fallbackWindow, mark > 0
             else { continue }
-            if !warn, Self.reaches(tokens, percent: marks.warnAt, of: mark) { warn = true }
-            if !act, Self.reaches(tokens, percent: marks.actAt, of: mark) { act = true }
             let share = Double(tokens) / Double(mark)
             peak = max(peak ?? 0, share)
         }
-        passedWarn = warn
-        passedAct = act
         peakFraction = peak
     }
 
@@ -142,14 +123,6 @@ public struct ContextSeries: Sendable, Equatable {
         return min(1, max(0, Double(used) / Double(mark)))
     }
 
-    /// The level of the newest main request against the marks.
-    public var level: ContextLevel {
-        guard let used = tokens, let mark = fullMark, mark > 0 else { return .normal }
-        if Self.reaches(used, percent: marks.actAt, of: mark) { return .act }
-        if Self.reaches(used, percent: marks.warnAt, of: mark) { return .warn }
-        return .normal
-    }
-
     /// The main requests with tokens, for the main line of the chart.
     public var mainPoints: [ContextRequest] {
         requests.filter { $0.lane == .main && $0.tokens != nil }
@@ -167,25 +140,10 @@ public struct ContextSeries: Sendable, Equatable {
         return top
     }
 
-    /// The tokens of a mark in percent of the full mark; nil without a full mark.
-    public func markTokens(percent: Int) -> Int64? {
-        guard let mark = fullMark else { return nil }
-        let (q, _) = Int64(100).dividingFullWidth(mark.multipliedFullWidth(by: Int64(percent)))
-        return q
-    }
-
     // MARK: Reading
 
     /// The attributes of the "Run started" event (amendment C45).
     static let compactAtKey = "compactAt"
-    static let contextSizeKey = "contextSize"
-
-    /// tokens * 100 >= percent * mark, in full width so that no value overflows.
-    static func reaches(_ tokens: Int64, percent: Int, of mark: Int64) -> Bool {
-        let left = tokens.multipliedFullWidth(by: 100)
-        let right = mark.multipliedFullWidth(by: Int64(max(0, percent)))
-        return left.high != right.high ? left.high > right.high : left.low >= right.low
-    }
 
     private static func isSorted(_ events: [Event]) -> Bool {
         zip(events, events.dropFirst()).allSatisfy { $0.id < $1.id }
@@ -200,12 +158,6 @@ public struct ContextSeries: Sendable, Equatable {
             return Int64(v)
         default: return nil
         }
-    }
-
-    static func text(_ event: Event, _ key: String) -> String? {
-        guard case .string(let s)? = SessionUse.attr(event, key) else { return nil }
-        let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty || trimmed.count > 16 ? nil : trimmed
     }
 }
 
@@ -321,37 +273,6 @@ public struct ContextCompaction: Sendable, Equatable, Identifiable {
     public let reason: Reason
 }
 
-/// How full the context is against the marks.
-public enum ContextLevel: Sendable, Equatable {
-    case normal, warn, act
-}
-
-/// The warn and act marks in percent, from the settings rows; the defaults of amendment C45
-/// when a row is missing or not a number.
-public struct ContextMarks: Sendable, Equatable {
-    public static let defaultWarnAt = ProjectSettingLimits.contextWarnAtDefault
-    public static let defaultActAt = ProjectSettingLimits.contextActAtDefault
-
-    public let warnAt: Int
-    public let actAt: Int
-
-    public init(warnAt: Int = ContextMarks.defaultWarnAt, actAt: Int = ContextMarks.defaultActAt) {
-        self.warnAt = min(100, max(0, warnAt))
-        self.actAt = min(100, max(0, actAt))
-    }
-
-    public init(rows: [RunSettingRow]) {
-        func value(_ key: RunSettingKey) -> Int? {
-            rows.first { $0.key == key.rawValue }?.value.flatMap {
-                Int($0.trimmingCharacters(in: .whitespaces))
-            }
-        }
-        self.init(
-            warnAt: value(.contextWarnAt) ?? Self.defaultWarnAt,
-            actAt: value(.contextActAt) ?? Self.defaultActAt)
-    }
-}
-
 /// The Parts of the newest main request (ruling X7), and its fixed overhead (ruling X3). The
 /// sizes are bytes, so every share and token count here is an estimate.
 public struct ContextParts: Sendable, Equatable {
@@ -449,8 +370,6 @@ public enum ContextTabText {
     public static let now = "Now"
     public static let overTime = "Over time"
     public static let parts = "Parts"
-    public static let suggestions = "Suggestions"
-    public static let settings = "Settings"
     public static let empty = "This run has no context measurements yet."
     public static let loading = "Reading the run's events…"
     public static let notMeasured = "Not measured for this request."
@@ -461,15 +380,6 @@ public enum ContextTabText {
     public static let estimated = "Estimated from the size of each part."
     public static let overheadTitle = "Fixed overhead"
     public static let subagentNote = "Subagent requests are drawn below the main line."
-    public static let settingsNote =
-        "Saved for the project. They hold from the next start or Resume."
-    public static let settingsUnavailable =
-        "The settings are not available because the daemon is not reachable."
-    public static let unavailableReason = "Not available in this version."
-    public static let unavailableShort = "not available in this version"
-    public static let noSizeControl = "This agent takes no context size setting."
-    public static let auto = "Auto"
-    public static let suggestionsPlaceholder = "No suggestions yet."
     public static let overheadChart = "Fixed overhead share per request"
     public static let overheadChartEmpty =
         "The fixed overhead was not measured for these requests."
@@ -518,16 +428,6 @@ public enum ContextTabText {
         }
     }
 
-    public static func marks(_ marks: ContextMarks) -> String {
-        "Warn at \(marks.warnAt)%, act at \(marks.actAt)%"
-    }
-
-    public static func passed(_ series: ContextSeries) -> String? {
-        if series.passedAct { return "This run reached the act mark." }
-        if series.passedWarn { return "This run reached the warn mark." }
-        return nil
-    }
-
     /// "12 requests, compacted 2 times".
     public static func summary(_ series: ContextSeries) -> String {
         let main = series.mainPoints.count
@@ -554,13 +454,5 @@ public enum ContextTabText {
     public static func server(_ row: ContextServerRow) -> String {
         "\(row.tools) tool" + (row.tools == 1 ? "" : "s") + ", \(SessionText.bytes(row.bytes)), "
             + SessionText.percent(row.share)
-    }
-
-    /// The size setting as words: "Auto" or "400K tokens".
-    public static func size(_ text: String?) -> String {
-        guard let text, !text.isEmpty else { return RunSettingsText.notSet }
-        if text == ProjectSettingLimits.contextSizeAuto { return auto }
-        if let n = Int64(text) { return SessionText.tokens(n) }
-        return RunSettingsText.middleCut(text, limit: 32)
     }
 }

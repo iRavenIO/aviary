@@ -216,8 +216,6 @@ final class SlowCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
         #expect(list.version == "2.1.326")
         #expect(list.entries.map(\.value) == ["x"])
         #expect(runner.versionCalls == 0)
-        #expect(
-            SessionSettingsText.modelListCaption(list) == "From Claude Code 2.1.326 on this Mac")
     }
 
     @Test func versionsCompareByNumberNotByText() async {
@@ -253,7 +251,6 @@ final class SlowCatalogRunner: ModelCatalogProcessRunner, @unchecked Sendable {
         let list = await catalog(unknown, installed: [Self.local, Self.brew]).list()
         #expect(list.entries.map(\.value) == ["a", "b"])
         #expect(list.version == nil)
-        #expect(SessionSettingsText.modelListCaption(list) == "From Claude Code on this Mac")
         let tie = FakeCatalogRunner(
             lines: [],
             byPath: [

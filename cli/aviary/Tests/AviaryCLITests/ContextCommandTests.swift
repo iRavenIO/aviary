@@ -22,7 +22,7 @@ private func request(
         summary: "call", status: .ok, attrs: .object(attrs))
 }
 
-/// The first "Run started" event of a run with a context size (amendment C45).
+/// The first "Run started" event of an older run that recorded a compaction size.
 private func started(_ id: Int, size: String, compactAt: Int64?, trust: Trust = .host) -> Event {
     var attrs: [String: RecordJSON] = ["state": .string("running"), "contextSize": .string(size)]
     if let compactAt { attrs["compactAt"] = .int(compactAt) }
@@ -76,41 +76,13 @@ private func sized(
         #expect(reading.tokens == 7)
     }
 
-    @Test func theMarksLookAtEveryClass() {
-        let warn = ContextReading(events: [
-            request(1, tokens: 20_000), request(2, tokens: 150_000, kind: "subagent"),
-        ])
-        #expect(warn.passedWarn && !warn.passedAct)
-        let act = ContextReading(events: [
-            request(1, tokens: 20_000), request(2, tokens: 190_000, kind: "auxiliary"),
-        ])
-        #expect(act.passedWarn && act.passedAct)
-        let compaction = ContextReading(events: [
-            request(1, tokens: 20_000), request(2, tokens: 180_000, kind: "compaction"),
-        ])
-        #expect(compaction.passedAct)
-        let none = ContextReading(events: [request(1, tokens: 139_999)])
-        #expect(!none.passedWarn && !none.passedAct)
-        let exact = ContextReading(events: [request(1, tokens: 140_000)])
-        #expect(exact.passedWarn)
-    }
-
-    @Test func theRunsMarksAreUsed() {
-        let reading = ContextReading(
-            events: [request(1, tokens: 120_000)], warnAt: 50, actAt: 60)
-        #expect(reading.passedWarn && reading.passedAct)
-        #expect(reading.warnAt == 50 && reading.actAt == 60)
-    }
-
     @Test func theCompactionSizeIsTheFullMark() {
         let reading = ContextReading(events: [
             started(1, size: "100000", compactAt: 100_000), request(2, tokens: 80_000),
         ])
         #expect(reading.compactAt == 100_000)
-        #expect(reading.contextSize == "100000")
         #expect(reading.fullMark == 100_000)
         #expect(reading.percent == 80)
-        #expect(reading.passedWarn && !reading.passedAct)
     }
 
     @Test func aLifecycleEventNotFromTheHostIsIgnored() {
@@ -118,42 +90,8 @@ private func sized(
             started(1, size: "100000", compactAt: 100_000, trust: .agent),
             request(2, tokens: 80_000),
         ])
-        #expect(reading.compactAt == nil && reading.contextSize == nil)
+        #expect(reading.compactAt == nil)
         #expect(reading.fullMark == 200_000)
-    }
-
-    @Test func autoWithoutACompactionSizeUsesTheWindow() {
-        let reading = ContextReading(events: [
-            started(1, size: "auto", compactAt: nil), request(2, tokens: 50_000),
-        ])
-        #expect(reading.contextSize == "auto")
-        #expect(reading.fullMark == 200_000)
-    }
-
-    @Test func compactionsAreCountedOnce() {
-        let drop = ContextReading(events: [request(1, tokens: 100_000), request(2, tokens: 40_000)])
-        #expect(drop.compactions == 1)
-        let half = ContextReading(events: [request(1, tokens: 100_000), request(2, tokens: 50_000)])
-        #expect(half.compactions == 0)
-        let both = ContextReading(events: [
-            request(1, tokens: 100_000), request(2, tokens: 90_000, kind: "compaction"),
-            request(3, tokens: 30_000),
-        ])
-        #expect(both.compactions == 1)
-        let two = ContextReading(events: [
-            request(1, tokens: 10, kind: "compaction"), request(2, tokens: 10, kind: "compaction"),
-        ])
-        #expect(two.compactions == 2)
-        let subagentBetween = ContextReading(events: [
-            request(1, tokens: 100_000), request(2, tokens: 1_000, kind: "subagent"),
-            request(3, tokens: 90_000),
-        ])
-        #expect(subagentBetween.compactions == 0)
-        let twice = ContextReading(events: [
-            request(1, tokens: 100_000), request(2, tokens: 10_000), request(3, tokens: 120_000),
-            request(4, tokens: 5_000),
-        ])
-        #expect(twice.compactions == 2)
     }
 
     @Test func oldEventsWithoutSizesHaveNoParts() {
@@ -165,7 +103,6 @@ private func sized(
         let noKeys = ContextReading(events: [request(1, tokens: nil, window: nil)])
         #expect(noKeys.requests == 1)
         #expect(noKeys.tokens == nil && noKeys.fullMark == nil && noKeys.percent == nil)
-        #expect(!noKeys.passedWarn)
     }
 
     @Test func eightSizesWithoutOtherStillSplit() {
@@ -201,7 +138,6 @@ private func sized(
     @Test func zeroValuesGiveNoShareAndNoMark() {
         let empty = ContextReading(events: [request(1, tokens: 0, window: 0)])
         #expect(empty.tokens == 0 && empty.fullMark == nil && empty.percent == nil)
-        #expect(!empty.passedWarn && !empty.passedAct)
         let zero = ContextReading(events: [request(1, tokens: 0, window: 100)])
         #expect(zero.percent == 0)
         let noBytes = ContextReading(events: [
@@ -259,28 +195,14 @@ private func sized(
         #expect(try await perform(["r1"], world: world) == 0)
         let out = world.stdout
         #expect(out.contains("Tokens: 100,000 of 250,000 (40%, the compaction size)"))
-        // The subagent's 200,000 of 250,000 (80%) passes the warn mark, not the act mark.
-        #expect(out.contains("warn at 70% (passed), act at 90% (not passed)"))
-        #expect(out.contains("Compactions seen: 0"))
+        #expect(out.contains("Requests: 2, of which 1 main."))
+        #expect(!out.contains("Marks:") && !out.contains("Compactions"))
         #expect(out.contains("Fixed overhead: about 400 tokens (40%)"))
         #expect(out.contains("Parts (estimated from bytes):"))
         #expect(out.contains("github"))
         #expect(!out.contains("\u{1B}"))
         let asked = world.daemon.eventsFake.withLock { $0.asked }
-        #expect(asked.first?.kinds == [.context, .lifecycle, .user, .advisor])
-    }
-
-    @Test func theRunsMarksComeFromItsSettings() async throws {
-        let world = try RunWorld()
-        world.daemon.eventsFake.withLock { $0.events["r1"] = events() }
-        world.daemon.settings.withLock {
-            $0.rows["r1"] = [
-                RunSettingRow(key: "run.context.warnAt", value: "85", level: .project),
-                RunSettingRow(key: "run.context.actAt", value: "95", level: .project),
-            ]
-        }
-        #expect(try await perform(["r1"], world: world) == 0)
-        #expect(world.stdout.contains("warn at 85% (not passed), act at 95% (not passed)"))
+        #expect(asked.first?.kinds == [.context, .lifecycle])
     }
 
     @Test func manyPagesAreRead() async throws {
@@ -302,9 +224,8 @@ private func sized(
             try JSONSerialization.jsonObject(with: Data(world.stdout.utf8)) as? [String: Any])
         let keys: Set<String> = [
             "runId", "hasContext", "requests", "mainRequests", "model", "tokens", "window",
-            "compactAt", "contextSize", "fullMark", "percent", "warnAt", "actAt", "passedWarn",
-            "passedAct", "compactions", "partsEstimated", "parts", "fixedOverhead", "mcpServers",
-            "adviceLevel", "suggestions", "orderedBy", "orderFellBack", "applied", "undone",
+            "compactAt", "fullMark", "percent", "partsEstimated", "parts", "fixedOverhead",
+            "mcpServers",
         ]
         #expect(Set(object.keys) == keys)
         #expect(object["tokens"] as? Int == 100_000)
@@ -354,64 +275,25 @@ private func sized(
     }
 }
 
-@Suite(.serialized) struct ContextSizeFlagTests {
+@Suite(.serialized) struct ModelFlagTests {
     private func parsed(_ words: [String]) throws -> RunCommand {
         try #require(try AviaryCommand.parseAsRoot(["run"] + words) as? RunCommand)
     }
 
-    @Test func goodValuesPassAndReachTheRequest() throws {
-        let world = try RunWorld()
-        for value in ["auto", "100000", "250000", "1000000"] {
-            let run = try parsed(["--context-size", value])
-            #expect(run.refusal() == nil, "\(value)")
-            #expect(
-                run.makeRequest(context: world.context, services: world.services()).contextSize
-                    == value)
-        }
-        let plain = try parsed([])
+    @Test func autoIsRefusedAndPlainValuesPass() throws {
+        let auto = try parsed(["--model", "auto"])
         #expect(
-            plain.makeRequest(context: world.context, services: world.services()).contextSize == nil
-        )
+            auto.refusal()
+                == "auto is no longer a model; leave the flag out to use the agent's default")
+        #expect(try parsed(["--model", "opus", "--effort", "high"]).refusal() == nil)
+        #expect(try parsed([]).refusal() == nil)
     }
 
-    @Test func badValuesAreRefusedBeforeTheDaemon() throws {
-        let bad = [
-            "99999", "1000001", "1e6", "-5", "", " 200000", "200000 ", "200 000", "Auto",
-            "0200000", "２００００0", "99999999999999999999999",
-        ]
-        for value in bad {
-            // `--context-size=` with nothing after it is the parser's own usage error, so the
-            // empty value is given as its own word.
-            let words = value.isEmpty ? ["--context-size", ""] : ["--context-size=\(value)"]
-            let run = try parsed(words)
-            let refusal = try #require(run.refusal(), "\(value)")
-            #expect(refusal.hasPrefix("--context-size must be auto or a whole number of tokens"))
-            #expect(refusal.contains("100000 to 1000000"))
+    @Test func theRemovedContextFlagIsUnknown() {
+        #expect(throws: (any Error).self) {
+            try AviaryCommand.parseAsRoot(["run", "--context-size", "250000"])
         }
-    }
-
-    @Test func theFlagHasNoShortForm() throws {
-        let help = RunCommand.helpMessage()
-        #expect(help.contains("--context-size <auto|tokens>"))
-        #expect(!help.contains("-C, --context-size"))
-    }
-
-    @Test func aRefusedSizeNeverReachesTheDaemon() async throws {
-        let world = try RunWorld()
-        let status = try await world.run(["run", "--context-size", "99999", "--"])
-        #expect(status == ExitStatus.usage)
-        #expect(world.stderr.contains("--context-size must be"))
-        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
-    }
-
-    @Test func theDaemonsRefusalIsShownAsItIs() async throws {
-        let world = try RunWorld()
-        let text = "claude-code takes a context size from 100000 to 400000 tokens."
-        world.daemon.state.withLock { $0.startError = AviaryError(.configInvalid, message: text) }
-        let status = try await world.run(["run", "-i", "--context-size", "900000", "--"])
-        #expect(status == 78)
-        #expect(world.stderr.contains(text))
-        #expect(world.daemon.state.withLock { $0.requests.last?.contextSize } == "900000")
+        #expect(!RunCommand.helpMessage().contains("--context-size"))
     }
 }
 
@@ -432,51 +314,33 @@ private func sized(
         }
     }
 
-    @Test func eachContextKeyIsSentAsOneValue() async throws {
-        let cases: [(words: [String], key: String, value: String)] = [
-            (["context.size", "250000"], "run.context.size", "250000"),
-            (["run.context.size", "auto"], "run.context.size", "auto"),
-            (["context.warnAt", "60"], "run.context.warnAt", "60"),
-            (["context.actAt", "95"], "run.context.actAt", "95"),
-            (["context.atAct", "notify"], "run.context.atAct", "notify"),
-            (["auto.context", "suggest"], "auto.context", "suggest"),
-            (["auto.memory", "off"], "auto.memory", "off"),
-            (["auto.model", "suggest"], "auto.model", "suggest"),
-            (["auto.provider", "rules"], "auto.provider", "rules"),
-        ]
-        for item in cases {
-            let world = try RunWorld()
-            #expect(try await perform(["set", "r1"] + item.words, world: world) == 0)
-            #expect(
-                world.daemon.settings.withLock { $0.saved }
-                    == [SetProjectSettingRequest(runId: "r1", key: item.key, value: item.value)])
-            #expect(world.stdout.contains("Saved \(item.key) = \(item.value)"))
-        }
-    }
-
-    @Test func theDaemonsRefusalOfAValueNotBuiltIsShownAsItIs() async throws {
-        for (key, value) in [
-            ("auto.context", "apply"), ("context.atAct", "compact"), ("context.atAct", "pause"),
-            ("auto.provider", "local-model"), ("context.size", "99999"),
-        ] {
-            let world = try RunWorld()
-            let text = "\(value) is not available in this version."
-            world.daemon.settings.withLock {
-                $0.saveError = AviaryError(.configInvalid, message: text)
-            }
-            let status = try await perform(["set", "r1", key, value], world: world)
-            #expect(status == 78)
-            #expect(world.stderr.contains(text))
-            #expect(world.stdout.isEmpty)
-        }
-    }
-
-    @Test func unsetOfAContextKeySendsNoValue() async throws {
+    @Test func aKeyIsSentAsOneValue() async throws {
         let world = try RunWorld()
-        #expect(try await perform(["unset", "r1", "auto.context"], world: world) == 0)
+        #expect(try await perform(["set", "r1", "run.vm.cpus", "4"], world: world) == 0)
         #expect(
             world.daemon.settings.withLock { $0.saved }
-                == [SetProjectSettingRequest(runId: "r1", key: "auto.context")])
+                == [SetProjectSettingRequest(runId: "r1", key: "run.vm.cpus", value: "4")])
+        #expect(world.stdout.contains("Saved run.vm.cpus = 4"))
+    }
+
+    @Test func theDaemonsRefusalIsShownAsItIs() async throws {
+        let world = try RunWorld()
+        let text = "99 is not available in this version."
+        world.daemon.settings.withLock {
+            $0.saveError = AviaryError(.configInvalid, message: text)
+        }
+        let status = try await perform(["set", "r1", "run.vm.cpus", "99"], world: world)
+        #expect(status == 78)
+        #expect(world.stderr.contains(text))
+        #expect(world.stdout.isEmpty)
+    }
+
+    @Test func unsetSendsNoValue() async throws {
+        let world = try RunWorld()
+        #expect(try await perform(["unset", "r1", "run.vm.cpus"], world: world) == 0)
+        #expect(
+            world.daemon.settings.withLock { $0.saved }
+                == [SetProjectSettingRequest(runId: "r1", key: "run.vm.cpus")])
     }
 
     @Test func listShowsWhatEachKeyAccepts() async throws {
@@ -484,14 +348,12 @@ private func sized(
         world.daemon.settings.withLock {
             $0.rows["r1"] = [
                 RunSettingRow(
-                    key: "run.context.size", value: "auto", level: .default, savable: true,
-                    limits: RunSettingLimits(
-                        minimum: 100_000, maximum: 1_000_000, choices: ["auto"])),
+                    key: "run.vm.cpus", value: "4", level: .default, savable: true,
+                    limits: RunSettingLimits(minimum: 1, maximum: 16)),
                 RunSettingRow(
-                    key: "run.context.atAct", value: "notify", level: .default, savable: true,
+                    key: "run.example", value: "notify", level: .default, savable: true,
                     limits: RunSettingLimits(
-                        choices: ["notify", "compact", "pause"], unavailable: ["compact", "pause"])),
-                RunSettingRow(key: "run.vm.cpus", value: "4", level: .project, savable: true),
+                        choices: ["notify", "pause"], unavailable: ["pause"])),
             ]
         }
         #expect(try await perform(["r1"], world: world) == 0)
@@ -499,12 +361,12 @@ private func sized(
         #expect(lines.first?.contains("ACCEPTS") == true)
         #expect(
             lines.contains {
-                $0.contains("run.context.size") && $0.contains("auto, 100000 to 1000000")
+                $0.contains("run.vm.cpus") && $0.contains("1 to 16")
             })
         #expect(
             lines.contains {
-                $0.contains("run.context.atAct")
-                    && $0.contains("notify (compact, pause: not in this version)")
+                $0.contains("run.example")
+                    && $0.contains("notify (pause: not in this version)")
                     && $0.hasSuffix("yes")
             })
         #expect(

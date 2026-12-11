@@ -2,59 +2,36 @@ import AviaryKit
 import Darwin
 import Foundation
 
-/// `aviary context <run> export [-o <path>]` (amendment C45): the run's suggestion records
-/// from `adviceRecords`, as the JSON lines the daemon gives, to standard output or to a new
-/// file the person names. The daemon writes no export file; this is the only file written.
+/// `aviary context <run> export [-o <path>]`: the run's use figures as JSON, to standard output
+/// or to a new file the person names. The daemon writes no export file; this is the only file
+/// written.
 enum ContextExport {
-    /// The mode of the file: the records are the person's own, so only the owner reads them.
+    /// The mode of the file: the figures are the person's own, so only the owner reads them.
     static let fileMode: mode_t = 0o600
 
     static func perform(
-        runId: String, path: String?, connection: DaemonConnection, context: CLIContext
+        runId: String, text: String, path: String?, context: CLIContext
     ) async -> Int32 {
-        // The daemon answers an empty text for a run it does not know, so the run is checked
-        // first: an unknown run ends as in the other commands (review N3).
-        do {
-            _ = try await connection.getRun(runId)
-        } catch {
-            return SettingsCommand.report(
-                error, what: "the run could not be read.", context: context)
-        }
-        let lines: String
-        do {
-            lines = try await connection.adviceRecords(AdviceRecordsRequest(runId: runId)).jsonLines
-        } catch {
-            return SettingsCommand.report(
-                error, what: "the run's suggestion records could not be read.", context: context)
-        }
         // JSON escapes the C0 controls but not C1 controls or the line and paragraph
         // separators. A text that holds one is refused whole, before anything is printed or
         // written (review N1).
-        guard isSafe(lines) else {
+        guard isSafe(text) else {
             context.printError(
-                RunText.prefix + "the run's suggestion records hold a control character; "
-                    + "nothing was exported.")
+                RunText.prefix + "the run's figures hold a control character; nothing was "
+                    + "exported.")
             return ExitStatus.failure
         }
-        let count = lines.split(separator: "\n", omittingEmptySubsequences: true).count
         guard let path else {
-            // The lines go out exactly as the daemon gave them.
-            if lines.isEmpty {
-                context.printError(
-                    RunText.prefix + "run \(SafeText.clean(runId, keepNewlines: false)) has no "
-                        + "suggestion records.")
-            } else {
-                context.writeOutput(lines)
-            }
+            context.print(text)
             return ExitStatus.valid
         }
         let target = context.absolutePath(path)
         let shown = SafeText.clean(target, keepNewlines: false)
-        switch write(Data(lines.utf8), to: target) {
+        switch write(Data((text + "\n").utf8), to: target) {
         case .success:
             context.print(
-                "Saved \(count) suggestion " + (count == 1 ? "record" : "records") + " to "
-                    + shown)
+                "Saved the figures of run \(SafeText.clean(runId, keepNewlines: false)) to " + shown
+            )
             return ExitStatus.valid
         case .failure(let problem):
             context.printError(RunText.prefix + "cannot write \(shown): \(problem.text)")
@@ -62,7 +39,7 @@ enum ContextExport {
         }
     }
 
-    /// True when `text` holds no C0 control other than the line feed between records, no
+    /// True when `text` holds no C0 control other than the line feed, no
     /// DEL, no C1 control (U+0080 to U+009F) and no U+2028 or U+2029.
     static func isSafe(_ text: String) -> Bool {
         text.unicodeScalars.allSatisfy { scalar in

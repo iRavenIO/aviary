@@ -57,38 +57,6 @@ import Testing
         #expect(ModelName.hasVersion(id) == expected)
     }
 
-    /// Task G-4: the run's Settings tab offers the session panel's list, by the same titles.
-    @MainActor @Test func theSettingsTabOffersThePanelsList() async {
-        let entries = [
-            AgentModelEntry(value: "claude-haiku-4-5-20251001", label: "Haiku"),
-            AgentModelEntry(value: "opus", label: "Opus (latest)"),
-            AgentModelEntry(value: "fable", label: ""),
-        ]
-        let panel = SessionSettingsText.modelOptions(entries: entries, current: nil)
-        #expect(
-            panel.map(\.title) == ["Default", "Haiku 4.5", "Opus (latest)", "Fable", "Other"])
-        let model = RunSettingsModel(
-            runId: "r1", projectPath: "/p",
-            client: FakeRunSettingsClient(rows: [
-                RunSettingRow(key: "run.agent.model", value: "opus", level: .agent, savable: true)
-            ]), cpuRange: 1...2, memoryRange: 1...2)
-        await model.load()
-        let items = model.sections(choices: RunSettingChoices(models: entries))
-            .flatMap(\.items)
-        guard case .picker(let options, _)? = items.first(where: { $0.key == .agentModel })?.control
-        else {
-            Issue.record("no model picker")
-            return
-        }
-        // Amendment C69: the tab offers Auto too, as the panel does for a listing agent.
-        let withAuto = SessionSettingsText.modelOptions(
-            entries: entries, current: nil, offersAuto: true)
-        #expect(
-            options.map(\.id)
-                == withAuto.map(\.id).filter { $0 != SessionSettingsText.otherModelId })
-        #expect(options.map(\.title) == withAuto.map(\.title).dropLast())
-    }
-
     @Test func modelTokenLinesUseShortNamesAndKeepIdsWhenTheyMeet() {
         var use = SessionUse(events: [])
         use.modelTokens = [

@@ -164,8 +164,7 @@ struct RunCommand: ContextCommand {
         name: [.customShort("M"), .long],
         help: ArgumentHelp(
             "The agent's model, for this run only: no file is changed. Letters, digits and "
-                + ". - _ [ ], at most 64 characters, or auto: Aviary picks one of the agent's "
-                + "models on this Mac at the start. Default: from the configuration files, else "
+                + ". - _ [ ], at most 64 characters. Default: from the configuration files, else "
                 + "the agent's own.",
             valueName: "name"))
     var model: String?
@@ -177,16 +176,6 @@ struct RunCommand: ContextCommand {
                 + "files, else the agent's own.",
             valueName: "level"))
     var effort: String?
-    // Amendment C45: no short form, as `-C` is `--block-country`.
-    @Option(
-        name: .customLong("context-size"),
-        help: ArgumentHelp(
-            "The size at which the agent compacts its context, for this run only: auto, or a "
-                + "whole number of tokens from \(Self.contextSizes.lowerBound) to "
-                + "\(Self.contextSizes.upperBound). The agent may allow a narrower range. "
-                + "Default: from the configuration files, else auto.",
-            valueName: "auto|tokens"))
-    var contextSize: String?
     // Amendment C46: no short form.
     @Option(
         name: .customLong("mcp-allow"),
@@ -295,18 +284,13 @@ struct RunCommand: ContextCommand {
     }
 
     /// Why the flags are refused, or `nil` when they are accepted. The text is final.
-    /// `agentModels` is the `models` list of the agent's definition, nil when it is not known.
-    func refusal(known: [String] = AgentCatalog.fallbackIDs, agentModels: [String]? = nil)
-        -> String?
-    {
+    func refusal(known: [String] = AgentCatalog.fallbackIDs) -> String? {
         if !known.contains(agent) {
             return "--agent \(shown(agent)) is \(Self.notInThisVersion); use --agent "
                 + known.joined(separator: " or --agent ")
         }
-        // Amendment C69: Auto picks among the definition's models, so it needs at least one.
-        if model == StartRunRequest.autoModel, let agentModels, agentModels.isEmpty {
-            return "--model auto is not available for \(agent): its definition lists no models "
-                + "to choose from. Name a model, or leave --model out."
+        if model == "auto" {
+            return "auto is no longer a model; leave the flag out to use the agent's default"
         }
         if !prompt.isEmpty {
             if !arguments.isEmpty {
@@ -368,11 +352,6 @@ struct RunCommand: ContextCommand {
             return "--effort must be letters, digits and . - _ [ ], at most 64 characters, and "
                 + "not start with a dash, not \(shown(effort))"
         }
-        if let contextSize, !Self.isContextSize(contextSize) {
-            return "--context-size must be \(ProjectSettingLimits.contextSizeAuto) or a whole "
-                + "number of tokens from \(Self.contextSizes.lowerBound) to "
-                + "\(Self.contextSizes.upperBound), not \(shown(contextSize))"
-        }
         if let problem = mcpAllowRefusal() { return problem }
         if let signIn, !Self.isSignInForm(signIn) {
             return "--sign-in must be a way id: lowercase letters, digits and hyphens, not "
@@ -433,19 +412,6 @@ struct RunCommand: ContextCommand {
     /// `^[A-Za-z0-9._\[\]][A-Za-z0-9._\[\]-]{0,63}$`.
     static func isAgentValue(_ text: String) -> Bool {
         text.wholeMatch(of: #/[A-Za-z0-9._\[\]][A-Za-z0-9._\[\]\-]{0,63}/#) != nil
-    }
-
-    /// The token range of `--context-size` (amendment C45).
-    static let contextSizes = ProjectSettingLimits.contextSizeRange
-
-    /// The daemon's rule for `run.context.size` (`ContextChecks.sizeProblem`): `auto`, or ASCII
-    /// digits without a leading zero whose number lies in `contextSizes`.
-    static func isContextSize(_ text: String) -> Bool {
-        if text == ProjectSettingLimits.contextSizeAuto { return true }
-        guard !text.isEmpty, text.utf8.allSatisfy({ (0x30...0x39).contains($0) }),
-            !text.hasPrefix("0"), let number = Int(text)
-        else { return false }
-        return contextSizes.contains(number)
     }
 
     /// Why `--mcp-allow` is refused, or `nil` (amendment C46). `none` must be given alone; any
@@ -522,9 +488,7 @@ struct RunCommand: ContextCommand {
     }
 
     func perform(in context: CLIContext, services: RunServices) async -> Int32 {
-        if let message = refusal(
-            known: AgentCatalog.load(context).ids,
-            agentModels: RunAgentModels.models(of: agent, folder: context.agentsFolder))
+        if let message = refusal(known: AgentCatalog.load(context).ids)
             ?? volumeRefusal(in: context)
         {
             context.printError("aviary: " + message)
@@ -821,7 +785,6 @@ struct RunCommand: ContextCommand {
         request.volumes = volumes.isEmpty ? nil : volumePaths(in: context)
         request.model = model
         request.effort = effort
-        request.contextSize = contextSize
         request.mcpAllow = mcpAllowList
         request.signIn = signIn
         request.ports = ports.isEmpty ? nil : ports

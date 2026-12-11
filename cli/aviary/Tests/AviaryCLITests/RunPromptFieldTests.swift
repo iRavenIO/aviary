@@ -32,32 +32,23 @@ import Testing
         #expect(world.daemon.state.withLock { $0.requests.isEmpty })
     }
 
-    @Test func modelAutoIsSentForAnAgentWithModels() async throws {
+    /// D3: `auto` is no longer a model; the flag is refused before the daemon and nothing is sent.
+    @Test func modelAutoIsRefusedForEveryAgent() async throws {
+        for agent in ["codex", "claude-code"] {
+            let world = try RunWorld()
+            world.agentsFolder = Self.shipped
+            #expect(try await world.run(["run", "--agent", agent, "--model", "auto"]) == 64)
+            #expect(
+                world.stderr.contains(
+                    "auto is no longer a model; leave the flag out to use the agent's default"))
+            #expect(world.daemon.state.withLock { $0.requests.isEmpty })
+        }
+    }
+
+    @Test func aPlainModelIsSent() async throws {
         let world = try RunWorld()
-        world.agentsFolder = Self.shipped
-        _ = try await world.run(["run", "--no-banner", "--model", "auto"])
+        _ = try await world.run(["run", "--no-banner", "--model", "opus"])
         let request = try #require(world.daemon.state.withLock { $0.requests.first })
-        #expect(request.model == "auto" && request.asksForAutoModel)
-    }
-
-    /// Security negative test: Codex lists no models, so Auto has nothing to choose from.
-    @Test func modelAutoIsRefusedForAnAgentWithNoModels() async throws {
-        let world = try RunWorld()
-        world.agentsFolder = Self.shipped
-        #expect(try await world.run(["run", "--agent", "codex", "--model", "auto"]) == 64)
-        #expect(world.stderr.contains("--model auto is not available for codex"))
-        #expect(world.daemon.state.withLock { $0.requests.isEmpty })
-    }
-
-    @Test func theRefusalNeedsAKnownEmptyList() throws {
-        let run = try #require(
-            try AviaryCommand.parseAsRoot(["run", "--agent", "codex", "--model", "auto"])
-                as? RunCommand)
-        #expect(run.refusal(known: ["codex"], agentModels: nil) == nil)
-        #expect(run.refusal(known: ["codex"], agentModels: ["a"]) == nil)
-        #expect(run.refusal(known: ["codex"], agentModels: [])?.contains("lists no models") == true)
-        #expect(RunAgentModels.models(of: "codex", folder: Self.shipped) == [])
-        #expect(RunAgentModels.models(of: "claude-code", folder: Self.shipped)?.isEmpty == false)
-        #expect(RunAgentModels.models(of: "../codex", folder: Self.shipped) == nil)
+        #expect(request.model == "opus")
     }
 }

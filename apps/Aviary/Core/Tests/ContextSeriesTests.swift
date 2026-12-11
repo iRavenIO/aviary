@@ -5,7 +5,7 @@ import Testing
 @testable import AviaryAppCore
 
 /// The Context tab's model (`ContextSeries`, CTX-APP-1): the meter follows the newest main
-/// request, the marks look at every request, compactions are marked, and nothing overflows.
+/// request, compactions are marked, and nothing overflows.
 @Suite struct ContextSeriesTests {
     private static let runId = RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!
 
@@ -24,11 +24,10 @@ import Testing
     }
 
     private static func started(
-        _ id: Int, compactAt: Int64?, size: String? = "auto", trust: Trust = .host
+        _ id: Int, compactAt: Int64?, trust: Trust = .host
     ) -> Event {
         var attrs: [String: RecordJSON] = ["state": .string("running")]
         if let compactAt { attrs["compactAt"] = .int(compactAt) }
-        if let size { attrs["contextSize"] = .string(size) }
         return Event(
             runId: runId, id: id, ts: EpochMicroseconds(Double(id) * 1_000_000), kind: .lifecycle,
             source: .hostVM, trust: trust, summary: "Run started", status: .ok,
@@ -108,50 +107,6 @@ import Testing
         #expect(ContextTabText.summary(series).contains("compacted 1 time"))
     }
 
-    // MARK: Marks over every class
-
-    @Test func theMarksLookAtEveryClass() {
-        let marks = ContextMarks(warnAt: 70, actAt: 90)
-        let series = ContextSeries(
-            events: [
-                Self.context(1, tokens: 20_000, cls: "main"),
-                Self.context(2, tokens: 185_000, cls: "subagent"),
-                Self.context(3, tokens: 30_000, cls: "main"),
-            ], marks: marks)
-        #expect(series.passedWarn)
-        #expect(series.passedAct)
-        #expect(series.level == .normal)
-    }
-
-    @Test func aSideCallStillCountsForTheMarks() {
-        let series = ContextSeries(events: [
-            Self.context(1, tokens: 10_000), Self.context(2, tokens: 150_000, side: true),
-        ])
-        #expect(series.passedWarn)
-        #expect(!series.passedAct)
-    }
-
-    @Test func theMarkIsReachedAtExactlyItsPercent() {
-        let marks = ContextMarks(warnAt: 70, actAt: 90)
-        let at = ContextSeries(events: [Self.context(1, tokens: 140_000)], marks: marks)
-        #expect(at.passedWarn)
-        #expect(at.level == .warn)
-        let below = ContextSeries(events: [Self.context(1, tokens: 139_999)], marks: marks)
-        #expect(!below.passedWarn)
-        #expect(below.level == .normal)
-    }
-
-    @Test func marksComeFromTheSettingsRows() {
-        let rows = [
-            RunSettingRow(key: "run.context.warnAt", value: "50"),
-            RunSettingRow(key: "run.context.actAt", value: "not a number"),
-        ]
-        let marks = ContextMarks(rows: rows)
-        #expect(marks.warnAt == 50)
-        #expect(marks.actAt == ContextMarks.defaultActAt)
-        #expect(ContextMarks(rows: []).warnAt == ContextMarks.defaultWarnAt)
-    }
-
     // MARK: The full mark
 
     @Test func theFullMarkIsCompactAtWhenTheRunHasOne() {
@@ -159,10 +114,8 @@ import Testing
             Self.started(1, compactAt: 100_000), Self.context(2, tokens: 50_000, window: 1_000_000),
         ])
         #expect(series.compactAt == 100_000)
-        #expect(series.startSize == "auto")
         #expect(series.fullMark == 100_000)
         #expect(series.fraction == 0.5)
-        #expect(series.markTokens(percent: 70) == 70_000)
     }
 
     @Test func theFullMarkIsTheWindowWithoutCompactAt() {
@@ -198,7 +151,6 @@ import Testing
         #expect(series.newestMain == nil)
         #expect(series.fullMark == nil)
         #expect(series.fraction == nil)
-        #expect(!series.passedWarn)
         #expect(series.parts == nil)
         #expect(series.chartTop == 1)
     }
@@ -214,7 +166,6 @@ import Testing
         #expect(series.fraction == nil)
         #expect(series.fullMark == nil)
         #expect(series.mainPoints.isEmpty)
-        #expect(series.level == .normal)
     }
 
     @Test func zeroWindowAndZeroTokensDoNotDivideByZero() {
@@ -223,7 +174,6 @@ import Testing
         ])
         #expect(series.fullMark == nil)
         #expect(series.fraction == nil)
-        #expect(!series.passedWarn)
         let zeroTokens = ContextSeries(events: [Self.context(1, tokens: 0)])
         #expect(zeroTokens.fraction == 0)
         #expect(zeroTokens.compactions.isEmpty)
@@ -242,14 +192,10 @@ import Testing
                     TraceKeys.toolResultsBytes: .int(0), TraceKeys.remindersBytes: .int(0),
                 ]),
         ])
-        #expect(series.passedAct)
         #expect(series.fraction != nil)
         #expect(series.chartTop == Int64.max)
-        #expect(series.markTokens(percent: 99) != nil)
         // The sizes overflow when added, so there is no split.
         #expect(series.parts == nil)
-        #expect(ContextSeries.reaches(Int64.max, percent: 100, of: Int64.max))
-        #expect(!ContextSeries.reaches(Int64.max - 1, percent: 100, of: Int64.max))
     }
 
     @Test func negativeAndFractionalNumbersAreIgnored() {
@@ -314,75 +260,5 @@ import Testing
         #expect(series.subagentPoints.count == 2_000)
         #expect(series.mainPoints.count == 8_000)
         #expect(series.compactions.count == 9)
-        #expect(series.passedWarn)
-        #expect(!series.passedAct)
-    }
-
-    // MARK: Settings rows
-
-    @Test func contextSettingRowsCarryLimitsAndUnavailableChoices() {
-        let size = ContextSettingRows.item(
-            key: .contextSize,
-            row: RunSettingRow(
-                key: "run.context.size", value: "auto", level: .default, savable: true,
-                projectValue: "400000",
-                limits: RunSettingLimits(minimum: 100_000, maximum: 1_000_000, choices: ["auto"])),
-            error: "refused as given")
-        #expect(size.value == "Auto")
-        #expect(size.control == .size(range: 100_000...1_000_000, current: "400000"))
-        #expect(size.savedNext == RunSettingsText.savedNext("400K tokens"))
-        #expect(size.error == "refused as given")
-        #expect(size.limits == "A number from 100K to 1M tokens")
-
-        let autoOnly = ContextSettingRows.item(
-            key: .contextSize,
-            row: RunSettingRow(
-                key: "run.context.size", value: "auto", savable: true,
-                limits: RunSettingLimits(choices: ["auto"])),
-            error: nil)
-        #expect(autoOnly.control == .size(range: nil, current: "auto"))
-        #expect(autoOnly.note == "Not available for this agent")
-
-        let atAct = ContextSettingRows.item(
-            key: .contextAtAct,
-            row: RunSettingRow(
-                key: "run.context.atAct", value: "notify", savable: true,
-                limits: RunSettingLimits(
-                    choices: ["notify", "compact", "pause"], unavailable: ["compact", "pause"])),
-            error: nil)
-        guard case .choice(let options, let selection) = atAct.control else {
-            Issue.record("not a choice")
-            return
-        }
-        #expect(selection == "notify")
-        #expect(options.map(\.available) == [true, false, false])
-        #expect(atAct.note == "compact, pause: " + ContextTabText.unavailableReason)
-
-        let warn = ContextSettingRows.item(
-            key: .contextWarnAt,
-            row: RunSettingRow(
-                key: "run.context.warnAt", value: "70", savable: true,
-                limits: RunSettingLimits(minimum: 50, maximum: 95)),
-            error: nil)
-        #expect(warn.value == "70%")
-        #expect(warn.control == .percent(range: 50...95, current: 70))
-
-        let notSavable = ContextSettingRows.item(
-            key: .contextActAt, row: RunSettingRow(key: "run.context.actAt", value: "90"),
-            error: nil)
-        #expect(notSavable.control == .readOnly)
-    }
-
-    @Test func sizeDraftsAreAutoOrDigitsInRange() {
-        let range = 100_000...1_000_000
-        #expect(ContextSettingRows.sizeValue("auto", range: range) == "auto")
-        #expect(ContextSettingRows.sizeValue(" AUTO ", range: range) == "auto")
-        #expect(ContextSettingRows.sizeValue("400000", range: range) == "400000")
-        #expect(ContextSettingRows.sizeValue("99999", range: range) == nil)
-        #expect(ContextSettingRows.sizeValue("4e5", range: range) == nil)
-        #expect(ContextSettingRows.sizeValue("-400000", range: range) == nil)
-        #expect(ContextSettingRows.sizeValue("99999999999999999999", range: range) == nil)
-        #expect(ContextSettingRows.sizeValue("400000", range: nil) == nil)
-        #expect(ContextSettingRows.sizeValue("auto", range: nil) == "auto")
     }
 }

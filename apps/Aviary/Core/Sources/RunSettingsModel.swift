@@ -66,8 +66,6 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
     case ports = "Ports"
     case folders = "Folders"
     case image = "Image"
-    /// The `auto.*` keys (amendment C45, plan section 10 B).
-    case advice = "Advice"
 
     public var id: String { rawValue }
 
@@ -80,7 +78,8 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
         case .ports: .ports
         case .folders: .folders
         case .image: .image
-        case .advice: .advice
+        // The advice keys are hidden (`hiddenKeys`); their group goes with the Kit keys.
+        case .advice: .agent
         }
     }
 }
@@ -133,26 +132,19 @@ public struct RunSettingSection: Identifiable, Equatable, Sendable {
     public let items: [RunSettingItem]
 }
 
-/// The fixed sets the pickers offer. Models and effort levels come from the run's policy.
+/// The fixed sets the pickers offer.
 public struct RunSettingChoices: Equatable, Sendable {
     /// The built-in profiles (spec 8.11).
     public static let builtInProfiles = ["small", "standard", "large"]
 
-    /// The models, from `SessionSettingsModel.modelEntries`: the session panel's own list
-    /// (task G-4 of the premium plan).
-    public var models: [AgentModelEntry]
-    public var efforts: [String]
     public var profiles: [String]
     /// The countries the blocked-countries picker offers, from the country table's names.
     public var countries: [RunSettingCountry]
 
     public init(
-        models: [AgentModelEntry] = [], efforts: [String] = [],
         profiles: [String] = RunSettingChoices.builtInProfiles,
         countries: [RunSettingCountry] = []
     ) {
-        self.models = models
-        self.efforts = efforts
         self.profiles = profiles
         self.countries = countries
     }
@@ -291,11 +283,19 @@ public final class RunSettingsModel {
         row(.filesystemVolumes)?.savable == true && RunSettingKey.filesystemVolumes.isSavable
     }
 
+    /// Keys the app does not show: the model, the effort, the context size and marks, and the
+    /// advice keys are plain start options now (configuration file and CLI flags).
+    static let hiddenKeys: Set<RunSettingKey> = [
+        .agentModel, .agentEffort, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
+        .autoContext, .autoMemory, .autoModel, .autoProvider,
+    ]
+
     /// The rows in their groups; a group with no row is left out. Rows of keys this app does
     /// not know are left out too.
     public func sections(choices: RunSettingChoices) -> [RunSettingSection] {
         let items = rows.compactMap { row -> RunSettingItem? in
-            guard let key = RunSettingKey(rawValue: row.key) else { return nil }
+            guard let key = RunSettingKey(rawValue: row.key), !Self.hiddenKeys.contains(key)
+            else { return nil }
             return item(key: key, row: row, choices: choices)
         }
         return RunSettingGroup.allCases.compactMap { group in
@@ -312,56 +312,6 @@ public final class RunSettingsModel {
         await perform(key) { client, runId in
             try await client.setProjectSetting(
                 runId: runId, key: key.rawValue, value: value, values: nil)
-        }
-    }
-
-    // MARK: Context size choice (amendment C70)
-
-    /// The number range of the context size, or nil when the agent takes no size (its
-    /// definition has no `context` size keys, Codex today) or the run has no size row.
-    public var contextSizeRange: ClosedRange<Int>? {
-        guard let sizeRow = row(.contextSize) else { return nil }
-        return ContextSettingRows.sizeRange(sizeRow)
-    }
-
-    /// The saved choice of the size control; nil when the agent takes no size.
-    public var contextSizeChoice: ContextSizeChoice? {
-        guard contextSizeRange != nil, let sizeRow = row(.contextSize) else { return nil }
-        let autoRow = row(.autoContext)
-        return ContextSizeChoices.selection(
-            size: sizeRow.projectValue ?? sizeRow.value,
-            autoContext: autoRow?.projectValue ?? autoRow?.value)
-    }
-
-    /// True when the size and its choice can be saved for the project.
-    public var canSaveContextSize: Bool {
-        contextSizeRange != nil && row(.contextSize)?.savable == true
-            && RunSettingKey.contextSize.isSavable
-    }
-
-    /// True when "Aviary decides" can be saved: `auto.context` is savable and `apply` is not
-    /// marked unavailable.
-    public var canLetAviaryDecideContextSize: Bool {
-        guard canSaveContextSize, let autoRow = row(.autoContext), autoRow.savable,
-            RunSettingKey.autoContext.isSavable
-        else { return false }
-        return !(autoRow.limits?.unavailable ?? []).contains(ContextSizeChoices.applyLevel)
-    }
-
-    /// Saves `choice` for the project: the size first, then `auto.context`. Stops at the first
-    /// refusal, which shows on its row.
-    public func saveContextSizeChoice(_ choice: ContextSizeChoice) async {
-        guard canSaveContextSize, let sizeRow = row(.contextSize) else { return }
-        if choice == .aviaryDecides, !canLetAviaryDecideContextSize { return }
-        let autoRow = row(.autoContext)
-        guard
-            let writes = ContextSizeChoices.writes(
-                for: choice, size: sizeRow.projectValue ?? sizeRow.value,
-                autoContext: autoRow?.projectValue ?? autoRow?.value, range: contextSizeRange)
-        else { return }
-        for write in writes {
-            await save(write.key, value: write.value)
-            if rowErrors[write.key] != nil { return }
         }
     }
 
@@ -698,8 +648,7 @@ public final class RunSettingsModel {
             value: display(key: key, row: row, choices: choices),
             level: RunSettingsText.level(row.level),
             control: control(key: key, row: row, choices: choices),
-            savedNext: savedNext(key: key, row: row, choices: choices), error: rowErrors[key],
-            help: key == .contextAtAct ? AtActText.help : [])
+            savedNext: savedNext(key: key, row: row, choices: choices), error: rowErrors[key])
     }
 
     private func display(key: RunSettingKey, row: RunSettingRow, choices: RunSettingChoices)
@@ -707,10 +656,7 @@ public final class RunSettingsModel {
     {
         if key == .agentMcpAllow { return McpAllowState(run: row).text }
         if key.isList { return listText(key: key, row.values ?? [], choices: choices) }
-        guard let value = row.value, !value.isEmpty else {
-            return key == .agentModel || key == .agentEffort
-                ? SessionSettingsText.agentValue(nil) : RunSettingsText.notSet
-        }
+        guard let value = row.value, !value.isEmpty else { return RunSettingsText.notSet }
         return text(key: key, value: value)
     }
 
@@ -722,12 +668,6 @@ public final class RunSettingsModel {
             if let mode = NetworkMode(rawValue: value) {
                 return SessionSettingsText.networkMode(mode)
             }
-        case .agentModel:
-            return SessionSettingsText.modelValue(value)
-        case .agentEffort:
-            return SessionSettingsText.agentValue(value)
-        case .contextAtAct:
-            return AtActText.word(value)
         default: break
         }
         return RunSettingsText.middleCut(value)
@@ -765,10 +705,6 @@ public final class RunSettingsModel {
         guard row.savable, key.isSavable else { return .readOnly }
         let current = row.projectValue ?? row.value
         switch key {
-        case .agentModel:
-            return modelPicker(entries: choices.models, current: current)
-        case .agentEffort:
-            return agentPicker(list: choices.efforts, current: current)
         case .vmProfile:
             var names = choices.profiles
             if let current, !current.isEmpty, !names.contains(current) { names.append(current) }
@@ -807,47 +743,9 @@ public final class RunSettingsModel {
             return .list(.ports)
         case .agentMcpAllow:
             return .list(.mcpServers)
-        case .contextAtAct, .autoContext, .autoMemory, .autoModel, .autoProvider:
-            guard
-                case .choice(let options, let selection) = ContextSettingRows.control(
-                    key: key, row: row)
-            else { return .readOnly }
-            return .picker(
-                options: options.map {
-                    RunSettingOption(
-                        id: $0.id,
-                        title: $0.available
-                            ? $0.title : "\($0.title) (\(ContextTabText.unavailableShort))",
-                        available: $0.available)
-                },
-                selection: selection)
         default:
             return .readOnly
         }
-    }
-
-    /// A picker of Default and the daemon's list; read-only when the run gave no list, so no
-    /// free text is ever offered.
-    private func agentPicker(list: [String], current: String?) -> RunSettingControl {
-        guard !list.isEmpty else { return .readOnly }
-        return .picker(
-            options: SessionSettingsText.agentOptions(list: list, current: current).map {
-                RunSettingOption(id: $0.id, title: $0.title)
-            },
-            selection: current ?? "")
-    }
-
-    /// The Model picker: the session panel's options (task G-4), without "Other", whose form
-    /// belongs to the panel.
-    private func modelPicker(entries: [AgentModelEntry], current: String?) -> RunSettingControl {
-        guard !entries.isEmpty else { return .readOnly }
-        return .picker(
-            options: SessionSettingsText.modelOptions(
-                entries: entries, current: current, offersAuto: !entries.isEmpty
-            )
-            .filter { $0.id != SessionSettingsText.otherModelId }
-            .map { RunSettingOption(id: $0.id, title: $0.title) },
-            selection: current ?? "")
     }
 
     private func range(of key: RunSettingKey) -> ClosedRange<Int>? {

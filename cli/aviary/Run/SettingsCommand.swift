@@ -121,7 +121,7 @@ struct SettingsCommand: ParsableCommand {
         }
 
         /// What a row's limits accept, in words, as the daemon gives them (protocol 18), such
-        /// as "auto, 100000 to 1000000" or "notify (compact, pause: not in this version)"; "-"
+        /// as "1 to 16" or "notify (pause: not in this version)"; "-"
         /// for a key without fixed limits.
         static func accepts(_ limits: RunSettingLimits?) -> String {
             guard let limits else { return "-" }
@@ -159,9 +159,8 @@ struct SettingsCommand: ParsableCommand {
                 value none alone saves an empty list, so no country is blocked for the project \
                 and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, \
                 so the agent loads no MCP server. unset removes the key, so the default applies \
-                again. At the act mark (run.context.atAct, amendments C45 and C47) Aviary tells \
-                you, types the agent's compact command, or pauses the run. `aviary settings \
-                list` shows what each key accepts. The daemon checks the key and the values \
+                again. `aviary settings list` shows what each key accepts. The daemon checks the key and \
+                the values \
                 before it changes the file, and its refusal is shown as it is.
                 """)
 

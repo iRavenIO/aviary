@@ -33,8 +33,7 @@ SUBCOMMANDS:
   credential              Store, list and remove the credentials the gateway adds to requests.
   review                  Open the Review window of a run, or list the runs with changes.
   settings                List a run's settings, and save or remove a setting for its project.
-  context                 Show how full a run's context is, its parts, its MCP servers and
-                          suggestions.
+  context                 Show how full a run's context is, its parts and its MCP servers.
   sign-in                 List the ways to sign in to an agent, and store the secret of one.
   reference               Print the reference of every command, or of one, as Markdown.
   activity                List the events of all runs, newest first.
@@ -443,16 +442,11 @@ OPTIONS:
                           recorded or inspected, and every process on the Mac can reach the port.
                           Default: the ports of the configuration files.
   -M, --model <name>      The agent's model, for this run only: no file is changed. Letters, digits
-                          and . - _ [ ], at most 64 characters, or auto: Aviary picks one of the
-                          agent's models on this Mac at the start. Default: from the configuration
+                          and . - _ [ ], at most 64 characters. Default: from the configuration
                           files, else the agent's own.
   -e, --effort <level>    The agent's effort level, for this run only: no file is changed. One of
                           the agent's levels, such as low, medium or high. Default: from the
                           configuration files, else the agent's own.
-  --context-size <auto|tokens>
-                          The size at which the agent compacts its context, for this run only:
-                          auto, or a whole number of tokens from 100000 to 1000000. The agent may
-                          allow a narrower range. Default: from the configuration files, else auto.
   --mcp-allow <name>      An MCP server of the project's .mcp.json that the agent may load, for
                           this run only. Repeat it for more, at most 32. A name is 1 to 64 letters,
                           digits, - and _. Given once or more, it replaces the configured list for
@@ -701,9 +695,8 @@ sign-in way of the agent, see `aviary sign-in`), run.agent.hookSet (none, or a h
 agent's definition). For run.network.blockCountries the value none alone saves an empty list, so no
 country is blocked for the project and the default KP is lifted; for run.agent.mcp.allow it saves
 an empty list, so the agent loads no MCP server. unset removes the key, so the default applies
-again. At the act mark (run.context.atAct, amendments C45 and C47) Aviary tells you, types the
-agent's compact command, or pauses the run. `aviary settings list` shows what each key accepts. The
-daemon checks the key and the values before it changes the file, and its refusal is shown as it is.
+again. `aviary settings list` shows what each key accepts. The daemon checks the key and the values
+before it changes the file, and its refusal is shown as it is.
 
 USAGE: aviary settings set <run> <key> [<value> ...]
 
@@ -738,19 +731,11 @@ OPTIONS:
 ## aviary context
 
 ```text
-OVERVIEW: Show how full a run's context is, its parts, its MCP servers and suggestions.
+OVERVIEW: Show how full a run's context is, its parts and its MCP servers.
 
 The tokens are those of the newest main request the agent sent through the gateway. The full mark
-is the run's compaction size, else the model's window. The warn and act marks are the run's
-run.context.warnAt and run.context.actAt (default 70 and 90); any request of any class counts
-against them. A compaction is a request of class compaction, or a drop of a main request to under
-half of the one before, whichever count is higher. The parts are measured in bytes, so their tokens
-are estimates.
-
-When the run's auto.context is suggest, the suggestions of the rules follow: what was measured and
-what each proposes. Nothing is changed by them. The daemon is told that each printed suggestion was
-shown; when it cannot record that, a note goes to standard error and the exit status stays 0. When
-auto.context is off, one line says so.
+is the model's window (for an older run, its recorded compaction size). The parts are measured in
+bytes, so their tokens are estimates. Nothing is changed by this command.
 
 "aviary context <run> files" lists the files the agent's definition names as its context: for each
 entry its id, title and state (ok, not there, refused or failed), and for an entry that is ok one
@@ -759,40 +744,20 @@ the start of one of these files (number 0 when left out), at most 256 KiB. When 
 standard error says how much is shown. Control characters other than newline and tab are shown as
 U+FFFD. The run must be running. With --json the answer is an object.
 
-"aviary context <run> undo <suggestion id>" undoes a context size that Aviary set at the start of
-the run (auto.context apply). The setting of the project goes back to suggest. The run keeps its
-size until it ends. When it was undone before, the answer says so and the exit status is 70.
+"aviary context <run> export" prints the same figures as JSON to standard output, or with -o to a
+new file. An existing file is never replaced.
 
-When auto.provider is local-model, the model on this Mac orders the suggestions and one line says
-so. It never changes a run.
-
-"aviary context <run> export" prints the run's suggestion records as JSON lines (one record per
-line) to standard output, or with -o to a new file. The records hold the signals as names and
-numbers, the proposal, the person's choice and the run's outcome; no task text and no answer text.
-An existing file is never replaced. Records that hold a control character are refused whole and
-nothing is exported.
-
-"aviary context <run> compact" and "aviary context <run> clear" ask the daemon to type the agent's
-own compact or clear command into the agent's terminal, and nothing else. The daemon types it only
-while the run is Running, no turn is open and no typed input waits unsent in the agent's terminal.
-When it does not type, its reason is shown and the exit status is 70. With --json the answer is an
-object with the keys typed and reason.
-
-USAGE: aviary context <run> [<action>] [<entry [number] | suggestion> ...] [--output <path>] [--json]
+USAGE: aviary context <run> [<action>] [<entry [number]> ...] [--output <path>] [--json]
 
 ARGUMENTS:
   <run>                   The id of the run.
-  <action>                export: print the run's suggestion records as JSON lines. undo: undo an
-                          applied size. compact or clear: ask the daemon to type the agent's
-                          compact or clear command. Default: none, the context of the run is shown.
-                          (values: export, compact, clear, files, show, undo)
-  <entry [number] | suggestion>
-                          With show: the id of the entry, then the number of the file in the entry
-                          (default 0), both as aviary context <run> files lists them. With undo:
-                          the id of the suggestion.
+  <action>                export: print the run's use figures as JSON. Default: none, the context
+                          of the run is shown. (values: export, files, show)
+  <entry [number]>        With show: the id of the entry, then the number of the file in the entry
+                          (default 0), both as aviary context <run> files lists them.
 
 OPTIONS:
-  -o, --output <path>     With export: write the records to this new file instead of standard
+  -o, --output <path>     With export: write the figures to this new file instead of standard
                           output. An existing file is not replaced.
   --json                  Print the result as JSON with stable keys. Default: plain text.
   --version               Show the version.

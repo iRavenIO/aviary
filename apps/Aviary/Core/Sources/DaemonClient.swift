@@ -516,54 +516,6 @@ extension LiveDaemonClient: RunSettingsClient {
     }
 }
 
-/// `typeContextCommand` of protocol 20 (amendment C47); the protocol is in
-/// `ContextCommands.swift`.
-extension LiveDaemonClient: ContextCommandClient {
-    public func typeContextCommand(_ request: TypeContextCommandRequest) async throws
-        -> TypeContextCommandReply
-    {
-        // Not tried again: a repeat could type the command twice.
-        try await perform(retry: false) { try await $0.typeContextCommand(request) }
-    }
-}
-
-/// The advice calls of protocol 19 (amendment C45): a step of a suggestion, and the records
-/// for an export the person starts. Tests use a fake.
-public protocol AdviceClient: Sendable {
-    @discardableResult
-    func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
-        -> ReportAdviceStepReply
-    func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply
-    /// The rules' suggestions of a run in the order to show them (protocol 23, ruling A5).
-    func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply
-    /// Undoes an applied suggestion (protocol 23, ruling B5).
-    func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply
-}
-
-extension LiveDaemonClient: AdviceClient {
-    public func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
-        // Not tried again: each call may ask the local model and write an `advisor` event.
-        try await perform(retry: false) { try await $0.rankAdvice(request) }
-    }
-
-    public func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
-        // Not tried again: a repeat would be a second step.
-        try await perform(retry: false) { try await $0.undoAdvice(request) }
-    }
-
-    @discardableResult
-    public func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
-        -> ReportAdviceStepReply
-    {
-        // Not tried again: a repeat would be a second step.
-        try await perform(retry: false) { try await $0.reportAdviceStep(request) }
-    }
-
-    public func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply {
-        try await perform { try await $0.adviceRecords(request) }
-    }
-}
-
 extension EventsPage {
     /// The notices of a changed Mac copy in this page (ruling L7), oldest first. An event that
     /// breaks the type's limits is left out.
@@ -625,13 +577,6 @@ extension LiveDaemonClient: RunPolicyClient {
     {
         let request = SetAgentPermissionsRequest(runId: runId, mode: mode)
         return try await perform(retry: false) { try await $0.setAgentPermissions(request) }
-    }
-
-    public func setAgentModel(runId: String, model: String?, effort: String?) async throws
-        -> SetAgentModelReply
-    {
-        let request = SetAgentModelRequest(runId: runId, model: model, effort: effort)
-        return try await perform(retry: false) { try await $0.setAgentModel(request) }
     }
 }
 
