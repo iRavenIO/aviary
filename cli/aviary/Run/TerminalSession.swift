@@ -154,6 +154,18 @@ final class TerminalSession: @unchecked Sendable {
         self.exitWait = exitWait
     }
 
+    /// Runs the session on a thread of its own and waits for it. The session blocks in `poll`
+    /// for as long as the run lasts; on a thread of the cooperative pool it would starve every
+    /// other task (the CLI tests hung that way when the whole suite ran at once).
+    func runOnOwnThread() async -> Result<TerminalSessionResult, Error> {
+        await withCheckedContinuation { continuation in
+            let thread = Thread { continuation.resume(returning: Result { try self.run() }) }
+            thread.name = "aviary-terminal-session"
+            thread.stackSize = 8 << 20
+            thread.start()
+        }
+    }
+
     /// Runs the session until the agent ends. Throws when the daemon sends a bad frame.
     func run() throws -> TerminalSessionResult {
         var pipeFds: [Int32] = [0, 0]

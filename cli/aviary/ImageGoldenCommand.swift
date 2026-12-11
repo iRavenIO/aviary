@@ -187,7 +187,7 @@ struct GoldenImageSession {
         let session = TerminalSession(
             daemon: terminal.fileDescriptor, standard: services.standard, filterOn: true,
             signals: watch, exitWait: services.exitWait)
-        let outcome = await Task.detached { Result { try session.run() } }.value
+        let outcome = await session.runOnOwnThread()
         try? terminal.close()
         if let signal = watch.stopSignal {
             return await cancel(id, status: 128 + signal.number)

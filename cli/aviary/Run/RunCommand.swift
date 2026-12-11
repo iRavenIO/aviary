@@ -604,7 +604,7 @@ struct RunCommand: ContextCommand {
             daemon: terminal.fileDescriptor, standard: services.standard, filterOn: filterOn,
             signals: services.signals(), exitWait: services.exitWait,
             guest: guest, pasteImport: pasteImport)
-        let outcome = await Task.detached { Result { try session.run() } }.value
+        let outcome = await session.runOnOwnThread()
         try? terminal.close()
         let elapsed = RunText.duration(services.clock().timeIntervalSince(begin))
         switch outcome {
