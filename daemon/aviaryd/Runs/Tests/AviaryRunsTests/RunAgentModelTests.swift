@@ -37,6 +37,18 @@ import Testing
         w.agentExits()
     }
 
+    /// A retired key in the run's files gives a notice; the run starts and carries it.
+    @Test func aRetiredKeyNoticeReachesTheRunsWarnings() async throws {
+        let w = World(modelOptions: Self.options)
+        w.config.set(
+            FrozenRunConfig(
+                configHash: "h",
+                notices: ["auto.model is no longer used and was ignored."]))
+        let started = try await w.startRunning()
+        #expect(started.warnings == ["auto.model is no longer used and was ignored."])
+        w.agentExits()
+    }
+
     @Test func onlyTheSetValueIsPassedAndNoneMeansNoArguments() async throws {
         for (model, effort, expected) in [
             (String?.none, String?.none, ["claude", "--version"]),

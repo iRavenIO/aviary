@@ -1131,8 +1131,9 @@ public struct LiveRunConfigResolver: RunConfigResolving {
     public func resolve(
         _ request: StartRunRequest, projectFolder: String
     ) async throws(AviaryError) -> FrozenRunConfig {
+        let loaded = snapshot()
         let resolved = try resolver.resolve(
-            snapshot(), projectFolder: projectFolder, runOverrides: Self.overrides(request))
+            loaded, projectFolder: projectFolder, runOverrides: Self.overrides(request))
         let config = resolved.config
         let run = config.run
         let profileName = run.vm?.profile ?? "standard"
@@ -1171,7 +1172,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             agentSignIn: run.agent?.signIn,
             agentHookSet: run.agent?.hookSet.flatMap { $0 == "none" ? nil : $0 },
             agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId),
-            mcpWays: Self.mcpWays(config.tree))
+            mcpWays: Self.mcpWays(config.tree),
+            notices: loaded.global.notices + (resolved.project?.notices ?? []))
     }
 
     /// `mcp.servers.<name>.way` of an effective tree (amendment C71). A name that is not a

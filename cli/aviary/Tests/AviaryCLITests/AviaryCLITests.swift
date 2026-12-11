@@ -57,6 +57,22 @@ import Testing
         #expect(result.output == (try CLISandbox.expected(fixture)) + "\n")
     }
 
+    @Test func validatePrintsTheNoticeOfARetiredKeyAndExitsZero() async throws {
+        let sandbox = try CLISandbox()
+        defer { sandbox.remove() }
+        try sandbox.write(
+            "schema: 1\nkind: Global\nauto:\n  model: suggest\n", to: sandbox.globalPath)
+        let all = await sandbox.run(["config", "validate", "--root", sandbox.root])
+        #expect(all.status == ExitStatus.valid)
+        #expect(
+            all.output.contains(
+                "~/.aviary/config.yaml:\n  auto.model is no longer used and was ignored.\n"))
+        let one = await sandbox.run(
+            ["config", "validate", "--root", sandbox.root, sandbox.globalPath])
+        #expect(one.status == ExitStatus.valid)
+        #expect(one.output.contains("  auto.model is no longer used and was ignored.\n"))
+    }
+
     @Test func validateOneFile() async throws {
         let sandbox = try CLISandbox()
         defer { sandbox.remove() }

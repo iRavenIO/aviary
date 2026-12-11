@@ -71,6 +71,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     /// `run.ports` as parsed: the Mac port the daemon listens on and the guest port it reaches
     /// (ruling M1). Not part of the frozen hash beyond what `effectiveConfig` holds.
     public var ports: [PortForwardEntry]
+    /// One sentence for each retired key the run's Global and Project files held; the run adds
+    /// them to its warnings.
+    public var notices: [String] = []
 
     public init(
         profile: String = "strict", filesystemMode: FilesystemMode = .isolated,
@@ -85,8 +88,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
         agentModel: String? = nil, agentEffort: String? = nil, volumes: [String] = [],
         ports: [PortForwardEntry] = [], mcpAllow: [String]? = nil,
         agentSignIn: String? = nil, agentHookSet: String? = nil, agentEnabled: Bool = true,
-        mcpWays: [String: McpWay] = [:]
+        mcpWays: [String: McpWay] = [:], notices: [String] = []
     ) {
+        self.notices = notices
         self.mcpWays = mcpWays
         self.agentEnabled = agentEnabled
         self.mcpAllow = mcpAllow

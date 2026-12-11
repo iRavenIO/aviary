@@ -398,7 +398,7 @@ public actor RunCoordinator {
         }
         session.memoryCopyNoted = image != nil
         for note in [memory.note, copyNote].compactMap({ $0 }) { session.warnings.append(note) }
-        for warning in retiredAuto + model.warnings + host.notes + mcp.notes {
+        for warning in retiredAuto + config.notices + model.warnings + host.notes + mcp.notes {
             session.warnings.append(warning)
             note(session, warning)
         }

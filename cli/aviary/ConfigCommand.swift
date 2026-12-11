@@ -277,6 +277,7 @@ extension ConfigCommand {
             if !snapshot.diagnostics.isEmpty {
                 context.print(snapshot.renderedDiagnostics())
             }
+            printNotices(present.map { ($0.path, $0.notices) }, session)
             guard snapshot.isValid else { return ExitStatus.invalid }
             context.print(
                 "No problems in \(Self.count(present.count)) in "
@@ -308,9 +309,21 @@ extension ConfigCommand {
             if !result.diagnostics.isEmpty {
                 context.print(session.render(result.diagnostics))
             }
+            printNotices([(path, result.notices)], session)
             guard result.isValid else { return ExitStatus.invalid }
             context.print("No problems in \(session.shown(path)).")
             return ExitStatus.valid
+        }
+
+        /// One line for each retired key a file held, under the file's name. A notice does not
+        /// change the exit status.
+        private func printNotices(
+            _ files: [(path: String, notices: [String])], _ session: ConfigSession
+        ) {
+            for file in files where !file.notices.isEmpty {
+                session.context.print("\(session.shown(file.path)):")
+                for notice in file.notices { session.context.print("  \(notice)") }
+            }
         }
 
         private static func count(_ files: Int) -> String {
