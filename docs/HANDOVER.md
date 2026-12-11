@@ -207,7 +207,7 @@ review (file tree, folder ticks), the docked bottom shell panel, Delete in the T
 the run title after a rename, and the chain rule (one live run per resume chain; Play on a live
 chain attaches; resume goes from the newest ended run with an agent session).
 
-Open, in this order:
+Open, in this order (each point is cut into detailed tasks in `docs/plans/remaining-tasks.md`):
 1. VM scenarios not yet run on the current code (each under `scripts/timed.sh 45`):
    `f5-codex-chatgpt` (the warm-up now stores the sign-in first), `c9-access-session` (7/7
    expected), `r-root-once`, `r-root-session`, `r-root-deny`. E7 (sync from the Mac in a VM)
