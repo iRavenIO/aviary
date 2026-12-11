@@ -1,6 +1,7 @@
 package proto
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -80,11 +81,11 @@ func TestAccessFramesRefuseBadValues(t *testing.T) {
 
 func TestDecodeAccessLine(t *testing.T) {
 	a, err := DecodeAccessLine([]byte(`{"kind":"host","target":"example.com","port":443,"reason":"a\nb"}`))
-	if err != nil || a != (AccessLine{Kind: "host", Target: "example.com", Port: 443, Reason: "a b"}) {
+	if err != nil || !reflect.DeepEqual(a, AccessLine{Kind: "host", Target: "example.com", Port: 443, Reason: "a b"}) {
 		t.Fatalf("%#v, %v", a, err)
 	}
 	a, err = DecodeAccessLine([]byte(`{"target":"/data","kind":"folder"}`))
-	if err != nil || a != (AccessLine{Kind: "folder", Target: "/data"}) {
+	if err != nil || !reflect.DeepEqual(a, AccessLine{Kind: "folder", Target: "/data"}) {
 		t.Fatalf("%#v, %v", a, err)
 	}
 	if _, err := DecodeAccessLine([]byte(`{"kind":"host","target":"` + strings.Repeat("a", AccessInputBytes) + `"}`)); err == nil {
@@ -100,7 +101,7 @@ func TestCleanAccessReason(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 	long := CleanAccessReason(strings.Repeat("é", 400))
-	if len(long) != AccessReasonBytes || !utf8.ValidString(long) {
+	if len(long) != AccessReasonBytes || !utf8.ValidString(long) || !strings.HasSuffix(long, AccessReasonCutMark) {
 		t.Fatalf("%d bytes, valid %v", len(long), utf8.ValidString(long))
 	}
 	odd := CleanAccessReason("a" + strings.Repeat("é", 400))

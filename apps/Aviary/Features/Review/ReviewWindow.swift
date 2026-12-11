@@ -136,9 +136,12 @@ struct ReviewView: View {
     @Bindable var model: ReviewModel
     let title: String
     let onLater: () -> Void
-    /// In a narrow place (the run's page) the file list sits above the diff, not beside it.
+    /// In a narrow place (the run's page) the header is smaller. The file tree sits at the left.
     var compact = false
     @State private var confirmingDiscard = false
+    /// The file tree at the left: shown or folded away, and its width (a drag of its edge).
+    @State private var panelShown = true
+    @State private var panelWidth: CGFloat = 280
     /// Which action the model's one busy flag belongs to, so only that button shows a spinner.
     @State private var applying = false
     @State private var discarding = false
@@ -148,24 +151,14 @@ struct ReviewView: View {
             header
             Divider()
             banners
-            if compact {
-                VStack(spacing: 0) {
-                    // Finding F6: the list gives up height before the diff does, so a short
-                    // page still fits; it is never taller than 240.
-                    fileList
-                        .frame(minHeight: 60, idealHeight: 240, maxHeight: 240)
-                    Divider()
-                    ReviewDiffPane(model: model)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                if panelShown {
+                    ReviewTreePanel(model: model)
+                        .frame(width: panelWidth)
+                    ReviewPanelHandle(width: $panelWidth)
                 }
-            } else {
-                HStack(spacing: 0) {
-                    fileList
-                        .frame(width: 380)
-                    Divider()
-                    ReviewDiffPane(model: model)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                ReviewDiffColumn(model: model, panelShown: $panelShown)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             Divider()
             bottomBar
@@ -221,6 +214,7 @@ struct ReviewView: View {
     @ViewBuilder private var banners: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             if let text = model.warningText { note(text, error: false) }
+            if let text = model.carriedNote { note(text, error: false) }
             if let text = model.liveNote { note(text, error: false) }
             if let text = model.filterNote { note(text, error: false) }
             if let text = model.errorText { note(text, error: true) }
@@ -230,7 +224,7 @@ struct ReviewView: View {
         .padding(.horizontal, Tokens.Spacing.m)
         .padding(
             .vertical,
-            model.warningText == nil && model.errorText == nil
+            model.warningText == nil && model.errorText == nil && model.carriedNote == nil
                 && model.interrupted == nil && model.outcome == nil ? 0 : Tokens.Spacing.s)
     }
 
@@ -310,16 +304,6 @@ struct ReviewView: View {
         .bannerCard()
     }
 
-    // MARK: File list
-
-    private var fileList: some View {
-        ScrollView {
-            ReviewFileList(model: model)
-                .padding(Tokens.Spacing.s)
-        }
-        .accessibilityLabel("Changed files")
-    }
-
     // MARK: Bottom bar
 
     private var bottomBar: some View {
@@ -363,196 +347,6 @@ struct ReviewView: View {
             }
         }
         .padding(Tokens.Spacing.m)
-    }
-}
-
-/// The changed files as a tree with their tick, "Viewed" and the "N of M viewed" line (premium
-/// plan C5). Apart from the scroll view, so a render test can draw it.
-struct ReviewFileList: View {
-    @Bindable var model: ReviewModel
-
-    var body: some View {
-        LazyVStack(alignment: .leading, spacing: Tokens.Spacing.xs, pinnedViews: []) {
-            if !model.isLoaded {
-                LoadingStateView(sentence: "Reading the changed files.")
-                    .padding(Tokens.Spacing.m)
-            } else if model.rows.isEmpty && model.errorText == nil {
-                EmptyStateView(
-                    symbol: "doc.text.magnifyingglass", tint: .violet,
-                    title: "Changed files", message: "No changes in this run.")
-            }
-            if model.isLoaded && !model.rows.isEmpty {
-                Text(verbatim: model.viewedText)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .accessibilityLabel("Files viewed: \(model.viewedText)")
-            }
-            ForEach(model.groups, id: \.group) { entry in
-                groupView(entry.group, entry.rows)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func groupView(_ group: ReviewGroup, _ rows: [ChangeRow]) -> some View {
-        if group == .ignored {
-            DisclosureGroup("\(group.title) (\(rows.count))") {
-                tree(rows)
-            }
-            .avStyle("caption")
-            .foregroundStyle(Color.av.textSecondary)
-            .padding(.top, Tokens.Spacing.s)
-        } else {
-            Text(group.title)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-                .padding(.top, Tokens.Spacing.s)
-                .accessibilityAddTraits(.isHeader)
-            tree(rows)
-        }
-    }
-
-    /// The rows of a group as a file tree (premium plan C5): folder lines, then file rows. A path
-    /// is text from the guest; the tree only splits it for display.
-    private func tree(_ rows: [ChangeRow]) -> some View {
-        let byPath = Dictionary(rows.map { ($0.change.path, $0) }, uniquingKeysWith: { a, _ in a })
-        return ForEach(model.fileTree(rows)) { entry in
-            if entry.kind == .folder {
-                HStack(spacing: Tokens.Spacing.xs) {
-                    Image(systemName: "folder")
-                        .accessibilityHidden(true)
-                    Text(verbatim: entry.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-                .padding(.leading, Self.indent(entry.depth))
-                .padding(.top, Tokens.Spacing.xs)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Folder \(entry.name)")
-            } else if let path = entry.path, let row = byPath[path] {
-                ReviewRowView(model: model, row: row, name: entry.name)
-                    .padding(.leading, Self.indent(entry.depth))
-            }
-        }
-    }
-
-    static func indent(_ depth: Int) -> CGFloat { CGFloat(min(depth, 8)) * Tokens.Spacing.m }
-}
-
-/// One row of the list: tick box, letter, name, flags, "Viewed" (spec 5.12, premium plan C5).
-struct ReviewRowView: View {
-    @Bindable var model: ReviewModel
-    let row: ChangeRow
-    /// The text shown: the file's name in the tree. Nil shows the whole display path.
-    var name: String?
-
-    var body: some View {
-        let path = row.change.path
-        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            HStack(spacing: Tokens.Spacing.s) {
-                if row.change.flags.contains(.notAppliable) || !ReviewModel.isPending(row) {
-                    // No tick box: Aviary never applies this row, or it is decided already.
-                    Image(systemName: ReviewModel.isPending(row) ? "minus.circle" : "checkmark")
-                        .foregroundStyle(Color.av.textTertiary)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                } else {
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { model.isTicked(path) }, set: { _ in model.toggle(path) })
-                    )
-                    .labelsHidden()
-                    .toggleStyle(.checkbox)
-                    .disabled(!model.canTick(path) && !model.isTicked(path))
-                    .help(
-                        model.canTick(path) || model.isTicked(path)
-                            ? "Include this file in Apply"
-                            : "Protected file: show its diff before ticking it"
-                    )
-                    .accessibilityLabel("Include \(row.displayPath)")
-                }
-                Text(verbatim: ReviewModel.letter(row.change.kind))
-                    .avStyle("mono")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(width: 14)
-                    .accessibilityLabel(kindWord)
-                Text(verbatim: name ?? row.displayPath)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(row.displayPath)
-                if let turn = ReviewModel.turnText(row) {
-                    Text(verbatim: turn)
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.textTertiary)
-                }
-                ForEach(
-                    row.change.flags.sorted().filter { $0 != .ignored }, id: \.self
-                ) { flag in
-                    Image(systemName: Self.symbol(flag))
-                        .foregroundStyle(Color.av.textSecondary)
-                        .help(ReviewModel.tooltip(flag))
-                        .accessibilityLabel(ReviewModel.tooltip(flag))
-                }
-                viewedMark(path)
-            }
-            if model.conflictPaths.contains(path) && ReviewModel.isPending(row) {
-                ReviewConflictChoices(model: model, row: row)
-            }
-        }
-        .rowCardFrame(selected: model.selectedPath == path)
-        .onTapGesture { Task { await model.show(path) } }
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(named: "Show diff") { Task { await model.show(path) } }
-    }
-
-    /// A small check button. It marks the file as read; it never ticks or unticks it.
-    private func viewedMark(_ path: String) -> some View {
-        let viewed = model.isViewed(path)
-        return Button {
-            model.setViewed(path, !viewed)
-        } label: {
-            HStack(spacing: Tokens.Spacing.xs) {
-                Image(systemName: viewed ? "checkmark.square.fill" : "square")
-                Text("Viewed")
-            }
-            .avStyle("caption")
-            .foregroundStyle(viewed ? Color.av.accent : Color.av.textTertiary)
-        }
-        .buttonStyle(.plain)
-        .help(viewed ? "Mark as not viewed" : "Mark as viewed")
-        .accessibilityLabel("Viewed \(row.displayPath)")
-        .accessibilityAddTraits(viewed ? .isSelected : [])
-    }
-
-    private var kindWord: String {
-        switch row.change.kind {
-        case .added: "Added"
-        case .deleted: "Deleted"
-        case .renamed: "Renamed"
-        case .modified: "Modified"
-        case .modeChanged: "Permissions changed"
-        case .typeChanged: "Type changed"
-        }
-    }
-
-    static func symbol(_ flag: ChangeFlag) -> String {
-        switch flag {
-        case .protected: "lock.shield"
-        case .executableAdded: "terminal"
-        case .symlink: "link"
-        case .special: "exclamationmark.triangle"
-        case .hiddenChars: "eye.slash"
-        case .large: "scalemass"
-        case .binary: "doc.zipper"
-        case .ignored: "nosign"
-        case .notAppliable: "slash.circle"
-        }
     }
 }
 
@@ -602,60 +396,6 @@ struct ReviewConflictChoices: View {
         case .keepBoth: "Keep both"
         }
     }
-}
-
-/// The diff of the selected file, as plain text.
-struct ReviewDiffPane: View {
-    let model: ReviewModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            if let path = model.selectedPath, let row = model.row(path) {
-                if let reason = model.attentionReason(for: row) {
-                    Text(verbatim: reason)
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.errorWord)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                content
-            } else {
-                Text("Choose a file to see its changes.")
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .padding(Tokens.Spacing.m)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .diffCard()
-        .padding(Tokens.Spacing.s)
-        .accessibilityLabel("Diff")
-    }
-
-    @ViewBuilder private var content: some View {
-        if let error = model.diffError {
-            Text(verbatim: error).avStyle("caption").foregroundStyle(Color.av.errorWord)
-        } else if let diff = model.diff {
-            if diff.binary {
-                Text(verbatim: ReviewDiffText.binary(diff))
-                    .avStyle("body").foregroundStyle(Color.av.textSecondary)
-            } else if let reason = diff.reason, diff.hunks.isEmpty {
-                Text(verbatim: ReviewDiffText.reason(reason))
-                    .avStyle("body").foregroundStyle(Color.av.textSecondary)
-            } else {
-                if let path = model.selectedPath, let row = model.row(path) {
-                    DiffFileView(
-                        header: DiffFileHeader(
-                            path: row.displayPath, badge: DiffBadge(kind: row.change.kind),
-                            oldPath: row.displayOldPath),
-                        diff: diff)
-                }
-            }
-        } else {
-            LoadingStateView(sentence: "Reading the diff.")
-        }
-    }
-
 }
 
 /// The frames of the Review window's own cards (ruling G11), drawn from the same tokens as the

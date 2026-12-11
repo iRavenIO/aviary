@@ -52,6 +52,9 @@ public final class AccessRequests: Sendable {
         /// The agent asked for exactly a target the person allowed in the last `allowQuiet`:
         /// the rule is in place, so no dialog is raised again.
         case allowed(String)
+        /// A `root` request of a run whose person answered `session` to root before (stage R):
+        /// allowed at once, with no dialog. The request is the cleaned one, for its event.
+        case granted(AccessRequest)
     }
 
     /// An open request ends as `deny` after this time without an answer (R-C5).
@@ -88,6 +91,8 @@ public final class AccessRequests: Sendable {
         var settled: [(id: String, answer: AccessAnswer)] = []
         /// The targets whose rule was added in the last `allowQuiet`, by `key` and `exactKey`.
         var allowed: [(key: String, exact: String, at: Duration)] = []
+        /// The person answered `session` to a root request: root holds until the run ends.
+        var rootGranted = false
     }
 
     private struct WaiterKey: Hashable {
@@ -144,6 +149,7 @@ public final class AccessRequests: Sendable {
             if book.denied.contains(key) {
                 return (.refused("the person refused this target earlier in this run"), false)
             }
+            if request.kind == .root, book.rootGranted { return (.granted(request), false) }
             book.allowed.removeAll { now - $0.at >= Self.allowQuiet }
             switch request.source {
             case .agent:
@@ -180,7 +186,10 @@ public final class AccessRequests: Sendable {
 
     /// Why `request` may never be asked (R-C1, R-C3), or nil. Cleans the request on the way.
     static func refusal(_ request: inout AccessRequest, policy: RunPolicyFacts) -> String? {
-        if policy.mode == .blocked { return "the run's network mode is blocked" }
+        // R-C3 is about the network and the Mac's folders; root is about the VM only (stage R).
+        if policy.mode == .blocked, request.kind != .root {
+            return "the run's network mode is blocked"
+        }
         guard !request.runId.isEmpty, !request.id.isEmpty,
             request.id.utf8.count <= maxIdBytes,
             !request.id.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value == 0x7F })
@@ -216,6 +225,17 @@ public final class AccessRequests: Sendable {
             }
             request.target = path
             return folderRefusal(path, forbidden: policy.forbidden)
+        case .root:
+            // Stage R: only the agent asks for root, the target is the fixed word, and the
+            // reason is the command, which the person must see to judge it.
+            guard request.source == .agent else { return "only the agent asks for root" }
+            guard request.port == nil else { return "a root request names no port" }
+            guard request.target.lowercased() == AccessRequest.rootTarget else {
+                return "the target of a root request is \(AccessRequest.rootTarget)"
+            }
+            request.target = AccessRequest.rootTarget
+            guard request.reason != nil else { return "a root request names no command" }
+            return nil
         }
     }
 
@@ -302,6 +322,7 @@ public final class AccessRequests: Sendable {
         switch request.kind {
         case .host, .port: "net|\(request.target)"
         case .folder: "folder|\(request.target)"
+        case .root: "root"
         }
     }
 
@@ -310,6 +331,7 @@ public final class AccessRequests: Sendable {
         switch request.kind {
         case .host, .port: "net|\(request.target)|\(request.port ?? 443)"
         case .folder: "folder|\(request.target)"
+        case .root: "root"
         }
     }
 
@@ -361,7 +383,11 @@ public final class AccessRequests: Sendable {
             else { return nil }
             let entry = book.open.remove(at: index)
             if answer == .deny { book.denied.insert(entry.key) }
-            if outcome != .deny {
+            if entry.request.kind == .root {
+                // Stage R: `once` is this one command, so it quiets nothing; `session` gives
+                // root until the run ends.
+                if outcome == .session { book.rootGranted = true }
+            } else if outcome != .deny {
                 book.allowed.removeAll { now - $0.at >= Self.allowQuiet }
                 book.allowed.append((entry.key, Self.exactKey(entry.request), now))
             }

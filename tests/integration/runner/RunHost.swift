@@ -187,7 +187,11 @@ final class HostSession: @unchecked Sendable {
 
     /// Makes the root, starts the daemon and waits until `aviary ps` answers. On any failure the
     /// session is closed before the error leaves.
-    static func open(host: HostContext, agent: RunLayout.Agent, warmUp: [String]) async throws
+    static func open(
+        host: HostContext, agent: RunLayout.Agent, warmUp: [String],
+        warmUpOptions: [String] = [],
+        beforeWarmUp: ((HostSession) async throws -> Void)? = nil
+    ) async throws
         -> HostSession
     {
         let token = String(UUID().uuidString.lowercased().prefix(8))
@@ -200,7 +204,8 @@ final class HostSession: @unchecked Sendable {
         let session = HostSession(layout: layout, host: host)
         session.watchSignals()
         do {
-            try await session.start(warmUp: warmUp)
+            try await session.start(
+                warmUp: warmUp, options: warmUpOptions, beforeWarmUp: beforeWarmUp)
         } catch {
             session.closeNow()
             throw error
@@ -208,7 +213,10 @@ final class HostSession: @unchecked Sendable {
         return session
     }
 
-    private func start(warmUp: [String]) async throws {
+    private func start(
+        warmUp: [String], options: [String] = [],
+        beforeWarmUp: ((HostSession) async throws -> Void)? = nil
+    ) async throws {
         let fm = FileManager.default
         for binary in [host.repo.cli, aviaryd] {
             try require(
@@ -259,7 +267,10 @@ final class HostSession: @unchecked Sendable {
         try resetProject([("README.md", "Aviary run scenario project\n")])
         try await startDaemon()
         // Warm-up: builds the project image and proves the path once, outside every timing.
-        let warm = try spawn(["run", "--wait-image", "--no-banner", "--"] + warmUp, mode: .pipes)
+        // A scenario whose agent needs a sign-in stores it here, before the first run.
+        try await beforeWarmUp?(self)
+        let warm = try spawn(
+            ["run"] + options + ["--wait-image", "--no-banner", "--"] + warmUp, mode: .pipes)
         let warmBegan = ContinuousClock.now
         let warmExit = try await warm.waitForExit(timeout: .seconds(3600))
         host.log.event(
@@ -332,6 +343,12 @@ final class HostSession: @unchecked Sendable {
         let real = try Data(contentsOf: repo.agents.appendingPathComponent("claude-code.json"))
         let used = try RunLayout.definition(real: real, agent: layout.agent)
         try used.write(to: agents.appendingPathComponent("claude-code.json"))
+        // The real Codex definition too, for the scenarios that run it (next version plan, F5).
+        if layout.agent == .real {
+            try fm.copyItem(
+                at: repo.agents.appendingPathComponent("codex.json"),
+                to: agents.appendingPathComponent("codex.json"))
+        }
     }
 
     private func startDaemon() async throws {

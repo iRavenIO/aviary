@@ -50,6 +50,9 @@ public enum ChangeApplyMode: String, Sendable, Codable, CaseIterable {
 /// Spec 4.3, the change status chip.
 public enum RunChangeStatus: String, Sendable, Codable, CaseIterable {
     case none, pending, partial, applied, discarded, direct
+    /// The undecided changes went on in the run that resumed this one (`carriedInto`); they
+    /// are no longer applied, discarded or undone here.
+    case carried
 }
 
 /// Spec 7.2, `run.guest.user`: `agent`, `root`, or a declared user name. Only `agent` is

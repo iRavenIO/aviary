@@ -569,13 +569,21 @@ public struct GuestAccessRequest: Sendable, Equatable, Hashable {
     public var port: Int
     /// The agent's text, at most `GuestLimits.accessReasonBytes`; may be empty.
     public var reason: String
+    /// Only for `root` (stage R re-review, R-S1): the guest found that the command runs a shell
+    /// or interpreter, or names a path the agent can change, so allowing it once gives the agent
+    /// full root. An optional member `fullRoot`, sent only when true.
+    public var fullRoot: Bool
 
-    public init(id: String, kind: AccessRequestKind, target: String, port: Int, reason: String) {
+    public init(
+        id: String, kind: AccessRequestKind, target: String, port: Int, reason: String,
+        fullRoot: Bool = false
+    ) {
         self.id = id
         self.kind = kind
         self.target = target
         self.port = port
         self.reason = reason
+        self.fullRoot = fullRoot
     }
 }
 
@@ -1007,15 +1015,26 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
     }
 }
 
+/// How long an allowed `root` request holds (stage R): for this one command, or until the run
+/// ends. The guest reads it to know when to take its sudoers file away again.
+public enum GuestAccessGrant: String, Sendable, Equatable, Hashable, CaseIterable {
+    case once
+    case session
+}
+
 /// `accessAnswer`, guest protocol 9: the host's answer to an `accessRequest`. `allowed` is true
-/// only when the person answered once, session or project.
+/// only when the person answered once, session or project. `grant` is set only for an allowed
+/// `root` request (stage R); it is an optional field, so the guest protocol stays 9 and a
+/// guest that does not know it ignores it.
 public struct GuestAccessAnswer: Sendable, Equatable, Hashable {
     public var id: String
     public var allowed: Bool
+    public var grant: GuestAccessGrant?
 
-    public init(id: String, allowed: Bool) {
+    public init(id: String, allowed: Bool, grant: GuestAccessGrant? = nil) {
         self.id = id
         self.allowed = allowed
+        self.grant = grant
     }
 }
 
@@ -1185,13 +1204,17 @@ extension GuestControlMessage: GuestWireMessage {
             let f = try WireFields(members, type, keys: ["mode"])
             message = .permissionMode(try f.choice("mode", AgentLiveMode.self))
         case "accessRequest":
+            // Stage R re-review: `fullRoot` is optional; it is read only when present.
+            let hasFullRoot = members["fullRoot"] != nil
+            let keys: Set<String> = ["id", "kind", "target", "port", "reason"]
             let f = try WireFields(
-                members, type, keys: ["id", "kind", "target", "port", "reason"])
+                members, type, keys: hasFullRoot ? keys.union(["fullRoot"]) : keys)
             message = .accessRequest(
                 GuestAccessRequest(
                     id: try f.string("id"), kind: try f.choice("kind", AccessRequestKind.self),
                     target: try f.string("target"), port: try f.integer("port"),
-                    reason: try f.string("reason")))
+                    reason: try f.string("reason"),
+                    fullRoot: try hasFullRoot ? f.bool("fullRoot") : false))
         case "flushed":
             let f = try WireFields(members, type, keys: ["token", "frozen", "synced"])
             message = .flushed(
@@ -1287,6 +1310,7 @@ extension GuestControlMessage: GuestWireMessage {
             members["target"] = .string(request.target)
             members["port"] = WireJSON.integer(request.port)
             members["reason"] = .string(request.reason)
+            if request.fullRoot { members["fullRoot"] = .bool(true) }
         case .flushed(let flushed):
             members["token"] = .string(flushed.token)
             members["frozen"] = WireJSON.integer(flushed.frozen)
@@ -1369,6 +1393,10 @@ extension GuestControlMessage: GuestWireMessage {
             try check.string(
                 request.reason, "reason", .singleLine, GuestLimits.accessReasonBytes,
                 allowEmpty: true)
+            if request.fullRoot, request.kind != .root {
+                throw GuestWireError.message(
+                    check.context, "\"fullRoot\" is set on a \(request.kind.rawValue) request")
+            }
         case .flushed(let flushed):
             try check.string(
                 flushed.token, "token", .identifier, GuestLimits.identifierBytes)
@@ -1521,9 +1549,14 @@ extension HostControlMessage: GuestWireMessage {
                     caCertificate: try f.string("caCertificate"),
                     idleSeconds: try f.integer("idleSeconds")))
         case "accessAnswer":
-            let f = try WireFields(members, type, keys: ["id", "allowed"])
+            // Stage R: `grant` is optional; it is read only when present.
+            let hasGrant = members["grant"] != nil
+            let f = try WireFields(
+                members, type, keys: hasGrant ? ["id", "allowed", "grant"] : ["id", "allowed"])
+            let grant = try hasGrant ? f.choice("grant", GuestAccessGrant.self) : nil
             message = .accessAnswer(
-                GuestAccessAnswer(id: try f.string("id"), allowed: try f.bool("allowed")))
+                GuestAccessAnswer(
+                    id: try f.string("id"), allowed: try f.bool("allowed"), grant: grant))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -1626,6 +1659,7 @@ extension HostControlMessage: GuestWireMessage {
         case .accessAnswer(let answer):
             members["id"] = .string(answer.id)
             members["allowed"] = .bool(answer.allowed)
+            if let grant = answer.grant { members["grant"] = .string(grant.rawValue) }
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1691,6 +1725,9 @@ extension HostControlMessage: GuestWireMessage {
             }
         case .accessAnswer(let answer):
             try check.string(answer.id, "id", .identifier, GuestLimits.identifierBytes)
+            if answer.grant != nil, !answer.allowed {
+                throw GuestWireError.message(check.context, "\"grant\" is set on a denied answer")
+            }
         }
     }
 }

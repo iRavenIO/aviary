@@ -10,13 +10,14 @@ private struct TreeChangesClient: ChangesClient {
     static let runId = RunID(rawValue: "run_01HZX3K5M7N9P2Q4R6S8T0V2W4")!
     /// 0 for the live set of a running run.
     var checkpoint = 1
+    var paths = Self.paths
     static let paths = [
         "apps/web/src/main.ts", "apps/web/src/api.ts", "apps/web/package.json", "README.md",
         "docs/guide/setup.md",
     ]
 
     private var rows: [ChangeRow] {
-        Self.paths.map { path in
+        paths.map { path in
             ChangeRow(
                 change: Change(
                     changesetId: "cs1", path: path, kind: path == "README.md" ? .added : .modified,
@@ -32,7 +33,7 @@ private struct TreeChangesClient: ChangesClient {
                 id: "cs1", runId: Self.runId, checkpointN: checkpoint, state: .pending,
                 stats: ChangeSetStats(addedLines: 42, removedLines: 7),
                 createdAt: 1_796_205_600_000_000),
-            total: Self.paths.count)
+            total: paths.count)
     }
 
     func changeSets(runId: String) async throws -> [ChangeSetSummary] { [summary] }
@@ -45,7 +46,19 @@ private struct TreeChangesClient: ChangesClient {
     func discard(_ request: ChangeSetRef) async throws -> ChangeSetSummary { summary }
     func undo(_ request: ApplyRef) async throws -> ApplyResult { throw CancellationError() }
     func fileDiff(_ request: FileDiffRequest) async throws -> FileDiffReply {
-        FileDiffReply(path: request.path, hunks: [])
+        FileDiffReply(
+            path: request.path,
+            hunks: [
+                DiffHunk(
+                    baseStart: 10, baseLines: 3, headStart: 10, headLines: 4,
+                    lines: [
+                        DiffLine(op: .context, text: "func load() {"),
+                        DiffLine(op: .removed, text: "    let value = old()"),
+                        DiffLine(op: .added, text: "    let value = fresh()"),
+                        DiffLine(op: .added, text: "    log(value)"),
+                        DiffLine(op: .context, text: "}"),
+                    ])
+            ])
     }
     func resumeApply(_ request: ResumeApplyRequest) async throws -> ApplyResult {
         throw CancellationError()
@@ -136,12 +149,50 @@ private struct TreeChangesClient: ChangesClient {
         try ShellRenderTests.render(
             ReviewView(model: review, title: "Review changes", onLater: {}),
             name: "review-list-window", scheme: scheme, width: 1100, height: 760)
-        // The window's list scrolls, and a render cannot draw a scroll view: the tree alone.
+    }
+
+    /// The window with three folders, one folded and one partly ticked, and one with 300 files.
+    /// The render has no scroll view, so the views get the static layout and the diffs are read
+    /// before the picture.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func treePanel(scheme: ColorScheme) async throws {
+        let paths = [
+            "apps/web/src/main.ts", "apps/web/src/api.ts", "apps/web/src/util/format.ts",
+            "apps/web/package.json", "docs/guide/setup.md", "docs/guide/usage.md",
+            "docs/README.md", "cli/aviary/run.swift", "cli/aviary/open.swift", "Makefile",
+        ]
+        let review = ReviewModel(runId: "r", client: TreeChangesClient(paths: paths))
+        await review.load()
+        for row in review.columnRows.prefix(4) { await review.loadDiff(row.change.path) }
+        review.toggle("apps/web/src/api.ts")
+        let docs = try #require(review.allTreeEntries.first { $0.name == "docs" })
+        review.toggleFolderFold(docs.id)
+        let web = try #require(review.allTreeEntries.first { $0.name == "apps/web" })
+        #expect(review.folderState(below: web.below) == .mixed)
+        #expect(!review.treeEntries.contains { $0.name == "usage.md" })
+        review.reveal("apps/web/src/main.ts")
         try ShellRenderTests.render(
-            ReviewFileList(model: review).padding(8)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(Color.av.bgWindow),
-            name: "review-list-tree", scheme: scheme, width: 380, height: 560)
+            ReviewView(model: review, title: "Review changes", onLater: {})
+                .environment(\.avStaticLayout, true),
+            name: "review-tree-three-folders", scheme: scheme, width: 1100, height: 760)
+        // On the run's page the same window has no list at the top: the tree is at the left.
+        try ShellRenderTests.render(
+            ReviewView(model: review, title: "", onLater: {}, compact: true)
+                .environment(\.avStaticLayout, true),
+            name: "review-tree-compact", scheme: scheme, width: 900, height: 560)
+    }
+
+    @Test(arguments: [ColorScheme.dark])
+    func manyFiles(scheme: ColorScheme) async throws {
+        let paths = (0..<300).map { "packages/pkg\($0 % 12)/src/part\($0 % 5)/file\($0).ts" }
+        let review = ReviewModel(runId: "r", client: TreeChangesClient(paths: paths))
+        await review.load()
+        for row in review.columnRows.prefix(3) { await review.loadDiff(row.change.path) }
+        #expect(review.rows.count == 300)
+        try ShellRenderTests.render(
+            ReviewView(model: review, title: "Review changes", onLater: {})
+                .environment(\.avStaticLayout, true),
+            name: "review-tree-300-files", scheme: scheme, width: 1100, height: 760)
     }
 
     /// C68: a live set in the window while the agent works shows Apply off with the reason.

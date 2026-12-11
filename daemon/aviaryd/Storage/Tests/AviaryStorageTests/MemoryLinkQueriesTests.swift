@@ -67,7 +67,7 @@ import Testing
 
         let second = try AviaryDatabase(folder: folder)
         #expect(second.migration.fromVersion == 9)
-        #expect(second.migration.toVersion == 10)
+        #expect(second.migration.toVersion == SchemaVersion.current)
         let (projects, runs, links) = try await second.read { db in
             (try db.project(id: "p-a"), try db.run(id: stored.id), try db.memoryLinks())
         }

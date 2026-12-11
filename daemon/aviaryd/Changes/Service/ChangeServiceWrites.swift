@@ -53,6 +53,7 @@ extension ChangeService {
         defer { release(key) }
         try refuseDeleting(run)
         try refuseInterrupted(run)
+        try await refuseCarried(run)
         try Self.checkSelections(request)
         progress?(ApplyProgress(phase: .checking))
 
@@ -109,6 +110,7 @@ extension ChangeService {
         defer { release(key) }
         try refuseDeleting(run)
         try refuseInterrupted(run)
+        try await refuseCarried(run)
         try await db { try $0.checkUndoAllowed(applyId: applyId, runId: run) }
         guard let folder = completeApplyFolder(run, applyId: applyId) else {
             throw AviaryError(
@@ -166,6 +168,7 @@ extension ChangeService {
         try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
+        try await refuseCarried(run)
         guard let found = interruptedApplies(run).first(where: { $0.applyId == applyId }) else {
             let known = try await db { try $0.apply(id: applyId)?.runId == run }
             if known {
@@ -239,6 +242,7 @@ extension ChangeService {
         defer { release(key) }
         try refuseDeleting(run)
         try refuseInterrupted(run)
+        try await refuseCarried(run)
         let now = clock()
         try await db(write: true) { db in
             let pending = try String.fetchAll(
@@ -315,15 +319,19 @@ extension ChangeService {
     func currentSummary(_ setId: String, run: RunID) async throws(AviaryError)
         -> ChangeSetSummary
     {
-        let read = try await db { db -> (ChangeSet, Int, Apply?)? in
+        let read = try await db { db -> (ChangeSet, Int, Apply?, RunID?)? in
             guard let set = try db.changeSet(id: setId), set.runId == run else { return nil }
-            return (set, try db.changeCount(changesetId: setId), try db.latestApply(runId: run))
+            return (
+                set, try db.changeCount(changesetId: setId), try db.latestApply(runId: run),
+                try db.carriedInto(runId: run)
+            )
         }
-        guard let (set, total, latest) = read else { throw Self.unknownChangeSet() }
-        return liveDecorated(
-            Self.summary(
-                set, total: total, interrupted: interruptedApplies(run), latest: latest),
-            run: run)
+        guard let (set, total, latest, carried) = read else { throw Self.unknownChangeSet() }
+        return Self.carriedDecorated(
+            liveDecorated(
+                Self.summary(
+                    set, total: total, interrupted: interruptedApplies(run), latest: latest),
+                run: run), into: carried)
     }
 
     /// The engine's hooks, with a progress line after each operation. The observer never

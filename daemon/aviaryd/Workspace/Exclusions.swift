@@ -118,8 +118,16 @@ public struct Exclusions: Sendable {
         return found.sorted { $0.path < $1.path }
     }
 
+    /// What `apply` would delete below `root`, without deleting anything.
+    public func list(in root: Int32) throws -> [ExcludedFile] {
+        var found: [ExcludedFile] = []
+        try visit(folder: root, relative: "", depth: 0, found: &found, remove: false)
+        return found.sorted { $0.path < $1.path }
+    }
+
     private func visit(
-        folder: Int32, relative: String, depth: Int, found: inout [ExcludedFile]
+        folder: Int32, relative: String, depth: Int, found: inout [ExcludedFile],
+        remove: Bool = true
     ) throws {
         guard depth <= CloneWalk.maxDepth + 1 else { return }
         var ignored = 0
@@ -131,7 +139,7 @@ public struct Exclusions: Sendable {
             if let reason = try reason(
                 folder: folder, name: name, path: path, type: type, size: Int64(st.st_size))
             {
-                try DirOps.removeTree(parent: folder, name: name)
+                if remove { try DirOps.removeTree(parent: folder, name: name) }
                 found.append(ExcludedFile(path: path, reason: reason))
                 continue
             }
@@ -139,7 +147,8 @@ public struct Exclusions: Sendable {
                 let child = DirOps.openFolder(folder, name)
                 guard child >= 0 else { throw DirOps.fail("Can't open", path) }
                 defer { Darwin.close(child) }
-                try visit(folder: child, relative: path, depth: depth + 1, found: &found)
+                try visit(
+                    folder: child, relative: path, depth: depth + 1, found: &found, remove: remove)
             }
         }
     }

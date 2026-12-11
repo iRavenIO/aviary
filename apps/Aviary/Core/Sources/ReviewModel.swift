@@ -46,7 +46,13 @@ public final class ReviewModel {
     // MARK: State
 
     public private(set) var summary: ChangeSetSummary?
-    public private(set) var rows: [ChangeRow] = []
+    public private(set) var rows: [ChangeRow] = [] {
+        didSet {
+            rowIndex = Dictionary(
+                rows.enumerated().map { ($1.change.path, $0) }, uniquingKeysWith: { a, _ in a })
+        }
+    }
+    @ObservationIgnored private var rowIndex: [String: Int] = [:]
     /// Paths that are ticked.
     public private(set) var selection: Set<String> = []
     /// The row whose diff is on the right.
@@ -125,6 +131,10 @@ public final class ReviewModel {
             after = next
         }
         rows = all
+        // The cached diffs belong to the rows read before.
+        diffs = [:]
+        diffErrors = [:]
+        diffEpoch += 1
     }
 
     // MARK: Rows
@@ -144,7 +154,7 @@ public final class ReviewModel {
             && !row.change.flags.contains(.ignored)
     }
 
-    public func row(_ path: String) -> ChangeRow? { rows.first { $0.change.path == path } }
+    public func row(_ path: String) -> ChangeRow? { rowIndex[path].map { rows[$0] } }
 
     public func group(of row: ChangeRow) -> ReviewGroup {
         let flags = row.change.flags
@@ -252,6 +262,126 @@ public final class ReviewModel {
         }
     }
 
+    // MARK: File tree, ticks by folder, all diffs in one column
+
+    /// The text of the filter field above the tree. It limits what the tree and the diff column
+    /// show. It never changes a tick: a hidden file keeps its tick, and Apply still sends it.
+    public var filterQuery = ""
+    /// Ids of the folder lines the person folded.
+    public private(set) var collapsedFolders: Set<String> = []
+    /// Paths of the files whose diff section the person folded.
+    public private(set) var collapsedFiles: Set<String> = []
+    /// The diffs read so far for the column, by path.
+    public private(set) var diffs: [String: FileDiffReply] = [:]
+    public private(set) var diffErrors: [String: String] = [:]
+    /// Rises when the rows are read again, so a section that is on screen asks for its diff again.
+    public private(set) var diffEpoch = 0
+    /// Rises when the person picks a file in the tree, so the column scrolls to `selectedPath`.
+    public private(set) var scrollTick = 0
+    @ObservationIgnored private var loadingDiffs: Set<String> = []
+
+    /// The rows the tree and the column show: the shown rows that match the filter field.
+    public var treeRows: [ChangeRow] {
+        let query = filterQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return shownRows }
+        return shownRows.filter { $0.displayPath.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Every line of the tree for `treeRows`, folded or not.
+    public var allTreeEntries: [ReviewTreeEntry] { ReviewFileTree.entries(treeRows) }
+
+    /// The lines of the tree to draw: those inside a folded folder are left out. While the
+    /// filter field has text every folder is open, so a match is never hidden.
+    public var treeEntries: [ReviewTreeEntry] {
+        let entries = allTreeEntries
+        guard filterQuery.trimmingCharacters(in: .whitespaces).isEmpty,
+            !collapsedFolders.isEmpty
+        else { return entries }
+        var out: [ReviewTreeEntry] = []
+        var hiddenBelow: Int?
+        for entry in entries {
+            if let depth = hiddenBelow {
+                if entry.depth > depth { continue }
+                hiddenBelow = nil
+            }
+            out.append(entry)
+            if entry.kind == .folder, collapsedFolders.contains(entry.id) {
+                hiddenBelow = entry.depth
+            }
+        }
+        return out
+    }
+
+    /// The rows of the column, in the order of the tree.
+    public var columnRows: [ChangeRow] {
+        allTreeEntries.compactMap { $0.path.flatMap { row($0) } }
+    }
+
+    public func toggleFolderFold(_ id: String) {
+        if !collapsedFolders.insert(id).inserted { collapsedFolders.remove(id) }
+    }
+
+    public func toggleFileFold(_ path: String) {
+        if !collapsedFiles.insert(path).inserted { collapsedFiles.remove(path) }
+    }
+
+    /// Picks a file in the tree: opens its section and scrolls the column to it.
+    public func reveal(_ path: String) {
+        guard row(path) != nil else { return }
+        selectedPath = path
+        collapsedFiles.remove(path)
+        scrollTick += 1
+    }
+
+    /// The paths below a folder that a folder tick acts on: files that can be ticked now, and
+    /// files that are ticked. A protected file whose diff was never shown is left out (spec
+    /// 5.12), and so is a file that is decided already or that Aviary never applies.
+    public func tickablePaths(below paths: [String]) -> [String] {
+        paths.filter { canTick($0) || isTicked($0) }
+    }
+
+    /// The box of a folder: all, none or some of its tickable files are ticked. Nil when it has
+    /// no file to tick.
+    public func folderState(below paths: [String]) -> ReviewTickState? {
+        let tickable = tickablePaths(below: paths)
+        guard !tickable.isEmpty else { return nil }
+        let ticked = tickable.filter { selection.contains($0) }.count
+        if ticked == 0 { return .off }
+        return ticked == tickable.count ? .on : .mixed
+    }
+
+    /// A click on a folder's box: all ticked becomes none; none or some becomes all.
+    public func toggleFolder(below paths: [String]) {
+        guard let state = folderState(below: paths) else { return }
+        let tickable = tickablePaths(below: paths)
+        if state == .on {
+            selection.subtract(tickable)
+        } else {
+            selection.formUnion(tickable)
+        }
+    }
+
+    /// Reads the diff of one file for the column, once. A failure is kept for that file only.
+    public func loadDiff(_ path: String) async {
+        guard row(path) != nil, diffs[path] == nil, !loadingDiffs.contains(path) else { return }
+        loadingDiffs.insert(path)
+        defer { loadingDiffs.remove(path) }
+        let epoch = diffEpoch
+        do {
+            let reply = try await client.fileDiff(
+                FileDiffRequest(
+                    runId: runId, path: path,
+                    checkpoint: isLive ? ChangeSet.liveCheckpointN : 1))
+            guard epoch == diffEpoch else { return }
+            diffs[path] = reply
+            diffErrors[path] = nil
+            shownDiffs.insert(path)
+        } catch {
+            guard epoch == diffEpoch else { return }
+            diffErrors[path] = Self.describe(error)
+        }
+    }
+
     // MARK: Conflicts
 
     /// The choices offered for a conflicting row. Keep both is not offered for a deletion: the
@@ -332,8 +462,16 @@ public final class ReviewModel {
     /// The reason under the disabled Apply of a live change set the agent is still working
     /// on; nil for any other.
     public var applyBlockedReason: String? {
-        isLive && !isApplicableLive ? Self.liveApplyReason : nil
+        if isCarried { return ChangeSetSummary.carriedText }
+        return isLive && !isApplicableLive ? Self.liveApplyReason : nil
     }
+
+    /// The set's run was resumed and its undecided changes went on in the new run: it is shown
+    /// and never applied, discarded or undone here.
+    public var isCarried: Bool { summary?.carriedInto != nil }
+
+    /// "Carried into the resumed run", for the banner of a carried set.
+    public var carriedNote: String? { isCarried ? ChangeSetSummary.carriedText : nil }
 
     /// "Turn 2" for a file whose first change was seen in a turn the daemon named.
     public static func turnText(_ row: ChangeRow) -> String? {
@@ -341,7 +479,8 @@ public final class ReviewModel {
     }
 
     public var canApply: Bool {
-        guard !isLive || isApplicableLive, !isBusy, interrupted == nil, let summary else {
+        guard !isLive || isApplicableLive, !isBusy, !isCarried, interrupted == nil, let summary
+        else {
             return false
         }
         let state = summary.changeSet.state
@@ -427,7 +566,7 @@ public final class ReviewModel {
     }
 
     public var canUndo: Bool {
-        !isBusy && interrupted == nil && summary?.undoableApplyId != nil
+        !isBusy && !isCarried && interrupted == nil && summary?.undoableApplyId != nil
     }
 
     public func undo() async {
@@ -445,7 +584,7 @@ public final class ReviewModel {
     }
 
     public var canDiscard: Bool {
-        guard !isLive, !isBusy, interrupted == nil, let summary else { return false }
+        guard !isLive, !isBusy, !isCarried, interrupted == nil, let summary else { return false }
         return summary.changeSet.state == .pending || summary.changeSet.state == .partial
     }
 

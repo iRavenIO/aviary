@@ -14,13 +14,18 @@ public struct ReviewTreeEntry: Equatable, Sendable, Identifiable {
     /// For a file, the raw path of its row: the key for the model's calls. Nil for a folder.
     public var path: String?
     public var id: String
+    /// For a folder, the raw paths of every file below it, at any depth. Empty for a file.
+    public var below: [String]
 
-    public init(kind: Kind, name: String, depth: Int, path: String?, id: String) {
+    public init(
+        kind: Kind, name: String, depth: Int, path: String?, id: String, below: [String] = []
+    ) {
         self.kind = kind
         self.name = name
         self.depth = depth
         self.path = path
         self.id = id
+        self.below = below
     }
 }
 
@@ -80,9 +85,12 @@ public enum ReviewFileTree {
         }
     }
 
+    /// Adds the lines of a folder's content and returns the raw paths of the files below it.
+    @discardableResult
     private static func flatten(
         _ node: Node, prefix: String, depth: Int, into out: inout [ReviewTreeEntry]
-    ) {
+    ) -> [String] {
+        var paths: [String] = []
         for name in node.folders.keys.sorted() {
             var folder = node.folders[name]!
             var shown = name
@@ -92,10 +100,13 @@ public enum ReviewFileTree {
                 folder = only.value
             }
             let full = prefix + shown
+            let index = out.count
             out.append(
                 ReviewTreeEntry(
                     kind: .folder, name: shown, depth: depth, path: nil, id: "d:" + full))
-            flatten(folder, prefix: full + "/", depth: depth + 1, into: &out)
+            let inside = flatten(folder, prefix: full + "/", depth: depth + 1, into: &out)
+            out[index].below = inside
+            paths += inside
         }
         let files = node.files.sorted { a, b in
             a.name != b.name ? a.name < b.name : a.row.change.path < b.row.change.path
@@ -105,6 +116,11 @@ public enum ReviewFileTree {
                 ReviewTreeEntry(
                     kind: .file, name: file.name, depth: depth, path: file.row.change.path,
                     id: "f:" + file.row.change.path))
+            paths.append(file.row.change.path)
         }
+        return paths
     }
 }
+
+/// The state of a folder's tick box: none, some or all of the files below it are ticked.
+public enum ReviewTickState: Sendable, Equatable { case off, mixed, on }

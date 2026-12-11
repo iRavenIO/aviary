@@ -65,6 +65,10 @@ enum Catalog {
         ShareVisibilityScenario(),
         AccessSessionScenario(),
         AccessDenyScenario(),
+        RootOnceScenario(),
+        RootSessionScenario(),
+        RootDenyScenario(),
+        CodexChatGPTScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.

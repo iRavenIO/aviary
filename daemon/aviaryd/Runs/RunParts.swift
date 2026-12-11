@@ -1125,6 +1125,15 @@ public protocol RunWorkspaces: Sendable {
     func buildWorkspace(
         project: any RunProjectShare, run: RunID, vm: VMID, config: FrozenRunConfig
     ) async throws(AviaryError) -> RunWorkspaceOutcome
+    /// Builds the workspace of `run` from the saved copies of `carry.source`, a run whose
+    /// Changes are not decided (migration 11). The project folder must be the one the source
+    /// was started on (H36).
+    func buildCarriedWorkspace(
+        _ carry: WorkspaceCarry, project: any RunProjectShare, run: RunID, vm: VMID,
+        config: FrozenRunConfig
+    ) async throws(AviaryError) -> RunWorkspaceOutcome
+    /// Why the run `source` cannot carry its undecided Changes into a resumed run, or nil.
+    func carryProblem(source: RunID) -> String?
     /// Moves the workspace from the stopped VM's share to `runs/<run-id>/workspace/`. Safe to
     /// repeat: when the move was done already it returns the moved folder.
     func finishWorkspace(run: RunID, vm: VMID) async throws(AviaryError) -> URL
@@ -1161,6 +1170,19 @@ public protocol RunWorkspaces: Sendable {
 
 extension RunWorkspaces {
     public var agentStates: AgentStateStore? { nil }
+
+    /// A store that can't carry a run's Changes refuses the resume that needs it.
+    public func buildCarriedWorkspace(
+        _ carry: WorkspaceCarry, project: any RunProjectShare, run: RunID, vm: VMID,
+        config: FrozenRunConfig
+    ) async throws(AviaryError) -> RunWorkspaceOutcome {
+        throw AviaryError(
+            .invalidState, message: "This build can't resume a run with undecided changes.")
+    }
+
+    public func carryProblem(source: RunID) -> String? {
+        "its changes are not decided yet"
+    }
 
     /// A store that can't share further folders refuses them; none is fine.
     public func checkVolumes(

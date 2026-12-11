@@ -32,6 +32,9 @@ public actor ChangeService {
     /// that read the run before the delete and claims the root after it is still refused. Run
     /// ids are never reused.
     var deletingRuns: Set<RunID> = []
+    /// Review B1: the sources of carries whose new workspace is still being built, by the new
+    /// run. Their saved copies are being read, so a delete of them is refused meanwhile.
+    var carryBuilds: [RunID: RunID] = [:]
     /// For tests: runs off the actor once a delete holds its claim, before any row goes.
     var deleteHold: (@Sendable () -> Void)?
 
@@ -202,19 +205,21 @@ public actor ChangeService {
     // MARK: Reading
 
     public func changeSets(run: RunID) async throws(AviaryError) -> [ChangeSetSummary] {
-        let read = try await db { db -> ([ChangeSet], [Int], Apply?)? in
+        let read = try await db { db -> ([ChangeSet], [Int], Apply?, RunID?)? in
             guard try db.run(id: run) != nil else { return nil }
             let sets = try db.changeSets(runId: run)
             return (
                 sets, try sets.map { try db.changeCount(changesetId: $0.id) },
-                try db.latestApply(runId: run)
+                try db.latestApply(runId: run), try db.carriedInto(runId: run)
             )
         }
-        guard let (sets, counts, latest) = read else { throw Self.unknownRun(run) }
+        guard let (sets, counts, latest, carried) = read else { throw Self.unknownRun(run) }
         let interrupted = interruptedApplies(run)
         return zip(sets, counts).map {
-            liveDecorated(
-                Self.summary($0, total: $1, interrupted: interrupted, latest: latest), run: run)
+            Self.carriedDecorated(
+                liveDecorated(
+                    Self.summary($0, total: $1, interrupted: interrupted, latest: latest),
+                    run: run), into: carried)
         }
     }
 
@@ -228,21 +233,24 @@ public actor ChangeService {
         let id = request.changeSetId
         let limit = request.limit
         let after = request.after
-        let read = try await db { db -> (ChangeSet, Int, [Change], Apply?)? in
+        let read = try await db { db -> (ChangeSet, Int, [Change], Apply?, RunID?)? in
             guard let set = try db.changeSet(id: id), set.runId == run else { return nil }
             return (
                 set, try db.changeCount(changesetId: id),
                 try db.changes(changesetId: id, after: after, limit: limit + 1),
-                try db.latestApply(runId: run)
+                try db.latestApply(runId: run), try db.carriedInto(runId: run)
             )
         }
-        guard let (set, total, fetched, latest) = read else { throw Self.unknownChangeSet() }
+        guard let (set, total, fetched, latest, carried) = read else {
+            throw Self.unknownChangeSet()
+        }
         let rows = Array(fetched.prefix(limit))
         return ChangeSetPage(
-            summary: liveDecorated(
-                Self.summary(
-                    set, total: total, interrupted: interruptedApplies(run), latest: latest),
-                run: run),
+            summary: Self.carriedDecorated(
+                liveDecorated(
+                    Self.summary(
+                        set, total: total, interrupted: interruptedApplies(run), latest: latest),
+                    run: run), into: carried),
             rows: rows.map {
                 ChangeRow(change: $0, firstSeen: set.stats?.firstSeen?[$0.path])
             },

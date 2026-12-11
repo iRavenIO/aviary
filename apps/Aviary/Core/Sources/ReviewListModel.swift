@@ -9,6 +9,13 @@ import Observation
 // a pending set "Open", as a merge request is.
 public enum ReviewListState: String, Sendable, Equatable, CaseIterable {
     case pending, partial, applied, discarded
+    /// The run was resumed and its undecided changes went on in the new run: shown, not open.
+    case carried
+
+    /// The state of a set as the daemon sent it: a carried set is `carried` whatever its rows.
+    public init(_ summary: ChangeSetSummary) {
+        self = summary.carriedInto != nil ? .carried : ReviewListState(summary.changeSet.state)
+    }
 
     public init(_ state: ChangeSetState) {
         switch state {
@@ -25,6 +32,7 @@ public enum ReviewListState: String, Sendable, Equatable, CaseIterable {
         case .partial: "Partly applied"
         case .applied: "Applied"
         case .discarded: "Discarded"
+        case .carried: "Carried"
         }
     }
 
@@ -168,7 +176,7 @@ public final class ReviewListModel {
                 found.append(
                     ReviewListItem(
                         run: run, changeSetId: latest.changeSet.id, changeCount: latest.total,
-                        state: ReviewListState(latest.changeSet.state),
+                        state: ReviewListState(latest),
                         addedLines: latest.changeSet.stats?.addedLines,
                         removedLines: latest.changeSet.stats?.removedLines,
                         undoableApplyId: latest.undoableApplyId))

@@ -13,6 +13,8 @@ extension ReviewCommand {
         var run: RunSummary
         var files: Int
         var state: ChangeSetState
+        /// The set was carried into the run that resumed this one (migration 11).
+        var carried = false
     }
 
     /// The state as the app's Review page words it (`ReviewListState.title`).
@@ -48,7 +50,10 @@ extension ReviewCommand {
                 let sets = try await connection.changeSets(runId: run.id)
                 let latest = sets.max { $0.changeSet.createdAt < $1.changeSet.createdAt }
                 guard let latest, latest.total > 0 else { continue }
-                rows.append(ListRow(run: run, files: latest.total, state: latest.changeSet.state))
+                rows.append(
+                    ListRow(
+                        run: run, files: latest.total, state: latest.changeSet.state,
+                        carried: latest.carriedInto != nil))
             } catch {
                 // One run that cannot be read must not hide the others, as on the Review page.
                 failed += 1
@@ -79,7 +84,7 @@ extension ReviewCommand {
                 ListSupport.cell(row.run.id, limit: 40),
                 ListSupport.cell(row.run.agentId, limit: 32),
                 ListSupport.cell(row.run.projectId, limit: 40), String(row.files),
-                stateTitle(row.state),
+                row.carried ? "Carried" : stateTitle(row.state),
             ]
         }
         return ListSupport.table([["RUN", "AGENT", "PROJECT", "FILES", "STATE"]] + lines)

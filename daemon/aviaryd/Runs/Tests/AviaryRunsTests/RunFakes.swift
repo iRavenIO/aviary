@@ -781,6 +781,24 @@ final class FakeWorkspaces: RunWorkspaces, Sendable {
         return outcome.withLock { $0 }
     }
 
+    /// Migration 11: the carried builds, the refusal of the next one, and the problem a
+    /// source has; nil means none.
+    let carriedBuilds = Mutex<[WorkspaceCarry]>([])
+    let failCarriedBuild = Mutex<AviaryError?>(nil)
+    let carryProblemText = Mutex<String?>(nil)
+
+    func buildCarriedWorkspace(
+        _ carry: WorkspaceCarry, project: any RunProjectShare, run: RunID, vm: VMID,
+        config: FrozenRunConfig
+    ) async throws(AviaryError) -> RunWorkspaceOutcome {
+        log.add("workspaces.buildCarried")
+        if let error = failCarriedBuild.withLock({ $0 }) { throw error }
+        carriedBuilds.withLock { $0.append(carry) }
+        return try await buildWorkspace(project: project, run: run, vm: vm, config: config)
+    }
+
+    func carryProblem(source: RunID) -> String? { carryProblemText.withLock { $0 } }
+
     /// Ruling L7: the folders the Mac copy watcher gets; empty starts no watcher.
     let macCopy = Mutex<[MacCopyFolder]>([])
     let macCopyAsked = Mutex(0)

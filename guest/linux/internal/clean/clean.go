@@ -15,6 +15,15 @@ import (
 // puts it in the system store under this name (task 15 uses the same name).
 const BuildCAPath = "/usr/local/share/ca-certificates/aviary-build-ca.crt"
 
+// RootGrantPath is the sudoers file the guest agent writes when the person
+// allows root in a run (next version plan, stage R). RootGrantContent is its
+// one fixed line. A saved image must never hold it: Clean removes it, and the
+// session check refuses an image that still has it.
+const (
+	RootGrantPath    = "/etc/sudoers.d/aviary-run"
+	RootGrantContent = AgentUser + " ALL=(ALL) NOPASSWD: ALL\n"
+)
+
 // StatePath is the guest's own state folder, deleted whole (spec 8.4 step 7).
 const StatePath = "/var/lib/aviary"
 
@@ -80,6 +89,24 @@ func (c *Cleaner) Clean(ctx context.Context, projectPath string) (Result, error)
 			if _, err := c.Runner.Run(ctx, "update-ca-certificates", "--fresh"); err != nil {
 				errs = append(errs, fmt.Errorf("update-ca-certificates: %w", err))
 			}
+		}
+	}
+
+	// A root grant of a run never reaches an image: the session file and
+	// every grant "once" beside it (RootGrantPath + "-once-<n>").
+	grants := []string{RootGrantPath}
+	if entries, err := os.ReadDir(c.abs(path.Dir(RootGrantPath))); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), path.Base(RootGrantPath)+"-once-") {
+				grants = append(grants, path.Join(path.Dir(RootGrantPath), e.Name()))
+			}
+		}
+	}
+	for _, g := range grants {
+		if removed, err := c.removeFile(g); err != nil {
+			errs = append(errs, err)
+		} else if removed {
+			res.Removed = append(res.Removed, g)
 		}
 	}
 

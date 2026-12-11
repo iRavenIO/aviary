@@ -16,11 +16,14 @@ struct DiffFileHeader: Equatable {
 struct DiffFileView: View {
     let header: DiffFileHeader
     let diff: FileDiffReply
+    /// Inside the Review column: no header (the section has its own) and no vertical scroll of
+    /// its own, so the column's scroll view is the only one.
+    var embedded = false
     @Environment(\.avStaticLayout) private var staticLayout
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            headerRow
+            if !embedded { headerRow }
             if diff.binary {
                 note(ReviewDiffText.binary(diff))
             } else if let reason = diff.reason, diff.hunks.isEmpty {
@@ -30,7 +33,8 @@ struct DiffFileView: View {
                 hunks
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(
+            maxWidth: .infinity, maxHeight: embedded ? nil : .infinity, alignment: .topLeading)
     }
 
     private var headerRow: some View {
@@ -64,9 +68,16 @@ struct DiffFileView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var hunks: some View {
+    private var hunks: AnyView {
         let width = Self.gutterWidth(diff.hunks)
-        return AvScroll([.vertical, .horizontal]) {
+        if embedded {
+            return AnyView(
+                AvScroll(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) { hunkRows(width: width) }
+                }
+                .accessibilityLabel("Changed lines"))
+        }
+        return AnyView(AvScroll([.vertical, .horizontal]) {
             // A snapshot draws only the lazy rows it has met, so it gets a plain stack.
             if staticLayout {
                 hunkRows(width: width)
@@ -74,7 +85,7 @@ struct DiffFileView: View {
                 LazyVStack(alignment: .leading, spacing: 0) { hunkRows(width: width) }
             }
         }
-        .accessibilityLabel("Changed lines")
+        .accessibilityLabel("Changed lines"))
     }
 
     @ViewBuilder private func hunkRows(width: CGFloat) -> some View {

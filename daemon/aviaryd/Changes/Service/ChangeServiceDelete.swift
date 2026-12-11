@@ -31,6 +31,7 @@ extension ChangeService {
         try await claimAfterCleanup(key)
         defer { release(key) }
         try refuseDeleting(run)
+        try refuseCarryBuild(run)
         let folder = data.runFolder(run).path
         guard !activeFolders.contains(where: { $0.hasPrefix(folder + "/") }) else {
             throw AviaryError(

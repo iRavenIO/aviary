@@ -87,6 +87,42 @@ struct AccessRequestModelTests {
         #expect(model.current?.id == "b")
     }
 
+    /// Stage R, security negative test: `project` is never sent for a root request; the
+    /// request stays and a valid answer still goes.
+    @Test func aRootRequestIsNeverAnsweredProject() async {
+        let client = FakeClient()
+        let root = AccessRequest(
+            id: "r", runId: "r-1", kind: .root, target: AccessRequest.rootTarget,
+            reason: "apt-get install -y jq", source: .agent, raisedAt: 1)
+        client.queue([root])
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        await model.answer(.project)
+        #expect(client.answers.isEmpty)
+        #expect(model.current?.id == "r")
+        #expect(model.errorText != nil)
+        await model.answer(.once)
+        #expect(client.answers.first?.2 == .once)
+    }
+
+    /// Stage R review, S2, security negative test: a cut root command is never answered once;
+    /// session still goes.
+    @Test func aCutRootCommandIsNeverAnsweredOnce() async {
+        let client = FakeClient()
+        let root = AccessRequest(
+            id: "r", runId: "r-1", kind: .root, target: AccessRequest.rootTarget,
+            reason: AccessRequest.cleanReason("/bin/echo " + String(repeating: "x", count: 700)),
+            source: .agent, raisedAt: 1)
+        client.queue([root])
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        await model.answer(.once)
+        #expect(client.answers.isEmpty)
+        #expect(model.current?.id == "r")
+        await model.answer(.session)
+        #expect(client.answers.first?.2 == .session)
+    }
+
     @Test func aFailedAnswerShowsASentenceAndTheNextAskBringsTheRequestBack() async {
         let client = FakeClient()
         client.queue([Self.request("a", raised: 1)])

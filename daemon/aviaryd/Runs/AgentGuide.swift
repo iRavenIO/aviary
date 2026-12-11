@@ -70,12 +70,23 @@ public enum AgentGuide {
         var lines = [
             "# Where you run (Aviary)",
             "",
-            "You run inside a Linux virtual machine that Aviary made for this run. It is yours to",
-            "change, but you have no sudo and no root password: install tools in your home folder",
-            "(for example with pip --user or npm --prefix). When you need a system package, say",
-            "which one; the person adds it to the run's image. Nothing you install reaches the Mac.",
-            "",
         ]
+        if facts.hasRequestCommand {
+            // Stage R: the guest of protocol 9 asks the person for root through `sudo`.
+            lines += [
+                "You run inside a Linux virtual machine that Aviary made for this run. It is yours to",
+                "change. You have no root by default. `sudo <command>` asks the person; when allowed,",
+                "the command runs as root. Nothing you install reaches the Mac.",
+            ]
+        } else {
+            lines += [
+                "You run inside a Linux virtual machine that Aviary made for this run. It is yours to",
+                "change, but you have no sudo and no root password: install tools in your home folder",
+                "(for example with pip --user or npm --prefix). When you need a system package, say",
+                "which one; the person adds it to the run's image. Nothing you install reaches the Mac.",
+            ]
+        }
+        lines.append("")
         if facts.workspaceIsCopy {
             lines.append(
                 "The project is at \(facts.projectPath). It is a copy of the person's project.")

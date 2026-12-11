@@ -52,6 +52,17 @@ public struct WorkspaceBuilder: Sendable {
     public func build(
         project: ShareRoot, share: ShareRoot, run: RunID, vm: VMID
     ) throws -> Outcome {
+        try build(project: project, share: share, run: run, vm: vm) { runFD in
+            try buildInside(project: project, share: share, runFD: runFD)
+        }
+    }
+
+    /// The checks, the run's `baseline` and `staging` folders, and `inside`, which fills them
+    /// and publishes the workspace. A failure removes both folders.
+    func build(
+        project: ShareRoot, share: ShareRoot, run: RunID, vm: VMID,
+        inside: (Int32) throws -> Outcome
+    ) throws -> Outcome {
         guard project.kind == .project, share.kind == .workspace else {
             throw AviaryError(
                 .invalidState, message: "The workspace needs a project root and a share folder.")
@@ -85,7 +96,7 @@ public struct WorkspaceBuilder: Sendable {
             }
         }
         do {
-            return try buildInside(project: project, share: share, runFD: runFD)
+            return try inside(runFD)
         } catch {
             try? DirOps.removeTree(parent: runFD, name: "staging")
             try? DirOps.removeTree(parent: runFD, name: "baseline")
@@ -111,8 +122,17 @@ public struct WorkspaceBuilder: Sendable {
         let excluded = try exclusions.apply(to: stagingFD)
         let git = try GitCleanup().run(on: stagingFD)
 
-        // The last steps: check the share again, then one rename. Nothing is in the share
-        // before this point, and `RENAME_EXCL` refuses to replace anything that is there.
+        try publish(runFD: runFD, share: share)
+        return Outcome(
+            baseline: baseline, workspace: workspace, excluded: excluded, git: git,
+            trackedExcluded: tracked,
+            banner: Self.banner(
+                excluded: excluded, git: git, workspace: workspace, tracked: tracked))
+    }
+
+    /// The last steps: check the share again, then one rename. Nothing is in the share before
+    /// this point, and `RENAME_EXCL` refuses to replace anything that is there.
+    func publish(runFD: Int32, share: ShareRoot) throws {
         try share.verify()
         guard
             renameatx_np(runFD, "staging", share.descriptor, "workspace", UInt32(RENAME_EXCL)) == 0
@@ -123,11 +143,6 @@ public struct WorkspaceBuilder: Sendable {
             }
             throw DirOps.fail("Can't move the workspace into", share.url.path)
         }
-        return Outcome(
-            baseline: baseline, workspace: workspace, excluded: excluded, git: git,
-            trackedExcluded: tracked,
-            banner: Self.banner(
-                excluded: excluded, git: git, workspace: workspace, tracked: tracked))
     }
 
     static func banner(

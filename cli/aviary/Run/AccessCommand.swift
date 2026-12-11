@@ -31,7 +31,8 @@ enum AccessText {
 
     static func safe(_ text: String) -> String { SafeText.clean(text, keepNewlines: false) }
 
-    /// A table of the requests: id, run, kind, target, source, reason.
+    /// A table of the requests: id, run, kind, target, source, reason. For root the reason is
+    /// the command the agent wants to run as root (stage R).
     static func rows(_ requests: [AccessRequest]) -> [String] {
         var rows = [["ID", "RUN", "KIND", "TARGET", "SOURCE", "REASON"]]
         for request in requests {
@@ -106,7 +107,9 @@ extension AccessCommand {
             discussion: """
                 once: allow it for this request only. session: allow it until the run stops. \
                 project: allow it for this project from now on. deny: refuse it. An answer only \
-                ever adds a rule for exactly the host, port or folder of the request.
+                ever adds a rule for exactly the host, port or folder of the request. A root \
+                request asks to run one command as root in the run's VM: once runs that command, \
+                session gives root until the run ends, and project is refused.
                 """)
 
         @Argument(
@@ -144,17 +147,32 @@ extension AccessCommand {
             defer { connection.close() }
             do {
                 let runId: String
+                var found: AccessRequest?
                 if let run {
                     runId = run
+                    if chosen == .project {
+                        found = try await connection.accessRequests(
+                            AccessRequestsRequest(runId: run)
+                        ).first { $0.id == id }
+                    }
                 } else {
                     let open = try await connection.accessRequests(AccessRequestsRequest())
-                    guard let found = open.first(where: { $0.id == id }) else {
+                    guard let match = open.first(where: { $0.id == id }) else {
                         context.printError(
                             RunText.prefix + "no open access request has the id "
                                 + AccessText.safe(id) + ".")
                         return ExitStatus.usage
                     }
-                    runId = found.runId
+                    runId = match.runId
+                    found = match
+                }
+                // Stage R: root is about the run's VM only; the daemon refuses it as well.
+                if let found, !found.answers.contains(chosen) {
+                    context.printError(
+                        RunText.prefix + "a \(found.kind.rawValue) request can't be answered "
+                            + "\(chosen.rawValue). Answer "
+                            + found.answers.map(\.rawValue).joined(separator: ", ") + ".")
+                    return ExitStatus.usage
                 }
                 let done = try await connection.answerAccessRequest(
                     AnswerAccessRequestRequest(runId: runId, id: id, answer: chosen))

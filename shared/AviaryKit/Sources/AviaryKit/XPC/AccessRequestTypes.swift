@@ -8,6 +8,15 @@ public enum AccessRequestKind: String, Codable, Sendable, Equatable, CaseIterabl
     case host
     case port
     case folder
+    /// Root in the run's VM, for one command (stage R). The target is always `rootTarget`; the
+    /// reason is the command text. It is about the VM only, so no project answer is offered.
+    case root
+
+    /// The answers the person may give to a request of this kind, in the order the dialog
+    /// shows them. A root request has no `project` answer (stage R).
+    public var answers: [AccessAnswer] {
+        self == .root ? [.deny, .once, .session] : [.deny, .once, .session, .project]
+    }
 }
 
 /// Who raised the request: the gateway saw a refused name or request, or the agent asked in words.
@@ -28,6 +37,8 @@ public enum AccessAnswer: String, Codable, Sendable, Equatable, CaseIterable {
 public struct AccessRequest: Codable, Sendable, Equatable {
     /// The longest reason, in bytes of UTF-8 (R-C2).
     public static let maxReasonBytes = 500
+    /// The target of every `root` request (stage R).
+    public static let rootTarget = "root"
 
     /// A UUID string.
     public var id: String
@@ -41,10 +52,15 @@ public struct AccessRequest: Codable, Sendable, Equatable {
     public var source: AccessRequestSource
     /// Microseconds since the epoch.
     public var raisedAt: EpochMicroseconds
+    /// Set only for `root` when the guest found that the command runs a shell or interpreter, or
+    /// names a path the agent can change (stage R re-review, R-S1). Nil when not set, so an
+    /// older reply decodes. Read it through `givesFullRoot`.
+    public var fullRoot: Bool?
 
     public init(
         id: String, runId: String, kind: AccessRequestKind, target: String, port: Int? = nil,
-        reason: String? = nil, source: AccessRequestSource, raisedAt: EpochMicroseconds
+        reason: String? = nil, source: AccessRequestSource, raisedAt: EpochMicroseconds,
+        fullRoot: Bool? = nil
     ) {
         self.id = id
         self.runId = runId
@@ -54,27 +70,65 @@ public struct AccessRequest: Codable, Sendable, Equatable {
         self.reason = reason
         self.source = source
         self.raisedAt = raisedAt
+        self.fullRoot = fullRoot
     }
 
-    /// R-C2: control characters and line breaks become spaces, the text is trimmed and cut to
-    /// `maxReasonBytes` bytes without splitting a character. Nil when nothing is left.
+    /// True when allowing this `root` request even once gives the agent full root.
+    public var givesFullRoot: Bool { kind == .root && fullRoot == true }
+
+    /// The end of a reason that had to be cut (stage R review, S2). The guest adds the same mark
+    /// when it cuts, so a cut command is never shown as if it were whole.
+    public static let cutMark = " (cut)"
+
+    /// R-C2: control characters and line breaks become spaces, format characters (bidi
+    /// controls, zero-width characters) become a visible escape such as `\u{202E}` so the text
+    /// cannot be shown in another order than it was sent (stage R review, S2), and the text is
+    /// trimmed. A text over `maxReasonBytes` bytes is cut without splitting a character or an
+    /// escape and ends with `cutMark`. Nil when nothing is left.
     public static func cleanReason(_ text: String?) -> String? {
         guard let text else { return nil }
-        var out = String.UnicodeScalarView()
-        var bytes = 0
+        var pieces: [String] = []
+        var total = 0
         for scalar in text.unicodeScalars {
-            let isControl =
-                scalar.properties.generalCategory == .control
-                || scalar.properties.generalCategory == .lineSeparator
-                || scalar.properties.generalCategory == .paragraphSeparator
-            let kept: Unicode.Scalar = isControl ? " " : scalar
-            let width = String(kept).utf8.count
-            if bytes + width > maxReasonBytes { break }
-            out.append(kept)
-            bytes += width
+            let piece: String
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator:
+                piece = " "
+            case .format:
+                piece = "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
+            default:
+                piece = String(scalar)
+            }
+            pieces.append(piece)
+            total += piece.utf8.count
         }
-        let cleaned = String(out).trimmingCharacters(in: .whitespaces)
+        var cleaned: String
+        if total <= maxReasonBytes {
+            cleaned = pieces.joined()
+        } else {
+            var out = ""
+            var bytes = 0
+            for piece in pieces {
+                let width = piece.utf8.count
+                if bytes + width > maxReasonBytes - cutMark.utf8.count { break }
+                out += piece
+                bytes += width
+            }
+            cleaned = out + cutMark
+        }
+        cleaned = cleaned.trimmingCharacters(in: .whitespaces)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// True when the reason was cut (it ends with `cutMark`). For a `root` request the reason is
+    /// the command the guest rendered, which never ends with the bare mark, so the command is not
+    /// whole and must not be allowed once.
+    public var reasonIsCut: Bool { reason?.hasSuffix(Self.cutMark) ?? false }
+
+    /// The answers the dialog offers for this request: the answers of its kind, without `once`
+    /// for a root command that was cut, since the person did not see all of it.
+    public var answers: [AccessAnswer] {
+        kind == .root && reasonIsCut ? kind.answers.filter { $0 != .once } : kind.answers
     }
 
     /// The same for raw bytes from the guest: invalid UTF-8 becomes U+FFFD before cleaning.

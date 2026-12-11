@@ -85,6 +85,12 @@ public final class AccessRequestModel {
     /// is dropped too; any other failure keeps its sentence and the next ask brings it back.
     public func answer(_ answer: AccessAnswer) async {
         guard let client, let request = current else { return }
+        // Stage R: an answer the dialog does not offer for the kind is never sent.
+        // A cut root command has no once either (stage R review, S2).
+        guard request.answers.contains(answer) else {
+            errorText = "A \(request.kind.rawValue) request can't be answered \(answer.rawValue)."
+            return
+        }
         answering.insert(request.id)
         queue.removeAll { $0.id == request.id }
         defer { answering.remove(request.id) }

@@ -167,7 +167,7 @@ type Agent struct {
 	// accessMu guards accessWaits: the access requests sent to the host that
 	// wait for their accessAnswer, by id (next version plan, task C5).
 	accessMu    sync.Mutex
-	accessWaits map[string]chan bool
+	accessWaits map[string]chan proto.AccessAnswer
 	restored    bool // a restoreState was taken; guarded by mu
 	buildCtx    context.Context
 	buildCancel context.CancelFunc
@@ -217,7 +217,7 @@ func New(cfg Config) (*Agent, error) {
 		power:    make(chan struct{}, 1),
 		bulk:     make(chan *bulkConn, 1),
 
-		accessWaits: map[string]chan bool{},
+		accessWaits: map[string]chan proto.AccessAnswer{},
 	}
 	if a.root == "" {
 		a.root = "/"
@@ -233,7 +233,10 @@ func New(cfg Config) (*Agent, error) {
 		// only a known value, and only when it changed.
 		cfg.Run.OnMode(func(m proto.PermissionMode) { a.reply(m) })
 		// accessRequest is unasked too; the runner waits for the answer.
-		cfg.Run.OnAccessRequest(a.forwardAccess)
+		cfg.Run.OnAccessRequest(func(ctx context.Context, req proto.AccessRequest) (bool, string) {
+			ans := a.forwardAccess(ctx, req)
+			return ans.Allowed, ans.Grant
+		})
 	}
 	if a.steps == nil {
 		a.steps = &provision.Runner{}
@@ -681,14 +684,14 @@ func (a *Agent) collectState(ctx context.Context, m proto.CollectState) {
 }
 
 // forwardAccess sends req to the host and waits for its accessAnswer, until
-// ctx ends. The guest never decides: no answer is false. The wait is
+// ctx ends. The guest never decides: no answer is not allowed. The wait is
 // registered before the request is sent, so an answer cannot come first.
-func (a *Agent) forwardAccess(ctx context.Context, req proto.AccessRequest) bool {
-	ch := make(chan bool, 1)
+func (a *Agent) forwardAccess(ctx context.Context, req proto.AccessRequest) proto.AccessAnswer {
+	ch := make(chan proto.AccessAnswer, 1)
 	a.accessMu.Lock()
 	if _, taken := a.accessWaits[req.ID]; taken {
 		a.accessMu.Unlock()
-		return false
+		return proto.AccessAnswer{ID: req.ID}
 	}
 	a.accessWaits[req.ID] = ch
 	a.accessMu.Unlock()
@@ -700,10 +703,10 @@ func (a *Agent) forwardAccess(ctx context.Context, req proto.AccessRequest) bool
 	a.logf("access request %s: %s %s", req.ID, req.Kind, req.Target)
 	a.reply(req)
 	select {
-	case allowed := <-ch:
-		return allowed
+	case ans := <-ch:
+		return ans
 	case <-ctx.Done():
-		return false
+		return proto.AccessAnswer{ID: req.ID}
 	}
 }
 
@@ -718,5 +721,5 @@ func (a *Agent) answerAccess(m proto.AccessAnswer) {
 		a.logf("access answer %s: no request waits for it, dropped", m.ID)
 		return
 	}
-	ch <- m.Allowed
+	ch <- m
 }

@@ -47,6 +47,9 @@ public struct RunCoordinatorParts: Sendable {
     /// The watcher of the Mac's copy of each active run's folders (ruling L7). Nil: none. It
     /// starts only for a run whose workspaces name folders (`RunWorkspaces.macCopyFolders`).
     public var macCopy: (any RunMacCopyWatching)? = LiveMacCopyWatchers()
+    /// The carry of a resumed run's undecided Changes (migration 11). Nil: such a run is not
+    /// resumed.
+    public var carrier: (any RunChangeCarrying)?
     /// The folder whose `.mcp.json` a run reads for `run.agent.mcp.allow` (amendment C46),
     /// given the project's root. The live value is the root itself; a test points it at a
     /// temporary folder, so the real reader still runs.
@@ -70,12 +73,13 @@ public struct RunCoordinatorParts: Sendable {
             _, _, _ in []
         }
     /// The agent's own access request (next version plan, C6): raised in the daemon's request
-    /// book with `source: agent`, then waited for. True only when the person answered once,
-    /// session or project; every other end (refused, dropped, denied, expired, the run not
-    /// Running) is false. The default allows nothing.
-    public var accessAsk: @Sendable (_ run: RunID, _ request: GuestAccessRequest) async -> Bool = {
-        _, _ in false
-    }
+    /// book with `source: agent`, then waited for. The person's answer once, session or
+    /// project; every other end (refused, dropped, denied, expired, the run not Running) is
+    /// `deny`. The default allows nothing.
+    public var accessAsk:
+        @Sendable (_ run: RunID, _ request: GuestAccessRequest) async -> AccessAnswer = {
+            _, _ in .deny
+        }
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
         config: any RunConfigResolving, agents: any RunAgentCatalog, images: any RunImageSource,
@@ -161,6 +165,20 @@ public protocol RunCleaning: Sendable {
 
 extension RunCleaning {
     public func runEndedWithoutWork(run: RunID) async -> [String] { [] }
+}
+
+/// The carry of the undecided Changes of a run into the run that resumes it (migration 11), as
+/// the coordinator calls it. `ChangeService` of AviaryChanges meets it.
+public protocol RunChangeCarrying: Sendable {
+    /// Marks the change set of `source` carried into `run`; returns how the new workspace follows
+    /// the decisions already made. Throws when `source`'s Changes are no longer undecided.
+    func carry(source: RunID, into run: RunID) async throws(AviaryError) -> WorkspaceCarry
+    /// The workspace of `run` is made from the source's copies: the source may be deleted.
+    func carryBuilt(into run: RunID) async
+    /// Gives the source back its Changes after a workspace build that failed.
+    func releaseCarry(into run: RunID) async
+    /// At the end of `run`: a run that has no change set gives the source back its Changes.
+    func settleCarry(run: RunID) async -> [String]
 }
 
 /// The final checkpoint of a run, as the coordinator calls it (M4 plan rulings H2 to H4, H24,
@@ -385,6 +403,11 @@ public actor RunCoordinator {
         session.pendingDecision = decision
         session.warnings = warnings
         session.resumeArgs = resume?.arguments ?? []
+        if let source = resume?.source,
+            source.changeStatus == .pending || source.changeStatus == .partial
+        {
+            session.carrySource = source.id
+        }
         // Amendment C33: checked again here; a stored value that fails is noted, never passed.
         let model = launch.modelArguments(model: config.agentModel, effort: config.agentEffort)
         session.modelArgs = model.arguments
@@ -1166,6 +1189,11 @@ public actor RunCoordinator {
                 parts.log("Run \(run.id.rawValue): \(text)")
             }
         }
+        if let carrier = parts.carrier {
+            for text in await carrier.settleCarry(run: run.id) {
+                parts.log("Run \(run.id.rawValue): \(text)")
+            }
+        }
         try await parts.records.move(
             run.id, to: .interrupted, startedAt: nil, endedAt: parts.now())
     }
@@ -1287,8 +1315,7 @@ public actor RunCoordinator {
             s.caCertificate = pem
         }
 
-        var workspace = try await parts.workspaces.buildWorkspace(
-            project: project, run: s.id, vm: vm.id, config: s.config)
+        var workspace = try await buildWorkspace(s, project: project, vm: vm.id)
         if !s.config.volumes.isEmpty {
             workspace.volumes = try await parts.workspaces.buildVolumes(
                 s.config.volumes, project: project, mountPath: s.project.path, run: s.id,
@@ -1588,6 +1615,11 @@ public actor RunCoordinator {
         // before the report is made below.
         if s.reachedRunning, s.outputFolder != nil, let checkpoints = parts.checkpoints {
             for text in await checkpoints.makeChangeSet(run: s.id) { note(s, text) }
+        }
+        // Migration 11: a run that took another run's undecided Changes and has no change set
+        // of its own gives them back.
+        if s.carried, let carrier = parts.carrier {
+            for text in await carrier.settleCarry(run: s.id) { note(s, text) }
         }
         // A workspace that could not be moved stays in the VM's folder for the sweep.
         let workLeftInVM = s.reachedRunning && s.workspace != nil && s.outputFolder == nil
@@ -2306,6 +2338,32 @@ extension RunCoordinator {
             && parts.workspaces.agentStates != nil
     }
 
+    /// The run's workspace: from the project, or, for a resume of a run whose Changes are not
+    /// decided, from that run's saved copies, with its change set carried into this run. A build
+    /// that fails gives the source its Changes back.
+    private func buildWorkspace(
+        _ s: RunSession, project: any RunProjectShare, vm: VMID
+    ) async throws(AviaryError) -> RunWorkspaceOutcome {
+        guard let source = s.carrySource else {
+            return try await parts.workspaces.buildWorkspace(
+                project: project, run: s.id, vm: vm, config: s.config)
+        }
+        guard let carrier = parts.carrier else {
+            throw Self.resumeRefused(source, "its changes are not decided yet")
+        }
+        let carry = try await carrier.carry(source: source, into: s.id)
+        do {
+            let workspace = try await parts.workspaces.buildCarriedWorkspace(
+                carry, project: project, run: s.id, vm: vm, config: s.config)
+            s.carried = true
+            await carrier.carryBuilt(into: s.id)
+            return workspace
+        } catch {
+            await carrier.releaseCarry(into: s.id)
+            throw error
+        }
+    }
+
     /// What E81 asks before a run resumes another: the checked arguments and the old run.
     struct ResumePlan {
         var source: Run
@@ -2315,8 +2373,8 @@ extension RunCoordinator {
     /// Checks `request.resumeOf` (ruling E81) and builds the arguments. Nil when the request
     /// does not resume. Refuses with `notFound` for text that is not a run id and for a run
     /// that does not exist, `conflict` for a run of another project or agent, and
-    /// `invalidState` for a run that is live, has undecided changes, or has no agent state to
-    /// resume from.
+    /// `invalidState` for a run that is live, whose changes were carried already or whose
+    /// undecided changes can't be carried, or that has no agent state to resume from.
     fileprivate func resumeCheck(
         _ request: StartRunRequest, project: ProjectRecord, launch: RunAgentLaunch
     ) async throws(AviaryError) -> ResumePlan? {
@@ -2356,8 +2414,18 @@ extension RunCoordinator {
             return .refused("it is still running")
         case .completed, .failed, .interrupted: break
         }
-        if source.changeStatus == .pending || source.changeStatus == .partial {
-            return .refused("its changes are not decided yet")
+        switch source.changeStatus {
+        case .carried:
+            return .refused(
+                "its changes were carried into a later run. Resume that run instead")
+        case .pending, .partial:
+            // Migration 11: the new run goes on from this run's files and takes its undecided
+            // changes, so its saved copies must still be there.
+            guard parts.carrier != nil else { return .refused("its changes are not decided yet") }
+            if let problem = parts.workspaces.carryProblem(source: source.id) {
+                return .refused(problem)
+            }
+        case .none, .applied, .discarded, .direct: break
         }
         guard keepsState(request: request, launch: launch) else {
             return .refused("this run keeps no agent state")
@@ -3114,13 +3182,25 @@ extension RunCoordinator {
         accessInFlight[id] = waiting
         let ask = parts.accessAsk
         Task {
-            let allowed = await ask(id, request)
+            let answer = await ask(id, request)
             // The answer is sent before the id is freed, so a copy of the id that comes
             // meanwhile is still dropped.
             try? await channels.send(
-                .accessAnswer(GuestAccessAnswer(id: answerId, allowed: allowed)))
+                .accessAnswer(Self.guestAnswer(answerId, kind: request.kind, answer)))
             self.accessAnswered(id, answerId)
         }
+    }
+
+    /// The frame of `answer` to the guest's request `answerId` of `kind`. Only an allowed root
+    /// request carries a grant (stage R): `once` for this one command, `session` until the run
+    /// ends. The dialog offers no `project` for root; were it ever given, it counts as session.
+    static func guestAnswer(_ answerId: String, kind: AccessRequestKind, _ answer: AccessAnswer)
+        -> GuestAccessAnswer
+    {
+        let allowed = answer != .deny
+        var grant: GuestAccessGrant?
+        if kind == .root, allowed { grant = answer == .once ? .once : .session }
+        return GuestAccessAnswer(id: answerId, allowed: allowed, grant: grant)
     }
 
     private func accessAnswered(_ id: RunID, _ answerId: String) {

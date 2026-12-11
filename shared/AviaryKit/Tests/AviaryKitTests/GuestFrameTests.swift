@@ -1066,6 +1066,67 @@ enum GuestFixtures {
         }
     }
 
+    /// Stage R: a root request decodes, and an allowed answer may carry its grant as an
+    /// optional field; an answer without it keeps the protocol 9 form.
+    @Test func aRootRequestAndTheGrantRoundTrip() throws {
+        let root = GuestControlMessage.accessRequest(
+            GuestAccessRequest(
+                id: "r-1", kind: .root, target: "root", port: 0, reason: "apt-get install -y jq"))
+        #expect(try guest(String(decoding: try root.payload(), as: UTF8.self)) == root)
+        for grant in GuestAccessGrant.allCases {
+            let message = HostControlMessage.accessAnswer(
+                GuestAccessAnswer(id: "r-1", allowed: true, grant: grant))
+            let golden =
+                "{\"allowed\":true,\"grant\":\"\(grant.rawValue)\",\"id\":\"r-1\","
+                + "\"type\":\"accessAnswer\"}"
+            #expect(String(decoding: try message.payload(), as: UTF8.self) == golden)
+            #expect(try host(golden) == message)
+        }
+    }
+
+    /// Security negative test: a grant is never sent on a deny, and an unknown grant is refused.
+    @Test func aBadGrantIsRefused() throws {
+        let denied = HostControlMessage.accessAnswer(
+            GuestAccessAnswer(id: "r-1", allowed: false, grant: .session))
+        #expect(throws: AviaryError.self) { try denied.payload() }
+        for json in [
+            "{\"type\":\"accessAnswer\",\"id\":\"a\",\"allowed\":true,\"grant\":\"forever\"}",
+            "{\"type\":\"accessAnswer\",\"id\":\"a\",\"allowed\":true,\"grant\":1}",
+            "{\"type\":\"accessAnswer\",\"id\":\"a\",\"allowed\":false,\"grant\":\"once\"}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") { try host(json) }
+        }
+    }
+
+    /// Stage R re-review, R-S1: `fullRoot` is an optional member of a root request, sent only
+    /// when true, and the same bytes as the guest's encoder.
+    @Test func theFullRootFlagRoundTrips() throws {
+        let golden =
+            "{\"fullRoot\":true,\"id\":\"r-1\",\"kind\":\"root\",\"port\":0,"
+            + "\"reason\":\"/usr/bin/bash build.sh\",\"target\":\"root\",\"type\":\"accessRequest\"}"
+        let message = GuestControlMessage.accessRequest(
+            GuestAccessRequest(
+                id: "r-1", kind: .root, target: "root", port: 0, reason: "/usr/bin/bash build.sh",
+                fullRoot: true))
+        #expect(String(decoding: try message.payload(), as: UTF8.self) == golden)
+        #expect(try guest(golden) == message)
+        let plain = GuestControlMessage.accessRequest(
+            GuestAccessRequest(id: "r-1", kind: .root, target: "root", port: 0, reason: "x"))
+        #expect(!String(decoding: try plain.payload(), as: UTF8.self).contains("fullRoot"))
+    }
+
+    /// Security negative test: `fullRoot` on another kind, or not a boolean, is refused.
+    @Test func aBadFullRootFlagIsRefused() throws {
+        for json in [
+            "{\"type\":\"accessRequest\",\"id\":\"a\",\"kind\":\"host\",\"target\":\"example.com\","
+                + "\"port\":0,\"reason\":\"\",\"fullRoot\":true}",
+            "{\"type\":\"accessRequest\",\"id\":\"a\",\"kind\":\"root\",\"target\":\"root\","
+                + "\"port\":0,\"reason\":\"\",\"fullRoot\":\"yes\"}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") { try guest(json) }
+        }
+    }
+
     /// Security negative test: the guest is run by the agent. A frame over a limit or with a
     /// field the schema does not take is refused on decode.
     @Test func aBadOrOversizedAccessRequestIsRefused() throws {

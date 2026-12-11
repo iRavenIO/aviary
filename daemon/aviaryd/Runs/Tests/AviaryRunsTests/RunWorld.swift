@@ -61,7 +61,8 @@ final class World: Sendable {
             )
         )? = nil,
         memoryOffer: (@Sendable (RunID, String, String) async -> [String])? = nil,
-        accessAsk: (@Sendable (RunID, GuestAccessRequest) async -> Bool)? = nil
+        accessAsk: (@Sendable (RunID, GuestAccessRequest) async -> AccessAnswer)? = nil,
+        carrier: (any RunChangeCarrying)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -110,6 +111,8 @@ final class World: Sendable {
         if let memoryOffer { parts.memoryOffer = memoryOffer }
         // Next version plan, C6: the agent's access requests.
         if let accessAsk { parts.accessAsk = accessAsk }
+        // Migration 11: the carry of a resumed run's undecided Changes.
+        parts.carrier = carrier
         coordinator = RunCoordinator(parts: parts)
     }
 

@@ -70,6 +70,23 @@ import Testing
         #expect(!text.contains("say which host and why"))
     }
 
+    /// Stage R: a guest of protocol 9 asks the person for root through `sudo`; an older guest
+    /// keeps the no-sudo sentences.
+    @Test func rootOnRequestReplacesTheNoSudoSentences() {
+        var facts = Self.facts()
+        facts.hasRequestCommand = true
+        let asking = AgentGuide.text(facts).replacingOccurrences(of: "\n", with: " ")
+        #expect(
+            asking.contains(
+                "You have no root by default. `sudo <command>` asks the person; when allowed, "
+                    + "the command runs as root."))
+        #expect(!asking.contains("no sudo"))
+        #expect(asking.contains("Nothing you install reaches the Mac."))
+        let older = AgentGuide.text(Self.facts()).replacingOccurrences(of: "\n", with: " ")
+        #expect(older.contains("you have no sudo and no root password"))
+        #expect(!older.contains("`sudo <command>`"))
+    }
+
     @Test func portsAndFurtherFoldersAppear() {
         let text = AgentGuide.text(Self.facts(ports: [3000, 5173], folders: ["/ref/a", "/ref/b"]))
         #expect(text.contains("/ref/a is a further folder of the person, read-only."))

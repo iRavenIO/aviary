@@ -33,6 +33,16 @@ enum AccessRule {
     /// The start of the id of every rule an answer adds.
     static let idPrefix = "access-"
 
+    /// The error of an answer the dialog does not offer for `request` (stage R: `project` for
+    /// root, and `once` for a cut root command, re-review R-N3).
+    static func notOffered(_ answer: AccessAnswer, for request: AccessRequest) -> AviaryError {
+        AviaryError(
+            .invalidState,
+            message:
+                "A \(request.kind.rawValue) request can't be answered \(answer.rawValue). Answer "
+                + request.answers.map(\.rawValue).joined(separator: ", ") + ".")
+    }
+
     /// A new rule id: `access-` and 12 lowercase hex digits.
     static func newID() -> String {
         let hex = UUID().uuidString.lowercased().filter(\.isHexDigit)
@@ -182,6 +192,14 @@ final class AccessAnswers: Sendable {
             throw AviaryError(
                 .invalidState,
                 message: "The run \(request.runId) is not Running, so nothing was allowed.")
+        }
+        if request.kind == .root {
+            // Stage R: root is about the VM only. No gateway rule; the guest acts on the grant.
+            guard request.answers.contains(answer) else {
+                throw AccessRule.notOffered(answer, for: request)
+            }
+            events.line("run \(request.runId) access \(answer.rawValue): root in the VM")
+            return nil
         }
         let id = AccessRule.newID()
         let rule = try AccessRule.rule(for: request, id: id)
@@ -362,6 +380,13 @@ final class LiveAccessRequests: AccessRequestServing {
     func answer(run: RunID, id: String, answer: AccessAnswer) async throws(AviaryError)
         -> AccessRequest?
     {
+        // Stage R: an answer the dialog does not offer for the kind is refused, and the request
+        // stays open for a valid answer.
+        if let asked = book.open(run: run.rawValue).first(where: { $0.id == id }),
+            !asked.answers.contains(answer)
+        {
+            throw AccessRule.notOffered(answer, for: asked)
+        }
         // A rule needs a Running run; the request stays open when the run is not.
         var live: Run?
         if answer != .deny {
@@ -403,6 +428,9 @@ final class LiveAccessRequests: AccessRequestServing {
             await events.write(kept, .raised)
         case .dropped:
             if firstDrop(run: request.runId) { await events.write(request, .dropped) }
+        case .granted(let kept):
+            // Stage R: root for the rest of the run; still an event (R-C7), with no dialog.
+            await events.write(kept, .answered, answer: .session)
         case .already, .refused, .allowed:
             break
         }
@@ -466,17 +494,24 @@ final class LiveAccessRequests: AccessRequestServing {
                 target: host, port: port, source: .gateway, raisedAt: Date().epochMicroseconds))
     }
 
+    /// `answerForAgent`, true only when the person allowed it.
+    func askForAgent(run: RunID, _ asked: GuestAccessRequest) async -> Bool {
+        await answerForAgent(run: run, asked) != .deny
+    }
+
     /// The agent's own request, from the guest's `accessRequest` frame (task C6). The book gets
     /// a request id made here, never the guest's: the guest's id only addresses the answer.
-    /// The reason is cleaned (R-C2) and the target is checked by the book (R-C1, R-C3). True
-    /// only when the person answered once, session or project. A refusal, a drop, a deny, an
-    /// expiry and a run that is not Running with a gateway are false.
-    func askForAgent(run: RunID, _ asked: GuestAccessRequest) async -> Bool {
+    /// The reason is cleaned (R-C2) and the target is checked by the book (R-C1, R-C3). The
+    /// person's answer once, session or project; `session` for a target allowed a moment ago
+    /// and for root granted for the session (stage R). A refusal, a drop, a deny, an expiry and
+    /// a run that is not Running with a gateway are `deny`.
+    func answerForAgent(run: RunID, _ asked: GuestAccessRequest) async -> AccessAnswer {
         let request = AccessRequest(
             id: UUID().uuidString.lowercased(), runId: run.rawValue, kind: asked.kind,
             target: asked.target, port: asked.port == 0 ? nil : asked.port,
             reason: AccessRequest.cleanReason(asked.reason), source: .agent,
-            raisedAt: Date().epochMicroseconds)
+            raisedAt: Date().epochMicroseconds,
+            fullRoot: asked.kind == .root && asked.fullRoot ? true : nil)
         let id: String
         switch await raise(request) {
         case .open(let kept):
@@ -485,22 +520,20 @@ final class LiveAccessRequests: AccessRequestServing {
         where kept.source == .gateway && (kept.port ?? 443) == (request.port ?? 443):
             // The gateway raised the same host and port first; the agent waits for that answer.
             id = kept.id
-        case .allowed:
-            // The rule for exactly this target was added a moment ago and is in place.
-            return true
+        case .allowed, .granted:
+            // The rule for exactly this target was added a moment ago and is in place, or the
+            // person gave root for the session (stage R).
+            return .session
         case .refused(let why):
             events.line(
                 "run \(run.rawValue) access refused: \(request.kind.rawValue) from agent: \(why)")
-            return false
+            return .deny
         case .already, .dropped, nil:
             // An agent request of the same target already waits for the person, the run is
             // over a bound, or it is not Running.
-            return false
+            return .deny
         }
-        switch await book.wait(run: run.rawValue, id: id) {
-        case .once, .session, .project: return true
-        case .deny: return false
-        }
+        return await book.wait(run: run.rawValue, id: id)
     }
 
     /// The run stopped: its open requests end as `deny` (R-C5) with their events, and its

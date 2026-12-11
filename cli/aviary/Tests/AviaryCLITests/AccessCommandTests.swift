@@ -81,6 +81,35 @@ extension RunWorld {
         #expect(world.daemon.access.withLock { $0.asked.isEmpty })
     }
 
+    static func root(_ id: String, run: String = "run_1") -> AccessRequest {
+        AccessRequest(
+            id: id, runId: run, kind: .root, target: AccessRequest.rootTarget,
+            reason: "apt-get install -y jq", source: .agent, raisedAt: 1)
+    }
+
+    /// Stage R: the list shows the kind root and the command.
+    @Test func listShowsARootRequestWithItsCommand() async throws {
+        let world = try RunWorld()
+        world.daemon.access.withLock { $0.open = [Self.root("req-r")] }
+        #expect(try await world.access(["list"]) == 0)
+        let row = try #require(world.stdout.split(separator: "\n").first { $0.contains("req-r") })
+        #expect(row.contains(" root "))
+        #expect(row.contains("\"apt-get install -y jq\""))
+    }
+
+    /// Stage R, security negative test: `project` on a root request is refused before it is
+    /// sent, with or without `--run`.
+    @Test(arguments: [[String](), ["--run", "run_1"]])
+    func projectOnARootRequestIsRefused(_ extra: [String]) async throws {
+        let world = try RunWorld()
+        world.daemon.access.withLock { $0.open = [Self.root("req-r")] }
+        #expect(try await world.access(["answer", "req-r", "project"] + extra) == 64)
+        #expect(world.stderr.contains("a root request can't be answered project"))
+        #expect(world.daemon.access.withLock { $0.answers.isEmpty })
+        #expect(try await world.access(["answer", "req-r", "once"] + extra) == 0)
+        #expect(world.daemon.access.withLock { $0.answers.map(\.answer) } == [.once])
+    }
+
     @Test func anUnknownRequestIsNotFound() async throws {
         let world = try RunWorld()
         #expect(try await world.access(["answer", "nope", "once"]) == 64)

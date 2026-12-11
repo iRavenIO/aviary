@@ -266,6 +266,12 @@ func FuzzControl(f *testing.F) {
 		`{"type":"accessRequest","id":"a","kind":"host","target":"a\nb","port":65536,"reason":"\u2028"}`,
 		`{"type":"accessAnswer","id":"0123456789abcdef0123456789abcdef","allowed":true}`,
 		`{"type":"accessAnswer","id":"a","allowed":false}`, `{"type":"accessAnswer","id":"a b","allowed":1}`,
+		`{"type":"accessRequest","id":"a","kind":"root","target":"root","port":0,"reason":"apt-get install jq"}`,
+		`{"type":"accessRequest","id":"a","kind":"root","target":"admin","port":0,"reason":""}`,
+		`{"type":"accessRequest","id":"a","kind":"root-release","target":"root","port":0,"reason":""}`,
+		`{"type":"accessAnswer","id":"a","allowed":true,"grant":"session"}`,
+		`{"type":"accessAnswer","id":"a","allowed":true,"grant":"once"}`,
+		`{"type":"accessAnswer","id":"a","allowed":true,"grant":"always"}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -316,6 +322,8 @@ func FuzzAccessLine(f *testing.F) {
 		`{"kind":"host","target":"a\u0000b"}`, `{"kind":"host","target":"a\nb"}`,
 		`{"kind":"host","target":"a","target":"b"}`, `{"kind":"host","target":"a","reason":"\u0085\ud800"}`,
 		`{"kind":"nope","target":"a"}`, `{"kind":"host","target":"a","port":-1}`, `[]`, `{`,
+		`{"kind":"root","target":"root","reason":"apt-get install -y jq"}`, `{"kind":"root","target":"x"}`,
+		`{"kind":"root-release","target":"root"}`, `{"kind":"root-release","target":"root","port":1}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -326,6 +334,13 @@ func FuzzAccessLine(f *testing.F) {
 		}
 		if !json.Valid(line) {
 			t.Fatalf("accepted what encoding/json calls invalid: %q", line)
+		}
+		if a.Kind == AccessKindRootRelease {
+			// A local line only, never a frame.
+			if a.Target != AccessTargetRoot || a.Port != 0 {
+				t.Fatalf("accepted a release with target %q port %d", a.Target, a.Port)
+			}
+			return
 		}
 		m := AccessRequest{ID: "a", Kind: a.Kind, Target: a.Target, Port: a.Port, Reason: a.Reason}
 		if err := m.Validate(); err != nil {

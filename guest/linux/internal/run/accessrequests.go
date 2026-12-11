@@ -47,6 +47,7 @@ const (
 
 // accessRequests is the open access socket of one agent.
 type accessRequests struct {
+	roots    *rootGrants
 	ln       *net.UnixListener
 	path     string
 	wait     time.Duration
@@ -59,10 +60,14 @@ type accessRequests struct {
 	done     chan struct{}
 }
 
-// OnAccessRequest sets the function that forwards a request to the host and
-// returns its answer: true for allowed. ctx ends when the wait is over or the
-// socket closes; the function then returns false.
-func (r *Runner) OnAccessRequest(f func(ctx context.Context, req proto.AccessRequest) bool) {
+// AccessFunc forwards a request to the host and returns its answer: allowed,
+// and for a request of kind root the grant (proto.AccessGrantOnce,
+// proto.AccessGrantSession or empty for once). ctx ends when the wait is over
+// or the socket closes; the function then returns false.
+type AccessFunc func(ctx context.Context, req proto.AccessRequest) (allowed bool, grant string)
+
+// OnAccessRequest sets the function that forwards a request to the host.
+func (r *Runner) OnAccessRequest(f AccessFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.onAccess = f
@@ -86,6 +91,7 @@ func (r *Runner) openAccessRequests(uid, gid int) {
 		path:     path,
 		wait:     r.cfg.AccessWait,
 		readWait: r.cfg.AccessReadWait,
+		roots:    newRootGrants(r.cfg),
 		slots:    make(chan struct{}, AccessConnections),
 		done:     make(chan struct{}),
 	}
@@ -95,6 +101,7 @@ func (r *Runner) openAccessRequests(uid, gid int) {
 	if a.readWait <= 0 {
 		a.readWait = DefaultAccessReadWait
 	}
+	a.roots.agentUID, a.roots.agentGID = uint32(uid), uint32(gid)
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	r.mu.Lock()
 	if r.access != nil || r.st == stateEnded {
@@ -102,6 +109,7 @@ func (r *Runner) openAccessRequests(uid, gid int) {
 		a.cancel()
 		_ = ln.Close()
 		_ = os.Remove(path)
+		a.roots.end()
 		return
 	}
 	r.access = a
@@ -200,12 +208,40 @@ func (r *Runner) serveAccess(a *accessRequests, conn *net.UnixConn) {
 		writeAccessAnswer(conn, false)
 		return
 	}
+	// root-release stays in the guest: it only takes rights away. With a
+	// command it ends the grant of that command, without one every grant
+	// "once"; a command that does not check ends none.
+	if req.Kind == proto.AccessKindRootRelease {
+		if req.Argv == nil {
+			a.roots.release(nil)
+		} else if cmd, err := a.roots.command(req.Argv); err == nil {
+			a.roots.release(cmd)
+		}
+		writeAccessAnswer(conn, true)
+		return
+	}
+	var cmd *rootCommand
+	if req.Kind == proto.AccessKindRoot {
+		if a.roots.path == "" {
+			r.cfg.Log("access request refused: root grants are off")
+			writeAccessAnswer(conn, false)
+			return
+		}
+		// The person sees the command the guest rendered from the list,
+		// never the agent's own words (review B1, S2).
+		if cmd, err = a.roots.command(req.Argv); err != nil {
+			r.cfg.Log("access request refused: %v", err)
+			writeAccessAnswer(conn, false)
+			return
+		}
+		req.Reason = cmd.shown
+	}
 	id, err := accessID()
 	if err != nil {
 		writeAccessAnswer(conn, false)
 		return
 	}
-	msg := proto.AccessRequest{ID: id, Kind: req.Kind, Target: req.Target, Port: req.Port, Reason: req.Reason}
+	msg := proto.AccessRequest{ID: id, Kind: req.Kind, Target: req.Target, Port: req.Port, Reason: req.Reason, FullRoot: cmd != nil && cmd.full}
 	if msg.Validate() != nil {
 		writeAccessAnswer(conn, false)
 		return
@@ -213,11 +249,18 @@ func (r *Runner) serveAccess(a *accessRequests, conn *net.UnixConn) {
 	r.mu.Lock()
 	f := r.onAccess
 	r.mu.Unlock()
-	allowed := false
+	allowed, grant := false, ""
 	if f != nil {
 		ctx, cancel := context.WithTimeout(a.ctx, a.wait)
-		allowed = f(ctx, msg)
+		allowed, grant = f(ctx, msg)
 		cancel()
+	}
+	// The file is in place before the front hears "allowed".
+	if allowed && msg.Kind == proto.AccessKindRoot {
+		if err := a.roots.grant(grant, cmd); err != nil {
+			r.cfg.Log("root grant failed: %v", err)
+			allowed = false
+		}
 	}
 	writeAccessAnswer(conn, allowed)
 }
@@ -275,4 +318,6 @@ func (a *accessRequests) close() {
 	})
 	<-a.done
 	a.conns.Wait()
+	// No connection is left, so no grant can follow this.
+	a.roots.end()
 }

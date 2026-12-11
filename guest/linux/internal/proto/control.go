@@ -1,9 +1,11 @@
 package proto
 
 import (
+	"fmt"
 	"io"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -615,15 +617,23 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 		f := newFields(members, typ, "mode")
 		m, err = PermissionMode{Mode: f.string("mode")}, f.err
 	case "accessRequest":
-		f := newFields(members, typ, "id", "kind", "target", "port", "reason")
-		m = AccessRequest{
+		keys := []string{"id", "kind", "target", "port", "reason"}
+		_, full := members["fullRoot"]
+		if full {
+			keys = append(keys, "fullRoot")
+		}
+		f := newFields(members, typ, keys...)
+		req := AccessRequest{
 			ID:     f.string("id"),
 			Kind:   f.string("kind"),
 			Target: f.string("target"),
 			Port:   f.integer("port"),
 			Reason: f.string("reason"),
 		}
-		err = f.err
+		if full {
+			req.FullRoot = f.boolean("fullRoot")
+		}
+		m, err = req, f.err
 	case "flushed":
 		f := newFields(members, typ, "token", "frozen", "synced")
 		m = Flushed{Token: f.string("token"), Frozen: f.integer("frozen"), Synced: f.boolean("synced")}
@@ -714,8 +724,21 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 	case "collectState":
 		m, err = CollectState{}, newFields(members, typ).err
 	case "accessAnswer":
-		f := newFields(members, typ, "id", "allowed")
-		m, err = AccessAnswer{ID: f.string("id"), Allowed: f.boolean("allowed")}, f.err
+		// grant is optional: a host before stage R leaves it out.
+		keys := []string{"id", "allowed"}
+		if _, ok := members["grant"]; ok {
+			keys = append(keys, "grant")
+		}
+		f := newFields(members, typ, keys...)
+		ans := AccessAnswer{ID: f.string("id"), Allowed: f.boolean("allowed")}
+		if len(keys) == 3 {
+			ans.Grant = f.string("grant")
+			if f.err == nil && ans.Grant == "" {
+				// Present means one of the grants; only absent means once.
+				f.err = refuse(typ, "%q is empty", "grant")
+			}
+		}
+		m, err = ans, f.err
 	default:
 		return nil, unknownType(typ, contextHostControl)
 	}
@@ -1129,7 +1152,24 @@ func cleanComponents(s string) bool {
 // checks it again (rules R-C1 to R-C3).
 
 // AccessKinds are the kinds an access request may have.
-var AccessKinds = []string{"host", "port", "folder"}
+var AccessKinds = []string{"host", "port", "folder", AccessKindRoot}
+
+// Root on request (next version plan, stage R).
+const (
+	// AccessKindRoot asks for root in the run's VM. Its target is always
+	// AccessTargetRoot and it has no port.
+	AccessKindRoot = "root"
+	// AccessTargetRoot is the one target of AccessKindRoot.
+	AccessTargetRoot = "root"
+	// AccessKindRootRelease is a line of the access socket only, never a
+	// frame: the sudo front gives back a grant of AccessGrantOnce when its
+	// command ends. Its target is AccessTargetRoot.
+	AccessKindRootRelease = "root-release"
+	// AccessGrantOnce and AccessGrantSession are the grants an allowed
+	// AccessAnswer may carry. A missing grant counts as AccessGrantOnce.
+	AccessGrantOnce    = "once"
+	AccessGrantSession = "session"
+)
 
 // IsAccessKind reports whether s is one of AccessKinds.
 func IsAccessKind(s string) bool { return slices.Contains(AccessKinds, s) }
@@ -1150,6 +1190,11 @@ type AccessRequest struct {
 	Port int64
 	// Reason is the agent's text, cleaned by CleanAccessReason; may be empty.
 	Reason string
+	// FullRoot is set only for AccessKindRoot (stage R re-review, R-S1): the
+	// command runs a shell or interpreter, or names a path the agent's user
+	// can change, so allowing it even once gives the agent full root. It is
+	// an optional member, sent only when true.
+	FullRoot bool
 }
 
 // AccessAnswer goes from the host to the guest: the answer to the
@@ -1157,6 +1202,9 @@ type AccessRequest struct {
 type AccessAnswer struct {
 	ID      string
 	Allowed bool
+	// Grant is AccessGrantOnce, AccessGrantSession or empty (once). The
+	// guest reads it only for an allowed request of AccessKindRoot.
+	Grant string
 }
 
 func (AccessRequest) Type() string  { return "accessRequest" }
@@ -1165,20 +1213,28 @@ func (AccessAnswer) Type() string   { return "accessAnswer" }
 func (AccessAnswer) hostControl()   {}
 
 func (m AccessRequest) members() map[string]value {
-	return map[string]value{
+	v := map[string]value{
 		"id":     stringValue(m.ID),
 		"kind":   stringValue(m.Kind),
 		"target": stringValue(m.Target),
 		"port":   intValue(m.Port),
 		"reason": stringValue(m.Reason),
 	}
+	if m.FullRoot {
+		v["fullRoot"] = value{kind: kindBool, b: true}
+	}
+	return v
 }
 
 func (m AccessAnswer) members() map[string]value {
-	return map[string]value{
+	v := map[string]value{
 		"id":      stringValue(m.ID),
 		"allowed": {kind: kindBool, b: m.Allowed},
 	}
+	if m.Grant != "" {
+		v["grant"] = stringValue(m.Grant)
+	}
+	return v
 }
 
 // Validate refuses an unknown kind, a target that is empty, too long or holds
@@ -1192,13 +1248,44 @@ func (m AccessRequest) Validate() error {
 		c.str(m.Target, "target", singleLine, AccessTargetBytes, false),
 		c.integer(m.Port, "port", 0, AccessPortMax),
 		c.str(m.Reason, "reason", singleLine, AccessReasonBytes, true),
+		c.rootTarget(m.Kind, m.Target, m.Port),
+		c.fullRoot(m.Kind, m.FullRoot),
 	)
 }
 
-// Validate refuses an id that is not an identifier.
+// fullRoot refuses FullRoot on a request that is not for root.
+func (c check) fullRoot(kind string, full bool) error {
+	if full && kind != AccessKindRoot {
+		return refuse(c.context, "a %s request has no %q", kind, "fullRoot")
+	}
+	return nil
+}
+
+// rootTarget refuses a request for root whose target is not AccessTargetRoot
+// or that names a port.
+func (c check) rootTarget(kind, target string, port int64) error {
+	if kind != AccessKindRoot && kind != AccessKindRootRelease {
+		return nil
+	}
+	if err := c.literal(target, "target", AccessTargetRoot); err != nil {
+		return err
+	}
+	if port != 0 {
+		return refuse(c.context, "a %s request has no port", kind)
+	}
+	return nil
+}
+
+// Validate refuses an id that is not an identifier and an unknown grant.
 func (m AccessAnswer) Validate() error {
 	c := newCheck(contextHostControl, m)
-	return c.str(m.ID, "id", identifier, IdentifierBytes, false)
+	if err := c.str(m.ID, "id", identifier, IdentifierBytes, false); err != nil {
+		return err
+	}
+	if m.Grant == "" {
+		return nil
+	}
+	return c.choice(m.Grant, "grant", AccessGrantOnce, AccessGrantSession)
 }
 
 // AccessLine is the one line a client writes to the access socket:
@@ -1209,7 +1296,18 @@ type AccessLine struct {
 	Target string
 	Port   int64
 	Reason string
+	// Argv is the command of a request of AccessKindRoot (required) or
+	// AccessKindRootRelease (optional), as a list, so argument borders are
+	// kept. The guest renders the text shown to the person from it.
+	Argv []string
 }
+
+// AccessArgvEntries bounds argv in an access line.
+const AccessArgvEntries = 64
+
+// AccessReasonCutMark ends a reason that CleanAccessReason had to cut, so the
+// person sees that the text is not whole.
+const AccessReasonCutMark = " (cut)"
 
 // DecodeAccessLine reads one line of the access socket with the strict
 // reader of the protocol: one JSON object, no unknown or duplicate member, a
@@ -1228,7 +1326,7 @@ func DecodeAccessLine(line []byte) (AccessLine, error) {
 		return AccessLine{}, refuse(contextAccessLine, "the line is %s, not an object", v.kind)
 	}
 	keys := []string{"kind", "target"}
-	for _, optional := range []string{"port", "reason"} {
+	for _, optional := range []string{"port", "reason", "argv"} {
 		if _, ok := v.obj[optional]; ok {
 			keys = append(keys, optional)
 		}
@@ -1241,14 +1339,32 @@ func DecodeAccessLine(line []byte) (AccessLine, error) {
 	if slices.Contains(keys, "reason") {
 		a.Reason = CleanAccessReason(f.string("reason"))
 	}
+	if slices.Contains(keys, "argv") {
+		a.Argv = []string{}
+		for _, e := range f.array("argv", AccessArgvEntries) {
+			if e.kind != kindString {
+				return AccessLine{}, refuse(contextAccessLine, "%q holds %s, not a string", "argv", e.kind)
+			}
+			a.Argv = append(a.Argv, e.s)
+		}
+	}
 	if f.err != nil {
 		return AccessLine{}, f.err
 	}
+	// Stage R: a request for root names its command as a list; no other
+	// kind has one.
+	switch {
+	case a.Kind == AccessKindRoot && len(a.Argv) == 0:
+		return AccessLine{}, refuse(contextAccessLine, "a %s request needs %q", a.Kind, "argv")
+	case a.Kind != AccessKindRoot && a.Kind != AccessKindRootRelease && a.Argv != nil:
+		return AccessLine{}, refuse(contextAccessLine, "a %s request has no %q", a.Kind, "argv")
+	}
 	c := check{context: contextAccessLine}
 	if err := firstError(
-		c.choice(a.Kind, "kind", AccessKinds...),
+		c.choice(a.Kind, "kind", append(slices.Clone(AccessKinds), AccessKindRootRelease)...),
 		c.str(a.Target, "target", singleLine, AccessTargetBytes, false),
 		c.integer(a.Port, "port", 0, AccessPortMax),
+		c.rootTarget(a.Kind, a.Target, a.Port),
 	); err != nil {
 		return AccessLine{}, err
 	}
@@ -1256,23 +1372,37 @@ func DecodeAccessLine(line []byte) (AccessLine, error) {
 }
 
 // CleanAccessReason applies rule R-C2: every control character and line
-// break (C0, C1, DEL, U+2028, U+2029) becomes a space, an invalid byte
-// becomes U+FFFD, and the text is cut to AccessReasonBytes of valid UTF-8.
+// break (C0, C1, DEL, U+2028, U+2029) becomes a space, a format character
+// (bidi controls, zero-width characters) becomes a visible escape such as
+// \u{202E}, so the text cannot be shown in another order than its bytes, and
+// an invalid byte becomes U+FFFD. A text longer than AccessReasonBytes is cut,
+// without splitting a character or an escape, and ends with
+// AccessReasonCutMark; the result is at most AccessReasonBytes.
 func CleanAccessReason(s string) string {
-	var b strings.Builder
+	var pieces []string
+	total := 0
 	for _, r := range s {
+		var p string
 		switch {
 		case r < 0x20 || (r >= 0x7F && r <= 0x9F) || r == 0x2028 || r == 0x2029:
-			r = ' '
+			p = " "
+		case unicode.Is(unicode.Cf, r):
+			p = fmt.Sprintf("\\u{%X}", r)
+		default:
+			p = string(r) // an invalid byte is utf8.RuneError here
 		}
-		n := utf8.RuneLen(r)
-		if n < 0 {
-			r, n = utf8.RuneError, utf8.RuneLen(utf8.RuneError)
-		}
-		if b.Len()+n > AccessReasonBytes {
+		pieces = append(pieces, p)
+		total += len(p)
+	}
+	if total <= AccessReasonBytes {
+		return strings.Join(pieces, "")
+	}
+	var b strings.Builder
+	for _, p := range pieces {
+		if b.Len()+len(p) > AccessReasonBytes-len(AccessReasonCutMark) {
 			break
 		}
-		b.WriteRune(r)
+		b.WriteString(p)
 	}
-	return b.String()
+	return b.String() + AccessReasonCutMark
 }

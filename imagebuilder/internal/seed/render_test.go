@@ -23,7 +23,7 @@ const templatesDir = "../../templates"
 // The packages of spec 8.3 step 5 without mise (plan Q6).
 var basePackages = []string{
 	"git", "build-essential", "curl", "ca-certificates", "python3", "python3-venv",
-	"python3-pip", "unzip", "jq", "ripgrep",
+	"python3-pip", "unzip", "jq", "ripgrep", "sudo",
 }
 
 const fixtureUnit = `[Unit]
@@ -529,13 +529,14 @@ func TestAgentDefinitionCallsTheInstallScript(t *testing.T) {
 
 // TestUserDataIsYAML parses the output with a YAML parser when the Mac has one.
 func TestUserDataIsYAML(t *testing.T) {
-	// A Claude Code seed has eight write_files entries, a Codex seed seven: no managed
-	// settings, and the Codex install script in place of the Claude Code one.
+	// A Claude Code seed has nine write_files entries, a Codex seed eight: no managed
+	// settings, and the Codex install script in place of the Claude Code one. Both have the
+	// sudo front.
 	for _, c := range []struct {
 		name  string
 		v     Values
 		files string
-	}{{"claude-code", fixtureValues(), "8"}, {"codex", codexValues(), "7"}} {
+	}{{"claude-code", fixtureValues(), "9"}, {"codex", codexValues(), "8"}} {
 		t.Run(c.name, func(t *testing.T) { userDataIsYAML(t, c.v, c.files) })
 	}
 }

@@ -769,3 +769,128 @@ private struct World {
         }
     }
 }
+
+/// Stage R: root in the run's VM on request, through the agent's `sudo` front.
+@Suite struct RootAccessRequestTests {
+    static let root = GuestAccessRequest(
+        id: "guest-r", kind: .root, target: "root", port: 0, reason: "apt-get install -y jq")
+
+    private func open(_ world: World, _ asked: GuestAccessRequest = root) async throws
+        -> (Task<AccessAnswer, Never>, AccessRequest)
+    {
+        let access = world.access
+        let task = Task { await access.answerForAgent(run: runID, asked) }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        return (task, request)
+    }
+
+    /// Once and session tell the agent allowed with their own answer and add no gateway rule.
+    @Test(arguments: [AccessAnswer.once, .session])
+    func aRootAnswerAddsNoRule(_ answer: AccessAnswer) async throws {
+        let world = World()
+        let (task, request) = try await open(world)
+        #expect(request.kind == .root && request.target == "root")
+        #expect(request.reason == "apt-get install -y jq")
+        _ = try await world.access.answer(run: runID, id: request.id, answer: answer)
+        #expect(await task.value == answer)
+        #expect(world.rules.all.isEmpty)
+        #expect(world.steps == ["raised", "answered:\(answer.rawValue)"])
+    }
+
+    /// Stage R re-review, R-S1: the guest's full root flag reaches the open request, so the
+    /// dialog can warn; a plain command has none.
+    @Test func theFullRootFlagReachesTheRequest() async throws {
+        let world = World()
+        var asked = Self.root
+        asked.reason = "/usr/bin/bash build.sh"
+        asked.fullRoot = true
+        let (task, request) = try await open(world, asked)
+        #expect(request.givesFullRoot)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+        let other = World()
+        let (plainTask, plain) = try await open(other)
+        #expect(plain.fullRoot == nil)
+        _ = try await other.access.answer(run: runID, id: plain.id, answer: .deny)
+        #expect(await plainTask.value == .deny)
+    }
+
+    /// Re-review R-N3, security negative test: a cut root command can't be answered once; the
+    /// request stays open for a valid answer.
+    @Test func onceIsRefusedForACutCommand() async throws {
+        let world = World()
+        var asked = Self.root
+        asked.reason = "/bin/echo " + String(repeating: "x", count: 480) + AccessRequest.cutMark
+        let (task, request) = try await open(world, asked)
+        #expect(request.reasonIsCut)
+        await #expect(throws: AviaryError.self) {
+            _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        }
+        #expect(await world.access.open(run: runID).map(\.id) == [request.id])
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+    }
+
+    /// Security negative test: `project` is refused for root, adds nothing, and the request
+    /// stays open for a valid answer.
+    @Test func projectIsRefusedForRoot() async throws {
+        let world = World()
+        let (task, request) = try await open(world)
+        await #expect(throws: AviaryError.self) {
+            _ = try await world.access.answer(run: runID, id: request.id, answer: .project)
+        }
+        #expect(world.rules.all.isEmpty)
+        #expect(await world.access.open(run: runID).map(\.id) == [request.id])
+        #expect(world.steps == ["raised"])
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+    }
+
+    /// Security negative test: the answers path itself refuses `project` for root too.
+    @Test func theAnswersPathRefusesProjectForRoot() async throws {
+        let world = World()
+        let request = AccessRequest(
+            id: "x", runId: runID.rawValue, kind: .root, target: "root",
+            reason: "id", source: .agent, raisedAt: 0)
+        await #expect(throws: AviaryError.self) {
+            try await world.access.answers.apply(request, .project, run: liveRun())
+        }
+        #expect(world.rules.all.isEmpty)
+    }
+
+    /// A session answer gives root for the rest of the run: the next root request is answered
+    /// session at once, with no dialog, and still writes an `answered` event (R-C7).
+    @Test func aSessionGrantAnswersLaterRootRequestsWithoutADialog() async throws {
+        let world = World()
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .session)
+        #expect(await task.value == .session)
+        var later = Self.root
+        later.id = "guest-r2"
+        later.reason = "systemctl restart nginx"
+        #expect(await world.access.answerForAgent(run: runID, later) == .session)
+        #expect(await world.access.open(run: runID).isEmpty)
+        #expect(world.steps == ["raised", "answered:session", "answered:session"])
+        #expect(world.rules.all.isEmpty)
+    }
+
+    /// Security negative test: after a deny, root is denied at once for the rest of the run.
+    @Test func aDeniedRootIsRemembered() async throws {
+        let world = World()
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == .deny)
+        #expect(await world.access.answerForAgent(run: runID, Self.root) == .deny)
+        #expect(await world.access.open(run: runID).isEmpty)
+        #expect(world.steps == ["raised", "answered:deny"])
+    }
+
+    /// R-C3 does not apply: root is askable in a run whose network is blocked.
+    @Test func rootIsAskableWhenTheNetworkIsBlocked() async throws {
+        let world = World(mode: .blocked)
+        let (task, request) = try await open(world)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        #expect(await task.value == .once)
+    }
+}

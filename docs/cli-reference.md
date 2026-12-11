@@ -1159,7 +1159,8 @@ OVERVIEW: Answer one open access request.
 
 once: allow it for this request only. session: allow it until the run stops. project: allow it for
 this project from now on. deny: refuse it. An answer only ever adds a rule for exactly the host,
-port or folder of the request.
+port or folder of the request. A root request asks to run one command as root in the run's VM: once
+runs that command, session gives root until the run ends, and project is refused.
 
 USAGE: aviary access answer <id> <answer> [--run <run>]
 

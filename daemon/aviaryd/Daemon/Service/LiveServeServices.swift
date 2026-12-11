@@ -490,6 +490,8 @@ enum LiveServeServices {
         // folders (N1).
         let macCopy = LiveMacCopyWatchers(gate: changes.macSyncGate, forbidden: changeForbidden)
         standbyParts.macCopy = macCopy
+        // Migration 11: a resume of a run whose Changes are not decided carries them.
+        standbyParts.carrier = changes
         // Amendment C71: the person's own MCP files, read at the start of a run whose
         // configuration sets a server to connect or copy. The home is the setup's, so a test
         // setup never reads the real one.
@@ -519,7 +521,7 @@ enum LiveServeServices {
         }
         // Next version plan, task C6: the agent's own access requests go to the one book.
         standbyParts.accessAsk = { run, request in
-            await access.askForAgent(run: run, request)
+            await access.answerForAgent(run: run, request)
         }
         let coordinator = RunCoordinator(parts: standbyParts)
 

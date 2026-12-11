@@ -177,6 +177,11 @@ final class RunSession {
     var warnings: [String] = []
     /// The arguments that resume an earlier run, already checked (ruling E81). Empty for a fresh run.
     var resumeArgs: [String] = []
+    /// The run this one resumes when that run's Changes are not decided: the workspace is built
+    /// from its saved copies and its change set is carried into this run (migration 11).
+    var carrySource: RunID?
+    /// True once the carry from `carrySource` was recorded, so the end settles it.
+    var carried = false
     /// The arguments that choose the agent's model and effort level, checked against the
     /// definition when the run was made (amendment C33). Empty when neither is set or valid.
     var modelArgs: [String] = []

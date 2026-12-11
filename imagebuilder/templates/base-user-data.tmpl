@@ -15,7 +15,8 @@
 {{end -}}
 # Node.js {{.Node.Version}} for linux-arm64.
 
-# No default user. uid 1000 belongs to agent (spec 8.3 step 6). No sudo.
+# No default user. uid 1000 belongs to agent (spec 8.3 step 6). No sudo rights: root comes
+# only on request, through the sudo front below (next version plan, stage R).
 users:
   - name: agent
     uid: 1000
@@ -90,6 +91,13 @@ write_files:
     permissions: '0755'
     content: |
 {{include "base-build" . | indent 6}}
+  # The sudo front (stage R). It is ahead of /usr/bin in the agent's PATH. Without a grant it
+  # asks the person for root through aviary-request; the guest agent writes the grant.
+  - path: /usr/local/bin/sudo
+    owner: root:root
+    permissions: '0755'
+    content: |
+{{include "sudo-front" . | indent 6}}
 
 runcmd:
   - [/usr/local/libexec/aviary-base-build]
@@ -214,7 +222,7 @@ export DEBIAN_FRONTEND=noninteractive
 # Spec is silent: no upgrade of the stock packages and no recommended packages.
 step "packages"
 apt-get update
-apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep
+apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo
 
 # Node.js and the agent are not installed here. Their downloads are HTTPS, and the build
 # gateway answers HTTPS with its own CA, which the host sends only once aviary-guest runs.
@@ -265,4 +273,49 @@ touch /etc/cloud/cloud-init.disabled
 
 step "starting aviary-guest"
 systemctl start --no-block aviary-guest.service
+{{- end -}}
+{{- define "sudo-front" -}}
+#!/bin/sh
+# The sudo front of an Aviary run (next version plan, stage R). With a session grant, or as
+# root, it is the real sudo. Without one it asks the person for root for exactly this
+# command: it sends the command as a list, the guest shows it shell-quoted and allows only
+# that command line. When the command ends the front gives the grant back.
+real=/usr/bin/sudo
+request=/usr/local/bin/aviary-request
+if [ "$#" -eq 0 ] || "$real" -n true 2>/dev/null; then
+  exec "$real" "$@"
+fi
+case "$1" in
+  -*)
+    echo "aviary: use plain \`sudo <command>\`; options need a session grant" >&2
+    exit 1
+    ;;
+esac
+cmd=$(command -v "$1" 2>/dev/null) || cmd=
+case "$cmd" in
+  /*) ;;
+  *)
+    echo "aviary: $1: no such program" >&2
+    exit 127
+    ;;
+esac
+shift
+# A rule for one command cannot name these words exactly; the guest refuses them too.
+for word in "$@"; do
+  case "$word" in
+    '' | *[[:space:]]* | *\\* | *\"* | *\** | *\?* | *\[* | *\]*)
+      echo "aviary: this command can't be allowed once: a word is empty or holds a space, quote, backslash or * ? [ ]." >&2
+      echo "aviary: run \`sudo true\` and choose Allow for this session, then run it again." >&2
+      exit 1
+      ;;
+  esac
+done
+if ! "$request" root -- "$cmd" "$@" >/dev/null; then
+  echo "aviary: root was not allowed" >&2
+  exit 1
+fi
+status=0
+"$real" -n "$cmd" "$@" || status=$?
+"$request" root-release -- "$cmd" "$@" >/dev/null 2>&1 || true
+exit "$status"
 {{- end -}}

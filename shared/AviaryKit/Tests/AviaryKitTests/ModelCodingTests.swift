@@ -207,7 +207,7 @@ struct ModelCodingTests {
             ])
         #expect(
             RunChangeStatus.allCases.map(\.rawValue) == [
-                "none", "pending", "partial", "applied", "discarded", "direct",
+                "none", "pending", "partial", "applied", "discarded", "direct", "carried",
             ])
         #expect(FilesystemMode.allCases.map(\.rawValue) == ["isolated", "direct"])
         #expect(

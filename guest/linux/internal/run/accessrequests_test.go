@@ -29,7 +29,7 @@ func accessRunner(t *testing.T, cfg Config, f func(context.Context, proto.Access
 	cfg.Log = func(string, ...any) {}
 	r := New(cfg)
 	if f != nil {
-		r.OnAccessRequest(f)
+		r.OnAccessRequest(func(ctx context.Context, req proto.AccessRequest) (bool, string) { return f(ctx, req), "" })
 	}
 	r.openAccessRequests(os.Getuid(), os.Getgid())
 	t.Cleanup(r.closeAccessRequests)

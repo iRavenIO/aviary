@@ -53,12 +53,20 @@ public struct ChangeSetSummary: Codable, Sendable, Equatable {
     /// Amendment C68: the turn the live change set was made at. An apply of a live set names it
     /// in `ApplyChangesRequest.liveTurn`. Nil for a final change set or a turn with no number.
     public var liveTurn: Int?
+    /// The run that resumed this set's run and took its undecided changes. The set is then
+    /// shown, never applied, discarded or undone. Nil when it was not carried, and from an
+    /// older daemon.
+    public var carriedInto: String?
+
+    /// The words the Changes tab shows for a carried set, and the reason its actions are off.
+    public static let carriedText = "Carried into the resumed run"
 
     public init(
         changeSet: ChangeSet, total: Int, warning: String? = nil,
         interrupted: [InterruptedApply] = [], undoableApplyId: String? = nil,
-        applicableLive: Bool? = nil, liveTurn: Int? = nil
+        applicableLive: Bool? = nil, liveTurn: Int? = nil, carriedInto: String? = nil
     ) {
+        self.carriedInto = carriedInto
         self.changeSet = changeSet
         self.total = total
         self.warning = warning

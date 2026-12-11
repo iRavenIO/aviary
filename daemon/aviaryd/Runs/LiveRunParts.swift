@@ -300,6 +300,63 @@ public struct LiveRunWorkspaces: RunWorkspaces {
         }
     }
 
+    public func buildCarriedWorkspace(
+        _ carry: WorkspaceCarry, project: any RunProjectShare, run: RunID, vm: VMID,
+        config: FrozenRunConfig
+    ) async throws(AviaryError) -> RunWorkspaceOutcome {
+        guard let live = project as? LiveProjectShare else {
+            throw AviaryError(.internal, message: "The project root was not opened by Aviary.")
+        }
+        let data = self.data
+        let forbidden = self.forbidden
+        let root = live.root
+        return try await Self.mappedAsync {
+            try await Task.detached {
+                // H36: the source's changes were made against the folder it was started on. A
+                // folder replaced since is refused, as apply refuses it; a source made before
+                // H36 has no file and is checked against the project's record when opened.
+                let current = FolderIdentity(device: UInt64(root.device), inode: UInt64(root.inode))
+                let recorded = try RunProjectIdentity.read(data: data, run: carry.source)
+                if let recorded, recorded != current {
+                    throw AviaryError(
+                        .shareRefused,
+                        message: "The run \(carry.source.rawValue) can't be resumed with its "
+                            + "undecided changes: the project folder was moved or replaced "
+                            + "since that run started.")
+                }
+                let folder = try data.shareFolder(vm)
+                let share = try ShareRoot.open(
+                    path: folder.path, forbidden: forbidden, kind: .workspace)
+                defer { share.close() }
+                let builder = WorkspaceBuilder(
+                    data: data, vmLocalNames: config.vmLocalNames, exclude: config.exclude)
+                let outcome = try builder.buildCarried(
+                    carry, project: root, share: share, run: run, vm: vm)
+                try RunProjectIdentity.write(recorded ?? current, data: data, run: run)
+                var result = RunWorkspaceOutcome(
+                    vmLocalFolders: Self.vmLocalFolders(
+                        names: config.vmLocalNames, skipped: outcome.baseline.skippedVMLocal),
+                    excludedCount: outcome.excluded.count,
+                    gitDataRemoved: outcome.git.gitData == .removed,
+                    trackedExcludedWarning: outcome.trackedExcluded.warning)
+                result.copiedBytes = outcome.baseline.copied ? outcome.baseline.bytes : 0
+                return result
+            }.value
+        }
+    }
+
+    public func carryProblem(source: RunID) -> String? {
+        if let reason = WorkspaceBuilder.carryProblem(data: data, source: source) {
+            return reason
+        }
+        do {
+            _ = try RunProjectIdentity.read(data: data, run: source)
+        } catch {
+            return "the record of its project folder is damaged"
+        }
+        return nil
+    }
+
     /// The folders the guest covers with empty VM-local folders (spec 9.4): each configured
     /// name at the project's root, which the guest makes when it is absent, then the folders
     /// the walk from the project left out. The walk from the baseline to the workspace finds
@@ -595,6 +652,7 @@ extension FinalCheckpoints: RunCheckpointing {}
 
 /// The clean-up and the measure at the end of a run (ruling E92).
 extension ChangeService: RunCleaning {}
+extension ChangeService: RunChangeCarrying {}
 
 /// Makes the daemon's `FinalCheckpoints`, so the daemon target needs no AviaryChanges import.
 public enum LiveRunCheckpoints {

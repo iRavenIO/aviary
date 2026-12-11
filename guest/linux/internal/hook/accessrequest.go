@@ -2,6 +2,7 @@ package hook
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,7 +44,9 @@ const (
 	AccessNoAnswer = 4
 )
 
-const accessUsage = "usage: aviary-request host|port|folder <target> [--port <n>] [--reason <text>]"
+const accessUsage = "usage: aviary-request host|port|folder <target> [--port <n>] [--reason <text>]\n" +
+	"       aviary-request root [--] <command> [<argument>...]\n" +
+	"       aviary-request root-release [--] [<command> [<argument>...]]"
 
 // Request is aviary-request. It prints "allowed" and returns AccessAllowed,
 // or prints "denied" and returns AccessDenied. When the socket is missing,
@@ -75,16 +78,32 @@ func Request(args []string, socket string, wait time.Duration, stdout, stderr io
 // line feed. It checks what the guest agent checks again, so a mistake is
 // told to the agent instead of answered "denied".
 func accessLine(args []string) ([]byte, error) {
-	if len(args) < 2 {
-		return nil, fmt.Errorf("a kind and a target are needed")
-	}
 	req := struct {
-		Kind   string `json:"kind"`
-		Target string `json:"target"`
-		Port   int64  `json:"port,omitempty"`
-		Reason string `json:"reason,omitempty"`
-	}{Kind: args[0], Target: args[1]}
-	rest := args[2:]
+		Kind   string   `json:"kind"`
+		Target string   `json:"target"`
+		Port   int64    `json:"port,omitempty"`
+		Reason string   `json:"reason,omitempty"`
+		Argv   []string `json:"argv,omitempty"`
+	}{}
+	var rest []string
+	switch {
+	case len(args) >= 1 && (args[0] == proto.AccessKindRoot || args[0] == proto.AccessKindRootRelease):
+		// Stage R: root has one target; the rest is the command, as a list,
+		// so the guest sees every argument border (review S2).
+		req.Kind, req.Target = args[0], proto.AccessTargetRoot
+		req.Argv = args[1:]
+		if len(req.Argv) > 0 && req.Argv[0] == "--" {
+			req.Argv = req.Argv[1:]
+		}
+		if args[0] == proto.AccessKindRoot && len(req.Argv) == 0 {
+			return nil, fmt.Errorf("root needs a command")
+		}
+	case len(args) < 2:
+		return nil, fmt.Errorf("a kind and a target are needed")
+	default:
+		req.Kind, req.Target = args[0], args[1]
+		rest = args[2:]
+	}
 	for len(rest) > 0 {
 		name, val, inline := strings.Cut(rest[0], "=")
 		if !inline {
@@ -109,10 +128,14 @@ func accessLine(args []string) ([]byte, error) {
 			return nil, fmt.Errorf("unknown argument %q", name)
 		}
 	}
-	data, err := json.Marshal(req)
-	if err != nil {
+	// No HTML escaping: a "<" of a command would take six bytes of the line.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(req); err != nil {
 		return nil, err
 	}
+	data := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	if _, err := proto.DecodeAccessLine(data); err != nil {
 		return nil, fmt.Errorf("the request is not valid: %v", err)
 	}

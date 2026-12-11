@@ -13,7 +13,7 @@ const testAccessID = "0123456789abcdef0123456789abcdef"
 // forwardAsync runs forwardAccess and returns its result on a channel.
 func forwardAsync(a *Agent, ctx context.Context, req proto.AccessRequest) chan bool {
 	out := make(chan bool, 1)
-	go func() { out <- a.forwardAccess(ctx, req) }()
+	go func() { out <- a.forwardAccess(ctx, req).Allowed }()
 	return out
 }
 
@@ -81,7 +81,7 @@ func TestAccessRequestWithoutAnswerIsDenied(t *testing.T) {
 	req := proto.AccessRequest{ID: testAccessID, Kind: "host", Target: "example.com"}
 	got := forwardAsync(f.agent, ctx, req)
 	h.next()
-	if f.agent.forwardAccess(context.Background(), req) {
+	if f.agent.forwardAccess(context.Background(), req).Allowed {
 		t.Fatal("a second wait on one id was allowed")
 	}
 	cancel()
@@ -93,5 +93,27 @@ func TestAccessRequestWithoutAnswerIsDenied(t *testing.T) {
 	f.agent.accessMu.Unlock()
 	if n != 0 {
 		t.Fatalf("%d waits left", n)
+	}
+}
+
+// The grant of an answer reaches the runner unchanged (stage R).
+func TestAccessAnswerCarriesTheGrant(t *testing.T) {
+	f := newFixture(t, withRun(nil))
+	h := f.connect(true)
+	h.hello()
+	req := proto.AccessRequest{ID: testAccessID, Kind: proto.AccessKindRoot, Target: proto.AccessTargetRoot}
+	got := make(chan proto.AccessAnswer, 1)
+	go func() { got <- f.agent.forwardAccess(context.Background(), req) }()
+	if m, ok := h.next().(proto.AccessRequest); !ok || m != req {
+		t.Fatalf("host got %#v", m)
+	}
+	h.send(proto.AccessAnswer{ID: testAccessID, Allowed: true, Grant: proto.AccessGrantSession})
+	select {
+	case ans := <-got:
+		if !ans.Allowed || ans.Grant != proto.AccessGrantSession {
+			t.Fatalf("answer %#v", ans)
+		}
+	case <-time.After(wait):
+		t.Fatal("no answer")
 	}
 }

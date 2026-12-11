@@ -118,6 +118,19 @@ type Config struct {
 	AccessSocket   string
 	AccessWait     time.Duration
 	AccessReadWait time.Duration
+	// RootGrantPath is the sudoers file a root grant writes (rootgrant.go);
+	// empty means a request for root is denied without asking the host.
+	// RootGrantCheck validates the file before it is put in place (nil: the
+	// fixed content is the only check). RootGrantAfter runs f after d and
+	// returns a stop function; nil means time.AfterFunc (tests inject a
+	// clock). RootGrantProcs lists the processes the watcher of a grant
+	// "once" looks at (nil: /proc). RootGrantPoll is how often it looks (0:
+	// RootGrantPollEvery).
+	RootGrantPath  string
+	RootGrantCheck func(path string) error
+	RootGrantAfter func(d time.Duration, f func()) (stop func() bool)
+	RootGrantProcs func() ([]RootProc, error)
+	RootGrantPoll  time.Duration
 }
 
 type state int
@@ -141,7 +154,7 @@ type Runner struct {
 	onExit   func(proto.AgentExited)
 	onMode   func(proto.PermissionMode)
 	modes    *modeReports // the permission mode socket, nil when not open
-	onAccess func(context.Context, proto.AccessRequest) bool
+	onAccess AccessFunc
 	access   *accessRequests // the access socket, nil when not open
 	pgid     int             // the agent's process group: its pid
 	master   *os.File
@@ -163,6 +176,12 @@ type Runner struct {
 // are the caller's business; New does not check Host, so a guest build without
 // one answers configureRun with an error.
 func New(cfg Config) *Runner {
+	// A root grant left by a crash of this process (the unit restarts it)
+	// never outlives it: no timer of the old process can take it away
+	// (stage R review, N1).
+	if err := RemoveRootGrants(cfg.RootGrantPath); err != nil && cfg.Log != nil {
+		cfg.Log("cannot remove a stale root grant: %v", err)
+	}
 	if cfg.Spawner == nil {
 		cfg.Spawner = ExecSpawner{}
 	}
@@ -282,6 +301,11 @@ func (r *Runner) Start(m proto.StartAgent) error {
 	r.st = stateRunning // one agent per boot, also when this start fails
 	r.mu.Unlock()
 
+	// A root grant left by an earlier boot of this disk never reaches the
+	// agent.
+	if err := RemoveRootGrants(r.cfg.RootGrantPath); err != nil {
+		r.cfg.Log("cannot remove a stale root grant: %v", err)
+	}
 	err := m.Validate()
 	if err == nil {
 		r.mu.Lock()

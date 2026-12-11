@@ -434,6 +434,116 @@ import Testing
         #expect(book.open(run: Self.run).count == 1)
     }
 
+    // MARK: Root (stage R)
+
+    static func root(_ command: String? = "apt-get install -y jq", run: String = run)
+        -> AccessRequest
+    {
+        request(AccessRequest.rootTarget, kind: .root, run: run, reason: command)
+    }
+
+    static func isGranted(_ raised: AccessRequests.Raised) -> Bool {
+        if case .granted = raised { return true }
+        return false
+    }
+
+    /// R-C2 for root: the command is the reason, cleaned and cut to 500 bytes.
+    @Test func aRootRequestOpensWithItsCleanedCommand() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let long = "apt-get\ninstall " + String(repeating: "x", count: 600)
+        let kept = try! #require(Self.opened(book.raise(Self.root(long), policy: Self.policy())))
+        #expect(kept.kind == .root && kept.target == "root")
+        #expect(kept.reason?.hasPrefix("apt-get install ") == true)
+        #expect(kept.reason?.utf8.count == AccessRequest.maxReasonBytes)
+    }
+
+    /// Security negative test: only the agent asks for root, with the fixed target, no port
+    /// and a command.
+    @Test func aMalformedRootRequestIsRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        var gateway = Self.root()
+        gateway.source = .gateway
+        var other = Self.root()
+        other.target = "admin"
+        var port = Self.root()
+        port.port = 22
+        for bad in [gateway, other, port, Self.root(nil), Self.root(" \n ")] {
+            #expect(Self.isRefused(book.raise(bad, policy: Self.policy())), "\(bad)")
+        }
+        #expect(book.open(run: Self.run).isEmpty)
+    }
+
+    /// R-C3 is about the network: root is askable in mode blocked and whatever the deny list.
+    @Test func rootIsAskableWhenTheNetworkIsBlocked() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let policy = RunPolicyFacts(
+            mode: .blocked, forbidden: Self.forbidden, isDenied: { _, _ in true })
+        #expect(Self.opened(book.raise(Self.root(), policy: policy)) != nil)
+    }
+
+    /// R-C4: one open root request per run; the bounds count root requests too.
+    @Test func rootFollowsTheBounds() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(Self.opened(book.raise(Self.root(), policy: Self.policy())))
+        #expect(book.raise(Self.root("make install"), policy: Self.policy()) == .already(first))
+        for index in 0..<19 {
+            _ = book.raise(Self.request("h\(index).example.com"), policy: Self.policy())
+        }
+        #expect(book.open(run: Self.run).count == 20)
+        #expect(book.answer(run: Self.run, id: first.id, .once) != nil)
+        #expect(book.raise(Self.root(), policy: Self.policy()) != .dropped)
+        #expect(book.raise(Self.request("late.example.com"), policy: Self.policy()) == .dropped)
+    }
+
+    /// `session` gives root for the rest of the run: a later root request is granted at once,
+    /// with nothing open for the person. Teeth: without the grant it opens a dialog.
+    @Test func aSessionAnswerGrantsLaterRootRequestsWithoutADialog() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(Self.opened(book.raise(Self.root(), policy: Self.policy())))
+        #expect(book.answer(run: Self.run, id: first.id, .session) != nil)
+        let later = book.raise(Self.root("systemctl restart nginx"), policy: Self.policy())
+        #expect(Self.isGranted(later))
+        if case .granted(let kept) = later { #expect(kept.reason == "systemctl restart nginx") }
+        #expect(book.open(run: Self.run).isEmpty)
+        // Another run is not granted.
+        #expect(Self.opened(book.raise(Self.root(run: "run-2"), policy: Self.policy())) != nil)
+        // The grant ends with the run.
+        book.end(run: Self.run)
+        #expect(!Self.isGranted(book.raise(Self.root(), policy: Self.policy())))
+    }
+
+    /// Security negative test: `once` is this one command. The next root request asks again,
+    /// even within the quiet time of a network answer.
+    @Test func aOnceAnswerGrantsNothingLater() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(Self.opened(book.raise(Self.root(), policy: Self.policy())))
+        #expect(book.answer(run: Self.run, id: first.id, .once) != nil)
+        let next = book.raise(Self.root(), policy: Self.policy())
+        #expect(Self.opened(next) != nil)
+    }
+
+    /// Security negative test: a denied root is not asked again in the run, and a later grant
+    /// in another run does not lift it.
+    @Test func aDeniedRootIsRemembered() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(Self.opened(book.raise(Self.root(), policy: Self.policy())))
+        #expect(book.answer(run: Self.run, id: first.id, .deny) != nil)
+        #expect(Self.isRefused(book.raise(Self.root("ls /root"), policy: Self.policy())))
+        #expect(book.open(run: Self.run).isEmpty)
+    }
+
+    /// R-C5: an open root request ends as denied after 120 seconds and at the run's end.
+    @Test func anOpenRootRequestExpires() async {
+        let clock = StandbyTestClock()
+        let book = AccessRequests(clock: clock)
+        let first = try! #require(Self.opened(book.raise(Self.root(), policy: Self.policy())))
+        #expect(book.expire(now: clock.now() + .seconds(120)) == [first])
+        #expect(await book.wait(run: Self.run, id: first.id) == .deny)
+        let other = try! #require(
+            Self.opened(book.raise(Self.root(run: "run-2"), policy: Self.policy())))
+        #expect(book.end(run: "run-2") == [other])
+    }
+
     /// Polls `condition`; the bound is a count of short pauses, generous so load does not matter.
     static func until(_ condition: @Sendable () -> Bool) async -> Bool {
         for _ in 0..<20_000 {

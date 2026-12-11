@@ -1923,3 +1923,24 @@ Reason: a person in open mode needs to block some hosts without an allow list.
 - In open mode the DNS gate still gives a blocked name an address, and av-proxy refuses the request
   (ruling G3).
 - Blocked countries are enforced by the gateway firewall.
+
+### C86. Root on request (11 December 2026)
+
+Spec 8.3 said the agent user has no sudo. Now `sudo <command>` in the run asks the person, in
+the same dialog as access requests, showing the exact command. Allow once lets that one command
+line run as root once (the rule is removed when it starts, and after 60 s at most); Allow for
+this session gives full root until the run ends; Deny is remembered for the run. Return picks
+nothing in this dialog. A command that runs a file the agent can change is marked as giving
+full root. The network stays controlled on the Mac. Guest protocol 9. Reason: the owner and
+the agent could not install software in the VM (stage R; reviews in
+`docs/reviews/stage-r-root-review.md`).
+
+### C87. Resume with undecided Changes (11 December 2026)
+
+Changes C30: a run whose Changes are pending or partial can be resumed. The new run starts
+from the old run's files; applied rows go into the new base and discarded ones are taken back.
+The old set becomes carried (migration 11): it is never applied, discarded or undone, and the
+Review list says Carried. A failed or deleted new run gives it back; deleting a middle run of a
+chain hands it on. A run cannot be deleted while a resume is built from it. H36 still holds.
+Reason: the owner wants to go on where a run stopped (review in
+`docs/reviews/resume-carry-review.md`).

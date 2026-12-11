@@ -86,6 +86,8 @@ public struct RunDelete: Sendable {
                                 sql:
                                     "SELECT DISTINCT hash FROM file_versions WHERE runId = ? AND hash IS NOT NULL",
                                 arguments: [id.rawValue]))
+                        // Migration 11: the runs carried into this one, while its rows exist.
+                        try db.handOverCarried(deleting: id)
                         try db.execute(
                             sql:
                                 "DELETE FROM changes WHERE changesetId IN (SELECT id FROM changesets WHERE runId = ?)",

@@ -167,6 +167,18 @@ public struct CloneWalk: Sendable {
         return walker.report
     }
 
+    /// Copies the one entry `name` of the folder behind `source` into the folder behind
+    /// `destination`, which must not hold that name. A folder is walked as `run` walks it.
+    /// `path` is the entry's relative path, for messages.
+    public func copyEntry(
+        _ name: String, from source: Int32, to destination: Int32, path: String
+    ) throws -> Report {
+        let walker = Walker(config: self, root: source)
+        try walker.entry(
+            source: source, destination: destination, name: name, path: path, depth: 0)
+        return walker.report
+    }
+
     private final class Walker {
         let config: CloneWalk
         let root: Int32
@@ -203,32 +215,42 @@ public struct CloneWalk: Sendable {
                     )
                 }
                 let path = relative.isEmpty ? name : relative + "/" + name
-                var st = stat()
-                guard fstatat(source, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
-                    if errno == ENOENT { continue }
-                    throw DirOps.fail("Can't read", path)
+                try entry(
+                    source: source, destination: destination, name: name, path: path,
+                    depth: depth)
+            }
+        }
+
+        /// Copies the one entry `name` of `source` into `destination`, as the walk does for
+        /// each entry. An entry that is gone is skipped.
+        func entry(
+            source: Int32, destination: Int32, name: String, path: String, depth: Int
+        ) throws {
+            var st = stat()
+            guard fstatat(source, name, &st, AT_SYMLINK_NOFOLLOW) == 0 else {
+                if errno == ENOENT { return }
+                throw DirOps.fail("Can't read", path)
+            }
+            switch st.st_mode & S_IFMT {
+            case S_IFDIR:
+                if vmLocal.contains(name.lowercased()) {
+                    report.skippedVMLocal.append(path)
+                    return
                 }
-                switch st.st_mode & S_IFMT {
-                case S_IFDIR:
-                    if vmLocal.contains(name.lowercased()) {
-                        report.skippedVMLocal.append(path)
-                        continue
-                    }
-                    try makeFolder(
-                        source: source, destination: destination, name: name, path: path,
-                        stat: st, depth: depth)
-                case S_IFREG:
-                    try makeFile(
-                        source: source, destination: destination, name: name, path: path, stat: st)
-                case S_IFLNK:
-                    if vmLocal.contains(name.lowercased()) {
-                        report.skippedVMLocal.append(path)
-                        continue
-                    }
-                    try makeLink(source: source, destination: destination, name: name, path: path)
-                default:
-                    report.skippedSpecial += 1
+                try makeFolder(
+                    source: source, destination: destination, name: name, path: path,
+                    stat: st, depth: depth)
+            case S_IFREG:
+                try makeFile(
+                    source: source, destination: destination, name: name, path: path, stat: st)
+            case S_IFLNK:
+                if vmLocal.contains(name.lowercased()) {
+                    report.skippedVMLocal.append(path)
+                    return
                 }
+                try makeLink(source: source, destination: destination, name: name, path: path)
+            default:
+                report.skippedSpecial += 1
             }
         }
 

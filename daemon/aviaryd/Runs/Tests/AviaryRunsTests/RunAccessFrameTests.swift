@@ -22,14 +22,14 @@ private func answers(_ w: World) -> [GuestAccessAnswer] {
 /// An answer the test gives by hand: `ask` waits until `give` is called.
 private final class Gate: Sendable {
     private let state = Mutex<
-        (asked: [GuestAccessRequest], waiter: CheckedContinuation<Bool, Never>?)
+        (asked: [GuestAccessRequest], waiter: CheckedContinuation<AccessAnswer, Never>?)
     >(
         ([], nil))
 
     var asked: [GuestAccessRequest] { state.withLock { $0.asked } }
     var waiting: Bool { state.withLock { $0.waiter != nil } }
 
-    func ask(_ request: GuestAccessRequest) async -> Bool {
+    func ask(_ request: GuestAccessRequest) async -> AccessAnswer {
         await withCheckedContinuation { continuation in
             state.withLock {
                 $0.asked.append(request)
@@ -39,10 +39,10 @@ private final class Gate: Sendable {
     }
 
     func give(_ allowed: Bool) {
-        state.withLock { s -> CheckedContinuation<Bool, Never>? in
+        state.withLock { s -> CheckedContinuation<AccessAnswer, Never>? in
             defer { s.waiter = nil }
             return s.waiter
-        }?.resume(returning: allowed)
+        }?.resume(returning: allowed ? .session : .deny)
     }
 }
 
@@ -53,7 +53,8 @@ private final class Gate: Sendable {
         id: "req-1", kind: .host, target: "api.example.com", port: 0, reason: "docs")
 
     private func world(
-        protocolNumber: Int = 9, ask: @escaping @Sendable (GuestAccessRequest) async -> Bool
+        protocolNumber: Int = 9,
+        ask: @escaping @Sendable (GuestAccessRequest) async -> AccessAnswer
     )
         -> World
     {
@@ -70,7 +71,7 @@ private final class Gate: Sendable {
 
     @Test(arguments: [true, false])
     func theAnswerOfTheBookGoesBackWithTheGuestsId(_ allowed: Bool) async throws {
-        let w = world { _ in allowed }
+        let w = world { _ in allowed ? .session : .deny }
         let started = try await w.startRunning()
         w.vms.firstChannels?.post(.accessRequest(Self.request))
         await until { !answers(w).isEmpty }
@@ -95,6 +96,41 @@ private final class Gate: Sendable {
         #expect(answers(w) == [GuestAccessAnswer(id: "req-1", allowed: true)])
         w.agentExits()
         _ = await w.coordinator.end(of: started.runId)
+    }
+
+    // MARK: Root (stage R)
+
+    private static let rootRequest = GuestAccessRequest(
+        id: "req-root", kind: .root, target: "root", port: 0, reason: "apt-get install -y jq")
+
+    /// An allowed root request tells the guest how long root holds; a host request never
+    /// carries a grant.
+    @Test(arguments: [
+        (AccessAnswer.once, GuestAccessGrant?.some(.once)),
+        (AccessAnswer.session, GuestAccessGrant?.some(.session)),
+    ])
+    func anAllowedRootAnswerCarriesItsGrant(_ answer: AccessAnswer, _ grant: GuestAccessGrant?)
+        async throws
+    {
+        let w = world { _ in answer }
+        let started = try await w.startRunning()
+        w.vms.firstChannels?.post(.accessRequest(Self.rootRequest))
+        await until { !answers(w).isEmpty }
+        #expect(answers(w) == [GuestAccessAnswer(id: "req-root", allowed: true, grant: grant)])
+        w.agentExits()
+        _ = await w.coordinator.end(of: started.runId)
+    }
+
+    /// Security negative test: a denied root request carries no grant, and a host request
+    /// never does.
+    @Test func aDeniedRootAndAHostCarryNoGrant() {
+        #expect(
+            RunCoordinator.guestAnswer("a", kind: .root, .deny)
+                == GuestAccessAnswer(id: "a", allowed: false, grant: nil))
+        for answer in [AccessAnswer.once, .session, .project] {
+            #expect(RunCoordinator.guestAnswer("a", kind: .host, answer).grant == nil)
+        }
+        #expect(RunCoordinator.guestAnswer("a", kind: .root, .once).grant == .once)
     }
 
     // MARK: Negative tests
@@ -123,7 +159,7 @@ private final class Gate: Sendable {
         let asked = Mutex(0)
         let w = world { _ in
             asked.withLock { $0 += 1 }
-            return true
+            return .session
         }
         let started = try await w.startRunning()
         let channels = try #require(w.vms.firstChannels)
@@ -153,7 +189,7 @@ private final class Gate: Sendable {
     // MARK: The guide (stage B, C6)
 
     private func guide(protocolNumber: Int) async throws -> String {
-        let w = world(protocolNumber: protocolNumber) { _ in false }
+        let w = world(protocolNumber: protocolNumber) { _ in .deny }
         // The guide goes into the managed memory of a base image (design C72).
         w.images.decide(.boot(RunMemoryCopyTests.baseImage, warning: nil))
         let started = try await w.startRunning()
