@@ -14,6 +14,8 @@ final class FakeCarrier: RunChangeCarrying, Sendable {
     let built = Mutex<[RunID]>([])
     let failCarry = Mutex<AviaryError?>(nil)
     let answer = Mutex<WorkspaceCarry?>(nil)
+    let settleNotes = Mutex<[String]>([])
+    let problem = Mutex<String?>(nil)
 
     func carry(source: RunID, into run: RunID) async throws(AviaryError) -> WorkspaceCarry {
         if let error = failCarry.withLock({ $0 }) { throw error }
@@ -27,8 +29,10 @@ final class FakeCarrier: RunChangeCarrying, Sendable {
 
     func settleCarry(run: RunID) async -> [String] {
         settled.withLock { $0.append(run) }
-        return []
+        return settleNotes.withLock { $0 }
     }
+
+    func carryProblem(source: RunID) async -> String? { problem.withLock { $0 } }
 }
 
 /// Migration 11: a run whose Changes are not decided is resumed from its own files, and its
@@ -153,5 +157,57 @@ final class FakeCarrier: RunChangeCarrying, Sendable {
         } catch {}
         #expect(w.workspaces.carriedBuilds.withLock { $0 }.isEmpty)
         #expect(carrier.released.withLock { $0 }.isEmpty)
+    }
+
+    /// Review S4 (c): a restart settles the carry of a run that was Starting.
+    static func startingResume(_ w: World) -> Run {
+        let run = Run(
+            id: RunID(generator: ULIDGenerator()), projectId: "proj-abc123",
+            agentId: "claude-code", vmId: nil, state: .starting, cwd: World.projectPath,
+            profile: "strict", filesystemMode: .isolated, guestUser: .agent,
+            networkMode: .allowlist, resumeOf: "01SOURCE")
+        w.records.seed(run)
+        return run
+    }
+
+    @Test func aStartingRunThatCarriedIsSettledAtRecovery() async throws {
+        let carrier = FakeCarrier()
+        let w = Self.world(carrier)
+        let run = Self.startingResume(w)
+        _ = try await w.coordinator.recover()
+        #expect(carrier.settled.withLock { $0 } == [run.id])
+        #expect(w.records.run(run.id)?.state == .interrupted)
+    }
+
+    @Test func recoveryLogsWhatTheCarrierSays() async throws {
+        let carrier = FakeCarrier()
+        carrier.settleNotes.withLock { $0 = ["its changes were given back"] }
+        let w = Self.world(carrier)
+        let run = Self.startingResume(w)
+        _ = try await w.coordinator.recover()
+        #expect(
+            w.daemonLogLines.contains {
+                $0 == "Run \(run.id.rawValue): its changes were given back"
+            })
+    }
+
+    /// Review N1: a name that is not text refuses the resume before a run exists.
+    @Test func aNameThatIsNotTextRefusesTheResumeBeforeARunExists() async throws {
+        let carrier = FakeCarrier()
+        let w = Self.world(carrier)
+        let source = try await Self.source(w, .pending)
+        carrier.problem.withLock { $0 = "a name is not valid text" }
+        let message = try #require(await w.coordinator.resumeRefusals([source])[source.id])
+        #expect(message.hasSuffix("cannot be resumed: a name is not valid text."))
+        await R.expectRefused(w, source.id.rawValue, .invalidState)
+        #expect(carrier.carries.withLock { $0 }.isEmpty)
+        #expect(!w.records.runs.contains { $0.resumeOf == source.id.rawValue })
+    }
+
+    @Test func textNamesAreNotRefusedAtTheResume() async throws {
+        let carrier = FakeCarrier()
+        let w = Self.world(carrier)
+        let source = try await Self.source(w, .pending)
+        #expect(await w.coordinator.resumeRefusals([source]).isEmpty)
     }
 }

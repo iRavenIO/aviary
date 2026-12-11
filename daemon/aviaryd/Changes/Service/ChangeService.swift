@@ -207,7 +207,7 @@ public actor ChangeService {
     public func changeSets(run: RunID) async throws(AviaryError) -> [ChangeSetSummary] {
         let read = try await db { db -> ([ChangeSet], [Int], Apply?, RunID?)? in
             guard try db.run(id: run) != nil else { return nil }
-            let sets = try db.changeSets(runId: run)
+            let sets = try db.changeSets(runId: run).map { try Self.carriedIncomplete($0, db) }
             return (
                 sets, try sets.map { try db.changeCount(changesetId: $0.id) },
                 try db.latestApply(runId: run), try db.carriedInto(runId: run)
@@ -234,7 +234,8 @@ public actor ChangeService {
         let limit = request.limit
         let after = request.after
         let read = try await db { db -> (ChangeSet, Int, [Change], Apply?, RunID?)? in
-            guard let set = try db.changeSet(id: id), set.runId == run else { return nil }
+            guard let stored = try db.changeSet(id: id), stored.runId == run else { return nil }
+            let set = try Self.carriedIncomplete(stored, db)
             return (
                 set, try db.changeCount(changesetId: id),
                 try db.changes(changesetId: id, after: after, limit: limit + 1),

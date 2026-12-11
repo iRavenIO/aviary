@@ -201,4 +201,76 @@ import Testing
         // Decisions work again.
         _ = try await f.service.discard(ChangeSetRef(runId: f.run.rawValue, changeSetId: set))
     }
+
+    /// Review N1: a decided row with a file name that is not text refuses the resume early.
+    @Test func aNameThatIsNotTextRefusesTheCarryEarly() async throws {
+        let f = try await ServiceFixture()
+        var odd = f.added("b")
+        odd.path = DiffPath.storedPrefix + Data([0xFF, 0xFE]).base64EncodedString()
+        odd.decision = .applied
+        _ = try await f.changeSet([f.added("a"), odd])
+        let problem = await f.service.carryProblem(source: f.run)
+        #expect(problem?.contains("not valid text") == true)
+    }
+
+    @Test func textNamesAreNotRefused() async throws {
+        let f = try await ServiceFixture()
+        var done = f.added("a")
+        done.decision = .applied
+        _ = try await f.changeSet([done, f.added("b")])
+        #expect(await f.service.carryProblem(source: f.run) == nil)
+    }
+
+    /// Review N3: a busy project gives the resume its own message, and changes nothing.
+    @Test func aBusyProjectGivesTheResumeItsOwnMessage() async throws {
+        let f = try await ServiceFixture()
+        _ = try await f.changeSet([f.added("b")])
+        let into = try await f.otherRun()
+        let (_, project) = try await f.service.loadRun(f.run)
+        let key = ChangeService.rootKey(project, run: f.run)
+        try await f.service.claim(key)
+        do {
+            _ = try await f.service.carry(source: f.run, into: into)
+            Issue.record("the carry was not refused")
+        } catch {
+            #expect(error.code == .invalidState)
+            #expect(
+                error.message
+                    == "The run \(f.run.rawValue) can't be resumed right now: an apply, Undo or "
+                    + "discard of this project is still running. Try again when it has ended.")
+        }
+        await f.service.release(key)
+        #expect(try await status(f, f.run) == .pending)
+    }
+
+    /// Review N2: the incomplete warning follows the carry, and goes when the carry is undone.
+    @Test func theIncompleteWarningFollowsTheCarry() async throws {
+        let f = try await ServiceFixture()
+        let set = try await f.changeSet([f.added("a")], incomplete: true)
+        let into = try await f.otherRun()
+        let own = try await f.changeSet([f.added("c")], run: into)
+        #expect(try await f.service.changeSets(run: into).first?.warning == nil)
+        _ = try await f.service.carry(source: f.run, into: into)
+        let page = try await f.service.changeSet(
+            ChangeSetRequest(runId: into.rawValue, changeSetId: own))
+        #expect(page.summary.warning == ChangeSetWarning.incomplete)
+        #expect(
+            try await f.service.changeSets(run: into).first?.warning == ChangeSetWarning.incomplete)
+        // The source's own summary is as before.
+        #expect(
+            try await f.service.changeSet(
+                ChangeSetRequest(runId: f.run.rawValue, changeSetId: set)
+            ).summary.warning == ChangeSetWarning.incomplete)
+        await f.service.releaseCarry(into: into)
+        #expect(try await f.service.changeSets(run: into).first?.warning == nil)
+    }
+
+    @Test func aCompleteSourceLeavesNoWarning() async throws {
+        let f = try await ServiceFixture()
+        _ = try await f.changeSet([f.added("a")])
+        let into = try await f.otherRun()
+        _ = try await f.changeSet([f.added("c")], run: into)
+        _ = try await f.service.carry(source: f.run, into: into)
+        #expect(try await f.service.changeSets(run: into).first?.warning == nil)
+    }
 }

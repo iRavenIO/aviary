@@ -177,6 +177,9 @@ public protocol RunChangeCarrying: Sendable {
     func carryBuilt(into run: RunID) async
     /// Gives the source back its Changes after a workspace build that failed.
     func releaseCarry(into run: RunID) async
+    /// Why `source`'s undecided changes can't be carried (a file name that is not valid text),
+    /// before a run exists; nil when they can.
+    func carryProblem(source: RunID) async -> String?
     /// At the end of `run`: a run that has no change set gives the source back its Changes.
     func settleCarry(run: RunID) async -> [String]
 }
@@ -2542,6 +2545,11 @@ extension RunCoordinator {
             // changes, so its saved copies must still be there.
             guard parts.carrier != nil else { return .refused("its changes are not decided yet") }
             if let problem = parts.workspaces.carryProblem(source: source.id) {
+                return .refused(problem)
+            }
+            if let carrier = parts.carrier,
+                let problem = await carrier.carryProblem(source: source.id)
+            {
                 return .refused(problem)
             }
         case .none, .applied, .discarded, .direct: break

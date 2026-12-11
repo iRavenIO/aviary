@@ -320,7 +320,8 @@ extension ChangeService {
         -> ChangeSetSummary
     {
         let read = try await db { db -> (ChangeSet, Int, Apply?, RunID?)? in
-            guard let set = try db.changeSet(id: setId), set.runId == run else { return nil }
+            guard let stored = try db.changeSet(id: setId), stored.runId == run else { return nil }
+            let set = try Self.carriedIncomplete(stored, db)
             return (
                 set, try db.changeCount(changesetId: setId), try db.latestApply(runId: run),
                 try db.carriedInto(runId: run)

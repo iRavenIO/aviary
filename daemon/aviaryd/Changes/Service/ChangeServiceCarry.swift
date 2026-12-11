@@ -2,6 +2,7 @@ import AviaryKit
 import AviaryStorage
 import AviaryWorkspace
 import Foundation
+import GRDB
 
 /// The resume of a run whose Changes are not decided: its undecided change set is carried into
 /// the new run, which goes on from the old run's files (migration 11). A carried set is shown
@@ -14,7 +15,16 @@ extension ChangeService {
     public func carry(source: RunID, into run: RunID) async throws(AviaryError) -> WorkspaceCarry {
         let (_, project) = try await loadRun(source)
         let key = Self.rootKey(project, run: source)
-        try await claimAfterCleanup(key)
+        // Review N3: fail at once, in words about the resume. No waiting.
+        do {
+            try await claimAfterCleanup(key)
+        } catch {
+            throw AviaryError(
+                .invalidState,
+                message: "The run \(source.rawValue) can't be resumed right now: an apply, "
+                    + "Undo or discard of this project is still running. Try again when it has "
+                    + "ended.")
+        }
         defer { release(key) }
         try refuseDeleting(source)
         try refuseInterrupted(source)
@@ -32,6 +42,31 @@ extension ChangeService {
         // working copy before the new run's exclusions are applied.
         carry.sourceExclude = CheckpointRunSettings(effectiveConfig: config).exclude
         return carry
+    }
+
+    /// Review N1: why `source`'s undecided changes can't be carried, before a run exists, or nil.
+    /// A decided row whose file name is not valid text is stored as `/base64:...`, and the new
+    /// workspace is built from text paths only. Read only.
+    public func carryProblem(source: RunID) async -> String? {
+        let prefix = DiffPath.storedPrefix
+        let found =
+            (try? await db { db -> Bool in
+                for set in try db.changeSets(runId: source) where !set.isLive {
+                    let rows = try Change.fetchAll(
+                        db, sql: "SELECT * FROM changes WHERE changesetId = ?",
+                        arguments: [set.id])
+                    for row in rows where row.decision != .pending && row.decision != .held {
+                        if row.path.hasPrefix(prefix) || row.oldPath?.hasPrefix(prefix) == true {
+                            return true
+                        }
+                    }
+                }
+                return false
+            }) ?? false
+        return found
+            ? "one of its changed files has a name that is not valid text, so its undecided "
+                + "changes can't be carried"
+            : nil
     }
 
     /// The new workspace of `run` is made: its source may be deleted again.
@@ -94,6 +129,31 @@ extension ChangeService {
             }
         }
         return carry
+    }
+
+    /// Review N2: a final set shows the incomplete warning when its own flag is set or when a
+    /// run carried into this one (directly or through a chain) has an incomplete set. A
+    /// released carry leaves no link, so it leaves no warning.
+    static func carriedIncomplete(_ set: ChangeSet, _ db: GRDB.Database) throws -> ChangeSet {
+        guard !set.incomplete, !set.isLive else { return set }
+        let found =
+            try Bool.fetchOne(
+                db,
+                sql: """
+                    WITH RECURSIVE src(id) AS (
+                        SELECT id FROM runs WHERE carriedInto = ?
+                        UNION
+                        SELECT r.id FROM runs r JOIN src ON r.carriedInto = src.id)
+                    SELECT EXISTS (
+                        SELECT 1 FROM changesets
+                        WHERE runId IN (SELECT id FROM src) AND incomplete = 1
+                        AND checkpointN <> ?)
+                    """,
+                arguments: [set.runId.rawValue, ChangeSet.liveCheckpointN]) ?? false
+        guard found else { return set }
+        var marked = set
+        marked.incomplete = true
+        return marked
     }
 
     /// A final set of a carried run: shown as carried, with no Undo to offer.
