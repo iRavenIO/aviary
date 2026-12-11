@@ -878,6 +878,17 @@ final class XPCPolicyTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(RunSummary.self, from: oldSummary).outputFolder)
     }
 
+    /// Protocol 42: a resume that met a live run of its chain says so; an older reply decodes.
+    func testTheLiveRunFieldIsCodedAndAnOlderReplyDecodes() throws {
+        let reply = StartRunReply(runId: "r", liveRun: true)
+        let json = String(decoding: try XPCEnvelope.encode(reply), as: UTF8.self)
+        XCTAssertTrue(json.contains("\"liveRun\":true"))
+        XCTAssertEqual(
+            try XPCEnvelope.decode(StartRunReply.self, from: Data(json.utf8)).liveRun, true)
+        let old = Data(#"{"runId":"r","banner":"","warnings":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(StartRunReply.self, from: old).liveRun)
+    }
+
     func testRunSummaryWithTitleAndPinRoundTripsAndAnOlderOneDecodes() throws {
         var summary = RunSummary(
             id: "r", projectId: "p", agentId: "a", state: .completed, cwd: "/c", profile: "x")

@@ -67,13 +67,11 @@ import Testing
         let live = try await w.startRunning()
         let row = try #require(w.records.run(live.runId))
         #expect(await w.coordinator.resumeRefusals([row]).isEmpty)
-        // A row that says ended while the coordinator still holds the session is refused.
+        // A row that says ended while the coordinator still holds the session is live too:
+        // Play attaches to it (owner's rule of 11 December 2026).
         var ended = row
         ended.state = .completed
-        let refusals = await w.coordinator.resumeRefusals([ended])
-        #expect(
-            refusals[live.runId]
-                == "The run \(live.runId.rawValue) cannot be resumed: it is still running.")
+        #expect(await w.coordinator.resumeRefusals([ended]).isEmpty)
         w.agentExits()
         _ = await w.coordinator.end(of: live.runId)
     }

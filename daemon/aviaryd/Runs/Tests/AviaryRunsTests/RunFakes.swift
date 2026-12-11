@@ -149,6 +149,14 @@ final class FakeRecords: RunRecords, Sendable {
         }
     }
 
+    func resumes(of id: RunID) async throws(AviaryError) -> [Run] {
+        state.withLock { state in
+            state.runs.values.filter { $0.resumeOf == id.rawValue }.sorted {
+                $0.id.rawValue < $1.id.rawValue
+            }
+        }
+    }
+
     func activeRuns() async throws(AviaryError) -> [Run] {
         state.withLock {
             $0.runs.values.filter { [.queued, .starting, .running].contains($0.state) }
@@ -232,6 +240,9 @@ final class FakeImages: RunImageSource, Sendable {
 
     /// Decisions `choose` gives first, one per call, before `decide`'s.
     let firstDecisions = Mutex<[RunImageDecision]>([])
+    /// A pause in `choose`, so a test can let another start run in between (an awaited step
+    /// after a resume's check and before its run is stored).
+    let chooseDelay = Mutex<Duration?>(nil)
     /// The images `isUsable` says are gone.
     let gone = Mutex<Set<String>>([])
 
@@ -244,6 +255,7 @@ final class FakeImages: RunImageSource, Sendable {
     ) async throws(AviaryError) -> RunImageDecision {
         log.add("images.choose")
         chooseSettings.withLock { $0.append(settings) }
+        if let delay = chooseDelay.withLock({ $0 }) { try? await Task.sleep(for: delay) }
         if let first = firstDecisions.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) {
             return first
         }

@@ -15,6 +15,9 @@ public struct RunLaunch: Sendable {
     /// keeps; whoever receives the launch closes it once the reply is sent (or fails). Nil for a
     /// detached start (H2): no terminal exists, and none goes over XPC.
     public var terminal: FileHandle?
+    /// True when a resume started nothing: `runId` is the live run of the same chain of
+    /// resumes (owner's rule of 11 December 2026). No terminal; the client attaches.
+    public var liveRun = false
 }
 
 /// Why a run ended Interrupted.

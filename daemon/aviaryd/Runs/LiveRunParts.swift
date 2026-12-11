@@ -169,6 +169,10 @@ public struct StoredRunRecords: RunRecords {
         try await read { try $0.hasNewerRun(than: run) }
     }
 
+    public func resumes(of id: RunID) async throws(AviaryError) -> [Run] {
+        try await read { try $0.runs(resuming: id) }
+    }
+
     private func write<T: Sendable>(
         _ body: @Sendable (GRDB.Database) throws -> T
     ) async throws(AviaryError) -> T {
@@ -1569,7 +1573,8 @@ public final class LiveRunGateways: RunGateways {
             // F4: the credentials of an agent are alternatives. The rules of the ones the run
             // does not sign in with leave the plan, so their hosts get no credential and no rule.
             plan = Self.dropUnchosen(
-                plan, unchosen: Self.unchosenSlots(
+                plan,
+                unchosen: Self.unchosenSlots(
                     agentCredentials: agentCredentials, signIn: signIn, held: held))
             for name in plan.slots {
                 let way = try Self.way(

@@ -940,6 +940,8 @@ public protocol RunRecords: Sendable {
     func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError)
     /// True when a run of the same project and agent was created after `run` (review M3).
     func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool
+    /// The runs that resume `id`, oldest first: the next links of its chain of resumes.
+    func resumes(of id: RunID) async throws(AviaryError) -> [Run]
     /// Records the notice that the Mac's copy of the run's folders changed (ruling L7).
     func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
     /// Records a state of a forwarded port (ruling M1), already checked. Nothing of a
@@ -957,6 +959,8 @@ extension RunRecords {
     public func recordHostEvent(_ id: RunID, _ event: RunHostEvent) async throws(AviaryError) {}
     /// Without a history nothing proves that `run` is the newest, so say there may be one.
     public func hasNewerRun(than run: Run) async throws(AviaryError) -> Bool { true }
+    /// A store that keeps no history knows no resume.
+    public func resumes(of id: RunID) async throws(AviaryError) -> [Run] { [] }
     /// A store that keeps no history keeps no notice.
     public func recordMacCopyChange(_ id: RunID, _ change: MacCopyChange) async throws(AviaryError)
     {}

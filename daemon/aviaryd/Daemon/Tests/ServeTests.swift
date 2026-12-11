@@ -80,6 +80,8 @@ final class FakeRuns: RunControlling {
     let order: Shared<[String]>
     /// The id the next start returns. Nil: a new one.
     let launchID: RunID?
+    /// The id of a live run of the chain each resume answers with; nothing starts.
+    let liveAnswer = Shared<RunID?>(nil)
     /// How long a start takes after it has named its run in a progress line (M1).
     let startDelay: Duration?
 
@@ -112,6 +114,11 @@ final class FakeRuns: RunControlling {
     ) async throws(AviaryError) -> RunLaunch {
         started.withLock { $0.append(request) }
         if let startError { throw startError }
+        if let live = liveAnswer.withLock({ $0 }) {
+            // As the coordinator: no progress names the run, and no terminal goes back.
+            if let startDelay { try? await Task.sleep(for: startDelay) }
+            return RunLaunch(runId: live, banner: "", warnings: [], terminal: nil, liveRun: true)
+        }
         let id = launchID ?? Self.newID()
         active.withLock { $0.append(id) }
         progress(
@@ -627,6 +634,33 @@ final class RawClient: @unchecked Sendable {
         #expect(await waitUntil { !runs.stopped.withLock { $0 }.isEmpty })
         #expect(runs.active.withLock { $0.isEmpty })
         _ = await pending.value
+        #expect(await serving.stop() == DaemonExit.success)
+    }
+
+    /// Owner's rule of 11 December 2026: a resume that met the live run of its chain answers
+    /// with its id and no terminal, and that run is not stopped when the client goes away.
+    @Test func aResumeAnsweredWithTheLiveRunOfItsChainSaysSoAndNeverStopsIt() async throws {
+        let runs = FakeRuns(startDelay: .milliseconds(300))
+        let live = FakeRuns.newID()
+        runs.liveAnswer.withLock { $0 = live }
+        runs.active.withLock { $0 = [live] }
+        let fixture = try ServeFixture(runs: runs)
+        defer { fixture.remove() }
+        let serving = try await startServe(fixture)
+        let client = serving.connection()
+        let started = try await client.startRun(validRequest(), progress: { _ in })
+        #expect(started.reply.runId == live.rawValue)
+        #expect(started.reply.liveRun == true)
+        #expect(started.terminal == nil)
+        // A client that goes away before the answer leaves the live run alone.
+        let gone = serving.connection()
+        let pending = Task { try? await gone.startRun(validRequest(), progress: { _ in }) }
+        #expect(await waitUntil { runs.started.withLock { $0.count } == 2 })
+        gone.close()
+        _ = await pending.value
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(runs.stopped.withLock { $0.isEmpty })
+        client.close()
         #expect(await serving.stop() == DaemonExit.success)
     }
 

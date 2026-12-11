@@ -140,6 +140,14 @@ extension GRDB.Database {
             arguments: [run.projectId, run.agentId, run.id.rawValue]) ?? true
     }
 
+    /// The runs whose `resumeOf` names `id`, oldest first: the next links of its chain of
+    /// resumes (owner's rule of 11 December 2026).
+    public func runs(resuming id: RunID) throws -> [Run] {
+        try Run.fetchAll(
+            self, sql: "SELECT * FROM runs WHERE resumeOf = ? ORDER BY id",
+            arguments: [id.rawValue])
+    }
+
     /// Runs that are Queued, Starting, Running or Paused, oldest first.
     public func activeRuns() throws -> [Run] {
         try Run.fetchAll(

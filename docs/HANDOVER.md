@@ -195,6 +195,37 @@ The owner asked for this handover so he can compact the session and restart the 
 - 11 December 2026: next version plan stage C built (the agent asks for access, the person answers), amendment C84, records in the owner test plan section 57. Independent review in `docs/reviews/stage-c-access-review.md`.
 - 11 December 2026: next version plan stage D built (a block list beside the allow list), amendment C85, records in the owner test plan section 57.
 
+### Resume point, 11 December 2026 evening (newest; read this first)
+
+The owner will clear the session and say "go on". Read `.claude/rules/project.md` (new rules of
+11 December: `scripts/timed.sh` for every build and test, one test run checked by its log,
+small reads and edits to a Haiku agent, Farsi replies to the owner), then this list.
+
+Done and pushed (next version plan): T, A, B, C, D, E (E1 to E6), F (F1 to F4), R (root on
+request, C86), resume with undecided Changes (C87, migration 11), the GitLab-style changes
+review (file tree, folder ticks), the docked bottom shell panel, Delete in the Terminal bar,
+the run title after a rename, and the chain rule (one live run per resume chain; Play on a live
+chain attaches; resume goes from the newest ended run with an agent session).
+
+Open, in this order:
+1. VM scenarios not yet run on the current code (each under `scripts/timed.sh 45`):
+   `f5-codex-chatgpt` (the warm-up now stores the sign-in first), `c9-access-session` (7/7
+   expected), `r-root-once`, `r-root-session`, `r-root-deny`. E7 (sync from the Mac in a VM)
+   has no scenario yet. Then records: owner test plan, maps.
+2. Resume review leftovers (`docs/reviews/resume-carry-review.md`): S4 tests for H36 on the
+   real build path and restart recovery; nits N1 to N4.
+3. Stage K, containers (plan section 10e): Podman rootless with `docker` and Compose, a
+   pull-through image cache on the Mac, the Containers tab with logs, the Images page with VM
+   and Container tabs and a new VM images design. Spikes SK-1, SK-2 first.
+4. Stage S, the Mac's SSH key on request (section 10d). 5. Stage H, herdr (section 10b).
+6. A short review of the chain rule (`RunCoordinator` resumeCheck, chainRuns, liveRun; `DaemonAPI.startRun`), not yet done. Full gate on a quiet machine (`make test`, `make lint`, `make test-xcode`,
+   `make test-integration`); gate A's lint result (2) was never explained. 7. Screenshots of
+   every changed screen to the owner; release only after his OK. Stage G gets its own plan.
+
+The owner's own data: the Skein chain (preview data) has runs A to D; he applied A's changes;
+no run is live. Docker Desktop was seen running on the Mac (not ours, left alone).
+The last installed build is named in the owner's clipboard command (`.build/kept/`).
+
 ### State on 3 December 2026, M5 wave 1 built (the live trace)
 
 This subsection is the newest of section 14. Where they differ, this one is right.

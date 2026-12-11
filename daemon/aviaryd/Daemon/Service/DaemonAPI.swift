@@ -189,7 +189,8 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
                     payload = try XPCEnvelope.encode(
                         StartRunReply(
                             runId: launch.runId.rawValue, banner: launch.banner,
-                            warnings: launch.warnings, terminalFilter: filter))
+                            warnings: launch.warnings, terminalFilter: filter,
+                            liveRun: launch.liveRun ? true : nil))
                 } catch {
                     Self.closeDaemonCopy(of: launch.terminal)
                     throw error
@@ -197,6 +198,12 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             } catch {
                 let failed = XPCEnvelope.reply(Result<StartRunReply, AviaryError>.failure(error))
                 reply(nil, nil, failed.error)
+                return
+            }
+            // Owner's rule of 11 December 2026: a resume that met the live run of its chain
+            // started nothing. That run is not this client's to stop when it goes away.
+            if launch.liveRun {
+                reply(payload, nil, nil)
                 return
             }
             if starter.finish(launch.runId.rawValue) {

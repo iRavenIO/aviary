@@ -95,12 +95,36 @@ import Testing
         await model.shutdown()
     }
 
-    @Test func resumeOfALiveRunIsNotSent() async {
+    @Test func resumeOfALiveRunOpensItAndIsNotSent() async {
         let client = FakeClient()
         let model = await model(client)
-        #expect(await model.resume(run: "live") == nil)
+        #expect(await model.resume(run: "live") == "live")
         #expect(client.resumed.isEmpty)
-        #expect(model.actionError != nil)
+        #expect(model.selectedRunID == "live")
+        #expect(model.actionError == nil)
+        await model.shutdown()
+    }
+
+    /// Owner's rule of 11 December 2026: Play on an ended run of a chain whose newer run is
+    /// live opens the live run; no second run starts.
+    @Test func resumeOfAnEndedRunOfAChainWithALiveRunOpensTheLiveRun() async {
+        let client = FakeClient()
+        var a = run("a", .interrupted, started: 10)
+        a.resumeOf = nil
+        var b = run("b", .failed, started: 20)
+        b.resumeOf = "a"
+        var c = run("c", .paused, started: 30)
+        c.resumeOf = "b"
+        client.runs = [a, b, c]
+        let model = makeModel(FakeSupervisor(), client)
+        await model.start()
+        for id in ["a", "b"] {
+            model.selectedRunID = id
+            #expect(await model.resume(run: id) == "c")
+            #expect(model.selectedRunID == "c")
+        }
+        #expect(client.resumed.isEmpty)
+        #expect(model.actionError == nil)
         await model.shutdown()
     }
 

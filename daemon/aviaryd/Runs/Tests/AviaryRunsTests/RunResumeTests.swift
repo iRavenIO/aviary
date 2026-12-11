@@ -254,16 +254,21 @@ import Testing
         await Self.expectRefused(w, otherAgent.id.rawValue, .conflict)
     }
 
-    @Test func aRunThatIsStillLiveIsRefused() async throws {
+    /// Owner's rule of 11 December 2026: a resume of a live run starts nothing and answers
+    /// with that run's id.
+    @Test func aRunThatIsStillLiveIsAnsweredWithItsId() async throws {
         let w = Self.world()
         w.vms.script.withLock { $0.collectFrames = Self.frames([".claude/notes"]) }
         let live = try await w.startRunning()
-        await Self.expectRefused(w, live.runId.rawValue, .invalidState)
+        let before = w.records.runs.count
+        let answer = try await w.coordinator.start(Self.resuming(w, live.runId.rawValue))
+        #expect(answer.liveRun && answer.runId == live.runId && answer.terminal == nil)
+        #expect(w.records.runs.count == before)
         w.agentExits()
         _ = await w.coordinator.end(of: live.runId)
     }
 
-    @Test func aRowThatSaysLiveWithNoSessionInTheCoordinatorIsRefusedToo() async throws {
+    @Test func aRowThatSaysLiveWithNoSessionInTheCoordinatorIsAnsweredToo() async throws {
         let w = Self.world()
         let first = try await Self.firstRun(w, files: [".claude/notes"])
         for state in [RunState.queued, .starting, .running, .paused] {
@@ -271,7 +276,10 @@ import Testing
             row.id = RunID(generator: ULIDGenerator())
             row.state = state
             w.records.seed(row)
-            await Self.expectRefused(w, row.id.rawValue, .invalidState)
+            let before = w.records.runs.count
+            let answer = try await w.coordinator.start(Self.resuming(w, row.id.rawValue))
+            #expect(answer.liveRun && answer.runId == row.id)
+            #expect(w.records.runs.count == before)
         }
     }
 

@@ -192,14 +192,20 @@ public struct StartRunReply: Codable, Sendable, Equatable {
     /// Whether the terminal filter is on for this run (`security.terminalFilter`). Nil, from an
     /// older daemon, means on.
     public var terminalFilter: Bool?
+    /// True when a resume started nothing because a run of the same chain of resumes is still
+    /// live (owner's rule of 11 December 2026, protocol 42): `runId` is that live run, there is
+    /// no terminal, and the client attaches to it. Nil, from an older daemon, means false.
+    public var liveRun: Bool?
 
     public init(
-        runId: String, banner: String = "", warnings: [String] = [], terminalFilter: Bool? = nil
+        runId: String, banner: String = "", warnings: [String] = [], terminalFilter: Bool? = nil,
+        liveRun: Bool? = nil
     ) {
         self.runId = runId
         self.banner = banner
         self.warnings = warnings
         self.terminalFilter = terminalFilter
+        self.liveRun = liveRun
     }
 }
 

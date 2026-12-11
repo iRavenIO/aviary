@@ -238,6 +238,10 @@ public actor RunCoordinator {
     private var sessionFinders: [RunID: AgentSessionFinder] = [:]
     /// Lines about the restore and the save of the agent's state, kept for the run's report.
     private var stateNotes: [RunID: [String]] = [:]
+    /// The resumes between their check and their session, keyed by the first run of their
+    /// chain, with the new run's id (owner's rule of 11 December 2026): a second resume of the
+    /// same chain meets this one and starts nothing.
+    private var chainStarts: [RunID: RunID] = [:]
     /// The runs whose restore was tried and did not end with `stateRestored` (ruling T16, C-4).
     /// Their save is skipped, so the earlier state is kept.
     private var failedRestores: Set<RunID> = []
@@ -372,7 +376,18 @@ public actor RunCoordinator {
                     try agents.hookSet(agentId: agentId, set: set)
                 })
         // E81: every refusal comes before a run exists.
-        let resume = try await resumeCheck(request, project: project, launch: launch)
+        let resume: ResumePlan?
+        switch try await resumeCheck(request, project: project, launch: launch) {
+        case nil: resume = nil
+        case .live(let live)?:
+            // Owner's rule of 11 December 2026: a chain has at most one live run. Nothing
+            // starts; the client attaches to it.
+            return RunLaunch(
+                runId: live, banner: "", warnings: [], terminal: nil, liveRun: true)
+        case .plan(let plan)?: resume = plan
+        }
+        // The reservation holds until the session is known, or the start refused.
+        defer { if let resume { releaseChain(resume.chainRoot, resume.newRun) } }
         // A rule the gateway cannot take is refused before a run exists.
         _ = try RunNetworkPlan.make(
             config.network, agentRules: launch.rules,
@@ -393,7 +408,7 @@ public actor RunCoordinator {
             phase = .queued
         }
 
-        let id = parts.newRunID()
+        let id = resume?.newRun ?? parts.newRunID()
         let session = RunSession(
             id: id, request: request,
             project: ProjectRecordSnapshot(id: project.id, path: project.path, name: project.name),
@@ -2364,26 +2379,38 @@ extension RunCoordinator {
         }
     }
 
-    /// What E81 asks before a run resumes another: the checked arguments and the old run.
+    /// What E81 asks before a run resumes another: the checked arguments and the old run,
+    /// the first run of its chain of resumes and the id the new run takes.
     struct ResumePlan {
         var source: Run
         var arguments: [String]
+        var chainRoot: RunID
+        var newRun: RunID
+    }
+
+    /// What `resumeCheck` found: a run of the chain is live, or the resume goes on.
+    enum ResumeStep {
+        case live(RunID)
+        case plan(ResumePlan)
     }
 
     /// Checks `request.resumeOf` (ruling E81) and builds the arguments. Nil when the request
-    /// does not resume. Refuses with `notFound` for text that is not a run id and for a run
-    /// that does not exist, `conflict` for a run of another project or agent, and
-    /// `invalidState` for a run that is live, whose changes were carried already or whose
-    /// undecided changes can't be carried, or that has no agent state to resume from.
+    /// does not resume; `.live` when a run of the same chain of resumes is live or being
+    /// started (owner's rule of 11 December 2026). Otherwise the resume goes on from the
+    /// chain's newest ended run (`resumeTarget`) and the chain is reserved for it. Refuses with
+    /// `notFound` for text that is not a run id and for a run that does not exist, `conflict`
+    /// for a run of another project or agent, and `invalidState` for a run whose changes were
+    /// carried already or whose undecided changes can't be carried, or that has no agent
+    /// state to resume from.
     fileprivate func resumeCheck(
         _ request: StartRunRequest, project: ProjectRecord, launch: RunAgentLaunch
-    ) async throws(AviaryError) -> ResumePlan? {
+    ) async throws(AviaryError) -> ResumeStep? {
         guard let text = request.resumeOf else { return nil }
         guard let id = RunID(rawValue: text) else {
             throw AviaryError(.notFound, message: "\"resumeOf\" is not a run id.")
         }
-        if sessions[id] != nil { throw Self.resumeRefused(id, "it is still running") }
         guard let source = try await parts.records.storedRun(id) else {
+            if sessions[id] != nil { return .live(id) }
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
         }
         guard source.projectId == project.id, source.agentId == request.agentId else {
@@ -2391,27 +2418,119 @@ extension RunCoordinator {
                 .conflict,
                 message: "The run \(id.rawValue) belongs to another project or agent.")
         }
-        switch try await resumeAnswer(source, request: request, launch: launch) {
+        let chain = try await chainRuns(of: source)
+        if let live = liveRun(of: chain) { return .live(live) }
+        let target = Self.resumeTarget(chain.runs, requested: source)
+        let answer = try await resumeAnswer(target, request: request, launch: launch)
+        // Checked again after the last wait, then reserved with no wait between: two resumes
+        // of one chain never both pass.
+        if let live = liveRun(of: chain) { return .live(live) }
+        switch answer {
         case .refused(let why): throw Self.resumeRefused(id, why)
-        case .resumes(let arguments): return ResumePlan(source: source, arguments: arguments)
+        case .live(let live): return .live(live)
+        case .resumes(let arguments):
+            let newRun = parts.newRunID()
+            chainStarts[chain.root] = newRun
+            return .plan(
+                ResumePlan(
+                    source: target, arguments: arguments, chainRoot: chain.root, newRun: newRun))
         }
+    }
+
+    /// Ends the reservation of `root` if `newRun` still holds it.
+    private func releaseChain(_ root: RunID, _ newRun: RunID) {
+        if chainStarts[root] == newRun { chainStarts[root] = nil }
+    }
+
+    /// The stored runs of `source`'s chain of resumes and its first run. Runs of another
+    /// project or agent are left out. Bounded, so a broken `resumeOf` loop ends.
+    fileprivate func chainRuns(
+        of source: Run
+    ) async throws(AviaryError) -> (root: RunID, runs: [Run]) {
+        let limit = 10_000
+        var top = source
+        var seen: Set<RunID> = [source.id]
+        while seen.count < limit, let text = top.resumeOf, let parent = RunID(rawValue: text),
+            !seen.contains(parent), let run = try await parts.records.storedRun(parent),
+            run.projectId == source.projectId, run.agentId == source.agentId
+        {
+            seen.insert(parent)
+            top = run
+        }
+        var runs = [top]
+        var next = [top.id]
+        var members: Set<RunID> = [top.id]
+        while let id = next.popLast(), members.count < limit {
+            for run in try await parts.records.resumes(of: id)
+            where run.projectId == source.projectId && run.agentId == source.agentId
+                && !members.contains(run.id)
+            {
+                members.insert(run.id)
+                runs.append(run)
+                next.append(run.id)
+            }
+        }
+        return (top.id, runs)
+    }
+
+    /// The live run of a chain, if any: one being started by a resume, one this daemon drives,
+    /// or one the store holds as Queued, Starting, Running or Paused. The newest wins.
+    private func liveRun(of chain: (root: RunID, runs: [Run])) -> RunID? {
+        if let starting = chainStarts[chain.root] { return starting }
+        let live = chain.runs.filter { run in
+            if sessions[run.id] != nil { return true }
+            switch run.state {
+            case .queued, .starting, .running, .paused: return true
+            case .completed, .failed, .interrupted: return false
+            }
+        }
+        return live.map(\.id).max { $0.rawValue < $1.rawValue }
+    }
+
+    /// The run a resume of `requested` goes on from (owner's rule of 11 December 2026): the
+    /// chain's newest ended run that started and has an agent session; else its newest ended
+    /// run that started. A run that failed before it started is skipped; when no run of the
+    /// chain started, `requested` falls back to its source while it did not start.
+    static func resumeTarget(_ chain: [Run], requested: Run) -> Run {
+        let started = chain.filter { run in
+            guard run.startedAt != nil else { return false }
+            switch run.state {
+            case .completed, .failed, .interrupted: return true
+            case .queued, .starting, .running, .paused: return false
+            }
+        }.sorted { $0.id.rawValue > $1.id.rawValue }
+        if let run = started.first(where: { $0.agentSessionId != nil }) ?? started.first {
+            return run
+        }
+        let byId = Dictionary(chain.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var run = requested
+        var seen: Set<RunID> = [run.id]
+        while run.startedAt == nil, let text = run.resumeOf, let parent = RunID(rawValue: text),
+            !seen.contains(parent), let found = byId[parent]
+        {
+            seen.insert(parent)
+            run = found
+        }
+        return run
     }
 
     /// What a resume of `source` would meet now (ruling E81), without starting anything: the
     /// checked arguments, or why it is refused. The checks after the run was found and matched
-    /// `request`'s project and agent; `resumeCheck` and `resumeRefusals` share it.
+    /// `request`'s project and agent; `resumeCheck` and `resumeRefusals` share it. `.live` is
+    /// the answer of a chain with a live run.
     enum ResumeAnswer: Equatable {
         case resumes([String])
         case refused(String)
+        case live(RunID)
     }
 
     fileprivate func resumeAnswer(
         _ source: Run, request: StartRunRequest, launch: RunAgentLaunch
     ) async throws(AviaryError) -> ResumeAnswer {
-        if sessions[source.id] != nil { return .refused("it is still running") }
+        if sessions[source.id] != nil { return .live(source.id) }
         switch source.state {
         case .queued, .starting, .running, .paused:
-            return .refused("it is still running")
+            return .live(source.id)
         case .completed, .failed, .interrupted: break
         }
         switch source.changeStatus {
@@ -2464,6 +2583,7 @@ extension RunCoordinator {
     /// for a run that has no stored agent session.
     public func resumeRefusals(_ runs: [Run]) async -> [RunID: String] {
         var launches: [String: RunAgentLaunch?] = [:]
+        var chains: [RunID: (root: RunID, runs: [Run])] = [:]
         var refusals: [RunID: String] = [:]
         for run in runs {
             switch run.state {
@@ -2478,13 +2598,25 @@ extension RunCoordinator {
                 launches[run.agentId] = launch
             }
             guard let launch else { continue }
+            // Owner's rule of 11 December 2026: Play on a chain with a live run attaches to
+            // it, and a resume goes on from the chain's newest run; each chain is read once.
+            let chain: (root: RunID, runs: [Run])
+            if let known = chains[run.id] {
+                chain = known
+            } else {
+                guard let read = try? await chainRuns(of: run) else { continue }
+                chain = read
+                for member in read.runs { chains[member.id] = read }
+            }
+            if liveRun(of: chain) != nil { continue }
+            let target = Self.resumeTarget(chain.runs, requested: run)
             // The request the app sends for a resume (`DaemonClient.resumeRun`).
             let request = StartRunRequest(
                 agentId: run.agentId, projectRoot: run.cwd, workingFolder: run.cwd,
                 detached: true, resumeOf: run.id.rawValue)
             guard
                 case .refused(let why)? = try? await resumeAnswer(
-                    run, request: request, launch: launch)
+                    target, request: request, launch: launch)
             else { continue }
             refusals[run.id] = Self.resumeRefused(run.id, why).message
         }

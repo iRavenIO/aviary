@@ -686,7 +686,8 @@ public final class AppModel {
 
     /// Resumes an ended run (ruling E81): the daemon starts a new run of the same project and
     /// agent. On success the new run is selected. The daemon's refusal goes to `actionError`.
-    /// Returns the new run's id, or nil.
+    /// When a run of the chain is live, it is selected and nothing is sent; a daemon that finds
+    /// one answers with its id the same way. Returns the selected run's id, or nil.
     @discardableResult
     public func resume(run runID: String) async -> String? {
         guard canPoll else { return nil }
@@ -694,6 +695,12 @@ public final class AppModel {
         guard let run = runs.first(where: { $0.id == runID }) else {
             actionError = "The run \(runID) is no longer listed."
             return nil
+        }
+        // Owner's rule of 11 December 2026: a chain of resumes has at most one live run. Play
+        // on any run of a chain with a live run opens that run, whose Terminal tab attaches.
+        if let live = chain(of: runID)?.runs.first(where: { Formatting.isActive($0.state) }) {
+            selectedRunID = live.id
+            return live.id
         }
         guard !Formatting.isActive(run.state) else {
             actionError = "The run is still going. Attach to it instead."
