@@ -404,17 +404,23 @@ public struct LiveRunWorkspaces: RunWorkspaces {
 
     /// Ruling L7: the project's baseline is `runs/<run-id>/baseline`; a further folder's is its
     /// clone `vms/<vm-id>/share/volumes/<n>`, which the VM sees read-only. Empty when the share
-    /// folder has no valid path.
+    /// folder has no valid path. The project folder names its workspace, `share/workspace`,
+    /// so the watcher can bring Mac changes in (next version plan, E4); the coordinator clears
+    /// it when `run.filesystem.syncFromMac` is off.
     public func macCopyFolders(run: RunID, vm: VMID, projectPath: String, volumes: [RunVolume])
         -> [MacCopyFolder]
     {
         guard let share = try? data.shareFolder(vm) else { return [] }
-        var folders = [MacCopyFolder(mac: projectPath, baseline: data.baseline(run))]
-        for volume in volumes {
+        var folders = [
+            MacCopyFolder(
+                mac: projectPath, baseline: data.baseline(run),
+                workspace: share.appendingPathComponent("workspace", isDirectory: true))
+        ]
+        // Next version plan, E5: a further folder is read-only in the VM and is its own copy, so
+        // its workspace side is the copy itself (the writer then writes it once).
+        for place in VolumeBuilder.placements(of: volumes, share: share) {
             folders.append(
-                MacCopyFolder(
-                    mac: volume.mountPath,
-                    baseline: share.appendingPathComponent(volume.subpath, isDirectory: true)))
+                MacCopyFolder(mac: place.mac, baseline: place.copy, workspace: place.copy))
         }
         return folders
     }
@@ -485,11 +491,20 @@ public final class LiveMacCopyWatchers: RunMacCopyWatching, Sendable {
     private let watchers = Mutex<[RunID: MacCopyWatcher]>([:])
     private let timer: any MacCopyTimer
     private let watchFileSystem: Bool
+    /// The change service's gate and forbidden folders, also for `takeMacVersion` (E6).
+    public let gate: MacSyncGate?
+    public let forbidden: [FolderIdentity]
 
-    /// `watchFileSystem: false` is for tests that feed events by hand.
-    public init(timer: any MacCopyTimer = SystemMacCopyTimer(), watchFileSystem: Bool = true) {
+    /// `watchFileSystem: false` is for tests that feed events by hand. `gate` is the change
+    /// service's (stage E review, S1); `forbidden` its forbidden folders (N1).
+    public init(
+        timer: any MacCopyTimer = SystemMacCopyTimer(), watchFileSystem: Bool = true,
+        gate: MacSyncGate? = nil, forbidden: [FolderIdentity] = []
+    ) {
         self.timer = timer
         self.watchFileSystem = watchFileSystem
+        self.gate = gate
+        self.forbidden = forbidden
     }
 
     public func startWatching(
@@ -498,7 +513,8 @@ public final class LiveMacCopyWatchers: RunMacCopyWatching, Sendable {
     ) -> String? {
         let watcher = MacCopyWatcher(
             runId: run, folders: folders, exclusions: Exclusions(extraPatterns: exclude),
-            vmLocalNames: vmLocalNames, timer: timer, sink: send)
+            vmLocalNames: vmLocalNames, timer: timer, gate: gate, forbidden: forbidden,
+            sink: send)
         do {
             try watcher.start(watchFileSystem: watchFileSystem)
         } catch {
@@ -512,6 +528,11 @@ public final class LiveMacCopyWatchers: RunMacCopyWatching, Sendable {
 
     public func stopWatching(run: RunID) {
         watchers.withLock { $0.removeValue(forKey: run) }?.stop()
+    }
+
+    /// The watcher of `run`, while it is watched.
+    public func watcher(_ run: RunID) -> MacCopyWatcher? {
+        watchers.withLock { $0[run] }
     }
 
     /// The runs being watched now.
@@ -1143,7 +1164,7 @@ public struct LiveRunConfigResolver: RunConfigResolving {
         var image = try await imageSettings(projectFolder)
         image.pinnedVersion = request.imageVersion ?? image.pinnedVersion
         image.imageTag = request.imageTag?.rawValue ?? image.imageTag
-        return FrozenRunConfig(
+        var frozen = FrozenRunConfig(
             profile: run.profile?.rawValue ?? "strict",
             filesystemMode: run.filesystem?.mode.flatMap { FilesystemMode(rawValue: $0.rawValue) }
                 ?? .isolated,
@@ -1174,6 +1195,8 @@ public struct LiveRunConfigResolver: RunConfigResolving {
             agentEnabled: Self.agentEnabled(config.tree, agentId: request.agentId),
             mcpWays: Self.mcpWays(config.tree),
             notices: loaded.global.notices + (resolved.project?.notices ?? []))
+        frozen.syncFromMac = run.filesystem?.syncFromMac ?? true
+        return frozen
     }
 
     /// `mcp.servers.<name>.way` of an effective tree (amendment C71). A name that is not a

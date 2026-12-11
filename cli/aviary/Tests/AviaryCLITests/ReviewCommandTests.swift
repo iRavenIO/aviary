@@ -195,3 +195,79 @@ extension RunWorld {
         #expect(!world.stderr.contains("review open"))
     }
 }
+
+@Suite(.serialized) struct ReviewMacSyncTests {
+    private func noticeEvent(synced: Int, conflicts: [String], incomplete: Bool = false)
+        -> Event
+    {
+        var event = MacCopyChange(
+            runId: reviewRun, count: conflicts.count, paths: [], synced: synced,
+            conflicts: conflicts, incomplete: incomplete
+        ).event(at: 7)!
+        event.id = 7
+        return event
+    }
+
+    @Test func theSyncedCountAndTheConflictsAreShown() async throws {
+        let world = try RunWorld()
+        world.daemon.changes.withLock {
+            $0.sets[reviewRun] = [summary(stats: ChangeSetStats(modified: 1))]
+        }
+        world.daemon.eventsFake.withLock {
+            $0.events[reviewRun] = [
+                noticeEvent(synced: 3, conflicts: ["/Users/me/project/a.txt"])
+            ]
+        }
+        #expect(try await world.review() == 0)
+        #expect(world.stdout.contains("Synced from the Mac: 3 files."))
+        #expect(world.stdout.contains("Changed on both sides"))
+        #expect(world.stdout.contains("  /Users/me/project/a.txt"))
+        #expect(!world.stdout.contains("Some files were not checked"))
+    }
+
+    /// Stage E review, S2: a walk cut at its limit is said, not hidden.
+    @Test func aCutWalkSaysSomeFilesWereNotChecked() async throws {
+        let world = try RunWorld()
+        world.daemon.changes.withLock {
+            $0.sets[reviewRun] = [summary(stats: ChangeSetStats(modified: 1))]
+        }
+        world.daemon.eventsFake.withLock {
+            $0.events[reviewRun] = [noticeEvent(synced: 2, conflicts: [], incomplete: true)]
+        }
+        #expect(try await world.review() == 0)
+        #expect(
+            world.stdout.contains(
+                "Some files were not checked: the project is too large to watch fully."))
+    }
+
+    @Test func takeMacAsksTheDaemonForThatPath() async throws {
+        let world = try RunWorld()
+        let command = try AviaryCommand.parseAsRoot([
+            "review", reviewRun, "--take-mac", "/Users/me/project/a.txt",
+        ])
+        let review = try #require(command as? ReviewCommand)
+        let urls = OpenedURLs()
+        let services = ReviewServices(
+            launcher: world.launcher(), open: { _ in true })
+        #expect(await review.perform(in: world.context, services: services) == 0)
+        #expect(world.stdout.contains("Took the Mac's version of /Users/me/project/a.txt."))
+        #expect(
+            world.daemon.macSync.withLock { $0.taken }
+                == [TakeMacVersionRequest(runId: reviewRun, path: "/Users/me/project/a.txt")])
+        #expect(urls.list.isEmpty)
+    }
+
+    @Test func aRefusalFromTheDaemonIsReported() async throws {
+        let world = try RunWorld()
+        world.daemon.macSync.withLock {
+            $0.error = AviaryError(.invalidState, message: "That file is not a conflict.")
+        }
+        let command = try AviaryCommand.parseAsRoot([
+            "review", reviewRun, "--take-mac", "/Users/me/project/a.txt",
+        ])
+        let review = try #require(command as? ReviewCommand)
+        let services = ReviewServices(launcher: world.launcher(), open: { _ in true })
+        #expect(await review.perform(in: world.context, services: services) != 0)
+        #expect(world.stderr.contains("not a conflict"))
+    }
+}

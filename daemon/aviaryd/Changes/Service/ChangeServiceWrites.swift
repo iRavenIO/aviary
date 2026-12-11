@@ -77,6 +77,8 @@ extension ChangeService {
             checkpointFolders: folders)
         activeFolders.insert(folder.path)
         defer { activeFolders.remove(folder.path) }
+        await holdMacSync(run)
+        defer { releaseMacSync(run) }
         let faults = engineFaults(progress)
         let now = clock()
         let report = try await Self.detached {
@@ -128,6 +130,9 @@ extension ChangeService {
             checkpointPath: Self.checkpointPath(data, run), applyFolder: folder)
         activeFolders.insert(folder.path)
         defer { activeFolders.remove(folder.path) }
+        // Review S1: the gate stays closed until the base took the restored content.
+        await holdMacSync(run)
+        defer { releaseMacSync(run) }
         let faults = faults
         let now = clock()
         let report = try await Self.detached {
@@ -193,6 +198,8 @@ extension ChangeService {
             forbidden: forbidden, checkpointPath: source, applyFolder: found.folder)
         activeFolders.insert(found.folder.path)
         defer { activeFolders.remove(found.folder.path) }
+        await holdMacSync(run)
+        defer { releaseMacSync(run) }
         let choice: ResumeChoice = request.choice == .finish ? .finish : .undo
         let faults = faults
         let now = clock()

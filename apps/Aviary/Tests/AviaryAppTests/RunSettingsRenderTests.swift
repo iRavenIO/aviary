@@ -175,4 +175,31 @@ private struct NoFolders: FolderPicking {
         let view = MacCopyNoticeLine(notice: notice, expanded: true).padding(16)
         try write(view, name: "runs-mac-copy-notice", scheme: scheme, height: 520)
     }
+
+    /// Next version plan, E6: the synced count and one file changed on both sides.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func macCopyNoticeWithSyncAndConflict(scheme: ColorScheme) throws {
+        let change = MacCopyChange(
+            runId: "run_1", count: 1,
+            paths: [.init(folder: "/Users/someone/Projects/app", path: "src/App.swift")],
+            synced: 4, conflicts: ["/Users/someone/Projects/app/src/App.swift"])
+        let notice = try #require(MacCopyNotice(change: change))
+        let view = MacCopyNoticeLine(notice: notice, onTake: { _ in nil })
+            .frame(width: 560, alignment: .leading)
+            .padding(16)
+        try write(view, name: "runs-mac-copy-sync-conflict", scheme: scheme, height: 160)
+    }
+
+    /// Stage E review, S2: the line of a walk cut at its limit, under the synced count.
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func macCopyNoticeIncomplete(scheme: ColorScheme) throws {
+        let change = MacCopyChange(
+            runId: "run_1", count: 0, paths: [], synced: 2, incomplete: true)
+        let notice = try #require(MacCopyNotice(change: change))
+        #expect(notice.incompleteLine != nil)
+        let view = MacCopyNoticeLine(notice: notice, onTake: { _ in nil })
+            .frame(width: 560, alignment: .leading)
+            .padding(16)
+        try write(view, name: "runs-mac-copy-incomplete", scheme: scheme, height: 100)
+    }
 }

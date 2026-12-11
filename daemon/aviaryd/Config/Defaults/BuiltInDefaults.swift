@@ -106,6 +106,7 @@ public enum BuiltInDefaults {
                             ("direct", .map([("snapshot", .bool(true))])),
                             ("vmLocal", .seq(BuiltInLists.vmLocal.map { .string($0) })),
                             ("volumes", .seq([])),
+                            ("syncFromMac", .bool(true)),
                         ])
                     ),
                     ("guest", .map([("user", .string(strict.guestUser.name))])),

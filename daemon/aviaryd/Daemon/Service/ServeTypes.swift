@@ -425,6 +425,22 @@ struct UnavailableEvents: EventReading {
     }
 }
 
+/// Takes the Mac's version of one file changed on both sides (next version plan, E6). The
+/// implementation checks that the run is active and that `path` is in the run's current
+/// conflicts, then runs the writer with `force` for that one path. `DaemonAPI` has checked the
+/// path's form.
+protocol MacSyncServing: Sendable {
+    func takeMacVersion(run: RunID, path: String) async throws(AviaryError)
+}
+
+/// The Mac sync before it is wired: every call answers that it is not available.
+struct UnavailableMacSync: MacSyncServing {
+    func takeMacVersion(run: RunID, path: String) async throws(AviaryError) {
+        throw AviaryError(
+            .invalidState, message: "Taking the Mac's version is not available in this build.")
+    }
+}
+
 /// What `serve` runs on, once the data folder is locked.
 struct ServeServices: Sendable {
     var runs: any RunControlling
@@ -476,6 +492,8 @@ struct ServeServices: Sendable {
     var allow: any AllowRuleAdding = UnavailableAllow()
     /// The open access requests and their answers (stage C). The default knows none.
     var accessRequests: any AccessRequestServing = NoAccessRequests()
+    /// Takes the Mac's version of a conflicting file (next version plan, E6, protocol 40).
+    var macSync: any MacSyncServing = UnavailableMacSync()
     /// The MCP calls of amendment C71 (task J7). The default answers "not available".
     var mcp: any McpServing = UnavailableMcp()
     /// The memory calls of design C72 (task K4). The default answers "not available".

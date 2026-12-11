@@ -61,6 +61,8 @@ struct RunTracePage: View {
     @State private var fileDrop: RunFileDrop?
     /// The shell terminals of the Terminal tab (ruling J3); nil with no daemon.
     private let shells: RunShells?
+    /// The call behind "Take the Mac's"; nil with no daemon.
+    private let macSync: (any MacSyncClient)?
     @State private var contextFiles: ContextFilesModel?
     /// The run whose agent keeps retrying blocked requests, read again as events arrive.
     @State private var stuckRun: StuckRun?
@@ -111,7 +113,8 @@ struct RunTracePage: View {
             },
             contextFiles: (changesClient as? any ContextFilesClient).map {
                 ContextFilesModel(runId: run.id, client: $0)
-            })
+            },
+            macSync: changesClient as? any MacSyncClient)
     }
 
     /// For tests: models that are already loaded.
@@ -125,8 +128,10 @@ struct RunTracePage: View {
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
         fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
-        settingsTab: RunSettingsModel? = nil, contextFiles: ContextFilesModel? = nil
+        settingsTab: RunSettingsModel? = nil, contextFiles: ContextFilesModel? = nil,
+        macSync: (any MacSyncClient)? = nil
     ) {
+        self.macSync = macSync
         self._contextFiles = State(initialValue: contextFiles)
         self._settingsTab = State(initialValue: settingsTab)
         self.shells = shells
@@ -413,7 +418,21 @@ struct RunTracePage: View {
     /// Ruling L7: the newest notice of a changed Mac copy; a notice with count 0 hides it.
     @ViewBuilder private var macCopyNoticeLine: some View {
         if let notice = MacCopyNotice.latest(in: feed?.events ?? []) {
-            MacCopyNoticeLine(notice: notice)
+            MacCopyNoticeLine(notice: notice, onTake: takeMacVersion)
+        }
+    }
+
+    /// "Take the Mac's" of one conflict: nil when it worked, else the reason in plain words.
+    private var takeMacVersion: (@MainActor (String) async -> String?)? {
+        guard let client = macSync else { return nil }
+        let runId = run.id
+        return { path in
+            do {
+                try await client.takeMacVersion(runId: runId, path: path)
+                return nil
+            } catch {
+                return (error as? AviaryError)?.message ?? "The Mac's version could not be taken."
+            }
         }
     }
 

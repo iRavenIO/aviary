@@ -104,6 +104,10 @@ extension RunSettingKey {
             return RunSettingInfo(
                 title: "Further folders", group: .folders, kind: .list,
                 accepts: "folders, at most \(L.maxVolumes)")
+        case .filesystemSyncFromMac:
+            return RunSettingInfo(
+                title: "Sync from the Mac", group: .folders, kind: .choice,
+                accepts: "true or false")
         case .image:
             return RunSettingInfo(title: "Image", group: .image, kind: .text, accepts: "")
         case .agentMcpAllow:

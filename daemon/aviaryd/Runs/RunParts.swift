@@ -60,6 +60,9 @@ public struct FrozenRunConfig: Sendable, Equatable {
     public var exclude: [String]
     /// `run.filesystem.volumes`: further Mac folders, read-only in the VM (ruling L5).
     public var volumes: [String]
+    /// `run.filesystem.syncFromMac`: files changed on the Mac reach the workspace of an isolated
+    /// run (next version plan, stage E).
+    public var syncFromMac: Bool = true
     /// The image section, `images.maxAgeDays` and the run's pin, frozen with the rest (CF-11).
     public var image: RunImageSettings
     /// The stored `effectiveConfig`, `configOrigins` and `configHash` columns.

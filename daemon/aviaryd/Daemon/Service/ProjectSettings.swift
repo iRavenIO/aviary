@@ -174,6 +174,10 @@ enum ProjectSettingInput {
                             || CharacterSet.decimalDigits.contains($0) || $0 == "-")
                 })
             else { throw refuse() }
+        case .filesystemSyncFromMac:
+            // A boolean: only the two words, so the file never gets another form.
+            guard value == "true" || value == "false" else { throw refuse() }
+            return .bool(value == "true")
         case .agentHookSet:
             // The form of a name; `checkHookSet` checks it against the agent's definition.
             guard AgentModelValue.isValid(value) else { throw refuse() }

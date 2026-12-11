@@ -22,7 +22,7 @@ import Testing
         let watcher: FakeMacCopy
         let coordinator: RunCoordinator
 
-        init(folders: [MacCopyFolder]) {
+        init(folders: [MacCopyFolder], syncFromMac: Bool = true) {
             root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("aviary-maccopy-\(UUID().uuidString)", isDirectory: true)
             try? FileManager.default.createDirectory(
@@ -33,7 +33,9 @@ import Testing
             vms = FakeVMHost(log: log, root: root)
             relays = FakeRelays(log: log)
             watcher = FakeMacCopy(log: log)
-            config.set(FrozenRunConfig(exclude: ["*.key"], configHash: "h"))
+            var frozen = FrozenRunConfig(exclude: ["*.key"], configHash: "h")
+            frozen.syncFromMac = syncFromMac
+            config.set(frozen)
             let ids = ULIDGenerator()
             var parts = RunCoordinatorParts(
                 records: records, projects: FakeProjects(path: World.projectPath, log: log),
@@ -103,6 +105,42 @@ import Testing
         start.send(MacCopyChange(runId: launch.runId.rawValue, count: 0, paths: []))
         try await Task.sleep(for: .milliseconds(100))
         #expect(rig.records.macCopyChanges.withLock { $0 }.count == 1)
+    }
+
+    /// Next version plan, E4: the watcher gets the workspace only while
+    /// `run.filesystem.syncFromMac` is on; off, it compares and writes nothing, as before.
+    @Test(arguments: [true, false]) func theWorkspaceGoesToTheWatcherOnlyWhenTheRunSyncs(
+        _ sync: Bool
+    ) async throws {
+        let workspace = URL(fileURLWithPath: "/tmp/none-workspace")
+        let rig = Rig(
+            folders: [
+                MacCopyFolder(
+                    mac: World.projectPath, baseline: URL(fileURLWithPath: "/tmp/none"),
+                    workspace: workspace)
+            ], syncFromMac: sync)
+        _ = try await rig.start()
+        let start = try #require(rig.watcher.starts.withLock { $0.first })
+        #expect(start.folders.first?.workspace == (sync ? workspace : nil))
+        rig.agentExits()
+        #expect(await rig.waitUntil { rig.watcher.stops.withLock { $0 }.count == 1 })
+    }
+
+    /// Next version plan, E5: a further folder's copy is its own workspace; sync off clears it.
+    @Test(arguments: [true, false]) func aFurtherFolderRefreshesItsCopyOnlyWhenTheRunSyncs(
+        _ sync: Bool
+    ) async throws {
+        let copy = URL(fileURLWithPath: "/tmp/none-volume")
+        let rig = Rig(
+            folders: [
+                MacCopyFolder(
+                    mac: "/Users/dev/lib", baseline: copy, workspace: copy)
+            ], syncFromMac: sync)
+        _ = try await rig.start()
+        let start = try #require(rig.watcher.starts.withLock { $0.first })
+        #expect(start.folders.first?.workspace == (sync ? copy : nil))
+        rig.agentExits()
+        #expect(await rig.waitUntil { rig.watcher.stops.withLock { $0 }.count == 1 })
     }
 
     @Test func noFoldersStartNoWatcher() async throws {

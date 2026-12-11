@@ -154,6 +154,81 @@ import Testing
             mentioning: "tokenPath")
     }
 
+    // MARK: Stage F: a link to a sign-in file of this Mac
+
+    private static func file(
+        path: String = "~/.codex/auth.json", token: String = "tokens.access_token",
+        account: String? = "tokens.account_id", extra: String = ""
+    ) -> String {
+        let accountKey = account.map { #", "accountPath": "\#($0)""# } ?? ""
+        return """
+            {"hostFile": "\(path)", "tokenPath": "\(token)"\(accountKey), "tokenPrefix": "eyJ"\(extra)}
+            """
+    }
+
+    @Test func theAllowedFileDecodes() throws {
+        let definition = try decode(
+            Self.json(credentials: Self.slot(choices: [Self.choice(setup: Self.file())])))
+        #expect(
+            definition.credentials[0].choices[0].setup
+                == .hostFile(
+                    AgentDefinition.HostFileItem(
+                        path: "~/.codex/auth.json", tokenPath: ["tokens", "access_token"],
+                        accountPath: ["tokens", "account_id"]),
+                    tokenPrefix: "eyJ"))
+        #expect(AgentDefinition.allowedHostFiles.count == 1)
+    }
+
+    /// Security: a definition may not name any other file of the Mac. The error does not quote
+    /// the path.
+    @Test func refusesAnotherFile() {
+        for path in [
+            "~/.ssh/id_ed25519", "~/.codex/auth.json ", "~/.codex/../.ssh/id_rsa",
+            "/Users/x/.codex/auth.json", "~/.codex/config.toml", ".codex/auth.json",
+            "~/.CODEX/auth.json",
+        ] {
+            let block = Self.slot(choices: [Self.choice(setup: Self.file(path: path))])
+            expectRefused(block, mentioning: "does not read")
+            do {
+                _ = try decode(Self.json(credentials: block))
+            } catch let error as AviaryError {
+                #expect(!error.message.contains(path))
+            } catch {}
+        }
+    }
+
+    /// Security: the token and the account may not point at another field, above all the
+    /// refresh token, and the account path may not be left out or changed.
+    @Test func refusesAnotherFileField() {
+        for setup in [
+            Self.file(token: "tokens.refresh_token"),
+            Self.file(token: "tokens.id_token"),
+            Self.file(token: "tokens"),
+            Self.file(account: "tokens.refresh_token"),
+            Self.file(account: nil),
+            Self.file(token: "tokens.access_token.x"),
+        ] {
+            expectRefused(
+                Self.slot(choices: [Self.choice(setup: setup)]), mentioning: "does not read")
+        }
+        expectRefused(
+            Self.slot(
+                choices: [Self.choice(setup: Self.file(extra: #", "expiresAtPath": "x.y""#))]),
+            mentioning: "expiresAtPath")
+        expectRefused(
+            Self.slot(choices: [Self.choice(setup: #"{"hostFile": "~/.codex/auth.json"}"#)]),
+            mentioning: "tokenPath")
+        expectRefused(
+            Self.slot(
+                choices: [
+                    Self.choice(
+                        setup:
+                            #"{"hostFile": "~/.codex/auth.json", "tokenPath": "tokens.access_token", "accountPath": "tokens.account_id", "tokenPrefix": "e"}"#
+                    )
+                ]),
+            mentioning: "tokenPrefix")
+    }
+
     @Test func noBlockGivesAnEmptyList() throws {
         #expect(try decode(Self.json(credentials: nil)).credentials.isEmpty)
     }

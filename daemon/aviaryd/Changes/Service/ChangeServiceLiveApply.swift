@@ -91,6 +91,9 @@ extension ChangeService {
             checkpointFolders: folders)
         activeFolders.insert(folder.path)
         defer { activeFolders.remove(folder.path) }
+        // Review S1: the gate stays closed until the base moved.
+        await holdMacSync(run)
+        defer { releaseMacSync(run) }
         let faults = engineFaults(progress)
         let now = clock()
         let report = try await Self.detached {

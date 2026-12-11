@@ -41,6 +41,9 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     case networkTLSPassthrough = "run.network.tlsPassthrough"
     case filesystemMode = "run.filesystem.mode"
     case filesystemVolumes = "run.filesystem.volumes"
+    /// Files changed on the Mac reach the workspace of an isolated run (next version plan,
+    /// stage E). A boolean, saved as `true` or `false`.
+    case filesystemSyncFromMac = "run.filesystem.syncFromMac"
     /// Ports forwarded from the VM to the Mac (ruling M1). Protocol 17.
     case ports = "run.ports"
     /// The image the run booted. Read only.
@@ -60,7 +63,7 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     public static let savable: [RunSettingKey] = [
         .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode, .networkDeny,
         .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
-        .filesystemVolumes, .ports, .agentMcpAllow, .agentSignIn,
+        .filesystemVolumes, .filesystemSyncFromMac, .ports, .agentMcpAllow, .agentSignIn,
         .agentHookSet,
     ]
 

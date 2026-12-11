@@ -10,12 +10,22 @@ import Foundation
 // sees the agent's responses, and a read on every 401 would let the guest make it read at will.
 
 extension RunHostKeychain {
-    /// Reads the item of a link way again, without a prompt, for the refresh of a running run.
-    /// Nil for a way that is not a link. Uses only what `resolve` uses: the access token and
-    /// its expiry, never the refresh token.
+    /// Reads the item or file of a link way again, without a prompt, for the refresh of a
+    /// running run. Nil for a way that is not a link. Uses only what `resolve` uses: the access
+    /// token and its expiry, never the refresh token.
     static func reader(
-        _ choice: RunAgentCredential.Choice?, slot: String, links: HostKeychainLinks
+        _ choice: RunAgentCredential.Choice?, slot: String, links: HostKeychainLinks,
+        files: RunHostFile.Reader = .live
     ) -> (@Sendable () throws(AviaryError) -> Resolved)? {
+        if let file = choice?.fileSource {
+            let item = file.item
+            let prefix = file.tokenPrefix
+            return { () throws(AviaryError) -> Resolved in
+                let token = try files.read(item, tokenPrefix: prefix)
+                return Resolved(
+                    secret: token.secret, expiresAt: token.expiresAt, account: token.account)
+            }
+        }
         guard let link = choice?.linkSource else { return nil }
         let source = link.source
         let prefix = link.tokenPrefix

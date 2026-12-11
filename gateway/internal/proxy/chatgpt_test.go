@@ -1,0 +1,108 @@
+package proxy
+
+import (
+	"bytes"
+	"os"
+	"strings"
+	"testing"
+
+	"gitlab.com/koushamad/aviary/gateway/internal/openai"
+	"gitlab.com/koushamad/aviary/gateway/internal/wire"
+)
+
+// The openai-chatgpt set (spike SF-1): Codex signed in with a ChatGPT
+// subscription posts Responses API bodies to chatgpt.com under
+// /backend-api/codex. The shipped request schema checks them, the Responses
+// decoder reads them, the account id header passes, and no other endpoint of
+// the host is open.
+const (
+	chatgptPath        = "/backend-api/codex/responses"
+	chatgptPlaceholder = "avx_ph_chatgpt_0123456789abcdef"
+	chatgptAccount     = "acct-0000-1111-2222-333344445555"
+)
+
+func openaiTestdata(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("../openai/testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func chatgptHarness(t *testing.T) *harness {
+	t.Helper()
+	r := schemaRule("openai-chatgpt", "chatgpt.com", openai.ChatGPTSchema, "POST", chatgptPath)
+	r.Credential = "openai-chatgpt"
+	r.MaxRequestBytes = openai.MaxRequestBytes
+	return newHarness(t, allowlist(r))
+}
+
+const chatgptHead = "Authorization: Bearer " + chatgptPlaceholder + "\r\nChatgpt-Account-Id: " + chatgptAccount + "\r\n"
+
+func TestChatGPTCallIsCheckedAndDecoded(t *testing.T) {
+	h := chatgptHarness(t)
+	sse := openaiTestdata(t, "turn1_response.sse")
+	h.script(chunkedAnswer("Content-Type: text/event-stream\r\n", splitEvents(sse)...))
+	resp, body, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, openaiTestdata(t, "turn1_request.json")))
+	if resp.StatusCode != 200 || !bytes.Equal(body, sse) {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+	reqs := h.inj.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("%d requests reached the injector", len(reqs))
+	}
+	got := reqs[0]
+	if got.head.RuleID != "openai-chatgpt" || got.head.Slot != "openai-chatgpt" || got.head.Host != "chatgpt.com" {
+		t.Errorf("injector header %+v", got.head)
+	}
+	if v := got.req.Header.Get("Chatgpt-Account-Id"); v != chatgptAccount {
+		t.Errorf("account id header %q", v)
+	}
+	if len(h.events()) == 0 {
+		t.Error("the Responses decoder gave no event for the ChatGPT call")
+	}
+	xs := exchangeByPath(h, chatgptPath)
+	if len(xs) != 1 || xs[0].Decision != wire.DecisionAllowed {
+		t.Fatalf("exchanges %+v", xs)
+	}
+}
+
+// Another path of chatgpt.com and the token renewal of auth.openai.com are
+// blocked by the proxy: nothing reaches the injector.
+func TestChatGPTOtherEndpointsBlocked(t *testing.T) {
+	for name, c := range map[string][2]string{
+		"other backend path": {"chatgpt.com", "/backend-api/conversation"},
+		"compact endpoint":   {"chatgpt.com", chatgptPath + "/compact"},
+		"OpenAI API path":    {"chatgpt.com", "/v1/responses"},
+		"token renewal":      {"auth.openai.com", "/oauth/token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := chatgptHarness(t)
+			resp, _, _ := h.call(c[0], post(c[0], c[1], chatgptHead, openaiTestdata(t, "turn1_request.json")))
+			if resp.StatusCode != 403 {
+				t.Fatalf("status %d, want 403", resp.StatusCode)
+			}
+			if n := len(h.inj.requests()); n != 0 {
+				t.Fatalf("%d requests reached the injector", n)
+			}
+			if xs := exchangeByPath(h, c[1]); len(xs) != 1 || xs[0].Decision != wire.DecisionBlocked {
+				t.Fatalf("exchanges %+v", xs)
+			}
+		})
+	}
+}
+
+// A body that the Responses schema refuses is refused on the ChatGPT
+// endpoint too.
+func TestChatGPTBodyIsChecked(t *testing.T) {
+	h := chatgptHarness(t)
+	bad := []byte(`{"model":"gpt-x","input":"hi","background":true}`)
+	resp, body, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, bad))
+	if resp.StatusCode != 403 || !strings.Contains(string(body), "background") {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+	if n := len(h.inj.requests()); n != 0 {
+		t.Fatalf("%d requests reached the injector", n)
+	}
+}

@@ -697,6 +697,18 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// Takes the Mac's version of one file changed on both sides (next version plan, E6).
+    public func takeMacVersion(_ request: TakeMacVersionRequest) async throws
+        -> TakeMacVersionReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.takeMacVersion(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Copies the files behind `files` into the inbox of a Running run (ruling I2). `files[i]`
     /// goes with `request.names[i]`. The handles stay the caller's to close.
     public func importFiles(_ request: ImportFilesRequest, files: [FileHandle]) async throws

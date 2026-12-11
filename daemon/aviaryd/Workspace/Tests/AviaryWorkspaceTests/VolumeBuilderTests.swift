@@ -447,4 +447,19 @@ private struct VolumeWorld {
         #expect(!w.exists("data/vms/vm-001/share/volumes"))
         #expect(!w.exists("data/runs/\(w.run.rawValue)/\(VolumeBuilder.stagingName)"))
     }
+
+    /// Next version plan, E5: each volume's Mac root and copy root, in order.
+    @Test func placementsNameTheMacRootAndTheCopyRootOfEachVolume() {
+        let share = URL(fileURLWithPath: "/data/vms/vm-001/share", isDirectory: true)
+        let volumes = [
+            RunVolume(subpath: "volumes/1", mountPath: "/Users/dev/lib"),
+            RunVolume(subpath: "volumes/2", mountPath: "/Volumes/data/ref"),
+        ]
+        let places = VolumeBuilder.placements(of: volumes, share: share)
+        #expect(places.map(\.mac) == ["/Users/dev/lib", "/Volumes/data/ref"])
+        #expect(
+            places.map(\.copy.path) == [
+                "/data/vms/vm-001/share/volumes/1", "/data/vms/vm-001/share/volumes/2",
+            ])
+    }
 }

@@ -216,6 +216,8 @@ public struct MacCopyChange: Codable, Sendable, Equatable {
     public static let maxCount = 2_000_000
     /// The longest folder or relative path, in bytes.
     public static let maxPathBytes = 1024
+    /// The most paths changed on both sides one notice names (next version plan, E4).
+    public static let maxConflicts = 50
 
     /// One changed file.
     public struct Path: Codable, Sendable, Equatable {
@@ -247,11 +249,47 @@ public struct MacCopyChange: Codable, Sendable, Equatable {
     public var count: Int
     /// At most `maxPaths` of them.
     public var paths: [Path]
+    /// How many files the run brought in from the Mac so far (next version plan, E4). 0 when
+    /// the sync is off. Absent in a notice of an older daemon.
+    public var synced: Int
+    /// The Mac files, absolute, changed on both sides: nothing was written for them. At most
+    /// `maxConflicts`.
+    public var conflicts: [String]
+    /// True when a walk of the folders stopped at its entry limit, so files past it were not
+    /// compared or brought in and `count` may be short (stage E review, S2). Absent in a notice
+    /// of an older daemon.
+    public var incomplete: Bool
 
-    public init(runId: String, count: Int, paths: [Path]) {
+    public init(
+        runId: String, count: Int, paths: [Path], synced: Int = 0, conflicts: [String] = [],
+        incomplete: Bool = false
+    ) {
         self.runId = runId
         self.count = count
         self.paths = paths
+        self.synced = synced
+        self.conflicts = conflicts
+        self.incomplete = incomplete
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case runId, count, paths, synced, conflicts, incomplete
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        runId = try c.decode(String.self, forKey: .runId)
+        count = try c.decode(Int.self, forKey: .count)
+        paths = try c.decode([Path].self, forKey: .paths)
+        synced = try c.decodeIfPresent(Int.self, forKey: .synced) ?? 0
+        conflicts = try c.decodeIfPresent([String].self, forKey: .conflicts) ?? []
+        incomplete = try c.decodeIfPresent(Bool.self, forKey: .incomplete) ?? false
+    }
+
+    /// True for an absolute path within twice `maxPathBytes`, with no control character.
+    public static func isValidConflict(_ path: String) -> Bool {
+        path.hasPrefix("/") && path.utf8.count <= 2 * maxPathBytes + 1
+            && !ProjectSettingLimits.hasControl(path)
     }
 
     /// A notice for `changed`, cut to its first `maxPaths` paths; `count` is all of them.
@@ -277,17 +315,35 @@ public struct MacCopyChange: Codable, Sendable, Equatable {
         if !paths.allSatisfy(\.isValid) {
             return AviaryError(.invalidState, message: "The notice holds a path that is not valid.")
         }
+        if synced < 0 || synced > Self.maxCount {
+            return AviaryError(.invalidState, message: "The notice's synced count is out of range.")
+        }
+        if conflicts.count > Self.maxConflicts {
+            return AviaryError(
+                .invalidState,
+                message:
+                    "A notice may name at most \(Self.maxConflicts) files changed on both sides.")
+        }
+        if !conflicts.allSatisfy(Self.isValidConflict) {
+            return AviaryError(.invalidState, message: "The notice holds a path that is not valid.")
+        }
         return nil
     }
 
-    /// The event's `attrs`: `note`, `count` and `paths` (objects with `folder` and `path`).
+    /// The event's `attrs`: `note`, `count` and `paths` (objects with `folder` and `path`);
+    /// `synced` and `conflicts` only when the sync brought something in or found a conflict, so
+    /// a notice without them reads as before.
     public var attrs: RecordJSON {
-        .object([
+        var fields: [String: RecordJSON] = [
             "note": .string(Self.note),
             "count": .int(Int64(count)),
             "paths": .array(
                 paths.map { .object(["folder": .string($0.folder), "path": .string($0.path)]) }),
-        ])
+        ]
+        if synced > 0 { fields["synced"] = .int(Int64(synced)) }
+        if !conflicts.isEmpty { fields["conflicts"] = .array(conflicts.map { .string($0) }) }
+        if incomplete { fields["incomplete"] = .bool(true) }
+        return .object(fields)
     }
 
     /// The `system` event that carries the notice; the store gives it its id.
@@ -318,7 +374,29 @@ public struct MacCopyChange: Codable, Sendable, Equatable {
             else { return nil }
             paths.append(Path(folder: folder, path: path))
         }
-        self.init(runId: event.runId.rawValue, count: count, paths: paths)
+        var synced = 0
+        if let field = attrs["synced"] {
+            guard case .int(let value) = field, let number = Int(exactly: value) else { return nil }
+            synced = number
+        }
+        var conflicts: [String] = []
+        if let field = attrs["conflicts"] {
+            guard case .array(let items) = field, items.count <= Self.maxConflicts else {
+                return nil
+            }
+            for item in items {
+                guard case .string(let path) = item else { return nil }
+                conflicts.append(path)
+            }
+        }
+        var incomplete = false
+        if let field = attrs["incomplete"] {
+            guard case .bool(let value) = field else { return nil }
+            incomplete = value
+        }
+        self.init(
+            runId: event.runId.rawValue, count: count, paths: paths, synced: synced,
+            conflicts: conflicts, incomplete: incomplete)
         if violation != nil { return nil }
     }
 

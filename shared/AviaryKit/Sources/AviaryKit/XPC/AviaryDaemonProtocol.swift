@@ -280,6 +280,15 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ answered: Data?, _ error: Data?) -> Void
     )
 
+    /// `takeMacVersion(TakeMacVersionRequest) -> TakeMacVersionReply`: one file of a run's Mac
+    /// folder that changed on both sides takes the Mac's version in the workspace and the
+    /// baseline (next version plan, E6). The path must be one the run's latest notice lists. A
+    /// run that is not active or a path that is not a conflict is `invalidState`. Protocol 40.
+    func takeMacVersion(
+        request: Data,
+        reply: @escaping @Sendable (_ taken: Data?, _ error: Data?) -> Void
+    )
+
     /// `importFiles(ImportFilesRequest, files) -> ImportFilesReply`: copies files into the inbox
     /// of a Running run, `vms/<vm-id>/share/inbox/`, which the guest sees as
     /// `/mnt/share/inbox/` (ruling I2, amendment C34). `files` are open file handles, one for

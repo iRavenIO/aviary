@@ -260,6 +260,18 @@
               ],
               "x-aviary-class": "run",
               "x-aviary-spec": "amendment C38"
+            },
+            "syncFromMac": {
+              "type": "boolean",
+              "default": true,
+              "x-aviary-note": "Files changed on the Mac during an isolated run reach the workspace when the agent has not changed them; a path changed on both sides is listed, not written (next version plan, stage E).",
+              "x-aviary-levels": [
+                "G",
+                "P",
+                "R"
+              ],
+              "x-aviary-class": "run",
+              "x-aviary-spec": "next version plan, stage E"
             }
           },
           "additionalProperties": false,
@@ -817,6 +829,7 @@
           "run.filesystem.mode",
           "run.filesystem.direct.snapshot",
           "run.filesystem.vmLocal",
+          "run.filesystem.syncFromMac",
           "run.guest.user",
           "run.network.mode",
           "run.network.allow",
@@ -870,6 +883,7 @@
           "run.filesystem.mode",
           "run.filesystem.direct.snapshot",
           "run.filesystem.vmLocal",
+          "run.filesystem.syncFromMac",
           "run.guest.user",
           "run.network.mode",
           "run.network.allow",
@@ -906,6 +920,7 @@
         "R": [
           "run.profile",
           "run.filesystem.mode",
+          "run.filesystem.syncFromMac",
           "run.guest.user",
           "run.network.mode",
           "run.network.allow",

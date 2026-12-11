@@ -7,10 +7,12 @@ import Foundation
 // Mac. Its slot holds only `HostKeychainLink.markerText`; the run start reads the item instead.
 
 extension RunAgentCredential.Choice {
-    /// True for a way of setup `hostKeychain`.
+    /// True for a way of setup `hostKeychain` or `hostFile`: its slot holds only the marker.
     public var isLink: Bool {
-        if case .hostKeychain = setup { return true }
-        return false
+        switch setup {
+        case .hostKeychain, .hostFile: return true
+        case .paste, .hostCommand: return false
+        }
     }
 
     /// The allowed source and token prefix of a link way, nil for any other way or for an item
@@ -32,6 +34,8 @@ enum RunHostKeychain {
         /// The expiry of a token read from a linked item, for a later refresh. Nil for a
         /// stored secret.
         let expiresAt: Date?
+        /// The values of a sign-in file that are not secret (stage F), nil for any other way.
+        var account: RunHostFile.Account? = nil
     }
 
     /// The secret a run sends for a slot read by `choice` (nil when no sign-in way picked it).
@@ -41,7 +45,7 @@ enum RunHostKeychain {
     /// cannot go upstream.
     static func resolve(
         _ choice: RunAgentCredential.Choice?, slot: String, stored: Secret,
-        links: HostKeychainLinks
+        links: HostKeychainLinks, files: RunHostFile.Reader = .live
     ) throws(AviaryError) -> Resolved {
         guard let choice, choice.isLink else {
             guard !HostKeychainLink.isMarker(stored) else {
@@ -58,6 +62,12 @@ enum RunHostKeychain {
                 message: "The credential slot \(slot) holds a value, but its sign-in way "
                     + "\(choice.id) reads the sign-in of this Mac, so the value is not used. "
                     + "Choose the way again.")
+        }
+        if case .hostFile = choice.setup {
+            guard let file = choice.fileSource else { throw RunHostFile.notAllowed() }
+            let token = try files.read(file.item, tokenPrefix: file.tokenPrefix)
+            return Resolved(
+                secret: token.secret, expiresAt: token.expiresAt, account: token.account)
         }
         guard let link = choice.linkSource else { throw HostKeychainLink.notAllowed() }
         let token = try links.read(

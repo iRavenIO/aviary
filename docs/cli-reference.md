@@ -620,13 +620,14 @@ OPTIONS:
 ```text
 OVERVIEW: Open the Review window of a run, or list the runs with changes.
 
-USAGE: aviary review [<run>] [--list]
+USAGE: aviary review [<run>] [--list] [--take-mac <path>]
 
 ARGUMENTS:
   <run>                   The id of the run, as `aviary ps` shows it.
 
 OPTIONS:
   --list                  List the finished runs that have changes, newest first.
+  --take-mac <path>       Take the Mac's version of one file that changed on both sides.
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -684,15 +685,15 @@ run.filesystem.volumes starts at the current folder. The keys and what they acce
 number), run.vm.memory (a size), run.network.mode (Allow list, or Open, with a block list),
 run.network.deny (blocked domains), run.network.blockAddresses (blocked addresses and CIDR ranges,
 at most 256), run.network.blockCountries (ISO 3166 two-letter codes, at most 250),
-run.network.tlsPassthrough (bypass hosts), run.filesystem.volumes (folders, at most 8), run.ports
-(guestPort or macPort:guestPort, Mac port 1024 or above, at most 16), run.agent.mcp.allow (MCP
-server names of the project's .mcp.json, at most 32), run.agent.signIn (a sign-in way of the agent,
-see `aviary sign-in`), run.agent.hookSet (none, or a hook set of the agent's definition). For
-run.network.blockCountries the value none alone saves an empty list, so no country is blocked for
-the project and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, so the
-agent loads no MCP server. unset removes the key, so the default applies again. `aviary settings
-list` shows what each key accepts. The daemon checks the key and the values before it changes the
-file, and its refusal is shown as it is.
+run.network.tlsPassthrough (bypass hosts), run.filesystem.volumes (folders, at most 8),
+run.filesystem.syncFromMac (true or false), run.ports (guestPort or macPort:guestPort, Mac port
+1024 or above, at most 16), run.agent.mcp.allow (MCP server names of the project's .mcp.json, at
+most 32), run.agent.signIn (a sign-in way of the agent, see `aviary sign-in`), run.agent.hookSet
+(none, or a hook set of the agent's definition). For run.network.blockCountries the value none
+alone saves an empty list, so no country is blocked for the project and the default KP is lifted;
+for run.agent.mcp.allow it saves an empty list, so the agent loads no MCP server. unset removes the
+key, so the default applies again. `aviary settings list` shows what each key accepts. The daemon
+checks the key and the values before it changes the file, and its refusal is shown as it is.
 
 USAGE: aviary settings set <run> <key> [<value> ...]
 

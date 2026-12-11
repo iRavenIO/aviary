@@ -267,6 +267,24 @@ public struct VolumeBuilder: Sendable {
         return "it " + text
     }
 
+    /// Where one further folder lives: the Mac's folder and the run's copy of it in the share.
+    /// The copy is the baseline of the folder and also the folder the VM sees, read-only, so a
+    /// refresh of it needs no second side (next version plan, E5).
+    public struct Placement: Sendable, Equatable {
+        public let mac: String
+        public let copy: URL
+    }
+
+    /// The Mac root and the copy root of each volume, in order. `share` is the share folder
+    /// (`vms/<vm-id>/share`); the copy of a volume is its `subpath` below it.
+    public static func placements(of volumes: [RunVolume], share: URL) -> [Placement] {
+        volumes.map {
+            Placement(
+                mac: $0.mountPath, copy: share.appendingPathComponent($0.subpath, isDirectory: true)
+            )
+        }
+    }
+
     /// Checks and clones every folder of `paths` into `share` as `volumes/<n>`. Returns the
     /// entries of the run message. With no folder it does nothing. On a failure nothing of it
     /// is left in the run's folder or the share.

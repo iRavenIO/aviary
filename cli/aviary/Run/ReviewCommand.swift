@@ -69,6 +69,12 @@ struct ReviewCommand: ContextCommand {
     @Flag(help: "List the finished runs that have changes, newest first.")
     var list = false
 
+    @Option(
+        name: .customLong("take-mac"),
+        help: ArgumentHelp(
+            "Take the Mac's version of one file that changed on both sides.", valueName: "path"))
+    var takeMac: String?
+
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))
     }
@@ -98,6 +104,10 @@ struct ReviewCommand: ContextCommand {
                 context.printError("aviary: --list takes no run id")
                 return ExitStatus.usage
             }
+            if takeMac != nil {
+                context.printError("aviary: --take-mac needs a run id")
+                return ExitStatus.usage
+            }
             return await Self.performList(in: context, launcher: services.launcher)
         }
         guard StopCommand.isPlausible(runId), let url = ReviewURL.make(runId: runId) else {
@@ -114,6 +124,7 @@ struct ReviewCommand: ContextCommand {
             return RunExit.unavailable
         }
         defer { connection.close() }
+        if let takeMac { return await Self.take(takeMac, runId: runId, connection, context) }
         let sets: [ChangeSetSummary]
         do {
             sets = try await connection.changeSets(runId: runId)
@@ -128,6 +139,7 @@ struct ReviewCommand: ContextCommand {
         // A run has at most one change set (ruling H2); the last one stands.
         guard let summary = sets.last else {
             context.print("Run \(id) has no changes to review.")
+            await Self.printSync(runId: runId, connection, context)
             return ExitStatus.valid
         }
         var line = "Run \(id): " + Self.summaryLine(summary)
@@ -135,6 +147,7 @@ struct ReviewCommand: ContextCommand {
             line += " " + SafeText.clean(warning, keepNewlines: false)
         }
         context.print(line)
+        await Self.printSync(runId: runId, connection, context)
         if await services.open(url) {
             context.print("Review open in Aviary.")
         } else {

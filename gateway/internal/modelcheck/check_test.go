@@ -2,6 +2,9 @@ package modelcheck
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,13 +76,14 @@ const validCount = `{"model": "claude-x", "messages": [{"role": "user", "content
 func TestShippedFiles(t *testing.T) {
 	s := loadShipped(t)
 	got := strings.Join(s.IDs(), ",")
-	if got != "anthropic-count-tokens,anthropic-messages,openai-responses" {
+	if got != "anthropic-count-tokens,anthropic-messages,openai-chatgpt,openai-responses" {
 		t.Fatalf("ids = %s", got)
 	}
 	checked := map[string]string{
 		"anthropic-count-tokens": "2026-12-05",
 		"anthropic-messages":     "2026-12-05",
 		"openai-responses":       "2026-12-06",
+		"openai-chatgpt":         "2026-12-11",
 	}
 	for _, id := range s.IDs() {
 		sc := s.Schema(id)
@@ -92,6 +96,34 @@ func TestShippedFiles(t *testing.T) {
 	}
 	if p := s.Schema("anthropic-count-tokens").Path; p != "/v1/messages/count_tokens" {
 		t.Errorf("count path %s", p)
+	}
+	// The ChatGPT sign-in of Codex (spike SF-1) calls the Responses API under
+	// chatgpt.com/backend-api/codex: one endpoint, nothing else on the host.
+	if p := s.Schema("openai-chatgpt").Path; p != "/backend-api/codex/responses" {
+		t.Errorf("chatgpt path %s", p)
+	}
+}
+
+// TestChatGPTSchemaFollowsResponses: the openai-chatgpt schema is the
+// openai-responses schema with its own id, date and path, so a body the one
+// refuses the other refuses too.
+func TestChatGPTSchemaFollowsResponses(t *testing.T) {
+	read := func(name string) map[string]any {
+		data, err := os.ReadFile(filepath.Join(rulesDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range []string{"id", "checkedOn", "path"} {
+			delete(m, k)
+		}
+		return m
+	}
+	if !reflect.DeepEqual(read("openai-responses.request.json"), read("openai-chatgpt.request.json")) {
+		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn and path")
 	}
 }
 

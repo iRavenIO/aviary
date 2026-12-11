@@ -295,8 +295,9 @@ import Testing
     /// Amendment C59 changed it: `agents.codex.enabled` is no longer overlaid to false.
     /// Amendment C66 changed it: `run.agent.skipPermissions` defaults to true.
     /// Next version plan A7 changed it: the context and auto defaults are gone.
+    /// Next version plan E4 changed it: `run.filesystem.syncFromMac` defaults to true.
     static let frozenWebAppHash =
-        "bd103b9b27b59f4d78b7caf4dc087226ae5db7a228798ae2d580e835eebefddc"
+        "74b3c134be2a3cd921b6efa12a3d362cd28a7dce9dd8f79a737e5b3e6cb6caea"
 
     /// CF-13, determinism half: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {

@@ -1074,6 +1074,10 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
     public struct Filesystem: Codable, Sendable, Equatable, Hashable {
         public var direct: ConfigRun.Filesystem.Direct?
         public var mode: ConfigFilesystemMode?
+        /// Files changed on the Mac during an isolated run reach the workspace when the agent has
+        /// not changed them; a path changed on both sides is listed, not written (next version
+        /// plan, stage E).
+        public var syncFromMac: Bool?
         /// Replaces the list of section 9.4.
         public var vmLocal: [String]?
         /// Further folders of the Mac, cloned into the run and read-only in the VM at the same
@@ -1084,11 +1088,13 @@ public struct ConfigRun: Codable, Sendable, Equatable, Hashable {
         public init(
             direct: ConfigRun.Filesystem.Direct? = nil,
             mode: ConfigFilesystemMode? = nil,
+            syncFromMac: Bool? = nil,
             vmLocal: [String]? = nil,
             volumes: [String]? = nil
         ) {
             self.direct = direct
             self.mode = mode
+            self.syncFromMac = syncFromMac
             self.vmLocal = vmLocal
             self.volumes = volumes
         }
@@ -1448,6 +1454,13 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "isolated",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.filesystem.syncFromMac",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -2028,6 +2041,13 @@ public enum ConfigKeyTable {
             hint: nil
         ),
         ConfigKeyInfo(
+            path: "run.filesystem.syncFromMac",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: true,
+            hint: nil
+        ),
+        ConfigKeyInfo(
             path: "run.filesystem.vmLocal",
             keyClass: .run,
             levels: [.global, .project],
@@ -2518,6 +2538,13 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "isolated",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "agents.*.run.filesystem.syncFromMac",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(
@@ -3091,6 +3118,13 @@ public enum ConfigKeyTable {
             keyClass: .run,
             levels: [.global, .agent, .project, .run],
             defaultValue: "isolated",
+            hint: nil
+        ),
+        ConfigKeyInfo(
+            path: "run.filesystem.syncFromMac",
+            keyClass: .run,
+            levels: [.global, .project, .run],
+            defaultValue: true,
             hint: nil
         ),
         ConfigKeyInfo(

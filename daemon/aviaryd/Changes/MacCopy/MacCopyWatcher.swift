@@ -11,10 +11,14 @@ public struct MacCopyFolder: Sendable, Equatable {
     /// The run's copy of it: `runs/<run-id>/baseline` for the project, the clone
     /// `vms/<vm-id>/share/volumes/<n>` for a further folder.
     public var baseline: URL
+    /// The run's workspace of this folder, when Mac changes are brought into it (next version
+    /// plan, E4, `run.filesystem.syncFromMac`). Nil: the folder is only compared.
+    public var workspace: URL?
 
-    public init(mac: String, baseline: URL) {
+    public init(mac: String, baseline: URL, workspace: URL? = nil) {
         self.mac = mac
         self.baseline = baseline
+        self.workspace = workspace
     }
 }
 
@@ -47,7 +51,24 @@ public struct SystemMacCopyTimer: MacCopyTimer {
 /// Bounds: at most `maxTracked` differing paths are kept. Past that, and after a burst of more
 /// than `maxTracked` paths, the watcher walks the folders instead (at most `maxWalkEntries`
 /// entries per walk) and counts what differs; the count is then "at least". The watcher never
-/// follows a link, never opens a special file, writes nothing and brings nothing into the VM.
+/// follows a link, never opens a special file.
+///
+/// Sync (next version plan, E4): for a folder that names its `workspace`, each pass (at most
+/// every `syncInterval`, 2 seconds) plans every differing file with `MacSyncPlan` and brings it
+/// in with `MacSyncWriter`: the workspace and the baseline take the Mac's state when the agent
+/// has not touched the file, only the baseline when the workspace already equals the Mac, and
+/// nothing for a file changed on both sides, which the notice lists in `conflicts`. Nothing is
+/// written once the watcher stops. The notice then counts only what the person still has to
+/// look at (conflicts and skipped paths) and keeps its own `interval`. Without a workspace the
+/// watcher writes nothing.
+///
+/// A pass never writes while the change service writes the run's project or baseline
+/// (`MacSyncGate`, stage E review S1): the path is kept and evaluated again at the next pass.
+/// A pass looks only at the paths FSEvents named, the paths a folder event names and the paths
+/// left for a retry; a walk of every folder runs at most once per `interval`, also when the
+/// tracked set overflowed (review S2). A walk that stops at `maxWalkEntries` marks the notice
+/// `incomplete`. A path whose write failed is tried again at the next passes, at most
+/// `maxRetries` times (review N3).
 ///
 /// Everything runs on one serial queue, and so does `sink`.
 public final class MacCopyWatcher: @unchecked Sendable {
@@ -58,10 +79,14 @@ public final class MacCopyWatcher: @unchecked Sendable {
     /// The shortest time between two notices of a run: the first is sent at once, a later one
     /// carries the newest state and goes out when this time is up (a trailing send).
     public static let defaultInterval = 60.0
+    /// The shortest time between two sync passes (next version plan, E4).
+    public static let defaultSyncInterval = 2.0
     /// The most entries one walk looks at, over all folders.
     static let maxWalkEntries = 200_000
     /// The longest folder depth a walk follows.
     static let maxDepth = 64
+    /// How often a failed write of one path is tried again before it waits for an event.
+    static let maxRetries = 3
 
     struct Key: Hashable, Comparable {
         var folder: Int
@@ -90,16 +115,44 @@ public final class MacCopyWatcher: @unchecked Sendable {
         "__pycache__",
     ]
     private let interval: Double
+    private let syncInterval: Double
     private let settle: Double
     private let maxTracked: Int
     private let timer: any MacCopyTimer
     private let sink: Sink
+    /// Closed while the change service writes the run's project or baseline (review S1).
+    private let gate: MacSyncGate?
+    /// The folders the writer never reads or writes (review N1), as for the change service.
+    private let forbidden: [FolderIdentity]
+    /// For tests: the faults of the writers made at `start`.
+    var writerFaults: (work: FaultPoint, base: FaultPoint) = (.none, .none)
+    /// For tests: the most entries one walk looks at. Set before `start`.
+    var walkLimit = MacCopyWatcher.maxWalkEntries
+    /// How many walks of every folder ran (tests read it with `walks`).
+    private var walkCount = 0
     private let queue = DispatchQueue(label: "app.aviary.mac-copy-watcher")
 
     // Touched on `queue` only.
     private var stream: FSEventStreamRef?
     private var macFDs: [Int32?] = []
     private var baseFDs: [Int32?] = []
+    /// The workspace of each folder that syncs, and its writer; nil for the others.
+    private var workFDs: [Int32?] = []
+    private var writers: [MacSyncWriter?] = []
+    /// Files brought in since the start.
+    private var synced = 0
+    /// Paths a pass found changed on both sides. Only those still in `changed` are listed.
+    private var conflicts = Set<Key>()
+    private var lastPassAt: Double?
+    /// When the last walk of every folder ran (review S2).
+    private var lastWalkAt: Double?
+    /// True when the last walk stopped at `maxWalkEntries` (review S2).
+    private var walkCut = false
+    /// Paths a pass could not finish: evaluated again at the next pass (reviews S1, N3).
+    private var retry = Set<Key>()
+    /// The failed writes of each path in `retry`.
+    private var attempts: [Key: Int] = [:]
+    private var sendScheduled = false
     private var pending = Set<Key>()
     private var pendingScans = Set<Key>()
     private var rescanAll = false
@@ -114,6 +167,7 @@ public final class MacCopyWatcher: @unchecked Sendable {
     private let stopping = StopFlag()
 
     private var halted: Bool { !running || stopping.isSet }
+    private var syncing: Bool { folders.contains { $0.workspace != nil } }
 
     /// - Parameters:
     ///   - interval: the shortest time between two notices.
@@ -121,9 +175,10 @@ public final class MacCopyWatcher: @unchecked Sendable {
     public init(
         runId: RunID, folders: [MacCopyFolder], exclusions: Exclusions,
         vmLocalNames: [String] = [], interval: Double = MacCopyWatcher.defaultInterval,
-        settle: Double = 0.5,
+        syncInterval: Double = MacCopyWatcher.defaultSyncInterval, settle: Double = 0.5,
         maxTracked: Int = MacCopyWatcher.defaultMaxTracked,
-        timer: any MacCopyTimer = SystemMacCopyTimer(), sink: @escaping Sink
+        timer: any MacCopyTimer = SystemMacCopyTimer(), gate: MacSyncGate? = nil,
+        forbidden: [FolderIdentity] = [], sink: @escaping Sink
     ) {
         self.runId = runId
         self.folders = folders
@@ -131,9 +186,12 @@ public final class MacCopyWatcher: @unchecked Sendable {
         self.exclusions = exclusions
         self.vmLocal = Set(vmLocalNames.map { $0.lowercased() })
         self.interval = interval
+        self.syncInterval = syncInterval
         self.settle = settle
         self.maxTracked = max(1, maxTracked)
         self.timer = timer
+        self.gate = gate
+        self.forbidden = forbidden
         self.sink = sink
         self.lastSent = MacCopyChange(runId: runId.rawValue, count: 0, paths: [])
     }
@@ -153,8 +211,10 @@ public final class MacCopyWatcher: @unchecked Sendable {
             guard !running else { return }
             var macs: [Int32?] = []
             var bases: [Int32?] = []
+            var works: [Int32?] = []
+            var made: [MacSyncWriter?] = []
             func closeAll() {
-                for fd in (macs + bases).compactMap({ $0 }) { Darwin.close(fd) }
+                for fd in (macs + bases + works).compactMap({ $0 }) { Darwin.close(fd) }
             }
             for folder in folders {
                 let mac = open(folder.mac, MacCopyCompare.folderFlags)
@@ -166,6 +226,25 @@ public final class MacCopyWatcher: @unchecked Sendable {
                     throw AviaryError(
                         .invalidState, message: "Can't open \(folder.mac) or the run's copy of it.")
                 }
+                guard let workspace = folder.workspace else {
+                    works.append(nil)
+                    made.append(nil)
+                    continue
+                }
+                let work = open(workspace.path, MacCopyCompare.folderFlags)
+                works.append(work >= 0 ? work : nil)
+                guard work >= 0,
+                    var writer = Self.writer(
+                        mac: (folder.mac, mac), base: (folder.baseline.path, base),
+                        work: (workspace.path, work), forbidden: forbidden)
+                else {
+                    closeAll()
+                    throw AviaryError(
+                        .invalidState, message: "Can't open the run's workspace of \(folder.mac).")
+                }
+                writer.workFault = writerFaults.work
+                writer.baseFault = writerFaults.base
+                made.append(writer)
             }
             if watchFileSystem && !folders.isEmpty {
                 do {
@@ -177,8 +256,28 @@ public final class MacCopyWatcher: @unchecked Sendable {
             }
             macFDs = macs
             baseFDs = bases
+            workFDs = works
+            writers = made
             running = true
         }
+    }
+
+    /// The writer of one folder. Each root is opened again by `ProjectRoot` and must be the
+    /// folder the watcher opened (same device and inode), so a folder swapped in between is
+    /// refused, and so is a forbidden folder on any side (review N1).
+    private static func writer(
+        mac: (String, Int32), base: (String, Int32), work: (String, Int32),
+        forbidden: [FolderIdentity]
+    ) -> MacSyncWriter? {
+        func root(_ side: (String, Int32)) -> ProjectRoot? {
+            var info = stat()
+            guard fstat(side.1, &info) == 0 else { return nil }
+            return try? ProjectRoot(
+                path: side.0, expected: FolderIdentity(info), forbidden: forbidden)
+        }
+        guard let macRoot = root(mac), let baseRoot = root(base), let workRoot = root(work)
+        else { return nil }
+        return MacSyncWriter(mac: macRoot, base: baseRoot, work: workRoot)
     }
 
     private func makeStream() throws -> FSEventStreamRef {
@@ -226,12 +325,45 @@ public final class MacCopyWatcher: @unchecked Sendable {
                 FSEventStreamRelease(stream)
             }
             stream = nil
-            for fd in (macFDs + baseFDs).compactMap({ $0 }) { Darwin.close(fd) }
+            for fd in (macFDs + baseFDs + workFDs).compactMap({ $0 }) { Darwin.close(fd) }
             macFDs = []
             baseFDs = []
+            workFDs = []
+            writers = []
             pending = []
             pendingScans = []
+            retry = []
+            attempts = [:]
         }
+    }
+
+    /// The newest notice sent and the project folder's three roots, for `takeMacVersion`
+    /// (next version plan, E6). Nil once stopped, or when the project folder is not synced.
+    public func takeTarget() -> (notice: MacCopyChange, roots: MacSyncRoots)? {
+        queue.sync {
+            guard !halted, let folder = folders.first, let workspace = folder.workspace,
+                let mac = macFDs.first ?? nil, let base = baseFDs.first ?? nil,
+                let work = workFDs.first ?? nil
+            else { return nil }
+            func identity(_ fd: Int32) -> FolderIdentity? {
+                var info = stat()
+                return fstat(fd, &info) == 0 ? FolderIdentity(info) : nil
+            }
+            guard let macID = identity(mac), let baseID = identity(base),
+                let workID = identity(work)
+            else { return nil }
+            let roots = MacSyncRoots(
+                mac: folder.mac, macIdentity: macID, baseline: folder.baseline.path,
+                baselineIdentity: baseID, workspace: workspace.path, workspaceIdentity: workID)
+            return (lastSent, roots)
+        }
+    }
+
+    /// Looks at one path of the project folder again at the next pass, as an event would, so a
+    /// path the person took is no longer listed once it is settled.
+    public func recheck(projectPath relative: String) {
+        guard let folder = folders.first else { return }
+        note(eventPath: folder.mac + "/" + relative)
     }
 
     /// Feeds one event by hand, as FSEvents would (tests).
@@ -241,6 +373,9 @@ public final class MacCopyWatcher: @unchecked Sendable {
 
     /// Waits until the queue has done what was given to it before (tests).
     func waitIdle() { queue.sync {} }
+
+    /// How many walks of every folder ran (tests).
+    var walks: Int { queue.sync { walkCount } }
 
     // MARK: Events
 
@@ -267,7 +402,8 @@ public final class MacCopyWatcher: @unchecked Sendable {
             // A burst larger than the tracked set: walk instead of keeping every path.
             pending = []
             rescanAll = true
-        } else if !rescanAll {
+        } else if syncing || !rescanAll {
+            // A syncing watcher keeps the paths while a walk is owed (review S2).
             pending.insert(key)
         }
         if pendingScans.count > 64 {
@@ -313,7 +449,12 @@ public final class MacCopyWatcher: @unchecked Sendable {
         scheduled = true
         let now = timer.now()
         var due = now + settle
-        if let lastSentAt { due = max(due, lastSentAt + interval) }
+        if syncing {
+            // A sync pass every `syncInterval`; the notice keeps its own interval (`deliver`).
+            if let lastPassAt { due = max(due, lastPassAt + syncInterval) }
+        } else if let lastSentAt {
+            due = max(due, lastSentAt + interval)
+        }
         timer.after(due - now) { [weak self] in
             guard let self else { return }
             self.queue.async { self.tick() }
@@ -325,24 +466,42 @@ public final class MacCopyWatcher: @unchecked Sendable {
     private func tick() {
         scheduled = false
         guard !halted else { return }
+        let now = timer.now()
         if overflow && (!pending.isEmpty || !pendingScans.isEmpty) { rescanAll = true }
-        if !rescanAll {
+        // A scan of a whole folder is a walk.
+        if syncing, pendingScans.contains(where: { $0.path.isEmpty }) { rescanAll = true }
+        // Review S2: a syncing watcher walks at most once per `interval`; meanwhile it looks at
+        // the paths it was told of, one by one, and the walk stays owed.
+        let walkNow = rescanAll && (!syncing || lastWalkAt.map { now >= $0 + interval } ?? true)
+        if !walkNow {
             let scans = pendingScans.sorted()
             pendingScans = []
-            for key in scans where !rescanAll { scan(key) }
-            let items = pending.sorted()
+            for key in scans where syncing || !rescanAll {
+                if key.path.isEmpty { pendingScans.insert(key) } else { scan(key) }
+            }
+            let items = pending.union(retry).sorted()
             pending = []
-            for key in items where !rescanAll { evaluate(key) }
+            retry = []
+            for key in items where syncing || !rescanAll { evaluate(key) }
         }
-        if rescanAll {
+        if walkNow {
             pending = []
             pendingScans = []
+            retry = []
             rescanAll = false
             fullWalk()
             rescanAll = false
+            lastWalkAt = now
         }
         guard !halted else { return }
-        send()
+        if syncing {
+            lastPassAt = timer.now()
+            deliver()
+            // An owed walk or a path left for a retry needs another pass.
+            if rescanAll || !retry.isEmpty || !pendingScans.isEmpty { requestTick() }
+        } else {
+            send()
+        }
     }
 
     /// Compares one path of the event list.
@@ -365,9 +524,139 @@ public final class MacCopyWatcher: @unchecked Sendable {
             return
         }
         if isIgnored(key.path) { return }
-        let differs = MacCopyCompare.differs(
+        var differs = MacCopyCompare.differs(
             macParent: macParent, baseParent: baseParent, name: name)
+        if differs {
+            differs = sync(key, parts: parts, macParent: macParent, baseParent: baseParent)
+        }
         mark(key, differs: differs)
+    }
+
+    // MARK: Sync (next version plan, E4)
+
+    /// Plans one differing file of a folder that syncs and brings it in. True when the path
+    /// still differs and stays listed: a conflict, a skipped path or a failed write. A folder
+    /// that does not sync keeps every path listed.
+    private func sync(_ key: Key, parts: [String], macParent: Int32?, baseParent: Int32?) -> Bool {
+        guard key.folder < writers.count, let writer = writers[key.folder], let name = parts.last
+        else { return true }
+        // Review S1: the ticket is taken before the sides are read, so a step planned on the
+        // state of an apply, an Undo or a Finish half done is never carried out.
+        var ticket: UInt64?
+        if let gate {
+            guard let open = gate.ticket(runId) else {
+                keepForRetry(key)
+                return true
+            }
+            ticket = open
+        }
+        let workRoot = workFDs[key.folder]
+        let workParent = MacCopyCompare.openFolder(root: workRoot, parts: parts.dropLast())
+        defer { if let workParent, workParent != workRoot { Darwin.close(workParent) } }
+        let mac = MacCopyCompare.entry(parent: macParent, name: name)
+        let base = MacCopyCompare.entry(parent: baseParent, name: name)
+        var work = MacCopyCompare.entry(parent: workParent, name: name)
+        // Only the time differs: the workspace still holds the baseline's content.
+        if work != base, Self.sameFile(work, base, workParent, baseParent, name) { work = base }
+        let sameMacWork: Bool
+        if case .absent = mac, case .absent = work {
+            sameMacWork = true
+        } else {
+            sameMacWork = Self.sameFile(mac, work, macParent, workParent, name)
+        }
+        let check = MacSyncPlan.Guard(
+            active: !halted,
+            isGit: parts.contains { $0.lowercased() == ".git" },
+            isVMLocal: parts.contains { vmLocal.contains($0.lowercased()) },
+            isExcluded: isIgnored(key.path),
+            isSpecial: [macParent, baseParent, workParent].contains {
+                Self.isSpecial(parent: $0, name: name)
+            })
+        let outcome: WriteOutcome
+        switch MacSyncPlan.step(
+            mac: mac, base: base, work: work, sameMacWork: sameMacWork, guard: check)
+        {
+        case .same:
+            conflicts.remove(key)
+            attempts[key] = nil
+            return false
+        case .bringIn:
+            outcome = write(ticket) { try writer.bringIn(key.path) }
+        case .adopt:
+            outcome = write(ticket) { try writer.adopt(key.path) }
+        case .conflict:
+            outcome = .conflict
+        case .skip:
+            outcome = .skipped
+        }
+        switch outcome {
+        case .written:
+            synced = min(synced + 1, MacCopyChange.maxCount)
+            conflicts.remove(key)
+            attempts[key] = nil
+            return false
+        case .conflict:
+            conflicts.insert(key)
+            attempts[key] = nil
+            return true
+        case .held:
+            keepForRetry(key)
+            return true
+        case .failed:
+            conflicts.remove(key)
+            // Review N3: a write that failed (the baseline's, say) is tried again soon.
+            let count = (attempts[key] ?? 0) + 1
+            if count <= Self.maxRetries {
+                attempts[key] = count
+                keepForRetry(key)
+            } else {
+                attempts[key] = nil
+            }
+            return true
+        case .skipped:
+            conflicts.remove(key)
+            return true
+        }
+    }
+
+    private enum WriteOutcome { case written, conflict, held, failed, skipped }
+
+    /// Runs one write of the writer through the gate.
+    private func write(_ ticket: UInt64?, _ body: () throws -> MacSyncWriteResult) -> WriteOutcome {
+        func run() -> WriteOutcome {
+            switch try? body() {
+            case .written?: return .written
+            case .conflict?: return .conflict
+            case nil: return .failed
+            }
+        }
+        guard let gate, let ticket else { return run() }
+        return gate.write(runId, ticket: ticket, run) ?? .held
+    }
+
+    /// Keeps a path for the next pass, within the tracked bound; past it the next walk finds it.
+    private func keepForRetry(_ key: Key) {
+        if retry.count < maxTracked { retry.insert(key) } else { rescanAll = true }
+    }
+
+    /// True when both entries are regular files of the same size and content.
+    private static func sameFile(
+        _ left: MacCopyCompare.Entry, _ right: MacCopyCompare.Entry, _ leftParent: Int32?,
+        _ rightParent: Int32?, _ name: String
+    ) -> Bool {
+        guard case .file(let size, _, _) = left, case .file(let other, _, _) = right, size == other,
+            let leftParent, let rightParent
+        else { return false }
+        return MacCopyCompare.sameContent(leftParent, rightParent, name: name, size: size)
+    }
+
+    /// True for a pipe, a socket or a device, which `MacCopyCompare.entry` reports as absent.
+    private static func isSpecial(parent: Int32?, name: String) -> Bool {
+        guard let parent else { return false }
+        var info = stat()
+        guard fstatat(parent, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return false }
+        let kind = info.st_mode & S_IFMT
+        return kind != S_IFREG && kind != S_IFDIR && kind != S_IFLNK
     }
 
     private func mark(_ key: Key, differs: Bool) {
@@ -391,22 +680,25 @@ public final class MacCopyWatcher: @unchecked Sendable {
             $0.folder != key.folder
                 || !(prefix.isEmpty || $0.path == prefix || $0.path.hasPrefix(prefix + "/"))
         }
-        var budget = Self.maxWalkEntries
+        var budget = walkLimit
         var counted = 0
         walkFolder(key.folder, prefix: prefix, budget: &budget, counted: &counted)
+        if budget <= 0 { walkCut = true }
     }
 
     /// Walks every folder from its root; keeps the first `maxTracked` differing paths and
     /// counts all of them.
     private func fullWalk() {
+        walkCount += 1
         changed = []
-        var budget = Self.maxWalkEntries
+        var budget = walkLimit
         var counted = 0
         for index in folders.indices {
             walkFolder(index, prefix: "", budget: &budget, counted: &counted)
         }
         total = counted
         overflow = counted > changed.count || budget <= 0
+        walkCut = budget <= 0
     }
 
     private func walkFolder(_ index: Int, prefix: String, budget: inout Int, counted: inout Int) {
@@ -468,7 +760,11 @@ public final class MacCopyWatcher: @unchecked Sendable {
             }
             if isIgnored(path) { continue }
             if MacCopyCompare.differs(macParent: mac, baseParent: base, name: name) {
-                record(Key(folder: index, path: path), counted: &counted)
+                let key = Key(folder: index, path: path)
+                guard let parts = try? ShareFileReader.validatedParts(path),
+                    sync(key, parts: parts, macParent: mac, baseParent: base)
+                else { continue }
+                record(key, counted: &counted)
             }
         }
     }
@@ -503,9 +799,35 @@ public final class MacCopyWatcher: @unchecked Sendable {
             if path.isValid { paths.append(path) }
         }
         let count = overflow ? max(total, changed.count) : changed.count
+        var listed: [String] = []
+        for key in changed.sorted() where conflicts.contains(key) {
+            guard listed.count < MacCopyChange.maxConflicts else { break }
+            let path = folders[key.folder].mac + "/" + key.path
+            if MacCopyChange.isValidConflict(path) { listed.append(path) }
+        }
         return MacCopyChange(
             runId: runId.rawValue, count: min(max(count, paths.count), MacCopyChange.maxCount),
-            paths: paths)
+            paths: paths, synced: synced, conflicts: listed, incomplete: walkCut)
+    }
+
+    /// Sends the notice of a sync pass, at most once per `interval`: the first at once, a later
+    /// one when the interval is up (a trailing send with the newest state).
+    private func deliver() {
+        let now = timer.now()
+        guard let lastSentAt, now < lastSentAt + interval else {
+            send()
+            return
+        }
+        guard !sendScheduled, notice() != lastSent else { return }
+        sendScheduled = true
+        timer.after(lastSentAt + interval - now) { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                self.sendScheduled = false
+                guard !self.halted else { return }
+                self.deliver()
+            }
+        }
     }
 
     private func send() {

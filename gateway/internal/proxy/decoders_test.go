@@ -68,10 +68,11 @@ func openAIMatches(host, method, path string) bool {
 func anyExchange(string, string, string) bool                      { return true }
 func newFake(match func(string, string, string) bool) *fakeDecoder { return &fakeDecoder{match: match} }
 
-// The registry names a decoder for the Anthropic and the OpenAI schema.
+// The registry names a decoder for the Anthropic, the OpenAI and the ChatGPT
+// schema.
 func TestDecoderRegistry(t *testing.T) {
 	set := newDecoderSet(func(wire.Event) {})
-	if len(set) != 2 {
+	if len(set) != 3 {
 		t.Fatalf("registry %v", set)
 	}
 	if _, ok := set[anthropic.Schema].(anthropicDecoder); !ok {
@@ -88,6 +89,38 @@ func TestDecoderRegistry(t *testing.T) {
 	}
 	if _, ok := set.pick("", openai.Host, "POST", "/v1/responses?x=1").(openaiDecoder); !ok {
 		t.Fatal("a Responses call of a rule without a schema is not decoded")
+	}
+}
+
+// The ChatGPT sign-in of Codex (spike SF-1) is decoded by the Responses
+// decoder on chatgpt.com/backend-api/codex/responses only, and only under its
+// own schema or a rule without one.
+func TestChatGPTDecoderOnlyOnItsEndpoint(t *testing.T) {
+	set := newDecoderSet(func(wire.Event) {})
+	if openai.ChatGPTSchema != "openai-chatgpt" {
+		t.Fatalf("schema id %s", openai.ChatGPTSchema)
+	}
+	if _, ok := set.pick(openai.ChatGPTSchema, "chatgpt.com", "POST", "/backend-api/codex/responses").(chatgptDecoder); !ok {
+		t.Fatal("a ChatGPT Responses call under its schema is not decoded")
+	}
+	if _, ok := set.pick("", "chatgpt.com", "POST", "/backend-api/codex/responses?x=1").(chatgptDecoder); !ok {
+		t.Fatal("a ChatGPT Responses call of a rule without a schema is not decoded")
+	}
+	for name, c := range map[string][4]string{
+		"ChatGPT schema on the OpenAI API":     {openai.ChatGPTSchema, "api.openai.com", "POST", "/v1/responses"},
+		"ChatGPT schema, OpenAI path":          {openai.ChatGPTSchema, "chatgpt.com", "POST", "/v1/responses"},
+		"ChatGPT schema, other backend path":   {openai.ChatGPTSchema, "chatgpt.com", "POST", "/backend-api/conversation"},
+		"ChatGPT schema, compact endpoint":     {openai.ChatGPTSchema, "chatgpt.com", "POST", "/backend-api/codex/responses/compact"},
+		"ChatGPT schema, GET":                  {openai.ChatGPTSchema, "chatgpt.com", "GET", "/backend-api/codex/responses"},
+		"ChatGPT schema, look-alike host":      {openai.ChatGPTSchema, "chatgpt.com.example.net", "POST", "/backend-api/codex/responses"},
+		"ChatGPT schema, sub domain":           {openai.ChatGPTSchema, "x.chatgpt.com", "POST", "/backend-api/codex/responses"},
+		"ChatGPT schema on the sign-in host":   {openai.ChatGPTSchema, "auth.openai.com", "POST", "/backend-api/codex/responses"},
+		"OpenAI schema on the ChatGPT host":    {openai.Schema, "chatgpt.com", "POST", "/backend-api/codex/responses"},
+		"Anthropic schema on the ChatGPT host": {anthropic.Schema, "chatgpt.com", "POST", "/backend-api/codex/responses"},
+	} {
+		if d := set.pick(c[0], c[1], c[2], c[3]); d != nil {
+			t.Errorf("%s: decoded by %T", name, d)
+		}
 	}
 }
 

@@ -66,15 +66,39 @@ const (
 	Path   = "/v1/responses"
 )
 
+// ChatGPTSchema is the id of the request schema of Codex signed in with a
+// ChatGPT subscription (spike SF-1). Its bodies are Responses API bodies, so
+// this package decodes them too; only the host and the base path differ.
+const ChatGPTSchema = "openai-chatgpt"
+
+// ChatGPTHost, ChatGPTMethod and ChatGPTPath are the one endpoint of the
+// ChatGPT sign-in that is decoded: the Responses call under
+// chatgpt.com/backend-api/codex (spike SF-1).
+const (
+	ChatGPTHost   = "chatgpt.com"
+	ChatGPTMethod = "POST"
+	ChatGPTPath   = "/backend-api/codex/responses"
+)
+
 // Matches reports whether an exchange is a Responses call. A query string on
 // the path is allowed; /v1/responses/compact and /v1/responses/{id} are not
 // decoded.
 func Matches(host, method, path string) bool {
+	return host == Host && method == Method && withoutQuery(path) == Path
+}
+
+// MatchesChatGPT reports whether an exchange is a Responses call of the
+// ChatGPT sign-in. As with Matches, a query string is allowed and no other
+// path under the base is decoded.
+func MatchesChatGPT(host, method, path string) bool {
+	return host == ChatGPTHost && method == ChatGPTMethod && withoutQuery(path) == ChatGPTPath
+}
+
+func withoutQuery(path string) string {
 	for i := 0; i < len(path); i++ {
 		if path[i] == '?' {
-			path = path[:i]
-			break
+			return path[:i]
 		}
 	}
-	return host == Host && method == Method && path == Path
+	return path
 }

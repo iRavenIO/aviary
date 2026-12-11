@@ -1790,9 +1790,13 @@ public actor RunCoordinator {
     /// can't start costs the run only the notice.
     private func startMacCopyWatch(_ s: RunSession, vm: VMID, volumes: [RunVolume]) {
         guard let watching = parts.macCopy else { return }
-        let folders = parts.workspaces.macCopyFolders(
+        var folders = parts.workspaces.macCopyFolders(
             run: s.id, vm: vm, projectPath: s.project.path, volumes: volumes)
         guard !folders.isEmpty else { return }
+        // Next version plan, E4: the watcher writes into a workspace only when the run syncs.
+        if !Self.syncsFromMac(s) {
+            for index in folders.indices { folders[index].workspace = nil }
+        }
         let (notices, continuation) = AsyncStream<MacCopyChange>.makeStream(
             bufferingPolicy: .bufferingNewest(4))
         let records = parts.records
@@ -2207,8 +2211,15 @@ public actor RunCoordinator {
                 network: AgentGuide.Network(s.config.networkMode),
                 workspaceIsCopy: s.config.filesystemMode == .isolated,
                 projectPath: s.project.path, forwardedPorts: portList(s), furtherFolders: folders,
-                hasRequestCommand: (guestProtocol ?? 0) >= GuestProtocol.firstAccessRequestProtocol
+                hasRequestCommand: (guestProtocol ?? 0) >= GuestProtocol.firstAccessRequestProtocol,
+                filesSyncFromMac: syncsFromMac(s)
             ))
+    }
+
+    /// True when files changed on the Mac reach the run's workspace (next version plan, E4):
+    /// `run.filesystem.syncFromMac` is on and the workspace is a copy.
+    static func syncsFromMac(_ s: RunSession) -> Bool {
+        s.config.syncFromMac && s.config.filesystemMode == .isolated
     }
 
     /// The distinct guest ports the run forwards, as `forwardPorts` sends them.

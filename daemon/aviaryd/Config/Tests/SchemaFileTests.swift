@@ -112,6 +112,8 @@ import Testing
         "run.agent.signIn": ["G", "A", "P", "R"],
         // Amendment C49 (context plan, stage 3).
         "run.agent.hookSet": ["G", "P"],
+        // Next version plan, stage E: files changed on the Mac reach the workspace.
+        "run.filesystem.syncFromMac": ["G", "P", "R"],
     ]
 
     /// Keys of the 13.4 fixture whose levels an amendment changed, with their levels now.

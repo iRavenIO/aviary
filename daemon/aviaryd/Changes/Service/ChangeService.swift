@@ -89,6 +89,9 @@ public actor ChangeService {
     /// Amendment C68: the agent's turns, for an apply during a run. The daemon's turn signals
     /// and the run's terminal share this gate.
     public nonisolated let applyGate: LiveApplyGate
+    /// Stage E review, S1: closed while an apply, an Undo or a Finish writes a run's project
+    /// or baseline, so the run's Mac sync writes nothing meanwhile. The run's watcher shares it.
+    public nonisolated let macSyncGate: MacSyncGate
     /// The turn each run's live change set was made at, when the turn had a number. Kept in
     /// memory only: after a restart no live set is applicable until the next turn end.
     var liveTurns: [RunID: Int] = [:]
@@ -99,18 +102,19 @@ public actor ChangeService {
         data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
         forbidden: [FolderIdentity],
         clock: @escaping @Sendable () -> EpochMicroseconds = { Date().epochMicroseconds },
-        applyGate: LiveApplyGate = LiveApplyGate()
+        applyGate: LiveApplyGate = LiveApplyGate(), macSyncGate: MacSyncGate = MacSyncGate()
     ) {
         self.init(
             data: data, database: database, helper: helper, forbidden: forbidden, clock: clock,
-            faults: ApplyFaults(), applyGate: applyGate)
+            faults: ApplyFaults(), applyGate: applyGate, macSyncGate: macSyncGate)
     }
 
     /// For tests: `faults` reach the engine.
     init(
         data: DataFolder, database: AviaryDatabase, helper: DiffHelper?,
         forbidden: [FolderIdentity], clock: @escaping @Sendable () -> EpochMicroseconds,
-        faults: ApplyFaults, applyGate: LiveApplyGate = LiveApplyGate()
+        faults: ApplyFaults, applyGate: LiveApplyGate = LiveApplyGate(),
+        macSyncGate: MacSyncGate = MacSyncGate()
     ) {
         self.data = data
         self.database = database
@@ -119,7 +123,17 @@ public actor ChangeService {
         self.clock = clock
         self.faults = faults
         self.applyGate = applyGate
+        self.macSyncGate = macSyncGate
     }
+
+    /// Closes the run's Mac sync gate (review S1); returns once a sync write in progress has
+    /// ended. Pair it with `releaseMacSync` on every way out.
+    func holdMacSync(_ run: RunID) async {
+        let gate = macSyncGate
+        await Task.detached { gate.hold(run) }.value
+    }
+
+    nonisolated func releaseMacSync(_ run: RunID) { macSyncGate.release(run) }
 
     /// The identities of folders an apply never writes into: the home folder, `~/.aviary`,
     /// the data folder, the system folders, `/` and `/Volumes` (`ShareRoot.swift`). A folder

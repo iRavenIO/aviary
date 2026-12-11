@@ -285,6 +285,7 @@ import Testing
         run("run.env", ["A": "1"]),
         refused("run.filesystem.direct.snapshot", false),
         refused("run.filesystem.mode", "direct"),
+        run("run.filesystem.syncFromMac", false),
         run("run.filesystem.vmLocal", [".venv"]),
         run("run.filesystem.volumes", ["/Users/someone/shared"]),
         refused("run.guest.user", "root"),

@@ -1389,6 +1389,9 @@ enum SchemaChecks {
                 checkDefsRunFilesystemDirect(&c, entry.value, child, nil)
             case "mode":
                 c.oneOf(entry.value, child, ["isolated", "direct"], hint: nil)
+            case "syncFromMac":
+                guard c.permits(entry, child, [.global, .project, .run]) else { continue }
+                c.boolean(entry.value, child, hint: nil)
             case "vmLocal":
                 guard c.permits(entry, child, [.global, .project]) else { continue }
                 checkDefsRunFilesystemVmLocal(&c, entry.value, child, nil)
@@ -1402,7 +1405,13 @@ enum SchemaChecks {
     }
 
     /// The keys of the object `checkDefsRunFilesystem` checks.
-    static let keysDefsRunFilesystem: [String] = ["direct", "mode", "vmLocal", "volumes"]
+    static let keysDefsRunFilesystem: [String] = [
+        "direct",
+        "mode",
+        "syncFromMac",
+        "vmLocal",
+        "volumes",
+    ]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///

@@ -18,6 +18,10 @@ extension AgentDefinition {
         /// each time a run starts (premium plan ruling G5). Only an item of
         /// `allowedHostKeychainItems`, with exactly its fields, is accepted.
         case hostKeychain(HostKeychainItem, tokenPrefix: String)
+        /// The daemon reads the token from a file another program keeps in the home folder of
+        /// this Mac, each time a run starts (next version plan, stage F). Only a file of
+        /// `allowedHostFiles`, with exactly its fields, is accepted.
+        case hostFile(HostFileItem, tokenPrefix: String)
     }
 
     /// A Keychain item a definition may link to, and the two fields read from its JSON secret.
@@ -33,6 +37,32 @@ extension AgentDefinition {
             self.expiresAtPath = expiresAtPath
         }
     }
+
+    /// A file in the home folder a definition may link to, and the fields read from its JSON.
+    /// `path` starts with `~/`. A field path is a list of object keys from the top of the JSON.
+    /// The expiry is the `exp` claim of the token, a JWT (spike SF-1): there is no expiry field.
+    public struct HostFileItem: Sendable, Equatable {
+        public let path: String
+        public let tokenPath: [String]
+        /// The account id, sent beside the token. Nil when the file has none to read.
+        public let accountPath: [String]?
+
+        public init(path: String, tokenPath: [String], accountPath: [String]?) {
+            self.path = path
+            self.tokenPath = tokenPath
+            self.accountPath = accountPath
+        }
+    }
+
+    /// The only files a definition may name (next version plan, F1). Any other file or field is
+    /// refused when the definition loads, so a definition cannot make the daemon read another
+    /// file of the home folder or another field of this one (such as the refresh token). The
+    /// reader in AviaryRuns (`RunHostFile`) checks the same list again before it opens a file.
+    public static let allowedHostFiles: [HostFileItem] = [
+        HostFileItem(
+            path: "~/.codex/auth.json", tokenPath: ["tokens", "access_token"],
+            accountPath: ["tokens", "account_id"])
+    ]
 
     /// The only Keychain items a definition may name (ruling G5). Any other service or field is
     /// refused when the definition loads, so a definition cannot make the daemon read another
@@ -96,6 +126,9 @@ extension AgentDefinition {
     static let signInSetupKeys: Set<String> = ["hostCommand", "tokenPrefix"]
     static let signInLinkKeys: Set<String> = [
         "hostKeychain", "tokenPath", "expiresAtPath", "tokenPrefix",
+    ]
+    static let signInFileKeys: Set<String> = [
+        "hostFile", "tokenPath", "accountPath", "tokenPrefix",
     ]
 
     /// Reads and checks `credentials`. Nil or missing gives an empty list.
@@ -210,6 +243,9 @@ extension AgentDefinition {
         if object["hostKeychain"] != nil {
             return try signInLink(object, path: path)
         }
+        if object["hostFile"] != nil {
+            return try signInFile(object, path: path)
+        }
         try refuseUnknown(object, signInSetupKeys, path: path)
         guard let argv = object["hostCommand"] as? [Any], (1...8).contains(argv.count) else {
             throw invalid("\"\(path).hostCommand\" must hold 1 to 8 entries")
@@ -259,6 +295,37 @@ extension AgentDefinition {
             throw invalid("\"\(path).tokenPrefix\" must be 4 to 32 printable ASCII characters")
         }
         return .hostKeychain(item, tokenPrefix: prefix)
+    }
+
+    /// A `hostFile` setup: the file and its paths must be one entry of `allowedHostFiles`. The
+    /// error never quotes the file or a path.
+    private static func signInFile(_ object: [String: Any], path: String) throws -> SignInSetup {
+        try refuseUnknown(object, signInFileKeys, path: path)
+        func keyPath(_ key: String) -> [String]? {
+            (object[key] as? String)?.split(separator: ".", omittingEmptySubsequences: false)
+                .map(String.init)
+        }
+        guard let file = object["hostFile"] as? String, let token = keyPath("tokenPath") else {
+            throw invalid("\"\(path)\" needs \"hostFile\" and \"tokenPath\" as text")
+        }
+        var account: [String]?
+        if object["accountPath"] != nil {
+            guard let value = keyPath("accountPath") else {
+                throw invalid("\"\(path).accountPath\" is not text")
+            }
+            account = value
+        }
+        let item = HostFileItem(path: file, tokenPath: token, accountPath: account)
+        guard allowedHostFiles.contains(item) else {
+            throw invalid("\"\(path).hostFile\" names a file or a field Aviary does not read")
+        }
+        guard let prefix = object["tokenPrefix"] as? String,
+            (3...32).contains(prefix.utf8.count),
+            prefix.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E })
+        else {
+            throw invalid("\"\(path).tokenPrefix\" must be 3 to 32 printable ASCII characters")
+        }
+        return .hostFile(item, tokenPrefix: prefix)
     }
 
     // MARK: Checks

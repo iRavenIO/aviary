@@ -282,6 +282,18 @@ struct RunSettingsTab: View {
                     .buttonStyle(.secondaryPill)
                     .disabled(busy || !changed)
             }
+        case .toggle(let isOn):
+            Toggle(
+                item.title,
+                isOn: Binding(
+                    get: { isOn },
+                    set: { value in
+                        Task { await model.save(item.key, value: value ? "true" : "false") }
+                    })
+            )
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .disabled(busy)
         case .folders:
             Button(RunSettingsText.addFolder) {
                 Task { await model.addFolders(using: picker) }
@@ -366,17 +378,87 @@ struct OpenPanelFolderPicker: FolderPicking {
     }
 }
 
-/// The notice of a changed Mac copy (ruling L7), above the tab's content like the drop line.
+/// The notice of a changed Mac copy (ruling L7), above the tab's content like the drop line. Next
+/// version plan, E6: it also says how many files the run took from the Mac, and lists the files
+/// changed on both sides, each with "Keep the agent's" (no action) and "Take the Mac's".
 struct MacCopyNoticeLine: View {
     let notice: MacCopyNotice
+    /// Takes the Mac's version of one path; returns a plain sentence when it failed.
+    let onTake: (@MainActor (String) async -> String?)?
     @State private var expanded: Bool
+    /// The conflicts the person answered here: kept for the agent, or taken.
+    @State private var answered: Set<String> = []
+    @State private var failure: String?
 
-    init(notice: MacCopyNotice, expanded: Bool = false) {
+    init(
+        notice: MacCopyNotice, expanded: Bool = false,
+        onTake: (@MainActor (String) async -> String?)? = nil
+    ) {
         self.notice = notice
+        self.onTake = onTake
         self._expanded = State(initialValue: expanded)
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            if let synced = notice.syncedLine {
+                Text(verbatim: synced)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textPrimary)
+                    .lineLimit(1)
+            }
+            if let incomplete = notice.incompleteLine {
+                Text(verbatim: incomplete)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            conflictList
+            if notice.count > 0 { changedLine }
+        }
+    }
+
+    @ViewBuilder private var conflictList: some View {
+        let open = notice.conflicts.filter { !answered.contains($0) }
+        if !open.isEmpty {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                Text(verbatim: MacCopyNotice.conflictsTitle)
+                    .avStyle("caption")
+                    .foregroundStyle(Color.av.textPrimary)
+                ForEach(open, id: \.self) { path in
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Text(verbatim: RunSettingsText.middleCut(path))
+                            .font(Font.av(Tokens.textStyle("mono")))
+                            .foregroundStyle(Color.av.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(path)
+                        Spacer(minLength: Tokens.Spacing.s)
+                        Button(MacCopyNotice.keepAgents) { answered.insert(path) }
+                            .buttonStyle(.chip)
+                            .accessibilityLabel("\(MacCopyNotice.keepAgents) version of \(path)")
+                        if let onTake {
+                            Button(MacCopyNotice.takeMacs) {
+                                Task {
+                                    failure = await onTake(path)
+                                    if failure == nil { answered.insert(path) }
+                                }
+                            }
+                            .buttonStyle(.chip)
+                            .accessibilityLabel("\(MacCopyNotice.takeMacs) version of \(path)")
+                        }
+                    }
+                }
+                if let failure {
+                    Text(verbatim: failure)
+                        .avStyle("caption")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
+            }
+        }
+    }
+
+    private var changedLine: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             HStack(spacing: Tokens.Spacing.s) {
                 Text(verbatim: notice.line)

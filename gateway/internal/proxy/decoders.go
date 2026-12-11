@@ -51,6 +51,9 @@ type decodeCall interface {
 var decoderMakers = map[string]func(emit func(wire.Event)) decoder{
 	anthropic.Schema: func(emit func(wire.Event)) decoder { return anthropicDecoder{anthropic.NewAdapter(emit)} },
 	openai.Schema:    func(emit func(wire.Event)) decoder { return openaiDecoder{openai.NewAdapter(emit)} },
+	// The ChatGPT sign-in of Codex sends Responses API bodies to its own
+	// host and path (spike SF-1): the same decoder, its own endpoint.
+	openai.ChatGPTSchema: func(emit func(wire.Event)) decoder { return chatgptDecoder{openaiDecoder{openai.NewAdapter(emit)}} },
 }
 
 // decoderSet is the decoders of one run, keyed by schema id.
@@ -106,4 +109,13 @@ type openaiDecoder struct{ openai.Adapter }
 
 func (a openaiDecoder) Begin(info decodeInfo, at time.Time) decodeCall {
 	return a.Start(info.ContentLength, info.Encoded, at)
+}
+
+// chatgptDecoder is the Responses decoder on the endpoint of the ChatGPT
+// sign-in. It matches only chatgpt.com/backend-api/codex/responses, so the
+// schema of the one sign-in never decodes the other's endpoint.
+type chatgptDecoder struct{ openaiDecoder }
+
+func (chatgptDecoder) Matches(host, method, path string) bool {
+	return openai.MatchesChatGPT(host, method, path)
 }

@@ -93,8 +93,8 @@ final class XPCSettingsTests: XCTestCase {
                 "run.vm.profile", "run.vm.cpus", "run.vm.memory", "run.network.mode",
                 "run.network.allow", "run.network.deny", "run.network.blockAddresses",
                 "run.network.blockCountries", "run.network.tlsPassthrough",
-                "run.filesystem.mode", "run.filesystem.volumes", "run.ports",
-                "run.image.version", "run.agent.mcp.allow", "run.agent.signIn",
+                "run.filesystem.mode", "run.filesystem.volumes", "run.filesystem.syncFromMac",
+                "run.ports", "run.image.version", "run.agent.mcp.allow", "run.agent.signIn",
                 "run.agent.hookSet",
             ])
         XCTAssertEqual(
@@ -103,8 +103,9 @@ final class XPCSettingsTests: XCTestCase {
                 "run.agent.model", "run.agent.effort", "run.vm.profile", "run.vm.cpus",
                 "run.vm.memory", "run.network.mode", "run.network.deny",
                 "run.network.blockAddresses", "run.network.blockCountries",
-                "run.network.tlsPassthrough", "run.filesystem.volumes", "run.ports",
-                "run.agent.mcp.allow", "run.agent.signIn", "run.agent.hookSet",
+                "run.network.tlsPassthrough", "run.filesystem.volumes",
+                "run.filesystem.syncFromMac", "run.ports", "run.agent.mcp.allow",
+                "run.agent.signIn", "run.agent.hookSet",
             ])
     }
 

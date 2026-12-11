@@ -223,6 +223,7 @@ private final class NoGateway: RunGatewayPushing {
             s, "run.filesystem.volumes", values: ["/Users/test/lib", "/Users/test/docs"]
         ).get()
         #expect(volumes.values == ["/Users/test/lib", "/Users/test/docs"])
+        _ = try await save(s, "run.filesystem.syncFromMac", "false").get()
 
         let text = try s.text()
         // Comments and the other keys stay.
@@ -242,6 +243,7 @@ private final class NoGateway: RunGatewayPushing {
         #expect(
             tree["run"]?["filesystem"]?["volumes"]?.sequence?.map(\.string)
                 == ["/Users/test/lib", "/Users/test/docs"])
+        #expect(tree["run"]?["filesystem"]?["syncFromMac"]?.bool == false)
         // Wave 14: `run.agent.signIn` has its own test below.
         let wave13: [RunSettingKey] = [
             .ports, .networkDeny, .networkBlockAddresses, .networkBlockCountries,

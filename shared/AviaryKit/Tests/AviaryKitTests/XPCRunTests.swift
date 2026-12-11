@@ -195,6 +195,15 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    func takeMacVersion(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(TakeMacVersionRequest.self, from: request)
+        let result: Result<TakeMacVersionReply, AviaryError> =
+            decoded.map { .success(TakeMacVersionReply(runId: $0.runId, path: $0.path)) }
+            ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
     func setProjectSetting(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(SetProjectSettingRequest.self, from: request)
         let result: Result<SetProjectSettingReply, AviaryError> =
@@ -500,6 +509,18 @@ final class XPCRunTests: XCTestCase {
             AnswerAccessRequestRequest(runId: "run-9", id: "r1", answer: .session))
         XCTAssertEqual(answered.id, "r1")
         XCTAssertEqual(answered.runId, "run-9")
+    }
+
+    func testTakeMacVersionRoundTrips() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let done = try await connection.takeMacVersion(
+            TakeMacVersionRequest(runId: "run-9", path: "/Users/me/project/a.txt"))
+        XCTAssertEqual(done.runId, "run-9")
+        XCTAssertEqual(done.path, "/Users/me/project/a.txt")
     }
 
     func testRoundTripOfEveryMethod() async throws {

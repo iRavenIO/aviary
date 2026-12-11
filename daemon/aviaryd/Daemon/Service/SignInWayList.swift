@@ -39,6 +39,9 @@ enum SignInWayList {
             setup = .hostCommand(argv: argv, tokenPrefix: tokenPrefix)
         case .hostKeychain(let item, let tokenPrefix):
             setup = .hostKeychain(service: item.service, tokenPrefix: tokenPrefix)
+        case .hostFile(let item, let tokenPrefix):
+            // Stage F: shown as a link way until the wire gains a file kind (task F4).
+            setup = .hostKeychain(service: item.path, tokenPrefix: tokenPrefix)
         }
         let state: SignInWayState
         switch listed.state {

@@ -541,6 +541,19 @@ extension LiveDaemonClient: AccessRequestsClient {
     }
 }
 
+/// Takes the Mac's version of a file changed on both sides (next version plan, E6, protocol
+/// 40). A protocol of its own, so a client that does not show conflicts needs no stub.
+public protocol MacSyncClient: Sendable {
+    func takeMacVersion(runId: String, path: String) async throws
+}
+
+extension LiveDaemonClient: MacSyncClient {
+    public func takeMacVersion(runId: String, path: String) async throws {
+        let request = TakeMacVersionRequest(runId: runId, path: path)
+        _ = try await perform(retry: false) { try await $0.takeMacVersion(request) }
+    }
+}
+
 extension EventsPage {
     /// The notices of a changed Mac copy in this page (ruling L7), oldest first. An event that
     /// breaks the type's limits is left out.

@@ -343,12 +343,13 @@ enum LiveServeServices {
         let diffHelper = try? DiffHelper(
             executable: resources.helpers.appendingPathComponent("av-diff").path,
             profile: resources.sandboxProfiles.appendingPathComponent("diff.sb").path)
+        let changeForbidden = ChangeService.forbiddenIdentities(
+            ForbiddenFolders(
+                homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
+                dataFolder: setup.folder.root.path))
         let changes = ChangeService(
             data: setup.folder, database: database, helper: diffHelper,
-            forbidden: ChangeService.forbiddenIdentities(
-                ForbiddenFolders(
-                    homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
-                    dataFolder: setup.folder.root.path)))
+            forbidden: changeForbidden)
         for line in await changes.start() { setup.log.write(line) }
         // Review M1: the folders a delete marked and could not remove after its commit. No
         // delete runs yet. Unmarked folders are never touched.
@@ -485,6 +486,10 @@ enum LiveServeServices {
 
         var standbyParts = parts
         standbyParts.standby = standby
+        // Stage E review: the Mac sync shares the change service's gate (S1) and its forbidden
+        // folders (N1).
+        let macCopy = LiveMacCopyWatchers(gate: changes.macSyncGate, forbidden: changeForbidden)
+        standbyParts.macCopy = macCopy
         // Amendment C71: the person's own MCP files, read at the start of a run whose
         // configuration sets a server to connect or copy. The home is the setup's, so a test
         // setup never reads the real one.
@@ -654,6 +659,16 @@ enum LiveServeServices {
         services.goldenImages = goldenImages
         // Task C3: task C6 reaches the book as `(services.accessRequests as? LiveAccessRequests)`.
         services.accessRequests = access
+        // Next version plan, E6: "Take the Mac's" on the run's live Mac sync.
+        let macSyncReader = StoredRunReader(database: database)
+        services.macSync = LiveMacSync(
+            isRunning: { id in
+                guard let run = try? await macSyncReader.get(id), run.state == .running else {
+                    return false
+                }
+                return await coordinator.activeRuns.contains(id)
+            },
+            watchers: macCopy)
         // Design C72. Spec is silent: the overview lists the bundled agents only.
         services.memory = LiveMemory(
             database: database, dataRoot: memoryRoot, agentIds: V1Defaults.bundledAgentIDs,

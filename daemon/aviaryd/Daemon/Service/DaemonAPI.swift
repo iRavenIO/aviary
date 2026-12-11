@@ -826,6 +826,23 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    /// Takes the Mac's version of one file changed on both sides (next version plan, E6). The
+    /// path is checked for its form here; the service checks that the run is active and that
+    /// the path is one of its current conflicts. No message quotes the path.
+    func takeMacVersion(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> TakeMacVersionReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            guard request.count <= Limit.requestBytes else { throw Self.tooLarge("The request") }
+            let parsed = try XPCEnvelope.decode(TakeMacVersionRequest.self, from: request)
+            let run = try Self.runID(parsed.runId)
+            if let violation = parsed.violation { throw violation }
+            try await services.macSync.takeMacVersion(run: run, path: parsed.path)
+            return TakeMacVersionReply(runId: parsed.runId, path: parsed.path)
+        }
+    }
+
     func importFiles(
         request: Data, files: [FileHandle], reply: @escaping @Sendable (Data?, Data?) -> Void
     ) {

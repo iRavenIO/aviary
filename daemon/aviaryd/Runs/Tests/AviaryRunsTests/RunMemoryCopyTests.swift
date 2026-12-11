@@ -36,7 +36,9 @@ import Testing
     static func guide(_ run: ConfigureRun) -> String {
         AgentGuide.text(
             AgentGuide.Facts(
-                network: .allowList, workspaceIsCopy: true, projectPath: run.mountPath))
+                network: .allowList, workspaceIsCopy: true, projectPath: run.mountPath,
+                // `run.filesystem.syncFromMac` is on by default for an isolated run (E4).
+                filesSyncFromMac: true))
     }
 
     private func configure(_ w: World) throws -> ConfigureRun {

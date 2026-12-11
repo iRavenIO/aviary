@@ -104,6 +104,8 @@ public enum RunSettingControl: Equatable, Sendable {
     case stepper(range: ClosedRange<Int>, unit: String?, value: Int, changed: Bool)
     /// The list of further folders with Add and Remove.
     case folders
+    /// A switch (the run's `Sync from the Mac`); `isOn` is the saved value.
+    case toggle(isOn: Bool)
     /// A list of the Ports or Firewall group with Add and Remove (ruling M8).
     case list(RunSettingListKind)
 }
@@ -659,6 +661,8 @@ public final class RunSettingsModel {
         switch key {
         case .agentPermissions:
             return SessionSettingsText.agentPermissionMode(value == "true" ? .skip : .ask)
+        case .filesystemSyncFromMac:
+            return value == "false" ? "Off" : "On"
         case .networkMode:
             if let mode = NetworkMode(rawValue: value) {
                 return SessionSettingsText.networkMode(mode)
@@ -728,6 +732,8 @@ public final class RunSettingsModel {
                 changed: draft != nil && draft != saved)
         case .filesystemVolumes:
             return .folders
+        case .filesystemSyncFromMac:
+            return .toggle(isOn: (current ?? "true") != "false")
         case .networkDeny, .networkTLSPassthrough:
             return .list(.hosts)
         case .networkBlockAddresses:
