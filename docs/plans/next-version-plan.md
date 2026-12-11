@@ -833,6 +833,30 @@ sudoers file (boundary); the `sudo` front in the image template; the guide sente
 (amendment to spec 8.3), an integration scenario (`sudo apt-get install -y jq` asked, allowed,
 installed; denied, not installed) and an independent review of the guest part.
 
+## 10d. Stage S: the Mac's SSH key, on request (built after R, before H)
+
+Owner's request, 11 December 2026: the agent may use the person's SSH key, for example for Git
+over SSH. Each use asks the person first, in the same dialog as stage C.
+
+Decided:
+
+- The private key never enters the VM. Aviary uses the Mac's own SSH agent (the keys the person
+  loaded with `ssh-add` or the Keychain); it never reads a key file.
+- The VM gets `SSH_AUTH_SOCK` pointing to a guest socket. The guest forwards each agent request
+  to the daemon over the guest channel. The daemon lists the public keys freely, but a signing
+  request raises an access request of kind `ssh` ("The agent asks to use your SSH key", with
+  the key's comment and the host the VM is connected to). Answers: Deny, Allow once, Allow for
+  this session. Only then does the daemon ask the Mac's agent to sign.
+- The gateway must pass SSH (TCP port 22) to allowed hosts. Today it carries only DNS, HTTP and
+  HTTPS. Spike SS-1 checks how to add a plain TCP rule (host and port, no inspection) and how
+  the Network tab shows it.
+- The guide's line "Git over SSH has no key here" changes when this stage is in.
+
+Expected tasks (about 6): spike SS-1 (TCP 22 through the gateway); the gateway TCP rule
+(boundary); the guest socket and frames (boundary); the daemon's agent relay with the request
+kind `ssh` (boundary); the guide and the dialog text; an integration scenario (`git ls-remote`
+over SSH to a test host, asked, allowed; denied) and an independent review.
+
 ## 11. Stage G: the agent browser (outline; its own plan before building)
 
 Decided already (ADR 0009 and `coming-features-plan.md`, lines 459 to 516): one Chromium
