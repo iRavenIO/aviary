@@ -120,10 +120,10 @@ enum AccessKit {
             ["run", "--wait-image", "--no-banner", "--", "-c", loop], mode: .pipes)
         let guest = Guest(session: session, run: run)
         run.send(
-            "c() { code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' https://\(host)/ "
+            "c() { code=$(curl -sS -m 20 -o /dev/null -w '%{http_code}' https://\(Self.host)/ "
                 + "2>/dev/null); rc=$?; echo \"CURL-$1:$code/$rc\"; }\n")
         run.send(
-            "rq() { rm -f /tmp/rq$1.rc /tmp/rq$1.out; ( aviary-request host \(host) "
+            "rq() { rm -f /tmp/rq$1.rc /tmp/rq$1.out; ( aviary-request host \(Self.host) "
                 + "--reason test </dev/null >/tmp/rq$1.out 2>&1; echo $? >/tmp/rq$1.rc ) & }\n")
         run.send(
             "rqwait() { n=0; while [ ! -s /tmp/rq$1.rc ] && [ $n -lt 1500 ]; do sleep 0.1; "
@@ -153,11 +153,11 @@ enum AccessKit {
         let events = rows.split(whereSeparator: \.isNewline).map(String.init)
         print("  access-request events: \(events)")
         checks.expect(
-            events.contains { $0.hasPrefix("raised|") && $0.contains("|\(host)") }, "C9",
+            events.contains { $0.hasPrefix("raised|") && $0.contains("|\(Self.host)") }, "C9",
             "the run's events hold a raised access-request event", measured: "\(events)")
         let wanted = AccessKit.expectedAnswer
         checks.expect(
-            events.contains { $0.hasPrefix("answered|\(wanted)|") && $0.contains("|\(host)") },
+            events.contains { $0.hasPrefix("answered|\(wanted)|") && $0.contains("|\(Self.host)") },
             "C9", "the run's events hold an answered event with \(wanted)", measured: "\(events)")
         try checks.finish()
     }
@@ -204,8 +204,10 @@ struct AccessSessionScenario: HostScenario {
                 throw ScenarioFailure("No access request for \(AccessKit.host) appeared.")
             }
             checks.expect(
-                request.source == "agent", "C9",
-                "the request in accessRequests has source agent", measured: request.source)
+                // The refused curl raised the gateway's request first; the agent's ask waits on it.
+                ["agent", "gateway"].contains(request.source), "C9",
+                "one open request for the host, from the agent or the gateway",
+                measured: request.source)
             try await guest.answer(request, "session")
 
             let done = try await guest.finishRequest(1)
