@@ -6,6 +6,8 @@ context is too small, the button should make it larger.
 
 Status: plan only. The Auto part of section 6 (logs, resume step-up, subagent choice) was built as amendment C81 on 8 December 2026; N1 to N5 are not built.
 
+Dropped by C82 (11 December 2026): the context marks, the context size, the model ladder, Auto and the advisor. Each struck item carries the prefix "Dropped by C82:". Aviary no longer manages the context, the model or the effort, so those fixes are not built.
+
 ## 1. What is there now
 
 - Each page builds its own message. There are at least six kinds:
@@ -13,7 +15,7 @@ Status: plan only. The Auto part of section 6 (logs, resume step-up, subagent ch
   - `AppliedNotice`
   - `OpenNetworkNotice`
   - `StuckRunNotice`
-  - the context notice (`ContextAdviceModel.text`)
+  - Dropped by C82: the context notice (`ContextAdviceModel.text`)
   - `ResultLine`, used in 22 places
 - Most notices only point somewhere else. For example, the act-mark notice says
   "Compact now is in the Context tab" and its button opens that tab. It does not compact.
@@ -35,9 +37,9 @@ One value type, `Notice`, in `AviaryAppCore`:
 
 `fix` is an enum of actions the app can already do, not free text:
 
-- `compactNow(run)`
-- `setContextSize(run, size)`, the next step up the context ladder
-- `setModel(run, model)`, one step up the model ladder
+- Dropped by C82: `compactNow(run)`
+- Dropped by C82: `setContextSize(run, size)`, the next step up the context ladder
+- Dropped by C82: `setModel(run, model)`, one step up the model ladder
 - `allowHost(run, host)` and `switchNetwork(run, mode)`
 - `retry(call)` for a call that failed
 - `stopStuckRun(run)`
@@ -56,13 +58,13 @@ the same dialog still opens.
 
 ## 4. The first notices to move
 
-1. Context passed the warn mark: advice. Fix: `compactNow`.
-2. Context passed the act mark: warning. Fix: `compactNow`. Second button: a larger context
+1. Dropped by C82: Context passed the warn mark: advice. Fix: `compactNow`.
+2. Dropped by C82: Context passed the act mark: warning. Fix: `compactNow`. Second button: a larger context
    size, when the ladder has one.
 3. Run is stuck: warning. Fix: `stopStuckRun`.
 4. A host was blocked: warning. Fix: `allowHost`.
 5. A call to the daemon failed: error. Fix: `retry`.
-6. Auto's model did not finish the last run: advice. Fix: `setModel` one step up.
+6. Dropped by C82: Auto's model did not finish the last run: advice. Fix: `setModel` one step up.
 
 The other notices move in a second step.
 
@@ -73,9 +75,9 @@ The other notices move in a second step.
 | N1 `Notice` and `NoticeFix` types, plus the order rule | Core, two new files | Core unit tests |
 | N2 `NoticeBar` view | DesignSystem, one new file | render test |
 | N3 Fix runner: maps each fix to the model call | Core, one new file | fake client tests |
-| N4 Context notices 1 and 2 | `ContextAdviceModel`, run page | Core and render tests |
+| Dropped by C82: N4 Context notices 1 and 2 | `ContextAdviceModel`, run page | Core and render tests |
 | N5 Stuck run, blocked host and failed call (3 to 5) | three notice files | Core tests |
-| N6 Auto model advice (6), and logs for each Auto choice | `ModelRules`, `RunCoordinator`, `ModelAutoPickNote` | daemon and Core tests |
+| Dropped by C82: N6 Auto model advice (6), and logs for each Auto choice | `ModelRules`, `RunCoordinator`, `ModelAutoPickNote` | daemon and Core tests |
 
 Proof before any installer: screenshots of each notice in the running app.
 
@@ -108,12 +110,12 @@ Faults found:
 - The choice is written only as an `advisor` event. It is not in the system log, so
   `collect-logs.sh` does not show it. The subagent model is not recorded anywhere.
 
-Proposed changes (task N6):
+Proposed changes (task N6), all dropped by C82:
 
-- Log each choice: main model, reason, subagent model and effort. Use category `auto`.
-- On a resume, run the design rule (rule 2) as well, so a heavier task can step up.
-- Show the subagent model choice in the panel with its reason: "one step below the main
+- Dropped by C82: Log each choice: main model, reason, subagent model and effort. Use category `auto`.
+- Dropped by C82: On a resume, run the design rule (rule 2) as well, so a heavier task can step up.
+- Dropped by C82: Show the subagent model choice in the panel with its reason: "one step below the main
   model".
-- Open point: should subagents stay one step down? Keeping Sonnet for subagents costs more.
+- Dropped by C82: Open point: should subagents stay one step down? Keeping Sonnet for subagents costs more.
   The plan keeps the current rule and only makes it visible, unless the owner decides
   otherwise.

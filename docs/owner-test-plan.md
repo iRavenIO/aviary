@@ -2244,3 +2244,29 @@ them, and they can be added by hand.
    the version in Settings, About.
 
 Not verified: seen only in a render test, not yet in an installed 0.1.5.
+
+## 55. Next version, stage T and A (11 December 2026)
+
+Amendment C82 and stage T of `docs/plans/next-version-plan.md`.
+
+1. Open a run and its Timeline tab, freshly opened.
+   Expected: the timeline opens in the Duration view.
+2. Open the session panel of a run.
+   Expected: an "Environment" block shows the machine, folder, files, branch, network, model
+   and effort. The panel has no model, effort or context size ladder.
+3. Open the Context tab of a run.
+   Expected: no advice cards, and no "Compact now" or "Clear" button. The chart and the meter
+   stay.
+4. Open Settings in the app.
+   Expected: no Context row and no Auto row.
+5. In Terminal, run `aviary run --model auto`.
+   Expected: the run is refused with: "auto is no longer a model; leave the flag out to use the
+   agent's default".
+6. In a project, set `auto.model: suggest` in its configuration file, then start a run.
+   Expected: the run starts. Its warnings say: "auto.model is no longer used and was ignored."
+7. Start a long run that makes much network traffic, for example a large package install.
+   Expected: the run finishes, and aviaryd keeps running. (Fix in commit a9b811a: each record
+   reader thread has an 8 MiB stack.)
+
+Not verified: the VM image name and the guest OS are not shown in the Environment block. They
+are not in the run's data.

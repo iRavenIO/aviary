@@ -1829,3 +1829,29 @@ never reconsidered the model, and the Auto choices were not in the system log.
 Not changed: the main agent cannot switch its own model during a run. Claude Code chooses a
 subagent's context size; Aviary cannot set it.
 
+
+### C82. Aviary shows the agent's model, effort and context; it no longer manages them (owner's request, 11 December 2026)
+
+Retires the `apply` level of C50, and C69, C70, C74 (its habits and subagent model), C75 to C78
+and C81. Plan: `docs/plans/next-version-plan.md`, stage A.
+
+Reason: the owner asked Aviary to show what the agent does and to stop deciding for it.
+
+- Removed: model Auto (rules, the local ranker), the effort control, the context size, the warn
+  and act marks and the pause at the act mark, the advisor and its ledger, the Compact now and
+  Clear buttons, and the XPC calls `reportAdviceStep`, `adviceRecords`, `typeContextCommand`,
+  `rankAdvice`, `undoAdvice` and `setAgentModel` (protocol 38).
+- `run.agent.model` and `run.agent.effort` stay as plain start options, in the configuration
+  file and as CLI flags. Empty means the agent's own default. The value `auto` is no longer
+  known: the CLI refuses it, and a start that still carries it runs with the agent's default
+  and says "Auto is no longer available; the agent uses its own default model."
+- The eight retired keys (`run.context.size`, `run.context.warnAt`, `run.context.actAt`,
+  `run.context.atAct`, `auto.context`, `auto.memory`, `auto.model`, `auto.provider`) are skipped
+  where a configuration is read, with one notice each: "<key> is no longer used and was ignored."
+  A run never fails on one.
+- Kept: the context chart, the meter, the token bar with cost, the model and effort a turn
+  really used (read from the traffic), the context files, the MCP list, the memory pages, the
+  subagents list and the permission mode control. The session panel shows a read-only
+  "Environment" block: machine, folder, file mode, branch, network mode, model and effort.
+- The `advisor` event is retired; the trace of an old run still shows it.
+- The timeline opens in the Duration view (stage T).

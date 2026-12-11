@@ -29,7 +29,7 @@ One kind is written by the host itself, not by an adapter (amendment C45):
 
 | Kind | Meaning | Keys in `attrs` |
 |---|---|---|
-| `advisor` | One step of a suggestion Aviary made (source `host.vm`, trust `host`) | `domain` (`context`, `memory`, `model`), `provider` (`rules`, `local-model`), `modelVersion` (absent for `rules`), `inputBytes`, `durationMs`, `suggestionId`, `result` (`shown`, `accepted`, `dismissed`, `applied`, `undone`, `fellBack`) |
+| `advisor` (retired by C82: no new run writes it; the trace of an old run still shows it) | One step of a suggestion Aviary made (source `host.vm`, trust `host`) | `domain` (`context`, `memory`, `model`), `provider` (`rules`, `local-model`), `modelVersion` (absent for `rules`), `inputBytes`, `durationMs`, `suggestionId`, `result` (`shown`, `accepted`, `dismissed`, `applied`, `undone`, `fellBack`) |
 
 An `advisor` event carries no content: no task text, no answer text and no other free text.
 An event of this kind with any other key is refused. It has its own lane in the timeline.

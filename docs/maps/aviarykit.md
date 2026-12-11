@@ -29,17 +29,17 @@ The types that the app, the CLI and the daemon share: XPC protocol, models, gues
 - `Sources/AviaryKit/XPC/SettingsTypes.swift`: `RunSettingKey` (the keys, `savable`, `lists`),
   `ProjectSettingLimits` (ranges and checks), the `runSettings` reply, `SetProjectSettingRequest`.
 - `Sources/AviaryKit/XPC/RunTypes.swift`: `startRun` request and the run summary.
-- `Sources/AviaryKit/XPC/ContextCommandTypes.swift`: the `typeContextCommand` request.
-- `Sources/AviaryKit/XPC/AdviceTypes.swift`: advice step and record types.
 - `Sources/AviaryKit/XPC/EventTypes.swift`: the `events` request and reply.
 - `Sources/AviaryKit/XPC/ChangeTypes.swift`, `ImageTypes.swift`, `RunDeleteTypes.swift`: the
   types of the change, image and delete methods.
 - `Sources/AviaryKit/Models/Event.swift`: `Event`, `EventKind`, `EventSource`, `Trust`,
-  `EventStatus` (the trace's event types; `advisor` is the newest kind).
+  `EventStatus` (the trace's event types; `advisor` is retired by C82, old runs still hold it).
 - `Sources/AviaryKit/Models/TraceKeys.swift`: the key names of `attrs`
   (contract: `docs/trace-contract.md`).
-- `Sources/AviaryKit/Models/AdvisorEvent.swift`, `ContextAdvice.swift`, `ContextUse.swift`:
-  the context advisor models.
+- `Sources/AviaryKit/Models/AdvisorNames.swift`: the names an old `advisor` event holds (domain,
+  provider), so the record of an old run still reads.
+- `Sources/AviaryKit/Models/AdvisorEvent.swift`, `ContextUse.swift`: the advisor event (kept for
+  old runs) and the context use.
 - `Sources/AviaryKit/Models/Run.swift`, `Image.swift`, `Project.swift`, `Change.swift`,
   `ChangeSet.swift`, `Apply.swift`, `Credential.swift`, `Rule.swift`, `VM.swift`, `IDs.swift`:
   the records.
@@ -65,4 +65,4 @@ XPC method (example `typeContextCommand`): add the types in a file under `XPC/`,
 
 Folder `shared/AviaryKit/Tests/AviaryKitTests`. Target `AviaryKitTests`.
 Command: `swift test --filter AviaryKitTests`.
-Protocol tests: `ProtocolVersionTests.swift`, `XPCRunTests.swift`, `XPCContextCommandTests.swift`.
+Protocol tests: `ProtocolVersionTests.swift`, `XPCRunTests.swift`.

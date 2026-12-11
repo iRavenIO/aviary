@@ -29,8 +29,8 @@ swift-argument-parser (`Package.swift`). The command talks to the daemon over XP
 - `Run/AttachCommand.swift`, `PsCommand.swift`, `StopCommand.swift`, `ReviewCommand.swift`,
   `SettingsCommand.swift`.
 - `Run/ContextUseCommand.swift`: `aviary context <run>`, with `compact`, `clear` (uses
-  `typeContextCommand`) and `export`. `ContextAdviceView.swift`, `ContextReading.swift`,
-  `ContextExport.swift`: its text, numbers and export.
+  `typeContextCommand`) and `export`. `ContextReading.swift`, `ContextExport.swift`: its text,
+  numbers and export.
 - `Shims/ShimsCommand.swift`, `ShimInstaller.swift`.
 - Command list now: config, image, shims, run, ps, stop, attach, credential, review, settings,
   context, reference (from `AviaryCommand.configuration`).
@@ -45,11 +45,8 @@ New daemon call from the CLI (example `typeContextCommand`): the call is in
 `Run/ContextUseCommand.swift`; the fake for tests is `Tests/AviaryCLITests/FakeDaemon.swift`
 and `FakeDaemonContextStubs.swift`. The protocol side is in `aviarykit.md`.
 
-Setting shown in the CLI (example `contextWarnAt`): `Run/ContextAdviceView.swift`.
-
 ## Tests
 
 Folder `cli/aviary/Tests/AviaryCLITests`. Target `AviaryCLITests`.
 Command: `swift test --filter AviaryCLITests`.
-Context tests: `ContextCommandTests.swift`, `ContextCommandCLITests.swift`,
-`ContextAdviceCommandTests.swift`. Reference: `RunFlagsAndReferenceTests.swift`.
+Context tests: `ContextCommandTests.swift`. Reference: `RunFlagsAndReferenceTests.swift`.
