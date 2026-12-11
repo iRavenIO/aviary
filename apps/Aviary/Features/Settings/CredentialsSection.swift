@@ -180,8 +180,7 @@ struct SignInWayRows: View {
 
     /// The way links to a sign-in another program keeps on this Mac.
     private func isLink(_ way: SignInWay) -> Bool {
-        if case .hostKeychain = way.setup { return true }
-        return false
+        way.setup.isLink
     }
 
     /// The terminal is open or its token is being stored.
@@ -356,7 +355,8 @@ struct SignInWayRows: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Warning: \(text)")
         }
-        if way.state != .stored {
+        // Only a Keychain item makes macOS ask; a sign-in file (F4) is read without a prompt.
+        if way.state != .stored, case .hostKeychain = way.setup {
             note("macOS may ask once to let Aviary read this item.")
         }
     }

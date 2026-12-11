@@ -275,6 +275,32 @@ import Testing
         expectRefused(Self.slot(choices: [Self.choice(setup: control)]), mentioning: "hostCommand")
     }
 
+    // MARK: launchArgs (next version plan, F4)
+
+    @Test func launchArgsDecodeAndDefaultToNone() throws {
+        let extra = #", "launchArgs": ["-c", "model_provider=\"x\""]"#
+        let definition = try decode(
+            Self.json(
+                credentials: Self.slot(choices: [
+                    Self.choice(extra: extra), Self.choice(id: "other"),
+                ])))
+        let choices = definition.credentials[0].choices
+        #expect(choices[0].launchArgs == ["-c", "model_provider=\"x\""])
+        #expect(choices[1].launchArgs.isEmpty)
+    }
+
+    @Test func refusesBadLaunchArgs() {
+        for bad in [
+            #""-c""#, #"[1]"#, #"[""]"#, #"["a\u0007"]"#,
+            "[" + Array(repeating: #""a""#, count: 17).joined(separator: ",") + "]",
+            #"[""# + String(repeating: "a", count: 1025) + #""]"#,
+        ] {
+            expectRefused(
+                Self.slot(choices: [Self.choice(extra: #", "launchArgs": "# + bad)]),
+                mentioning: "launchArgs")
+        }
+    }
+
     @Test func refusesAnUnknownKey() {
         expectRefused(
             Self.slot(choices: [Self.choice(extra: #", "color": "red""#)]), mentioning: "color")

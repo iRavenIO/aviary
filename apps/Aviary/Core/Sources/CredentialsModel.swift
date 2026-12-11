@@ -196,7 +196,7 @@ public final class CredentialsModel: SignInTokenSink {
     /// the way is chosen. No secret passes through the app. The reply is the new list; a failed
     /// read leaves its sentence as the way's `note`. A second call while one runs does nothing.
     public func link(_ way: SignInWay) async {
-        guard case .hostKeychain = way.setup, let waysClient, !isBusy else { return }
+        guard way.setup.isLink, let waysClient, !isBusy else { return }
         // Choosing the link closes any open paste form.
         secret = ""
         self.way = nil

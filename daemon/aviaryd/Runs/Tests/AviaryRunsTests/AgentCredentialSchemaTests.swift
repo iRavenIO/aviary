@@ -71,7 +71,7 @@ struct AgentCredentialSchemaTests {
             paths: ["/v1/responses"], schema: "openai-responses")
         let plan = try RunNetworkPlan.make(
             Self.network(.allowlist, allow: [rule]), agentRules: try Self.codexRules())
-        #expect(plan.rules.map(\.id) == ["openai-responses", "mine"])
+        #expect(plan.rules.map(\.id) == ["openai-responses", "openai-chatgpt", "mine"])
     }
 
     /// The Anthropic credential is not changed by this guard (ruling of the managing session).
@@ -104,8 +104,9 @@ struct AgentCredentialSchemaTests {
         let plan = try RunNetworkPlan.make(Self.network(.open), agentRules: codex)
         #expect(plan.modeRules.open == codex)
         for rules in [plan.rules, plan.modeRules.open, plan.modeRules.allowlist] {
-            let keyed = rules.filter { $0.credential != nil }
+            let keyed = rules.filter { $0.credential == "openai" }
             #expect(keyed.count == 1)
+            #expect(rules.filter { $0.credential != nil }.count == 2)
             for rule in keyed {
                 #expect(rule.credential == "openai")
                 #expect(rule.host == "api.openai.com")
@@ -130,7 +131,7 @@ struct AgentCredentialSchemaTests {
         for mode in [ConfigNetworkMode.allowlist, .open] {
             let plan = try RunNetworkPlan.make(
                 Self.network(mode), agentRules: try Self.codexRules())
-            #expect(plan.slots == ["openai"])
+            #expect(plan.slots == ["openai", "openai-chatgpt"])
         }
     }
 

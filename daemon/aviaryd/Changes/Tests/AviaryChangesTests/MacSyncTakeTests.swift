@@ -83,14 +83,50 @@ private struct TakeFixture {
         #expect(f.read("src/a.txt", in: f.mac) == "mac")
     }
 
-    @Test func aMacDeletionRemovesTheAgentsFile() throws {
+    /// Security (review N1): the notice the person saw may be old. A take never removes the
+    /// agent's file when the Mac's file is gone now.
+    @Test func aMacDeletionIsRefusedAndKeepsTheAgentsFile() throws {
         let f = try TakeFixture()
         defer { f.remove() }
         try f.conflict("a.txt")
         try FileManager.default.removeItem(at: f.mac.appendingPathComponent("a.txt"))
-        try take(f, "a.txt")
-        #expect(f.read("a.txt", in: f.work) == nil)
-        #expect(f.read("a.txt", in: f.base) == nil)
+        #expect {
+            try take(f, "a.txt")
+        } throws: { error in
+            (error as? AviaryError)?.message.contains("no longer exists on the Mac") == true
+                && !(error as? AviaryError)!.message.contains("a.txt")
+        }
+        #expect(f.read("a.txt", in: f.work) == "agent")
+        #expect(f.read("a.txt", in: f.base) == "one")
+    }
+
+    /// Security (review N1): the take is judged on the sides as they are now. A path that is
+    /// no longer changed on both sides is refused and nothing is written.
+    @Test func aPathThatIsNoLongerAConflictIsRefused() throws {
+        let f = try TakeFixture()
+        defer { f.remove() }
+        // The Mac went back to the baseline: only the agent changed it.
+        try f.conflict("back.txt")
+        try f.write("one", "back.txt", in: f.mac)
+        // The agent's file now equals the Mac's.
+        try f.conflict("same.txt")
+        try f.write("mac", "same.txt", in: f.work)
+        // The agent undid its change: the normal sync brings the Mac's file in.
+        try f.conflict("undone.txt")
+        try f.write("one", "undone.txt", in: f.work)
+        for path in ["back.txt", "same.txt", "undone.txt"] {
+            #expect {
+                try take(f, path)
+            } throws: { error in
+                (error as? AviaryError)?.message.contains("no longer changed on both sides")
+                    == true
+            }
+        }
+        #expect(f.read("back.txt", in: f.work) == "agent")
+        #expect(f.read("back.txt", in: f.base) == "one")
+        #expect(f.read("same.txt", in: f.base) == "one")
+        #expect(f.read("undone.txt", in: f.work) == "one")
+        #expect(f.read("undone.txt", in: f.base) == "one")
     }
 
     /// Security: a link in a parent on the Mac side is never followed, so a file outside the

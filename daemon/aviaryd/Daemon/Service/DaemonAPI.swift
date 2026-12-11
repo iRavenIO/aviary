@@ -1322,11 +1322,16 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
             throw AviaryError(
                 .invalidState, message: "The way to link is not a link way of this agent.")
         }
-        guard let link = choice.linkSource else { throw HostKeychainLink.notAllowed() }
         let slot = try slotName(RunSignIn.slot(of: credential, way: choice.id))
-        // The only read that may show macOS's prompt: the person is choosing the way now.
-        _ = try services.hostKeychain.read(
-            link.source, tokenPrefix: link.tokenPrefix, slot: slot.rawValue, mode: .mayPrompt)
+        if let file = choice.fileSource {
+            // F4: a sign-in file is read once now, so a way that cannot work is not chosen.
+            _ = try services.hostFiles.read(file.item, tokenPrefix: file.tokenPrefix)
+        } else {
+            guard let link = choice.linkSource else { throw HostKeychainLink.notAllowed() }
+            // The only read that may show macOS's prompt: the person is choosing the way now.
+            _ = try services.hostKeychain.read(
+                link.source, tokenPrefix: link.tokenPrefix, slot: slot.rawValue, mode: .mayPrompt)
+        }
         let marker: Secret
         do {
             marker = try HostKeychainLink.marker()

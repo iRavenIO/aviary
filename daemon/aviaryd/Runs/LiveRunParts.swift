@@ -1444,12 +1444,16 @@ public final class LiveRunGateways: RunGateways {
     private let alerts = Mutex<[RunID: @Sendable (String) -> Void]>([:])
     /// The refresher of each run with a slot read from a link (premium plan ruling G5).
     private let refreshers = Mutex<[RunID: LinkedCredentialRefresher]>([:])
+    /// What each run's sign-in ways add to its start (next version plan, F4). No secret.
+    private let starts = Mutex<[RunID: RunSignInStart]>([:])
     /// The clock of the refreshers; tests replace it.
     let refreshClock = Mutex(LinkedCredentialRefresher.Clock.live)
     /// The country table `run.network.blockCountries` is read from (plan wave 13).
     private let countryTable: URL
     /// The links of ruling G5 (premium plan): a link way's token is read here at the start.
     private let links: HostKeychainLinks
+    /// The sign-in files of F4 (next version plan): a file way's token is read here at the start.
+    private let hostFiles: RunHostFile.Reader
 
     /// `countryTable` defaults to `geoip.bin` in the app's `Contents/Resources`, beside
     /// `Contents/MacOS/aviaryd`. `links` defaults to links that read nothing.
@@ -1457,9 +1461,10 @@ public final class LiveRunGateways: RunGateways {
         plans: GatewayPlans, access: RunGatewayAccess, credentials: CredentialStore,
         minter: PlaceholderMinter = PlaceholderMinter(), records: any RunRecordBinding,
         countryTable: URL = LiveRunGateways.bundledCountryTable,
-        links: HostKeychainLinks = .refusing()
+        links: HostKeychainLinks = .refusing(), hostFiles: RunHostFile.Reader = .live
     ) {
         self.links = links
+        self.hostFiles = hostFiles
         self.countryTable = countryTable
         self.plans = plans
         self.access = access
@@ -1492,15 +1497,22 @@ public final class LiveRunGateways: RunGateways {
             table: { () throws(AviaryError) -> GeoTable in
                 try FirewallRanges.table(at: table, countries: plan.blockCountries)
             })
+        var plan = plan
         var made: [GatewayCredential] = []
         var linked: [LinkedCredentialRefresher.Slot] = []
         var environment: [String: String] = [:]
+        var start = RunSignInStart()
         do throws(AviaryError) {
             // Wave 14, rulings N5 to N8: the records of the slots, without a secret, for the
             // slots the agent's definition names.
             let named = plan.slots.contains { name in agentCredentials.contains { $0.slot == name }
             }
             let held = named ? try await storedSlots() : [:]
+            // F4: the credentials of an agent are alternatives. The rules of the ones the run
+            // does not sign in with leave the plan, so their hosts get no credential and no rule.
+            plan = Self.dropUnchosen(
+                plan, unchosen: Self.unchosenSlots(
+                    agentCredentials: agentCredentials, signIn: signIn, held: held))
             for name in plan.slots {
                 let way = try Self.way(
                     name, agentCredentials: agentCredentials, signIn: signIn, held: held)
@@ -1520,13 +1532,14 @@ public final class LiveRunGateways: RunGateways {
                 // so it is wiped when the plan goes at the run's end. The VM still gets only
                 // the placeholder below. Any other slot that holds the marker is refused.
                 let resolved = try RunHostKeychain.resolve(
-                    way?.choice, slot: slot.rawValue, stored: readSecret, links: links)
+                    way?.choice, slot: slot.rawValue, stored: readSecret, links: links,
+                    files: hostFiles)
                 let secret = resolved.secret
                 // The token of a link lives a few hours: the refresher reads it again before
                 // it ends (A4-R2). The gateway's slot is the rule's credential name.
                 if let expiresAt = resolved.expiresAt,
                     let reread = RunHostKeychain.reader(
-                        way?.choice, slot: slot.rawValue, links: links)
+                        way?.choice, slot: slot.rawValue, links: links, files: hostFiles)
                 {
                     linked.append(
                         LinkedCredentialRefresher.Slot(
@@ -1543,13 +1556,23 @@ public final class LiveRunGateways: RunGateways {
                                 + "set \(name)`, or change the rule.")
                     }
                 }
-                let placeholder: String
+                var placeholder: String
                 do {
                     placeholder = try minter.mint(
                         run: run.rawValue, slot: slot, prefix: stored.placeholderPrefix)
                 } catch {
                     throw (error as? AviaryError)
                         ?? AviaryError(.internal, message: "No placeholder could be made.")
+                }
+                if let way { start.launchArgs += way.choice.launchArgs }
+                // F4: Codex's sign-in file in the VM. Its access token is the placeholder in the
+                // form of a JWT, and the gateway is given that whole text as the placeholder.
+                let codexFile = way?.choice.fileSource?.item.path == "~/.codex/auth.json"
+                if codexFile {
+                    placeholder = RunCodexSignInFile.accessPlaceholder(minted: placeholder)
+                    start.homeFiles.append(
+                        RunCodexSignInFile.homeFile(
+                            accessToken: placeholder, account: resolved.account, now: Date()))
                 }
                 switch stored.kind {
                 case .header(let header, let format):
@@ -1560,8 +1583,9 @@ public final class LiveRunGateways: RunGateways {
                             prefix: stored.kind.formatPrefix, placeholder: placeholder,
                             secret: secret))
                     if let way {
-                        // Only the chosen way's variable carries the placeholder.
-                        environment[way.choice.environment] = placeholder
+                        // Only the chosen way's variable carries the placeholder. A sign-in file
+                        // way gives it in the file only.
+                        if !codexFile { environment[way.choice.environment] = placeholder }
                     } else if let variable = agentCredentials.first(where: { $0.slot == name })?
                         .environment(header: header, format: format)
                     {
@@ -1597,6 +1621,7 @@ public final class LiveRunGateways: RunGateways {
             entry.blockRanges = blockRanges
             entry.bypass = plan.bypass
             try plans.register(entry, for: owner)
+            starts.withLock { $0[run] = start }
         } catch {
             minter.release(run: run.rawValue)
             throw error
@@ -1646,6 +1671,44 @@ public final class LiveRunGateways: RunGateways {
             wanted = nil
         }
         return try RunSignIn.pick(credential, wanted: wanted, stored: { held[$0] })
+    }
+
+    public func signInStart(run: RunID) -> RunSignInStart {
+        starts.withLock { $0[run] } ?? .none
+    }
+
+    /// The agent's credential slots the run does not sign in with (next version plan, F4). An
+    /// agent with one credential has none. With several, the run's way is `signIn` when it
+    /// names a way of one of them, else the first credential (definition order) that has a
+    /// stored credential for one of its ways; every other credential is not chosen. Empty when
+    /// none is chosen, so the start fails as before with `credentialMissing`.
+    static func unchosenSlots(
+        agentCredentials: [RunAgentCredential], signIn: String?,
+        held: [String: RunSignIn.Stored]
+    ) -> Set<String> {
+        guard agentCredentials.count > 1 else { return [] }
+        let chosen: RunAgentCredential?
+        if let signIn {
+            chosen = agentCredentials.first { $0.choices.contains { $0.id == signIn } }
+        } else {
+            chosen = agentCredentials.first { credential in
+                (try? RunSignIn.pick(credential, wanted: nil, stored: { held[$0] })) != nil
+            }
+        }
+        guard let chosen else { return [] }
+        return Set(agentCredentials.map(\.slot).filter { $0 != chosen.slot })
+    }
+
+    /// The plan without the rules that name an unchosen slot, in every mode's set.
+    static func dropUnchosen(_ plan: RunNetworkPlan, unchosen: Set<String>) -> RunNetworkPlan {
+        guard !unchosen.isEmpty else { return plan }
+        func kept(_ rule: GatewayRule) -> Bool { !unchosen.contains(rule.credential ?? "") }
+        var plan = plan
+        plan.rules = plan.rules.filter(kept)
+        plan.modeRules.allowlist = plan.modeRules.allowlist.filter(kept)
+        plan.modeRules.open = plan.modeRules.open.filter(kept)
+        plan.slots = plan.slots.filter { !unchosen.contains($0) }
+        return plan
     }
 
     /// What a slot's record holds for `RunSignIn`, without its secret.
@@ -1710,6 +1773,9 @@ public final class LiveRunGateways: RunGateways {
                 message: "The run \(run.rawValue) has no running network gateway, so the rule "
                     + "cannot be added to it.")
         }
+        // Review S1: a rule added live (an access answer) is held to the same credential limits
+        // as the rules of the start.
+        try AgentRules.checkCredentialSchema(allowRule, where: "The rule \(allowRule.id)")
         try access.push(vm, allowRule)
     }
 
@@ -1743,6 +1809,7 @@ public final class LiveRunGateways: RunGateways {
         // The refresher ends with the run, before its gateway goes.
         refreshers.withLock { $0.removeValue(forKey: run) }?.cancel()
         alerts.withLock { _ = $0.removeValue(forKey: run) }
+        starts.withLock { _ = $0.removeValue(forKey: run) }
         let vm = plans.remove(.run(run))
         minter.release(run: run.rawValue)
         if let vm {

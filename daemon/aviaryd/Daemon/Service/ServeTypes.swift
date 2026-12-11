@@ -488,6 +488,8 @@ struct ServeServices: Sendable {
     var credentials: any CredentialManaging = UnavailableCredentials()
     /// The links of ruling G5 (premium plan). The default reads nothing.
     var hostKeychain: HostKeychainLinks = .refusing()
+    /// The sign-in files of next version plan F4. The default reads an empty home folder.
+    var hostFiles = RunHostFile.Reader(home: "/var/empty", owner: getuid())
     /// Allow of ruling G1. The default answers "not available".
     var allow: any AllowRuleAdding = UnavailableAllow()
     /// The open access requests and their answers (stage C). The default knows none.

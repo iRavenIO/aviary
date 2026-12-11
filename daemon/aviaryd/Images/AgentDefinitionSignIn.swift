@@ -89,10 +89,13 @@ extension AgentDefinition {
         public let setup: SignInSetup
         /// One plain sentence for the person. Nil when the definition has none.
         public let hint: String?
+        /// Arguments added after the launch `argv` when a run uses this way (next version plan,
+        /// F4). Empty when the definition gives none.
+        public let launchArgs: [String]
 
         public init(
             id: String, title: String, env: String, header: String, format: String,
-            setup: SignInSetup, hint: String? = nil
+            setup: SignInSetup, hint: String? = nil, launchArgs: [String] = []
         ) {
             self.id = id
             self.title = title
@@ -101,6 +104,7 @@ extension AgentDefinition {
             self.format = format
             self.setup = setup
             self.hint = hint
+            self.launchArgs = launchArgs
         }
     }
 
@@ -121,8 +125,10 @@ extension AgentDefinition {
     public static let maxSignInChoices = 8
     static let signInSlotKeys: Set<String> = ["slot", "hosts", "choices"]
     static let signInChoiceKeys: Set<String> = [
-        "id", "title", "env", "header", "format", "setup", "hint",
+        "id", "title", "env", "header", "format", "setup", "hint", "launchArgs",
     ]
+    /// The most `launchArgs` a way may add.
+    public static let maxSignInLaunchArgs = 16
     static let signInSetupKeys: Set<String> = ["hostCommand", "tokenPrefix"]
     static let signInLinkKeys: Set<String> = [
         "hostKeychain", "tokenPath", "expiresAtPath", "tokenPrefix",
@@ -225,9 +231,28 @@ extension AgentDefinition {
             }
             hint = text
         }
+        var launchArgs: [String] = []
+        if let raw = object["launchArgs"] {
+            guard let list = raw as? [Any], list.count <= maxSignInLaunchArgs else {
+                throw invalid(
+                    "\"\(path).launchArgs\" must be a list of at most \(maxSignInLaunchArgs) "
+                        + "entries")
+            }
+            launchArgs = try list.map {
+                guard let word = $0 as? String, !word.isEmpty, word.utf8.count <= 1024,
+                    isPrintable(word)
+                else {
+                    throw invalid(
+                        "\"\(path).launchArgs\" holds an entry that is empty, too long or not "
+                            + "printable text")
+                }
+                return word
+            }
+        }
         return SignInChoice(
             id: id, title: title, env: env, header: header, format: format,
-            setup: try signInSetup(object["setup"], path: "\(path).setup"), hint: hint)
+            setup: try signInSetup(object["setup"], path: "\(path).setup"), hint: hint,
+            launchArgs: launchArgs)
     }
 
     private static func signInSetup(_ value: Any?, path: String) throws -> SignInSetup {

@@ -38,7 +38,7 @@ struct AgentRulesCodexTests {
     // MARK: The table
 
     @Test func codexGetsOneResponsesRule() throws {
-        let rules = AgentRules.builtIn(try Self.codex().rules)
+        let rules = AgentRules.builtIn(try Self.codex().rules).filter { $0.credential == "openai" }
         #expect(
             rules == [
                 GatewayRule(
@@ -217,7 +217,7 @@ struct AgentRulesCodexTests {
         let codex = try Self.codex()
         let rules = AgentRules.builtIn(codex.rules)
         let plan = try RunNetworkPlan.make(ConfigRun.Network(mode: .allowlist), agentRules: rules)
-        #expect(plan.slots == ["openai"])
+        #expect(plan.slots == ["openai", "openai-chatgpt"])
         #expect(!plan.rules.contains { $0.credential == "anthropic" })
         let run = try await r.prepare(rules: rules, agent: RunAgentCredential.from(codex))
         #expect(r.reads == ["openai-api-key"])

@@ -1265,6 +1265,7 @@ public actor RunCoordinator {
                 notice: { [weak self] notice in
                     Task { await self?.gatewayNotice(id, notice) }
                 }))
+        s.signInStart = parts.gateways.signInStart(run: id)
         try check(s)
 
         let vm = try await parts.vms.start(
@@ -2181,12 +2182,15 @@ public actor RunCoordinator {
             // C45: the context size arguments come after them, before the resume arguments.
             // C46: the MCP allowlist's arguments come after the context size arguments.
             // C69: the task text comes last, after `--`, as the definition's `promptArgs` say.
-            argv: s.launch.argv + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
+            // F4: the sign-in way's own arguments come right after the agent's.
+            argv: s.launch.argv + s.signInStart.launchArgs
+                + (s.config.skipPermissions ? s.launch.skipPermissionsArgs : [])
                 + s.modelArgs + s.mcpArgs + s.resumeArgs
                 + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
             // C46: the MCP allowlist's file, only when the list is set.
-            homeFiles: (s.mcpFile.map { [$0] } ?? []) + memoryCopy(s, folders: folders).home,
+            homeFiles: (s.mcpFile.map { [$0] } ?? []) + memoryCopy(s, folders: folders).home
+                + s.signInStart.homeFiles,
             persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
             forwardPorts: forwardPorts(s),
             // Ruling S1: a guest before protocol 6 gets neither field; stage 2 still holds.

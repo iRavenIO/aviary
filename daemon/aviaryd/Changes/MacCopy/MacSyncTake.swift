@@ -83,6 +83,15 @@ public enum MacSyncTake {
     private static func refusal(_ error: any Error) -> AviaryError {
         let reason: String
         switch error {
+        case MacSyncWriteError.macAbsent:
+            return AviaryError(
+                .invalidState,
+                message: "The file no longer exists on the Mac, so the agent's version stays. "
+                    + "Nothing was written.")
+        case MacSyncWriteError.notAConflict:
+            return AviaryError(
+                .invalidState,
+                message: "The file is no longer changed on both sides. Nothing was written.")
         case MacSyncWriteError.tooLarge:
             reason = "the Mac's file is larger than 64 MiB"
         case SafeFSError.symlink, SafeFSError.notAFolder:

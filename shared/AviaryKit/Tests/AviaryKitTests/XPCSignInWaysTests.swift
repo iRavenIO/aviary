@@ -58,6 +58,18 @@ final class XPCSignInWaysTests: XCTestCase {
         XCTAssertEqual(
             try JSONDecoder().decode(SignInWaySetup.self, from: Data(text.utf8)),
             .hostKeychain(service: "s", tokenPrefix: "t"))
+        // F4: a sign-in file way has its own kind, and is a link way like a Keychain item.
+        try roundTrip(SignInWaySetup.hostFile(path: "~/.codex/auth.json", tokenPrefix: "eyJ"))
+        let file = #"{"kind":"hostFile","path":"~/.codex/auth.json","tokenPrefix":"eyJ"}"#
+        XCTAssertEqual(
+            try JSONDecoder().decode(SignInWaySetup.self, from: Data(file.utf8)),
+            .hostFile(path: "~/.codex/auth.json", tokenPrefix: "eyJ"))
+        XCTAssertTrue(SignInWaySetup.hostFile(path: "p", tokenPrefix: "t").isLink)
+        XCTAssertTrue(SignInWaySetup.hostKeychain(service: "s", tokenPrefix: "t").isLink)
+        XCTAssertFalse(SignInWaySetup.paste.isLink)
+        XCTAssertThrowsError(
+            try JSONDecoder().decode(
+                SignInWaySetup.self, from: Data(#"{"kind":"hostFile","tokenPrefix":"t"}"#.utf8)))
         // A request and a way without the new fields still decode.
         XCTAssertEqual(
             try JSONDecoder().decode(

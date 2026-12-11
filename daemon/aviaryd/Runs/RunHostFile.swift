@@ -16,7 +16,7 @@ import Foundation
 extension RunAgentCredential.Choice {
     /// The allowed file and token prefix of a file link way, nil for any other way or for a
     /// file the daemon does not read.
-    var fileSource: (item: AgentDefinition.HostFileItem, tokenPrefix: String)? {
+    public var fileSource: (item: AgentDefinition.HostFileItem, tokenPrefix: String)? {
         guard case .hostFile(let item, let prefix) = setup,
             AgentDefinition.allowedHostFiles.contains(item)
         else { return nil }

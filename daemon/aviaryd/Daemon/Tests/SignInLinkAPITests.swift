@@ -216,4 +216,92 @@ private final class RecordingCredentials: CredentialManaging {
         #expect(item.reads.withLock { $0 } == 0)
         #expect(store.saved.withLock { $0 }.isEmpty)
     }
+
+    // MARK: A sign-in file way (next version plan, F4; review N2)
+
+    static let fileToken: String = {
+        func part(_ text: String) -> String {
+            Data(text.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        }
+        return part(#"{"alg":"RS256"}"#) + "." + part(#"{"exp":4000000000}"#) + ".FILE-SIG-77"
+    }()
+
+    static let fileCredential = RunAgentCredential(
+        slot: "openai-chatgpt", hosts: ["chatgpt.com"],
+        choices: [
+            .init(
+                id: "chatgpt-mac", title: "Codex on this Mac (ChatGPT subscription)",
+                environment: "AVIARY_CODEX_CHATGPT_PLACEHOLDER", header: "authorization",
+                format: "Bearer {secret}",
+                setup: .hostFile(AgentDefinition.allowedHostFiles[0], tokenPrefix: "eyJ"))
+        ])
+
+    /// A temporary home folder; `auth` nil leaves `.codex/auth.json` out.
+    private static func home(auth: String?) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("aviary-signin-file-\(UUID().uuidString)")
+        let codex = url.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: codex, withIntermediateDirectories: true)
+        if let auth {
+            let file = codex.appendingPathComponent("auth.json")
+            try Data(auth.utf8).write(to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+        return url
+    }
+
+    private func fileServices(
+        _ fixture: ServeFixture, home: URL, store: RecordingCredentials
+    ) -> ServeServices {
+        var services = services(fixture, item: FakeLinkedItem(), store: store)
+        services.agentCredentials = {
+            $0 == "claude-code" ? [Self.credential, Self.fileCredential] : nil
+        }
+        services.hostFiles = RunHostFile.Reader(
+            home: home.path, owner: getuid(), now: { Date(timeIntervalSince1970: 1_900_000_000) })
+        return services
+    }
+
+    /// N2: a file way is listed as a file way, not as a Keychain item. Choosing it reads the
+    /// file once and stores only the marker, under the way's own host.
+    @Test func choosingTheFileWayStoresOnlyTheMarker() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let home = try Self.home(
+            auth: #"{"tokens":{"access_token":"\#(Self.fileToken)","refresh_token":"\#(Self.refresh)","account_id":"acc-1"}}"#
+        )
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = RecordingCredentials()
+        let reply = await ask(fileServices(fixture, home: home, store: store), link: "chatgpt-mac")
+        let decoded = try XPCEnvelope.decodeReply(
+            SignInWaysReply.self, payload: reply.0, error: reply.1)
+        let saved = store.saved.withLock { $0 }
+        #expect(saved.count == 1)
+        #expect(saved.first?.slot == "openai-chatgpt-chatgpt-mac")
+        #expect(saved.first?.hosts == ["chatgpt.com"])
+        #expect(saved.first?.isMarker == true)
+        let way = try #require(decoded.ways.first { $0.id == "chatgpt-mac" })
+        #expect(way.setup == .hostFile(path: "~/.codex/auth.json", tokenPrefix: "eyJ"))
+        #expect(way.setup.isLink)
+        #expect(way.state == .stored)
+        for part in [reply.0, reply.1].compactMap({ $0 }) {
+            #expect(part.range(of: Data(Self.fileToken.utf8)) == nil)
+            #expect(part.range(of: Data(Self.refresh.utf8)) == nil)
+        }
+    }
+
+    /// Security: a missing file is refused and nothing is stored.
+    @Test func aMissingFileStoresNothing() async throws {
+        let fixture = try ServeFixture()
+        defer { fixture.remove() }
+        let home = try Self.home(auth: nil)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let store = RecordingCredentials()
+        let reply = await ask(fileServices(fixture, home: home, store: store), link: "chatgpt-mac")
+        #expect(reply.0 == nil)
+        let error = try XPCEnvelope.decode(AviaryError.self, from: try #require(reply.1))
+        #expect(error.message.contains("codex login"))
+        #expect(store.saved.withLock { $0 }.isEmpty)
+    }
 }

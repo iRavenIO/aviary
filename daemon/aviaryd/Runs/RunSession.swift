@@ -206,6 +206,8 @@ final class RunSession {
     var vmStopped = false
     /// The variables that carry the gateway's placeholders. Never logged.
     var gatewayEnvironment: [String: String] = [:]
+    /// What the run's sign-in way adds to the start (next version plan, F4). No secret.
+    var signInStart = RunSignInStart.none
     /// The run CA certificate in PEM, empty when this setup has no gateway.
     var caCertificate = ""
     /// The gateway's message when it ended on its own (ADR 0007).

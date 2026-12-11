@@ -59,7 +59,7 @@ import Testing
         #expect(
             try definition.install.resolvedScript()
                 == "/usr/local/libexec/aviary-install-codex 0.174.0")
-        #expect(definition.rules == ["openai-responses"])
+        #expect(definition.rules == ["openai-responses", "openai-chatgpt"])
         #expect(definition.decoder == "openai-responses")
         #expect(definition.persist == ["~/.codex/sessions"])
         #expect(definition.context == nil)
@@ -76,25 +76,52 @@ import Testing
         #expect(definition.modelOptions.modelArguments("gpt-x") == ["--model", "gpt-x"])
     }
 
-    /// Security (C59): Codex signs in with a pasted API key only, so Aviary never reads a
-    /// ChatGPT sign-in and its refresh token.
-    @Test func everyCodexWayIsPaste() throws {
+    /// Security (C59, F4): Codex signs in with a pasted API key, or with the Mac's Codex
+    /// sign-in file read for its access token only. It never names a Keychain item, a host
+    /// command or the refresh token.
+    @Test func codexWaysArePasteOrTheSignInFile() throws {
         let definition = try AgentDefinition.load(contentsOf: Self.codexURL)
-        #expect(definition.credentials.count == 1)
-        let slot = try #require(definition.credentials.first)
-        #expect(slot.slot == "openai")
+        #expect(definition.credentials.map(\.slot) == ["openai", "openai-chatgpt"])
+        let slot = definition.credentials[0]
         #expect(slot.hosts == ["api.openai.com"])
-        #expect(!slot.choices.isEmpty)
-        #expect(slot.choices.allSatisfy { $0.setup == .paste })
-        let choice = try #require(slot.choices.first)
-        #expect(choice.id == "api-key")
+        #expect(slot.choices.map(\.id) == ["api-key"])
+        let choice = slot.choices[0]
+        #expect(choice.setup == .paste)
         #expect(choice.env == "OPENAI_API_KEY")
         #expect(choice.header == "Authorization")
         #expect(choice.format == "Bearer {secret}")
+        // The API-key way alone sets the provider of api.openai.com.
+        #expect(choice.launchArgs.contains("model_provider=\"aviary\""))
+        let chatgpt = definition.credentials[1]
+        #expect(chatgpt.hosts == ["chatgpt.com"])
+        let file = try #require(chatgpt.choices.first)
+        #expect(chatgpt.choices.count == 1)
+        #expect(file.id == "chatgpt-mac")
+        #expect(file.title == "Codex on this Mac (ChatGPT subscription)")
+        #expect(
+            file.hint
+                == "Use the Codex sign-in of this Mac; Aviary reads it at each run start and "
+                + "keeps no copy.")
+        #expect(
+            file.setup
+                == .hostFile(AgentDefinition.allowedHostFiles[0], tokenPrefix: "eyJ"))
+        #expect(file.launchArgs.isEmpty)
         let raw = try String(contentsOf: Self.codexURL, encoding: .utf8)
         for word in ["hostKeychain", "hostCommand", "importFromHost", "refresh"] {
             #expect(!raw.contains(word), "codex.json names \(word)")
         }
+    }
+
+    /// F4: the ChatGPT way must use Codex's own ChatGPT sign-in, so the launch arguments every
+    /// way gets name no model provider; the other options stay, WebSockets off among them.
+    @Test func theSharedLaunchArgumentsNameNoProvider() throws {
+        let definition = try AgentDefinition.load(contentsOf: Self.codexURL)
+        let argv = try #require(definition.launch).argv
+        #expect(!argv.contains { $0.contains("model_provider") })
+        #expect(!argv.contains { $0.contains("api.openai.com") })
+        #expect(argv.contains("features.responses_websockets=false"))
+        #expect(argv.contains("features.responses_websockets_v2=false"))
+        #expect(argv.contains("analytics.enabled=false"))
     }
 
     /// Security (G5, C59): the Keychain allowlist holds the Claude Code item only.

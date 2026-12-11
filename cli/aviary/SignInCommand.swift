@@ -264,7 +264,7 @@ struct SignInCommand: ContextCommand {
         }
         // A link way: the daemon reads the sign-in this Mac keeps. Nothing is pasted and no
         // command runs (premium plan ruling G5).
-        if case .hostKeychain = chosen.setup {
+        if chosen.setup.isLink {
             return await link(chosen, connection: connection, in: context)
         }
         // Only at a terminal: a piped secret must not reach the command's standard input.

@@ -28,9 +28,22 @@ public enum SignInWaySetup: Codable, Sendable, Equatable {
     /// The daemon reads the token from the Keychain item `service` that another program on the
     /// Mac keeps, each time a run starts (ruling G5). Aviary stores no secret for this way.
     case hostKeychain(service: String, tokenPrefix: String)
+    /// The daemon reads the token from the sign-in file `path` (in the home folder, `~/...`)
+    /// that another program on the Mac keeps, each time a run starts (next version plan, F4).
+    /// Aviary stores no secret for this way.
+    case hostFile(path: String, tokenPrefix: String)
+
+    /// True for a way that links to a sign-in another program keeps on this Mac: the person
+    /// chooses it, and pastes nothing.
+    public var isLink: Bool {
+        switch self {
+        case .hostKeychain, .hostFile: return true
+        case .paste, .hostCommand: return false
+        }
+    }
 
     private enum Key: String, CodingKey {
-        case kind, argv, service, tokenPrefix
+        case kind, argv, service, path, tokenPrefix
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +58,10 @@ public enum SignInWaySetup: Codable, Sendable, Equatable {
         case "hostKeychain":
             self = .hostKeychain(
                 service: try container.decode(String.self, forKey: .service),
+                tokenPrefix: try container.decode(String.self, forKey: .tokenPrefix))
+        case "hostFile":
+            self = .hostFile(
+                path: try container.decode(String.self, forKey: .path),
                 tokenPrefix: try container.decode(String.self, forKey: .tokenPrefix))
         default:
             throw DecodingError.dataCorruptedError(
@@ -64,6 +81,10 @@ public enum SignInWaySetup: Codable, Sendable, Equatable {
         case .hostKeychain(let service, let tokenPrefix):
             try container.encode("hostKeychain", forKey: .kind)
             try container.encode(service, forKey: .service)
+            try container.encode(tokenPrefix, forKey: .tokenPrefix)
+        case .hostFile(let path, let tokenPrefix):
+            try container.encode("hostFile", forKey: .kind)
+            try container.encode(path, forKey: .path)
             try container.encode(tokenPrefix, forKey: .tokenPrefix)
         }
     }

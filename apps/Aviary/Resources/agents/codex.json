@@ -11,8 +11,6 @@
     "launch": {
         "argv": [
             "codex", "--sandbox", "danger-full-access",
-            "-c", "model_provider=\"aviary\"",
-            "-c", "model_providers.aviary={name=\"OpenAI\",base_url=\"https://api.openai.com/v1\",env_key=\"OPENAI_API_KEY\",wire_api=\"responses\"}",
             "-c", "analytics.enabled=false",
             "-c", "feedback.enabled=false",
             "-c", "features.responses_websockets=false",
@@ -33,10 +31,20 @@
     "credentials": [
         { "slot": "openai", "hosts": ["api.openai.com"], "choices": [
             { "id": "api-key", "title": "API key", "env": "OPENAI_API_KEY", "header": "Authorization", "format": "Bearer {secret}",
-              "setup": "paste", "hint": "Paste an API key from the OpenAI platform." }
+              "setup": "paste", "hint": "Paste an API key from the OpenAI platform.",
+              "launchArgs": [
+                  "-c", "model_provider=\"aviary\"",
+                  "-c", "model_providers.aviary={name=\"OpenAI\",base_url=\"https://api.openai.com/v1\",env_key=\"OPENAI_API_KEY\",wire_api=\"responses\"}"
+              ] }
+        ] },
+        { "slot": "openai-chatgpt", "hosts": ["chatgpt.com"], "choices": [
+            { "id": "chatgpt-mac", "title": "Codex on this Mac (ChatGPT subscription)", "env": "AVIARY_CODEX_CHATGPT_PLACEHOLDER",
+              "header": "Authorization", "format": "Bearer {secret}",
+              "setup": { "hostFile": "~/.codex/auth.json", "tokenPath": "tokens.access_token", "accountPath": "tokens.account_id", "tokenPrefix": "eyJ" },
+              "hint": "Use the Codex sign-in of this Mac; Aviary reads it at each run start and keeps no copy." }
         ] }
     ],
-    "rules": ["openai-responses"],
+    "rules": ["openai-responses", "openai-chatgpt"],
     "decoder": "openai-responses",
     "turnEnd": ["gateway"],
     "persist": ["~/.codex/sessions"],

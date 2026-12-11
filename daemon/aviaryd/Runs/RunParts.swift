@@ -371,11 +371,15 @@ public struct RunAgentCredential: Sendable, Equatable {
         public var format: String
         public var setup: AgentDefinition.SignInSetup
         public var hint: String?
+        /// Added after the launch `argv` when the run uses this way (next version plan, F4).
+        public var launchArgs: [String]
 
         public init(
             id: String = "", title: String = "", environment: String, header: String,
-            format: String, setup: AgentDefinition.SignInSetup = .paste, hint: String? = nil
+            format: String, setup: AgentDefinition.SignInSetup = .paste, hint: String? = nil,
+            launchArgs: [String] = []
         ) {
+            self.launchArgs = launchArgs
             self.id = id
             self.title = title
             self.environment = environment
@@ -389,7 +393,7 @@ public struct RunAgentCredential: Sendable, Equatable {
             self.init(
                 id: choice.id, title: choice.title, environment: choice.env,
                 header: choice.header, format: choice.format, setup: choice.setup,
-                hint: choice.hint)
+                hint: choice.hint, launchArgs: choice.launchArgs)
         }
     }
 
@@ -443,6 +447,13 @@ public enum AgentRules {
                 id: "openai-responses", host: "api.openai.com", path: "/v1/responses",
                 credential: "openai")
         ],
+        // Next version plan, F4 (spike SF-1): Codex with a ChatGPT subscription. The token is the
+        // person's ChatGPT session, so its rule is this one endpoint only (review S1).
+        "openai-chatgpt": [
+            model(
+                id: "openai-chatgpt", host: "chatgpt.com", path: "/backend-api/codex/responses",
+                credential: "openai-chatgpt")
+        ],
     ]
 
     /// The decoder the gateway uses for each request schema that has one (amendment C59). A
@@ -450,6 +461,7 @@ public enum AgentRules {
     public static let schemaDecoders: [String: String] = [
         "anthropic-messages": "anthropic-messages",
         "openai-responses": "openai-responses",
+        "openai-chatgpt": "openai-responses",
     ]
 
     /// The rules of the ids a definition names, in the order given. An id Aviary has no rule
@@ -491,7 +503,18 @@ public enum AgentRules {
     /// F7a, S1; amendment C59). Without the schema the OpenAI key would open the whole API of
     /// the key's project to the VM: stored files, vector stores, server-side tools.
     public static let credentialSchemas: [String: String] = [
-        "openai": "openai-responses"
+        "openai": "openai-responses",
+        "openai-chatgpt": "openai-chatgpt",
+    ]
+
+    /// The credential slots whose secret is a person's session rather than an API key (review
+    /// of stages E6 to F3, S1). A rule that names one must be exactly this endpoint: the
+    /// ChatGPT token opens the person's chats, memory and account settings on any other path
+    /// of chatgpt.com.
+    public static let credentialEndpoints: [String: GatewayRule] = [
+        "openai-chatgpt": model(
+            id: "openai-chatgpt", host: "chatgpt.com", path: "/backend-api/codex/responses",
+            credential: "openai-chatgpt")
     ]
 
     /// Refuses a rule that would attach a slot of `credentialSchemas` without that slot's
@@ -499,6 +522,7 @@ public enum AgentRules {
     static func checkCredentialSchema(
         _ rule: GatewayRule, where place: String
     ) throws(AviaryError) {
+        try checkCredentialEndpoint(rule, where: place)
         guard let slot = rule.credential, let wanted = credentialSchemas[slot],
             rule.schema != wanted
         else { return }
@@ -507,6 +531,27 @@ public enum AgentRules {
             message: "\(place) puts the \(slot) credential on a rule without the request schema "
                 + "\(wanted). The \(slot) key may ride only on a rule with that schema. Remove "
                 + "the credential from the rule, or add schema: \(wanted).")
+    }
+
+    /// Refuses a rule that names a slot of `credentialEndpoints` unless it is exactly that
+    /// endpoint: host, port, protocol, method, path and schema, with no WebSocket (review S1).
+    /// Applies to the agent's rules, project and global rules, and a rule added live.
+    static func checkCredentialEndpoint(
+        _ rule: GatewayRule, where place: String
+    ) throws(AviaryError) {
+        guard let slot = rule.credential, let wanted = credentialEndpoints[slot] else { return }
+        let exact =
+            rule.host.lowercased() == wanted.host && (rule.port ?? 443) == 443
+            && rule.networkProtocol == wanted.networkProtocol
+            && rule.methods.map { $0.uppercased() } == wanted.methods
+            && rule.paths == wanted.paths && rule.schema == wanted.schema && !rule.websocket
+        guard !exact else { return }
+        throw AviaryError(
+            .configInvalid,
+            message: "\(place) puts the \(slot) credential on a rule that is not exactly POST "
+                + "https://\(wanted.host)\(wanted.paths.joined()) with schema "
+                + "\(wanted.schema ?? ""). That sign-in may ride only on that one endpoint. "
+                + "Remove the credential from the rule.")
     }
 
     /// The methods an opened rule names. A rule with no method takes only the default ones.
@@ -747,6 +792,21 @@ public struct RunGatewayHandlers: Sendable {
     }
 }
 
+/// What the run's sign-in way adds to its start (next version plan, F4): the way's launch
+/// arguments and, for a sign-in file way, the placeholder file in the agent's home. It holds no
+/// secret.
+public struct RunSignInStart: Sendable, Equatable {
+    public var launchArgs: [String]
+    public var homeFiles: [RunHomeFile]
+
+    public init(launchArgs: [String] = [], homeFiles: [RunHomeFile] = []) {
+        self.launchArgs = launchArgs
+        self.homeFiles = homeFiles
+    }
+
+    public static let none = RunSignInStart()
+}
+
 /// The network gateways of runs (M3 plan task 15).
 public protocol RunGateways: RunGatewayPushing {
     /// Reads the secrets of `plan.slots`, mints a placeholder for each and registers the plan,
@@ -761,6 +821,8 @@ public protocol RunGateways: RunGatewayPushing {
     /// The run CA certificate in PEM once the VM booted. Nil when this setup has no gateway;
     /// throws when the run should have one and its certificate is missing.
     func caCertificate(run: RunID) throws(AviaryError) -> String?
+    /// What the sign-in ways `prepare` picked add to the start. Empty before `prepare`.
+    func signInStart(run: RunID) -> RunSignInStart
     /// The message of the run's gateway when it ended on its own.
     func stoppedMessage(run: RunID) -> String?
     /// Removes the plan, unbinds the records, releases the placeholders and stops the gateway
@@ -769,6 +831,9 @@ public protocol RunGateways: RunGatewayPushing {
 }
 
 extension RunGateways {
+    /// No way adds anything, for a setup that picks no way.
+    public func signInStart(run: RunID) -> RunSignInStart { .none }
+
     /// `prepare` with no `run.agent.signIn`: the way is picked by ruling N7.
     public func prepare(
         _ plan: RunNetworkPlan, run: RunID, agentCredentials: [RunAgentCredential],

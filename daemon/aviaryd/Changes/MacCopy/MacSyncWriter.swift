@@ -22,6 +22,10 @@ enum MacSyncWriteResult: Equatable, Sendable {
 enum MacSyncWriteError: Error, Equatable {
     /// The Mac's file is over `MacSyncPlan.maxFileBytes`.
     case tooLarge(path: String)
+    /// A take (`force`) found no file on the Mac: the agent's file is never removed by a take.
+    case macAbsent
+    /// A take (`force`) found the path no longer changed on both sides.
+    case notAConflict
 }
 
 /// Brings one path of a Mac folder into the workspace and the baseline (next version plan, E3).
@@ -73,6 +77,25 @@ struct MacSyncWriter {
         if !force {
             guard try sameAsBase(path, work: workState, base: baseState, baseHash: baseHash)
             else { return .conflict }
+        } else {
+            // Review N1 of stage E6: a take is judged on the three sides as they are now, not
+            // on the notice the person saw. It never removes the agent's file, and it writes
+            // only a path that is still a conflict: the Mac and the workspace both differ from
+            // the baseline, and from each other.
+            guard let source else { throw MacSyncWriteError.macAbsent }
+            if let baseState, baseState.mode & 0o777 == source.mode & 0o777,
+                baseHash == source.hash
+            {
+                throw MacSyncWriteError.notAConflict
+            }
+            if try sameAsBase(path, work: workState, base: baseState, baseHash: baseHash) {
+                throw MacSyncWriteError.notAConflict
+            }
+            if let workState, workState.mode & 0o777 == source.mode & 0o777,
+                try work.sha256(path) == source.hash
+            {
+                throw MacSyncWriteError.notAConflict
+            }
         }
         let expected = force ? nil : baseHash
         // Review N2: the mode is checked again on the old file's descriptor, so a mode the

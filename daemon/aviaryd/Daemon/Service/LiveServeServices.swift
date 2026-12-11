@@ -630,6 +630,7 @@ enum LiveServeServices {
             },
             credentials: StoredCredentials(store: credentials),
             hostKeychain: hostKeychain,
+            hostFiles: .live,
             allow: allow, mcp: mcp,
             changes: changes,
             events: StoredEvents(database: database),

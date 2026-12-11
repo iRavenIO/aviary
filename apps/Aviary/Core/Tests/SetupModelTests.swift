@@ -385,7 +385,7 @@ import Testing
     @Test func theBundledDefinitionsListClaudeCodeAndCodexWithTheirSlots() {
         let agents = SetupModel.builtInAgents(folder: bundledAgentsFolder)
         #expect(agents.map(\.id).contains("claude-code"))
-        #expect(agents.first { $0.id == "codex" }?.slots == ["openai"])
+        #expect(agents.first { $0.id == "codex" }?.slots == ["openai", "openai-chatgpt"])
         #expect(agents.allSatisfy { $0.version != nil })
     }
 
