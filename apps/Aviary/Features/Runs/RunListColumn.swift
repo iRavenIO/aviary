@@ -125,6 +125,12 @@ struct RunListColumn: View {
         return "\(RunsRowMapper.agentName(run.agentId)) run in \(run.projectId)"
     }
 
+    /// The run page's title: the run's own title once it was renamed, else the agent's name.
+    static func name(_ run: RunSummary, plain: Bool) -> String {
+        if let title = run.title, !title.isEmpty { return title }
+        return plain ? RunsRowMapper.agentName(run.agentId) : name(run)
+    }
+
     /// The search field in the field frame of the refresh (ruling G11): an inset fill, the
     /// field border, and the focus ring while it has the keyboard focus.
     private var searchField: some View {

@@ -182,7 +182,7 @@ struct RunsPage: View {
     /// pills in the list's disclosure.
     private func traceHeader(_ run: RunSummary) -> some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.m) {
-            Text(RunsRowMapper.agentName(run.agentId))
+            Text(RunListColumn.name(run, plain: true))
                 .avStyle("pageTitle")
                 .foregroundStyle(Color.av.textPrimary)
                 .lineLimit(1)
@@ -240,7 +240,9 @@ struct RunsPage: View {
                     },
                     loader: model.changesClient as? any EventBlobLoading,
                     policyClient: model.changesClient as? any RunPolicyClient,
-                    onResume: { resume(run) }, shells: model.shells)
+                    onResume: { resume(run) },
+                    onDelete: { [model] in Task { await model.delete(run: run.id) } },
+                    shells: model.shells)
             }
         }
         .id(run.id)

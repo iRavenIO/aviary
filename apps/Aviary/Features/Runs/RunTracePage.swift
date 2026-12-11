@@ -57,6 +57,8 @@ struct RunTracePage: View {
     private let terminalPreview: String?
     /// Resumes the ended run from the Terminal tab's Play (ruling E81); nil when it cannot.
     private let onResume: (() -> Void)?
+    /// Deletes the ended run after the Terminal card's confirmation; nil when the page cannot.
+    private let onDelete: (() -> Void)?
     /// Files dropped on the page or pasted in the terminal (ruling I3); nil with no daemon.
     @State private var fileDrop: RunFileDrop?
     /// The shell terminals of the Terminal tab (ruling J3); nil with no daemon.
@@ -76,7 +78,7 @@ struct RunTracePage: View {
         tab: Binding<TraceTab>, changesToReview: Int = 0, changesClient: (any ChangesClient)? = nil,
         onChangesDecision: (@MainActor () -> Void)? = nil,
         loader: (any EventBlobLoading)? = nil, policyClient: (any RunPolicyClient)? = nil,
-        onResume: (() -> Void)? = nil, shells: RunShells? = nil
+        onResume: (() -> Void)? = nil, onDelete: (() -> Void)? = nil, shells: RunShells? = nil
     ) {
         let active = Formatting.isActive(run.state)
         let feed = client.map { EventFeed(client: $0, runId: run.id) }
@@ -103,6 +105,7 @@ struct RunTracePage: View {
             memoryTab: MemoryTabModel(runId: run.id, loader: loader),
             history: changesClient as? any FileHistoryClient,
             terminalClient: changesClient as? any TerminalClient, onResume: onResume,
+            onDelete: onDelete,
             fileDrop: (changesClient as? any FileImportClient).map {
                 RunFileDrop(runId: run.id, projectPath: run.cwd, client: $0)
             }, shells: shells,
@@ -127,7 +130,7 @@ struct RunTracePage: View {
         memoryTab: MemoryTabModel? = nil, trace: RunTraceModel = RunTraceModel(),
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
-        fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
+        onDelete: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
         settingsTab: RunSettingsModel? = nil, contextFiles: ContextFilesModel? = nil,
         macSync: (any MacSyncClient)? = nil
     ) {
@@ -136,6 +139,7 @@ struct RunTracePage: View {
         self._settingsTab = State(initialValue: settingsTab)
         self.shells = shells
         self.onResume = onResume
+        self.onDelete = onDelete
         self._fileDrop = State(initialValue: fileDrop)
         self.history = history
         self.terminalClient = terminalClient
@@ -345,7 +349,7 @@ struct RunTracePage: View {
             case .terminal:
                 RunTerminalTab(
                     run: run, client: terminalClient, preview: terminalPreview,
-                    onResume: onResume, fileDrop: fileDrop, shells: shells)
+                    onResume: onResume, onDelete: onDelete, fileDrop: fileDrop, shells: shells)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(

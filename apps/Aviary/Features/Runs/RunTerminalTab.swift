@@ -17,11 +17,14 @@ struct RunTerminalTab: View {
     /// A new value builds a new terminal view, so a second attach starts on an empty screen.
     @State private var generation = 0
     @State private var confirmingStop = false
+    @State private var confirmingDelete = false
     /// The note after the agent set the clipboard; it takes the hint's place for a while.
     @State private var clipboardNote = TerminalClipboardNote()
     /// Resumes the ended run (ruling E81); nil when the page cannot. The page opens the new run
     /// and shows a refusal.
     let onResume: (() -> Void)?
+    /// Deletes the ended run (ruling E80); nil when the page cannot.
+    let onDelete: (() -> Void)?
     /// Files dropped or pasted into the run (ruling I3); nil with no daemon.
     let fileDrop: RunFileDrop?
     /// The shell terminals below the agent's (ruling J3); nil with no daemon.
@@ -29,11 +32,13 @@ struct RunTerminalTab: View {
 
     init(
         run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
-        onResume: (() -> Void)? = nil, fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
+        onResume: (() -> Void)? = nil, onDelete: (() -> Void)? = nil,
+        fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
     ) {
         self.run = run
         self.preview = preview
         self.onResume = onResume
+        self.onDelete = onDelete
         self.fileDrop = fileDrop
         self.shells = shells
         self._model = State(initialValue: RunTerminalModel(runId: run.id, client: client))
@@ -89,6 +94,14 @@ struct RunTerminalTab: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(AppModel.stopConfirmation)
+        }
+        .alert(
+            AppModel.deleteTitle(RunListColumn.name(run)), isPresented: $confirmingDelete
+        ) {
+            Button("Delete", role: .destructive) { onDelete?() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(AppModel.deleteConfirmation)
         }
         .onDisappear { model.detach() }
         // A run that ended closes its shell terminals (ruling J3).
@@ -172,6 +185,17 @@ struct RunTerminalTab: View {
             .disabled(!TerminalToolbar.pauseEnabled(run.state) || !model.hasDaemon)
             .help(TerminalToolbar.pauseHelp)
             .accessibilityLabel(TerminalToolbar.pauseHelp)
+            if onDelete != nil {
+                Button {
+                    confirmingDelete = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.destructivePill)
+                .disabled(Formatting.isActive(run.state) || !model.hasDaemon)
+                .help(TerminalToolbar.deleteHelp(run.state))
+                .accessibilityLabel("Delete the run")
+            }
             if let label = TerminalToolbar.stateLabel(run.state) {
                 Text(label)
                     .avStyle("body")

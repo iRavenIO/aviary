@@ -775,6 +775,11 @@ public enum TerminalToolbar {
 
     public static let pauseHelp = "Pause the run"
 
+    /// The Delete pill's tooltip: only an ended run can be deleted (ruling E80).
+    public static func deleteHelp(_ state: RunState) -> String {
+        Formatting.isActive(state) ? "Stop the run before you delete it" : "Delete the run"
+    }
+
     /// The state shown in the tab's toolbar: "Standby" for a paused run (ruling E82), else
     /// nothing, as before.
     public static func stateLabel(_ state: RunState) -> String? {

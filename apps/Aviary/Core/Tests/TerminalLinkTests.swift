@@ -184,6 +184,8 @@ private func run(_ guardian: inout TerminalOutputGuard, _ text: String) -> Strin
         #expect(!TerminalToolbar.pauseEnabled(.failed))
         #expect(!TerminalToolbar.pauseEnabled(.interrupted))
         #expect(!TerminalToolbar.pauseEnabled(.queued))
+        #expect(TerminalToolbar.deleteHelp(.interrupted) == "Delete the run")
+        #expect(TerminalToolbar.deleteHelp(.running) == "Stop the run before you delete it")
         #expect(TerminalToolbar.pauseHelp == "Pause the run")
     }
 
