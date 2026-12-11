@@ -192,6 +192,8 @@ Made on 14 November 2026 from the code, the finding and an audit of the logs of 
 The owner asked for this handover so he can compact the session and restart the Mac, which was heavily loaded, and then tell the manager to continue. Read `.claude/rules/project.md` first, then this section, then sections 1 to 3 and 13.
 
 - 11 December 2026: next version plan stages T and A built (commits 301f6b8 to 6cc0b7e), amendment C82, reader-thread stack fix a9b811a. Next: stage B (`docs/plans/next-version-plan.md`).
+- 11 December 2026: next version plan stage C built (the agent asks for access, the person answers), amendment C84, records in the owner test plan section 57. Independent review in `docs/reviews/stage-c-access-review.md`.
+- 11 December 2026: next version plan stage D built (a block list beside the allow list), amendment C85, records in the owner test plan section 57.
 
 ### State on 3 December 2026, M5 wave 1 built (the live trace)
 

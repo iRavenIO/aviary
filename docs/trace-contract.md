@@ -108,6 +108,7 @@ Per kind:
 | `tool` (result) | status `ok` or `error`, the same `toolUseId` | `phase` = `result`, `tool` when known, `durationMs` when the call was seen | The result as text |
 | `context` | status `ok` | the keys of section 3, and `durationMs` (the length of the model call), `stopReason`, `effort` (the request's `output_config.effort`, one of low, medium, high, xhigh, max; amendment C76) | none |
 | `system` | status `ok` or `error` | `note`: `system-prompt`, `reminder`, `model-error`, `unrecognized`, `gap`, `capture-stopped` | The text, when there is one |
+| `system` with note `access-request` (amendment C84) | status `ok` | `requestId`, `kind` (`host`, `port` or `folder`), `target`, `source` (`gateway` or `agent`), `step` (`raised`, `answered`, `expired` or `dropped`), `answer` (the person's answer: `deny`, `once`, `session` or `project`; set when `step` is `answered`) | The agent's reason, cut to 500 bytes, when there is one |
 
 Rules for a reader:
 

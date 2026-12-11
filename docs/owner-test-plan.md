@@ -2284,3 +2284,37 @@ Amendment C83.
    Expected: the guide names the port and the folder, and says the folder is read-only.
 
 Not verified: no live Codex run read the guide yet (spike SB-1 was a desk check). Step 2 checks it.
+
+## 57. Next version, stages C and D (11 December 2026)
+
+Amendments C84 and C85 and stages C and D of `docs/plans/next-version-plan.md`.
+
+1. Start a run in allow-list mode. Ask the agent to run `aviary-request host example.com --reason "test"`.
+   Expected: a dialog appears for example.com and shows the reason "test" under "The agent says:".
+2. Click "Allow for this session".
+   Expected: the agent's command ends with `allowed`, and `curl https://example.com` in the VM works in this run.
+3. Start a run in allow-list mode. Ask the agent to run `aviary-request host example.com`. Click Deny.
+   Expected: the command ends with `denied`, and curl is still refused. A second request for
+   example.com in the same run is refused at once and shows no dialog.
+4. Start a run in allow-list mode. Ask for example.com and click "Allow once".
+   Expected: curl works at once. After 10 minutes the rule is gone: curl is refused again and a new
+   request shows a dialog.
+5. Leave a request open without answering it, and look at the menu bar icon.
+   Expected: the icon shows a dot while the request is open. The dot goes when you answer it.
+6. In Terminal, while a request is open, run `aviary access list`.
+   Expected: the open request is listed with its id, run, kind, target and source.
+7. In Terminal, run `aviary access answer <request id> session`.
+   Expected: the request is answered, and the agent's command ends with `allowed`.
+8. Open the Network tab of a run in open mode with a block list. Add a host to the block list.
+   Expected: the editor shows "Applies from the next run". A host on the list is refused in the next run.
+9. Open the Network tab of a run in allow-list mode.
+   Expected: the block list editor is there, with the same note "Applies from the next run".
+10. In Terminal, run `aviary network block <run> <host>`, then `aviary network unblock <run> <host>`.
+    Expected: both commands succeed. The change applies from the next run.
+
+Not verified:
+- Folder requests add nothing yet. No test step can show a folder answer working.
+- The menu bar dot and the sheet over the live window were seen only in render tests, not in a
+  running app with a live run.
+- Ubuntu's background request to entropy.ubuntu.com raises a request at each start. This is a
+  defect, to be fixed.

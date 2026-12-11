@@ -1873,3 +1873,53 @@ agent it is.
   and whether it is a copy, further folders (read-only), forwarded ports, the network mode, no
   way around a block, how to ask, Git over HTTPS, and that keys are placeholders. At most 60
   lines. It never says the folder is shared with the Mac.
+
+### C84. The agent asks for access, the person answers (11 December 2026)
+
+Plan: `docs/plans/next-version-plan.md`, stage C. Review: `docs/reviews/stage-c-access-review.md`.
+
+Reason: a run in allow-list mode stopped at each new host, and the agent could not ask for one.
+The person should answer the request in the app or in the terminal.
+
+- A request has a kind: `host`, `port` or `folder`.
+- A request is raised in one of two ways. The gateway raises it when it refuses a name or a
+  request with no matching rule. The agent raises it by running `aviary-request` in the VM. The
+  command waits for the answer.
+- The dialog offers four answers: Deny; Allow once (10 minutes); Allow for this session; Always
+  for this project. The dialog shows the agent's reason under the words "The agent says:".
+- Rules of stage C:
+  - R-C1: a gateway request uses the name the gateway saw. An agent request must pass the check of
+    a host rule, or it is refused without a dialog.
+  - R-C2: the reason is cut to 500 bytes. It never changes what is allowed.
+  - R-C3: no dialog for a host on the deny list, a blocked country or address, the name
+    `mac.aviary.internal`, a forbidden or credential folder, or any request in mode `blocked`.
+    These are answered `denied` at once.
+  - R-C4: one open request per run and target, at most 20 open per run and at most 30 raised per
+    run each minute. A denied target is not asked again in that run.
+  - R-C5: an open request ends as denied after 120 seconds, or when the run stops.
+  - R-C6: an answer adds a rule for exactly the target: that host, port 443 or the port seen, and
+    `https` (or `http` only when the request was plain). It never adds a wildcard.
+  - R-C7: each raise, answer, expiry and drop writes a trace event and a log line of category
+    `access`. The event is a `system` event with note `access-request`, not a new event kind.
+    This changes the event kind named in R-C7 of the plan.
+- "Always for this project" adds the rule through the same path as the Network page. Folder answers
+  add nothing yet.
+- The agent is told `allowed` only after the rule is in place.
+- New calls: `accessRequests` and `answerAccessRequest` (XPC protocol 39). Guest protocol 9 adds the
+  frames `accessRequest` and `accessAnswer`.
+- New CLI commands: `aviary access list` and `aviary access answer`.
+
+### C85. A block list beside the allow list (11 December 2026)
+
+Plan: `docs/plans/next-version-plan.md`, stage D.
+
+Reason: a person in open mode needs to block some hosts without an allow list.
+
+- The two modes are named "Allow list" and "Open, with a block list" in the app. The configuration
+  gets no new mode value.
+- The block list editor on the Network tab edits `run.network.deny`. A change applies from the
+  next run. The message "Applies from the next run" stays on the editor.
+- New CLI commands: `aviary network block <run> <host>` and `aviary network unblock <run> <host>`.
+- In open mode the DNS gate still gives a blocked name an address, and av-proxy refuses the request
+  (ruling G3).
+- Blocked countries are enforced by the gateway firewall.

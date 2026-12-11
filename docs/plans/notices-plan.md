@@ -41,6 +41,7 @@ One value type, `Notice`, in `AviaryAppCore`:
 - Dropped by C82: `setContextSize(run, size)`, the next step up the context ladder
 - Dropped by C82: `setModel(run, model)`, one step up the model ladder
 - `allowHost(run, host)` and `switchNetwork(run, mode)`
+  - Note (C84): the access request dialog now does `allowHost`: the person answers the request, and the rule is added through the same path as the Network page.
 - `retry(call)` for a call that failed
 - `stopStuckRun(run)`
 
@@ -62,7 +63,7 @@ the same dialog still opens.
 2. Dropped by C82: Context passed the act mark: warning. Fix: `compactNow`. Second button: a larger context
    size, when the ladder has one.
 3. Run is stuck: warning. Fix: `stopStuckRun`.
-4. A host was blocked: warning. Fix: `allowHost`.
+4. A host was blocked: warning. Fix: `allowHost`. (C84: the access request dialog now does this.)
 5. A call to the daemon failed: error. Fix: `retry`.
 6. Dropped by C82: Auto's model did not finish the last run: advice. Fix: `setModel` one step up.
 
