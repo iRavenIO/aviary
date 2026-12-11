@@ -16,6 +16,10 @@ You build exactly one task from a plan in `docs/plans/`. The managing session ga
 - Create or edit only the files your task block lists. Never touch `docs/`, `spikes/` or `README.md`. `Package.swift`, `Makefile` and `project.yml` only when your task block or the managing session says so.
 - Other builders work in the same tree at the same time. Never edit or delete their files. If a build fails in a file that is not yours, it is probably half written: wait a minute and retry, up to five times, before you report it. Waiting on a build lock is normal.
 - Go is `/opt/homebrew/bin/go` with `GOTOOLCHAIN=local`.
+- Every build and test runs under `scripts/timed.sh <minutes> <log> <command...>`, never bare:
+  10 minutes for one package's `swift test` or `go test`, 20 for an Xcode test run, 45 for one
+  VM scenario. A TIMEOUT is a hang: find the waiting test and give it its own time limit; do
+  not rerun it unchanged.
 - Every name, key, value and default comes from the specification text, not from a guess. Where the specification is silent or unclear, take the plainest reading, mark it in the code with a comment starting `Spec is silent:`, and list it in your reply.
 - English only. No em dashes. Nothing that names a tool that wrote the code, no co-author lines. No file, type or identifier containing `agentbox` or `ab-`; the specification's old names map to Aviary names by ADR 0001.
 - If the task cannot be done as written, do not design around it. Build the rest and report.

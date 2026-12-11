@@ -135,6 +135,9 @@ itself and does not ask the owner.
   (help text, fixtures, documents). This replaces the builder line of 3 December for text.
 - Keep the structure cheap to change: when one change must touch many areas, fix the cause.
 - State the time and tokens of a stage in its report.
+- No silent hangs (owner, 11 December 2026): every build and test, by the managing session or a
+  builder, runs under `scripts/timed.sh` with the limits of `docs/plans/builder-rules.md`. A
+  background wait that can pass 15 minutes gets a check of its progress every 10 minutes.
 - Small reads and edits (owner, 11 December 2026): the managing session hands reading logs and
   long files, and mechanical edits, to an agent on the smallest model (Haiku), which answers in
   a few lines. Security-relevant code and reviews stay with the stronger model.
