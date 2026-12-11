@@ -43,6 +43,8 @@ final class FakeGateway: Sendable {
 
     let logs = Collector<String>()
     let records = Collector<GatewayRecord>()
+    /// The stack size of the thread each record was handed on.
+    let recordStacks = Collector<Int>()
     let stopped = Collector<String>()
     /// The inodes of the sockets the gateway made, and of the VM's host end.
     let made = Collector<UInt64>()
@@ -210,7 +212,10 @@ final class FakeGateway: Sendable {
         do {
             let gateway = try await RunGateway.start(
                 plan: plan ?? self.plan(), vmEnd: vmEnd, log: { [logs] in logs.add($0) },
-                records: { [records] in records.add($0) },
+                records: { [records, recordStacks] in
+                    recordStacks.add(Thread.current.stackSize)
+                    records.add($0)
+                },
                 onStopped: { [stopped] in stopped.add($0) }, options: options)
             return (gateway, fds[0])
         } catch {
@@ -399,6 +404,23 @@ private func identity(_ fd: Int32) -> (dev_t, ino_t)? {
         #expect(byHelper[.netstack]?.map(\.message.typeName) == ["drop-counters"])
         #expect(byHelper[.injector]?.map(\.message.typeName) == ["alert"])
         #expect(fake.stopped.all.isEmpty)
+    }
+
+    /// The record handler runs deep into the daemon (record sink, standby clocks). On the
+    /// default 512 KiB stack of a `Thread` it overflowed and stopped aviaryd; each reader
+    /// thread must have the large stack.
+    @Test func recordsAreHandedOnAReaderThreadWithTheLargeStack() async throws {
+        let fake = try FakeGateway()
+        try fake.setRecords(
+            .proxy, [caRecord(TestCertificates.valid), recordJSON("connection", connectionBody)])
+        try fake.setRecords(.netstack, [recordJSON("drop-counters", dropBody)])
+        try fake.setRecords(.injector, [recordJSON("alert", alertBody)])
+        let (gateway, vm) = try await fake.start()
+        defer { close(vm) }
+        #expect(await eventually { fake.recordStacks.all.count == 3 })
+        await gateway.stop()
+        #expect(RunGateway.readerStackSize >= 8 << 20)
+        #expect(fake.recordStacks.all.allSatisfy { $0 == RunGateway.readerStackSize })
     }
 
     /// Security negative test: several gateways start at once while another task opens and

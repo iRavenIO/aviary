@@ -154,6 +154,11 @@ public final class RunGateway: Sendable {
     /// How long a closed record channel of a live helper is given before it counts as a fault.
     /// Spec is silent: 500 ms, so the helper's exit status wins when it is ending anyway.
     static let closedChannelGrace: Duration = .milliseconds(500)
+    /// The stack of each record reader thread. The handler of a record runs on this thread and
+    /// reaches the record sink, the standby clocks and the clock of the system; the default
+    /// stack of a `Thread` (512 KiB) overflowed there and stopped aviaryd (crash reports of
+    /// 8 and 11 December 2026). 8 MiB matches the main thread.
+    public static let readerStackSize = 8 << 20
     /// The start of the message when a gateway ends on its own (ADR 0007).
     public static let stoppedMessage = "network gateway stopped"
     /// The longest run id: a CA common name is at most 64 bytes ("Aviary Run " is 11).
@@ -893,6 +898,7 @@ public final class RunGateway: Sendable {
             readersDone.leave()
         }
         thread.name = "aviary-gateway-records-\(helper.name)"
+        thread.stackSize = Self.readerStackSize
         thread.start()
     }
 
