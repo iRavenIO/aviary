@@ -880,6 +880,11 @@ Decisions (managing session):
   Remove. A click opens the container's log in the right part, streamed while it runs, with
   search and follow. The guest agent reads Podman's API and sends a list and log frames over
   the control channel.
+- Images page (owner, same day): two tabs, "VM images" and "Container images". The container
+  tab lists the Mac cache: repository, tag, size, last used, which runs used it; Remove and
+  Clear all, and the cache's size against its limit. The VM images tab is redesigned in the
+  same style: one card per image with its agent, base, size, age, the runs built on it,
+  rebuild and remove; the current page's look is replaced, its actions kept.
 - Guide: the agent's guide says `docker` and `docker compose` work, and that published ports
   are reached from the Mac through the run's port forwarding.
 
