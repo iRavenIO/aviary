@@ -73,7 +73,7 @@ extension RunSettingKey {
                 title: "Memory", group: .virtualMachine, kind: .text, accepts: "a size")
         case .networkMode:
             return RunSettingInfo(
-                title: "Mode", group: .network, kind: .choice, accepts: "a network mode")
+                title: "Mode", group: .network, kind: .choice, accepts: "Allow list, or Open, with a block list")
         case .networkAllow:
             return RunSettingInfo(
                 title: "Allowed hosts", group: .network, kind: .list, accepts: "")
@@ -138,4 +138,16 @@ extension RunSettingKey {
         "run.context.size", "run.context.warnAt", "run.context.actAt", "run.context.atAct",
         "auto.context", "auto.memory", "auto.model", "auto.provider",
     ]
+}
+
+extension RunSettingKey {
+    /// How the Settings tab and the CLI name a value of `run.network.mode` (next version plan,
+    /// D2). The stored values do not change. Nil for a value that has no such name.
+    public static func networkModeLabel(_ value: String) -> String? {
+        switch value {
+        case "allowlist": "Allow list"
+        case "open": "Open, with a block list"
+        default: nil
+        }
+    }
 }

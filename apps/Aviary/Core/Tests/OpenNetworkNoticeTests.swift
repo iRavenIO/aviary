@@ -15,6 +15,17 @@ import Testing
             cwd: "/w", profile: profile, networkMode: mode)
     }
 
+    @Test func theSentenceNamesTheBlockList() {
+        #expect(
+            OpenNetworkNotice.blockListSentence(hosts: 12, countries: 3)
+                == "The network is open, except for the block list (12 hosts, 3 countries).")
+        #expect(
+            OpenNetworkNotice.blockListSentence(hosts: 1, countries: 1)
+                == "The network is open, except for the block list (1 host, 1 country).")
+        #expect(OpenNetworkNotice.blockListSentence(hosts: -2, countries: 0).contains("(0 hosts, 0 countries)"))
+        #expect(!OpenNetworkNotice.body(hosts: 2, countries: 0).contains("\u{2014}"))
+    }
+
     @Test func theModeDecides() {
         #expect(!OpenNetworkNotice.shows(activeRuns: []))
         #expect(!OpenNetworkNotice.shows(activeRuns: [summary("a", mode: .allowlist)]))

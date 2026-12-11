@@ -46,3 +46,12 @@ struct SettingKeyTableTests {
         }
     }
 }
+
+@Suite struct NetworkModeLabelTests {
+    @Test func labelsNameTheModes() {
+        #expect(RunSettingKey.networkModeLabel("allowlist") == "Allow list")
+        #expect(RunSettingKey.networkModeLabel("open") == "Open, with a block list")
+        #expect(RunSettingKey.networkModeLabel("blocked") == nil)
+        #expect(RunSettingKey.networkMode.info.accepts.contains("block list"))
+    }
+}

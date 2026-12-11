@@ -681,13 +681,13 @@ OVERVIEW: Save a setting in the run's project file. It holds from the next start
 A list key takes one or more values; any other key takes one value. A relative folder of
 run.filesystem.volumes starts at the current folder. The keys and what they accept: run.agent.model
 (a model name), run.agent.effort (an effort level), run.vm.profile (a profile name), run.vm.cpus (a
-number), run.vm.memory (a size), run.network.mode (a network mode), run.network.deny (blocked
-domains), run.network.blockAddresses (blocked addresses and CIDR ranges, at most 256),
-run.network.blockCountries (ISO 3166 two-letter codes, at most 250), run.network.tlsPassthrough
-(bypass hosts), run.filesystem.volumes (folders, at most 8), run.ports (guestPort or
-macPort:guestPort, Mac port 1024 or above, at most 16), run.agent.mcp.allow (MCP server names of
-the project's .mcp.json, at most 32), run.agent.signIn (a sign-in way of the agent, see `aviary
-sign-in`), run.agent.hookSet (none, or a hook set of the agent's definition). For
+number), run.vm.memory (a size), run.network.mode (Allow list, or Open, with a block list),
+run.network.deny (blocked domains), run.network.blockAddresses (blocked addresses and CIDR ranges,
+at most 256), run.network.blockCountries (ISO 3166 two-letter codes, at most 250),
+run.network.tlsPassthrough (bypass hosts), run.filesystem.volumes (folders, at most 8), run.ports
+(guestPort or macPort:guestPort, Mac port 1024 or above, at most 16), run.agent.mcp.allow (MCP
+server names of the project's .mcp.json, at most 32), run.agent.signIn (a sign-in way of the agent,
+see `aviary sign-in`), run.agent.hookSet (none, or a hook set of the agent's definition). For
 run.network.blockCountries the value none alone saves an empty list, so no country is blocked for
 the project and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, so the
 agent loads no MCP server. unset removes the key, so the default applies again. `aviary settings
