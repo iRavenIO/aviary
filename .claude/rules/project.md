@@ -201,6 +201,9 @@ managing session chose herdr-app with a mod, and the brew install of herdr-app a
 Stage R (owner, 11 December 2026): the person and the agent must be able to install software in
 the run's VM, asking for root the same way as for the network. The managing session added
 stage R (`docs/plans/next-version-plan.md`, section 10c) and builds it after F, before H.
+Stage K (owner, 11 December 2026): containers in each run's VM (Podman with `docker` and
+Compose), a Containers tab with logs, and pulled images kept on the Mac in a shared cache. Added
+as stage K (`docs/plans/next-version-plan.md`, section 10e), built next, before S and H.
 Stage S (owner, 11 December 2026): the agent may use the person's SSH key (for example Git over
 SSH), and each use asks the person in the access dialog. The key never enters the VM. Added as
 stage S (`docs/plans/next-version-plan.md`, section 10d), built after R, before H.

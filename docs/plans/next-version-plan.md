@@ -857,6 +857,39 @@ Expected tasks (about 6): spike SS-1 (TCP 22 through the gateway); the gateway T
 kind `ssh` (boundary); the guide and the dialog text; an integration scenario (`git ls-remote`
 over SSH to a test host, asked, allowed; denied) and an independent review.
 
+## 10e. Stage K: containers in the run (owner, 11 December 2026; built next, before S)
+
+The owner asked for a Docker-like engine in every run's VM, with Compose, so the agent and the
+person can build and run containers; a Containers tab that lists each container as running or
+stopped and opens its log on a click; and, most of all, downloaded images kept on the Mac, not
+in the VM, while the containers and their data belong to the run and go with its VM.
+
+Decisions (managing session):
+- Engine: Podman, rootless, as the agent user, with `podman-docker` (the `docker` command) and
+  the Compose v2 plugin talking to Podman's socket. No root daemon, so it needs no root grant.
+  Docker Desktop on the Mac stays out (owner's rule).
+- Images on the Mac: a pull-through registry cache run by aviaryd on the Mac, storing layer
+  blobs under the data root (`registry-cache/`), shared by every run and kept when a run is
+  deleted. The VM's `registries.conf` points every registry at it as a mirror through the
+  gateway. The VM unpacks layers into its own storage, which is deleted with the VM. Settings
+  get a size limit and a Clear button for the cache.
+- Network: pulls go only through the cache; the cache's own upstream fetches obey the run's
+  allow list and access requests (a new registry host asks like any host).
+- Containers tab (run page): one row per container, grouped by Compose project: name, image,
+  state chip (running, exited with code, created), ports, uptime; Start, Stop, Restart,
+  Remove. A click opens the container's log in the right part, streamed while it runs, with
+  search and follow. The guest agent reads Podman's API and sends a list and log frames over
+  the control channel.
+- Guide: the agent's guide says `docker` and `docker compose` work, and that published ports
+  are reached from the Mac through the run's port forwarding.
+
+Spikes: SK-1 rootless Podman + Compose in the guest image, a `compose up` of two services, with
+the gateway in place. SK-2 the pull-through cache on the Mac with a large image, twice, the
+second pull taking no upstream bytes. Then about 6 tasks: image (Podman, Compose,
+registries.conf), the Mac cache, guest container frames, daemon and XPC, the tab, the CLI
+(`aviary containers <run>`, `aviary containers logs <run> <name>`), and an integration
+scenario. Independent review of the cache (untrusted registry data on the Mac).
+
 ## 11. Stage G: the agent browser (outline; its own plan before building)
 
 Decided already (ADR 0009 and `coming-features-plan.md`, lines 459 to 516): one Chromium
