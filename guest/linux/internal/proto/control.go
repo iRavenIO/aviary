@@ -614,6 +614,16 @@ func DecodeGuestControl(payload []byte) (GuestControl, error) {
 	case "permissionMode":
 		f := newFields(members, typ, "mode")
 		m, err = PermissionMode{Mode: f.string("mode")}, f.err
+	case "accessRequest":
+		f := newFields(members, typ, "id", "kind", "target", "port", "reason")
+		m = AccessRequest{
+			ID:     f.string("id"),
+			Kind:   f.string("kind"),
+			Target: f.string("target"),
+			Port:   f.integer("port"),
+			Reason: f.string("reason"),
+		}
+		err = f.err
 	case "flushed":
 		f := newFields(members, typ, "token", "frozen", "synced")
 		m = Flushed{Token: f.string("token"), Frozen: f.integer("frozen"), Synced: f.boolean("synced")}
@@ -703,6 +713,9 @@ func DecodeHostControl(payload []byte) (HostControl, error) {
 		m, err = RestoreState{}, newFields(members, typ).err
 	case "collectState":
 		m, err = CollectState{}, newFields(members, typ).err
+	case "accessAnswer":
+		f := newFields(members, typ, "id", "allowed")
+		m, err = AccessAnswer{ID: f.string("id"), Allowed: f.boolean("allowed")}, f.err
 	default:
 		return nil, unknownType(typ, contextHostControl)
 	}
@@ -1106,4 +1119,160 @@ func cleanComponents(s string) bool {
 		}
 	}
 	return true
+}
+
+// The access requests of aviary-request (next version plan, task C5; guest
+// protocol 9). The command aviary-request, run by the agent, writes one line
+// to the access socket; the guest agent checks it, sends accessRequest to the
+// host and waits for accessAnswer with the same id. The guest never decides:
+// what the line asks for is a claim of the agent's process, and the host
+// checks it again (rules R-C1 to R-C3).
+
+// AccessKinds are the kinds an access request may have.
+var AccessKinds = []string{"host", "port", "folder"}
+
+// IsAccessKind reports whether s is one of AccessKinds.
+func IsAccessKind(s string) bool { return slices.Contains(AccessKinds, s) }
+
+const contextAccessLine = "access socket, agent to guest"
+
+// AccessRequest goes from the guest to the host: the agent asks for access.
+type AccessRequest struct {
+	// ID is made by the guest: an identifier of at most IdentifierBytes,
+	// echoed in AccessAnswer.
+	ID string
+	// Kind is one of AccessKinds.
+	Kind string
+	// Target is what is asked for: one line, at most AccessTargetBytes.
+	Target string
+	// Port is 0 to AccessPortMax; 0 means none. Spec is silent: a missing
+	// port is sent as 0, so every field is required as in every message.
+	Port int64
+	// Reason is the agent's text, cleaned by CleanAccessReason; may be empty.
+	Reason string
+}
+
+// AccessAnswer goes from the host to the guest: the answer to the
+// AccessRequest with ID.
+type AccessAnswer struct {
+	ID      string
+	Allowed bool
+}
+
+func (AccessRequest) Type() string  { return "accessRequest" }
+func (AccessRequest) guestControl() {}
+func (AccessAnswer) Type() string   { return "accessAnswer" }
+func (AccessAnswer) hostControl()   {}
+
+func (m AccessRequest) members() map[string]value {
+	return map[string]value{
+		"id":     stringValue(m.ID),
+		"kind":   stringValue(m.Kind),
+		"target": stringValue(m.Target),
+		"port":   intValue(m.Port),
+		"reason": stringValue(m.Reason),
+	}
+}
+
+func (m AccessAnswer) members() map[string]value {
+	return map[string]value{
+		"id":      stringValue(m.ID),
+		"allowed": {kind: kindBool, b: m.Allowed},
+	}
+}
+
+// Validate refuses an unknown kind, a target that is empty, too long or holds
+// a control character (a NUL or a line break among them), a port out of
+// range and a reason that is not clean.
+func (m AccessRequest) Validate() error {
+	c := newCheck(contextGuestControl, m)
+	return firstError(
+		c.str(m.ID, "id", identifier, IdentifierBytes, false),
+		c.choice(m.Kind, "kind", AccessKinds...),
+		c.str(m.Target, "target", singleLine, AccessTargetBytes, false),
+		c.integer(m.Port, "port", 0, AccessPortMax),
+		c.str(m.Reason, "reason", singleLine, AccessReasonBytes, true),
+	)
+}
+
+// Validate refuses an id that is not an identifier.
+func (m AccessAnswer) Validate() error {
+	c := newCheck(contextHostControl, m)
+	return c.str(m.ID, "id", identifier, IdentifierBytes, false)
+}
+
+// AccessLine is the one line a client writes to the access socket:
+// {"kind":"host","target":"example.com","port":443,"reason":"why"}. kind and
+// target are required; port and reason may be left out.
+type AccessLine struct {
+	Kind   string
+	Target string
+	Port   int64
+	Reason string
+}
+
+// DecodeAccessLine reads one line of the access socket with the strict
+// reader of the protocol: one JSON object, no unknown or duplicate member, a
+// known kind, a clean target and a port in range. The reason is cleaned with
+// CleanAccessReason, never refused. The line comes from any process of the
+// agent's user, so it is untrusted.
+func DecodeAccessLine(line []byte) (AccessLine, error) {
+	if len(line) > AccessInputBytes {
+		return AccessLine{}, refuse(contextAccessLine, "the line is more than %d bytes", AccessInputBytes)
+	}
+	v, err := parseMessage(line, contextAccessLine)
+	if err != nil {
+		return AccessLine{}, err
+	}
+	if v.kind != kindObject {
+		return AccessLine{}, refuse(contextAccessLine, "the line is %s, not an object", v.kind)
+	}
+	keys := []string{"kind", "target"}
+	for _, optional := range []string{"port", "reason"} {
+		if _, ok := v.obj[optional]; ok {
+			keys = append(keys, optional)
+		}
+	}
+	f := newFields(v.obj, contextAccessLine, keys...)
+	a := AccessLine{Kind: f.string("kind"), Target: f.string("target")}
+	if slices.Contains(keys, "port") {
+		a.Port = f.integer("port")
+	}
+	if slices.Contains(keys, "reason") {
+		a.Reason = CleanAccessReason(f.string("reason"))
+	}
+	if f.err != nil {
+		return AccessLine{}, f.err
+	}
+	c := check{context: contextAccessLine}
+	if err := firstError(
+		c.choice(a.Kind, "kind", AccessKinds...),
+		c.str(a.Target, "target", singleLine, AccessTargetBytes, false),
+		c.integer(a.Port, "port", 0, AccessPortMax),
+	); err != nil {
+		return AccessLine{}, err
+	}
+	return a, nil
+}
+
+// CleanAccessReason applies rule R-C2: every control character and line
+// break (C0, C1, DEL, U+2028, U+2029) becomes a space, an invalid byte
+// becomes U+FFFD, and the text is cut to AccessReasonBytes of valid UTF-8.
+func CleanAccessReason(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r < 0x20 || (r >= 0x7F && r <= 0x9F) || r == 0x2028 || r == 0x2029:
+			r = ' '
+		}
+		n := utf8.RuneLen(r)
+		if n < 0 {
+			r, n = utf8.RuneError, utf8.RuneLen(utf8.RuneError)
+		}
+		if b.Len()+n > AccessReasonBytes {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

@@ -1803,7 +1803,7 @@ public final class BuildDriver: Sendable {
                     "bytes")
             }
         case .collectManifest, .poweroff, .configureRun, .startAgent, .signal, .flush,
-            .contextList, .contextRead, .configureSession:
+            .contextList, .contextRead, .configureSession, .accessAnswer:
             // Run and session messages are not sent by a build; the generic check below names
             // the field.
             break

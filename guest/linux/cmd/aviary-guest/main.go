@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 
@@ -49,6 +50,22 @@ var stdin io.Reader = os.Stdin
 // modeSocket is where the hook report-mode sends the mode. Tests replace it.
 var modeSocket = hook.ModeSocket
 
+// accessSocket and accessWait are where aviary-request connects and how long
+// it waits for the answer. Tests replace them.
+var (
+	accessSocket = hook.AccessSocket
+	accessWait   = hook.AccessWait
+)
+
+// requestCommand is the name of the link to this binary that the agent runs
+// to ask for access (next version plan, task C5). Run by that name, the
+// binary is the sub-command "request".
+const requestCommand = "aviary-request"
+
+// requestLink is where the guest agent installs the link requestCommand, in
+// the agent's PATH. Spec is silent: /usr/local/bin.
+const requestLink = "/usr/local/bin/" + requestCommand
+
 // prepare readies the system before the channels open. Tests replace it.
 var prepare = prepareSystem
 
@@ -69,6 +86,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// hook that exits 2 would block every prompt of the agent.
 	case len(args) >= 2 && args[0] == "hook" && args[1] == "report-mode":
 		return hook.ReportMode(stdin, modeSocket)
+	// request is aviary-request: it runs as the agent's user, so it is
+	// matched before any root-only setup too.
+	case len(args) >= 1 && args[0] == "request":
+		return hook.Request(args[1:], accessSocket, accessWait, stdout, stderr)
 	// The child of a context read runs as the agent's user (ruling S8); it is
 	// matched first for the same reason.
 	case len(args) == 1 && args[0] == runvm.ContextCommand:
@@ -77,7 +98,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, banner())
 		return 0
 	case len(args) > 0:
-		_, _ = fmt.Fprintf(stderr, "usage: %s [--version | hook cap-output | hook report-mode | context-read]\n", name)
+		_, _ = fmt.Fprintf(stderr, "usage: %s [--version | hook cap-output | hook report-mode | context-read | request]\n", name)
 		return 2
 	}
 	_, _ = fmt.Fprintln(stdout, banner())
@@ -171,6 +192,9 @@ func prepareSystem(ctx context.Context, console io.Writer) func() {
 	logf := func(format string, args ...any) {
 		_, _ = fmt.Fprintf(console, name+": "+format+"\n", args...)
 	}
+	if err := installRequestLink(root, requestLink); err != nil {
+		logf("cannot install %s: %v", requestCommand, err)
+	}
 	if res, err := disk.Grow(ctx, provision.Command{Combined: true}); err != nil {
 		logf("cannot grow the root disk: %v", err)
 	} else if res.Grown {
@@ -190,9 +214,43 @@ func prepareSystem(ctx context.Context, console io.Writer) func() {
 	return stop
 }
 
+// installRequestLink makes link, under base, a link to this binary, so the
+// agent can run aviary-request. A link already right is left alone; anything
+// else at link is replaced. The folder of link is root's, so the agent cannot
+// change the link.
+func installRequestLink(base, link string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(base, link)
+	if got, err := os.Readlink(path); err == nil && got == self {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Symlink(self, path)
+}
+
+// commandArgs returns the arguments run takes: those after the program name,
+// with "request" first when the program was started as aviary-request.
+func commandArgs(argv []string) []string {
+	if len(argv) == 0 {
+		return nil
+	}
+	if filepath.Base(argv[0]) == requestCommand {
+		return append([]string{"request"}, argv[1:]...)
+	}
+	return argv[1:]
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	code := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	code := run(ctx, commandArgs(os.Args), os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
 }

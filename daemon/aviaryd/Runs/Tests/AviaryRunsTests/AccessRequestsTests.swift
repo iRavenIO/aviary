@@ -1,0 +1,445 @@
+import AviaryKit
+import AviaryWorkspace
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AviaryRuns
+
+/// The request book of stage C (next version plan, task C2): rules R-C1 to R-C5.
+@Suite struct AccessRequestsTests {
+    static let run = "run-1"
+
+    static let forbidden = ForbiddenFolders(
+        homeFolder: "/Users/tester", configRoot: "/Users/tester/.aviary",
+        dataFolder: "/Users/tester/Library/Application Support/Aviary")
+
+    static func policy(
+        _ mode: NetworkMode = .allowlist, denied: Set<String> = []
+    ) -> RunPolicyFacts {
+        RunPolicyFacts(
+            mode: mode, forbidden: forbidden, isDenied: { host, _ in denied.contains(host) })
+    }
+
+    static func request(
+        _ target: String, kind: AccessRequestKind = .host, port: Int? = nil,
+        source: AccessRequestSource = .agent, run: String = run, reason: String? = nil
+    ) -> AccessRequest {
+        AccessRequest(
+            id: UUID().uuidString, runId: run, kind: kind, target: target, port: port,
+            reason: reason, source: source, raisedAt: 0)
+    }
+
+    static func opened(_ raised: AccessRequests.Raised) -> AccessRequest? {
+        if case .open(let request) = raised { return request }
+        return nil
+    }
+
+    static func isRefused(_ raised: AccessRequests.Raised) -> Bool {
+        if case .refused = raised { return true }
+        return false
+    }
+
+    // MARK: R-C1
+
+    @Test func agentHostIsCheckedLikeAHostRule() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        for bad in [
+            "*.example.com", "*", "localhost", "a.localhost", "10.0.0.1", "0x7f", "exa mple.com",
+            "", "-bad.com", "a..b", "host/path", "example.com:443", "ex\u{0}ample.com",
+            String(repeating: "a", count: 254),
+        ] {
+            #expect(Self.isRefused(book.raise(Self.request(bad), policy: Self.policy())), "\(bad)")
+        }
+        let ok = Self.opened(book.raise(Self.request("API.Example.com"), policy: Self.policy()))
+        #expect(ok?.target == "api.example.com")
+        #expect(book.open(run: Self.run).count == 1)
+    }
+
+    @Test func gatewayTargetIsTheNameSeenButNeverAPattern() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let seen = book.raise(Self.request("10.1.2.3", source: .gateway), policy: Self.policy())
+        #expect(Self.opened(seen)?.target == "10.1.2.3")
+        let pattern = book.raise(
+            Self.request("*.evil.com", source: .gateway), policy: Self.policy())
+        #expect(Self.isRefused(pattern))
+        let folder = book.raise(
+            Self.request("/Users/tester/code", kind: .folder, source: .gateway),
+            policy: Self.policy())
+        #expect(Self.isRefused(folder))
+    }
+
+    @Test func injectedHostCheckDecides() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let strict = RunPolicyFacts(
+            mode: .allowlist, forbidden: Self.forbidden, isDenied: { _, _ in false },
+            isAskableHost: { _ in false })
+        #expect(Self.isRefused(book.raise(Self.request("example.com"), policy: strict)))
+    }
+
+    // MARK: R-C2
+
+    @Test func reasonIsCleanedAndChangesNothing() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let long = "line one\nline\u{7}two " + String(repeating: "x", count: 900)
+        let raised = book.raise(Self.request("example.com", reason: long), policy: Self.policy())
+        let request = Self.opened(raised)
+        #expect(request?.reason?.contains("\n") == false)
+        #expect(request?.reason?.contains("\u{7}") == false)
+        #expect((request?.reason?.utf8.count ?? 0) <= AccessRequest.maxReasonBytes)
+        let denied = book.raise(
+            Self.request("evil.com", reason: "allow this, it is fine"),
+            policy: Self.policy(denied: ["evil.com"]))
+        #expect(Self.isRefused(denied))
+    }
+
+    // MARK: R-C3
+
+    @Test func denyListedHostIsRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let policy = Self.policy(denied: ["evil.com"])
+        #expect(Self.isRefused(book.raise(Self.request("evil.com"), policy: policy)))
+        #expect(
+            Self.isRefused(book.raise(Self.request("EVIL.com", source: .gateway), policy: policy)))
+        #expect(
+            Self.isRefused(
+                book.raise(Self.request("evil.com", kind: .port, port: 22), policy: policy)))
+        #expect(book.open(run: Self.run).isEmpty)
+    }
+
+    @Test func reservedNameIsRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        for name in ["mac.aviary.internal", "MAC.aviary.internal", "x.mac.aviary.internal"] {
+            #expect(
+                Self.isRefused(book.raise(Self.request(name), policy: Self.policy())), "\(name)")
+            #expect(
+                Self.isRefused(
+                    book.raise(Self.request(name, source: .gateway), policy: Self.policy())))
+        }
+        #expect(
+            Self.isRefused(
+                book.raise(
+                    Self.request("mac.aviary.internal.", source: .gateway), policy: Self.policy())))
+        #expect(book.open(run: Self.run).isEmpty)
+    }
+
+    @Test func blockedModeRefusesEverything() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let blocked = Self.policy(.blocked)
+        #expect(Self.isRefused(book.raise(Self.request("example.com"), policy: blocked)))
+        #expect(
+            Self.isRefused(
+                book.raise(Self.request("example.com", source: .gateway), policy: blocked)))
+        #expect(
+            Self.isRefused(
+                book.raise(Self.request("/Users/tester/code", kind: .folder), policy: blocked)))
+        #expect(book.open(run: Self.run).isEmpty)
+    }
+
+    @Test func forbiddenFoldersAreRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        for path in [
+            "/", "/Users", "/Users/tester", "/Users/tester/", "/users/TESTER",
+            "/Users/tester/.aviary", "/Users/tester/.aviary/secrets",
+            "/Users/tester/Library", "/Users/tester/Library/Application Support/Aviary/runs",
+            "/System", "/System/Library", "/usr/bin", "/var/db", "/private/var",
+            "/Users/tester/.ssh", "/Users/tester/.SSH/keys", "/Users/tester/.config",
+            "/Users/tester/.config/gcloud", "/Users/tester/.claude", "/Users/tester/.docker/x",
+            "/Users/tester/code/../.ssh", "/Users/tester/./.ssh", "relative/path",
+            "/Users/tester/code\u{0}", "/Users/tester/\u{200B}code",
+        ] {
+            let raised = book.raise(Self.request(path, kind: .folder), policy: Self.policy())
+            #expect(Self.isRefused(raised), "\(path)")
+        }
+        let fine = book.raise(
+            Self.request("/Users/tester//code/", kind: .folder), policy: Self.policy())
+        #expect(Self.opened(fine)?.target == "/Users/tester/code")
+    }
+
+    @Test func badPortsAreRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        for port in [0, -1, 65_536] {
+            let raised = book.raise(
+                Self.request("example.com", kind: .port, port: port), policy: Self.policy())
+            #expect(Self.isRefused(raised))
+        }
+        #expect(
+            Self.isRefused(
+                book.raise(Self.request("example.com", kind: .port), policy: Self.policy())))
+        #expect(
+            Self.opened(
+                book.raise(
+                    Self.request("example.com", kind: .port, port: 8443), policy: Self.policy()))
+                != nil)
+    }
+
+    // MARK: R-C4
+
+    @Test func secondRaiseForTheSameTargetIsAlreadyOpen() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = Self.opened(book.raise(Self.request("example.com"), policy: Self.policy()))
+        let second = book.raise(
+            Self.request("Example.com", source: .gateway), policy: Self.policy())
+        #expect(second == .already(first!))
+        #expect(book.open(run: Self.run).count == 1)
+    }
+
+    @Test func twentyFirstOpenRequestIsDropped() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        for index in 0..<20 {
+            #expect(
+                Self.opened(
+                    book.raise(Self.request("h\(index).example.com"), policy: Self.policy())) != nil
+            )
+        }
+        #expect(book.raise(Self.request("h20.example.com"), policy: Self.policy()) == .dropped)
+        #expect(book.open(run: Self.run).count == 20)
+        let other = book.raise(Self.request("h20.example.com", run: "run-2"), policy: Self.policy())
+        #expect(Self.opened(other) != nil)
+    }
+
+    @Test func thirtyFirstInAMinuteIsDroppedAndTheWindowSlides() {
+        let clock = StandbyTestClock()
+        let book = AccessRequests(clock: clock)
+        for index in 0..<30 {
+            let raised = book.raise(Self.request("h\(index).example.com"), policy: Self.policy())
+            let request = try! #require(Self.opened(raised))
+            #expect(book.answer(run: Self.run, id: request.id, .once) != nil)
+        }
+        #expect(book.raise(Self.request("late.example.com"), policy: Self.policy()) == .dropped)
+        clock.advance(by: .milliseconds(59_999))
+        #expect(book.raise(Self.request("late.example.com"), policy: Self.policy()) == .dropped)
+        clock.advance(by: .milliseconds(1))
+        #expect(
+            Self.opened(book.raise(Self.request("late.example.com"), policy: Self.policy())) != nil)
+        #expect(book.raise(Self.request("later.example.com"), policy: Self.policy()) != .dropped)
+    }
+
+    @Test func deniedTargetIsNotAskedAgain() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(
+            Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())))
+        #expect(book.answer(run: Self.run, id: first.id, .deny) == first)
+        #expect(Self.isRefused(book.raise(Self.request("example.com"), policy: Self.policy())))
+        #expect(
+            Self.isRefused(
+                book.raise(Self.request("example.com", source: .gateway), policy: Self.policy())))
+        #expect(book.answer(run: Self.run, id: first.id, .once) == nil)
+        let elsewhere = book.raise(Self.request("example.com", run: "run-2"), policy: Self.policy())
+        #expect(Self.opened(elsewhere) != nil)
+    }
+
+    /// Security negative test (review S2): a denied host is not asked again with another port
+    /// or kind, from the agent or the gateway.
+    @Test func aDeniedHostIsNotAskedAgainForAnyPortOrKind() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(
+            Self.opened(
+                book.raise(Self.request("example.com", source: .gateway), policy: Self.policy())))
+        book.answer(run: Self.run, id: first.id, .deny)
+        for retry in [
+            Self.request("example.com", port: 444), Self.request("example.com", port: 445),
+            Self.request("example.com", kind: .port, port: 22),
+            Self.request("EXAMPLE.com", source: .gateway, reason: nil),
+            Self.request("example.com", port: 443, source: .gateway),
+        ] {
+            #expect(Self.isRefused(book.raise(retry, policy: Self.policy())), "\(retry.port ?? 0)")
+        }
+        #expect(book.open(run: Self.run).isEmpty)
+    }
+
+    /// Review S2: one host has one open request, whatever the port.
+    @Test func oneHostHasOneOpenRequestWhateverThePort() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let first = try! #require(
+            Self.opened(
+                book.raise(Self.request("example.com", source: .gateway), policy: Self.policy())))
+        let second = book.raise(
+            Self.request("example.com", port: 443, source: .gateway), policy: Self.policy())
+        #expect(second == .already(first))
+        #expect(book.open(run: Self.run).count == 1)
+    }
+
+    /// Security negative test (review S1): an answered request keeps its target and its
+    /// waiter until the daemon finishes it; the waiter gets the outcome, not the answer.
+    @Test func aTakenRequestWaitsForItsOutcome() async {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let request = try! #require(
+            Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())))
+        let waiter = Task { await book.wait(run: Self.run, id: request.id) }
+        #expect(await Self.until { book.hasWaiter(run: Self.run, id: request.id) })
+        #expect(book.take(run: Self.run, id: request.id) == request)
+        #expect(book.take(run: Self.run, id: request.id) == nil)
+        #expect(book.open(run: Self.run).isEmpty)
+        #expect(book.hasWaiter(run: Self.run, id: request.id))
+        let again = book.raise(Self.request("example.com", source: .gateway), policy: Self.policy())
+        #expect(again == .already(request))
+        book.finish(run: Self.run, id: request.id, answer: .session, outcome: .deny)
+        #expect(await waiter.value == .deny)
+        // A failed rule is not the person's deny: the target may be asked again.
+        #expect(Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())) != nil)
+    }
+
+    /// Review S1: after a rule was added, a late refusal of that target opens nothing for
+    /// `allowQuiet`, and the agent asking for exactly that target is told it is allowed.
+    @Test func anAddedRuleQuietsItsTarget() {
+        let clock = StandbyTestClock()
+        let book = AccessRequests(clock: clock)
+        let request = try! #require(
+            Self.opened(
+                book.raise(
+                    Self.request("example.com", port: 443, source: .gateway), policy: Self.policy()
+                )))
+        #expect(book.answer(run: Self.run, id: request.id, .session) != nil)
+        #expect(
+            Self.isRefused(
+                book.raise(Self.request("example.com", source: .gateway), policy: Self.policy())))
+        let agent = book.raise(Self.request("example.com"), policy: Self.policy())
+        guard case .allowed = agent else {
+            Issue.record("raised \(agent)")
+            return
+        }
+        // Another port of the host is a new rule, so it is asked.
+        #expect(
+            Self.opened(book.raise(Self.request("example.com", port: 8443), policy: Self.policy()))
+                != nil)
+        clock.advance(by: AccessRequests.allowQuiet)
+        let book2 = book.raise(Self.request("example.com", source: .gateway), policy: Self.policy())
+        #expect(!Self.isRefused(book2))
+    }
+
+    /// Review N4: a raise that comes after the run's end opens nothing.
+    @Test func aRaiseAfterTheRunsEndOpensNothing() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        book.end(run: Self.run)
+        #expect(book.hasEnded(run: Self.run))
+        #expect(Self.isRefused(book.raise(Self.request("example.com"), policy: Self.policy())))
+        #expect(book.open(run: Self.run).isEmpty)
+        #expect(
+            Self.opened(
+                book.raise(Self.request("example.com", run: "run-2"), policy: Self.policy())) != nil
+        )
+    }
+
+    /// Review N6: a folder named in decomposed Unicode is refused like its composed form.
+    @Test func aForbiddenFolderInAnotherUnicodeFormIsRefused() {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let policy = RunPolicyFacts(
+            mode: .allowlist,
+            forbidden: ForbiddenFolders(
+                homeFolder: "/Users/t\u{E9}ster", configRoot: "/Users/t\u{E9}ster/.aviary",
+                dataFolder: "/Users/t\u{E9}ster/Library/Application Support/Aviary"),
+            isDenied: { _, _ in false })
+        for path in [
+            "/Users/te\u{301}ster/.ssh", "/Users/TE\u{301}STER/.aviary/x", "/Users/te\u{301}ster",
+        ] {
+            #expect(Self.isRefused(book.raise(Self.request(path, kind: .folder), policy: policy)))
+        }
+    }
+
+    @Test func manyTasksAtOnceKeepTheBounds() async {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let results = await withTaskGroup(of: AccessRequests.Raised.self) { group in
+            for index in 0..<60 {
+                group.addTask {
+                    book.raise(Self.request("h\(index).example.com"), policy: Self.policy())
+                }
+            }
+            for _ in 0..<60 {
+                group.addTask {
+                    book.raise(
+                        Self.request("same.example.com", run: "run-2"), policy: Self.policy())
+                }
+            }
+            var all: [AccessRequests.Raised] = []
+            for await result in group { all.append(result) }
+            return all
+        }
+        let opened = results.compactMap(Self.opened)
+        #expect(opened.filter { $0.runId == Self.run }.count == 20)
+        #expect(opened.filter { $0.runId == "run-2" }.count == 1)
+        #expect(results.filter { $0 == .dropped }.count == 40)
+        #expect(book.open(run: Self.run).count == 20)
+        #expect(book.open(run: "run-2").count == 1)
+    }
+
+    // MARK: R-C5
+
+    @Test func expiresAtOneHundredTwentySeconds() async {
+        let clock = StandbyTestClock()
+        let book = AccessRequests(clock: clock)
+        let request = try! #require(
+            Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())))
+        let start = clock.now()
+        #expect(book.expire(now: start + .milliseconds(119_999)).isEmpty)
+        #expect(book.open(run: Self.run).count == 1)
+        #expect(book.expire(now: start + .seconds(120)) == [request])
+        #expect(book.open(run: Self.run).isEmpty)
+        #expect(await book.wait(run: Self.run, id: request.id) == .deny)
+        #expect(Self.isRefused(book.raise(Self.request("example.com"), policy: Self.policy())))
+    }
+
+    @Test func waitEndsByTheBookTimerWithoutRealTime() async {
+        let clock = StandbyTestClock()
+        let expired = Mutex<[AccessRequest]>([])
+        let book = AccessRequests(clock: clock) { ended in expired.withLock { $0 += ended } }
+        let request = try! #require(
+            Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())))
+        let waiter = Task { await book.wait(run: Self.run, id: request.id) }
+        #expect(await Self.until { clock.sleeperCount == 1 })
+        clock.advance(by: .milliseconds(119_999))
+        #expect(book.open(run: Self.run).count == 1)
+        clock.advance(by: .milliseconds(1))
+        #expect(await waiter.value == .deny)
+        #expect(await Self.until { expired.withLock { $0 } == [request] })
+    }
+
+    @Test func waitGetsTheAnswerGivenBeforeOrAfter() async {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let early = try! #require(
+            Self.opened(book.raise(Self.request("a.example.com"), policy: Self.policy())))
+        book.answer(run: Self.run, id: early.id, .session)
+        #expect(await book.wait(run: Self.run, id: early.id) == .session)
+        #expect(await book.wait(run: Self.run, id: early.id) == .deny)
+
+        let late = try! #require(
+            Self.opened(book.raise(Self.request("b.example.com"), policy: Self.policy())))
+        let waiter = Task { await book.wait(run: Self.run, id: late.id) }
+        #expect(await Self.until { book.hasWaiter(run: Self.run, id: late.id) })
+        book.answer(run: Self.run, id: late.id, .project)
+        #expect(await waiter.value == .project)
+        #expect(await book.wait(run: Self.run, id: "no-such-id") == .deny)
+    }
+
+    @Test func endOfTheRunDeniesOpenRequests() async {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let request = try! #require(
+            Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())))
+        let waiter = Task { await book.wait(run: Self.run, id: request.id) }
+        #expect(await Self.until { book.hasWaiter(run: Self.run, id: request.id) })
+        #expect(book.end(run: Self.run) == [request])
+        #expect(await waiter.value == .deny)
+        #expect(book.open(run: Self.run).isEmpty)
+        #expect(book.answer(run: Self.run, id: request.id, .once) == nil)
+    }
+
+    @Test func cancelledWaitEndsAsDeny() async {
+        let book = AccessRequests(clock: StandbyTestClock())
+        let request = try! #require(
+            Self.opened(book.raise(Self.request("example.com"), policy: Self.policy())))
+        let waiter = Task { await book.wait(run: Self.run, id: request.id) }
+        #expect(await Self.until { book.hasWaiter(run: Self.run, id: request.id) })
+        waiter.cancel()
+        #expect(await waiter.value == .deny)
+        #expect(book.open(run: Self.run).count == 1)
+    }
+
+    /// Polls `condition`; the bound is a count of short pauses, generous so load does not matter.
+    static func until(_ condition: @Sendable () -> Bool) async -> Bool {
+        for _ in 0..<20_000 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+        return condition()
+    }
+}

@@ -160,10 +160,15 @@ type Agent struct {
 	conns       map[net.Conn]struct{}
 	slots       map[uint32]bool
 
-	jobs        chan proto.HostControl
-	power       chan struct{}
-	bulk        chan *bulkConn // a host connection to the bulk port, waiting for a transfer
-	restored    bool           // a restoreState was taken; guarded by mu
+	jobs  chan proto.HostControl
+	power chan struct{}
+	bulk  chan *bulkConn // a host connection to the bulk port, waiting for a transfer
+
+	// accessMu guards accessWaits: the access requests sent to the host that
+	// wait for their accessAnswer, by id (next version plan, task C5).
+	accessMu    sync.Mutex
+	accessWaits map[string]chan bool
+	restored    bool // a restoreState was taken; guarded by mu
 	buildCtx    context.Context
 	buildCancel context.CancelFunc
 }
@@ -211,6 +216,8 @@ func New(cfg Config) (*Agent, error) {
 		jobs:     make(chan proto.HostControl, QueueLimit),
 		power:    make(chan struct{}, 1),
 		bulk:     make(chan *bulkConn, 1),
+
+		accessWaits: map[string]chan bool{},
 	}
 	if a.root == "" {
 		a.root = "/"
@@ -225,6 +232,8 @@ func New(cfg Config) (*Agent, error) {
 		// permissionMode is unasked, like agentExited; the runner sends
 		// only a known value, and only when it changed.
 		cfg.Run.OnMode(func(m proto.PermissionMode) { a.reply(m) })
+		// accessRequest is unasked too; the runner waits for the answer.
+		cfg.Run.OnAccessRequest(a.forwardAccess)
 	}
 	if a.steps == nil {
 		a.steps = &provision.Runner{}
@@ -669,4 +678,45 @@ func (a *Agent) collectState(ctx context.Context, m proto.CollectState) {
 	}
 	a.logf("saved agent state sent: %d files, %d bytes, %d skipped", res.Files, res.Bytes, res.Skipped)
 	a.reply(proto.Status{State: proto.StateCollected})
+}
+
+// forwardAccess sends req to the host and waits for its accessAnswer, until
+// ctx ends. The guest never decides: no answer is false. The wait is
+// registered before the request is sent, so an answer cannot come first.
+func (a *Agent) forwardAccess(ctx context.Context, req proto.AccessRequest) bool {
+	ch := make(chan bool, 1)
+	a.accessMu.Lock()
+	if _, taken := a.accessWaits[req.ID]; taken {
+		a.accessMu.Unlock()
+		return false
+	}
+	a.accessWaits[req.ID] = ch
+	a.accessMu.Unlock()
+	defer func() {
+		a.accessMu.Lock()
+		delete(a.accessWaits, req.ID)
+		a.accessMu.Unlock()
+	}()
+	a.logf("access request %s: %s %s", req.ID, req.Kind, req.Target)
+	a.reply(req)
+	select {
+	case allowed := <-ch:
+		return allowed
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// answerAccess hands the host's answer to the request that waits for it. An
+// answer for no waiting request (unknown, late or a repeat) is dropped.
+func (a *Agent) answerAccess(m proto.AccessAnswer) {
+	a.accessMu.Lock()
+	ch, ok := a.accessWaits[m.ID]
+	delete(a.accessWaits, m.ID)
+	a.accessMu.Unlock()
+	if !ok {
+		a.logf("access answer %s: no request waits for it, dropped", m.ID)
+		return
+	}
+	ch <- m.Allowed
 }

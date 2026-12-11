@@ -60,7 +60,8 @@ final class World: Sendable {
                 notebook: (text: String, cut: Bool)?, note: String?
             )
         )? = nil,
-        memoryOffer: (@Sendable (RunID, String, String) async -> [String])? = nil
+        memoryOffer: (@Sendable (RunID, String, String) async -> [String])? = nil,
+        accessAsk: (@Sendable (RunID, GuestAccessRequest) async -> Bool)? = nil
     ) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("aviary-runs-\(UUID().uuidString)", isDirectory: true)
@@ -107,6 +108,8 @@ final class World: Sendable {
         // Design C72: the notebook of the pair's memory links.
         if let memoryNotebook { parts.memoryNotebook = memoryNotebook }
         if let memoryOffer { parts.memoryOffer = memoryOffer }
+        // Next version plan, C6: the agent's access requests.
+        if let accessAsk { parts.accessAsk = accessAsk }
         coordinator = RunCoordinator(parts: parts)
     }
 

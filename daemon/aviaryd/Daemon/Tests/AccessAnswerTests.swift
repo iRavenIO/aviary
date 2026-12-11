@@ -1,0 +1,771 @@
+import AviaryKit
+import AviaryStorage
+import AviaryTelemetry
+import AviaryWorkspace
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AviaryGateway
+@testable import AviaryRuns
+@testable import aviaryd
+
+// Task C3 of the next version plan: the rule an answer adds is exactly the request's target
+// (R-C6), a `once` rule goes after 600 s on the clock and not after the run's end, `project`
+// writes one rule, and only the two refusals of the host rules raise a request.
+
+/// A clock that moves only when the test moves it.
+private final class FakeClock: TelemetryClock, Sendable {
+    private struct Sleeper {
+        var id: Int
+        var due: Duration
+        var continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        var now: Duration = .zero
+        var next = 0
+        var sleepers: [Sleeper] = []
+    }
+
+    private let state = Mutex(State())
+
+    func now() -> Duration { state.withLock { $0.now } }
+
+    var sleeping: Int { state.withLock { $0.sleepers.count } }
+
+    func sleep(for duration: Duration) async throws {
+        let id = state.withLock { s -> Int in
+            s.next += 1
+            return s.next
+        }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation {
+                (continuation: CheckedContinuation<Void, any Error>) in
+                let ready = state.withLock { s -> Bool in
+                    if Task.isCancelled { return false }
+                    s.sleepers.append(
+                        Sleeper(id: id, due: s.now + duration, continuation: continuation))
+                    return true
+                }
+                if !ready { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let gone = state.withLock { s -> Sleeper? in
+                guard let index = s.sleepers.firstIndex(where: { $0.id == id }) else { return nil }
+                return s.sleepers.remove(at: index)
+            }
+            gone?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    func advance(by duration: Duration) {
+        let due = state.withLock { s -> [Sleeper] in
+            s.now += duration
+            let due = s.sleepers.filter { $0.due <= s.now }
+            s.sleepers.removeAll { $0.due <= s.now }
+            return due
+        }
+        for sleeper in due { sleeper.continuation.resume() }
+    }
+
+    /// Waits, without a wall-clock limit, until `count` tasks sleep on this clock.
+    func waitForSleepers(_ count: Int) async {
+        while sleeping < count { await Task.yield() }
+    }
+}
+
+/// The paths of `allowRule` and `removeRule`, recorded.
+private final class FakeRules: AccessRuleActing, Sendable {
+    enum Call: Equatable {
+        case addForRun(GatewayRule)
+        case add(GatewayRule, ConfigRule)
+        case remove(String)
+    }
+
+    private let calls = Mutex<[Call]>([])
+    var all: [Call] { calls.withLock { $0 } }
+    /// When true, adding a rule fails as a failed push to the gateway would.
+    let failAdds = Mutex(false)
+    /// The number of removals that fail before one works.
+    let failRemovals = Mutex(0)
+    /// Called while a rule is being added, before the add returns.
+    let onAdd = Mutex<(@Sendable () -> Void)?>(nil)
+
+    func addForRun(_ rule: GatewayRule, run: Run) async throws(AviaryError) {
+        onAdd.withLock { $0 }?()
+        if failAdds.withLock({ $0 }) {
+            throw AviaryError(.internal, message: "the gateway did not take the rule")
+        }
+        calls.withLock { $0.append(.addForRun(rule)) }
+    }
+
+    func add(_ rule: GatewayRule, written: ConfigRule, run: Run) async throws(AviaryError)
+        -> AllowRuleReply
+    {
+        calls.withLock { $0.append(.add(rule, written)) }
+        return AllowRuleReply(runId: run.id.rawValue, ruleId: rule.id, file: "/p/aviary.yaml")
+    }
+
+    func remove(ruleId: String, run: Run) async throws(AviaryError) -> RemoveRuleReply {
+        let fail = failRemovals.withLock { left -> Bool in
+            guard left > 0 else { return false }
+            left -= 1
+            return true
+        }
+        if fail { throw AviaryError(.internal, message: "the gateway did not answer") }
+        calls.withLock { $0.append(.remove(ruleId)) }
+        return RemoveRuleReply(runId: run.id.rawValue, ruleId: ruleId, file: nil)
+    }
+}
+
+private final class Collected<T: Sendable>: Sendable {
+    private let items = Mutex<[T]>([])
+    func append(_ item: T) { items.withLock { $0.append(item) } }
+    var all: [T] { items.withLock { $0 } }
+}
+
+private let runID = RunID(ulid: ULID(value: 7))
+
+private func liveRun(deny: [String] = []) -> Run {
+    let config: RecordJSON = .object([
+        "run": .object(["network": .object(["deny": .array(deny.map { .string($0) })])])
+    ])
+    return FakeReader.run(runID, state: .running, effectiveConfig: config)
+}
+
+private let forbidden = ForbiddenFolders(
+    homeFolder: "/Users/test", configRoot: "/Users/test/.aviary",
+    dataFolder: "/Users/test/Library/Application Support/Aviary")
+
+private struct World {
+    let clock = FakeClock()
+    let rules = FakeRules()
+    let events = Collected<Event>()
+    let lines = Collected<String>()
+    /// One item per read of the run's facts (the database read of the live daemon).
+    let reads = Collected<Int>()
+    let access: LiveAccessRequests
+
+    init(deny: [String] = [], mode: NetworkMode = .allowlist, running: Bool = true) {
+        let run = liveRun(deny: deny)
+        let (events, lines, reads) = (events, lines, reads)
+        access = LiveAccessRequests(
+            rules: rules,
+            facts: { id in
+                reads.append(1)
+                guard running, id == run.id else { return nil }
+                return (run, AccessRule.facts(run: run, mode: mode, forbidden: forbidden))
+            },
+            events: AccessEvents(
+                store: { events.append($0) }, line: { lines.append($0) }),
+            clock: clock)
+    }
+
+    var steps: [String] {
+        events.all.compactMap { AccessRequestEvent(event: $0) }.map {
+            $0.step.rawValue + ($0.answer.map { ":" + $0.rawValue } ?? "")
+        }
+    }
+
+    func raise(_ host: String, port: Int? = nil) async -> AccessRequest? {
+        if case .open(let request)? = await access.raiseRefused(run: runID, host: host, port: port)
+        {
+            return request
+        }
+        return nil
+    }
+}
+
+@Suite struct AccessAnswerTests {
+    // MARK: R-C6, the whole rule
+
+    @Test(arguments: [AccessAnswer.once, .session, .project])
+    func eachAnswerAddsExactlyTheRuleOfTheRequest(answer: AccessAnswer) async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com"))
+        let answered = try await world.access.answer(run: runID, id: request.id, answer: answer)
+        #expect(answered?.id == request.id)
+
+        let calls = world.rules.all
+        try #require(calls.count == 1)
+        let id: String
+        switch calls[0] {
+        case .addForRun(let rule): id = rule.id
+        case .add(let rule, _): id = rule.id
+        case .remove:
+            Issue.record("no removal at once")
+            return
+        }
+        #expect(id.hasPrefix("access-") && id.count == 19 && id == id.lowercased())
+        let gateway = GatewayRule(id: id, host: "api.example.com", port: 443)
+        let written = ConfigRule(host: "api.example.com", id: id, port: 443, protocol: .http)
+        if answer == .project {
+            #expect(calls == [.add(gateway, written)])
+        } else {
+            #expect(calls == [.addForRun(gateway)])
+        }
+        #expect(world.steps == ["raised", "answered:\(answer.rawValue)"])
+        #expect(world.lines.all.count == 3)
+    }
+
+    @Test func theSeenPortIsKeptAndNothingElseIsAdded() async throws {
+        let world = World()
+        let request = try #require(await world.raise("plain.example.com", port: 8080))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .session)
+        guard case .addForRun(let rule)? = world.rules.all.first else {
+            Issue.record("no rule")
+            return
+        }
+        #expect(rule == GatewayRule(id: rule.id, host: "plain.example.com", port: 8080))
+        #expect(rule.paths.isEmpty && rule.methods.isEmpty && rule.credential == nil)
+        #expect(!rule.websocket && rule.schema == nil && rule.networkProtocol == "http")
+    }
+
+    @Test func aDenyAddsNothingAndTheTargetIsNotAskedAgain() async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com"))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(world.rules.all.isEmpty)
+        #expect(await world.raise("api.example.com") == nil)
+        #expect(world.steps == ["raised", "answered:deny"])
+    }
+
+    /// Security negative test: a target that holds a pattern, a path, a port, a credential or
+    /// an address gives no rule, even if it reached an answer without the book's checks.
+    @Test(arguments: [
+        "*.example.com", "*", "example.com/admin", "example.com:8443", "user@example.com",
+        "Example.com", "example.com.", ".example.com", "a..b.com", "10.0.0.1", "localhost",
+        "exa mple.com", "",
+    ])
+    func aTargetThatIsNotOnePlainHostNeverWidens(target: String) {
+        let request = AccessRequest(
+            id: "r1", runId: runID.rawValue, kind: .host, target: target, source: .gateway,
+            raisedAt: 1)
+        #expect(throws: AviaryError.self) { try AccessRule.rule(for: request, id: "access-1") }
+    }
+
+    @Test func aFolderRequestAddsNoNetworkRule() {
+        let request = AccessRequest(
+            id: "r1", runId: runID.rawValue, kind: .folder, target: "/Users/test/src",
+            source: .agent, raisedAt: 1)
+        #expect(throws: AviaryError.self) { try AccessRule.rule(for: request, id: "access-1") }
+    }
+
+    @Test(arguments: ["*.example.com", "example.com/path", "*"])
+    func aRecordedHostWithAPatternOrPathRaisesNothing(host: String) async {
+        let world = World()
+        let raised = await world.access.raiseRefused(run: runID, host: host, port: 443)
+        guard case .refused? = raised else {
+            Issue.record("raised \(String(describing: raised))")
+            return
+        }
+        #expect(await world.access.open(run: nil).isEmpty)
+        #expect(world.events.all.isEmpty)
+    }
+
+    // MARK: Once: removal after 600 s
+
+    @Test func aOnceRuleIsRemovedAfterTenMinutesOnTheClock() async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com"))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        guard case .addForRun(let rule)? = world.rules.all.first else {
+            Issue.record("no rule")
+            return
+        }
+        let removal = try #require(
+            world.access.answers.removal(run: runID.rawValue, ruleId: rule.id))
+        await world.clock.waitForSleepers(1)
+        world.clock.advance(by: .seconds(599))
+        #expect(world.rules.all.count == 1)
+        world.clock.advance(by: .seconds(1))
+        await removal.value
+        #expect(world.rules.all == [.addForRun(rule), .remove(rule.id)])
+        #expect(world.access.answers.removal(run: runID.rawValue, ruleId: rule.id) == nil)
+    }
+
+    @Test func theRunsEndCancelsTheRemoval() async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com"))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        guard case .addForRun(let rule)? = world.rules.all.first else {
+            Issue.record("no rule")
+            return
+        }
+        let removal = try #require(
+            world.access.answers.removal(run: runID.rawValue, ruleId: rule.id))
+        await world.clock.waitForSleepers(1)
+        await world.access.runEnded(runID)
+        await removal.value
+        world.clock.advance(by: .seconds(601))
+        #expect(world.rules.all == [.addForRun(rule)])
+    }
+
+    @Test func aSessionRuleIsNeverRemoved() async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com"))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .session)
+        guard case .addForRun(let rule)? = world.rules.all.first else {
+            Issue.record("no rule")
+            return
+        }
+        #expect(world.access.answers.removal(run: runID.rawValue, ruleId: rule.id) == nil)
+        #expect(world.clock.sleeping == 0)
+    }
+
+    // MARK: Project
+
+    @Test func projectWritesExactlyOneHost() async throws {
+        let world = World()
+        let first = try #require(await world.raise("api.example.com"))
+        _ = try #require(await world.raise("other.example.com"))
+        _ = try await world.access.answer(run: runID, id: first.id, answer: .project)
+        let written = world.rules.all.compactMap { call -> ConfigRule? in
+            if case .add(_, let rule) = call { return rule }
+            return nil
+        }
+        #expect(written.count == 1)
+        #expect(written.first?.host == "api.example.com")
+        #expect(world.rules.all.count == 1)
+        #expect(await world.access.open(run: runID).map(\.target) == ["other.example.com"])
+    }
+
+    // MARK: Raise: R-C3 and the run's state
+
+    @Test(arguments: ["example.com", "api.example.com", "deep.api.example.com"])
+    func aDenyListedHostRaisesNothing(host: String) async {
+        let world = World(deny: ["example.com"])
+        let raised = await world.access.raiseRefused(run: runID, host: host, port: 443)
+        guard case .refused? = raised else {
+            Issue.record("raised \(String(describing: raised))")
+            return
+        }
+        #expect(await world.access.open(run: nil).isEmpty)
+        #expect(world.events.all.isEmpty)
+    }
+
+    @Test func aWildcardDenyEntryRefusesNamesBelowItOnly() async {
+        let world = World(deny: ["*.example.com"])
+        #expect(await world.raise("api.example.com") == nil)
+        #expect(await world.raise("example.com") != nil)
+        #expect(await world.raise("badexample.com") != nil)
+    }
+
+    @Test func aBlockedModeOrARunThatIsNotRunningRaisesNothing() async {
+        #expect(await World(mode: .blocked).raise("api.example.com") == nil)
+        let stopped = World(running: false)
+        #expect(
+            await stopped.access.raiseRefused(run: runID, host: "api.example.com", port: 443) == nil
+        )
+        #expect(stopped.events.all.isEmpty)
+    }
+
+    @Test func anAnswerOnAStoppedRunAddsNoRule() async throws {
+        let world = World(running: false)
+        let answered = try await world.access.answer(run: runID, id: "x", answer: .once)
+        #expect(answered == nil)
+        #expect(world.rules.all.isEmpty)
+    }
+
+    @Test func theRunsEndExpiresItsOpenRequests() async throws {
+        let world = World()
+        _ = try #require(await world.raise("api.example.com"))
+        await world.access.runEnded(runID)
+        #expect(await world.access.open(run: nil).isEmpty)
+        #expect(world.steps == ["raised", "expired"])
+    }
+
+    // MARK: Review S3: the gate in front of the gateway's refusals
+
+    /// Security negative test: a flood of short connections to refused names starts at most
+    /// `maxRaisedPerWindow` tasks and reads per run and window, and the same name only once.
+    @Test func aFloodOfRefusalsIsGatedBeforeAnyTaskOrRead() async {
+        let world = World()
+        var passed = 0
+        for index in 0..<2_000 {
+            if world.access.offerRefused(run: runID, host: "x\(index).example.com", port: 443) {
+                passed += 1
+            }
+            if world.access.offerRefused(run: runID, host: "same.example.com", port: 443) {
+                passed += 1
+            }
+        }
+        #expect(passed == AccessRequests.maxRaisedPerWindow)
+        while world.reads.all.count < passed || !world.steps.contains("dropped") {
+            await Task.yield()
+        }
+        #expect(world.reads.all.count == passed)
+        #expect(world.steps.filter { $0 == "dropped" }.count == 1)
+        // The window slides: a minute later a new name passes again, an ended run never.
+        world.clock.advance(by: AccessRequests.raiseWindow)
+        #expect(world.access.offerRefused(run: runID, host: "new.example.com", port: 443))
+        await world.access.runEnded(runID)
+        world.clock.advance(by: AccessRequests.raiseWindow)
+        #expect(!world.access.offerRefused(run: runID, host: "later.example.com", port: 443))
+    }
+
+    // MARK: Review S1: the agent's answer follows the rule
+
+    /// Security negative test: the agent's waiter is still waiting while the rule is added.
+    @Test func theAgentLearnsAllowedOnlyAfterTheRuleIsAdded() async throws {
+        let world = World()
+        let access = world.access
+        let task = Task {
+            await access.askForAgent(run: runID, AgentAccessRequestTests.asked("api.example.com"))
+        }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        while !access.book.hasWaiter(run: runID.rawValue, id: request.id) { await Task.yield() }
+        let waitingDuringAdd = Collected<Bool>()
+        world.rules.onAdd.withLock {
+            $0 = {
+                waitingDuringAdd.append(access.book.hasWaiter(run: runID.rawValue, id: request.id))
+            }
+        }
+        _ = try await access.answer(run: runID, id: request.id, answer: .session)
+        #expect(waitingDuringAdd.all == [true])
+        #expect(await task.value == true)
+    }
+
+    /// Security negative test: a rule that could not be added answers the agent `denied` and
+    /// writes the event of a deny.
+    @Test func aFailedRuleGivesTheAgentDenyAndAnEvent() async throws {
+        let world = World()
+        world.rules.failAdds.withLock { $0 = true }
+        let access = world.access
+        let task = Task {
+            await access.askForAgent(run: runID, AgentAccessRequestTests.asked("api.example.com"))
+        }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        await #expect(throws: AviaryError.self) {
+            _ = try await access.answer(run: runID, id: request.id, answer: .session)
+        }
+        #expect(await task.value == false)
+        #expect(world.steps == ["raised", "answered:deny"])
+        #expect(await access.open(run: runID).isEmpty)
+    }
+
+    /// Security negative test: an answer that adds nothing (a folder today) is a deny.
+    @Test func aFolderAnswerThatAddsNothingIsDenied() async throws {
+        let world = World()
+        let access = world.access
+        let task = Task {
+            await access.askForAgent(
+                run: runID, AgentAccessRequestTests.asked("/Users/test/src", kind: .folder))
+        }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        await #expect(throws: AviaryError.self) {
+            _ = try await access.answer(run: runID, id: request.id, answer: .session)
+        }
+        #expect(await task.value == false)
+        #expect(world.rules.all.isEmpty)
+        #expect(world.steps == ["raised", "answered:deny"])
+    }
+
+    /// A refusal recorded before the rule reached the gateway, and the agent asking again,
+    /// raise no second dialog right after `allowed`.
+    @Test func aRetryRightAfterAllowedRaisesNoSecondDialog() async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com", port: 443))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .session)
+        #expect(await world.raise("api.example.com", port: 443) == nil)
+        #expect(await world.raise("api.example.com") == nil)
+        let access = world.access
+        let answered = Collected<Bool>()
+        let ask = Task {
+            let allowed = await access.askForAgent(
+                run: runID, AgentAccessRequestTests.asked("api.example.com"))
+            answered.append(allowed)
+        }
+        while answered.all.isEmpty, await access.open(run: runID).isEmpty { await Task.yield() }
+        #expect(await access.open(run: runID).isEmpty)
+        // A dialog that was raised anyway is ended, so the test fails instead of waiting.
+        if answered.all.isEmpty { await access.runEnded(runID) }
+        await ask.value
+        #expect(answered.all == [true])
+        #expect(world.rules.all.count == 1)
+        #expect(world.steps == ["raised", "answered:session"])
+    }
+
+    // MARK: Review N5: the removal of a once rule
+
+    @Test func aOnceRemovalThatFailsIsTriedAgain() async throws {
+        let world = World()
+        world.rules.failRemovals.withLock { $0 = 1 }
+        let request = try #require(await world.raise("api.example.com"))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        guard case .addForRun(let rule)? = world.rules.all.first else {
+            Issue.record("no rule")
+            return
+        }
+        let removal = try #require(
+            world.access.answers.removal(run: runID.rawValue, ruleId: rule.id))
+        await world.clock.waitForSleepers(1)
+        world.clock.advance(by: AccessRule.onceLimit)
+        // Without a retry the removal ends here; with one, it sleeps until the next try.
+        let ended = Collected<Bool>()
+        Task {
+            await removal.value
+            ended.append(true)
+        }
+        while world.clock.sleeping == 0, ended.all.isEmpty { await Task.yield() }
+        #expect(world.clock.sleeping == 1)
+        #expect(world.rules.all == [.addForRun(rule)])
+        world.clock.advance(by: AccessRule.removeRetryDelay)
+        await removal.value
+        #expect(world.rules.all == [.addForRun(rule), .remove(rule.id)])
+    }
+
+    @Test func anAnswerAppliedAfterTheRunsEndSchedulesNoRemoval() async throws {
+        let world = World()
+        let request = try #require(await world.raise("api.example.com"))
+        world.access.answers.runEnded(runID.rawValue)
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .once)
+        guard case .addForRun(let rule)? = world.rules.all.first else {
+            Issue.record("no rule")
+            return
+        }
+        #expect(world.access.answers.removal(run: runID.rawValue, ruleId: rule.id) == nil)
+        #expect(world.clock.sleeping == 0)
+    }
+
+    @Test func overTheBoundOneDropEventIsWritten() async {
+        let world = World()
+        for index in 0..<(AccessRequests.maxOpenPerRun + 5) {
+            _ = await world.raise("h\(index).example.com")
+        }
+        #expect(world.steps.filter { $0 == "dropped" }.count == 1)
+        #expect(world.steps.filter { $0 == "raised" }.count == AccessRequests.maxOpenPerRun)
+    }
+
+    // MARK: The record sink: which records raise
+
+    private final class SinkFixture: Sendable {
+        let home: URL
+        let database: AviaryDatabase
+        let sink: RecordSink
+        let calls = Collected<String>()
+
+        init() throws {
+            home = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aviary-access-sink-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            database = try AviaryDatabase(folder: DataFolder.open(home: home))
+            sink = RecordSink(database: database, log: { _ in })
+            let calls = calls
+            sink.setRefusedHost { run, host, port, plain in
+                calls.append(
+                    "\(run.rawValue == runID.rawValue)|\(host)|\(port.map(String.init) ?? "-")|\(plain)"
+                )
+            }
+            sink.bind(vm: "vm-1", run: runID)
+        }
+
+        func remove() async {
+            await sink.unbind(vm: "vm-1")
+            try? await database.close()
+            try? FileManager.default.removeItem(at: home)
+        }
+
+        func send(_ helper: GatewayHelper, _ message: GatewayRecordMessage) {
+            sink.receive(vm: "vm-1", record: GatewayRecord(helper: helper, message: message))
+        }
+    }
+
+    private static func connection(
+        _ id: UInt64, protocol networkProtocol: String, name: String = "api.example.com",
+        port: Int = 443, status: String = "completed", reason: String = ""
+    ) -> GatewayConnection {
+        GatewayConnection(
+            id: id, startTs: 1, endTs: 2, networkProtocol: networkProtocol, visibility: "blocked",
+            name: name, address: "198.18.0.5", port: port, sni: "", alpn: "", bytesUp: 0,
+            bytesDown: 0, packetsUp: 0, packetsDown: 0, status: status, ruleId: "",
+            reason: reason)
+    }
+
+    private static func exchange(
+        connection: UInt64, host: String = "api.example.com", decision: String = "blocked",
+        reason: String = "no rule matches"
+    ) -> GatewayExchange {
+        GatewayExchange(
+            id: 1, connectionId: connection, ts: 1, method: "GET", host: host, path: "/x",
+            status: 403, bytesUp: 0, bytesDown: 0, durationMs: 1, ruleId: "",
+            decision: decision, reason: reason)
+    }
+
+    @Test func aBlockedRequestRaisesWithThePortAndSchemeOfItsConnection() async throws {
+        let f = try SinkFixture()
+        f.send(.proxy, .exchange(Self.exchange(connection: 5)))
+        #expect(f.calls.all.isEmpty)
+        f.send(.proxy, .connection(Self.connection(5, protocol: "https")))
+        f.send(.proxy, .exchange(Self.exchange(connection: 6, host: "plain.example.com")))
+        f.send(.proxy, .connection(Self.connection(6, protocol: "http", port: 80)))
+        await f.remove()
+        #expect(
+            f.calls.all == ["true|api.example.com|443|false", "true|plain.example.com|80|true"])
+    }
+
+    @Test func aRefusedNameRaisesWithoutAPort() async throws {
+        let f = try SinkFixture()
+        f.send(
+            .netstack,
+            .connection(
+                Self.connection(
+                    1, protocol: "dns", port: 53, status: "refused",
+                    reason: "name refused by the host rules")))
+        await f.remove()
+        #expect(f.calls.all == ["true|api.example.com|-|false"])
+    }
+
+    /// Security negative test: no other record raises a request.
+    @Test func recordsOfOtherReasonsRaiseNothing() async throws {
+        let f = try SinkFixture()
+        // A request blocked for another reason, and an allowed one.
+        f.send(
+            .proxy,
+            .exchange(Self.exchange(connection: 1, reason: "always-blocked by run.network.deny")))
+        f.send(.proxy, .connection(Self.connection(1, protocol: "https")))
+        f.send(.proxy, .exchange(Self.exchange(connection: 2, decision: "allowed", reason: "")))
+        f.send(.proxy, .connection(Self.connection(2, protocol: "https")))
+        // "no rule matches" from a helper other than the proxy.
+        f.send(.injector, .exchange(Self.exchange(connection: 3)))
+        f.send(.injector, .connection(Self.connection(3, protocol: "https")))
+        // A refused name for another reason, a name refused by the proxy's helper, an empty name.
+        f.send(
+            .netstack,
+            .connection(
+                Self.connection(
+                    4, protocol: "dns", status: "refused", reason: "blocked by the network mode")))
+        f.send(
+            .proxy,
+            .connection(
+                Self.connection(
+                    5, protocol: "dns", status: "refused",
+                    reason: "name refused by the host rules")))
+        f.send(
+            .netstack,
+            .connection(
+                Self.connection(
+                    6, protocol: "dns", name: "", status: "refused",
+                    reason: "name refused by the host rules")))
+        // A blocked TCP stream with the same reason text is not a DNS refusal.
+        f.send(
+            .netstack,
+            .connection(
+                Self.connection(
+                    7, protocol: "tcp", status: "refused", reason: "name refused by the host rules"
+                )))
+        await f.remove()
+        #expect(f.calls.all.isEmpty)
+    }
+
+    @Test func anUnboundVMRaisesNothing() async throws {
+        let f = try SinkFixture()
+        await f.sink.unbind(vm: "vm-1")
+        f.send(.proxy, .exchange(Self.exchange(connection: 5)))
+        f.send(.proxy, .connection(Self.connection(5, protocol: "https")))
+        await f.remove()
+        #expect(f.calls.all.isEmpty)
+    }
+}
+
+/// Next version plan, C6: the agent's own request (`accessRequest` from the guest) through the
+/// live book. The answer the guest gets is true only for once, session and project.
+@Suite struct AgentAccessRequestTests {
+    static func asked(
+        _ target: String, kind: AccessRequestKind = .host, port: Int = 0,
+        reason: String = "need the docs"
+    ) -> GuestAccessRequest {
+        GuestAccessRequest(id: "guest-1", kind: kind, target: target, port: port, reason: reason)
+    }
+
+    /// Starts the ask, waits until the book holds it open, and returns the task and request.
+    private func open(_ world: World, _ asked: GuestAccessRequest) async throws
+        -> (Task<Bool, Never>, AccessRequest)
+    {
+        let access = world.access
+        let task = Task { await access.askForAgent(run: runID, asked) }
+        while await access.open(run: runID).isEmpty { await Task.yield() }
+        let request = try #require(await access.open(run: runID).first)
+        return (task, request)
+    }
+
+    @Test(arguments: [AccessAnswer.once, .session, .project])
+    func anAgentRequestIsAllowedAfterTheAnswer(_ answer: AccessAnswer) async throws {
+        let world = World()
+        let (task, request) = try await open(world, Self.asked("API.example.com", port: 8443))
+        #expect(request.source == .agent)
+        #expect(request.target == "api.example.com" && request.port == 8443)
+        #expect(request.reason == "need the docs")
+        // The book's id is made by the host, never the guest's.
+        #expect(request.id != "guest-1")
+        _ = try await world.access.answer(run: runID, id: request.id, answer: answer)
+        #expect(await task.value == true)
+        #expect(world.steps == ["raised", "answered:\(answer.rawValue)"])
+    }
+
+    @Test func theReasonIsCleaned() async throws {
+        let world = World()
+        let (task, request) = try await open(world, Self.asked("a.example.com", reason: "  x  "))
+        #expect(request.reason == AccessRequest.cleanReason("  x  "))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        _ = await task.value
+    }
+
+    // MARK: Negative tests
+
+    /// Security negative test: a deny answers false and adds no rule.
+    @Test func anAgentRequestIsDeniedAfterDeny() async throws {
+        let world = World()
+        let (task, request) = try await open(world, Self.asked("api.example.com"))
+        _ = try await world.access.answer(run: runID, id: request.id, answer: .deny)
+        #expect(await task.value == false)
+        #expect(world.rules.all.isEmpty)
+        // The target is not asked again in this run (R-C4).
+        #expect(await world.access.askForAgent(run: runID, Self.asked("api.example.com")) == false)
+        #expect(await world.access.open(run: runID).isEmpty)
+    }
+
+    /// Security negative test: no answer in 120 seconds on the clock is a deny (R-C5).
+    @Test func anAgentRequestIsDeniedOnExpiry() async throws {
+        let world = World()
+        let (task, _) = try await open(world, Self.asked("api.example.com"))
+        await world.clock.waitForSleepers(1)
+        world.clock.advance(by: .seconds(119))
+        await Task.yield()
+        #expect(await world.access.open(run: runID).count == 1)
+        world.clock.advance(by: .seconds(1))
+        #expect(await task.value == false)
+        #expect(world.rules.all.isEmpty)
+        while !world.steps.contains("expired") { await Task.yield() }
+    }
+
+    /// Security negative test: a deny-listed host is answered false at once, never shown.
+    @Test(arguments: ["example.com", "api.example.com"])
+    func aDenyListedHostIsDeniedWithoutADialog(host: String) async {
+        let world = World(deny: ["example.com"])
+        #expect(await world.access.askForAgent(run: runID, Self.asked(host)) == false)
+        #expect(await world.access.open(run: runID).isEmpty)
+        #expect(world.steps.isEmpty)
+    }
+
+    /// Security negative test: a target that is not one plain host, the reserved name, a
+    /// forbidden folder, the blocked mode and a run that is not Running are all denied unasked.
+    @Test func whatMayNeverBeAskedIsDeniedUnasked() async {
+        for (world, asked) in [
+            (World(), Self.asked("*.example.com")),
+            (World(), Self.asked("example.com/path")),
+            (World(), Self.asked("mac.aviary.internal")),
+            (World(), Self.asked("/Users/test/.aviary", kind: .folder)),
+            (World(mode: .blocked), Self.asked("api.example.com")),
+            (World(running: false), Self.asked("api.example.com")),
+        ] {
+            #expect(await world.access.askForAgent(run: runID, asked) == false, "\(asked.target)")
+            #expect(await world.access.open(run: runID).isEmpty)
+            #expect(world.steps.isEmpty)
+        }
+    }
+}

@@ -260,6 +260,12 @@ func FuzzControl(f *testing.F) {
 		`{"type":"status","state":"a\u0000"}`, `{"type":"status","state":"\ud800"}`,
 		`{"type":"heartbeat","sequence":-0,"time":0}`, `[[[[[[[[[]]]]]]]]]`, "\ufeff{}",
 		`{"type":"ack","sequence":9007199254740992}`, `{"type":"ready","type":"ready"}`,
+		`{"type":"accessRequest","id":"0123456789abcdef0123456789abcdef","kind":"host","target":"example.com","port":443,"reason":"docs"}`,
+		`{"type":"accessRequest","id":"a","kind":"folder","target":"/home/agent/x","port":0,"reason":""}`,
+		`{"type":"accessRequest","id":"a","kind":"host","target":"a\u0000b","port":0,"reason":""}`,
+		`{"type":"accessRequest","id":"a","kind":"host","target":"a\nb","port":65536,"reason":"\u2028"}`,
+		`{"type":"accessAnswer","id":"0123456789abcdef0123456789abcdef","allowed":true}`,
+		`{"type":"accessAnswer","id":"a","allowed":false}`, `{"type":"accessAnswer","id":"a b","allowed":1}`,
 	} {
 		f.Add([]byte(s))
 	}
@@ -297,6 +303,33 @@ func FuzzControl(f *testing.F) {
 			if _, err := MarshalFrame(m); err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
+		}
+	})
+}
+
+// FuzzAccessLine runs the reader of the access socket's line on any input:
+// an error or a line whose every field is within its bounds, never a panic.
+func FuzzAccessLine(f *testing.F) {
+	for _, s := range []string{
+		`{"kind":"host","target":"example.com","port":443,"reason":"docs"}`,
+		`{"kind":"folder","target":"/home/agent/data"}`, `{"kind":"port","target":"localhost","port":8080}`,
+		`{"kind":"host","target":"a\u0000b"}`, `{"kind":"host","target":"a\nb"}`,
+		`{"kind":"host","target":"a","target":"b"}`, `{"kind":"host","target":"a","reason":"\u0085\ud800"}`,
+		`{"kind":"nope","target":"a"}`, `{"kind":"host","target":"a","port":-1}`, `[]`, `{`,
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, line []byte) {
+		a, err := DecodeAccessLine(line)
+		if err != nil {
+			return
+		}
+		if !json.Valid(line) {
+			t.Fatalf("accepted what encoding/json calls invalid: %q", line)
+		}
+		m := AccessRequest{ID: "a", Kind: a.Kind, Target: a.Target, Port: a.Port, Reason: a.Reason}
+		if err := m.Validate(); err != nil {
+			t.Fatalf("an accepted line makes an invalid frame: %v", err)
 		}
 	})
 }

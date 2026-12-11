@@ -395,6 +395,53 @@ enum LiveServeServices {
         standby.setApplyGate(changes.applyGate)
         standby.listen(to: live.sink)
 
+        let allow = LiveAllowRules(
+            store: store, root: setup.configRoot, gateways: runGateways, database: database,
+            log: { [log = setup.log] line in log.write(line) },
+            agentOptions: { id in
+                (try? resources.definition(id))?.modelOptions ?? .none
+            },
+            agentSignInWays: { id in
+                (try? resources.definition(id)).map {
+                    RunSignIn.wayIds(RunAgentCredential.from($0))
+                } ?? []
+            },
+            agentHookSets: { id in
+                (try? resources.definition(id))?.context?.hookSets ?? []
+            })
+
+        // Next version plan, task C3: the one request book of the daemon. A run's facts are read
+        // from its frozen configuration and its live network mode; a run that is not Running
+        // with a gateway raises nothing and can't be answered with a rule.
+        let accessForbidden = ForbiddenFolders(
+            homeFolder: setup.homeDirectory, configRoot: setup.configRoot.path,
+            dataFolder: setup.folder.root.path)
+        let accessReader = StoredRunReader(database: database)
+        let access = LiveAccessRequests(
+            rules: allow,
+            facts: { id in
+                guard let run = try? await accessReader.get(id), run.state == .running,
+                    runGateways.livePolicy(run: id) != nil
+                else { return nil }
+                let mode = await allow.networkMode(run: run)
+                return (run, AccessRule.facts(run: run, mode: mode, forbidden: accessForbidden))
+            },
+            events: AccessEvents(
+                store: { event in
+                    do {
+                        _ = try await database.write { try $0.appendEvent(event) }
+                    } catch {
+                        AccessEvents.systemLine(
+                            "the event of run \(event.runId.rawValue) was not written")
+                    }
+                },
+                line: AccessEvents.systemLine))
+        live.sink.setRefusedHost { run, host, port, _ in
+            // The port holds the scheme (`AccessRule.rule`); the plain mark adds nothing. The
+            // gate decides in memory before any task or database read (review S3).
+            access.offerRefused(run: run, host: host, port: port)
+        }
+
         // E70: the share watcher of each run records the versions of its files.
         let history = FileHistoryService(
             data: setup.folder, database: database, helper: diffHelper,
@@ -433,7 +480,8 @@ enum LiveServeServices {
             // Plan ruling T16, C-16: notes about the agent's state go to the daemon log.
             log: { [log = setup.log] line in log.write(line) },
             checkpoints: checkpoints, history: history,
-            cleanup: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder))
+            cleanup: AccessEndAtRunEnd(
+                inner: BaseRetentionAtRunEnd(inner: changes, base: baseBuilder), access: access))
 
         var standbyParts = parts
         standbyParts.standby = standby
@@ -463,6 +511,10 @@ enum LiveServeServices {
                 database: database, reader: offerReader, proposals: offerProposals,
                 places: (try? resources.definition(agentId)).map(MemoryAgentPlaces.from),
                 runId: runId, projectId: projectId, agentId: agentId)
+        }
+        // Next version plan, task C6: the agent's own access requests go to the one book.
+        standbyParts.accessAsk = { run, request in
+            await access.askForAgent(run: run, request)
         }
         let coordinator = RunCoordinator(parts: standbyParts)
 
@@ -494,21 +546,6 @@ enum LiveServeServices {
         watches.start()
 
         await cleanCredentials(credentials, setup: setup)
-
-        let allow = LiveAllowRules(
-            store: store, root: setup.configRoot, gateways: runGateways, database: database,
-            log: { [log = setup.log] line in log.write(line) },
-            agentOptions: { id in
-                (try? resources.definition(id))?.modelOptions ?? .none
-            },
-            agentSignInWays: { id in
-                (try? resources.definition(id)).map {
-                    RunSignIn.wayIds(RunAgentCredential.from($0))
-                } ?? []
-            },
-            agentHookSets: { id in
-                (try? resources.definition(id))?.context?.hookSets ?? []
-            })
 
         let mcp = LiveMcpServers(
             store: store, root: setup.configRoot, homeDirectory: setup.homeDirectory,
@@ -615,6 +652,8 @@ enum LiveServeServices {
                 await live.close()
             })
         services.goldenImages = goldenImages
+        // Task C3: task C6 reaches the book as `(services.accessRequests as? LiveAccessRequests)`.
+        services.accessRequests = access
         // Design C72. Spec is silent: the overview lists the bundled agents only.
         services.memory = LiveMemory(
             database: database, dataRoot: memoryRoot, agentIds: V1Defaults.bundledAgentIDs,
@@ -731,7 +770,7 @@ struct StoredCredentials: CredentialManaging {
 /// refused rule, a run that is not Running and a failed push leave the file unchanged. Only a
 /// save that fails after the push leaves the rule in force for this run but not saved, and the
 /// error says so.
-struct LiveAllowRules: AllowRuleAdding {
+struct LiveAllowRules: AllowRuleAdding, AccessRuleActing {
     let store: ConfigStore
     let root: ConfigRoot
     let gateways: any RunGatewayPushing
@@ -766,6 +805,16 @@ struct LiveAllowRules: AllowRuleAdding {
         await gate.acquire()
         defer { gate.release() }
         return try await removeLocked(ruleId: ruleId, run: run)
+    }
+
+    /// The path of `add` for this run only (task C3, answers `once` and `session`): the rule is
+    /// pushed to the run's gateway and the event written; the project file is not touched. The
+    /// caller has made the rule with `AccessRule.rule`.
+    func addForRun(_ rule: GatewayRule, run: Run) async throws(AviaryError) {
+        await gate.acquire()
+        defer { gate.release() }
+        try await gateways.push(allowRule: rule, run: run.id)
+        await writeRuleEvent(run: run.id, note: "rule-added", ruleId: rule.id, host: rule.host)
     }
 
     private func addLocked(_ rule: GatewayRule, written: ConfigRule, run: Run)

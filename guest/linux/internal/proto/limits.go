@@ -46,8 +46,10 @@ const (
 // list is not empty. Protocol 7 adds the image session: configureSession,
 // and sessionCleaned as the answer to cleanImage in a session (premium plan
 // E, section 1.11). Protocol 8 adds permissionMode, the agent's permission mode
-// as a hook reported it (first test fixes plan, point 8, task P2).
-const ProtocolNumber = 8
+// as a hook reported it (first test fixes plan, point 8, task P2). Protocol 9
+// adds accessRequest and accessAnswer: the agent asks the person for access
+// with aviary-request (next version plan, task C5).
+const ProtocolNumber = 9
 
 // Length and range limits of the guest protocol (spec 7.7: strict schema).
 //
@@ -190,4 +192,21 @@ const (
 	// ContextDataBytes limits data in contextData, before base64: the start
 	// of the file (ruling S7).
 	ContextDataBytes = 256 * 1024
+
+	// The access requests of aviary-request (next version plan, task C5).
+	// Spec is silent: every number but AccessInputBytes and
+	// AccessReasonBytes, which are the plan's. They are not in the shared
+	// limits fixture: the host checks the same bounds again.
+	//
+	// AccessInputBytes limits the one line a client writes to the access
+	// socket, without its line feed.
+	AccessInputBytes = 2_048
+	// AccessTargetBytes limits target in accessRequest: a host name, a port
+	// or a folder path.
+	AccessTargetBytes = 1_024
+	// AccessReasonBytes limits reason in accessRequest after it is cleaned
+	// (rule R-C2: cut to 500 bytes of valid UTF-8).
+	AccessReasonBytes = 500
+	// AccessPortMax bounds port in accessRequest; 0 means no port.
+	AccessPortMax int64 = 65_535
 )

@@ -1247,7 +1247,7 @@ public actor GuestChannels {
             heartbeat.record(beat, now: now)
             markResponding()
         case .ready, .status, .stepResult, .manifest, .agentExited, .flushed, .contextListed,
-            .contextData, .sessionCleaned, .permissionMode:
+            .contextData, .sessionCleaned, .permissionMode, .accessRequest:
             // `sessionCleaned` is the answer of an image session, which is not a run VM.
             if kind == .run, case .sessionCleaned = message {
                 throw Self.refusal(.control, "\(message.typeName) from a run VM")
@@ -1260,6 +1260,13 @@ public actor GuestChannels {
                 throw Self.refusal(
                     .control, "\(message.typeName) from a guest of an older protocol")
             }
+            // C6: `accessRequest` exists from protocol 9 on, likewise.
+            if case .accessRequest = message,
+                (lastHello?.protocolNumber ?? 0) < GuestProtocol.firstAccessRequestProtocol
+            {
+                throw Self.refusal(
+                    .control, "\(message.typeName) from a guest of an older protocol")
+            }
             // `agentExited`, `flushed` and the context answers are answers of a run VM. A
             // build VM has no agent, no checkpoint and no context entries. A run VM's context
             // answers are numbered like every answer and go to `inbound`, where the run's
@@ -1267,7 +1274,8 @@ public actor GuestChannels {
             // to no pending request.
             if kind != .run {
                 switch message {
-                case .agentExited, .flushed, .contextListed, .contextData, .permissionMode:
+                case .agentExited, .flushed, .contextListed, .contextData, .permissionMode,
+                    .accessRequest:
                     throw Self.refusal(.control, "\(message.typeName) from a build VM")
                 default: break
                 }

@@ -38,9 +38,11 @@ public enum GuestProtocol {
     /// premium plan E, section 1.11); a guest of protocol 6 has no image session. Protocol 8
     /// adds `permissionMode`, the agent's permission mode as a hook reported it (amendment
     /// C66, tier 2); a guest of protocol 6 or 7 sends none and gets no `report-mode` hook, so
-    /// the panel keeps its tier 1 wording. Guests of protocol 6, 7 and 8 are accepted
-    /// (`oldestAccepted`).
-    public static let current = 8
+    /// the panel keeps its tier 1 wording. Protocol 9 adds `accessRequest` (guest to host) and
+    /// `accessAnswer` (host to guest): the agent asks the person for access with
+    /// `aviary-request` (next version plan, C5 and C6); a guest of protocol 8 or older never sends
+    /// the request. Guests of protocol 6 to 9 are accepted (`oldestAccepted`).
+    public static let current = 9
 
     /// The oldest guest protocol this build accepts. B13 accepts the current protocol and the
     /// previous one; protocol 8 only adds a message the guest sends unasked, so a guest of
@@ -49,6 +51,9 @@ public enum GuestProtocol {
 
     /// The first protocol with `permissionMode` and the `report-mode` hook (amendment C66).
     public static let firstPermissionModeProtocol = 8
+
+    /// The first protocol with `accessRequest`, `accessAnswer` and `aviary-request` (C6).
+    public static let firstAccessRequestProtocol = 9
 
     /// The first protocol with the image session (premium plan E, section 1.11).
     public static let firstImageSessionProtocol = 7
@@ -206,6 +211,17 @@ public enum GuestLimits {
     public static let privilegeFaultBytes = 512
     /// `idleSeconds` in `configureSession`: one minute to one day.
     public static let sessionIdleSeconds: ClosedRange<Int> = 60...86_400
+
+    // Access requests (next version plan, C5 and C6). They mirror `AccessTargetBytes`,
+    // `AccessReasonBytes` and `AccessPortMax` of `guest/linux/internal/proto/limits.go`; like
+    // there, they are not in the shared limits fixture.
+
+    /// `target` in `accessRequest`: a host name, a port or a folder path.
+    public static let accessTargetBytes = 1_024
+    /// `reason` in `accessRequest`, already cleaned by the guest (rule R-C2).
+    public static let accessReasonBytes = 500
+    /// `port` in `accessRequest`; 0 means no port.
+    public static let accessPort: ClosedRange<Int> = 0...65_535
 
     // Run VMs (M2a). Spec is silent: every number below.
     //
@@ -455,6 +471,9 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
     /// Guest protocol 8: the agent's permission mode, unasked, when it changed. Only a value
     /// of `AgentLiveMode` decodes; any other is refused.
     case permissionMode(AgentLiveMode)
+    /// Guest protocol 9: the agent asks the person for access (`aviary-request`). Untrusted:
+    /// every field is a claim of the agent's process and the host checks it again.
+    case accessRequest(GuestAccessRequest)
 
     /// The value of the `type` member.
     public var typeName: String {
@@ -471,6 +490,7 @@ public enum GuestControlMessage: Sendable, Equatable, Hashable {
         case .contextListed: "contextListed"
         case .contextData: "contextData"
         case .permissionMode: "permissionMode"
+        case .accessRequest: "accessRequest"
         }
     }
 }
@@ -533,6 +553,29 @@ public struct ContextData: Sendable, Equatable, Hashable {
         self.size = size
         self.data = data
         self.truncated = truncated
+    }
+}
+
+/// `accessRequest`, guest protocol 9: the agent asks for access with `aviary-request`. It comes
+/// from the untrusted guest: the decode refuses anything over a limit.
+public struct GuestAccessRequest: Sendable, Equatable, Hashable {
+    /// Made by the guest, echoed in `accessAnswer`: an identifier of at most
+    /// `GuestLimits.identifierBytes`.
+    public var id: String
+    public var kind: AccessRequestKind
+    /// One line of at most `GuestLimits.accessTargetBytes`.
+    public var target: String
+    /// 0 to 65,535; 0 means none.
+    public var port: Int
+    /// The agent's text, at most `GuestLimits.accessReasonBytes`; may be empty.
+    public var reason: String
+
+    public init(id: String, kind: AccessRequestKind, target: String, port: Int, reason: String) {
+        self.id = id
+        self.kind = kind
+        self.target = target
+        self.port = port
+        self.reason = reason
     }
 }
 
@@ -941,11 +984,14 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
     case contextList(ContextList)
     case contextRead(ContextRead)
     case configureSession(ConfigureSession)
+    /// Guest protocol 9: the answer to the `accessRequest` with `id`.
+    case accessAnswer(GuestAccessAnswer)
 
     /// The value of the `type` member.
     public var typeName: String {
         switch self {
         case .configureSession: "configureSession"
+        case .accessAnswer: "accessAnswer"
         case .configureBuild: "configureBuild"
         case .provisionStep: "provisionStep"
         case .collectManifest: "collectManifest"
@@ -958,6 +1004,18 @@ public enum HostControlMessage: Sendable, Equatable, Hashable {
         case .contextList: "contextList"
         case .contextRead: "contextRead"
         }
+    }
+}
+
+/// `accessAnswer`, guest protocol 9: the host's answer to an `accessRequest`. `allowed` is true
+/// only when the person answered once, session or project.
+public struct GuestAccessAnswer: Sendable, Equatable, Hashable {
+    public var id: String
+    public var allowed: Bool
+
+    public init(id: String, allowed: Bool) {
+        self.id = id
+        self.allowed = allowed
     }
 }
 
@@ -1126,6 +1184,14 @@ extension GuestControlMessage: GuestWireMessage {
         case "permissionMode":
             let f = try WireFields(members, type, keys: ["mode"])
             message = .permissionMode(try f.choice("mode", AgentLiveMode.self))
+        case "accessRequest":
+            let f = try WireFields(
+                members, type, keys: ["id", "kind", "target", "port", "reason"])
+            message = .accessRequest(
+                GuestAccessRequest(
+                    id: try f.string("id"), kind: try f.choice("kind", AccessRequestKind.self),
+                    target: try f.string("target"), port: try f.integer("port"),
+                    reason: try f.string("reason")))
         case "flushed":
             let f = try WireFields(members, type, keys: ["token", "frozen", "synced"])
             message = .flushed(
@@ -1215,6 +1281,12 @@ extension GuestControlMessage: GuestWireMessage {
             members["signal"] = WireJSON.integer(exited.signal)
         case .permissionMode(let mode):
             members["mode"] = .string(mode.rawValue)
+        case .accessRequest(let request):
+            members["id"] = .string(request.id)
+            members["kind"] = .string(request.kind.rawValue)
+            members["target"] = .string(request.target)
+            members["port"] = WireJSON.integer(request.port)
+            members["reason"] = .string(request.reason)
         case .flushed(let flushed):
             members["token"] = .string(flushed.token)
             members["frozen"] = WireJSON.integer(flushed.frozen)
@@ -1289,6 +1361,14 @@ extension GuestControlMessage: GuestWireMessage {
         case .permissionMode:
             // The enum holds only known values.
             break
+        case .accessRequest(let request):
+            try check.string(request.id, "id", .identifier, GuestLimits.identifierBytes)
+            try check.string(
+                request.target, "target", .singleLine, GuestLimits.accessTargetBytes)
+            try check.integer(request.port, "port", GuestLimits.accessPort)
+            try check.string(
+                request.reason, "reason", .singleLine, GuestLimits.accessReasonBytes,
+                allowEmpty: true)
         case .flushed(let flushed):
             try check.string(
                 flushed.token, "token", .identifier, GuestLimits.identifierBytes)
@@ -1440,6 +1520,10 @@ extension HostControlMessage: GuestWireMessage {
                     mountPath: try f.string("mountPath"),
                     caCertificate: try f.string("caCertificate"),
                     idleSeconds: try f.integer("idleSeconds")))
+        case "accessAnswer":
+            let f = try WireFields(members, type, keys: ["id", "allowed"])
+            message = .accessAnswer(
+                GuestAccessAnswer(id: try f.string("id"), allowed: try f.bool("allowed")))
         default:
             throw WireJSON.unknownType(type, context: context)
         }
@@ -1539,6 +1623,9 @@ extension HostControlMessage: GuestWireMessage {
             members["mountPath"] = .string(session.mountPath)
             members["caCertificate"] = .string(session.caCertificate)
             members["idleSeconds"] = WireJSON.integer(session.idleSeconds)
+        case .accessAnswer(let answer):
+            members["id"] = .string(answer.id)
+            members["allowed"] = .bool(answer.allowed)
         }
         return try WireJSON.encode(.object(members))
     }
@@ -1602,6 +1689,8 @@ extension HostControlMessage: GuestWireMessage {
             where ConfigureRun.overlaps(session.mountPath, root) {
                 throw GuestWireError.message(check.context, "\"mountPath\" overlaps \(root)")
             }
+        case .accessAnswer(let answer):
+            try check.string(answer.id, "id", .identifier, GuestLimits.identifierBytes)
         }
     }
 }

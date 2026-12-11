@@ -183,6 +183,9 @@ public final class RecordSink: Sendable {
         var queued: [VMID: Queued] = [:]
         var dropTotals: [VMID: [DropKey: GatewayDropCounter]] = [:]
         var captures: [VMID: CaptureJoin] = [:]
+        /// The hosts of blocked exchanges ("no rule matches") of each VM by connection, kept
+        /// until the proxy's record of the connection gives the port and the scheme (stage C).
+        var refusedExchanges: [VMID: RefusedExchanges] = [:]
         var unboundLogged: Set<VMID> = []
         var unboundFaultLines = 0
         var overflowSinceLog = 0
@@ -211,6 +214,8 @@ public final class RecordSink: Sendable {
     private let activity = Mutex<(@Sendable (VMID) -> Void)?>(nil)
     /// Called, in the order the records come, when an event of a VM begins or ends a turn (E82).
     private let turnSignal = Mutex<(@Sendable (VMID, TurnSignal) -> Void)?>(nil)
+    /// Called for a name or a request of a bound run that the host rules refused (stage C).
+    private let refusedHost = Mutex<(@Sendable (RunID, String, Int?, Bool) -> Void)?>(nil)
 
     /// What an event of the proxy says about the agent's turn (E82).
     public enum TurnSignal: Sendable, Equatable {
@@ -266,6 +271,87 @@ public final class RecordSink: Sendable {
         turnSignal.withLock { $0 = handler }
     }
 
+    /// Sets the function told of a name or a request of a bound run that the host rules refused
+    /// (next version plan, task C3), so the daemon can ask the person. It gets the run, the host
+    /// the gateway saw, the port (nil for a refused name) and whether the request was plain
+    /// HTTP. Two records call it:
+    /// - a connection record of `av-netstack` with protocol `dns`, status `refused` and the
+    ///   reason "name refused by the host rules", with its name; and
+    /// - an exchange record of `av-proxy` with decision `blocked` and the reason "no rule
+    ///   matches". Its port and scheme are on the proxy's record of the connection, which comes
+    ///   when the connection ends, so the call waits for that record.
+    /// Only the run and these values are passed, never the record. It runs on the caller of
+    /// `receive` and must return at once.
+    public func setRefusedHost(
+        _ handler: @escaping @Sendable (RunID, _ host: String, _ port: Int?, _ plain: Bool) -> Void
+    ) {
+        refusedHost.withLock { $0 = handler }
+    }
+
+    /// The reason of a name the netstack's DNS refused by the host rules.
+    static let refusedNameReason = "name refused by the host rules"
+    /// The reason of a request the proxy blocked because no rule matches it.
+    static let noRuleReason = "no rule matches"
+
+    /// The hosts of blocked exchanges of one VM, by connection id, bounded.
+    struct RefusedExchanges: Sendable {
+        /// The most connections kept per VM; the oldest goes first.
+        static let maxConnections = 64
+        /// The most hosts kept per connection.
+        static let maxHostsPerConnection = 4
+
+        private(set) var order: [UInt64] = []
+        private(set) var hosts: [UInt64: [String]] = [:]
+
+        mutating func add(connection: UInt64, host: String) {
+            if var list = hosts[connection] {
+                guard !list.contains(host), list.count < Self.maxHostsPerConnection else { return }
+                list.append(host)
+                hosts[connection] = list
+                return
+            }
+            if order.count >= Self.maxConnections {
+                hosts[order.removeFirst()] = nil
+            }
+            order.append(connection)
+            hosts[connection] = [host]
+        }
+
+        mutating func take(connection: UInt64) -> [String] {
+            guard let list = hosts.removeValue(forKey: connection) else { return [] }
+            order.removeAll { $0 == connection }
+            return list
+        }
+    }
+
+    /// What `record` of a bound VM says for `setRefusedHost`: the calls to make now, each a host,
+    /// a port and the plain mark. Kept state is in `pending`.
+    static func refusals(
+        _ record: GatewayRecord, pending: inout RefusedExchanges
+    ) -> [(host: String, port: Int?, plain: Bool)] {
+        switch (record.helper, record.message) {
+        case (.netstack, .connection(let c)):
+            guard c.networkProtocol == "dns", c.status == "refused",
+                c.reason == refusedNameReason, !c.name.isEmpty
+            else { return [] }
+            return [(c.name, nil, false)]
+        case (.proxy, .exchange(let e)):
+            if e.decision == "blocked", e.reason == noRuleReason, !e.host.isEmpty {
+                pending.add(connection: e.connectionId, host: e.host)
+            }
+            return []
+        case (.proxy, .connection(let c)):
+            let hosts = pending.take(connection: c.id)
+            guard !hosts.isEmpty, (1...65_535).contains(c.port),
+                c.networkProtocol == "http" || c.networkProtocol == "https"
+            else { return [] }
+            let plain = c.networkProtocol == "http"
+            return hosts.map { ($0, c.port, plain) }
+        default:
+            return []
+        }
+    }
+
     /// The turn signal of `event`, nil for an event that is neither.
     static func turnSignal(of event: GatewayEvent) -> TurnSignal? {
         if !turnEnds(in: [event]).isEmpty { return .ended }
@@ -293,6 +379,7 @@ public final class RecordSink: Sendable {
             if s.bindings[vm] != run {
                 s.dropTotals[vm] = nil
                 s.captures[vm]?.clear()
+                s.refusedExchanges[vm] = nil
             }
             s.bindings[vm] = run
             s.unboundLogged.remove(vm)
@@ -307,6 +394,7 @@ public final class RecordSink: Sendable {
             s.dropTotals[vm] = nil
             // Captures of a run that ends are dropped (E25). Exchanges already taken are written.
             s.captures[vm]?.clear()
+            s.refusedExchanges[vm] = nil
         }
         await flush()
     }
@@ -326,6 +414,7 @@ public final class RecordSink: Sendable {
             turnSignal.withLock { $0 }?(vm, signal)
         }
         var lines: [String] = []
+        var refused: (run: RunID, list: [(host: String, port: Int?, plain: Bool)])?
         let next: Next = state.withLock { s in
             guard let run = s.bindings[vm] else {
                 s.counters.unbound += 1
@@ -345,6 +434,9 @@ public final class RecordSink: Sendable {
                 }
                 return .nothing
             }
+            // Stage C: a refused name or request of a bound run may become an access request.
+            let found = Self.refusals(record, pending: &s.refusedExchanges[vm, default: .init()])
+            if !found.isEmpty { refused = (run, found) }
             // Logging plan: a refused connection or a blocked request of a run is one line in
             // the system log too, with the host and the reason, never a path or a header.
             if let fault = Self.faultLine(record.message) {
@@ -407,6 +499,9 @@ public final class RecordSink: Sendable {
             return s.timer == nil ? .armTimer : .nothing
         }
         for line in lines { log(line) }
+        if let refused, let handler = refusedHost.withLock({ $0 }) {
+            for item in refused.list { handler(refused.run, item.host, item.port, item.plain) }
+        }
         switch next {
         case .nothing: break
         case .flushNow: _ = startFlush()

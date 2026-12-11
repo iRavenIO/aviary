@@ -491,21 +491,25 @@ import Testing
     }
 
     @Test func protocolNumbers() throws {
-        #expect(GuestProtocol.current == 8)
+        #expect(GuestProtocol.current == 9)
         #expect(GuestProtocol.firstVolumesProtocol == 4)
         #expect(GuestProtocol.firstPortForwardProtocol == 5)
         #expect(GuestProtocol.firstSystemFilesProtocol == 6)
         #expect(GuestProtocol.firstContextFilesProtocol == 6)
         #expect(GuestProtocol.firstImageSessionProtocol == 7)
-        // Protocol 8 added permissionMode (amendment C66, tier 2); guests of protocol 6 and 7
-        // are still accepted (`oldestAccepted`), 5 and 9 are not (B13).
+        // Protocol 8 added permissionMode (amendment C66, tier 2) and protocol 9 the access
+        // requests (C6); guests of protocol 6 to 8 are still accepted (`oldestAccepted`), 5 and
+        // 10 are not (B13).
         #expect(GuestProtocol.oldestAccepted == 6)
         #expect(GuestProtocol.firstPermissionModeProtocol == 8)
+        #expect(GuestProtocol.firstAccessRequestProtocol == 9)
+        #expect(GuestProtocol.accepts(9))
         #expect(GuestProtocol.accepts(8))
         #expect(GuestProtocol.accepts(7))
         #expect(GuestProtocol.accepts(6))
         #expect(!GuestProtocol.accepts(5))
-        #expect(!GuestProtocol.accepts(9))
+        #expect(!GuestProtocol.accepts(10))
+        try GuestProtocol.check(9)
         try GuestProtocol.check(8)
         try GuestProtocol.check(7)
         try GuestProtocol.check(6)
@@ -513,7 +517,7 @@ import Testing
             try GuestProtocol.check(5)
         }
         #expect(throws: AviaryError(.invalidState, message: GuestProtocol.newerGuestMessage)) {
-            try GuestProtocol.check(9)
+            try GuestProtocol.check(10)
         }
         // With a later current number, the previous one is still accepted and older ones are not.
         try GuestProtocol.check(6, current: 7)
@@ -1014,5 +1018,88 @@ enum GuestFixtures {
         let root = HostControlMessage.configureSession(
             ConfigureSession(mountPath: "/root", caCertificate: "", idleSeconds: 7200))
         #expect(throws: AviaryError.self) { try root.payload() }
+    }
+}
+
+/// The access request frames of guest protocol 9 (next version plan, C5 and C6). The field
+/// names and limits match `guest/linux/internal/proto/control.go` and `limits.go`.
+@Suite struct GuestAccessMessageTests {
+    private func request(
+        id: String = "req-1", kind: String = "host", target: String = "api.example.com",
+        port: Int = 443, reason: String = "fetch the docs"
+    ) -> String {
+        "{\"id\":\"\(id)\",\"kind\":\"\(kind)\",\"port\":\(port),\"reason\":\"\(reason)\","
+            + "\"target\":\"\(target)\",\"type\":\"accessRequest\"}"
+    }
+
+    private func guest(_ json: String) throws -> GuestControlMessage {
+        try GuestControlMessage.decode(payload: Array(json.utf8))
+    }
+
+    private func host(_ json: String) throws -> HostControlMessage {
+        try HostControlMessage.decode(payload: Array(json.utf8))
+    }
+
+    @Test func accessRequestRoundTripsWithTheGoFieldNames() throws {
+        let message = GuestControlMessage.accessRequest(
+            GuestAccessRequest(
+                id: "req-1", kind: .host, target: "api.example.com", port: 443,
+                reason: "fetch the docs"))
+        let golden = request()
+        #expect(String(decoding: try message.payload(), as: UTF8.self) == golden)
+        #expect(try guest(golden) == message)
+        let frame = try message.frame()
+        #expect(try GuestControlMessage.decode(frame: frame) == message)
+        // No port and no reason is 0 and "".
+        let bare = GuestControlMessage.accessRequest(
+            GuestAccessRequest(id: "a", kind: .folder, target: "/data", port: 0, reason: ""))
+        #expect(try guest(String(decoding: try bare.payload(), as: UTF8.self)) == bare)
+    }
+
+    @Test func accessAnswerRoundTripsWithTheGoFieldNames() throws {
+        for allowed in [true, false] {
+            let message = HostControlMessage.accessAnswer(
+                GuestAccessAnswer(id: "req-1", allowed: allowed))
+            let golden = "{\"allowed\":\(allowed),\"id\":\"req-1\",\"type\":\"accessAnswer\"}"
+            #expect(String(decoding: try message.payload(), as: UTF8.self) == golden)
+            #expect(try host(golden) == message)
+        }
+    }
+
+    /// Security negative test: the guest is run by the agent. A frame over a limit or with a
+    /// field the schema does not take is refused on decode.
+    @Test func aBadOrOversizedAccessRequestIsRefused() throws {
+        let longTarget = String(repeating: "a", count: GuestLimits.accessTargetBytes + 1)
+        let longReason = String(repeating: "r", count: GuestLimits.accessReasonBytes + 1)
+        let longId = String(repeating: "i", count: GuestLimits.identifierBytes + 1)
+        for json in [
+            request(target: longTarget),
+            request(reason: longReason),
+            request(id: longId),
+            request(id: ""),
+            request(id: "a b"),
+            request(id: "../x"),
+            request(kind: "url"),
+            request(target: ""),
+            request(target: "a\\nb"),
+            request(target: "a\\u0000b"),
+            request(reason: "two\\nlines"),
+            request(port: -1),
+            request(port: 65_536),
+            "{\"type\":\"accessRequest\",\"id\":\"a\",\"kind\":\"host\",\"target\":\"x\"}",
+            String(request().dropLast()) + ",\"extra\":1}",
+        ] {
+            #expect(throws: AviaryError.self, "\(json)") { try guest(json) }
+        }
+        // The edges are taken.
+        let edgeTarget = String(repeating: "a", count: GuestLimits.accessTargetBytes)
+        let edgeReason = String(repeating: "r", count: GuestLimits.accessReasonBytes)
+        #expect(try guest(request(target: edgeTarget, port: 65_535, reason: edgeReason)) != .ready)
+        // An answer with a bad id is not sent either.
+        let bad = HostControlMessage.accessAnswer(GuestAccessAnswer(id: "a/b", allowed: true))
+        #expect(throws: AviaryError.self) { try bad.payload() }
+        #expect(throws: AviaryError.self) {
+            try host("{\"type\":\"accessAnswer\",\"id\":\"a\",\"allowed\":1}")
+        }
     }
 }

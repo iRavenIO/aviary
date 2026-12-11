@@ -69,6 +69,13 @@ public struct RunCoordinatorParts: Sendable {
         @Sendable (_ runId: RunID, _ projectId: String, _ agentId: String) async -> [String] = {
             _, _, _ in []
         }
+    /// The agent's own access request (next version plan, C6): raised in the daemon's request
+    /// book with `source: agent`, then waited for. True only when the person answered once,
+    /// session or project; every other end (refused, dropped, denied, expired, the run not
+    /// Running) is false. The default allows nothing.
+    public var accessAsk: @Sendable (_ run: RunID, _ request: GuestAccessRequest) async -> Bool = {
+        _, _ in false
+    }
     public init(
         records: any RunRecords, projects: any RunProjectResolving,
         config: any RunConfigResolving, agents: any RunAgentCatalog, images: any RunImageSource,
@@ -228,6 +235,9 @@ public actor RunCoordinator {
     private var cleanupsStopped = false
     /// The protocol number of each run's guest, from its `hello` (H33: protocol 1 has no flush).
     private var guestProtocols: [RunID: Int] = [:]
+    /// The ids of each run's access requests (C6) that wait for their answer. An id the guest
+    /// sends again while it waits is dropped, so one id gets one answer.
+    private var accessInFlight: [RunID: Set<String>] = [:]
     /// Ruling M1: the listeners of each run's forwarded ports, and the stream that writes their
     /// states in order.
     private var portRelays: [RunID: PortRelay] = [:]
@@ -1641,6 +1651,7 @@ public actor RunCoordinator {
         failedRestores.remove(s.id)
         setAsideRestores.remove(s.id)
         guestProtocols[s.id] = nil
+        accessInFlight[s.id] = nil
         endContextReads(s.id)
         remember(
             s.id,
@@ -1976,6 +1987,10 @@ public actor RunCoordinator {
                 case .permissionMode(let mode):
                     await self.permissionModeReported(id, mode)
                     continue
+                // C6: the agent's access request is answered on its own, never as an event.
+                case .accessRequest(let request):
+                    self.accessRequested(id, request, channels: channels)
+                    continue
                 default: break
                 }
                 guard inbox.postGuest(message) else {
@@ -2180,13 +2195,20 @@ public actor RunCoordinator {
     /// The guide of the run (amendment C83), filled in from what the run knows. Nil when the
     /// agent's definition names no `guidePath`. Stage C sets `hasRequestCommand` and stage E
     /// `filesSyncFromMac`.
-    static func guide(_ s: RunSession, folders: [String] = []) -> String? {
+    ///
+    /// C6: the guide names `aviary-request` only for a guest of protocol 9 or later
+    /// (`guestProtocol`); an older guest has no such command.
+    static func guide(
+        _ s: RunSession, folders: [String] = [], guestProtocol: Int? = nil
+    ) -> String? {
         guard s.launch.guidePath != nil else { return nil }
         return AgentGuide.text(
             AgentGuide.Facts(
                 network: AgentGuide.Network(s.config.networkMode),
                 workspaceIsCopy: s.config.filesystemMode == .isolated,
-                projectPath: s.project.path, forwardedPorts: portList(s), furtherFolders: folders))
+                projectPath: s.project.path, forwardedPorts: portList(s), furtherFolders: folders,
+                hasRequestCommand: (guestProtocol ?? 0) >= GuestProtocol.firstAccessRequestProtocol
+            ))
     }
 
     /// The distinct guest ports the run forwards, as `forwardPorts` sends them.
@@ -2202,7 +2224,8 @@ public actor RunCoordinator {
         let copy = RunMemoryCopy.files(
             agentId: s.request.agentId, notebook: s.memoryNotebook, managed: managedFile(s),
             systemFiles: sendsSystemFiles(s), ownImage: RunMemoryCopy.isOwnImage(s.image?.id),
-            guide: Self.guide(s, folders: folders), guidePath: s.launch.guidePath)
+            guide: Self.guide(s, folders: folders, guestProtocol: guestProtocols[s.id]),
+            guidePath: s.launch.guidePath)
         // A run that was queued for its image gets the copy's note now.
         if !s.memoryCopyNoted, let text = copy.note {
             s.memoryCopyNoted = true
@@ -3044,6 +3067,57 @@ extension RunCoordinator {
             written < Self.maxPermissionModeEvents
             ? .permissionMode(mode) : .permissionModeUnrecorded
         try? await parts.records.recordHostNotice(id, notice)
+    }
+
+    /// The most access requests of one run (C6) that wait for their answer at once. The book
+    /// keeps at most `AccessRequests.maxOpenPerRun` open; a request over this bound is denied.
+    public static let maxAccessInFlight = 32
+
+    /// The agent's access request from the guest (C6). Untrusted: the guest is run by the
+    /// agent. The frame passed the limits of the guest protocol; the id is used only to address
+    /// the answer. A run that is not live gets `allowed: false` at once. An id that already
+    /// waits gets no second answer. Otherwise the request goes to `accessAsk` in a task of its
+    /// own, so the run's messages keep flowing while the person decides.
+    func accessRequested(
+        _ id: RunID, _ request: GuestAccessRequest, channels: any RunGuestChannels
+    ) {
+        let answerId = request.id
+        guard let s = sessions[id], s.phase < .ending else {
+            Self.sendAccessAnswer(channels, id: answerId, allowed: false)
+            return
+        }
+        var waiting = accessInFlight[id] ?? []
+        guard !waiting.contains(answerId) else {
+            parts.log("Run \(id.rawValue): an access request id came again while it waits; dropped")
+            return
+        }
+        guard waiting.count < Self.maxAccessInFlight else {
+            Self.sendAccessAnswer(channels, id: answerId, allowed: false)
+            return
+        }
+        waiting.insert(answerId)
+        accessInFlight[id] = waiting
+        let ask = parts.accessAsk
+        Task {
+            let allowed = await ask(id, request)
+            // The answer is sent before the id is freed, so a copy of the id that comes
+            // meanwhile is still dropped.
+            try? await channels.send(
+                .accessAnswer(GuestAccessAnswer(id: answerId, allowed: allowed)))
+            self.accessAnswered(id, answerId)
+        }
+    }
+
+    private func accessAnswered(_ id: RunID, _ answerId: String) {
+        accessInFlight[id]?.remove(answerId)
+    }
+
+    private static func sendAccessAnswer(
+        _ channels: any RunGuestChannels, id: String, allowed: Bool
+    ) {
+        Task {
+            try? await channels.send(.accessAnswer(GuestAccessAnswer(id: id, allowed: allowed)))
+        }
     }
 
     /// The live mode of a Running run and the mode a live set waits for. Both nil for a run

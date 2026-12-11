@@ -68,7 +68,7 @@ private final class ProtocolGuest: Sendable {
                     case .poweroff:
                         onPoweroff()
                     case .configureRun, .startAgent, .signal, .flush, .contextList, .contextRead,
-                        .configureSession:
+                        .configureSession, .accessAnswer:
                         break  // run and session messages: a build VM is never sent them
                     }
                 }

@@ -111,6 +111,13 @@ type Config struct {
 	// (modereport.go). Zero means DefaultModeRepeatGap; a negative value
 	// sends every repeat (tests).
 	ModeRepeatGap time.Duration
+	// AccessSocket is the stream socket aviary-request connects to
+	// (accessrequests.go); empty means no access requests. AccessWait and
+	// AccessReadWait override DefaultAccessWait and DefaultAccessReadWait
+	// when above zero (tests).
+	AccessSocket   string
+	AccessWait     time.Duration
+	AccessReadWait time.Duration
 }
 
 type state int
@@ -128,16 +135,18 @@ type Runner struct {
 	cfg Config
 	hub *hub
 
-	mu      sync.Mutex
-	st      state
-	conf    proto.ConfigureRun
-	onExit  func(proto.AgentExited)
-	onMode  func(proto.PermissionMode)
-	modes   *modeReports // the permission mode socket, nil when not open
-	pgid    int          // the agent's process group: its pid
-	master  *os.File
-	input   *intake       // made when the run is configured
-	waiting chan struct{} // closed when the agent has been collected
+	mu       sync.Mutex
+	st       state
+	conf     proto.ConfigureRun
+	onExit   func(proto.AgentExited)
+	onMode   func(proto.PermissionMode)
+	modes    *modeReports // the permission mode socket, nil when not open
+	onAccess func(context.Context, proto.AccessRequest) bool
+	access   *accessRequests // the access socket, nil when not open
+	pgid     int             // the agent's process group: its pid
+	master   *os.File
+	input    *intake       // made when the run is configured
+	waiting  chan struct{} // closed when the agent has been collected
 	// agentTerm is TERM of startAgent, for the shells.
 	agentTerm string
 	// agentDone is set once the agent was collected or failed to start: no
@@ -282,6 +291,7 @@ func (r *Runner) Start(m proto.StartAgent) error {
 	}
 	if err == nil {
 		r.openModeReports(int(conf.GuestUser.UID), int(conf.GuestUser.GID))
+		r.openAccessRequests(int(conf.GuestUser.UID), int(conf.GuestUser.GID))
 	}
 	if err != nil {
 		// No agent will read what was queued.
@@ -527,6 +537,7 @@ func (r *Runner) finish(proc Process, readers []*os.File, stdinW *os.File, in *i
 		r.cfg.Log("the exit frame did not reach the host in %s", r.cfg.ExitWait)
 	}
 	r.closeModeReports()
+	r.closeAccessRequests()
 	r.mu.Lock()
 	r.st = stateEnded
 	f := r.onExit
@@ -584,6 +595,7 @@ func (r *Runner) signal(sig syscall.Signal, all bool) error {
 // not wait for the agent; it waits a bounded time for the shells.
 func (r *Runner) Stop() {
 	r.closeModeReports()
+	r.closeAccessRequests()
 	r.endShells()
 	r.endForwards()
 	r.mu.Lock()

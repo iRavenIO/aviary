@@ -225,6 +225,12 @@ func (a *Agent) dispatch(m proto.HostControl) bool {
 		a.requestPoweroff()
 		return true
 	}
+	// An access answer does not wait in line behind a long job: the agent's
+	// aviary-request waits for it.
+	if ans, ok := m.(proto.AccessAnswer); ok {
+		a.answerAccess(ans)
+		return true
+	}
 	a.mu.Lock()
 	off := a.poweringOff
 	a.mu.Unlock()
