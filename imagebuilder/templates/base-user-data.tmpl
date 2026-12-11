@@ -233,7 +233,7 @@ systemctl daemon-reload
 systemctl enable aviary-guest.service
 
 step "removing packages"
-apt-get purge -y openssh-server snapd unattended-upgrades
+apt-get purge -y openssh-server snapd unattended-upgrades pollinate
 apt-get autoremove -y --purge
 
 step "apport"
