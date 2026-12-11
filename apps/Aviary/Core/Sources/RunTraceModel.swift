@@ -18,9 +18,9 @@ public enum TraceViewState: Equatable, Sendable {
 /// selection limits the Timeline, the Network tab, the map and the Changes tab alike.
 @MainActor @Observable
 public final class RunTraceModel {
-    /// The lanes open with the idle time between turns cut out: that is the Turns view. The view
-    /// "Duration" is the full time axis, the control that turns the cut off.
-    public static let defaultMode: TraceViewMode = .turns
+    /// The lanes open on the full time axis: that is the Duration view. The view "Turns" cuts out
+    /// the idle time between turns.
+    public static let defaultMode: TraceViewMode = .duration
     /// Spec is silent: the default window shows at least this long a stretch of a long run.
     public static let defaultWindowSeconds = 600.0
     /// ... or the last two turns, whichever is longer.

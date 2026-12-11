@@ -180,3 +180,9 @@ it with pictures, then tell the owner to check. Build the installer only after h
 Logging plan (owner, 8 December 2026): the owner was told that "Weekly, all models" was at 91%
 and "Weekly, Fable" at 100%, and answered "Build it all now" for the logging plan
 (`docs/plans/logging-plan.md`). The managing session builds it itself, keeping the use low.
+
+Next version plan (owner, 11 December 2026): the owner was shown `docs/plans/next-version-plan.md`
+with the usage at 2% and answered "Yes, T to F". The managing session builds stages T to F
+without stopping between stages, with builder agents as the plan's section 0.1 says. The
+usage mark is 70% of "Weekly, all models". The decisions of the plan's section 2 stand as
+written. Stage G gets its own plan and approval.

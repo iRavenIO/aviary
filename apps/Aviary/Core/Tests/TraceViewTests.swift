@@ -32,10 +32,10 @@ import Testing
 
     // MARK: The default
 
-    @Test func theLanesOpenWithIdleTimeCutOutAndDurationIsTheFullAxis() {
-        // The cut is the Turns view; the control that turns it off is the view "Duration".
-        #expect(RunTraceModel.defaultMode == .turns)
-        #expect(RunTraceModel().mode == .turns)
+    @Test func theLanesOpenOnTheFullAxisAndTurnsCutsTheIdleTime() {
+        // The lanes open in Duration, the full axis; the Turns view cuts out the idle time.
+        #expect(RunTraceModel.defaultMode == .duration)
+        #expect(RunTraceModel().mode == .duration)
         #expect(TraceViewMode.duration.rawValue == "Duration")
         let turns = TraceLanes.layout(events: Self.idle, mode: .turns)
         let full = TraceLanes.layout(events: Self.idle, mode: .duration)
