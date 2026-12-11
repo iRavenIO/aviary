@@ -135,6 +135,9 @@ itself and does not ask the owner.
   (help text, fixtures, documents). This replaces the builder line of 3 December for text.
 - Keep the structure cheap to change: when one change must touch many areas, fix the cause.
 - State the time and tokens of a stage in its report.
+- Small reads and edits (owner, 11 December 2026): the managing session hands reading logs and
+  long files, and mechanical edits, to an agent on the smallest model (Haiku), which answers in
+  a few lines. Security-relevant code and reviews stay with the stronger model.
 
 ## Versions and releases (owner, 7 December 2026)
 
