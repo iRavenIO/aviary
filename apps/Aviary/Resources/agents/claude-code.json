@@ -36,6 +36,7 @@
     ],
     "rules": ["anthropic-messages", "anthropic-account"],
     "decoder": "anthropic-messages",
+    "guidePath": "/etc/claude-code/CLAUDE.md",
     "hooks": "claude-code",
     "turnEnd": ["gateway", "hook:Stop"],
     "configFiles": [

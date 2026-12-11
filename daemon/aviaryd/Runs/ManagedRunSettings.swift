@@ -280,27 +280,73 @@ public enum RunMemoryCopy {
     /// file the image may hold, so it is left out. Returns the files and one note when the
     /// copy was cut or could not be sent.
     ///
-    /// Amendment C74: `guide` is the agent guide (`AgentGuide.text`). For Claude Code on
-    /// Aviary's own image it opens the managed memory file, with or without a notebook; it is
-    /// left out, with no note, when it does not fit beside the managed settings.
+    /// Amendments C74 and C83: `guide` is the agent guide (`AgentGuide.text`) and `guidePath` the
+    /// definition's place for it. An absolute path is a root-owned system file (mode 0644), a
+    /// `~/` path a home file (mode 0444); it needs Aviary's own image, and a system file also
+    /// needs `systemFiles` and room beside the managed settings, else the guide is left out
+    /// with no note. At Claude Code's managed memory it opens that file, with or without the
+    /// notebook import; at Codex's `AGENTS.md` it opens the home file that holds the notebook.
+    /// An agent without `guidePath` gets no guide.
     public static func files(
         agentId: String, notebook: (text: String, cut: Bool)?, managed: RunSystemFile?,
-        systemFiles: Bool, ownImage: Bool, guide: String? = nil
+        systemFiles: Bool, ownImage: Bool, guide: String? = nil, guidePath: String? = nil
     ) -> (system: [RunSystemFile], home: [RunHomeFile], note: String?) {
-        let guide = guide.flatMap { text -> String? in
-            guard agentId == "claude-code", systemFiles, ownImage,
-                claudeCopyBytes(managed: managed, guide: text) >= 0
-            else { return nil }
-            return text
+        let placed: (text: String, path: String)? = {
+            guard let guide, let guidePath, ownImage else { return nil }
+            if guidePath.hasPrefix("/") {
+                guard systemFiles, claudeCopyBytes(managed: managed, guide: guide) >= 0 else {
+                    return nil
+                }
+            }
+            return (guide, guidePath)
+        }()
+        let claudeGuide =
+            agentId == "claude-code" && placed?.path == claudeManagedMemoryPath
+            ? placed?.text : nil
+        let codexGuide =
+            agentId == "codex" && placed?.path == "~/" + codexHomePath ? placed?.text : nil
+        var out = notebookFiles(
+            agentId: agentId, notebook: notebook, managed: managed, systemFiles: systemFiles,
+            ownImage: ownImage, claudeGuide: claudeGuide, codexGuide: codexGuide)
+        if let placed, claudeGuide == nil, codexGuide == nil {
+            if placed.path.hasPrefix("/") {
+                out.system.append(
+                    RunSystemFile(path: placed.path, mode: "0644", data: Array(placed.text.utf8)))
+            } else {
+                out.home.append(
+                    RunHomeFile(
+                        path: String(placed.path.dropFirst(2)), mode: codexMode,
+                        data: Array(placed.text.utf8)))
+            }
         }
+        return out
+    }
+
+    private static func notebookFiles(
+        agentId: String, notebook: (text: String, cut: Bool)?, managed: RunSystemFile?,
+        systemFiles: Bool, ownImage: Bool, claudeGuide: String?, codexGuide: String?
+    ) -> (system: [RunSystemFile], home: [RunHomeFile], note: String?) {
+        let guide = claudeGuide
         guard let notebook, !notebook.text.isEmpty else {
-            guard let guide else { return ([], [], nil) }
-            return (
-                [
-                    RunSystemFile(
-                        path: claudeManagedMemoryPath, mode: "0644", data: Array(guide.utf8))
-                ], [], nil
-            )
+            if let guide {
+                return (
+                    [
+                        RunSystemFile(
+                            path: claudeManagedMemoryPath, mode: "0644", data: Array(guide.utf8))
+                    ], [], nil
+                )
+            }
+            if let codexGuide {
+                return (
+                    [],
+                    [
+                        RunHomeFile(
+                            path: codexHomePath, mode: codexMode, data: Array(codexGuide.utf8))
+                    ],
+                    nil
+                )
+            }
+            return ([], [], nil)
         }
         let body = heading + notebook.text + "\n"
         let longer = "The shared memory was longer than the run can take; it was cut."
@@ -344,7 +390,9 @@ public enum RunMemoryCopy {
                 copy.cut || notebook.cut ? longer : nil
             )
         case "codex":
-            let copy = capped(body, maxBytes: MemoryLimits.maxNotebookCopyBytes)
+            let copy = capped(
+                codexGuide.map { $0 + "\n" + body } ?? body,
+                maxBytes: MemoryLimits.maxNotebookCopyBytes)
             return (
                 [],
                 [RunHomeFile(path: codexHomePath, mode: codexMode, data: Array(copy.text.utf8))],

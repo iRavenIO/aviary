@@ -51,7 +51,13 @@ for any definition the app ships. Everything below is checked against the files 
    - `files`: the files of the agent a person may read in a running VM. Each entry has an
      `id`, a `title`, a `base` (`home` or `workspace`), a `path` under that base and
      `folder: true` for a folder. No client ever sends a path.
-10. **Tests**: a definition that decodes (`daemon/aviaryd/Images/Tests`), a decoder test in Go,
+10. **Its guide**: the optional key `guidePath` says where Aviary writes the guide, a short note
+   on where the agent runs, filled in per run (`daemon/aviaryd/Runs/AgentGuide.swift`). An
+   absolute path (`/etc/claude-code/CLAUDE.md`) is a root-owned file; a path that starts with
+   `~/` (`~/.codex/AGENTS.md`) is a read-only file in the agent's home. The path is at most 255
+   bytes and has no `..` part. Use the file the agent reads as its global instructions. An agent
+   without `guidePath` gets no guide. The guide only goes to Aviary's own image.
+11. **Tests**: a definition that decodes (`daemon/aviaryd/Images/Tests`), a decoder test in Go,
    and a command line test with a second definition in a temporary folder
    (`cli/aviary/Tests/AviaryCLITests/AgentFormTests.swift` shows how).
 

@@ -39,5 +39,6 @@
     "rules": ["openai-responses"],
     "decoder": "openai-responses",
     "turnEnd": ["gateway"],
-    "persist": ["~/.codex/sessions"]
+    "persist": ["~/.codex/sessions"],
+    "guidePath": "~/.codex/AGENTS.md"
 }

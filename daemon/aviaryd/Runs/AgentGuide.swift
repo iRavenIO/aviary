@@ -1,15 +1,15 @@
+import AviaryKit
 import Foundation
 
-// The guide Aviary gives Claude Code at start (amendment C74; owner's request, 6 December 2026,
-// `docs/plans/model-usage-plan.md`, points 4 to 7).
+// The guide Aviary gives an agent at start (amendments C74 and C83; next version plan, stage B).
 //
-// Every run gets a short note on where it runs. Aviary gives no advice on models, subagents or
-// tokens. The text goes into Claude Code's managed memory (`RunMemoryCopy.claudeManagedMemoryPath`), so it is
-// read once at start and then cached; no hook prints anything, so no hook costs tokens.
+// Every run gets a short note on where it lives, filled in per run. Aviary gives no advice on
+// models, subagents or tokens. The agent definition's `guidePath` says where the text goes, so
+// it is read once at start and then cached; no hook prints anything, so no hook costs tokens.
 
-/// The guide's text of a Claude Code run.
+/// The guide's text of a run, and the switches of Claude Code's quiet environment.
 public enum AgentGuide {
-    /// The only agent that gets the guide: its managed memory is a root-owned file.
+    /// The agent whose side requests the quiet environment stops.
     public static let agentId = "claude-code"
 
     /// The switches that stop Claude Code's side requests in the VM (owner's request,
@@ -21,28 +21,108 @@ public enum AgentGuide {
         "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
     ]
 
-    /// Where the agent runs. Every Claude Code run on Aviary's own image gets it.
-    public static let sandboxNote = """
-        # Where you run (Aviary)
+    /// How the run's network answers.
+    public enum Network: Sendable, Equatable {
+        case allowList, openWithBlockList, blocked
 
-        You run inside an Aviary sandbox: a Linux VM on the person's Mac.
-        - The project folder is shared with the Mac. Other files stay in the VM.
-        - All network traffic goes through Aviary's gateway. Only allowed hosts answer; a \
-        request to another host fails.
-        - When something you need is blocked, say what and why. The person can allow it on \
-        Aviary's Network page. Do not try to work around the block.
-        - The VM is yours to change: installing packages and tools there is expected. When a \
-        download fails because its host is blocked, tell the person the exact host name, so \
-        they can allow it (the session panel has one button for the package hosts of common \
-        languages, Ubuntu, GitHub and GitLab).
-        - Git over SSH has no key here. Use HTTPS remotes.
+        public init(_ mode: NetworkMode) {
+            switch mode {
+            case .allowlist, .agentMcp: self = .allowList
+            case .open: self = .openWithBlockList
+            case .blocked: self = .blocked
+            }
+        }
+    }
 
-        """
+    /// What the guide says about this run.
+    public struct Facts: Sendable, Equatable {
+        public var network: Network
+        /// True when the project folder is a copy that the person reviews; false when it is
+        /// the person's own folder, shared with the VM.
+        public var workspaceIsCopy: Bool
+        /// The project folder's path in the VM.
+        public var projectPath: String
+        public var forwardedPorts: [Int]
+        /// The paths in the VM of the further folders, read-only.
+        public var furtherFolders: [String]
+        /// True when `aviary-request` is in the VM (guest protocol 9 or more; stage C).
+        public var hasRequestCommand: Bool
+        /// True when files the person changes on the Mac appear in the copy (stage E).
+        public var filesSyncFromMac: Bool
 
-    /// The guide of a run of `agentId`; nil for another agent. Stage B of the next version
-    /// plan replaces the sandbox note.
-    public static func text(agentId: String) -> String? {
-        guard agentId == Self.agentId else { return nil }
-        return sandboxNote
+        public init(
+            network: Network, workspaceIsCopy: Bool, projectPath: String,
+            forwardedPorts: [Int] = [], furtherFolders: [String] = [],
+            hasRequestCommand: Bool = false, filesSyncFromMac: Bool = false
+        ) {
+            self.network = network
+            self.workspaceIsCopy = workspaceIsCopy
+            self.projectPath = projectPath
+            self.forwardedPorts = forwardedPorts
+            self.furtherFolders = furtherFolders
+            self.hasRequestCommand = hasRequestCommand
+            self.filesSyncFromMac = filesSyncFromMac
+        }
+    }
+
+    /// The guide for a run with `facts`: at most 60 lines of at most 120 characters.
+    public static func text(_ facts: Facts) -> String {
+        var lines = [
+            "# Where you run (Aviary)",
+            "",
+            "You run inside a Linux virtual machine that Aviary made for this run. It is yours:",
+            "install anything you need, as root if needed. Nothing you install reaches the Mac.",
+            "",
+        ]
+        if facts.workspaceIsCopy {
+            lines.append(
+                "The project is at \(facts.projectPath). It is a copy of the person's project.")
+            lines.append("The person reviews your changes before they reach the Mac.")
+            if facts.filesSyncFromMac {
+                lines.append("Files the person changes on the Mac appear here by themselves.")
+            }
+        } else {
+            lines.append(
+                "The project is at \(facts.projectPath). It is the person's own folder on the Mac:")
+            lines.append("your changes land there directly.")
+        }
+        for folder in facts.furtherFolders {
+            lines.append("\(folder) is a further folder of the person, read-only.")
+        }
+        if !facts.forwardedPorts.isEmpty {
+            let ports = facts.forwardedPorts.map(String.init).joined(separator: ", ")
+            lines.append("Ports \(ports) of this VM are forwarded to the Mac.")
+        }
+        lines.append("")
+        switch facts.network {
+        case .allowList:
+            lines.append(
+                "Only allowed hosts answer. A name that does not resolve or a 403 from the proxy")
+            lines.append("means the host is not allowed. It is a rule, not a fault.")
+        case .openWithBlockList:
+            lines.append("Most hosts answer; some are blocked.")
+        case .blocked:
+            lines.append("There is no network.")
+        }
+        lines.append(
+            "Do not try to get around a block: no other DNS server, no tunnel, no proxy, no change")
+        lines.append("to the network setup. Ask instead.")
+        if facts.hasRequestCommand {
+            lines.append(
+                "`aviary-request host <name> --reason \"<why>\"` asks the person. It prints")
+            lines.append(
+                "`allowed` or `denied`. After `allowed`, try again. After `denied`, go on without it"
+            )
+            lines.append("and say so.")
+        } else {
+            lines.append(
+                "When you need a blocked host, say which host and why; the person can allow it.")
+        }
+        lines.append("Git over SSH has no key here. Use HTTPS remotes.")
+        lines.append("")
+        lines.append(
+            "Secrets are held outside the VM. An API key you see here is a placeholder; that is")
+        lines.append("expected.")
+        return lines.joined(separator: "\n") + "\n"
     }
 }

@@ -192,6 +192,8 @@ public struct RunAgentLaunch: Sendable, Equatable {
     /// The definition's `launch.promptArgs` (amendment C69), with `{prompt}` still in place.
     /// Nil when the agent takes no task text this way.
     public var promptArgs: [String]?
+    /// The definition's `guidePath` (next version plan, B2); nil when the agent gets no guide.
+    public var guidePath: String?
 
     public init(
         displayName: String, argv: [String], environment: [String: String] = [:],
@@ -199,8 +201,10 @@ public struct RunAgentLaunch: Sendable, Equatable {
         rules: [GatewayRule] = [], skipPermissionsArgs: [String] = [],
         resumeArgs: [String]? = nil, continueArgs: [String]? = nil,
         modelOptions: AgentModelOptions = .none, context: AgentDefinition.Context? = nil,
-        sessionLayout: AgentSessionFinder.Layout = .claudeProjects, promptArgs: [String]? = nil
+        sessionLayout: AgentSessionFinder.Layout = .claudeProjects, promptArgs: [String]? = nil,
+        guidePath: String? = nil
     ) {
+        self.guidePath = guidePath
         self.promptArgs = promptArgs
         self.sessionLayout = sessionLayout
         self.context = context

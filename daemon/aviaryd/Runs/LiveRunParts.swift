@@ -710,7 +710,7 @@ public struct DefinitionAgentCatalog: RunAgentCatalog {
             modelOptions: definition.modelOptions, context: definition.context,
             sessionLayout: Self.finderLayout(definition.launch?.sessionLayout ?? .claudeProjects),
             // Amendment C69: how the agent takes the task text.
-            promptArgs: definition.launch?.promptArgs)
+            promptArgs: definition.launch?.promptArgs, guidePath: definition.guidePath)
     }
 
     /// The finder layout of a definition's `launch.sessionLayout` (amendment C59).

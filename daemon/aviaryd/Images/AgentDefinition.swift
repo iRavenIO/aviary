@@ -38,6 +38,12 @@ public struct AgentDefinition: Sendable, Equatable {
     /// traffic, for example `anthropic-messages`. Nil when the definition has none. The daemon
     /// checks it against the schema of the agent's rules (amendment C59).
     public let decoder: String?
+    /// Where the agent guide (`AgentGuide`) is written in the VM (next version plan, B2): an
+    /// absolute path, written as a root-owned system file, or `~/...`, written as a home file.
+    /// Nil when the agent gets no guide.
+    public let guidePath: String?
+    /// The most bytes in `guidePath`.
+    public static let maxGuidePathBytes = 255
 
     /// The most `persist` entries (ruling T15).
     public static let maxPersistEntries = PersistEntry.maxEntries
@@ -52,7 +58,7 @@ public struct AgentDefinition: Sendable, Equatable {
     public static let knownKeys: Set<String> = [
         "id", "name", "command", "color", "install", "launch", "guests", "credentials", "rules",
         "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist", "serverTools",
-        "context",
+        "context", "guidePath",
     ]
 
     /// How the agent takes a model, an effort level and a context size, for the checks of
@@ -251,8 +257,9 @@ public struct AgentDefinition: Sendable, Equatable {
     public init(
         id: String, name: String, command: String, install: Install, launch: Launch? = nil,
         persist: [String] = [], rules: [String] = [], context: Context? = nil,
-        credentials: [SignInSlot] = [], decoder: String? = nil
+        credentials: [SignInSlot] = [], decoder: String? = nil, guidePath: String? = nil
     ) {
+        self.guidePath = guidePath
         self.decoder = decoder
         self.context = context
         self.credentials = credentials
@@ -314,8 +321,40 @@ public struct AgentDefinition: Sendable, Equatable {
             rules: try top["rules"].map { try strings($0, path: "rules") } ?? [],
             context: try contextBlock(top["context"], agent: id),
             credentials: try signInBlock(top["credentials"]),
-            decoder: try decoderId(top["decoder"])
+            decoder: try decoderId(top["decoder"]),
+            guidePath: try guidePath(top["guidePath"])
         )
+    }
+
+    /// Reads `guidePath`: not empty, at most 255 bytes, no NUL, no `..` component, and either
+    /// absolute or `~/` followed by a relative path.
+    private static func guidePath(_ value: Any?) throws -> String? {
+        guard let value else { return nil }
+        guard let text = value as? String, isValidGuidePath(text) else {
+            throw invalid(
+                "\"guidePath\" must be an absolute path or \"~/\" and a path, at most "
+                    + "\(maxGuidePathBytes) bytes, with no \"..\" part")
+        }
+        return text
+    }
+
+    /// True when `text` is a path the guide may be written to.
+    public static func isValidGuidePath(_ text: String) -> Bool {
+        guard !text.isEmpty, text.utf8.count <= maxGuidePathBytes,
+            !text.utf8.contains(0)
+        else { return false }
+        let relative: Substring
+        if text.hasPrefix("~/") {
+            relative = text.dropFirst(2)
+            guard !relative.isEmpty, !relative.hasPrefix("/") else { return false }
+        } else if text.hasPrefix("/") {
+            relative = text.dropFirst()
+            guard !relative.isEmpty else { return false }
+        } else {
+            return false
+        }
+        return !relative.split(separator: "/", omittingEmptySubsequences: false)
+            .contains("..") && !relative.hasSuffix("/")
     }
 
     /// Reads `decoder`: 1 to 64 lowercase letters, digits and hyphens, starting with a letter.

@@ -393,7 +393,7 @@ public actor RunCoordinator {
             RunMemoryCopy.files(
                 agentId: request.agentId, notebook: memory.notebook, managed: managedFile,
                 systemFiles: true, ownImage: RunMemoryCopy.isOwnImage(image.id),
-                guide: Self.guide(session)
+                guide: Self.guide(session), guidePath: session.launch.guidePath
             ).note
         }
         session.memoryCopyNoted = image != nil
@@ -2149,7 +2149,8 @@ public actor RunCoordinator {
     }
 
     private func configureRun(_ s: RunSession, _ workspace: RunWorkspaceOutcome) -> ConfigureRun {
-        ConfigureRun(
+        let folders = workspace.volumes.map(\.mountPath)
+        return ConfigureRun(
             runId: s.id.rawValue, mountPath: s.project.path,
             // Spec is silent: the guest user's gid and home. `agent` is uid and gid 1000.
             guestUser: RunGuestUser(name: "agent", uid: 1000, gid: 1000, home: "/home/agent"),
@@ -2166,26 +2167,42 @@ public actor RunCoordinator {
                 + s.config.agentArguments + s.request.arguments + Self.promptArguments(s),
             caCertificate: s.caCertificate, vmLocalFolders: workspace.vmLocalFolders,
             // C46: the MCP allowlist's file, only when the list is set.
-            homeFiles: (s.mcpFile.map { [$0] } ?? []) + memoryCopy(s).home,
+            homeFiles: (s.mcpFile.map { [$0] } ?? []) + memoryCopy(s, folders: folders).home,
             persist: keepsState(s) ? s.launch.persist : [], volumes: workspace.volumes,
             forwardPorts: forwardPorts(s),
             // Ruling S1: a guest before protocol 6 gets neither field; stage 2 still holds.
             systemFiles: sendsSystemFiles(s)
-                ? (managedFile(s).map { [$0] } ?? []) + memoryCopy(s).system : [],
+                ? (managedFile(s).map { [$0] } ?? []) + memoryCopy(s, folders: folders).system : [],
             contextFiles: sendsContextFiles(s)
                 ? ManagedRunSettings.contextFiles(s.launch.context) : [])
     }
 
-    static func guide(_ s: RunSession) -> String? {
-        AgentGuide.text(agentId: s.request.agentId)
+    /// The guide of the run (amendment C83), filled in from what the run knows. Nil when the
+    /// agent's definition names no `guidePath`. Stage C sets `hasRequestCommand` and stage E
+    /// `filesSyncFromMac`.
+    static func guide(_ s: RunSession, folders: [String] = []) -> String? {
+        guard s.launch.guidePath != nil else { return nil }
+        return AgentGuide.text(
+            AgentGuide.Facts(
+                network: AgentGuide.Network(s.config.networkMode),
+                workspaceIsCopy: s.config.filesystemMode == .isolated,
+                projectPath: s.project.path, forwardedPorts: portList(s), furtherFolders: folders))
+    }
+
+    /// The distinct guest ports the run forwards, as `forwardPorts` sends them.
+    private static func portList(_ s: RunSession) -> [Int] {
+        var seen = Set<Int>()
+        return s.config.ports.map(\.guestPort).filter { seen.insert($0).inserted }
     }
 
     /// Design C72: the read-only notebook copy of a linked pair.
-    private func memoryCopy(_ s: RunSession) -> (system: [RunSystemFile], home: [RunHomeFile]) {
+    private func memoryCopy(
+        _ s: RunSession, folders: [String] = []
+    ) -> (system: [RunSystemFile], home: [RunHomeFile]) {
         let copy = RunMemoryCopy.files(
             agentId: s.request.agentId, notebook: s.memoryNotebook, managed: managedFile(s),
             systemFiles: sendsSystemFiles(s), ownImage: RunMemoryCopy.isOwnImage(s.image?.id),
-            guide: Self.guide(s))
+            guide: Self.guide(s, folders: folders), guidePath: s.launch.guidePath)
         // A run that was queued for its image gets the copy's note now.
         if !s.memoryCopyNoted, let text = copy.note {
             s.memoryCopyNoted = true
@@ -2225,8 +2242,7 @@ public actor RunCoordinator {
         guard (guestProtocols[s.id] ?? 0) >= GuestProtocol.firstPortForwardProtocol else {
             return []
         }
-        var seen = Set<Int>()
-        return s.config.ports.map(\.guestPort).filter { seen.insert($0).inserted }
+        return Self.portList(s)
     }
 
     private func startAgent(_ s: RunSession) -> StartAgent {

@@ -36,6 +36,39 @@ import Testing
         }
     }
 
+    /// Next version plan, B2: `guidePath` is absolute or `~/`, within the bounds.
+    @Test func guidePathIsCheckedAndBounded() throws {
+        func with(_ path: String) -> String {
+            Self.minimal.replacingOccurrences(
+                of: "{\"id\"", with: "{\"guidePath\": \"\(path)\", \"id\"")
+        }
+        #expect(try decode(Self.minimal).guidePath == nil)
+        #expect(
+            try decode(with("/etc/claude-code/CLAUDE.md")).guidePath == "/etc/claude-code/CLAUDE.md"
+        )
+        #expect(try decode(with("~/.codex/AGENTS.md")).guidePath == "~/.codex/AGENTS.md")
+        let long = "/" + String(repeating: "a", count: 255)
+        for bad in [
+            "", "~/", "~", "/", "relative/x", "/etc/../x", "~/../x", "/a/..", "~//x", "/a/", long,
+        ] {
+            expectInvalid(with(bad), mentioning: "guidePath")
+        }
+        let edge = "/" + String(repeating: "a", count: 254)
+        #expect(try decode(with(edge)).guidePath == edge)
+        expectInvalid(
+            Self.minimal.replacingOccurrences(of: "{\"id\"", with: "{\"guidePath\": 3, \"id\""),
+            mentioning: "guidePath")
+    }
+
+    @Test func bundledDefinitionsNameTheirGuidePath() throws {
+        let agents = Self.bundledURL.deletingLastPathComponent()
+        let claude = try AgentDefinition.load(contentsOf: Self.bundledURL)
+        let codex = try AgentDefinition.load(
+            contentsOf: agents.appendingPathComponent("codex.json"))
+        #expect(claude.guidePath == "/etc/claude-code/CLAUDE.md")
+        #expect(codex.guidePath == "~/.codex/AGENTS.md")
+    }
+
     @Test func bundledClaudeCodeDecodes() throws {
         let definition = try AgentDefinition.load(contentsOf: Self.bundledURL)
         #expect(definition.id == "claude-code")
@@ -73,6 +106,8 @@ import Testing
             "rules", "decoder", "hooks", "turnEnd", "configFiles", "importFromHost", "persist",
             // Amendment C45: the context block of docs/plans/context-plan.md section 4.
             "context",
+            // Amendment C83: where the agent guide is written.
+            "guidePath",
         ]
         #expect(Set(object.keys) == spec)
     }

@@ -193,6 +193,8 @@ struct FakeAgents: RunAgentCatalog {
     var context: AgentDefinition.Context?
     /// The definition's `launch.promptArgs` (amendment C69).
     var promptArgs: [String]?
+    /// The definition's `guidePath` (next version plan, B2); Claude Code's by default.
+    var guidePath: String? = "/etc/claude-code/CLAUDE.md"
     /// The hook sets' JSON objects by set name (context plan, stage 3).
     var hookSets: [String: Data] = [:]
     func hookSet(agentId: String, set: String) throws(AviaryError) -> Data {
@@ -207,7 +209,7 @@ struct FakeAgents: RunAgentCatalog {
             persist: persist, credentials: credentials,
             skipPermissionsArgs: ["--dangerously-skip-permissions"],
             resumeArgs: resumeArgs, continueArgs: continueArgs, modelOptions: modelOptions,
-            context: context, promptArgs: promptArgs)
+            context: context, promptArgs: promptArgs, guidePath: guidePath)
     }
 }
 

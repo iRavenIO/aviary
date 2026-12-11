@@ -4,14 +4,92 @@ import Testing
 
 @testable import AviaryRuns
 
-/// Amendment C74: the guide Claude Code gets at start.
+/// Amendments C74 and C83: the guide an agent gets at start.
 @Suite struct AgentGuideTests {
     static let managedPath = "/etc/claude-code/managed-settings.d/50-aviary-run.json"
+    static let codexPath = "~/.codex/AGENTS.md"
 
-    /// Every Claude Code run gets the sandbox note and nothing else.
-    @Test func onlyClaudeCodeGetsTheGuide() {
-        #expect(AgentGuide.text(agentId: "codex") == nil)
-        #expect(AgentGuide.text(agentId: "claude-code") == AgentGuide.sandboxNote)
+    static func facts(
+        _ network: AgentGuide.Network = .allowList, copy: Bool = true,
+        ports: [Int] = [], folders: [String] = []
+    ) -> AgentGuide.Facts {
+        AgentGuide.Facts(
+            network: network, workspaceIsCopy: copy, projectPath: "/work/proj",
+            forwardedPorts: ports, furtherFolders: folders)
+    }
+
+    @Test func theAllowListSaysAHostIsARule() {
+        let text = AgentGuide.text(Self.facts(.allowList))
+        #expect(text.contains("Only allowed hosts answer."))
+        #expect(text.contains("It is a rule, not a fault."))
+        #expect(!text.contains("There is no network."))
+    }
+
+    @Test func theOpenModeSaysSomeHostsAreBlocked() {
+        let text = AgentGuide.text(Self.facts(.openWithBlockList))
+        #expect(text.contains("Most hosts answer; some are blocked."))
+        #expect(!text.contains("Only allowed hosts answer."))
+    }
+
+    @Test func theBlockedModeSaysThereIsNoNetwork() {
+        let text = AgentGuide.text(Self.facts(.blocked))
+        #expect(text.contains("There is no network."))
+        #expect(!text.contains("Only allowed hosts answer."))
+    }
+
+    @Test func theRunsModeMapsToTheGuideMode() {
+        #expect(AgentGuide.Network(.allowlist) == .allowList)
+        #expect(AgentGuide.Network(.open) == .openWithBlockList)
+        #expect(AgentGuide.Network(.blocked) == .blocked)
+    }
+
+    @Test func aCopyRunNamesTheCopy() {
+        let text = AgentGuide.text(Self.facts())
+        #expect(text.contains("/work/proj"))
+        #expect(text.contains("copy of the person's project"))
+        #expect(text.contains("reviews your changes"))
+        #expect(!text.contains("appear here by themselves"))
+        #expect(text.contains("Git over SSH has no key here. Use HTTPS remotes."))
+        #expect(text.contains("say which host and why"))
+        #expect(!text.contains("aviary-request"))
+    }
+
+    @Test func aSharedFolderRunSaysChangesLandOnTheMac() {
+        let text = AgentGuide.text(Self.facts(copy: false))
+        #expect(text.contains("own folder on the Mac"))
+        #expect(!text.contains("copy of the person's project"))
+    }
+
+    @Test func theLaterStagesAddTheirSentences() {
+        var facts = Self.facts()
+        facts.filesSyncFromMac = true
+        facts.hasRequestCommand = true
+        let text = AgentGuide.text(facts)
+        #expect(text.contains("appear here by themselves"))
+        #expect(text.contains("aviary-request host"))
+        #expect(!text.contains("say which host and why"))
+    }
+
+    @Test func portsAndFurtherFoldersAppear() {
+        let text = AgentGuide.text(Self.facts(ports: [3000, 5173], folders: ["/ref/a", "/ref/b"]))
+        #expect(text.contains("/ref/a is a further folder of the person, read-only."))
+        #expect(text.contains("/ref/b is a further folder of the person, read-only."))
+        #expect(text.contains("3000, 5173"))
+        #expect(!AgentGuide.text(Self.facts()).contains("forwarded"))
+    }
+
+    @Test func theTextKeepsToItsLimits() {
+        let all = AgentGuide.text(
+            AgentGuide.Facts(
+                network: .allowList, workspaceIsCopy: true, projectPath: "/work/proj",
+                forwardedPorts: [1, 2, 3], furtherFolders: ["/a", "/b", "/c"],
+                hasRequestCommand: true, filesSyncFromMac: true))
+        for text in [all, AgentGuide.text(Self.facts(.blocked, copy: false))] {
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            #expect(lines.count <= 61)
+            #expect(lines.allSatisfy { $0.count <= 120 })
+            #expect(!text.contains("shared with the Mac"))
+        }
     }
 
     /// Owner's request, 7 December 2026: a Claude Code run sends no side requests.
@@ -24,41 +102,80 @@ import Testing
         #expect(AgentGuide.quietEnvironment.count == 2)
     }
 
-    /// The guide goes only to Claude Code on Aviary's own image with system files, and never
-    /// past the guest's bound.
-    @Test func theGuideKeepsToItsPlace() {
-        let guide = AgentGuide.sandboxNote
-        func files(
-            _ agent: String, systemFiles: Bool = true, ownImage: Bool = true,
-            managed: RunSystemFile? = nil
-        ) -> [RunSystemFile] {
-            RunMemoryCopy.files(
-                agentId: agent, notebook: nil, managed: managed, systemFiles: systemFiles,
-                ownImage: ownImage, guide: guide
-            ).system
-        }
-        #expect(files("claude-code").map(\.path) == [RunMemoryCopy.claudeManagedMemoryPath])
-        #expect(files("codex").isEmpty)
-        #expect(files("claude-code", systemFiles: false).isEmpty)
-        #expect(files("claude-code", ownImage: false).isEmpty)
+    static let guide = AgentGuide.text(facts())
+
+    static func files(
+        _ agent: String, path: String? = RunMemoryCopy.claudeManagedMemoryPath,
+        notebook: (text: String, cut: Bool)? = nil, systemFiles: Bool = true,
+        ownImage: Bool = true, managed: RunSystemFile? = nil
+    ) -> (system: [RunSystemFile], home: [RunHomeFile], note: String?) {
+        RunMemoryCopy.files(
+            agentId: agent, notebook: notebook, managed: managed, systemFiles: systemFiles,
+            ownImage: ownImage, guide: guide, guidePath: path)
+    }
+
+    /// A Claude Code run's guide is a system file at its path, on its own image, within the bound.
+    @Test func aClaudeRunHoldsTheGuideAtItsPath() {
+        let run = Self.files("claude-code")
+        #expect(run.system.map(\.path) == [RunMemoryCopy.claudeManagedMemoryPath])
+        #expect(run.system.first?.mode == "0644")
+        #expect(run.system.first.map { String(decoding: $0.data, as: UTF8.self) } == Self.guide)
+        #expect(Self.files("claude-code", systemFiles: false).system.isEmpty)
+        #expect(Self.files("claude-code", ownImage: false).system.isEmpty)
         let full = RunSystemFile(
             path: Self.managedPath, mode: "0644",
             data: Array(repeating: 0x7B, count: GuestLimits.systemFilesBytes - 100))
-        #expect(files("claude-code", managed: full).isEmpty)
+        #expect(Self.files("claude-code", managed: full).system.isEmpty)
+    }
+
+    /// A Codex run's guide is a home file, with the notebook after it when there is one.
+    @Test func aCodexRunHoldsTheGuideInItsHomeFile() throws {
+        let alone = Self.files("codex", path: Self.codexPath)
+        #expect(alone.system.isEmpty)
+        let file = try #require(alone.home.first)
+        #expect(alone.home.count == 1)
+        #expect(file.path == ".codex/AGENTS.md")
+        #expect(file.mode == "0444")
+        #expect(String(decoding: file.data, as: UTF8.self) == Self.guide)
+
+        let both = Self.files("codex", path: Self.codexPath, notebook: ("use pnpm\n", false))
+        #expect(both.home.count == 1)
+        let text = String(decoding: try #require(both.home.first).data, as: UTF8.self)
+        #expect(text.hasPrefix(Self.guide))
+        #expect(text.contains("use pnpm"))
+        #expect(Self.files("codex", path: Self.codexPath, ownImage: false).home.isEmpty)
+
+        let big = String(repeating: "x\n", count: 40_000)
+        let cut = Self.files("codex", path: Self.codexPath, notebook: (big, false))
+        #expect(try #require(cut.home.first).data.count <= MemoryLimits.maxNotebookCopyBytes)
+        #expect(cut.note != nil)
+    }
+
+    /// An agent without `guidePath` gets no guide; another path holds the guide alone.
+    @Test func theGuideFollowsTheDefinition() throws {
+        let none = Self.files("claude-code", path: nil)
+        #expect(none.system.isEmpty && none.home.isEmpty)
+        let none2 = Self.files("codex", path: nil, notebook: ("a\n", false))
+        #expect(
+            !String(decoding: try #require(none2.home.first).data, as: UTF8.self).contains(
+                "Where you run"))
+        let other = Self.files("other", path: "/etc/other/GUIDE.md")
+        #expect(other.system.map(\.path) == ["/etc/other/GUIDE.md"])
+        let home = Self.files("other", path: "~/.other/GUIDE.md")
+        #expect(home.home.map(\.path) == [".other/GUIDE.md"])
     }
 
     /// A notebook too large to fit beside the managed settings still leaves the guide.
     @Test func aNotebookThatDoesNotFitKeepsTheGuide() {
-        let guide = AgentGuide.sandboxNote
+        let guide = Self.guide
         let managed = RunSystemFile(
             path: Self.managedPath, mode: "0644",
             data: Array(
                 repeating: 0x7B,
                 count: GuestLimits.systemFilesBytes - guide.utf8.count
                     - RunMemoryCopy.claudeImportLine.utf8.count - 10))
-        let copy = RunMemoryCopy.files(
-            agentId: "claude-code", notebook: ("use pnpm", false), managed: managed,
-            systemFiles: true, ownImage: true, guide: guide)
+        let copy = Self.files(
+            "claude-code", notebook: ("use pnpm", false), managed: managed)
         #expect(copy.system.map(\.path) == [RunMemoryCopy.claudeManagedMemoryPath])
         #expect(copy.system.first.map { String(decoding: $0.data, as: UTF8.self) } == guide)
         #expect(copy.note != nil)
