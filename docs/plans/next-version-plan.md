@@ -782,6 +782,30 @@ an answer, the trace shows the calls, the VM holds no token (search the VM's dis
 token's first 12 characters). C87, the owner's test plan, the maps. Independent review of
 F2 and F3. Gate.
 
+## 10b. Stage H: the run in herdr (outline; its own plan after the spike)
+
+Owner's request, 11 December 2026: in the terminal, a view like the run's page, with tabs: at
+least the right sidebar, the Timeline tab and the Network tab. Built on herdr-app
+(`herdrdev/herdr-app`, Apache 2.0, macOS on Apple silicon), which takes JavaScript mods
+(`~/.config/herdr-app/mods/<name>/main.js`, a `View` with `init`, `render`, `close`; `exec`
+runs a command). Built after stage F.
+
+Decided: herdr-app is an optional dependency. Aviary works without it. The mod reads data only
+through the `aviary` CLI (no new XPC surface for the mod, no socket of its own).
+
+- SH-1. Spike (managing session): install herdr-app with `brew install --cask herdr-app`
+  (approval point: this download). Write a small mod that opens a tab and a right sidebar and
+  refreshes once a second from `exec`. Record in `docs/spikes/` what the mod API allows: a
+  sidebar, tabs, a terminal pane beside them, the refresh rate, the cost of `exec`.
+- Then the managing session writes `docs/plans/herdr-plan.md` at the detail of this plan.
+
+Expected tasks (about 6): `aviary run events <id> --json --follow` and
+`aviary run network <id> --json --follow` (one JSON line per event or exchange, the same data
+as the app's tabs); the mod `aviary` (run terminal in the middle by `aviary attach`, right
+sidebar with Environment, tokens and state, tabs Timeline and Network); `aviary herdr install`
+to copy the mod into the herdr config folder (never overwrite a changed file); the
+dependency in the install docs; records and gate.
+
 ## 11. Stage G: the agent browser (outline; its own plan before building)
 
 Decided already (ADR 0009 and `coming-features-plan.md`, lines 459 to 516): one Chromium
@@ -816,6 +840,7 @@ site raises the dialog.
 | 5 | D block list | 4 | 1 | 0 | no |
 | 6 | E sync from the Mac | 7 | 1 | SE-1 | yes |
 | 7 | F Codex subscription | 5 | 1 | SF-1 | yes |
+| 7b | H herdr view | about 6 | 0 | SH-1 | no |
 | 8 | G browser | about 12 | to be planned | SG-1, SG-2 | yes |
 
 Full gate after A, after C, after E and after F. Release 0.2.0 after F (or after G, by D9):

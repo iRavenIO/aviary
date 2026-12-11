@@ -186,3 +186,6 @@ with the usage at 2% and answered "Yes, T to F". The managing session builds sta
 without stopping between stages, with builder agents as the plan's section 0.1 says. The
 usage mark is 70% of "Weekly, all models". The decisions of the plan's section 2 stand as
 written. Stage G gets its own plan and approval.
+Stage H (owner, 11 December 2026): the owner asked for a herdr view of a run (right sidebar,
+Timeline and Network tabs) and answered "after F". It is part of the go-ahead above; the
+managing session chose herdr-app with a mod, and the brew install of herdr-app at spike SH-1.
