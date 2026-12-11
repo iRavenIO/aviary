@@ -42,6 +42,7 @@ SUBCOMMANDS:
                           them.
   memory                  Show agent memory, link projects to a shared notebook, and review
                           proposals.
+  access                  List the open access requests of runs and answer them.
   completion              Print or install the shell completion script for zsh, bash or fish.
 
   See 'aviary help <subcommand>' for detailed help.
@@ -1070,6 +1071,61 @@ ARGUMENTS:
   <id>                    The proposal, as aviary memory proposals --all shows it.
 
 OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary access
+
+```text
+OVERVIEW: List the open access requests of runs and answer them.
+
+USAGE: aviary access <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  list                    List the open access requests.
+  answer                  Answer one open access request.
+
+  See 'aviary help access <subcommand>' for detailed help.
+```
+
+## aviary access list
+
+```text
+OVERVIEW: List the open access requests.
+
+The text after the target is what the agent said it wants the access for. It is the agent's own
+words: it never changes what is allowed.
+
+USAGE: aviary access list [--run <run>]
+
+OPTIONS:
+  --run <run>             Only the requests of this run.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary access answer
+
+```text
+OVERVIEW: Answer one open access request.
+
+once: allow it for this request only. session: allow it until the run stops. project: allow it for
+this project from now on. deny: refuse it. An answer only ever adds a rule for exactly the host,
+port or folder of the request.
+
+USAGE: aviary access answer <id> <answer> [--run <run>]
+
+ARGUMENTS:
+  <id>                    The request, as aviary access list shows it.
+  <answer>                once, session, project or deny.
+
+OPTIONS:
+  --run <run>             The run of the request. Default: found from the open requests.
   --version               Show the version.
   -h, --help              Show help information.
 ```
