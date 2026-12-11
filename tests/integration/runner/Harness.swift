@@ -300,6 +300,8 @@ final class Harness: Sendable {
     let info: ScenarioInfo
     let environment: [String: String]
     let roots: IntegrationRoots
+    /// The real folders as they were when the run began (`IntegrationRoots.forbiddenSnapshot`).
+    let realFoldersBefore: [String: [String]]
     let repo: RepoPaths
     let stamp: String
     /// `results/<scenario>-<stamp>/`: the result file and the console copies.
@@ -334,6 +336,7 @@ final class Harness: Sendable {
         self.info = info
         self.environment = environment
         self.roots = roots
+        self.realFoldersBefore = roots.forbiddenSnapshot()
         self.repo = repo
         self.stamp = stamp
         self.runFolder = runFolder
@@ -693,13 +696,12 @@ final class Harness: Sendable {
         print("What the run left on disk (allocated sizes; clones share blocks with their source):")
         for line in report.lines { print("  " + line) }
         print("Result file: \(log.file?.path ?? "none")")
-        let realFolders = roots.forbidden.filter {
-            FileManager.default.fileExists(atPath: $0.path)
-        }
-        if !realFolders.isEmpty {
+        let after = roots.forbiddenSnapshot()
+        let changed = roots.forbidden.map(\.path).filter { after[$0] != realFoldersBefore[$0] }
+        if !changed.isEmpty {
             problems.append(
-                "A real folder exists: \(realFolders.map(\.path).joined(separator: ", ")). "
-                    + "The runner never creates one; check what did.")
+                "A real folder changed during the run: \(changed.joined(separator: ", ")). "
+                    + "The runner never writes there; check what did.")
         }
         log.event(
             "end", ["passed": .bool(problems.isEmpty), "problems": .list(problems)])

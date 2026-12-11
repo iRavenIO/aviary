@@ -61,6 +61,33 @@ struct IntegrationRoots: Sendable, Equatable {
         ]
     }
 
+    /// What the real folders hold now: one line per entry (path, kind, size, change time), or
+    /// "absent" for a folder that does not exist. Nothing is read from inside a file and no link
+    /// is followed. The run compares the list before and after a scenario: a folder that was
+    /// there at the start (the person's own shims in `~/.aviary/bin`) is not a fault, a change
+    /// to it is.
+    func forbiddenSnapshot() -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        let fm = FileManager.default
+        for real in forbidden {
+            guard fm.fileExists(atPath: real.path) else {
+                result[real.path] = ["absent"]
+                continue
+            }
+            var lines: [String] = []
+            let walker = fm.enumerator(atPath: real.path)
+            while let name = walker?.nextObject() as? String {
+                let attributes = try? fm.attributesOfItem(atPath: real.path + "/" + name)
+                let kind = (attributes?[.type] as? FileAttributeType)?.rawValue ?? "?"
+                let size = (attributes?[.size] as? NSNumber)?.intValue ?? -1
+                let time = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                lines.append("\(name)|\(kind)|\(size)|\(time)")
+            }
+            result[real.path] = lines.sorted()
+        }
+        return result
+    }
+
     /// Nil when every root is clear of the real folders.
     func refusal() -> String? {
         for url in [root, projects] {

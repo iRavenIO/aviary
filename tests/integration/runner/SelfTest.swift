@@ -111,9 +111,11 @@ enum SelfTest {
             try require(Set(names).count == names.count, "a name appears twice")
             try require(
                 // One that boots nothing, the M2, M2b and M3 scenarios, and the owner's
-                // hands-on set-up, and the M4 run-checkpoint, run-apply-undo and run-hostile-workspace scenarios.
+                // hands-on set-up, the M4 run-checkpoint, run-apply-undo and run-hostile-workspace
+                // scenarios, and the seven of the next version plan (se1-share-visibility, two
+                // c9, three r-root, f5-codex-chatgpt).
                 names.count == Catalog.plannedNames.count + 1 + Catalog.m2Names.count
-                    + Catalog.m2bNames.count + Catalog.m3Names.count + 1 + 1 + 2,
+                    + Catalog.m2bNames.count + Catalog.m3Names.count + 1 + 1 + 2 + 7,
                 "\(names.count) scenarios")
         },
         Case(name: "the task numbers follow plan tasks 29 to 32") {
@@ -198,6 +200,22 @@ enum SelfTest {
                 try require(!IntegrationRoots.isInside(roots.root, real), "inside \(real.path)")
                 try require(!IntegrationRoots.isInside(real, roots.root), "holds \(real.path)")
             }
+        },
+        Case(name: "the real folders snapshot ignores what was there and sees a change") {
+            let home = FileManager.default.temporaryDirectory
+                .appendingPathComponent("aviary-snap-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: home) }
+            let bin = home.appendingPathComponent(".aviary/bin")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: bin.appendingPathComponent("aviary"))
+            let roots = IntegrationRoots(home: home)
+            let before = roots.forbiddenSnapshot()
+            try require(before == roots.forbiddenSnapshot(), "same state, same snapshot")
+            try Data("y".utf8).write(to: bin.appendingPathComponent("extra"))
+            try require(before != roots.forbiddenSnapshot(), "a new file is seen")
+            let other = roots.forbiddenSnapshot()[
+                home.appendingPathComponent("Library/Application Support/Aviary").path]
+            try require(other == ["absent"], "an absent folder is absent")
         },
         Case(name: "the overlap test sees inside, equal and neighbours") {
             let a = URL(fileURLWithPath: "/x/Library/Application Support/Aviary")
