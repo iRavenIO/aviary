@@ -1,6 +1,7 @@
 import AppKit
 import AviaryAppCore
 import AviaryDesignSystem
+import AviaryKit
 import Observation
 import SwiftUI
 
@@ -184,6 +185,18 @@ struct RootView: View {
         .onChange(of: navigation.selectedRunId) { _, id in
             if let id { model.selectedRunID = id }
         }
+        // C7: the access request sheet shows over any page, one request at a time.
+        .sheet(isPresented: accessShown) {
+            if let request = model.access.current {
+                AccessRequestSheet(
+                    request: request, runTitle: accessRunTitle(request),
+                    countText: model.access.countText,
+                    onAnswer: { answer in Task { await model.access.answer(answer) } }
+                )
+                .interactiveDismissDisabled()
+                .id(request.id)
+            }
+        }
         // C64: the notice of a full apply stays for 30 s.
         .task(id: notices.current) {
             guard let notice = notices.current else { return }
@@ -191,6 +204,19 @@ struct RootView: View {
             noticeFailure = nil
             await notices.expire(notice)
         }
+    }
+
+    /// The request the sheet shows. A dismissal is not an answer: the sheet cannot be dismissed
+    /// without a button (Deny is the escape key).
+    private var accessShown: Binding<Bool> {
+        Binding(get: { model.access.hasOpen }, set: { _ in })
+    }
+
+    private func accessRunTitle(_ request: AccessRequest) -> String {
+        guard let run = model.runs.first(where: { $0.id == request.runId }) else {
+            return "Run \(request.runId)"
+        }
+        return "\(RunsRowMapper.agentName(run.agentId)) run in \(run.projectId)"
     }
 
     private func appliedNotice(_ notice: AppliedNotice) -> some View {

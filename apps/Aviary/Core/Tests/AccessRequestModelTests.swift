@@ -1,0 +1,150 @@
+import AviaryKit
+import Foundation
+import Testing
+
+@testable import AviaryAppCore
+
+/// The access request queue (next version plan, C7): oldest first, one at a time, answered
+/// through the client, asked every second only while a run is active.
+@MainActor
+struct AccessRequestModelTests {
+    final class FakeClient: AccessRequestsClient, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _lists: [[AccessRequest]] = []
+        private var _answers: [(String, String, AccessAnswer)] = []
+        private var _asks = 0
+        var failAnswer: Error?
+
+        func queue(_ list: [AccessRequest]) {
+            lock.lock()
+            defer { lock.unlock() }
+            _lists.append(list)
+        }
+        var answers: [(String, String, AccessAnswer)] {
+            lock.lock()
+            defer { lock.unlock() }
+            return _answers
+        }
+        var asks: Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return _asks
+        }
+
+        func accessRequests(runId: String?) async throws -> [AccessRequest] {
+            lock.withLock {
+                _asks += 1
+                return _lists.count > 1 ? _lists.removeFirst() : (_lists.first ?? [])
+            }
+        }
+
+        func answerAccessRequest(runId: String, id: String, answer: AccessAnswer) async throws
+            -> AccessRequest
+        {
+            if let failAnswer { throw failAnswer }
+            lock.withLock { _answers.append((runId, id, answer)) }
+            return AccessRequestModelTests.request(id, raised: 0)
+        }
+    }
+
+    nonisolated static func request(_ id: String, raised: Int64, reason: String? = nil)
+        -> AccessRequest
+    {
+        AccessRequest(
+            id: id, runId: "r-1", kind: .host, target: "example.com", reason: reason,
+            source: .gateway, raisedAt: EpochMicroseconds(raised))
+    }
+
+    @Test func oldestFirstAndCountText() async {
+        let client = FakeClient()
+        client.queue([
+            Self.request("b", raised: 20), Self.request("a", raised: 10),
+            Self.request("c", raised: 30),
+        ])
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        #expect(model.current?.id == "a")
+        #expect(model.countText == "1 of 3")
+        #expect(model.hasOpen)
+    }
+
+    @Test func oneRequestHasNoCount() async {
+        let client = FakeClient()
+        client.queue([Self.request("a", raised: 1)])
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        #expect(model.countText == nil)
+    }
+
+    @Test func answerCallsTheClientAndDropsTheRequest() async {
+        let client = FakeClient()
+        client.queue([Self.request("a", raised: 1), Self.request("b", raised: 2)])
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        await model.answer(.session)
+        #expect(client.answers.count == 1)
+        #expect(client.answers.first?.1 == "a" && client.answers.first?.2 == .session)
+        #expect(model.current?.id == "b")
+    }
+
+    @Test func aFailedAnswerShowsASentenceAndTheNextAskBringsTheRequestBack() async {
+        let client = FakeClient()
+        client.queue([Self.request("a", raised: 1)])
+        client.failAnswer = NSError(domain: "t", code: 1)
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        await model.answer(.deny)
+        #expect(model.errorText != nil && !model.hasOpen)
+        await model.poll()
+        #expect(model.current?.id == "a")
+    }
+
+    @Test func noRunActiveMeansNoAskingAndAnEmptyQueue() async {
+        let client = FakeClient()
+        client.queue([Self.request("a", raised: 1)])
+        let model = AccessRequestModel(client: client, sleep: { _ in })
+        await model.poll()
+        model.setActive(false)
+        #expect(!model.hasOpen && !model.isPolling)
+        #expect(client.asks == 1)
+    }
+
+    @Test func askingRepeatsWhileActiveAndStopsAfter() async {
+        let client = FakeClient()
+        client.queue([Self.request("a", raised: 1)])
+        // The pause returns at once three times, then waits until the task is cancelled.
+        let pauses = Counter()
+        let model = AccessRequestModel(
+            client: client,
+            sleep: { seconds in
+                #expect(seconds == 1)
+                if pauses.next() > 3 {
+                    while !Task.isCancelled { await Task.yield() }
+                }
+            })
+        model.setActive(true)
+        for _ in 0..<2000 where client.asks < 4 { await Task.yield() }
+        #expect(client.asks >= 4)
+        model.setActive(false)
+        #expect(!model.isPolling)
+    }
+
+    final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var n = 0
+        func next() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            n += 1
+            return n
+        }
+    }
+
+    @Test func noClientShowsNothing() async {
+        let model = AccessRequestModel(client: nil, sleep: { _ in })
+        model.setActive(true)
+        await model.poll()
+        await model.answer(.deny)
+        #expect(!model.hasOpen && !model.isPolling)
+    }
+}

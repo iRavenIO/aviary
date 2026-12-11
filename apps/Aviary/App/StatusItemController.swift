@@ -1,5 +1,6 @@
 import AppKit
 import AviaryAppCore
+import Observation
 import SwiftUI
 
 /// Keeps the activation policy in step with the open windows and the Dock setting (ruling E74).
@@ -63,11 +64,26 @@ import SwiftUI
             button.action = #selector(clicked(_:))
             button.sendAction(on: [.leftMouseUp])
         }
+        watchAccessRequests()
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPopover(
                 model: model, navigation: navigation, setup: setup,
                 dismiss: { [weak self] in self?.popover.performClose(nil) }))
+    }
+
+    /// C7: a mark beside the icon while an access request is open.
+    private func watchAccessRequests() {
+        let open = withObservationTracking {
+            model.access.hasOpen
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.watchAccessRequests() }
+        }
+        guard let button = item.button else { return }
+        item.length = open ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        button.title = open ? "\u{25CF}" : ""
+        button.imagePosition = open ? .imageLeading : .imageOnly
+        button.toolTip = open ? "Aviary: the agent asks for access" : "Aviary"
     }
 
     /// Shows the panel under the menu bar item: at launch and on a Dock click (B1).

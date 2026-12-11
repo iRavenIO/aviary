@@ -133,6 +133,8 @@ public final class AppModel {
     public let network: AllNetworkModel
     /// The golden images of the Images page (premium plan E6a).
     public let golden: GoldenImagesModel
+    /// The open access requests (next version plan, C7).
+    public let access: AccessRequestModel
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     /// When to give up on the daemon (owner's review of 6 December 2026).
     @ObservationIgnored private var retry = DaemonRetry()
@@ -189,6 +191,7 @@ public final class AppModel {
         self.activity = ActivityModel(client: changesClient as? any AllEventsClient, now: now)
         self.network = AllNetworkModel(client: changesClient as? any AllEventsClient, now: now)
         self.golden = GoldenImagesModel(client: changesClient as? any GoldenImagesClient)
+        self.access = AccessRequestModel(client: changesClient as? any AccessRequestsClient)
         self.appVersion = appVersion
         self.diskFree = diskFree
         self.fileExists = fileExists
@@ -518,6 +521,7 @@ public final class AppModel {
     /// in flight.
     public func shutdown() async {
         closed = true
+        access.shutdown()
         pollTask?.cancel()
         pollTask = nil
         buildTask?.cancel()
@@ -580,6 +584,7 @@ public final class AppModel {
                 await daemonCameBack()
             }
             runs = list
+            access.setActive(!activeRuns.isEmpty)
             if let pictures {
                 images = pictures.images
                 autoRebuild = pictures.autoRebuild
