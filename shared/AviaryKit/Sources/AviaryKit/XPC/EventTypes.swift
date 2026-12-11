@@ -451,3 +451,82 @@ public struct PortForwardState: Codable, Sendable, Equatable {
         return out
     }
 }
+
+/// The event of an access request (stage C, R-C7): a `system` event whose `attrs.note` is
+/// `access-request`, written for each raise, answer, expiry and drop. Like `PortForwardState`
+/// it needs no new `EventKind`, so the store and the schemas stay as they are.
+public struct AccessRequestEvent: Codable, Sendable, Equatable {
+    /// The `note` of the event's `attrs`.
+    public static let note = "access-request"
+
+    public enum Step: String, Codable, Sendable, Equatable, CaseIterable {
+        case raised, answered, expired, dropped
+    }
+
+    public var requestId: String
+    public var kind: AccessRequestKind
+    public var target: String
+    public var source: AccessRequestSource
+    public var step: Step
+    /// Set only for `answered`.
+    public var answer: AccessAnswer?
+
+    public init(
+        requestId: String, kind: AccessRequestKind, target: String, source: AccessRequestSource,
+        step: Step, answer: AccessAnswer? = nil
+    ) {
+        self.requestId = requestId
+        self.kind = kind
+        self.target = target
+        self.source = source
+        self.step = step
+        self.answer = answer
+    }
+
+    public var attrs: RecordJSON {
+        var fields: [String: RecordJSON] = [
+            "note": .string(Self.note),
+            "requestId": .string(requestId),
+            "kind": .string(kind.rawValue),
+            "target": .string(target),
+            "source": .string(source.rawValue),
+            "step": .string(step.rawValue),
+        ]
+        if let answer { fields["answer"] = .string(answer.rawValue) }
+        return .object(fields)
+    }
+
+    /// The `system` event; the store gives it its id. Spec is silent: source `host.monitor`.
+    public func event(runId: RunID, at ts: EpochMicroseconds) -> Event {
+        let summary: String
+        switch step {
+        case .raised: summary = "Access requested: \(kind.rawValue) \(target)"
+        case .answered: summary = "Access \(answer?.rawValue ?? "answered"): \(target)"
+        case .expired: summary = "Access request expired: \(target)"
+        case .dropped: summary = "Access request dropped: \(target)"
+        }
+        return Event(
+            runId: runId, id: 0, ts: ts, kind: .system, source: .hostMonitor, trust: .host,
+            summary: Event.truncatedSummary(summary), status: .ok, attrs: attrs)
+    }
+
+    /// The record an event carries, or nil when it is no such event.
+    public init?(event: Event) {
+        guard event.kind == .system, event.source == .hostMonitor, event.trust == .host,
+            case .object(let attrs)? = event.attrs,
+            case .string(Self.note)? = attrs["note"],
+            case .string(let requestId)? = attrs["requestId"],
+            case .string(let rawKind)? = attrs["kind"],
+            let kind = AccessRequestKind(rawValue: rawKind),
+            case .string(let target)? = attrs["target"],
+            case .string(let rawSource)? = attrs["source"],
+            let source = AccessRequestSource(rawValue: rawSource),
+            case .string(let rawStep)? = attrs["step"], let step = Step(rawValue: rawStep)
+        else { return nil }
+        var answer: AccessAnswer?
+        if case .string(let raw)? = attrs["answer"] { answer = AccessAnswer(rawValue: raw) }
+        self.init(
+            requestId: requestId, kind: kind, target: target, source: source, step: step,
+            answer: answer)
+    }
+}
