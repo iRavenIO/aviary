@@ -135,20 +135,8 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(nil, unsupported())
     }
 
-    func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        answerReportAdviceStep(request: request, reply: reply)
-    }
-
-    func adviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        answerAdviceRecords(request: request, reply: reply)
-    }
-
     func runPolicy(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
-    }
-
-    func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        answerTypeContextCommand(request: request, reply: reply)
     }
 
     func signInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -161,14 +149,6 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
 
     func readContextFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         answerReadContextFile(request: request, reply: reply)
-    }
-
-    func rankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        answerRankAdvice(request: request, reply: reply)
-    }
-
-    func undoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        answerUndoAdvice(request: request, reply: reply)
     }
 
     // Golden images (protocol 26): answered from `golden` (`FakeDaemonGoldenStubs.swift`).
@@ -249,10 +229,6 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     }
 
     func setAgentPermissions(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        reply(nil, unsupported())
-    }
-
-    func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         reply(nil, unsupported())
     }
 

@@ -227,58 +227,6 @@ private final class FakeRunControl: ActMarkRunControl {
 
     // MARK: The XPC call
 
-    private func type(_ api: DaemonAPI, _ data: Data) async -> Result<
-        TypeContextCommandReply, AviaryError
-    > {
-        await ask(TypeContextCommandReply.self) { api.typeContextCommand(request: data, reply: $0) }
-    }
-
-    private func request(_ runId: String, _ command: ContextCommand) -> Data {
-        try! XPCEnvelope.encode(TypeContextCommandRequest(runId: runId, command: command))
-    }
-
-    @Test func theXPCCallTypesForAKnownRun() async throws {
-        let fixture = try ServeFixture()
-        defer { fixture.remove() }
-        let store = try Store()
-        let run = FakeRuns.newID()
-        try await store.addRun(run, atAct: "notify")
-        fixture.runs.active.withLock { $0.append(run) }
-        var services = fixture.services
-        services.advice = store.advice
-        let api = DaemonAPI(services: services, state: ServeState())
-        let reply = try await type(api, request(run.rawValue, .clear)).get()
-        #expect(reply.typed)
-        #expect(fixture.runs.typedCommands.withLock { $0 } == [run.rawValue + " clear"])
-        await store.remove()
-    }
-
-    /// Security negative test (review F1): a subagent's end_turn closes the clock's turn, but
-    /// the main agent's turn has not ended, so the XPC call types nothing. A daemon without
-    /// the run's events does not type either.
-    @Test func theXPCCallDoesNotTypeAfterASubagentsTurnEnd() async throws {
-        let fixture = try ServeFixture()
-        defer { fixture.remove() }
-        let store = try Store()
-        let run = FakeRuns.newID()
-        try await store.addRun(run, atAct: "notify")
-        try await store.addSubagent(run, end: false)
-        try await store.addSubagent(run, end: true)
-        fixture.runs.active.withLock { $0.append(run) }
-        var services = fixture.services
-        services.advice = store.advice
-        let api = DaemonAPI(services: services, state: ServeState())
-        for command in [ContextCommand.compact, .clear] {
-            let reply = try await type(api, request(run.rawValue, command)).get()
-            #expect(!reply.typed)
-            #expect(reply.reason == StandbyClock.ClaimRefusal.turnOpen)
-        }
-        let unknown = DaemonAPI(services: fixture.services, state: ServeState())
-        #expect(try await type(unknown, request(run.rawValue, .compact)).get().typed == false)
-        #expect(fixture.runs.typedCommands.withLock { $0 }.isEmpty)
-        await store.remove()
-    }
-
     /// Review F3: a run with as many events as the read limit is not acted on.
     @Test func aRunAtTheEventLimitIsNotActedOn() async throws {
         let store = try Store()
@@ -328,31 +276,4 @@ private final class FakeRunControl: ActMarkRunControl {
         await store.remove()
     }
 
-    /// Negative: an unknown run, a run id not in the daemon's form, a request that does not
-    /// decode, and a call while the daemon stops reach no run.
-    @Test func theXPCCallRefusesBadRequests() async throws {
-        let fixture = try ServeFixture()
-        defer { fixture.remove() }
-        let store = try Store()
-        let run = FakeRuns.newID()
-        try await store.addRun(run, atAct: "notify")
-        fixture.runs.active.withLock { $0.append(run) }
-        var services = fixture.services
-        services.advice = store.advice
-        let api = DaemonAPI(services: services, state: ServeState())
-        let unknown = await type(api, request(FakeRuns.newID().rawValue, .compact))
-        #expect((try? unknown.get()) == nil)
-        let bad = await type(api, request("../" + run.rawValue, .compact))
-        #expect((try? bad.get()) == nil)
-        let garbage = await type(
-            api, Data("{\"runId\":\"\(run.rawValue)\",\"command\":\"rm\"}".utf8))
-        #expect((try? garbage.get()) == nil)
-        let state = ServeState()
-        state.beginStop()
-        let stopping = DaemonAPI(services: services, state: state)
-        let refused = await type(stopping, request(run.rawValue, .compact))
-        #expect((try? refused.get()) == nil)
-        #expect(fixture.runs.typedCommands.withLock { $0 }.isEmpty)
-        await store.remove()
-    }
 }

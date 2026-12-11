@@ -561,61 +561,6 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
-    /// Reports a step of a suggestion (amendment C45). Protocol 19.
-    public func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
-        -> ReportAdviceStepReply
-    {
-        let data = try XPCEnvelope.encode(request)
-        return try await call { proxy, call in
-            proxy.reportAdviceStep(request: data) { payload, error in
-                call.finish(payload: payload, error: error)
-            }
-        }
-    }
-
-    /// The advice records as JSON lines, for an export the person starts. Protocol 19.
-    public func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply {
-        let data = try XPCEnvelope.encode(request)
-        return try await call { proxy, call in
-            proxy.adviceRecords(request: data) { payload, error in
-                call.finish(payload: payload, error: error)
-            }
-        }
-    }
-
-    /// The rules' suggestions of a run in the order to show them (ruling A5). Protocol 23.
-    public func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
-        let data = try XPCEnvelope.encode(request)
-        return try await call { proxy, call in
-            proxy.rankAdvice(request: data) { payload, error in
-                call.finish(payload: payload, error: error)
-            }
-        }
-    }
-
-    /// Undoes an applied suggestion of a run (ruling B5). Protocol 23.
-    public func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
-        let data = try XPCEnvelope.encode(request)
-        return try await call { proxy, call in
-            proxy.undoAdvice(request: data) { payload, error in
-                call.finish(payload: payload, error: error)
-            }
-        }
-    }
-
-    /// Asks the daemon to type the agent's compact or clear command (amendment C47).
-    /// Protocol 20.
-    public func typeContextCommand(_ request: TypeContextCommandRequest) async throws
-        -> TypeContextCommandReply
-    {
-        let data = try XPCEnvelope.encode(request)
-        return try await call { proxy, call in
-            proxy.typeContextCommand(request: data) { payload, error in
-                call.finish(payload: payload, error: error)
-            }
-        }
-    }
-
     /// The sign-in ways of an agent with their state (wave 14). Protocol 21.
     public func signInWays(_ request: SignInWaysRequest) async throws -> SignInWaysReply {
         let data = try XPCEnvelope.encode(request)
@@ -701,15 +646,6 @@ public final class DaemonConnection: @unchecked Sendable {
         let data = try XPCEnvelope.encode(request)
         return try await call { proxy, call in
             proxy.setAgentPermissions(request: data) { payload, error in
-                call.finish(payload: payload, error: error)
-            }
-        }
-    }
-
-    public func setAgentModel(_ request: SetAgentModelRequest) async throws -> SetAgentModelReply {
-        let data = try XPCEnvelope.encode(request)
-        return try await call { proxy, call in
-            proxy.setAgentModel(request: data) { payload, error in
                 call.finish(payload: payload, error: error)
             }
         }

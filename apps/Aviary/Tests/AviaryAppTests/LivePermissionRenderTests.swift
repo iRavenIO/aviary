@@ -26,9 +26,6 @@ private struct LivePolicyClient: RunPolicyClient {
         SetAgentPermissionsReply(
             runId: runId, mode: mode, liveAsked: liveAsked, liveRefusal: liveRefusal)
     }
-    func setAgentModel(runId: String, model: String?, effort: String?) async throws
-        -> SetAgentModelReply
-    { SetAgentModelReply(runId: runId, model: model, effort: effort) }
 }
 
 /// Amendment C66, tier 2: the Agent group of the Session settings with the live mode ("Now"),

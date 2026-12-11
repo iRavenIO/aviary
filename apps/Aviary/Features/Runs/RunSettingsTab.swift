@@ -14,8 +14,6 @@ struct RunSettingsTab: View {
     let picker: any FolderPicking
     /// The run's events, oldest first: the live states of the forwarded ports come from them.
     let events: [Event]
-    /// Whether the field behind "Other" of the Model picker is open (task G-6).
-    @State private var otherModelShown = false
 
     /// With no countries in `choices`, the picker offers those of the app's map data.
     init(
@@ -44,9 +42,6 @@ struct RunSettingsTab: View {
         .task(id: model.runId) { await model.load() }
         // A golden image failure rises from the bottom (owner's request, 6 December 2026).
         .toast(model.goldenError, token: model.goldenFailures)
-        .sheet(isPresented: $otherModelShown) {
-            RunSettingsOtherModelForm(model: model, isShown: $otherModelShown)
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -254,7 +249,7 @@ struct RunSettingsTab: View {
         case .readOnly, .list:
             EmptyView()
         case .picker(let given, let selection):
-            let options = item.key == .agentModel ? modelOptions(selection) : given
+            let options = given
             let title = options.first { $0.id == selection }?.title ?? item.value
             // Task G-3: a long title is cut, so the value beside it keeps its room.
             SettingsMenu(
@@ -302,24 +297,11 @@ struct RunSettingsTab: View {
         -> (String) -> Void
     {
         { id in
-            if key == .agentModel, id == SessionSettingsText.otherModelId {
-                otherModelShown = true
-                return
-            }
             guard id != selection,
                 options.first(where: { $0.id == id })?.available ?? true
             else { return }
             Task { await model.save(key, value: id.isEmpty ? nil : id) }
         }
-    }
-
-    /// Task G-6: the Model picker offers the session panel's list from the one function,
-    /// "Other" included; "Other" opens the field of `RunSettingsOtherModelForm`.
-    private func modelOptions(_ selection: String) -> [RunSettingOption] {
-        SessionSettingsText.modelOptions(
-            entries: choices.models, current: selection.isEmpty ? nil : selection
-        )
-        .map { RunSettingOption(id: $0.id, title: $0.title) }
     }
 
     /// The project's further folders, one per line, each with Remove.
@@ -426,66 +408,6 @@ struct MacCopyNoticeLine: View {
                     }
                 }
             }
-        }
-    }
-}
-
-/// The small form behind "Other" in the Settings tab's Model picker (task G-6): the session
-/// panel's form, saved for the project. The name is checked with the daemon's pattern before it
-/// is sent; a failed check or a refusal shows as one sentence and the form stays open.
-struct RunSettingsOtherModelForm: View {
-    let model: RunSettingsModel
-    @Binding var isShown: Bool
-    @State private var input = ""
-    @State private var error: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            Text(SessionSettingsText.otherModelTitle)
-                .avStyle("title")
-            TextField(SessionSettingsText.otherModelPrompt, text: $input)
-                .aviaryField()
-                .onSubmit { Task { await submit() } }
-                .accessibilityLabel("Model name")
-            if let error {
-                Text(verbatim: error)
-                    .avStyle("caption")
-                    .foregroundStyle(Color.av.errorWord)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(SessionSettingsText.modelNextStart)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textSecondary)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { isShown = false }
-                    .buttonStyle(.secondaryPill)
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") { Task { await submit() } }
-                    .buttonStyle(.primaryPill)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(
-                        model.savingKey != nil
-                            || input.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-        .padding(Tokens.Spacing.l)
-        .frame(width: 340)
-    }
-
-    private func submit() async {
-        guard model.savingKey == nil else { return }
-        switch SessionSettingsModel.check(modelName: input) {
-        case .invalid(let reason):
-            error = reason
-        case .valid(let name):
-            error = nil
-            await model.save(.agentModel, value: name)
-            if let refused = model.rowErrors[.agentModel] {
-                error = refused
-                return
-            }
-            isShown = false
         }
     }
 }

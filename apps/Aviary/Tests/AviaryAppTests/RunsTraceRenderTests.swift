@@ -132,9 +132,6 @@ private struct StaticPolicyClient: RunPolicyClient {
     func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
         -> SetAgentPermissionsReply
     { SetAgentPermissionsReply(runId: runId, mode: mode) }
-    func setAgentModel(runId: String, model: String?, effort: String?) async throws
-        -> SetAgentModelReply
-    { SetAgentModelReply(runId: runId, model: model, effort: effort) }
 }
 
 /// A loader that answers from a table.

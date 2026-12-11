@@ -138,17 +138,9 @@ final class XPCEventTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(SetAgentPermissionsRequest.self, from: bad))
     }
 
-    /// Protocol 12 (amendment C33): `setAgentModel` round-trips; an empty value clears, a missing
+    /// Protocol 12 (amendment C33): the request type; an empty value clears, a missing
     /// one is left alone; a reply of an older daemon without the new policy keys decodes as nil.
-    func testAgentModelCallRoundTripsAndOldPolicyRepliesDecode() async throws {
-        let (listener, connection) = try make()
-        defer {
-            connection.close()
-            listener.invalidate()
-        }
-        let set = try await connection.setAgentModel(
-            SetAgentModelRequest(runId: run, model: "opus", effort: ""))
-        XCTAssertEqual(set, SetAgentModelReply(runId: run, model: "opus", effort: nil))
+    func testAgentModelRequestAndOldPolicyRepliesDecode() throws {
         let body = try JSONEncoder().encode(SetAgentModelRequest(runId: "r", model: "m"))
         let decoded = try JSONDecoder().decode(SetAgentModelRequest.self, from: body)
         XCTAssertNil(decoded.effort)

@@ -134,24 +134,4 @@ final class AdviceRankingTests: XCTestCase {
         XCTAssertThrowsError(try XPCEnvelope.decode(RankAdviceReply.self, from: Data(text.utf8)))
     }
 
-    func testBothCallsRoundTripOverXPC() async throws {
-        let daemon = FakeDaemon()
-        let listener = try DaemonListener(target: .anonymous, policy: .debug()) { daemon }
-        listener.resume()
-        let connection = DaemonConnection(endpoint: listener.endpoint, policy: .debug())
-        defer {
-            connection.close()
-            listener.invalidate()
-        }
-        let rank = try await connection.rankAdvice(RankAdviceRequest(runId: "run_1"))
-        XCTAssertEqual(rank.order, [.passedWarnMark, .fixedOverhead])
-        XCTAssertEqual(rank.provider, .localModel)
-        do {
-            _ = try await connection.undoAdvice(
-                UndoAdviceRequest(runId: "run_1", suggestionId: .compactsOften, domain: .context))
-            XCTFail("undo answered")
-        } catch let error as AviaryError {
-            XCTAssertEqual(error.code, .invalidState)
-        }
-    }
 }

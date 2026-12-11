@@ -4,41 +4,17 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The Context tab of a run (ruling X1 of `docs/plans/context-plan.md`): Now, Over time, Parts,
-/// Suggestions and Settings, top to bottom. Everything above Settings is a pure function of the
-/// run's events (`ContextSeries`); the settings are the run's Settings rows, saved through the
-/// same `RunSettingsModel` as the Settings tab.
+/// The Context tab of a run: Now, Over time and Parts, top to bottom. It only shows. Everything
+/// on it is a pure function of the run's events (`ContextSeries`).
 struct RunContextTab: View {
     let events: [Event]
     /// False while the run's events are first read.
     let loaded: Bool
-    /// The run's settings; nil with no daemon.
-    let settings: RunSettingsModel?
-    /// The run's state; nil in a preview with no run.
-    var runState: AviaryKit.RunState? = nil
-    /// The agent's own compact and clear commands (ruling X6).
-    var commands: ContextAgentCommands = .none
-    /// The suggestions of the run; nil with no daemon.
-    var advice: ContextSuggestionsModel? = nil
-    /// Asks the daemon to type the agent's commands (amendment C47); nil with no daemon.
-    var sender: ContextCommandSender? = nil
     /// The agent's context files, read when the person asks (ruling S9); nil with no daemon.
     var files: ContextFilesModel? = nil
-    /// Called after the daemon typed a command, so the page shows the Terminal tab.
-    var onCommand: (() -> Void)? = nil
-    /// The whole run's events for the suggestion rules (review M3); nil in a preview.
-    var ruleEvents: ContextRuleEvents? = nil
-
-    @State private var confirmClear = false
-    @State private var exportNote: String?
-    @State private var sizeDrafts: [RunSettingKey: String] = [:]
-    /// The size choice picked but not saved yet: only "A number of tokens" waits for Save.
-    @State private var sizeKindDraft: ContextSizeChoice.Kind?
-    @State private var percentDrafts: [RunSettingKey: Int] = [:]
 
     var body: some View {
-        let series = ContextSeries(
-            events: events, marks: settings?.contextMarks ?? ContextMarks())
+        let series = ContextSeries(events: events)
         AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.l) {
                 if !loaded {
@@ -50,14 +26,11 @@ struct RunContextTab: View {
                     overTimePart(series)
                     partsPart(series)
                 }
-                suggestionsPart(series)
-                settingsPart
             }
             .padding(.bottom, Tokens.Spacing.l)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task(id: settings?.runId) { await settings?.load() }
     }
 
     // MARK: Parts of the page
@@ -98,10 +71,6 @@ struct RunContextTab: View {
                 caption(source, color: Color.av.textSecondary)
             } else {
                 caption(ContextTabText.noFullMark, color: Color.av.textSecondary)
-            }
-            caption(ContextTabText.marks(series.marks))
-            if let passed = ContextTabText.passed(series) {
-                caption(passed, color: series.passedAct ? Color.av.errorWord : Color.av.degraded)
             }
             if let parts = series.parts {
                 ContextOverheadLine(overhead: parts.overhead)
@@ -206,445 +175,6 @@ struct RunContextTab: View {
         .accessibilityValue(ContextTabText.server(server))
     }
 
-    // MARK: Suggestions (ruling X10) and the agent's commands (ruling X6)
-
-    private func suggestionsPart(_ series: ContextSeries) -> some View {
-        section(ContextTabText.suggestions) {
-            appliedRow(series)
-            suggestionList(series)
-            commandRow(series)
-            exportRow
-        }
-    }
-
-    @ViewBuilder private func suggestionList(_ series: ContextSeries) -> some View {
-        if let settings, settings.isLoaded, let runState {
-            let level = ContextAdviceInputs.level(rows: settings.rows)
-            if ContextAdviceInputs.showsSuggestions(level) {
-                if let ruleEvents, ruleEvents.loadFailed, ruleEvents.events.isEmpty {
-                    caption(ContextSuggestionText.readFailed, color: Color.av.degraded)
-                } else {
-                    let found = suggestions(series, settings: settings, runState: runState)
-                    let rows = advice?.rows(found) ?? found.map { ContextSuggestionText.row($0) }
-                    let compact = compactState(series)
-                    if rows.isEmpty {
-                        caption(ContextSuggestionText.none, color: Color.av.textSecondary)
-                    } else {
-                        ForEach(rows) { row in
-                            suggestionRow(row, settings: settings, compact: compact)
-                        }
-                    }
-                    if !rows.isEmpty, let note = advice?.orderCaption {
-                        caption(note, color: Color.av.textSecondary)
-                    }
-                    Color.clear.frame(height: 0)
-                        .task(id: found.map(\.id.rawValue)) {
-                            await advice?.rank(found)
-                            await advice?.show(found)
-                        }
-                    if let note = advice?.reportNote { caption(note, color: Color.av.degraded) }
-                    if let note = advice?.actionNote {
-                        caption(note, color: Color.av.textSecondary)
-                    }
-                }
-            } else {
-                caption(ContextSuggestionText.off, color: Color.av.textSecondary)
-            }
-        } else {
-            caption(ContextSuggestionText.noSettings, color: Color.av.textSecondary)
-        }
-    }
-
-    /// The size Aviary applied at the run's start, with Undo (rulings B4 and B5). It shows at
-    /// any level, also after the undo set `auto.context` to `suggest`.
-    @ViewBuilder private func appliedRow(_ series: ContextSeries) -> some View {
-        let source = ruleEvents?.advisorEvents ?? events
-        if let applied = ContextAppliedSize.read(events: source, startSize: series.startSize) {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                Text(verbatim: ContextSuggestionText.appliedLine(size: applied.size))
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if advice?.isUndone(applied) ?? applied.undone {
-                    caption(ContextSuggestionText.undoneLine, color: Color.av.textSecondary)
-                } else {
-                    if advice?.hasDaemon == true {
-                        Button(ContextSuggestionText.undoTitle) {
-                            Task { await advice?.undo(applied) }
-                        }
-                        .buttonStyle(.secondaryPill)
-                    }
-                    caption(ContextSuggestionText.undoHint, color: Color.av.textSecondary)
-                }
-                if let note = advice?.undoNote {
-                    Text(verbatim: note)
-                        .avStyle("caption")
-                        .foregroundStyle(Color.av.degraded)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .rowCardFrame(interactive: false)
-            .accessibilityElement(children: .contain)
-        }
-    }
-
-    /// Review M3: the rules read the whole run when the page gives `ruleEvents`; a preview
-    /// with no daemon reads the events it was given.
-    private func suggestions(
-        _ series: ContextSeries, settings: RunSettingsModel, runState: AviaryKit.RunState
-    ) -> [ContextSuggestion] {
-        if let ruleEvents {
-            guard ruleEvents.hasLoaded else { return [] }
-            return ruleEvents.suggestions(
-                settings: ContextAdviceInputs.settings(
-                    rows: settings.rows, compactAt: ruleEvents.compactAt, runState: runState))
-        }
-        return ContextAdvice.suggestions(
-            events: events,
-            settings: ContextAdviceInputs.settings(
-                rows: settings.rows, compactAt: series.compactAt, runState: runState))
-    }
-
-    private func suggestionRow(
-        _ row: ContextSuggestionRow, settings: RunSettingsModel, compact: ContextCommandButton
-    ) -> some View {
-        let applyState = ContextCommandButton.apply(row.suggestion.action, compact: compact)
-        let chosen = advice?.choiceSent.contains(row.id) ?? false
-        return VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            Text(verbatim: row.measured)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(verbatim: row.proposal)
-                .avStyle("body")
-                .foregroundStyle(Color.av.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Tokens.Spacing.s) {
-                if row.applied {
-                    caption(ContextSuggestionText.applied, color: Color.av.textSecondary)
-                } else {
-                    // Review H1: a `compactNow` Apply has the gate of "Compact now".
-                    if let title = row.applyTitle, applyState != .hidden {
-                        Button(title) {
-                            Task {
-                                await advice?.apply(row.suggestion) { action in
-                                    await perform(action, settings: settings)
-                                }
-                            }
-                        }
-                        .buttonStyle(.primaryPill(busy: settings.savingKey == .contextSize))
-                        .disabled(
-                            advice == nil || settings.savingKey != nil || applyState != .enabled
-                        )
-                        .accessibilityLabel("\(ContextSuggestionText.apply): \(title)")
-                    }
-                    if !chosen {
-                        Button(ContextSuggestionText.dismiss) {
-                            Task { await advice?.dismiss(row.suggestion) }
-                        }
-                        .buttonStyle(.secondaryPill)
-                        .disabled(advice == nil)
-                        .accessibilityLabel("\(ContextSuggestionText.dismiss): \(row.proposal)")
-                    }
-                }
-            }
-            if !row.applied, row.applyTitle != nil, case .disabled(let reason) = applyState {
-                caption(reason, color: Color.av.textSecondary)
-            }
-        }
-        .rowCardFrame(interactive: false)
-    }
-
-    /// The action of an accepted suggestion; true when it succeeded (review L1).
-    private func perform(_ action: ContextAdviceAction, settings: RunSettingsModel) async -> Bool {
-        switch action {
-        case .setContextSize(let size):
-            await settings.save(.contextSize, value: String(size))
-            if let error = settings.rowErrors[.contextSize] {
-                advice?.actionNote = error
-                return false
-            }
-            advice?.actionNote = ContextSuggestionText.sizeSaved(size)
-            return true
-        case .compactNow:
-            guard let command = commands.compact, await type(.compact, shown: command) else {
-                advice?.actionNote = sender?.lastTyped ?? ContextCommandText.notTyped
-                return false
-            }
-            advice?.actionNote = nil
-            return true
-        }
-    }
-
-    /// Asks the daemon to type the command; it checks the gate again before it types
-    /// (amendment C47).
-    @discardableResult
-    private func type(_ command: ContextCommand, shown: String) async -> Bool {
-        guard let sender, await sender.send(command, shown: shown) else { return false }
-        onCommand?()
-        return true
-    }
-
-    private func compactState(_ series: ContextSeries) -> ContextCommandButton {
-        ContextCommandButton.state(
-            command: commands.compact, runState: runState ?? .completed,
-            turnEnded: ContextTurn.ended(events: events),
-            hasRequest: series.newestMain != nil, canType: sender != nil)
-    }
-
-    @ViewBuilder private func commandRow(_ series: ContextSeries) -> some View {
-        let compact = compactState(series)
-        let clear = ContextCommandButton.state(
-            command: commands.clear, runState: runState ?? .completed,
-            turnEnded: ContextTurn.ended(events: events),
-            hasRequest: series.newestMain != nil, canType: sender != nil)
-        let sending = sender?.sending ?? false
-        if compact != .hidden || clear != .hidden {
-            HStack(spacing: Tokens.Spacing.s) {
-                if let command = commands.compact, compact != .hidden {
-                    Button(ContextCommandText.compact) {
-                        Task { await type(.compact, shown: command) }
-                    }
-                    .buttonStyle(.secondaryPill(busy: sending))
-                    .disabled(compact != .enabled || sending)
-                    .help(ContextCommandText.compactHelp(command))
-                }
-                if let command = commands.clear, clear != .hidden {
-                    Button(ContextCommandText.clear) { confirmClear = true }
-                        .buttonStyle(.secondaryPill)
-                        .disabled(clear != .enabled || sending)
-                        .confirmationDialog(
-                            ContextCommandText.clearTitle, isPresented: $confirmClear
-                        ) {
-                            // The gate is asked again at the confirmation (review M1).
-                            Button(ContextCommandText.clear, role: .destructive) {
-                                Task { await type(.clear, shown: command) }
-                            }
-                        } message: {
-                            Text(verbatim: ContextCommandText.clearMessage(command))
-                        }
-                }
-            }
-            if case .disabled(let reason) = compact {
-                caption(reason, color: Color.av.textSecondary)
-            } else if case .disabled(let reason) = clear {
-                caption(reason, color: Color.av.textSecondary)
-            }
-            if let typed = sender?.lastTyped { caption(typed, color: Color.av.textSecondary) }
-        }
-    }
-
-    @ViewBuilder private var exportRow: some View {
-        if let advice {
-            HStack(spacing: Tokens.Spacing.s) {
-                Button(ContextSuggestionText.exportTitle) {
-                    Task { await export(advice) }
-                }
-                .buttonStyle(.secondaryPill)
-                .disabled(!advice.hasDaemon)
-                if let exportNote { caption(exportNote, color: Color.av.textSecondary) }
-            }
-        }
-    }
-
-    /// Asks the daemon for the record, then the person for a place; writes only there.
-    private func export(_ advice: ContextSuggestionsModel) async {
-        let runId = advice.runId
-        switch await advice.exportRecords() {
-        case .empty: exportNote = ContextSuggestionText.exportEmpty
-        case .failed(let reason): exportNote = reason
-        case .text(let text):
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = ContextAdviceExport.fileName(runId: runId)
-            panel.canCreateDirectories = true
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            do {
-                try ContextAdviceExport.write(text, to: url)
-                exportNote = ContextSuggestionText.exportSaved(url.lastPathComponent)
-            } catch {
-                exportNote = ContextSuggestionText.exportFailed
-            }
-        }
-    }
-
-    // MARK: Settings (section 3 of the plan)
-
-    @ViewBuilder private var settingsPart: some View {
-        section(ContextTabText.settings) {
-            if let settings {
-                if let error = settings.loadError, !settings.isLoaded {
-                    caption(error, color: Color.av.errorWord)
-                } else if !settings.isLoaded {
-                    caption(RunSettingsText.loading, color: Color.av.textSecondary)
-                } else {
-                    let items = settings.contextItems()
-                    ForEach(items) { item in settingRow(item, model: settings) }
-                    caption(ContextTabText.settingsNote)
-                }
-            } else {
-                caption(ContextTabText.settingsUnavailable, color: Color.av.textSecondary)
-            }
-        }
-    }
-
-    private func settingRow(_ item: ContextSettingItem, model: RunSettingsModel) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                Text(item.title)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textSecondary)
-                    .frame(width: RunSettingsTab.nameWidth, alignment: .leading)
-                Text(verbatim: item.value)
-                    .avStyle("body")
-                    .foregroundStyle(Color.av.textPrimary)
-                    .lineLimit(1)
-                LevelTag(text: item.level)
-                Spacer(minLength: Tokens.Spacing.s)
-                control(item, model: model)
-            }
-            Group {
-                if let limits = item.limits { caption(limits) }
-                if let note = item.note { caption(note) }
-                ForEach(item.help, id: \.self) { line in caption(line) }
-                if let saved = item.savedNext { caption(saved, color: Color.av.textSecondary) }
-                if let error = item.error { caption(error, color: Color.av.errorWord) }
-            }
-            .padding(.leading, RunSettingsTab.nameWidth + Tokens.Spacing.s)
-        }
-    }
-
-    /// Agent default and Aviary decides save at once; a number waits for its Save.
-    private func pickSizeKind(
-        _ picked: ContextSizeChoice.Kind, saved: ContextSizeChoice, model: RunSettingsModel
-    ) {
-        switch picked {
-        case .number:
-            sizeKindDraft = saved.kind == .number ? nil : .number
-        case .agentDefault, .aviaryDecides:
-            sizeKindDraft = nil
-            sizeDrafts[.contextSize] = nil
-            let choice: ContextSizeChoice = picked == .agentDefault ? .agentDefault : .aviaryDecides
-            guard choice != saved else { return }
-            Task { await model.saveContextSizeChoice(choice) }
-        }
-    }
-
-    private func numberText(_ saved: ContextSizeChoice) -> String {
-        if case .tokens(let count) = saved { return String(count) }
-        return ""
-    }
-
-    @ViewBuilder private func control(_ item: ContextSettingItem, model: RunSettingsModel)
-        -> some View
-    {
-        let busy = model.savingKey != nil
-        switch item.control {
-        case .readOnly:
-            EmptyView()
-        case .size(let range, let current):
-            if range != nil, let saved = model.contextSizeChoice {
-                // Amendment C70: three choices; a number shows the field.
-                let kind = sizeKindDraft ?? saved.kind
-                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                    Picker(
-                        item.title,
-                        selection: Binding(
-                            get: { kind },
-                            set: { picked in pickSizeKind(picked, saved: saved, model: model) })
-                    ) {
-                        ForEach(ContextSizeChoice.Kind.allCases) { option in
-                            Text(ContextSizeChoices.title(option)).tag(option)
-                                .selectionDisabled(
-                                    option == .aviaryDecides
-                                        && !model.canLetAviaryDecideContextSize)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .fixedSize()
-                    .disabled(busy || !model.canSaveContextSize)
-                    .accessibilityLabel(item.title)
-                    if kind == .number {
-                        let draft = sizeDrafts[item.key] ?? numberText(saved)
-                        let value = ContextSettingRows.sizeValue(draft, range: range)
-                            .flatMap(Int.init)
-                        HStack(spacing: Tokens.Spacing.xs) {
-                            TextField(
-                                "Tokens",
-                                text: Binding(
-                                    get: { sizeDrafts[item.key] ?? numberText(saved) },
-                                    set: { sizeDrafts[item.key] = $0 })
-                            )
-                            .font(Font.av(Tokens.textStyle("mono")))
-                            .aviaryField()
-                            .frame(width: 120)
-                            .accessibilityLabel(ContextSizeChoices.title(.number))
-                            Button(RunSettingsText.save) {
-                                guard let value else { return }
-                                Task {
-                                    await model.saveContextSizeChoice(.tokens(value))
-                                    if model.rowErrors[item.key] == nil {
-                                        sizeDrafts[item.key] = nil
-                                        sizeKindDraft = nil
-                                    }
-                                }
-                            }
-                            .buttonStyle(.secondaryPill(busy: model.savingKey == item.key))
-                            .disabled(busy || value == nil || saved == .tokens(value ?? -1))
-                        }
-                    }
-                    caption(ContextSizeChoices.help, color: Color.av.textSecondary)
-                }
-            }
-        case .percent(let range, let current):
-            let draft = percentDrafts[item.key] ?? current
-            HStack(spacing: Tokens.Spacing.xs) {
-                Stepper(
-                    value: Binding(
-                        get: { draft },
-                        set: {
-                            percentDrafts[item.key] = min(
-                                max($0, range.lowerBound), range.upperBound)
-                        }),
-                    in: range
-                ) {
-                    Text(verbatim: "\(draft)%")
-                        .font(Font.av(Tokens.textStyle("mono")))
-                }
-                .fixedSize()
-                .accessibilityLabel(item.title)
-                Button(RunSettingsText.save) {
-                    Task {
-                        await model.save(item.key, value: String(draft))
-                        if model.rowErrors[item.key] == nil { percentDrafts[item.key] = nil }
-                    }
-                }
-                .buttonStyle(.secondaryPill(busy: model.savingKey == item.key))
-                .disabled(busy || draft == current)
-            }
-        case .choice(let options, let selection):
-            Picker(
-                item.title,
-                selection: Binding(
-                    get: { selection },
-                    set: { id in
-                        guard id != selection,
-                            options.first(where: { $0.id == id })?.available == true
-                        else { return }
-                        Task { await model.save(item.key, value: id) }
-                    })
-            ) {
-                ForEach(options) { option in
-                    Text(verbatim: option.title).tag(option.id).disabled(!option.available)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .disabled(busy)
-            .accessibilityLabel(item.title)
-        }
-    }
 }
 
 struct ContextNowMeter: View {
@@ -664,7 +194,7 @@ struct ContextNowMeter: View {
                 }
             }
             if let segments {
-                SegmentedMeterBar(segments: segments, limit: 1, marks: marks)
+                SegmentedMeterBar(segments: segments, limit: 1)
             } else {
                 bar
             }
@@ -682,12 +212,6 @@ struct ContextNowMeter: View {
         guard let tokens = series.tokens else { return SessionText.notReported }
         guard let mark = series.fullMark else { return SessionText.tokens(tokens) }
         return ContextTabText.detail(tokens: tokens, of: mark)
-    }
-
-    /// The warn and act marks, as parts of the bar, when the run knows its full mark.
-    private var marks: [Double] {
-        guard series.fullMark != nil else { return [] }
-        return [Double(series.marks.warnAt) / 100, Double(series.marks.actAt) / 100]
     }
 
     /// The segments of the bar (Preen's segmented bar, design refresh plan section 3.4): each
@@ -729,21 +253,10 @@ struct ContextNowMeter: View {
     private var spoken: String {
         var text = detail
         if let fraction = series.fraction { text += ", " + SessionText.percent(fraction) }
-        switch series.level {
-        case .act: text += ", past the act mark"
-        case .warn: text += ", past the warn mark"
-        case .normal: break
-        }
         return text
     }
 
-    private var fill: Color {
-        switch series.level {
-        case .normal: Color.av.accentChart
-        case .warn: Color.av.degraded
-        case .act: Color.av.errorWord
-        }
-    }
+    private var fill: Color { Color.av.accentChart }
 
     private var bar: some View {
         GeometryReader { proxy in
@@ -755,20 +268,9 @@ struct ContextNowMeter: View {
                         .fill(fill)
                         .frame(width: max(Tokens.Spacing.xs, width * fraction))
                 }
-                if series.fullMark != nil {
-                    tick(at: width * Double(series.marks.warnAt) / 100)
-                    tick(at: width * Double(series.marks.actAt) / 100)
-                }
             }
         }
         .frame(height: Tokens.Spacing.s)
-    }
-
-    private func tick(at x: Double) -> some View {
-        Rectangle()
-            .fill(Color.av.textTertiary)
-            .frame(width: 1)
-            .offset(x: x)
     }
 }
 
@@ -816,8 +318,8 @@ struct ContextOverheadLine: View {
     }
 }
 
-/// The context tokens per request over the run (ruling X4): the main line, the full mark and
-/// the two marks as lines, each compaction as a mark, and the subagent requests in a strip of
+/// The context tokens per request over the run (ruling X4): the main line, the full mark as a
+/// line, each compaction as a mark, and the subagent requests in a strip of
 /// their own below.
 struct ContextSeriesChart: View {
     let series: ContextSeries
@@ -850,7 +352,7 @@ struct ContextSeriesChart: View {
             Path(CGRect(x: 0, y: stripTop, width: size.width, height: Self.stripHeight)),
             with: .color(Color.av.bgRaised.opacity(0.4)))
 
-        // The full mark and the two marks.
+        // The full mark.
         func line(_ tokens: Int64?, _ color: Color, dashed: Bool) {
             guard let tokens else { return }
             var path = Path()
@@ -861,8 +363,6 @@ struct ContextSeriesChart: View {
                 style: StrokeStyle(lineWidth: 1, dash: dashed ? [4, 3] : []))
         }
         line(series.fullMark, Color.av.textTertiary, dashed: false)
-        line(series.markTokens(percent: series.marks.warnAt), Color.av.degraded, dashed: true)
-        line(series.markTokens(percent: series.marks.actAt), Color.av.errorWord, dashed: true)
 
         // The compactions.
         for compaction in series.compactions {
@@ -907,8 +407,6 @@ struct ContextChartLegend: View {
         HStack(spacing: Tokens.Spacing.m) {
             entry("Main requests", Color.av.accentChart)
             entry("Full mark", Color.av.textTertiary)
-            entry("Warn mark", Color.av.degraded)
-            entry("Act mark", Color.av.errorWord)
             entry("Compaction or subagent", Color.av.textSecondary)
         }
         .accessibilityElement(children: .combine)

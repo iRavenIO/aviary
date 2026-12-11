@@ -28,9 +28,6 @@ private struct GrowthPolicyClient: RunPolicyClient {
     func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
         -> SetAgentPermissionsReply
     { SetAgentPermissionsReply(runId: runId, mode: mode) }
-    func setAgentModel(runId: String, model: String?, effort: String?) async throws
-        -> SetAgentModelReply
-    { SetAgentModelReply(runId: runId, model: model, effort: effort) }
 }
 
 /// A daemon for the Settings and Context tabs: rows with long values.
@@ -155,7 +152,7 @@ private final class GrowthEventsClient: EventsClient, @unchecked Sendable {
             agentModels: ["claude-haiku-4-5-20251001", "claude-sonnet-4-6", "claude-opus-4-7"],
             agentEffortLevels: ["low", "medium", "high"])
         let settings = SessionSettingsModel(
-            client: GrowthPolicyClient(policy: policy), runId: run.id, catalog: nil)
+            client: GrowthPolicyClient(policy: policy), runId: run.id)
         await settings.load()
         let settingsTab = RunSettingsModel(
             runId: run.id, projectPath: "/Users/someone/Projects/app",

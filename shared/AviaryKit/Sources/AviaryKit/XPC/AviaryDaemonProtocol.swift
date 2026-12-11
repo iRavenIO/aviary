@@ -247,14 +247,6 @@ public protocol AviaryDaemonProtocol {
         reply: @escaping @Sendable (_ mode: Data?, _ error: Data?) -> Void
     )
 
-    /// `setAgentModel(SetAgentModelRequest) -> SetAgentModelReply`: saves the agent's model and
-    /// effort level for the project; they hold from the next start or Resume of a run, never for
-    /// a running agent (amendment C33). Protocol 12.
-    func setAgentModel(
-        request: Data,
-        reply: @escaping @Sendable (_ setting: Data?, _ error: Data?) -> Void
-    )
-
     /// `runSettings(RunSettingsRequest) -> RunSettingsReply`: the rows of the run's Settings tab,
     /// each with its value, the level it came from and whether it can be saved for the project
     /// (rulings L1, L2, amendment C37). Read only. Protocol 16.
@@ -402,30 +394,7 @@ public protocol AviaryDaemonProtocol {
 
     // MARK: Advice (amendment C45). Protocol 19.
 
-    /// `reportAdviceStep(ReportAdviceStepRequest) -> ReportAdviceStepReply`: a client reports
-    /// that a suggestion was shown, accepted or dismissed. The daemon writes an `advisor` event
-    /// and the record. One `shown` per suggestion per run is stored; at most 200 steps per run.
-    func reportAdviceStep(
-        request: Data,
-        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
-    )
-
-    /// `adviceRecords(AdviceRecordsRequest) -> AdviceRecordsReply`: the records as JSON lines,
-    /// for an export the person starts. The daemon writes no file for it.
-    func adviceRecords(
-        request: Data,
-        reply: @escaping @Sendable (_ records: Data?, _ error: Data?) -> Void
-    )
-
     // MARK: Context commands (amendment C47). Protocol 20.
-
-    /// `typeContextCommand(TypeContextCommandRequest) -> TypeContextCommandReply`: the daemon
-    /// types the agent's own compact or clear command into the agent's terminal, only while
-    /// the run is Running, no turn is open, and no typed input waits unsent.
-    func typeContextCommand(
-        request: Data,
-        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
-    )
 
     // MARK: Sign-in ways (wave 14). Protocol 21.
 
@@ -453,20 +422,6 @@ public protocol AviaryDaemonProtocol {
     )
 
     // MARK: Advice order and undo (rulings A5 and B5 of the stage 4 plan). Protocol 23.
-
-    /// `rankAdvice(RankAdviceRequest) -> RankAdviceReply`: the rules' suggestions of a run in
-    /// the order to show them. With `auto.provider = local-model` the local model may pick the
-    /// first; it cannot add, remove or change one.
-    func rankAdvice(
-        request: Data,
-        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
-    )
-
-    /// `undoAdvice(UndoAdviceRequest) -> UndoAdviceReply`: undoes an applied suggestion.
-    func undoAdvice(
-        request: Data,
-        reply: @escaping @Sendable (_ result: Data?, _ error: Data?) -> Void
-    )
 
     // MARK: Golden images (premium plan E, section 1.14). Protocol 26.
     //

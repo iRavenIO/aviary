@@ -755,24 +755,6 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         return await services.runs.setLivePermissionMode(run.id, target)
     }
 
-    func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let services = services
-        let state = state
-        respond(reply) { () async throws(AviaryError) -> SetAgentModelReply in
-            guard !state.isStopping else { throw AviaryError.daemonStopping }
-            guard request.count <= Limit.allowRequestBytes else {
-                throw Self.tooLarge("The request")
-            }
-            let parsed = try XPCEnvelope.decode(SetAgentModelRequest.self, from: request)
-            let id = try Self.runID(parsed.runId)
-            guard let run = try await services.reader.get(id) else {
-                throw Self.notFound(id.rawValue)
-            }
-            return try await services.allow.setAgentModel(
-                model: parsed.model, effort: parsed.effort, run: run)
-        }
-    }
-
     // MARK: Run settings (rulings L1, L2, amendment C37). Protocol 16.
 
     func runSettings(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
@@ -1028,70 +1010,7 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
 
     // MARK: Advice (amendment C45). Protocol 19.
 
-    func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let services = services
-        let state = state
-        respond(reply) { () async throws(AviaryError) -> ReportAdviceStepReply in
-            guard !state.isStopping else { throw AviaryError.daemonStopping }
-            let checked: ReportAdviceStepRequest
-            do {
-                checked = try XPCEnvelope.decode(ReportAdviceStepRequest.self, from: request)
-            } catch {
-                // An unknown suggestion, domain or result does not decode. The text is not
-                // echoed.
-                throw AviaryError(.invalidState, message: "The advice step is not valid.")
-            }
-            return try await services.advice.report(checked)
-        }
-    }
-
-    func adviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let services = services
-        respond(reply) { () async throws(AviaryError) -> AdviceRecordsReply in
-            let checked: AdviceRecordsRequest
-            do {
-                checked = try XPCEnvelope.decode(AdviceRecordsRequest.self, from: request)
-            } catch {
-                throw AviaryError(.invalidState, message: "The request is not valid.")
-            }
-            return try await services.advice.records(checked)
-        }
-    }
-
     // MARK: Advice order and undo (rulings A5 and B5 of the stage 4 plan). Protocol 23.
-
-    func rankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let services = services
-        let state = state
-        respond(reply) { () async throws(AviaryError) -> RankAdviceReply in
-            // It may ask the model and write an `advisor` event: refused during a shutdown.
-            guard !state.isStopping else { throw AviaryError.daemonStopping }
-            let checked: RankAdviceRequest
-            do {
-                checked = try XPCEnvelope.decode(RankAdviceRequest.self, from: request)
-            } catch {
-                throw AviaryError(.invalidState, message: "The request is not valid.")
-            }
-            return try await services.advice.rank(checked)
-        }
-    }
-
-    func undoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let services = services
-        let state = state
-        respond(reply) { () async throws(AviaryError) -> UndoAdviceReply in
-            // Ruling B5: it writes a project setting and an `advisor` event, so it is refused
-            // during a shutdown. The service checks the run and its record.
-            guard !state.isStopping else { throw AviaryError.daemonStopping }
-            let checked: UndoAdviceRequest
-            do {
-                checked = try XPCEnvelope.decode(UndoAdviceRequest.self, from: request)
-            } catch {
-                throw AviaryError(.invalidState, message: "The request is not valid.")
-            }
-            return try await services.advice.undo(checked)
-        }
-    }
 
     // MARK: Golden images (premium plan E, section 1.14). Protocol 26.
     //
@@ -1325,31 +1244,6 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
     }
 
     // MARK: Context commands (amendment C47). Protocol 20.
-
-    func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let services = services
-        let state = state
-        respond(reply) { () async throws(AviaryError) -> TypeContextCommandReply in
-            // As Pause: refused during a shutdown, the run id checked before the coordinator
-            // sees it. The command is a closed list; the text comes from the agent definition.
-            guard !state.isStopping else { throw AviaryError.daemonStopping }
-            let checked: TypeContextCommandRequest
-            do {
-                checked = try XPCEnvelope.decode(TypeContextCommandRequest.self, from: request)
-            } catch {
-                throw AviaryError(.invalidState, message: "The request is not valid.")
-            }
-            let id = try Self.runID(checked.runId)
-            // Review F1: the clock's turn also closes at a subagent's end_turn. Only the main
-            // agent's turn end opens the door. The clock's claim still runs after this read,
-            // so a request in between only makes the claim refuse.
-            guard try await services.advice.mainTurnEnded(id) else {
-                return TypeContextCommandReply(
-                    typed: false, reason: StandbyClock.ClaimRefusal.turnOpen)
-            }
-            return try await services.runs.typeContextCommand(id, checked.command)
-        }
-    }
 
     func signInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let services = services

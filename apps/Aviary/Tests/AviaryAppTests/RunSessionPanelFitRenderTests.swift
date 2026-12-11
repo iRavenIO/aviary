@@ -21,9 +21,6 @@ private struct FitPolicyClient: RunPolicyClient {
     func setAgentPermissions(runId: String, mode: AgentPermissionMode) async throws
         -> SetAgentPermissionsReply
     { SetAgentPermissionsReply(runId: runId, mode: mode) }
-    func setAgentModel(runId: String, model: String?, effort: String?) async throws
-        -> SetAgentModelReply
-    { SetAgentModelReply(runId: runId, model: model, effort: effort) }
 }
 
 /// A daemon that answers `events` with one fixed list.
@@ -78,7 +75,7 @@ private final class FitEventsClient: EventsClient, @unchecked Sendable {
             sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
         await feed.fetch()
         let settings = SessionSettingsModel(
-            client: FitPolicyClient(policy: policy), runId: run.id, catalog: nil)
+            client: FitPolicyClient(policy: policy), runId: run.id)
         await settings.load()
         return RunSessionPanel(
             run: run, now: ModelFixture.now, feed: feed, settings: settings, openGroups: open)
@@ -142,7 +139,7 @@ private final class FitEventsClient: EventsClient, @unchecked Sendable {
             sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
         await feed.fetch()
         let settings = SessionSettingsModel(
-            client: FitPolicyClient(policy: Self.policy), runId: run.id, catalog: nil)
+            client: FitPolicyClient(policy: Self.policy), runId: run.id)
         await settings.load()
         let view = RunSessionPanel(
             run: run, now: ModelFixture.now, feed: feed, settings: settings,

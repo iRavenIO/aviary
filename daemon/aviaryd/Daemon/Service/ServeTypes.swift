@@ -26,11 +26,6 @@ protocol RunControlling: Sendable {
     func pause(_ id: RunID) async throws(AviaryError)
     /// E82: true while run `id` is on standby.
     func isStandby(_ id: RunID) async -> Bool
-    /// Amendment C47: types the agent's compact or clear command into the agent's terminal of
-    /// a Running run whose turn has ended and that nobody typed into since.
-    func typeContextCommand(
-        _ id: RunID, _ command: ContextCommand
-    ) async throws(AviaryError) -> TypeContextCommandReply
     /// Amendment C66, tier 2: the live mode the agent's hook reported and the mode a live set
     /// waits for; both nil for a run that is not live.
     func livePermissionMode(_ id: RunID) async -> (
@@ -76,13 +71,6 @@ extension RunControlling {
     func setLivePermissionMode(_ id: RunID, _ target: AgentLiveMode) async -> (
         asked: AgentLiveMode?, refusal: String?
     ) { (nil, "The run cannot take the keys, so the setting applies at the next start.") }
-
-    /// A run control that cannot type never types.
-    func typeContextCommand(
-        _ id: RunID, _ command: ContextCommand
-    ) async throws(AviaryError) -> TypeContextCommandReply {
-        TypeContextCommandReply(typed: false, reason: "The run cannot take a typed command.")
-    }
 
     /// A run control without context files reads none.
     func contextFiles(runId id: RunID) async throws(AviaryError) -> ContextFilesReply {
@@ -270,10 +258,6 @@ protocol AllowRuleAdding: Sendable {
     /// Saves the agent's permission setting in the run's project file (amendment C18).
     func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
         -> SetAgentPermissionsReply
-    /// Saves the agent's model and effort level in the run's project file (amendment C33).
-    /// Nil leaves a value, an empty string removes it.
-    func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
-        -> SetAgentModelReply
     /// The rows of the run's Settings tab (rulings L1, L2).
     func runSettings(run: Run) async throws(AviaryError) -> RunSettingsReply
     /// Saves one key of `RunSettingKey.savable` in the run's project file (ruling L2). The
@@ -321,12 +305,6 @@ struct UnavailableAllow: AllowRuleAdding {
 
     func setAgentPermissions(_ mode: AgentPermissionMode, run: Run) async throws(AviaryError)
         -> SetAgentPermissionsReply
-    {
-        throw Self.error
-    }
-
-    func setAgentModel(model: String?, effort: String?, run: Run) async throws(AviaryError)
-        -> SetAgentModelReply
     {
         throw Self.error
     }

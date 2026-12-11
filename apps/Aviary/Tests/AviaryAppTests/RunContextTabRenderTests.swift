@@ -5,90 +5,7 @@ import AviaryKit
 import SwiftUI
 import Testing
 
-/// A daemon for the Context tab's pictures: the four context rows, and a refusal on save.
-private final class ContextSettingsClient: RunSettingsClient, @unchecked Sendable {
-    /// The value of `auto.context`; nil leaves the row out.
-    let level: String?
-
-    init(level: String? = nil) { self.level = level }
-
-    func runSettings(runId: String) async throws -> RunSettingsReply {
-        var rows = baseRows
-        if let level {
-            rows.append(
-                RunSettingRow(
-                    key: "auto.context", value: level, level: .project, savable: true,
-                    limits: RunSettingLimits(
-                        choices: ["off", "suggest", "apply"])))
-        }
-        return RunSettingsReply(runId: runId, rows: rows)
-    }
-
-    private var baseRows: [RunSettingRow] {
-        [
-            RunSettingRow(
-                key: "run.context.size", value: "auto", level: .default, savable: true,
-                projectValue: "400000",
-                limits: RunSettingLimits(
-                    minimum: 100_000, maximum: 1_000_000, choices: ["auto"])),
-            RunSettingRow(
-                key: "run.context.warnAt", value: "70", level: .global, savable: true,
-                limits: RunSettingLimits(minimum: 50, maximum: 95)),
-            RunSettingRow(
-                key: "run.context.actAt", value: "90", level: .default, savable: true,
-                limits: RunSettingLimits(minimum: 60, maximum: 99)),
-            RunSettingRow(
-                key: "run.agent.mcp.allow", values: ["github"], level: .project, savable: true,
-                projectValues: []),
-            RunSettingRow(
-                key: "run.context.atAct", value: "notify", level: .default, savable: true,
-                limits: RunSettingLimits(
-                    choices: ["notify", "compact", "pause"],
-                    unavailable: ["compact", "pause"])),
-        ]
-    }
-
-    func setProjectSetting(runId: String, key: String, value: String?, values: [String]?)
-        async throws -> SetProjectSettingReply
-    {
-        throw AviaryError(
-            .configInvalid, message: "run.context.actAt must be above run.context.warnAt.")
-    }
-}
-
-/// A daemon that types every context command.
-private final class TypingDaemon: ContextCommandClient, @unchecked Sendable {
-    func typeContextCommand(_ request: TypeContextCommandRequest) async throws
-        -> TypeContextCommandReply
-    { TypeContextCommandReply(typed: true) }
-}
-
-/// A daemon that takes every advice step.
-private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
-    let reply: RankAdviceReply
-
-    init(reply: RankAdviceReply = RankAdviceReply(order: [], provider: .rules, fellBack: false)) {
-        self.reply = reply
-    }
-
-    func reportAdviceStep(_ request: ReportAdviceStepRequest) async throws
-        -> ReportAdviceStepReply
-    { ReportAdviceStepReply(recorded: true) }
-
-    func adviceRecords(_ request: AdviceRecordsRequest) async throws -> AdviceRecordsReply {
-        AdviceRecordsReply(jsonLines: "")
-    }
-
-    func rankAdvice(_ request: RankAdviceRequest) async throws -> RankAdviceReply {
-        reply
-    }
-
-    func undoAdvice(_ request: UndoAdviceRequest) async throws -> UndoAdviceReply {
-        UndoAdviceReply(undone: false)
-    }
-}
-
-/// The Context tab (CTX-APP-1) in its states, in both colour schemes, to `.build/render/`: a
+/// The Context tab in its states, in both colour schemes, to `.build/render/`: a
 /// run with requests, subagents, a compaction and MCP servers; an older run without sizes or a
 /// compaction size; a run with no context events; and the first read. It checks only that each
 /// image is a non-empty PNG; looks are judged by a person.
@@ -134,7 +51,7 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
         runId: rawRunId, id: 1, ts: ModelFixture.ago(4_100), kind: .lifecycle, source: .hostVM,
         trust: .host, summary: "Run started", status: .ok,
         attrs: .object([
-            "state": .string("running"), "contextSize": .string("auto"),
+            "state": .string("running"),
             "compactAt": .int(400_000),
         ]))
 
@@ -183,168 +100,37 @@ private final class AcceptingAdvice: AdviceClient, @unchecked Sendable {
                 "\(name)-\(scheme == .dark ? "dark" : "light").png"))
     }
 
-    private func settings(refused: Bool, level: String? = nil) async -> RunSettingsModel {
-        let model = RunSettingsModel(
-            runId: Self.rawRunId.rawValue, projectPath: "/Users/someone/Projects/app",
-            client: ContextSettingsClient(level: level))
-        await model.load()
-        if refused { await model.save(.contextActAt, value: "60") }
-        return model
-    }
-
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func full(scheme: ColorScheme) async throws {
-        let model = await settings(refused: true)
-        #expect(
-            model.rowErrors[.contextActAt] == "run.context.actAt must be above run.context.warnAt.")
-        let series = ContextSeries(events: Self.fullEvents, marks: model.contextMarks)
+    func full(scheme: ColorScheme) throws {
+        let series = ContextSeries(events: Self.fullEvents)
         #expect(series.compactAt == 400_000)
         #expect(series.compactions.count == 1)
-        #expect(series.passedWarn)
         #expect(series.parts?.rows.first { $0.kind == .mcpTools }?.servers.count == 2)
-        let view = RunContextTab(events: Self.fullEvents, loaded: true, settings: model)
-            .padding(16)
-        try write(view, name: "runs-context-tab", scheme: scheme, height: 1_500)
-    }
-
-    /// The size control (amendment C70): a saved number shows the menu on "A number of tokens"
-    /// with the field, and the help line.
-    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func sizeChoice(scheme: ColorScheme) async throws {
-        let model = await settings(refused: false, level: "apply")
-        #expect(model.contextSizeChoice == .tokens(400_000))
-        #expect(model.canLetAviaryDecideContextSize)
-        let view = RunContextTab(events: [Self.started], loaded: true, settings: model)
-            .padding(16)
-        try write(view, name: "runs-context-size-choice", scheme: scheme, height: 1_100)
+        let view = RunContextTab(events: Self.fullEvents, loaded: true).padding(16)
+        try write(view, name: "runs-context-tab", scheme: scheme, height: 1_300)
     }
 
     /// An older run: no sizes, no compaction size, no class; the window is the full mark.
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func olderRun(scheme: ColorScheme) async throws {
+    func olderRun(scheme: ColorScheme) throws {
         let events = (2..<12).map { Self.context($0, tokens: Int64($0) * 20_000) }
         let series = ContextSeries(events: events)
         #expect(series.parts == nil)
         #expect(series.fullMark == 1_000_000)
-        let view = RunContextTab(events: events, loaded: true, settings: nil).padding(16)
+        let view = RunContextTab(events: events, loaded: true).padding(16)
         try write(view, name: "runs-context-old", scheme: scheme, height: 900)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func empty(scheme: ColorScheme) async throws {
-        let model = await settings(refused: false)
-        let view = RunContextTab(events: [Self.started], loaded: true, settings: model)
-            .padding(16)
-        try write(view, name: "runs-context-empty", scheme: scheme, height: 700)
+    func empty(scheme: ColorScheme) throws {
+        let view = RunContextTab(events: [Self.started], loaded: true).padding(16)
+        try write(view, name: "runs-context-empty", scheme: scheme, height: 400)
     }
 
     @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func loading(scheme: ColorScheme) async throws {
-        let view = RunContextTab(events: [], loaded: false, settings: nil).padding(16)
-        try write(view, name: "runs-context-loading", scheme: scheme, height: 500)
-    }
-
-    /// CTX-APP-2: suggestions on, a live run whose turn ended, the agent's commands on.
-    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func suggestions(scheme: ColorScheme) async throws {
-        let model = await settings(refused: false, level: "suggest")
-        var events = Self.fullEvents
-        var last = events.removeLast()
-        if case .object(var attrs)? = last.attrs {
-            attrs[TraceKeys.stopReason] = .string("end_turn")
-            last.attrs = .object(attrs)
-        }
-        events.append(last)
-        let found = ContextAdvice.suggestions(
-            events: events,
-            settings: ContextAdviceInputs.settings(
-                rows: model.rows, compactAt: 400_000, runState: .running))
-        #expect(!found.isEmpty)
-        #expect(ContextTurn.ended(events: events))
-        let advice = ContextSuggestionsModel(
-            runId: Self.rawRunId.rawValue, client: AcceptingAdvice())
-        let view = RunContextTab(
-            events: events, loaded: true, settings: model, runState: .running,
-            commands: ContextAgentCommands(compact: "/compact", clear: "/clear"), advice: advice,
-            sender: ContextCommandSender(runId: Self.rawRunId.rawValue, client: TypingDaemon())
-        )
-        .padding(16)
-        try write(view, name: "runs-context-suggestions", scheme: scheme, height: 1_900)
-    }
-
-    /// ADV-APP: the order caption of the local model and the applied size with Undo.
-    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func appliedAndOrdered(scheme: ColorScheme) async throws {
-        let model = await settings(refused: false, level: "suggest")
-        var events = Self.fullEvents
-        var last = events.removeLast()
-        if case .object(var attrs)? = last.attrs {
-            attrs[TraceKeys.stopReason] = .string("end_turn")
-            last.attrs = .object(attrs)
-        }
-        events.append(last)
-        events[0] = Event(
-            runId: Self.rawRunId, id: 1, ts: ModelFixture.ago(4_100), kind: .lifecycle,
-            source: .hostVM, trust: .host, summary: "Run started", status: .ok,
-            attrs: .object([
-                "state": .string("running"), "contextSize": .string("600000"),
-                "compactAt": .int(400_000),
-            ]))
-        var step = try #require(
-            AdvisorStep(domain: .context, suggestionId: .compactsOften, result: .applied)
-                .event(runId: Self.rawRunId, at: ModelFixture.ago(4_090)))
-        step.id = 900
-        events.append(step)
-        let found = ContextAdvice.suggestions(
-            events: events,
-            settings: ContextAdviceInputs.settings(
-                rows: model.rows, compactAt: 400_000, runState: .running))
-        #expect(!found.isEmpty)
-        let advice = ContextSuggestionsModel(
-            runId: Self.rawRunId.rawValue,
-            client: AcceptingAdvice(
-                reply: RankAdviceReply(
-                    order: found.map(\.id).reversed(), provider: .localModel, fellBack: false)))
-        await advice.rank(found)
-        #expect(advice.orderCaption == ContextSuggestionText.modelOrdered)
-        let applied = try #require(
-            ContextAppliedSize.read(events: events, startSize: "600000"))
-        #expect(!applied.undone)
-        let view = RunContextTab(
-            events: events, loaded: true, settings: model, runState: .running, advice: advice
-        )
-        .padding(16)
-        try write(view, name: "runs-context-applied-ordered", scheme: scheme, height: 1_900)
-    }
-
-    /// CTX-APP-2: suggestions off, an ended run: the buttons are off with the reason.
-    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func suggestionsOff(scheme: ColorScheme) async throws {
-        let model = await settings(refused: false, level: "off")
-        let view = RunContextTab(
-            events: Self.fullEvents, loaded: true, settings: model, runState: .completed,
-            commands: ContextAgentCommands(compact: "/compact", clear: "/clear"),
-            advice: ContextSuggestionsModel(runId: Self.rawRunId.rawValue, client: nil),
-            sender: ContextCommandSender(runId: Self.rawRunId.rawValue, client: TypingDaemon())
-        )
-        .padding(16)
-        try write(view, name: "runs-context-suggestions-off", scheme: scheme, height: 1_700)
-    }
-
-    /// CTX-APP-2: the notices of the warn and act marks.
-    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
-    func markNotices(scheme: ColorScheme) throws {
-        let marks = ContextMarks(warnAt: 70, actAt: 90)
-        let view = VStack(alignment: .leading, spacing: 12) {
-            ContextMarkNoticeLine(
-                text: ContextMarkNotices.text(.warn, marks: marks), act: false, onOpen: {},
-                onClose: {})
-            ContextMarkNoticeLine(
-                text: ContextMarkNotices.text(.act, marks: marks), act: true, onOpen: {},
-                onClose: {})
-        }
-        .padding(16)
-        try write(view, name: "runs-context-notices", scheme: scheme, height: 120)
+    func loading(scheme: ColorScheme) throws {
+        let view = RunContextTab(events: [], loaded: false).padding(16)
+        try write(view, name: "runs-context-loading", scheme: scheme, height: 400)
     }
 }
 

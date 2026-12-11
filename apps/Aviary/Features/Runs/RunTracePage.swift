@@ -61,18 +61,7 @@ struct RunTracePage: View {
     @State private var fileDrop: RunFileDrop?
     /// The shell terminals of the Terminal tab (ruling J3); nil with no daemon.
     private let shells: RunShells?
-    /// The suggestions of the Context tab (ruling X10); nil with no daemon.
-    @State private var advice: ContextSuggestionsModel?
-    /// The agent's commands of the Context tab, typed by the daemon (amendment C47); nil with
-    /// no daemon.
-    @State private var commandSender: ContextCommandSender?
     @State private var contextFiles: ContextFilesModel?
-    /// The agent's compact and clear commands, from its bundled definition.
-    @State private var commands: ContextAgentCommands?
-    /// The whole run's context, user and lifecycle events for the suggestion rules (review M3).
-    @State private var ruleEvents: ContextRuleEvents?
-    /// The notices of the warn and act marks (ruling X8).
-    private let markNotices: ContextMarkNotices
     /// The run whose agent keeps retrying blocked requests, read again as events arrive.
     @State private var stuckRun: StuckRun?
     /// The Runs page's right panel (ruling H1); nil outside the Runs page.
@@ -120,13 +109,6 @@ struct RunTracePage: View {
                     runId: run.id, projectPath: run.cwd, client: $0, agentId: run.agentId,
                     golden: changesClient as? any GoldenImagesClient)
             },
-            advice: (changesClient as? any AdviceClient).map {
-                ContextSuggestionsModel(runId: run.id, client: $0)
-            },
-            commandSender: (changesClient as? any ContextCommandClient).map {
-                ContextCommandSender(runId: run.id, client: $0)
-            },
-            ruleEvents: client.map { ContextRuleEvents(runId: run.id, client: $0) },
             contextFiles: (changesClient as? any ContextFilesClient).map {
                 ContextFilesModel(runId: run.id, client: $0)
             })
@@ -143,18 +125,10 @@ struct RunTracePage: View {
         history: (any FileHistoryClient)? = nil, terminalClient: (any TerminalClient)? = nil,
         terminalPreview: String? = nil, onResume: (() -> Void)? = nil,
         fileDrop: RunFileDrop? = nil, shells: RunShells? = nil,
-        settingsTab: RunSettingsModel? = nil, advice: ContextSuggestionsModel? = nil,
-        commandSender: ContextCommandSender? = nil, commands: ContextAgentCommands? = nil,
-        markNotices: ContextMarkNotices = .shared, ruleEvents: ContextRuleEvents? = nil,
-        contextFiles: ContextFilesModel? = nil
+        settingsTab: RunSettingsModel? = nil, contextFiles: ContextFilesModel? = nil
     ) {
         self._contextFiles = State(initialValue: contextFiles)
-        self._ruleEvents = State(initialValue: ruleEvents)
         self._settingsTab = State(initialValue: settingsTab)
-        self._advice = State(initialValue: advice)
-        self._commandSender = State(initialValue: commandSender)
-        self._commands = State(initialValue: commands)
-        self.markNotices = markNotices
         self.shells = shells
         self.onResume = onResume
         self._fileDrop = State(initialValue: fileDrop)
@@ -235,21 +209,6 @@ struct RunTracePage: View {
         }
         .onDisappear {
             fileDrop?.dropPending()
-        }
-        // The agent's commands come from its definition in the app's bundle; the daemon types
-        // them and checks the gate itself (amendment C47).
-        // Review M3: the rules read the whole run, after the newest event read so far. The
-        // newest id, not the count: the feed keeps at most 10,000 events.
-        .task(id: feed?.events.last?.id ?? 0) { await ruleEvents?.load() }
-        .task(id: run.agentId) {
-            if commands == nil { commands = ContextAgentCommands.bundled(agentId: run.agentId) }
-        }
-        // Ruling X8: a notice at the warn and act marks, once per mark per run.
-        .onChange(
-            of: MarkKey(count: feed?.events.count ?? 0, loaded: settingsTab?.isLoaded ?? false),
-            initial: true
-        ) {
-            updateMarkNotice()
         }
         // The count and the newest id: the feed keeps at most 10,000 events.
         .onChange(
@@ -354,7 +313,6 @@ struct RunTracePage: View {
             fileDropLine
             macCopyNoticeLine
             stuckNoticeLine
-            contextNoticeLine
             tabContent
                 // Finding F6: a tab gets exactly the space below the tab bar, never more. A tab
                 // whose least size is larger is cut here, so the window, the run list and the
@@ -420,10 +378,7 @@ struct RunTracePage: View {
                 if let feed {
                     wideEnough {
                         RunContextTab(
-                            events: feed.events, loaded: feed.hasLoaded, settings: settingsTab,
-                            runState: run.state, commands: commands ?? .none, advice: advice,
-                            sender: commandSender, files: contextFiles,
-                            onCommand: { tab = .terminal }, ruleEvents: ruleEvents)
+                            events: feed.events, loaded: feed.hasLoaded, files: contextFiles)
                     }
                 } else {
                     RunTabPlaceholder()
@@ -433,9 +388,6 @@ struct RunTracePage: View {
                     wideEnough {
                         RunSettingsTab(
                             model: settingsTab,
-                            choices: RunSettingChoices(
-                                models: settings?.modelEntries ?? [],
-                                efforts: settings?.policy?.agentEffortLevels ?? []),
                             events: feed?.events ?? [])
                     }
                 } else {
@@ -472,26 +424,6 @@ struct RunTracePage: View {
         }
     }
 
-    /// Ruling X8: the newest notice of a mark the run's context passed.
-    @ViewBuilder private var contextNoticeLine: some View {
-        if let mark = markNotices.notice(runId: run.id) {
-            ContextMarkNoticeLine(
-                text: ContextMarkNotices.text(
-                    mark, marks: settingsTab?.contextMarks ?? ContextMarks()),
-                act: mark == .act,
-                onOpen: { tab = .context },
-                onClose: { markNotices.dismiss(runId: run.id) })
-        }
-    }
-
-    private func updateMarkNotice() {
-        guard let feed, let settingsTab, settingsTab.isLoaded else { return }
-        let series = ContextSeries(events: feed.events, marks: settingsTab.contextMarks)
-        markNotices.update(
-            runId: run.id, passedWarn: series.passedWarn, passedAct: series.passedAct,
-            active: runActive)
-    }
-
     private func title(for tab: TraceTab) -> String {
         tab == .changes
             ? RunChangesTabText.title(toReview: max(changesToReview, changesTab?.liveCount ?? 0))
@@ -511,8 +443,7 @@ struct RunTracePage: View {
 
     private var panel: RunSessionPanel {
         RunSessionPanel(
-            run: run, now: now, feed: feed, settings: settings, loader: loader,
-            runSettings: settingsTab)
+            run: run, now: now, feed: feed, settings: settings, loader: loader)
     }
 
     /// Puts the session panel into the Runs page's right panel.
@@ -591,12 +522,6 @@ struct RunTabPlaceholder: View {
     }
 }
 
-/// The key that reads the marks again: new events, or the settings once loaded.
-private struct MarkKey: Equatable {
-    let count: Int
-    let loaded: Bool
-}
-
 /// The key that reads the stuck run again: new events.
 private struct StuckKey: Equatable {
     let count: Int
@@ -624,37 +549,6 @@ struct StuckRunNoticeLine: View {
                 .buttonStyle(.plain)
                 .avStyle("caption")
                 .foregroundStyle(Color.av.accent)
-        }
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// The notice of a mark (ruling X8), drawn like the notice of a changed Mac copy.
-struct ContextMarkNoticeLine: View {
-    let text: String
-    let act: Bool
-    let onOpen: () -> Void
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack(spacing: Tokens.Spacing.s) {
-            Image(systemName: act ? "exclamationmark.triangle" : "gauge.with.dots.needle.67percent")
-                .foregroundStyle(act ? Color.av.errorWord : Color.av.degraded)
-                .accessibilityHidden(true)
-            Text(verbatim: text)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.textPrimary)
-                .lineLimit(2)
-            Button(ContextNoticeText.open, action: onOpen)
-                .buttonStyle(.plain)
-                .avStyle("caption")
-                .foregroundStyle(Color.av.accent)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.av.textSecondary)
-            .accessibilityLabel(ContextNoticeText.close)
         }
         .accessibilityElement(children: .contain)
     }

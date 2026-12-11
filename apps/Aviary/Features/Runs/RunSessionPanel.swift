@@ -3,8 +3,8 @@ import AviaryDesignSystem
 import AviaryKit
 import SwiftUI
 
-/// The session panel of a run: the top block (model, context meter, effort; ruling G11), the
-/// tokens, the numbers and the settings. It reads the page's shared feed, so it stays live
+/// The session panel of a run: the environment, the context split, the tokens, the numbers
+/// and the settings. It reads the page's shared feed, so it stays live
 /// wherever it is drawn.
 struct RunSessionPanel: View {
     let run: RunSummary
@@ -17,8 +17,6 @@ struct RunSessionPanel: View {
     /// The titles of the Session settings groups open at first; every group is closed by
     /// default.
     var openGroups: Set<String> = []
-    /// The run's settings, for the context size ladder of the top block.
-    var runSettings: RunSettingsModel? = nil
 
     /// The Mac's name for the Environment card; a test passes its own.
     var machineName: String? = Host.current().localizedName
@@ -35,7 +33,10 @@ struct RunSessionPanel: View {
         EnvironmentCard(
             title: RunEnvironmentText.title,
             rows: RunEnvironmentText.lines(
-                run: run, machine: machineName, head: gitHead ?? seedHead
+                run: run, machine: machineName, head: gitHead ?? seedHead,
+                network: settings?.policy?.networkMode, model: use.model,
+                effort: ContextSeries(events: feed?.events ?? []).newestMainEvent
+                    .flatMap { EventRows.textAttr($0, "effort") }
             ).map {
                 EnvironmentCardRow(key: $0.key, value: $0.value, detail: $0.detail, help: $0.help)
             }
@@ -51,13 +52,6 @@ struct RunSessionPanel: View {
         return AvScroll {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xl) {
                 environmentPart
-                SessionTopBlock(
-                    settings: settings, meter: meter, reportedModel: use.model,
-                    autoPick: ModelAutoPickNote(events: feed?.events ?? []),
-                    runSettings: runSettings,
-                    usedEffort: ContextSeries(events: feed?.events ?? []).newestMainEvent
-                        .flatMap { EventRows.textAttr($0, "effort") },
-                    usedWindow: ContextSeries(events: feed?.events ?? []).newestMain?.window)
                 subagentsPart
                 contextPart(use)
                 tokensPart(use)
@@ -93,24 +87,11 @@ struct RunSessionPanel: View {
                 ForEach(rows) { row in
                     SubagentPanelRow(
                         name: row.name, detail: row.detail, isRunning: row.isRunning,
-                        effort: subagentEffort, model: row.model)
+                        effort: nil, model: row.model)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-    }
-
-    private var subagentEffort: SessionTopEffort? {
-        guard let policy = settings?.policy, let levels = policy.agentEffortLevels else {
-            return nil
-        }
-        if policy.agentModel == SessionSettingsText.autoModelId {
-            return SessionTopEffort(
-                level: nil, count: levels.count, word: SessionSettingsText.autoEffortWord)
-        }
-        return SessionTopEffort(
-            level: SessionSettingsText.effortIndex(policy.agentEffort, levels: levels),
-            count: levels.count, word: SessionSettingsText.agentValue(policy.agentEffort))
     }
 
     /// The Tokens group (ruling G1): the sums of every model call, then one line per model when
@@ -139,18 +120,7 @@ struct RunSessionPanel: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    /// The context meter of the top block. It follows the newest main request against the full
-    /// mark, as the Context tab's Now part does (`ContextSeries`; CTX-0 result of the context
-    /// plan): a subagent's request no longer moves it, and the full mark is where the agent
-    /// compacts when the run knows it.
-    private var meter: ContextMeter {
-        let series = ContextSeries(events: feed?.events ?? [])
-        return ContextMeter(
-            fraction: series.fraction, detail: meterDetail(series),
-            percent: series.fraction.map(SessionText.percent))
-    }
-
-    /// Under the top block: the fixed overhead (ruling X3) and the split by kind when the newest
+    /// The fixed overhead (ruling X3) and the split by kind when the newest
     /// event carried one (ruling H5). The split follows the newest main request too, so a
     /// subagent's request does not change it.
     @ViewBuilder private func contextPart(_ use: SessionUse) -> some View {
@@ -164,12 +134,6 @@ struct RunSessionPanel: View {
                 if !split.isEmpty { ContextSplitView(rows: split, free: newest.contextFree) }
             }
         }
-    }
-
-    /// Only the tokens in use: the size is the Context size box under it (owner's request,
-    /// 6 December 2026), so the meter does not name a second size beside it.
-    private func meterDetail(_ series: ContextSeries) -> String? {
-        series.tokens.map(SessionText.tokens)
     }
 
     /// A group of key and value rows, drawn as `SessionPanel` draws its Agent and Host groups

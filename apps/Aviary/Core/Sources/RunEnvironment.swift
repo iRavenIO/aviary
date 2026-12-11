@@ -55,7 +55,8 @@ public enum GitHeadReader {
         guard line.hasPrefix(prefix) else { return nil }
         let path = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
         guard !path.isEmpty else { return nil }
-        let dir = path.hasPrefix("/")
+        let dir =
+            path.hasPrefix("/")
             ? URL(fileURLWithPath: path) : base.appendingPathComponent(path)
         return read(dir.appendingPathComponent("HEAD")).flatMap(parse)
     }
@@ -85,9 +86,17 @@ public enum RunEnvironmentText {
     public static let branchHelp =
         "The branch of the project folder on this Mac. An isolated run works on its own copy."
 
-    public static func lines(run: RunSummary, machine: String?, head: GitHead?)
-        -> [EnvironmentLine]
-    {
+    public static let notYetKnown = "not yet known"
+    public static let copyWithReview = "A copy, with review"
+
+    /// The rows of the card. `network`, `model` and `effort` come from what the app already
+    /// has for the run (the policy, the newest turn's request); nil says "not yet known".
+    /// Spec is silent: the image name and the guest OS are not in the run's data, so the VM
+    /// row shows the profile only.
+    public static func lines(
+        run: RunSummary, machine: String?, head: GitHead?, network: NetworkMode? = nil,
+        model: String? = nil, effort: String? = nil
+    ) -> [EnvironmentLine] {
         let mac = machine.flatMap { $0.isEmpty ? nil : EventRows.safe($0, limit: 64) }
         let folder = run.cwd
         let name = folder.split(separator: "/").last.map(String.init) ?? folder
@@ -96,9 +105,20 @@ public enum RunEnvironmentText {
                 key: "Machine", value: mac ?? "This Mac",
                 detail: run.profile.isEmpty ? "VM" : "VM · \(run.profile)", help: nil),
             EnvironmentLine(key: "Folder", value: name, detail: folder, help: folder),
+            EnvironmentLine(key: "Files", value: copyWithReview, detail: nil, help: nil),
             EnvironmentLine(
                 key: "Branch", value: branchWord(head), detail: detachedNote(head),
                 help: branchHelp),
+            EnvironmentLine(
+                key: "Network", value: network.map(SessionSettingsText.networkMode) ?? notYetKnown,
+                detail: nil, help: nil),
+            EnvironmentLine(
+                key: "Model", value: model.map { ModelName.short($0) } ?? notYetKnown,
+                detail: model == nil ? nil : "last used",
+                help: model.map { EventRows.safe($0, limit: 64) }),
+            EnvironmentLine(
+                key: "Effort", value: effort.map { EventRows.safe($0, limit: 32) } ?? notYetKnown,
+                detail: effort == nil ? nil : "last used", help: nil),
         ]
     }
 

@@ -253,18 +253,18 @@ private final class Saves: Sendable {
         return (run, choice)
     }
 
-    private func api(_ store: Store, _ fixture: ServeFixture) -> DaemonAPI {
-        var services = fixture.services
-        services.advice = store.advice
-        return DaemonAPI(services: services, state: ServeState())
+    private func api(_ store: Store, _ fixture: ServeFixture) -> LiveAdvice {
+        store.advice
     }
 
-    private func undo(_ api: DaemonAPI, _ run: RunID, id: SuggestionID = .compactsOften) async
+    private func undo(_ advice: LiveAdvice, _ run: RunID, id: SuggestionID = .compactsOften) async
         -> Result<UndoAdviceReply, AviaryError>
     {
-        let data = try! XPCEnvelope.encode(
-            UndoAdviceRequest(runId: run.rawValue, suggestionId: id, domain: .context))
-        return await ask(UndoAdviceReply.self) { api.undoAdvice(request: data, reply: $0) }
+        do {
+            return .success(
+                try await advice.undo(
+                    UndoAdviceRequest(runId: run.rawValue, suggestionId: id, domain: .context)))
+        } catch { return .failure(error) }
     }
 
     @Test func theRecordAndTheEventOfTheAppliedSize() async throws {
@@ -342,33 +342,6 @@ private final class Saves: Sendable {
         #expect(try await store.advisorSteps(run).map(\.result) == [.applied])
         store.saves.setFail(false)
         #expect(try await undo(api, run).get().undone)
-        await store.remove()
-    }
-
-    /// Security negative test: a client cannot report `applied` or `undone` through
-    /// `reportAdviceStep`, also for the applied suggestion.
-    @Test func aClientCannotReportAppliedOrUndone() async throws {
-        let store = try Store()
-        let fixture = try ServeFixture()
-        defer { fixture.remove() }
-        let (run, _) = try await applied(store)
-        let api = api(store, fixture)
-        for result in [AdviceResult.applied, .undone] {
-            let data = try XPCEnvelope.encode(
-                ReportAdviceStepRequest(
-                    runId: run.rawValue, suggestionId: .compactsOften, domain: .context,
-                    result: result))
-            let reply = await ask(ReportAdviceStepReply.self) {
-                api.reportAdviceStep(request: data, reply: $0)
-            }
-            if case .failure(let error) = reply {
-                #expect(error.code == .invalidState)
-            } else {
-                Issue.record("a client reported \(result)")
-            }
-        }
-        #expect(try await store.ledger.records(run).first?.choice == .applied)
-        #expect(try await store.advisorSteps(run).count == 1)
         await store.remove()
     }
 

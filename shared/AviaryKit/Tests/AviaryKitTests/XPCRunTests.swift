@@ -264,19 +264,6 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
-    func setAgentModel(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let decoded = try? XPCEnvelope.decode(SetAgentModelRequest.self, from: request)
-        let result: Result<SetAgentModelReply, AviaryError> =
-            decoded.map {
-                .success(
-                    SetAgentModelReply(
-                        runId: $0.runId, model: $0.model?.isEmpty == true ? nil : $0.model,
-                        effort: $0.effort?.isEmpty == true ? nil : $0.effort))
-            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
-        let made = XPCEnvelope.reply(result)
-        reply(made.payload, made.error)
-    }
-
     func removeRule(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(RemoveRuleRequest.self, from: request)
         let result: Result<RemoveRuleReply, AviaryError>
@@ -348,26 +335,6 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
-    func reportAdviceStep(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let made = XPCEnvelope.reply(
-            Result<ReportAdviceStepReply, AviaryError>.failure(
-                AviaryError(.notFound, message: "No such run.")))
-        reply(made.payload, made.error)
-    }
-
-    func adviceRecords(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let made = XPCEnvelope.reply(
-            Result<AdviceRecordsReply, AviaryError>.success(AdviceRecordsReply(jsonLines: "")))
-        reply(made.payload, made.error)
-    }
-
-    func typeContextCommand(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let made = XPCEnvelope.reply(
-            Result<TypeContextCommandReply, AviaryError>.success(
-                TypeContextCommandReply(typed: false, reason: "not built")))
-        reply(made.payload, made.error)
-    }
-
     func signInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let made = XPCEnvelope.reply(
             Result<SignInWaysReply, AviaryError>.success(SignInWaysReply(ways: [])))
@@ -384,22 +351,6 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
     func readContextFile(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let made = XPCEnvelope.reply(
             Result<ContextFileReply, AviaryError>.success(XPCContextFilesTests.file))
-        reply(made.payload, made.error)
-    }
-
-    func rankAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let made = XPCEnvelope.reply(
-            Result<RankAdviceReply, AviaryError>.success(
-                RankAdviceReply(
-                    order: [.passedWarnMark, .fixedOverhead], provider: .localModel,
-                    fellBack: false)))
-        reply(made.payload, made.error)
-    }
-
-    func undoAdvice(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
-        let made = XPCEnvelope.reply(
-            Result<UndoAdviceReply, AviaryError>.failure(
-                AviaryError(.invalidState, message: "not built")))
         reply(made.payload, made.error)
     }
 
