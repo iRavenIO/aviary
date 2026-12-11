@@ -8,8 +8,9 @@ import Foundation
 /// as the clone left it. A special file (a pipe, a socket, a device) is never opened; it counts
 /// as absent, as the clone leaves it out. Nothing is written.
 enum MacCopyCompare {
-    /// Files up to this size are compared by content when their time differs.
-    static let maxContentBytes = 1 << 20
+    /// Files up to this size are compared by content when their time differs (64 MiB).
+    static let maxContentBytes = 64 << 20
+    static let chunkBytes = 64 << 10
     static let folderFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
     static let fileFlags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
 
@@ -47,7 +48,12 @@ enum MacCopyCompare {
 
     /// True when the two sides of `name` differ. A folder on either side is not a file
     /// difference: the caller walks it.
-    static func differs(macParent: Int32?, baseParent: Int32?, name: String) -> Bool {
+    /// Any two parents may be given; `limit` is the largest size compared by content, and a
+    /// larger file with another time counts as different.
+    static func differs(
+        macParent: Int32?, baseParent: Int32?, name: String,
+        limit: Int64 = Int64(maxContentBytes)
+    ) -> Bool {
         let mac = entry(parent: macParent, name: name)
         let base = entry(parent: baseParent, name: name)
         switch (mac, base) {
@@ -61,18 +67,22 @@ enum MacCopyCompare {
         ):
             if size != baseSize { return true }
             if seconds == baseSeconds && nanoseconds == baseNanoseconds { return false }
-            if size > Int64(maxContentBytes) { return true }
+            if size > limit { return true }
             guard let macParent, let baseParent else { return true }
-            return !sameContent(macParent, baseParent, name: name, size: size)
+            return !sameContent(macParent, baseParent, name: name, size: size, limit: limit)
         default:
             return true
         }
     }
 
-    /// Reads both regular files, at most `maxContentBytes` each, and compares them.
-    static func sameContent(_ macParent: Int32, _ baseParent: Int32, name: String, size: Int64)
-        -> Bool
-    {
+    /// Compares two regular files of `size` bytes in chunks, never holding more than one chunk
+    /// of each, and stops at the first difference. False when a file cannot be read, is not
+    /// a regular file, has another size, or `size` is over `limit`.
+    static func sameContent(
+        _ macParent: Int32, _ baseParent: Int32, name: String, size: Int64,
+        limit: Int64 = Int64(maxContentBytes)
+    ) -> Bool {
+        guard size <= limit else { return false }
         let left = openat(macParent, name, fileFlags)
         guard left >= 0 else { return false }
         defer { Darwin.close(left) }
@@ -86,23 +96,33 @@ enum MacCopyCompare {
                 Int64(info.st_size) == size
             else { return false }
         }
-        guard let one = readAll(left), let two = readAll(right) else { return false }
-        return one == two
+        var one = [UInt8](repeating: 0, count: chunkBytes)
+        var two = [UInt8](repeating: 0, count: chunkBytes)
+        var remaining = size
+        while remaining > 0 {
+            let want = Int(min(Int64(chunkBytes), remaining))
+            guard readFull(left, &one, want), readFull(right, &two, want) else { return false }
+            if !one.prefix(want).elementsEqual(two.prefix(want)) { return false }
+            remaining -= Int64(want)
+        }
+        return true
     }
 
-    private static func readAll(_ fd: Int32) -> [UInt8]? {
-        var result: [UInt8] = []
-        var chunk = [UInt8](repeating: 0, count: 64 << 10)
-        while result.count <= maxContentBytes {
-            let count = read(fd, &chunk, chunk.count)
-            if count < 0 {
-                if errno == EINTR { continue }
-                return nil
+    /// Reads exactly `count` bytes into `buffer`; false on an error or an early end.
+    private static func readFull(_ fd: Int32, _ buffer: inout [UInt8], _ count: Int) -> Bool {
+        var done = 0
+        while done < count {
+            let got = buffer.withUnsafeMutableBytes {
+                read(fd, $0.baseAddress! + done, count - done)
             }
-            if count == 0 { return result }
-            result.append(contentsOf: chunk.prefix(count))
+            if got < 0 {
+                if errno == EINTR { continue }
+                return false
+            }
+            if got == 0 { return false }
+            done += got
         }
-        return nil
+        return true
     }
 
     /// Opens the folders of `parts` below `root`, one at a time without following a link, and

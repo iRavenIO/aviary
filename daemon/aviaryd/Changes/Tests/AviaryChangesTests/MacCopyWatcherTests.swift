@@ -136,10 +136,10 @@ private struct Fixture {
         #expect(notices.all.isEmpty)
     }
 
-    @Test func aLargeFileWithAnotherTimeCountsAsChanged() throws {
+    @Test func aLargeFileWithAnotherTimeAndTheSameContentGivesNone() throws {
         let f = try Fixture()
         defer { f.remove() }
-        let big = String(repeating: "x", count: MacCopyCompare.maxContentBytes + 1)
+        let big = String(repeating: "x", count: 2 << 20)
         try f.both(big, "big.bin")
         let timer = ManualTimer()
         let notices = Notices()
@@ -149,7 +149,8 @@ private struct Fixture {
         watcher.note(eventPath: f.macPath("big.bin"))
         watcher.waitIdle()
         timer.fire(watcher)
-        #expect(notices.all.map(\.count) == [1])
+        // Up to 64 MiB the content decides, so the same content is no change.
+        #expect(notices.all.isEmpty)
     }
 
     @Test func excludedGitAndVMLocalPathsGiveNone() throws {
