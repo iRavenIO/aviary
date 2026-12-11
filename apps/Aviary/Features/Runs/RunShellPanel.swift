@@ -33,15 +33,16 @@ struct RunShellPanel: View {
         return list.first { $0.id == id }
     }
 
-    /// The lower part of the Terminal tab's card: it draws no background of its own, the
-    /// card's terminal background shows through.
+    /// The docked bottom panel of the run page: its own raised background, like the side panels.
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
             tabRow
-                .padding(.horizontal, Tokens.Spacing.m)
+                .padding(.horizontal, Tokens.Spacing.s)
+                .padding(.top, Tokens.Spacing.xs)
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .background(Color.av.bgRaised.opacity(TerminalLook.backgroundOpacity))
     }
 
     private var tabRow: some View {
@@ -67,6 +68,8 @@ struct RunShellPanel: View {
             .help("Open a new shell")
             .accessibilityLabel("Open a new shell")
             Spacer(minLength: 0)
+            // The toggle moves up with the panel: it sits at the panel's top edge, right end.
+            ShellBottomToggle(shells: shells, run: run)
         }
     }
 

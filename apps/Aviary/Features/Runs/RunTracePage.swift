@@ -300,15 +300,33 @@ struct RunTracePage: View {
 
     // MARK: The trace
 
+    /// Ruling K3: the shell terminals are a docked panel at the bottom of the page, on every tab,
+    /// like the side panels. Its toggle sits in the panel's top row while it is open, and in a
+    /// thin row at the page's bottom while it is closed.
     private var trace: some View {
-        VStack(spacing: 0) {
-            traceBody
-            // Ruling K3: the shell terminals' toggle in a thin row at the page's bottom, on the
-            // Terminal tab only.
-            if tab == .terminal {
-                ShellBottomBar(shells: shells, run: run)
+        GeometryReader { geometry in
+            let total = geometry.size.height
+            let shown = shellPanelShown
+            let panelHeight =
+                shown ? total * (shells?.share(of: run.id) ?? RunShells.defaultShare) : 0
+            VStack(spacing: 0) {
+                traceBody
+                if shown, let shells {
+                    ShellPartDivider(shells: shells, runId: run.id, available: total)
+                    RunShellPanel(shells: shells, run: run, preview: terminalPreview != nil)
+                        .frame(height: panelHeight)
+                } else {
+                    ShellBottomBar(shells: shells, run: run)
+                }
             }
         }
+        // A run that ended closes its shell terminals (ruling J3).
+        .onChange(of: run.state) { shells?.update(runId: run.id, state: run.state) }
+    }
+
+    private var shellPanelShown: Bool {
+        guard let shells else { return false }
+        return run.state == .running && shells.isShown(run.id)
     }
 
     private var traceBody: some View {
@@ -349,7 +367,7 @@ struct RunTracePage: View {
             case .terminal:
                 RunTerminalTab(
                     run: run, client: terminalClient, preview: terminalPreview,
-                    onResume: onResume, onDelete: onDelete, fileDrop: fileDrop, shells: shells)
+                    onResume: onResume, onDelete: onDelete, fileDrop: fileDrop)
             case .timeline:
                 if let timeline {
                     RunTimelineTab(

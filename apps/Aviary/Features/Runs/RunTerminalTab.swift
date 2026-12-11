@@ -27,20 +27,17 @@ struct RunTerminalTab: View {
     let onDelete: (() -> Void)?
     /// Files dropped or pasted into the run (ruling I3); nil with no daemon.
     let fileDrop: RunFileDrop?
-    /// The shell terminals below the agent's (ruling J3); nil with no daemon.
-    let shells: RunShells?
 
     init(
         run: RunSummary, client: (any TerminalClient)?, preview: String? = nil,
         onResume: (() -> Void)? = nil, onDelete: (() -> Void)? = nil,
-        fileDrop: RunFileDrop? = nil, shells: RunShells? = nil
+        fileDrop: RunFileDrop? = nil
     ) {
         self.run = run
         self.preview = preview
         self.onResume = onResume
         self.onDelete = onDelete
         self.fileDrop = fileDrop
-        self.shells = shells
         self._model = State(initialValue: RunTerminalModel(runId: run.id, client: client))
     }
 
@@ -56,8 +53,8 @@ struct RunTerminalTab: View {
     }
 
     /// Ruling G11: the terminal fills its tab in one framed card. The controls are the card's
-    /// top bar, the hint and the state line its bottom bar, and the shell terminals (ruling
-    /// K3) its lower part under a divider. One background, the terminal's own, under all of it.
+    /// top bar, the hint and the state line its bottom bar. The shell terminals (ruling K3) are a
+    /// docked panel of the run page below this card, not part of it.
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
@@ -65,7 +62,8 @@ struct RunTerminalTab: View {
                 .padding(.horizontal, Tokens.Spacing.m)
                 .padding(.vertical, Tokens.Spacing.s)
             cardDivider
-            terminals
+            screen
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if showsHint || statusText != nil {
                 cardDivider
                 VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
@@ -104,39 +102,6 @@ struct RunTerminalTab: View {
             Text(AppModel.deleteConfirmation)
         }
         .onDisappear { model.detach() }
-        // A run that ended closes its shell terminals (ruling J3).
-        .onChange(of: run.state) { shells?.update(runId: run.id, state: run.state) }
-    }
-
-    /// The shell terminals' part shows for a Running run whose part the person opened.
-    private var shellPartShown: Bool {
-        guard let shells else { return false }
-        return run.state == .running && shells.isShown(run.id)
-    }
-
-    /// The agent's terminal, and below it the shell terminals' part when it is open (ruling
-    /// J3). The agent's terminal keeps its place in the view tree, so opening the part never
-    /// makes it again.
-    private var terminals: some View {
-        GeometryReader { geometry in
-            let total = geometry.size.height
-            let available = max(0, total - ShellTerminalMetrics.dividerHeight)
-            let partHeight =
-                shellPartShown
-                ? available * (shells?.share(of: run.id) ?? RunShells.defaultShare)
-                : 0
-            VStack(spacing: 0) {
-                // The card draws the background; the screen adds none of its own.
-                screen
-                    .frame(maxWidth: .infinity)
-                    .frame(height: shellPartShown ? available - partHeight : total)
-                if shellPartShown, let shells {
-                    ShellPartDivider(shells: shells, runId: run.id, available: available)
-                    RunShellPanel(shells: shells, run: run, preview: preview != nil)
-                        .frame(height: partHeight)
-                }
-            }
-        }
     }
 
     /// Whether the bottom bar shows the selection hint (or the clipboard note in its place).

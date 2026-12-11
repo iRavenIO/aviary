@@ -7,13 +7,13 @@ import SwiftUI
 /// The panels that open and close (ruling E68, finding F4, ruling H1): the window's sidebar on
 /// the left, and on the Runs page the run list and the right panel. All take their animation,
 /// icon and toggle from here, so they cannot drift apart. The bottom side is the shell
-/// terminals' part of a run's Terminal tab (ruling K3).
+/// terminals' panel at the bottom of a run's page (ruling K3).
 enum ShellSide: CaseIterable, Hashable {
     case leading
     /// The run list column of the Runs page (ruling H1).
     case runList
     case trailing
-    /// The shell terminals' part below the agent's terminal (ruling K3).
+    /// The shell terminals' docked panel at the bottom of the run page (ruling K3).
     case bottom
 
     /// The same symbol, mirrored.
@@ -111,16 +111,15 @@ struct ShellPanelBar: View {
     }
 }
 
-/// The thin row at the bottom of a run's Terminal tab (ruling K3): as high as the top row, with
-/// the shell terminals' toggle at the right end. The toggle works only while the run is
-/// Running; the part's state stays in `RunShells`.
-struct ShellBottomBar: View {
+/// The shell terminals' toggle (ruling K3). It works only while the run is Running; the
+/// panel's state stays in `RunShells`.
+struct ShellBottomToggle: View {
     let shells: RunShells?
     let run: RunSummary
 
     private var enabled: Bool { run.state == .running && shells?.hasClient == true }
 
-    /// Shown only while the run is Running, as the part itself.
+    /// Shown only while the run is Running, as the panel itself.
     private var shown: Binding<Bool> {
         Binding(
             get: { run.state == .running && (shells?.isShown(run.id) ?? false) },
@@ -128,10 +127,22 @@ struct ShellBottomBar: View {
     }
 
     var body: some View {
+        ShellPanelToggle(side: .bottom, isShown: shown)
+            .disabled(!enabled)
+    }
+}
+
+/// The thin row at the bottom of the run page while the shell panel is closed: as high as the
+/// top row, with the toggle at the right end. When the panel opens, the toggle moves up into
+/// the panel's top row.
+struct ShellBottomBar: View {
+    let shells: RunShells?
+    let run: RunSummary
+
+    var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
-            ShellPanelToggle(side: .bottom, isShown: shown)
-                .disabled(!enabled)
+            ShellBottomToggle(shells: shells, run: run)
         }
         .padding(.horizontal, Tokens.Spacing.s)
         .frame(height: ShellPanelMetrics.barHeight)
@@ -156,7 +167,7 @@ extension View {
                 // Left-aligned, so a row that is still too wide loses its end, never its start.
                 frame(width: Tokens.Panel.width, alignment: .leading).clipped()
             case .bottom:
-                // The shell terminals' part takes a share of the tab's height, not a width.
+                // The shell terminals' panel takes a share of the page's height, not a width.
                 self
             }
         }

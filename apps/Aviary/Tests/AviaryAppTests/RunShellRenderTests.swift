@@ -25,11 +25,13 @@ import Testing
     private static let prompt =
         "guest@aviary:/work$ ls\nREADME.md  Package.swift  src\nguest@aviary:/work$ "
 
-    private func render(_ shells: RunShells, name: String, scheme: ColorScheme) throws {
+    private func render(
+        _ shells: RunShells, name: String, scheme: ColorScheme, tab: TraceTab = .terminal
+    ) throws {
         let run = ModelFixture.sampleRuns[0]
         let view = RunTracePage(
             run: run, now: ModelFixture.now, showsPanel: false, timeline: nil, network: nil,
-            feed: nil, tab: .constant(.terminal),
+            feed: nil, tab: .constant(tab),
             terminalPreview: "$ claude\n\nWhat should we work on?\n\n> ",
             shells: shells)
         let framed =
@@ -96,5 +98,19 @@ import Testing
             ],
             selected: 1)
         try render(shells, name: "runs-shells-ended", scheme: scheme)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func panelOnTimelineTab(scheme: ColorScheme) throws {
+        let shells = RunShells(client: NoShells())
+        shells.setPreview(
+            runId: runId, shells: [(name: "bash 1", state: .open, text: Self.prompt)])
+        try render(shells, name: "runs-shells-timeline-open", scheme: scheme, tab: .timeline)
+    }
+
+    @Test(arguments: [ColorScheme.dark, ColorScheme.light])
+    func panelClosedOnTimelineTab(scheme: ColorScheme) throws {
+        let shells = RunShells(client: NoShells())
+        try render(shells, name: "runs-shells-timeline-closed", scheme: scheme, tab: .timeline)
     }
 }
