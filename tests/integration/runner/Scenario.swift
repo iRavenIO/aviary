@@ -62,6 +62,9 @@ enum Catalog {
         RunCheckpointScenario(),
         RunApplyUndoScenario(),
         RunHostileWorkspaceScenario(),
+        ShareVisibilityScenario(),
+        AccessSessionScenario(),
+        AccessDenyScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.

@@ -127,6 +127,9 @@ struct RunLayout: Sendable, Equatable {
         else { throw ScenarioFailure("The agent definition has no launch object.") }
         launch["argv"] = ["/bin/bash"]
         launch["rootEnv"] = [:] as [String: String]
+        // The real agent's switches mean nothing to bash (`--dangerously-skip-permissions`
+        // would end it at once).
+        launch["skipPermissionsArgs"] = [] as [String]
         object["launch"] = launch
         // Bash sends nothing to the model API, so the definition's own rules and the
         // credential they need are left out (plan ruling G23).
