@@ -1,5 +1,8 @@
 # Remaining tasks (written 11 December 2026, at commit `9fcd436`)
 
+Status 12 December 2026: group L and tasks V1 to V5, V7, V8 are done (`ce91092`, `f76d00e`,
+`a0ff8f1`, and the commit of this change). V6 waits for the owner's yes. Groups C, K, S, H, G are open.
+
 This file turns the open list of `docs/HANDOVER.md` (section 14, "Resume point, 11 December
 2026 evening") into tasks a smaller model can build one at a time. It adds detail to
 `docs/plans/next-version-plan.md`; it changes no decision of that plan.

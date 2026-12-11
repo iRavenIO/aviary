@@ -2318,3 +2318,33 @@ Not verified:
   running app with a live run.
 - Ubuntu's background request to entropy.ubuntu.com raises a request at each start. This is a
   defect, to be fixed.
+
+## 58. Next version, stages E, R and the C9 scenarios on real VMs (12 December 2026)
+
+Run by the managing session under `scripts/timed.sh 45`, on a quiet Mac (load under 6), after
+the base image was rebuilt with the new template. Nothing here needs a step from you.
+
+| Scenario | Result | Checks |
+| --- | --- | --- |
+| `c9-access-session` | passed | 7 of 7 (the first run failed one check under a load of 25; the run on a quiet Mac passed) |
+| `r-root-once` | passed | 7 |
+| `r-root-session` | passed | 6 |
+| `r-root-deny` | passed | 5, after the fix below |
+| `e7-mac-sync` | passed | 6 (a Mac change is in the guest after 1.7 s; a conflict keeps the guest's file; "take the Mac's" works; apply still works) |
+
+Found and fixed on the way: `sudo true` was refused as "no such program" because the front
+looked the name up as a shell word, and `true` is a builtin. The front now looks for an
+executable file in the absolute PATH entries. The front's own messages tell the person to
+run `sudo true`, so this was a real fault.
+
+Also changed: the integration runner's check of the real folders now compares `~/.aviary` and
+`~/Library/Application Support/Aviary` before and after a run. Before, it failed every scenario
+because `~/.aviary/bin` (your shims) exists.
+
+Not verified:
+- `f5-codex-chatgpt` was not run: it sends a prompt with your ChatGPT sign-in, and waits for your
+  yes.
+- `check 6` of `e7-mac-sync` does not check that `notes.txt` ends as the Mac's version after apply.
+- `make lint` fails with 62 swift format errors in 20 files that this work did not touch (listed
+  in `.build/test-logs/lint.log` on the managing session's disk).
+

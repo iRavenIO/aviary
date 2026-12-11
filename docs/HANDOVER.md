@@ -208,12 +208,11 @@ the run title after a rename, and the chain rule (one live run per resume chain;
 chain attaches; resume goes from the newest ended run with an agent session).
 
 Open, in this order (each point is cut into detailed tasks in `docs/plans/remaining-tasks.md`):
-1. VM scenarios not yet run on the current code (each under `scripts/timed.sh 45`):
-   `f5-codex-chatgpt` (the warm-up now stores the sign-in first), `c9-access-session` (7/7
-   expected), `r-root-once`, `r-root-session`, `r-root-deny`. E7 (sync from the Mac in a VM)
-   has no scenario yet. Then records: owner test plan, maps.
-2. Resume review leftovers (`docs/reviews/resume-carry-review.md`): S4 tests for H36 on the
-   real build path and restart recovery; nits N1 to N4.
+1. VM scenarios (12 December): `c9-access-session`, `r-root-once`, `r-root-session`,
+   `r-root-deny` and the new `e7-mac-sync` pass on real VMs (owner test plan, section 58).
+   Left: `f5-codex-chatgpt` waits for the owner's yes to use his ChatGPT sign-in.
+2. Resume review leftovers: done (S4 a and c, N1 to N3; N4 is recorded). `make lint` fails with
+   62 swift format errors in 20 old files (gate A's "2"); `swift format -i` on them fixes it.
 3. Stage K, containers (plan section 10e): Podman rootless with `docker` and Compose, a
    pull-through image cache on the Mac, the Containers tab with logs, the Images page with VM
    and Container tabs and a new VM images design. Spikes SK-1, SK-2 first.

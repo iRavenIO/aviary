@@ -150,3 +150,17 @@ protect the project. Note it, or refuse the carry for a source without the file.
 - S4 (b) only: a test of migration 11 on a version 10 database. Not done: (a) the live H36 test
   and (c) the restart recovery test.
 - Nits not done: N1 to N4.
+
+## Fixed (12 December 2026)
+
+- S4 (a) and (c): `LiveCarriedWorkspaceTests` (moved folder, damaged identity file, matching
+  folder) and two recovery tests in `RunResumeCarryTests`.
+- N1: a source with a changed file whose name is not valid text is refused before a run exists.
+- N2: the incomplete warning follows the carry.
+- N3: a busy project gives its own message for a resume.
+- N4: not changed in code; recorded below.
+
+N4 (recorded): a source run with no `project-root.json` is checked only against the project's
+record, which is refreshed at each start (H35), so a replaced folder passes. The per-file apply
+checks still protect the project.
+
