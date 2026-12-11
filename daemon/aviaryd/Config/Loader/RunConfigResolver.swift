@@ -149,7 +149,6 @@ public struct RunConfigResolver: Sendable {
                 case "advanced": SchemaChecks.checkGlobalAdvanced(&context, entry.value, path, nil)
                 case "agents": SchemaChecks.checkGlobalAgents(&context, entry.value, path, nil)
                 case "app": SchemaChecks.checkGlobalApp(&context, entry.value, path, nil)
-                case "auto": SchemaChecks.checkDefsAuto(&context, entry.value, path, nil)
                 case "images": SchemaChecks.checkGlobalImages(&context, entry.value, path, nil)
                 case "integrations":
                     SchemaChecks.checkGlobalIntegrations(&context, entry.value, path, nil)
@@ -203,11 +202,6 @@ public struct RunConfigResolver: Sendable {
         if let countries = tree.node(at: countriesPath) {
             listFindings += FirewallChecks.checkCountries(countriesPath, countries)
         }
-        // The context marks may come from different levels (amendment C45): check the size
-        // and the order of the marks on the effective values.
-        if let run = tree.node(at: KeyPath(keys: "run")) {
-            listFindings += ContextChecks.checkRun(KeyPath(keys: "run"), run)
-        }
         // The MCP servers of the Global and the Project level add up (amendment C71): check the
         // count of the whole.
         if let servers = tree.node(at: McpChecks.servers) {
@@ -224,7 +218,7 @@ public struct RunConfigResolver: Sendable {
 
     /// The top-level keys an effective tree may hold: the Global sections and `image`.
     static let wholeSections = [
-        "advanced", "agents", "app", "auto", "image", "images", "integrations", "mcp", "run",
+        "advanced", "agents", "app", "image", "images", "integrations", "mcp", "run",
         "security", "storage", "vm",
     ]
 

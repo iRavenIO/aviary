@@ -18,7 +18,7 @@ private func until(_ condition: @Sendable () async -> Bool) async {
         let time = StandbyTestClock()
         let w = World(
             standbyClock: time,
-            context: AgentDefinition.Context(compactCommand: "/compact", clearCommand: "/clear"))
+            context: AgentDefinition.Context())
         w.config.set(FrozenRunConfig(skipPermissions: skip, configHash: "h"))
         w.relays.real.withLock { $0 = LiveRunRelays() }
         return (w, time)

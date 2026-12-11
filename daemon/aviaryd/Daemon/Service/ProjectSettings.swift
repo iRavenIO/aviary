@@ -19,10 +19,8 @@ extension LiveAllowRules {
         {
             projectText = (file.text, URL(fileURLWithPath: path))
         }
-        let agent = agentOptions(run.agentId)
         let rows = RunSettingKey.allCases.map { key in
             var row = ProjectSettingRows.row(key, run: run)
-            row.limits = ProjectSettingRows.limits(key, agent: agent)
             if key == .agentSignIn {
                 // Wave 14 ruling N6: the ways of the run's agent, in the definition's order.
                 row.limits = RunSettingLimits(choices: agentSignInWays(run.agentId))
@@ -77,16 +75,6 @@ extension LiveAllowRules {
         }
         let text = try AgentPermissionFile.setting(
             keys: steps, to: value, in: file.text, path: path)
-        if key == .contextWarnAt || key == .contextActAt {
-            // Amendment C45: the act mark stays above the warn mark, whichever is written and
-            // in either order, against the other mark the next start would use.
-            let globalPath = root.globalFilePath
-            let global = (try? await store.read(path: globalPath)).map {
-                (text: $0.text, url: URL(fileURLWithPath: globalPath))
-            }
-            try ProjectSettingInput.checkMarks(
-                key: key, text: text, url: URL(fileURLWithPath: path), global: global)
-        }
         let reply = ProjectSettingInput.reply(run: run, key: key, value: value)
         // The value the file already has: no write and no event (review L3).
         if text == file.text { return reply }
@@ -176,32 +164,6 @@ enum ProjectSettingInput {
             guard agent.takesEffort, AgentModelValue.isValid(value),
                 agent.effortLevels.contains(value)
             else { throw refuse() }
-        case .contextSize:
-            return try contextSize(value, agent: agent)
-        case .contextWarnAt, .contextActAt:
-            let range =
-                key == .contextWarnAt
-                ? ProjectSettingLimits.contextWarnAtRange : ProjectSettingLimits.contextActAtRange
-            guard value.count <= 2, value.allSatisfy({ $0.isASCII && $0.isNumber }),
-                let number = Int(value), range.contains(number)
-            else {
-                throw AviaryError(
-                    .invalidState,
-                    message: "\(key.rawValue) was not saved: it must be a whole number from "
-                        + "\(range.lowerBound) to \(range.upperBound).")
-            }
-            return .int(number)
-        case .contextAtAct, .autoContext, .autoMemory, .autoModel, .autoProvider:
-            guard let choices = ProjectSettingRows.choices(key), choices.contains(value) else {
-                throw refuse()
-            }
-            if let rule = gate(key, value) {
-                throw AviaryError(
-                    .invalidState,
-                    message: "\(key.rawValue) was not saved: \(value) is "
-                        + "\(VersionGate.notAvailable) (\(rule.feature)); \(rule.instead).")
-            }
-            return .string(value)
         case .agentSignIn:
             // Wave 14 ruling N6: the form of a way id; `checkSignIn` checks it against the
             // agent's definition.
@@ -341,81 +303,6 @@ enum ProjectSettingInput {
         return nil
     }
 
-    /// `run.context.size` (amendment C45): `auto`, or a number that passes the configuration's
-    /// own check and lies in the agent definition's `context.sizeRange`. An agent whose
-    /// definition names no `sizeArgs` takes `auto` only. The number is written as the string
-    /// the daemon formats, so the file holds no text of the request.
-    static func contextSize(_ value: String, agent: AgentModelOptions) throws(AviaryError)
-        -> AgentPermissionFile.Scalar
-    {
-        let key = RunSettingKey.contextSize.rawValue
-        if value == ContextChecks.auto { return .string(ContextChecks.auto) }
-        guard ContextChecks.sizeProblem(value) == nil, let tokens = ContextChecks.tokens(value)
-        else {
-            throw AviaryError(
-                .invalidState,
-                message: "\(key) was not saved: write auto, or a number of tokens from "
-                    + "\(ContextChecks.minimumSize) to \(ContextChecks.maximumSize).")
-        }
-        guard let range = agent.contextSizeRange else {
-            throw AviaryError(
-                .invalidState,
-                message: "\(key) was not saved: this agent has no context size setting. Use "
-                    + "auto, or remove it.")
-        }
-        guard range.contains(tokens) else {
-            throw AviaryError(
-                .invalidState,
-                message: "\(key) was not saved: this agent takes \(range.lowerBound) to "
-                    + "\(range.upperBound) tokens.")
-        }
-        return .string(String(tokens))
-    }
-
-    /// The row of the version gate that refuses `value` for `key` in a project file, if any:
-    /// the configuration's own table (amendment C45).
-    static func gate(_ key: RunSettingKey, _ value: String) -> VersionGate.Rule? {
-        VersionGate.rules.first {
-            $0.path == key.rawValue && $0.kinds.contains(.project)
-                && $0.condition == .equals(.string(value))
-        }
-    }
-
-    /// The defaults of the two marks (schema, amendment C45).
-    static let warnAtDefault = 70
-    static let actAtDefault = 90
-
-    /// Refuses an edited project text whose act mark would not be above its warn mark. Each
-    /// mark is folded as the next start folds it (review L2): the edited Project text, then the
-    /// Global file as it is on disk now, then the default. Only Global and Project may set the
-    /// marks (C45), so no other level counts.
-    static func checkMarks(
-        key: RunSettingKey, text: String, url: URL, global: (text: String, url: URL)?
-    ) throws(AviaryError) {
-        func mark(_ name: String, default fallback: Int) -> Int {
-            let keys = ["run", "context", name]
-            if let number = AgentPermissionFile.node(keys: keys, in: text, url: url)?.wholeNumber {
-                return number
-            }
-            if let global,
-                let number = AgentPermissionFile.node(keys: keys, in: global.text, url: global.url)?
-                    .wholeNumber
-            {
-                return number
-            }
-            return fallback
-        }
-        let warn = mark("warnAt", default: warnAtDefault)
-        let act = mark("actAt", default: actAtDefault)
-        guard act > warn else {
-            throw AviaryError(
-                .invalidState,
-                message: "\(key.rawValue) was not saved: run.context.actAt would be \(act), which "
-                    + "is not above run.context.warnAt, which would be \(warn). Set actAt above "
-                    + "warnAt.")
-        }
-    }
-
     /// Spec is silent: a profile may be defined in the Global file, which the check of the
     /// project file alone does not see. The name must be one of the profiles the run resolved
     /// at its start (built in and Global), so a save cannot break the next start.
@@ -505,42 +392,6 @@ enum ProjectSettingRows {
             level: level(run.configOrigins, path: originPath), savable: key.isSavable)
     }
 
-    /// The values a word key accepts (amendment C45), nil for any other key.
-    static func choices(_ key: RunSettingKey) -> [String]? {
-        switch key {
-        case .contextAtAct: return ProjectSettingLimits.contextAtActValues
-        case .autoContext, .autoMemory, .autoModel: return ProjectSettingLimits.autoLevelValues
-        case .autoProvider: return ProjectSettingLimits.autoProviderValues
-        default: return nil
-        }
-    }
-
-    /// What `key` accepts, for the row (protocol 18). The context size is narrowed to the
-    /// agent's own range; an agent without a size setting takes `auto` only.
-    static func limits(_ key: RunSettingKey, agent: AgentModelOptions) -> RunSettingLimits? {
-        switch key {
-        case .contextSize:
-            guard let range = agent.contextSizeRange else {
-                return RunSettingLimits(choices: [ContextChecks.auto])
-            }
-            return RunSettingLimits(
-                minimum: max(range.lowerBound, ContextChecks.minimumSize),
-                maximum: min(range.upperBound, ContextChecks.maximumSize),
-                choices: [ContextChecks.auto])
-        case .contextWarnAt:
-            let range = ProjectSettingLimits.contextWarnAtRange
-            return RunSettingLimits(minimum: range.lowerBound, maximum: range.upperBound)
-        case .contextActAt:
-            let range = ProjectSettingLimits.contextActAtRange
-            return RunSettingLimits(minimum: range.lowerBound, maximum: range.upperBound)
-        default:
-            guard let choices = choices(key) else { return nil }
-            let refused = choices.filter { ProjectSettingInput.gate(key, $0) != nil }
-            return RunSettingLimits(choices: choices, unavailable: refused)
-        }
-    }
-
-    /// The level of the record at `path`; no record means the default.
     static func level(_ origins: RecordJSON?, path: String) -> RunSettingLevel {
         guard case .object(let all)? = origins, case .object(let record)? = all[path],
             case .string(let raw)? = record["level"]

@@ -30,22 +30,13 @@ struct SettingKeyTableTests {
         }
     }
 
-    @Test func contextKeysNameTheirBounds() {
-        typealias L = ProjectSettingLimits
-        let size = RunSettingKey.contextSize.info.accepts
-        #expect(size.contains("\(L.contextSizeRange.lowerBound)"))
-        #expect(size.contains("\(L.contextSizeRange.upperBound)"))
-        let warn = RunSettingKey.contextWarnAt.info.accepts
-        #expect(warn.contains("\(L.contextWarnAtRange.lowerBound)"))
-        #expect(warn.contains("\(L.contextWarnAtRange.upperBound)"))
-        #expect(warn.contains("\(L.contextWarnAtDefault)"))
-        let act = RunSettingKey.contextActAt.info.accepts
-        #expect(act.contains("\(L.contextActAtRange.lowerBound)"))
-        #expect(act.contains("\(L.contextActAtRange.upperBound)"))
-        #expect(act.contains("\(L.contextActAtDefault)"))
-        for value in L.contextAtActValues {
-            #expect(RunSettingKey.contextAtAct.info.accepts.contains(value))
+    @Test func retiredKeysAreNoKeyAnyMore() {
+        #expect(RunSettingKey.retiredKeys.count == 8)
+        for name in RunSettingKey.retiredKeys {
+            #expect(RunSettingKey(rawValue: name) == nil, Comment(rawValue: name))
         }
+        #expect(!RunSettingKey.helpList().contains("auto."))
+        #expect(!RunSettingKey.helpList().contains("run.context"))
     }
 
     @Test func helpListNamesEverySavableKeyWithText() {

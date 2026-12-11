@@ -27,7 +27,7 @@ import Testing
     }
 
     @Test func noMcpArgsGivesNothing() {
-        let context = AgentDefinition.Context(compactCommand: "/compact")
+        let context = AgentDefinition.Context()
         #expect(context.mcpArguments(file: "/a/b.json") == nil)
         #expect(context.mcpSwitches.isEmpty)
     }

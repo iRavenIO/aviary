@@ -267,20 +267,6 @@ public enum VersionGate {
             instead: "set false, or remove it",
             source: "ADR 0006 Network; spec 10.5"),
 
-        // Context and advice (amendment C45). The keys stay in the schema. run.context.atAct
-        // compact and pause are accepted since amendment C47; their fixtures moved to
-        // accepted/context-compact.json and accepted/context-pause.json. auto.provider
-        // local-model and auto.context apply are accepted since stage 4 (rulings A1 and B7 of
-        // docs/plans/context-stage4-plan.md); their fixtures moved to
-        // accepted/auto-provider-local-model.json and accepted/auto-context-apply.json.
-        // auto.model apply is accepted since amendment C69 (the model rules of point 17 of
-        // docs/plans/first-test-fixes-plan.md); its fixture moved to
-        // accepted/auto-model-apply.json. Memory has no rules, so apply stays refused there.
-        row("auto-memory-apply", both, "auto.memory", .equals("apply"),
-            feature: "applying advice on memory; memory has no rules yet",
-            instead: "use suggest or off, or remove it",
-            source: "amendment C45; not in spec 13.4"),
-
         // Supply chain
         row("registry-cooldown", both, "run.network.registry.cooldownDays", .greaterThan(0),
             feature: "the package cooldown",

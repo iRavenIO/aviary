@@ -1,9 +1,0 @@
-{
-  "schema": 1,
-  "kind": "Global",
-  "run": {
-    "context": {
-      "atAct": "pause"
-    }
-  }
-}

@@ -1273,9 +1273,6 @@ public struct LiveRunConfigResolver: RunConfigResolving {
                         section("mcp", [("allow", list(request.mcpAllow))]),
                     ]),
                 section("guest", [("user", request.guestUser.map { node(.string($0.name)) })]),
-                // Amendment C45: the context size of this run. The schema and the meaning
-                // checks of the whole refuse a value that is not auto or in range.
-                section("context", [("size", request.contextSize.map { node(.string($0)) })]),
                 section(
                     "network",
                     [
@@ -1787,21 +1784,6 @@ extension GRDB.Database {
             return nil
         case .running:
             summary = from == .paused ? "Run resumed" : "Run started"
-            // Amendment C45: the first `Run started` event says which context size the run
-            // started with and, when known, where the agent compacts (`runs.stats.context`).
-            if from != .paused, case .object(let stats)? = try run(id: id)?.stats,
-                case .object(let context)? = stats["context"]
-            {
-                var attrs: [String: RecordJSON] = ["state": .string(state.rawValue)]
-                if case .string(let size)? = context["size"] {
-                    attrs["contextSize"] = .string(size)
-                }
-                if case .int(let mark)? = context["compactAt"] { attrs["compactAt"] = .int(mark) }
-                return Event(
-                    runId: id, id: 0, ts: time, kind: .lifecycle, source: .hostVM, trust: .host,
-                    summary: Event.truncatedSummary(summary), status: status,
-                    attrs: .object(attrs))
-            }
         case .paused:
             summary = "Run paused"
         case .completed:

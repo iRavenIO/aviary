@@ -94,9 +94,7 @@ final class XPCSettingsTests: XCTestCase {
                 "run.network.allow", "run.network.deny", "run.network.blockAddresses",
                 "run.network.blockCountries", "run.network.tlsPassthrough",
                 "run.filesystem.mode", "run.filesystem.volumes", "run.ports",
-                "run.image.version", "run.context.size", "run.context.warnAt",
-                "run.context.actAt", "run.context.atAct", "auto.context", "auto.memory",
-                "auto.model", "auto.provider", "run.agent.mcp.allow", "run.agent.signIn",
+                "run.image.version", "run.agent.mcp.allow", "run.agent.signIn",
                 "run.agent.hookSet",
             ])
         XCTAssertEqual(
@@ -106,9 +104,7 @@ final class XPCSettingsTests: XCTestCase {
                 "run.vm.memory", "run.network.mode", "run.network.deny",
                 "run.network.blockAddresses", "run.network.blockCountries",
                 "run.network.tlsPassthrough", "run.filesystem.volumes", "run.ports",
-                "run.context.size", "run.context.warnAt", "run.context.actAt",
-                "run.context.atAct", "auto.context", "auto.memory", "auto.model",
-                "auto.provider", "run.agent.mcp.allow", "run.agent.signIn", "run.agent.hookSet",
+                "run.agent.mcp.allow", "run.agent.signIn", "run.agent.hookSet",
             ])
     }
 

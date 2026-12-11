@@ -837,28 +837,17 @@ final class XPCPolicyTests: XCTestCase {
     }
 }
 
-/// Protocol 18 (amendment C45): `contextSize` is optional, so a request from an older client
-/// still decodes, and the field survives the envelope.
+/// A request from an older client may still carry the retired `contextSize` field (next
+/// version plan, A7): it decodes and the field is dropped.
 final class XPCContextSizeRequestTests: XCTestCase {
-    func testContextSizeSurvivesTheEnvelope() throws {
-        var request = StartRunRequest(agentId: "a", projectRoot: "/p", workingFolder: "/p")
-        XCTAssertNil(request.contextSize)
-        request.contextSize = "250000"
-        let data = try XPCEnvelope.encode(request)
-        XCTAssertEqual(
-            try XPCEnvelope.decode(StartRunRequest.self, from: data).contextSize, "250000")
-    }
-
-    func testARequestFromAnOlderClientDecodesWithNoContextSizeKey() throws {
+    func testARequestWithARetiredContextSizeKeyStillDecodes() throws {
         let request = StartRunRequest(agentId: "a", projectRoot: "/p", workingFolder: "/p")
         var object =
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
             as! [String: Any]
-        object.removeValue(forKey: "contextSize")
-        XCTAssertNil(object["contextSize"])
+        object["contextSize"] = "250000"
         let data = try JSONSerialization.data(withJSONObject: object)
         let decoded = try JSONDecoder().decode(StartRunRequest.self, from: data)
-        XCTAssertNil(decoded.contextSize)
         XCTAssertEqual(decoded.agentId, "a")
     }
 

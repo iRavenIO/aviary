@@ -684,19 +684,14 @@ number), run.vm.memory (a size), run.network.mode (a network mode), run.network.
 domains), run.network.blockAddresses (blocked addresses and CIDR ranges, at most 256),
 run.network.blockCountries (ISO 3166 two-letter codes, at most 250), run.network.tlsPassthrough
 (bypass hosts), run.filesystem.volumes (folders, at most 8), run.ports (guestPort or
-macPort:guestPort, Mac port 1024 or above, at most 16), run.context.size (auto, or 100000 to
-1000000 tokens), run.context.warnAt (50 to 95, default 70), run.context.actAt (60 to 99 and above
-warnAt, default 90), run.context.atAct (notify, compact, pause), auto.context (off, suggest, apply.
-apply: Aviary sets the context size of a new run from the last completed run and shows it, with
-undo), auto.memory (off, suggest, apply), auto.model (off, suggest, apply), auto.provider (rules,
-local-model. local-model: the model on this Mac orders the suggestions; it never changes a run),
-run.agent.mcp.allow (MCP server names of the project's .mcp.json, at most 32), run.agent.signIn (a
-sign-in way of the agent, see `aviary sign-in`), run.agent.hookSet (none, or a hook set of the
-agent's definition). For run.network.blockCountries the value none alone saves an empty list, so no
-country is blocked for the project and the default KP is lifted; for run.agent.mcp.allow it saves
-an empty list, so the agent loads no MCP server. unset removes the key, so the default applies
-again. `aviary settings list` shows what each key accepts. The daemon checks the key and the values
-before it changes the file, and its refusal is shown as it is.
+macPort:guestPort, Mac port 1024 or above, at most 16), run.agent.mcp.allow (MCP server names of
+the project's .mcp.json, at most 32), run.agent.signIn (a sign-in way of the agent, see `aviary
+sign-in`), run.agent.hookSet (none, or a hook set of the agent's definition). For
+run.network.blockCountries the value none alone saves an empty list, so no country is blocked for
+the project and the default KP is lifted; for run.agent.mcp.allow it saves an empty list, so the
+agent loads no MCP server. unset removes the key, so the default applies again. `aviary settings
+list` shows what each key accepts. The daemon checks the key and the values before it changes the
+file, and its refusal is shown as it is.
 
 USAGE: aviary settings set <run> <key> [<value> ...]
 

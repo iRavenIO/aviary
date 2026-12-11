@@ -73,7 +73,6 @@ public enum MeaningPass {
         out += PortChecks.check(file)
         out += McpChecks.check(file)
         out += FirewallChecks.check(file)
-        out += ContextChecks.check(file)
         return out.sorted {
             ($0.line, $0.column, $0.keyPath) < ($1.line, $1.column, $1.keyPath)
         }

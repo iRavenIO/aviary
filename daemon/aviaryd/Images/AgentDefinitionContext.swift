@@ -2,8 +2,9 @@ import AviaryKit
 import Foundation
 
 // The `context` block of an agent definition (docs/plans/context-plan.md section 4, rulings
-// X5, X6, amendment C45). Everything agent-specific about the context window comes from here;
-// an agent whose definition names no `sizeArgs` has no context size control.
+// X5, X6, amendment C45). Everything agent-specific about the context window comes from here.
+// The keys `sizeArgs`, `sizeRange`, `compactCommand` and `clearCommand` are retired (next
+// version plan, A7): a definition that still names them loads and they are ignored.
 
 /// One entry of `context.files` (context plan, stage 3, ruling S6): a file or folder of the
 /// guest that Aviary may list or read for the owner, named by `id`. The path is relative to
@@ -83,15 +84,6 @@ extension AgentDefinition {
         public let usage: String?
         /// The windows per model pattern, in the order written.
         public let windows: [Window]
-        /// The arguments that set the context size. `{size}` is one whole element and stands
-        /// for the size, a decimal integer the daemon formats. Nil: no context size control.
-        public let sizeArgs: [String]?
-        /// The sizes the agent accepts. Present exactly when `sizeArgs` is.
-        public let sizeRange: ClosedRange<Int>?
-        /// The agent's own command that compacts, typed into its terminal (ruling X6).
-        public let compactCommand: String?
-        /// The agent's own command that clears the conversation (ruling X6).
-        public let clearCommand: String?
         /// The arguments that name the run's MCP server file to the agent (ruling X11, amendment
         /// C46). `{file}` is one whole entry or the value of `--name={file}` and stands for the
         /// file's path in the guest. Nil: the agent has no MCP server switch.
@@ -104,21 +96,22 @@ extension AgentDefinition {
         /// S6), at most `maxEntries`.
         public let files: [AgentContextFile]
 
-        /// The element of `sizeArgs` that the size replaces. The only placeholder.
-        public static let sizePlaceholder = "{size}"
         /// The element of `mcpArgs` that the MCP server file's path replaces.
         public static let filePlaceholder = "{file}"
-        /// The most bytes in one argument of `sizeArgs` or `mcpArgs`.
+        /// The most bytes in one argument of `mcpArgs`.
         public static let maxArgumentBytes = 64
-        /// The most entries of `sizeArgs`, `mcpArgs`, `windows` or `hookSets`.
+        /// The most entries of `mcpArgs`, `windows` or `hookSets`.
         public static let maxEntries = 16
         /// The largest window or size a definition may name, in tokens.
         public static let maxTokens = 100_000_000
 
         /// The keys of the block.
         public static let knownKeys: Set<String> = [
-            "usage", "windows", "sizeArgs", "sizeRange", "compactCommand", "clearCommand",
-            "mcpArgs", "hookSets", "managedSettings", "files",
+            "usage", "windows", "mcpArgs", "hookSets", "managedSettings", "files",
+        ]
+        /// Keys of an older definition that are read and ignored.
+        public static let retiredKeys: Set<String> = [
+            "sizeArgs", "sizeRange", "compactCommand", "clearCommand",
         ]
         /// The keys of one `windows` entry.
         public static let windowKeys: Set<String> = ["model", "tokens", "autoCompact"]
@@ -126,17 +119,12 @@ extension AgentDefinition {
         public static let fileKeys: Set<String> = ["id", "title", "base", "path", "folder"]
 
         public init(
-            usage: String? = nil, windows: [Window] = [], sizeArgs: [String]? = nil,
-            sizeRange: ClosedRange<Int>? = nil, compactCommand: String? = nil,
-            clearCommand: String? = nil, mcpArgs: [String]? = nil, hookSets: [String] = [],
+            usage: String? = nil, windows: [Window] = [], mcpArgs: [String]? = nil,
+            hookSets: [String] = [],
             managedSettings: String? = nil, files: [AgentContextFile] = []
         ) {
             self.usage = usage
             self.windows = windows
-            self.sizeArgs = sizeArgs
-            self.sizeRange = sizeRange
-            self.compactCommand = compactCommand
-            self.clearCommand = clearCommand
             self.mcpArgs = mcpArgs
             self.hookSets = hookSets
             self.managedSettings = managedSettings
@@ -158,21 +146,6 @@ extension AgentDefinition {
                 }
             }
             return best
-        }
-
-        /// `sizeArgs` with the decimal form of `size` in place of `{size}`, or nil when the agent
-        /// takes no size or `size` is outside `sizeRange`. Only an integer reaches the list.
-        public func sizeArguments(_ size: Int) -> [String]? {
-            guard let sizeArgs, let sizeRange, sizeRange.contains(size) else { return nil }
-            // Checked again here, so a value built without the parser is never passed.
-            guard Self.areOptionArguments(sizeArgs, placeholder: Self.sizePlaceholder) else {
-                return nil
-            }
-            let text = String(size)
-            return sizeArgs.map {
-                $0.contains(Self.sizePlaceholder)
-                    ? $0.replacingOccurrences(of: Self.sizePlaceholder, with: text) : $0
-            }
         }
 
         /// `mcpArgs` with `file` in place of `{file}`, or nil when the agent has no `mcpArgs` or
@@ -197,12 +170,6 @@ extension AgentDefinition {
         /// name part of `--name={file}`. Empty when the agent has no `mcpArgs`.
         public var mcpSwitches: [String] {
             Self.switches(of: mcpArgs)
-        }
-
-        /// The option names of `sizeArgs`, read as `mcpSwitches` reads `mcpArgs`. A person's
-        /// argument that holds one is the person's own size (review L1 of stage 4).
-        public var sizeSwitches: [String] {
-            Self.switches(of: sizeArgs)
         }
 
         /// True when one of `arguments` is a switch of `names`, in either form `--switch` or
@@ -239,8 +206,7 @@ extension AgentDefinition {
 
         /// True when `list` is 1 to `maxEntries` entries, exactly one of which holds
         /// `placeholder`, either as the whole entry or as `--name=<placeholder>`, and every other
-        /// entry is an option name (`isOptionName`). Used for `sizeArgs` (`{size}`) and
-        /// `mcpArgs` (`{file}`), at load and again at launch.
+        /// entry is an option name (`isOptionName`). Used for `mcpArgs` (`{file}`), at load and again at launch.
         public static func areOptionArguments(_ list: [String], placeholder: String) -> Bool {
             guard (1...maxEntries).contains(list.count),
                 list.allSatisfy({ $0.utf8.count <= maxArgumentBytes })
@@ -269,24 +235,6 @@ extension AgentDefinition {
                 case UInt8(ascii: "-"), UInt8(ascii: "_"), UInt8(ascii: "."), UInt8(ascii: "="),
                     UInt8(ascii: "/"), UInt8(ascii: ":"), UInt8(ascii: ","), UInt8(ascii: "+"),
                     UInt8(ascii: "@"):
-                    return true
-                default:
-                    return false
-                }
-            }
-        }
-
-        /// True when `text` is a command of the agent's prompt: `/` and 1 to 31 ASCII letters,
-        /// digits, `-` or `_`. It is typed into a terminal, so nothing else may pass.
-        public static func isPromptCommand(_ text: String) -> Bool {
-            let bytes = Array(text.utf8)
-            guard (2...32).contains(bytes.count), bytes[0] == UInt8(ascii: "/") else {
-                return false
-            }
-            return bytes.dropFirst().allSatisfy { byte in
-                switch byte {
-                case UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "a")...UInt8(ascii: "z"),
-                    UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "-"), UInt8(ascii: "_"):
                     return true
                 default:
                     return false
@@ -328,7 +276,7 @@ extension AgentDefinition {
         guard let block = value as? [String: Any] else {
             throw invalid("\"context\" is not an object")
         }
-        if let unknown = block.keys.filter({ !Context.knownKeys.contains($0) }).sorted().first {
+        if let unknown = block.keys.filter({ !(Context.knownKeys.contains($0) || Context.retiredKeys.contains($0)) }).sorted().first {
             throw invalid("the key \"context.\(unknown)\" is not known")
         }
         var usage: String?
@@ -339,21 +287,6 @@ extension AgentDefinition {
             usage = text
         }
         let windows = try contextWindows(block["windows"])
-        let sizeArgs = try contextSizeArgs(block["sizeArgs"])
-        var sizeRange: ClosedRange<Int>?
-        if let raw = block["sizeRange"] {
-            guard let pair = raw as? [Any], pair.count == 2, let low = integer(pair[0]),
-                let high = integer(pair[1]), 1 <= low, low <= high, high <= Context.maxTokens
-            else {
-                throw invalid("\"context.sizeRange\" must be two whole numbers, low then high")
-            }
-            sizeRange = low...high
-        }
-        guard (sizeArgs == nil) == (sizeRange == nil) else {
-            throw invalid("\"context.sizeArgs\" and \"context.sizeRange\" go together")
-        }
-        let compact = try promptCommand(block["compactCommand"], "compactCommand")
-        let clear = try promptCommand(block["clearCommand"], "clearCommand")
         var mcpArgs: [String]?
         if let raw = block["mcpArgs"] {
             let list = try strings(raw, path: "context.mcpArgs")
@@ -392,8 +325,7 @@ extension AgentDefinition {
             managedSettings = text
         }
         return Context(
-            usage: usage, windows: windows, sizeArgs: sizeArgs, sizeRange: sizeRange,
-            compactCommand: compact, clearCommand: clear, mcpArgs: mcpArgs, hookSets: hookSets,
+            usage: usage, windows: windows, mcpArgs: mcpArgs, hookSets: hookSets,
             managedSettings: managedSettings, files: try contextFiles(block["files"]))
     }
 
@@ -441,21 +373,6 @@ extension AgentDefinition {
         return files
     }
 
-    /// `sizeArgs`: 1 to 16 entries; one entry holds `{size}`, as the whole entry or as
-    /// `--name={size}`; every other entry an option name (`Context.isOptionName`), so no other
-    /// placeholder, no value, no shell metacharacter, no line break and no NUL.
-    private static func contextSizeArgs(_ value: Any?) throws -> [String]? {
-        guard let value else { return nil }
-        let list = try strings(value, path: "context.sizeArgs")
-        guard Context.areOptionArguments(list, placeholder: Context.sizePlaceholder) else {
-            throw invalid(
-                "\"context.sizeArgs\" must hold \"\(Context.sizePlaceholder)\" exactly once, as a "
-                    + "whole entry or as --name=\(Context.sizePlaceholder), and otherwise only "
-                    + "option names such as --name")
-        }
-        return list
-    }
-
     private static func contextWindows(_ value: Any?) throws -> [Context.Window] {
         guard let value else { return [] }
         guard let list = value as? [Any], list.count <= Context.maxEntries else {
@@ -489,14 +406,6 @@ extension AgentDefinition {
             }
             return Context.Window(model: model, tokens: tokens, autoCompact: autoCompact)
         }
-    }
-
-    private static func promptCommand(_ value: Any?, _ key: String) throws -> String? {
-        guard let value else { return nil }
-        guard let text = value as? String, Context.isPromptCommand(text) else {
-            throw invalid("\"context.\(key)\" must be / and a plain command name")
-        }
-        return text
     }
 
     /// A JSON whole number, not a boolean and not a fraction.

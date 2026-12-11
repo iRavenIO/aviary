@@ -132,37 +132,3 @@ enum ContradictionChecks {
         ]
     }
 }
-
-/// Amendment C69: model Auto picks among the models of the agent's definition, so it needs at
-/// least one. `run.agent.model: auto` and `auto.model: apply` are refused for an agent whose
-/// definition lists no models (Codex today). The agent is known only at start, so this check
-/// takes the effective configuration and the definition's list; the start calls it.
-public enum AutoModelChecks {
-    /// The value of `run.agent.model` that asks for the pick at start.
-    public static let autoValue = "auto"
-
-    /// One refused key, with a message that names the key and never a secret.
-    public struct Refusal: Sendable, Equatable {
-        public let keyPath: String
-        public let message: String
-    }
-
-    /// The refusals for an agent whose definition lists `agentModels`, from the effective
-    /// configuration `tree` (`{run: ..., auto: ...}`). Empty when the agent lists models, or
-    /// when neither key asks for Auto.
-    public static func refusals(tree: ConfigNode, agentModels: [String]) -> [Refusal] {
-        guard agentModels.isEmpty else { return [] }
-        var out: [Refusal] = []
-        if tree["run"]?["agent"]?["model"]?.string == autoValue {
-            out.append(
-                Refusal(
-                    keyPath: "run.agent.model",
-                    message: "run.agent.model auto is not available for this agent: its "
-                        + "definition lists no models to choose from. Name a model, or remove "
-                        + "the key."))
-        }
-        // `auto.model: apply` is a setting for every agent. For an agent with no models it has
-        // no effect; refusing it would stop every run of that agent.
-        return out
-    }
-}

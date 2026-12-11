@@ -141,11 +141,6 @@ enum RefKeyTable {
         RefKey(path: "run.agent.skipPermissions", keyClass: .replaced, columns: [.a, .p]),
         RefKey(path: "run.agent.importSettings", keyClass: .replaced, columns: [.a, .p]),
         RefKey(path: "run.security.exclude", keyClass: .union, columns: [.g, .p]),
-        // Amendment C45 (context plan, stage 1): not in 13.4. The highest level wins.
-        RefKey(path: "run.context.size", keyClass: .replaced, columns: [.g, .p, .r]),
-        RefKey(path: "run.context.warnAt", keyClass: .replaced, columns: [.g, .p]),
-        RefKey(path: "run.context.actAt", keyClass: .replaced, columns: [.g, .p]),
-        RefKey(path: "run.context.atAct", keyClass: .replaced, columns: [.g, .p, .r]),
         RefKey(path: "run.image.version", keyClass: .replaced, columns: [.r]),
     ]
 

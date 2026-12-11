@@ -9,7 +9,7 @@ import Testing
 @Suite struct McpServersConfigTests {
     typealias L = LoaderTests
     typealias F = PrecedenceFoldTests
-    typealias C = ContextConfigTests
+    typealias C = RetiredKeysTests
 
     /// The schema findings under `mcp` of a Global file whose root holds `json` entries.
     static func schema(_ json: String) throws -> [Diagnostic] {

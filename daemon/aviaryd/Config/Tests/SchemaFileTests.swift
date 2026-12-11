@@ -106,11 +106,6 @@ import Testing
         "run.ports": ["P", "R"],
         "run.network.blockAddresses": ["G", "A", "P", "R"],
         "run.network.blockCountries": ["G", "A", "P", "R"],
-        // Amendment C45 (context plan, stage 1).
-        "run.context.size": ["G", "P", "R"],
-        "run.context.warnAt": ["G", "P"],
-        "run.context.actAt": ["G", "P"],
-        "run.context.atAct": ["G", "P", "R"],
         // Amendment C46 (context plan, stage 2).
         "run.agent.mcp.allow": ["P", "R"],
         // Wave 14 ruling N6: the run's sign-in way.

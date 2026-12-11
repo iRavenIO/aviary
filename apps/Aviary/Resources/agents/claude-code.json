@@ -49,10 +49,6 @@
             { "model": "*", "tokens": 200000, "autoCompact": 200000 },
             { "model": "*[1m]", "tokens": 1000000, "autoCompact": 400000 }
         ],
-        "sizeArgs": ["--autocompact", "{size}"],
-        "sizeRange": [100000, 1000000],
-        "compactCommand": "/compact",
-        "clearCommand": "/clear",
         "mcpArgs": ["--strict-mcp-config", "--mcp-config={file}"],
         "hookSets": ["aviary-context"],
         "managedSettings": "/etc/claude-code/managed-settings.d/50-aviary-run.json",

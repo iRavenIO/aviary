@@ -43,8 +43,6 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// replaces the project's list. Nil leaves the list of the files. Protocol 16.
     public var volumes: [String]?
     /// `run.agent.model` for this run only (ruling L3, amendment C37). Nil leaves the files'.
-    /// `StartRunRequest.autoModel` asks the daemon to pick one of the definition's models at
-    /// start (amendment C69); the model then holds for the whole run. Protocol 32.
     public var model: String?
     /// `run.agent.effort` for this run only (ruling L3, amendment C37). Nil leaves the files'.
     public var effort: String?
@@ -65,10 +63,6 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// `run.network.tlsPassthrough` at the run level (ruling M7, the bypass list): host
     /// patterns, added to the other levels' (a union). Nil adds none. Protocol 17.
     public var bypass: [String]?
-    /// `run.context.size` for this run only (amendment C45): `auto` or the decimal number of
-    /// tokens, 100000 to 1000000 (`ProjectSettingLimits.contextSizeRange`). The daemon checks it
-    /// with the configuration's own check. Nil leaves the files'. Protocol 18.
-    public var contextSize: String?
     /// `run.agent.mcp.allow` for this run only (amendment C46): MCP server names of the
     /// project's `.mcp.json` (`ProjectSettingLimits.isMcpServerName`, at most
     /// `ProjectSettingLimits.maxMcpServers`). It replaces the project's list; an empty list
@@ -88,12 +82,6 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
     /// request of an older client. Protocol 32.
     public var prompt: RunPrompt?
 
-    /// The value of `model` that asks the daemon to pick the model at start (amendment C69).
-    public static let autoModel = "auto"
-
-    /// True when `model` asks for the pick at start.
-    public var asksForAutoModel: Bool { model == Self.autoModel }
-
     public init(
         agentId: String, projectRoot: String, workingFolder: String,
         columns: Int = 80, rows: Int = 24, term: String = "xterm-256color",
@@ -106,13 +94,12 @@ public struct StartRunRequest: Codable, Sendable, Equatable {
         noSavedState: Bool? = nil, detached: Bool? = nil, resumeOf: String? = nil,
         volumes: [String]? = nil, model: String? = nil, effort: String? = nil,
         ports: [String]? = nil, deny: [String]? = nil, blockAddresses: [String]? = nil,
-        blockCountries: [String]? = nil, bypass: [String]? = nil, contextSize: String? = nil,
+        blockCountries: [String]? = nil, bypass: [String]? = nil,
         mcpAllow: [String]? = nil, signIn: String? = nil,
         imageTag: CustomImageTag? = nil, prompt: RunPrompt? = nil
     ) {
         self.imageTag = imageTag
         self.prompt = prompt
-        self.contextSize = contextSize
         self.mcpAllow = mcpAllow
         self.signIn = signIn
         self.ports = ports

@@ -13,7 +13,6 @@ public enum RunSettingGroupName: String, Sendable, Equatable, CaseIterable {
     case ports = "Ports"
     case folders = "Folders"
     case image = "Image"
-    case advice = "Advice"
 }
 
 /// The shape of a key's value.
@@ -107,46 +106,6 @@ extension RunSettingKey {
                 accepts: "folders, at most \(L.maxVolumes)")
         case .image:
             return RunSettingInfo(title: "Image", group: .image, kind: .text, accepts: "")
-        case .contextSize:
-            return RunSettingInfo(
-                title: "Context size", group: .agent, kind: .text, unit: "tokens",
-                accepts: "\(L.contextSizeAuto), or \(L.contextSizeRange.lowerBound) to "
-                    + "\(L.contextSizeRange.upperBound) tokens")
-        case .contextWarnAt:
-            return RunSettingInfo(
-                title: "Warn at", group: .agent, kind: .integer, unit: "%",
-                accepts:
-                    "\(L.contextWarnAtRange.lowerBound) to \(L.contextWarnAtRange.upperBound), "
-                    + "default \(L.contextWarnAtDefault)")
-        case .contextActAt:
-            return RunSettingInfo(
-                title: "Act at", group: .agent, kind: .integer, unit: "%",
-                accepts: "\(L.contextActAtRange.lowerBound) to \(L.contextActAtRange.upperBound) "
-                    + "and above warnAt, default \(L.contextActAtDefault)")
-        case .contextAtAct:
-            return RunSettingInfo(
-                title: "At the act mark", group: .agent, kind: .choice,
-                accepts: words(L.contextAtActValues))
-        case .autoContext:
-            return RunSettingInfo(
-                title: "Advice on context", group: .advice, kind: .choice,
-                accepts: words(L.autoLevelValues)
-                    + ". apply: Aviary sets the context size of a new run from the last "
-                    + "completed run and shows it, with undo")
-        case .autoMemory:
-            return RunSettingInfo(
-                title: "Advice on memory", group: .advice, kind: .choice,
-                accepts: words(L.autoLevelValues))
-        case .autoModel:
-            return RunSettingInfo(
-                title: "Advice on the model", group: .advice, kind: .choice,
-                accepts: words(L.autoLevelValues))
-        case .autoProvider:
-            return RunSettingInfo(
-                title: "Advice from", group: .advice, kind: .choice,
-                accepts: words(L.autoProviderValues)
-                    + ". local-model: the model on this Mac orders the suggestions; it never "
-                    + "changes a run")
         case .agentMcpAllow:
             return RunSettingInfo(
                 title: "MCP servers", group: .agent, kind: .list,
@@ -170,4 +129,13 @@ extension RunSettingKey {
             return accepts.isEmpty ? nil : "\(key.rawValue) (\(accepts))"
         }.joined(separator: ", ")
     }
+}
+
+extension RunSettingKey {
+    /// Keys an older file may still hold (next version plan, A7). The reader skips each one with
+    /// the notice "<key> is no longer used and was ignored." and a run never fails on one.
+    public static let retiredKeys: [String] = [
+        "run.context.size", "run.context.warnAt", "run.context.actAt", "run.context.atAct",
+        "auto.context", "auto.memory", "auto.model", "auto.provider",
+    ]
 }

@@ -157,9 +157,9 @@ import Testing
         await f.remove()
     }
 
-    /// Amendment C45: the `Run started` event carries the context size and the compaction mark
-    /// from `runs.stats.context`; a resume does not repeat them.
-    @Test func theStartedEventCarriesTheContextSizeAndTheMark() async throws {
+    /// The `Run started` event holds no context attributes any more, even when an old run's
+    /// `runs.stats.context` is there (next version plan, A7).
+    @Test func theStartedEventCarriesNoContextAttributes() async throws {
         let stats: RecordJSON = .object([
             "context": .object(["size": .string("auto"), "compactAt": .int(400_000)])
         ])
@@ -170,16 +170,9 @@ import Testing
         try await f.moveWithoutTime(.running)
         let list = try await f.events()
         #expect(list.map(\.summary) == ["Run started", "Run paused", "Run resumed"])
-        guard case .object(let attrs)? = list.first?.attrs else {
-            Issue.record("no attrs")
-            await f.remove()
-            return
-        }
-        #expect(attrs["contextSize"] == .string("auto"))
-        #expect(attrs["compactAt"] == .int(400_000))
-        #expect(attrs["state"] == .string("running"))
-        if case .object(let resumed)? = list.last?.attrs {
-            #expect(resumed["contextSize"] == nil)
+        if case .object(let attrs)? = list.first?.attrs {
+            #expect(attrs["contextSize"] == nil)
+            #expect(attrs["compactAt"] == nil)
         }
         await f.remove()
     }

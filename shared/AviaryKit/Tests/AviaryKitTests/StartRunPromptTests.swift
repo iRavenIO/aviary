@@ -56,13 +56,4 @@ import Testing
             }
         }
     }
-
-    @Test func theModelAutoIsAsked() throws {
-        #expect(request(prompt: nil, model: "auto").asksForAutoModel)
-        #expect(!request(prompt: nil, model: "sonnet").asksForAutoModel)
-        #expect(!request(prompt: nil).asksForAutoModel)
-        let data = try JSONEncoder().encode(request(prompt: nil, model: StartRunRequest.autoModel))
-        let back = try JSONDecoder().decode(StartRunRequest.self, from: data)
-        #expect(back.model == "auto")
-    }
 }

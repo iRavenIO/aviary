@@ -10,10 +10,8 @@ import Testing
 /// file of the agent's home, read from the project's `.mcp.json` by the real reader.
 @Suite struct RunMcpAllowTests {
     static let mcpArgs = ["--strict-mcp-config", "--mcp-config={file}"]
-    static let context = AgentDefinition.Context(
-        sizeArgs: ["--autocompact", "{size}"], sizeRange: 150_000...900_000, mcpArgs: mcpArgs)
-    static let withoutMcp = AgentDefinition.Context(
-        sizeArgs: ["--autocompact", "{size}"], sizeRange: 150_000...900_000)
+    static let context = AgentDefinition.Context(mcpArgs: mcpArgs)
+    static let withoutMcp = AgentDefinition.Context()
     static let passed = ["--strict-mcp-config", "--mcp-config=/home/agent/.aviary/mcp.json"]
 
     /// A world whose `.mcp.json` lies in a temporary folder that the world removes.

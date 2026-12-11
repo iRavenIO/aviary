@@ -50,9 +50,6 @@
     "run": {
       "$ref": "defs-v1.schema.json#/$defs/run"
     },
-    "auto": {
-      "$ref": "defs-v1.schema.json#/$defs/auto"
-    },
     "mcp": {
       "$ref": "defs-v1.schema.json#/$defs/mcp"
     },

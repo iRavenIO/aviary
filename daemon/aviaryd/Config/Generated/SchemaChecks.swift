@@ -183,8 +183,6 @@ enum SchemaChecks {
                 checkGlobalAgents(&c, entry.value, child, nil)
             case "app":
                 checkGlobalApp(&c, entry.value, child, nil)
-            case "auto":
-                checkDefsAuto(&c, entry.value, child, nil)
             case "images":
                 checkGlobalImages(&c, entry.value, child, nil)
             case "integrations":
@@ -215,7 +213,6 @@ enum SchemaChecks {
         "advanced",
         "agents",
         "app",
-        "auto",
         "images",
         "integrations",
         "kind",
@@ -553,8 +550,6 @@ enum SchemaChecks {
             switch entry.key {
             case "agents":
                 checkProjectAgents(&c, entry.value, child, nil)
-            case "auto":
-                checkDefsAuto(&c, entry.value, child, nil)
             case "image":
                 checkDefsImage(&c, entry.value, child, nil)
             case "kind":
@@ -577,7 +572,6 @@ enum SchemaChecks {
     /// The keys of the object `checkProject` checks.
     static let keysProject: [String] = [
         "agents",
-        "auto",
         "image",
         "kind",
         "mcp",
@@ -650,37 +644,6 @@ enum SchemaChecks {
 
     /// The keys of the object `checkProjectProject` checks.
     static let keysProjectProject: [String] = ["id", "name", "path"]
-
-    /// Checks a closed object: its keys, its required keys, its values.
-    ///
-    /// Schema: defs-v1.schema.json#/$defs/auto.
-    static func checkDefsAuto(
-        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
-    ) {
-        guard let entries = c.mapping(node, path, hint) else { return }
-        for entry in entries {
-            let child = path.appending(key: entry.key)
-            switch entry.key {
-            case "context":
-                guard c.permits(entry, child, [.global, .project]) else { continue }
-                c.oneOf(entry.value, child, ["off", "suggest", "apply"], hint: nil)
-            case "memory":
-                guard c.permits(entry, child, [.global, .project]) else { continue }
-                c.oneOf(entry.value, child, ["off", "suggest", "apply"], hint: nil)
-            case "model":
-                guard c.permits(entry, child, [.global, .project]) else { continue }
-                c.oneOf(entry.value, child, ["off", "suggest", "apply"], hint: nil)
-            case "provider":
-                guard c.permits(entry, child, [.global, .project]) else { continue }
-                c.oneOf(entry.value, child, ["rules", "local-model"], hint: nil)
-            default:
-                c.unknownKey(entry, child, known: Self.keysDefsAuto)
-            }
-        }
-    }
-
-    /// The keys of the object `checkDefsAuto` checks.
-    static let keysDefsAuto: [String] = ["context", "memory", "model", "provider"]
 
     /// Checks a map: its keys and each of its values.
     ///
@@ -1172,8 +1135,6 @@ enum SchemaChecks {
                 checkDefsRunAgent(&c, entry.value, child, nil)
             case "changes":
                 checkDefsRunChanges(&c, entry.value, child, nil)
-            case "context":
-                checkDefsRunContext(&c, entry.value, child, nil)
             case "env":
                 guard c.permits(entry, child, [.agent, .project, .run]) else { continue }
                 checkDefsEnvMap(&c, entry.value, child, nil)
@@ -1206,7 +1167,6 @@ enum SchemaChecks {
     static let keysDefsRun: [String] = [
         "agent",
         "changes",
-        "context",
         "env",
         "filesystem",
         "guest",
@@ -1414,39 +1374,6 @@ enum SchemaChecks {
             c.string(item, path.appending(index: index), pattern: "^\\S(.*\\S)?$", hint: nil)
         }
     }
-
-    /// Checks a closed object: its keys, its required keys, its values.
-    ///
-    /// Schema: defs-v1.schema.json#/$defs/run/properties/context.
-    static func checkDefsRunContext(
-        _ c: inout SchemaCheckContext, _ node: ConfigNode, _ path: KeyPath, _ hint: String?
-    ) {
-        guard let entries = c.mapping(node, path, hint) else { return }
-        for entry in entries {
-            let child = path.appending(key: entry.key)
-            switch entry.key {
-            case "actAt":
-                guard c.permits(entry, child, [.global, .project]) else { continue }
-                c.integer(entry.value, child, minimum: 60, maximum: 99, hint: nil)
-            case "atAct":
-                guard c.permits(entry, child, [.global, .project, .run]) else { continue }
-                c.oneOf(entry.value, child, ["notify", "compact", "pause"], hint: nil)
-            case "size":
-                guard c.permits(entry, child, [.global, .project, .run]) else { continue }
-                c.string(
-                    entry.value, child, pattern: "^(auto|[1-9][0-9]{5,6})$",
-                    hint: "write auto, or 100000 to 1000000 tokens in quotes, such as \"200000\"")
-            case "warnAt":
-                guard c.permits(entry, child, [.global, .project]) else { continue }
-                c.integer(entry.value, child, minimum: 50, maximum: 95, hint: nil)
-            default:
-                c.unknownKey(entry, child, known: Self.keysDefsRunContext)
-            }
-        }
-    }
-
-    /// The keys of the object `checkDefsRunContext` checks.
-    static let keysDefsRunContext: [String] = ["actAt", "atAct", "size", "warnAt"]
 
     /// Checks a closed object: its keys, its required keys, its values.
     ///

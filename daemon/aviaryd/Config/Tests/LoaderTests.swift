@@ -294,8 +294,9 @@ import Testing
     /// fixtures or the canonical form change; each of those is a change to stored run records.
     /// Amendment C59 changed it: `agents.codex.enabled` is no longer overlaid to false.
     /// Amendment C66 changed it: `run.agent.skipPermissions` defaults to true.
+    /// Next version plan A7 changed it: the context and auto defaults are gone.
     static let frozenWebAppHash =
-        "fd5d4ffa440504d1dbd94de2082503f62d47aae38293b4d9ed99813a36229095"
+        "bd103b9b27b59f4d78b7caf4dc087226ae5db7a228798ae2d580e835eebefddc"
 
     /// CF-13, determinism half: loading the same files twice gives the same configuration.
     @Test func loadingTheSameFilesTwiceGivesTheSameHash() throws {

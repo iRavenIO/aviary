@@ -58,9 +58,7 @@ public struct AgentDefinition: Sendable, Equatable {
     /// How the agent takes a model, an effort level and a context size, for the checks of
     /// `setProjectSetting` and the run start.
     public var modelOptions: AgentModelOptions {
-        var options = launch?.modelOptions ?? .none
-        options.contextSizeRange = context?.sizeArgs == nil ? nil : context?.sizeRange
-        return options
+        launch?.modelOptions ?? .none
     }
 
     /// The `launch` object of spec 12.1.
@@ -549,17 +547,13 @@ public struct AgentModelOptions: Sendable, Equatable {
     public var models: [String]
     public var effortArgs: [String]?
     public var effortLevels: [String]
-    /// The context sizes the agent's definition accepts (`context.sizeRange`), or nil when it
-    /// names no `context.sizeArgs`, so the agent takes no context size (amendment C45).
-    public var contextSizeRange: ClosedRange<Int>?
 
     public static let none = AgentModelOptions()
 
     public init(
         modelArgs: [String]? = nil, models: [String] = [], effortArgs: [String]? = nil,
-        effortLevels: [String] = [], contextSizeRange: ClosedRange<Int>? = nil
+        effortLevels: [String] = []
     ) {
-        self.contextSizeRange = contextSizeRange
         self.modelArgs = modelArgs
         self.models = models
         self.effortArgs = effortArgs

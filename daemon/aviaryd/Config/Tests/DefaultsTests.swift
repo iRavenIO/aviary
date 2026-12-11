@@ -138,7 +138,7 @@ import Testing
         #expect(a == b)
         #expect(
             a.keys == [
-                "app", "run", "auto", "image", "images", "vm", "security", "storage", "agents",
+                "app", "run", "image", "images", "vm", "security", "storage", "agents",
                 "advanced",
             ])
     }

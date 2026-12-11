@@ -24,6 +24,8 @@ public struct FileValidation: Sendable, Equatable {
     public let diagnostics: [Diagnostic]
     /// The document, only when the file is valid: an invalid file is never partly used.
     public let document: ConfigDocument?
+    /// One sentence for each retired key the file held (`RetiredKeys`); the key was ignored.
+    public var notices: [String] = []
 
     /// True when every pass accepted the file.
     public var isValid: Bool { failedPass == nil }
@@ -56,6 +58,8 @@ public struct LoadedFile: Sendable, Equatable {
     /// lexically clean. Used only to find which project a folder belongs to, so that an invalid
     /// Project file still blocks its own project's runs (spec 13.7); never used as a setting.
     public let recordedProjectPath: String?
+    /// One sentence for each retired key the file held; the key was ignored.
+    public var notices: [String] = []
 
     /// True when the file is there and valid.
     public var isValid: Bool { status == .valid }
@@ -305,6 +309,17 @@ public struct ConfigLoader: Sendable {
         _ document: ConfigDocument, expectedKind: ConfigKind?,
         neighbours: RootNeighbours = RootNeighbours()
     ) -> FileValidation {
+        // Retired keys (next version plan, A7) are taken out first, with a notice each.
+        let stripped = RetiredKeys.strip(document)
+        var result = validateStripped(
+            stripped.document, expectedKind: expectedKind, neighbours: neighbours)
+        result.notices = stripped.notices
+        return result
+    }
+
+    private func validateStripped(
+        _ document: ConfigDocument, expectedKind: ConfigKind?, neighbours: RootNeighbours
+    ) -> FileValidation {
         let schemaFindings = Self.schemaPass(document, expectedKind: expectedKind)
         if !schemaFindings.isEmpty {
             return FileValidation(failedPass: .schema, diagnostics: schemaFindings, document: nil)
@@ -542,11 +557,13 @@ public struct ConfigLoader: Sendable {
                 diagnostics: diagnostics, document: nil, recordedProjectPath: nil)
         case .parsed(let document):
             let result = validate(document, expectedKind: kind, neighbours: neighbours)
-            return LoadedFile(
+            var file = LoadedFile(
                 path: path, kind: kind, projectID: projectID,
                 status: result.failedPass.map { .invalid($0) } ?? .valid,
                 diagnostics: result.diagnostics, document: result.document,
                 recordedProjectPath: recorded)
+            file.notices = result.notices
+            return file
         }
     }
 }

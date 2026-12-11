@@ -78,8 +78,6 @@ public enum RunSettingGroup: String, CaseIterable, Sendable, Identifiable {
         case .ports: .ports
         case .folders: .folders
         case .image: .image
-        // The advice keys are hidden (`hiddenKeys`); their group goes with the Kit keys.
-        case .advice: .agent
         }
     }
 }
@@ -283,12 +281,9 @@ public final class RunSettingsModel {
         row(.filesystemVolumes)?.savable == true && RunSettingKey.filesystemVolumes.isSavable
     }
 
-    /// Keys the app does not show: the model, the effort, the context size and marks, and the
-    /// advice keys are plain start options now (configuration file and CLI flags).
-    static let hiddenKeys: Set<RunSettingKey> = [
-        .agentModel, .agentEffort, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
-        .autoContext, .autoMemory, .autoModel, .autoProvider,
-    ]
+    /// Keys the app does not show: the model and the effort are plain start options now
+    /// (configuration file and CLI flags).
+    static let hiddenKeys: Set<RunSettingKey> = [.agentModel, .agentEffort]
 
     /// The rows in their groups; a group with no row is left out. Rows of keys this app does
     /// not know are left out too.

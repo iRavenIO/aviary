@@ -5,9 +5,9 @@ import Foundation
 // file. A saved value holds from the next start or Resume, never for a running run.
 // Protocol 17 (M5 wave 13, rulings M1 to M4, M7): the keys of ports, the firewall and the
 // bypass list, each list key with its own form check.
-// Protocol 18 (amendment C45): the keys `run.context.*` and `auto.*`, and each row's limits.
-// Protocol 20 (amendments C46, C47): the key `run.agent.mcp.allow`; `run.context.atAct`
-// accepts `compact` and `pause`.
+// Protocol 18 (amendment C45): each row's limits. Its keys `run.context.*` and `auto.*` are
+// retired (`RunSettingKey.retiredKeys`).
+// Protocol 20 (amendment C46): the key `run.agent.mcp.allow`.
 // Protocol 21 (wave 14, rulings N5 to N8): the key `run.agent.signIn`.
 
 /// The level a value of the effective configuration came from (spec 13.3, 4.6). The level
@@ -45,23 +45,6 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     case ports = "run.ports"
     /// The image the run booted. Read only.
     case image = "run.image.version"
-    /// The size at which the agent compacts: `auto` or a number of tokens (amendment C45).
-    /// Protocol 18.
-    case contextSize = "run.context.size"
-    /// The percent of the window at which Aviary warns. Protocol 18.
-    case contextWarnAt = "run.context.warnAt"
-    /// The percent of the window at which Aviary acts; above `warnAt`. Protocol 18.
-    case contextActAt = "run.context.actAt"
-    /// What Aviary does at the act mark. Protocol 18.
-    case contextAtAct = "run.context.atAct"
-    /// Advice on the context: `off` or `suggest`. Protocol 18.
-    case autoContext = "auto.context"
-    /// Advice on memory: `off` or `suggest`. Protocol 18.
-    case autoMemory = "auto.memory"
-    /// Advice on the model: `off` or `suggest`. Protocol 18.
-    case autoModel = "auto.model"
-    /// Who gives the advice: `rules`. Protocol 18.
-    case autoProvider = "auto.provider"
     /// The MCP servers of the project's `.mcp.json` the agent may load (amendment C46). Not
     /// set: no change; an empty list: no server. Protocol 20.
     case agentMcpAllow = "run.agent.mcp.allow"
@@ -77,8 +60,7 @@ public enum RunSettingKey: String, Codable, Sendable, Equatable, CaseIterable {
     public static let savable: [RunSettingKey] = [
         .agentModel, .agentEffort, .vmProfile, .vmCpus, .vmMemory, .networkMode, .networkDeny,
         .networkBlockAddresses, .networkBlockCountries, .networkTLSPassthrough,
-        .filesystemVolumes, .ports, .contextSize, .contextWarnAt, .contextActAt, .contextAtAct,
-        .autoContext, .autoMemory, .autoModel, .autoProvider, .agentMcpAllow, .agentSignIn,
+        .filesystemVolumes, .ports, .agentMcpAllow, .agentSignIn,
         .agentHookSet,
     ]
 
@@ -245,21 +227,6 @@ public enum ProjectSettingLimits {
     public static let maxHostBytes = 253
     /// The longest entry of the ports, address or country lists, in bytes.
     public static let maxEntryBytes = 64
-    /// `run.context.size` as a number of tokens (amendment C45; `ContextChecks` of the daemon).
-    /// An agent's definition may narrow it with `context.sizeRange`.
-    public static let contextSizeRange = 100_000...1_000_000
-    /// The word of `run.context.size` that leaves the size to the agent.
-    public static let contextSizeAuto = "auto"
-    /// `run.context.warnAt`, percent of the window.
-    public static let contextWarnAtRange = 50...95
-    /// `run.context.actAt`, percent of the window; above `warnAt`.
-    public static let contextActAtRange = 60...99
-    /// The default of `run.context.warnAt`, percent (amendment C45).
-    public static let contextWarnAtDefault = 70
-    /// The default of `run.context.actAt`, percent (amendment C45).
-    public static let contextActAtDefault = 90
-    /// The values of `run.context.atAct`; `compact` and `pause` since amendment C47.
-    public static let contextAtActValues = ["notify", "compact", "pause"]
     /// The most entries of `run.agent.mcp.allow` (amendment C46; the daemon's
     /// `McpChecks.maxCount`).
     public static let maxMcpServers = 32
@@ -276,10 +243,6 @@ public enum ProjectSettingLimits {
                 || (0x61...0x7A).contains(byte) || byte == 0x2D || byte == 0x5F
         }
     }
-    /// The values of `auto.context`, `auto.memory` and `auto.model`.
-    public static let autoLevelValues = ["off", "suggest", "apply"]
-    /// The values of `auto.provider`.
-    public static let autoProviderValues = ["rules", "local-model"]
 
     /// True when `text` is a host pattern of the schema (`hostPattern`, spec 10.4): an exact
     /// host name, or `*.` and a host name, in ASCII letters, digits and `-`, labels of 1 to 63
