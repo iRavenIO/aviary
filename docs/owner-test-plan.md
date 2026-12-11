@@ -2270,3 +2270,17 @@ Amendment C82 and stage T of `docs/plans/next-version-plan.md`.
 
 Not verified: the VM image name and the guest OS are not shown in the Environment block. They
 are not in the run's data.
+
+## 56. Next version, stage B: the agent guide (11 December 2026)
+
+Amendment C83.
+
+1. Start a Claude Code run. Ask it: "What does your Aviary guide say?"
+   Expected: it names the project path, says the project is a copy you review, names the
+   network mode, and says it should ask, not work around a block.
+2. Start a Codex run and ask the same.
+   Expected: the same facts. Codex reads them from `~/.codex/AGENTS.md` in the VM.
+3. Start a run with a forwarded port and a further folder.
+   Expected: the guide names the port and the folder, and says the folder is read-only.
+
+Not verified: no live Codex run read the guide yet (spike SB-1 was a desk check). Step 2 checks it.

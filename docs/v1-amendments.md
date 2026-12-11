@@ -1855,3 +1855,21 @@ Reason: the owner asked Aviary to show what the agent does and to stop deciding 
   "Environment" block: machine, folder, file mode, branch, network mode, model and effort.
 - The `advisor` event is retired; the trace of an old run still shows it.
 - The timeline opens in the Duration view (stage T).
+
+### C83. Every agent gets a guide, filled in per run (11 December 2026)
+
+Replaces the guide parts of C74. Plan: `docs/plans/next-version-plan.md`, stage B. Spike:
+`docs/spikes/sb1-codex-guide-file.md`.
+
+Reason: the agent should know where it runs, what the network allows and how to ask, whatever
+agent it is.
+
+- An agent definition names where its guide goes with the optional key `guidePath`: an absolute
+  path (a root-owned file, mode 0644) or a path under `~/` (a home file, mode 0444). At most 255
+  bytes, no `..`. An agent without `guidePath` gets no guide.
+- Claude Code: `/etc/claude-code/CLAUDE.md`, as before. Codex: `~/.codex/AGENTS.md`; the notebook
+  copy of C72 follows the guide in the same file.
+- The text is built per run from the run's facts: the VM is the agent's own, the project path
+  and whether it is a copy, further folders (read-only), forwarded ports, the network mode, no
+  way around a block, how to ask, Git over HTTPS, and that keys are placeholders. At most 60
+  lines. It never says the folder is shared with the Mac.
