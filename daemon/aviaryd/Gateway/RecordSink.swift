@@ -1,9 +1,9 @@
 import AviaryKit
 import AviaryStorage
 import Foundation
-import os
 import GRDB
 import Synchronization
+import os
 
 /// Writes the records of a run's three gateway helpers to `connections`, `exchanges`,
 /// `drop_counters` and `events` (ruling G8). One sink serves every VM of the daemon.

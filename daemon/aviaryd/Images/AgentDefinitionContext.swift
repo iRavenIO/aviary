@@ -276,7 +276,9 @@ extension AgentDefinition {
         guard let block = value as? [String: Any] else {
             throw invalid("\"context\" is not an object")
         }
-        if let unknown = block.keys.filter({ !(Context.knownKeys.contains($0) || Context.retiredKeys.contains($0)) }).sorted().first {
+        if let unknown = block.keys.filter({
+            !(Context.knownKeys.contains($0) || Context.retiredKeys.contains($0))
+        }).sorted().first {
             throw invalid("the key \"context.\(unknown)\" is not known")
         }
         var usage: String?

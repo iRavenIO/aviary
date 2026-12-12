@@ -30,7 +30,10 @@ import Testing
     }
 
     @Test func unknownModelHasNoCost() {
-        #expect(ModelPrices.cost(model: "gpt-x", input: 10, cacheRead: 0, cacheWrite: 0, output: 1) == nil)
-        #expect(ModelPrices.cost(model: nil, input: 10, cacheRead: 0, cacheWrite: 0, output: 1) == nil)
+        #expect(
+            ModelPrices.cost(model: "gpt-x", input: 10, cacheRead: 0, cacheWrite: 0, output: 1)
+                == nil)
+        #expect(
+            ModelPrices.cost(model: nil, input: 10, cacheRead: 0, cacheWrite: 0, output: 1) == nil)
     }
 }

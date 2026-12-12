@@ -26,8 +26,10 @@ public enum ModelPrices {
         set(["claude-fable-5", "claude-mythos-5"], 10, 12.5, 1, 50)
         set(["claude-opus-5-5"], 4, 5, 0.20, 20)
         set(
-            ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6",
-             "claude-opus-4-5"], 5, 6.25, 0.50, 25)
+            [
+                "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6",
+                "claude-opus-4-5",
+            ], 5, 6.25, 0.50, 25)
         set(["claude-opus-4-1", "claude-opus-4"], 15, 18.75, 1.50, 75)
         set(["claude-sonnet-5-5"], 2, 2.5, 0.10, 10)
         set(["claude-sonnet-5"], 2, 2.5, 0.20, 10)
@@ -71,9 +73,13 @@ public enum ModelPrices {
     public static func cost(
         model: String?, input: Int64?, cacheRead: Int64?, cacheWrite: Int64?, output: Int64?
     ) -> Double? {
-        let i = input ?? 0, r = cacheRead ?? 0, w = cacheWrite ?? 0, o = output ?? 0
+        let i = input ?? 0
+        let r = cacheRead ?? 0
+        let w = cacheWrite ?? 0
+        let o = output ?? 0
         guard let model, let p = price(model: model, promptTokens: i + r + w) else { return nil }
-        let sum = Double(i) * p.input + Double(r) * p.cacheRead + Double(w) * p.cacheWrite
+        let sum =
+            Double(i) * p.input + Double(r) * p.cacheRead + Double(w) * p.cacheWrite
             + Double(o) * p.output
         return sum / 1_000_000
     }

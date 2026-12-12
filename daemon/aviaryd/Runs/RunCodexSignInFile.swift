@@ -66,7 +66,8 @@ public enum RunCodexSignInFile {
         accessToken: String, account: RunHostFile.Account?, now: Date
     ) -> RunHomeFile {
         RunHomeFile(
-            path: homePath, mode: mode, data: file(accessToken: accessToken, account: account, now: now))
+            path: homePath, mode: mode,
+            data: file(accessToken: accessToken, account: account, now: now))
     }
 
     /// An unsigned JWT: header `alg: none`, the claims, and a fixed signature part.

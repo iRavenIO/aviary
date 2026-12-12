@@ -15,7 +15,9 @@ import Testing
             attrs: .object(["turn": .int(Int64(turn))]))
     }
 
-    private let paging = TurnPaging(events: [step(10, turn: 1), step(20, turn: 2), step(30, turn: 3)])
+    private let paging = TurnPaging(events: [
+        step(10, turn: 1), step(20, turn: 2), step(30, turn: 3),
+    ])
 
     @Test func rowBelongsToTheTurnBeforeIt() {
         #expect(paging.turn(of: 5) == nil)

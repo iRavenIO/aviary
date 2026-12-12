@@ -28,13 +28,16 @@ public struct ToastView: View {
         .frame(maxWidth: 420)
         .background(
             RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
-                .fill(Color.av.bgPopover))
+                .fill(Color.av.bgPopover)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.row, style: .continuous)
-                .strokeBorder(Color.av.edge, lineWidth: 1))
+                .strokeBorder(Color.av.edge, lineWidth: 1)
+        )
         .shadow(
             color: Color.av.cardShadow, radius: Tokens.Elevation.card.radius,
-            y: Tokens.Elevation.card.y)
+            y: Tokens.Elevation.card.y
+        )
         .accessibilityElement(children: .combine)
     }
 }

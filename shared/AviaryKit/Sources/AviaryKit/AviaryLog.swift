@@ -18,7 +18,8 @@ public enum AviaryLog {
     public static let readCalls: Set<String> = [
         "hello", "effectiveConfig", "readConfigFile", "validateConfig", "attachRun", "listRuns",
         "getRun", "listImages", "imageList", "imageStatus", "listBuilds", "readBuildLog",
-        "listCredentials", "runPolicy", "runSettings", "changeSets", "changeSet", "fileDiff", "fileHistory",
+        "listCredentials", "runPolicy", "runSettings", "changeSets", "changeSet", "fileDiff",
+        "fileHistory",
         "fileVersionDiff", "runDiskUse", "events", "eventBlob", "allEvents", "networkHosts",
         "networkCoverage", "adviceRecords", "signInWays", "contextFiles", "readContextFile",
         "listCustomImages", "imageSessionStatus", "mcpServers", "memoryOverview",
@@ -48,9 +49,11 @@ public enum AviaryLog {
                 "\(side, privacy: .public) \(call, privacy: .public) refused \(error.code.rawValue, privacy: .public) \(ms, privacy: .public) ms: \(error.message, privacy: .public)"
             )
         } else if isRead(call) {
-            log.debug("\(side, privacy: .public) \(call, privacy: .public) ok \(ms, privacy: .public) ms")
+            log.debug(
+                "\(side, privacy: .public) \(call, privacy: .public) ok \(ms, privacy: .public) ms")
         } else {
-            log.notice("\(side, privacy: .public) \(call, privacy: .public) ok \(ms, privacy: .public) ms")
+            log.notice(
+                "\(side, privacy: .public) \(call, privacy: .public) ok \(ms, privacy: .public) ms")
         }
     }
 }

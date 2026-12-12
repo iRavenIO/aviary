@@ -1112,7 +1112,8 @@ public actor VMManager {
         if entry.signal.value == nil, entry.fault.set(fault) {
             entry.console.logOnly("aviaryd: stopping \(id.rawValue): \(fault)")
             VMLog.log.error(
-                "vm \(id.rawValue, privacy: .public) stopping for a fault: \(fault, privacy: .public)")
+                "vm \(id.rawValue, privacy: .public) stopping for a fault: \(fault, privacy: .public)"
+            )
         }
         return try await stop(id)
     }
@@ -1344,7 +1345,8 @@ public actor VMManager {
     /// its limit is undone: the VM is resumed (plan ruling T10).
     public func pauseAll(reason: VMPauseReason, message: String) async -> VMPauseChange {
         VMLog.log.notice(
-            "vm pause all, reason \(String(describing: reason), privacy: .public): \(message, privacy: .public)")
+            "vm pause all, reason \(String(describing: reason), privacy: .public): \(message, privacy: .public)"
+        )
         await takePauseTurn()
         defer { endPauseTurn() }
         var change = VMPauseChange()

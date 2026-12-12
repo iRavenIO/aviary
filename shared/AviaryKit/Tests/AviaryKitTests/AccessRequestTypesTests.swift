@@ -24,10 +24,12 @@ import Testing
         root.target = AccessRequest.rootTarget
         root.port = nil
         #expect(!root.givesFullRoot)
-        #expect(!String(decoding: try JSONEncoder().encode(root), as: UTF8.self).contains("fullRoot"))
+        #expect(
+            !String(decoding: try JSONEncoder().encode(root), as: UTF8.self).contains("fullRoot"))
         root.fullRoot = true
         #expect(root.givesFullRoot)
-        #expect(try JSONDecoder().decode(AccessRequest.self, from: JSONEncoder().encode(root)) == root)
+        #expect(
+            try JSONDecoder().decode(AccessRequest.self, from: JSONEncoder().encode(root)) == root)
         root.fullRoot = false
         #expect(!root.givesFullRoot)
         var host = sample

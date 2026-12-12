@@ -29,7 +29,8 @@ public struct TurnPaging: Sendable, Equatable {
 
     /// The turn of the row with this event id; nil before the first turn.
     public func turn(of id: Int) -> Int? {
-        var low = 0, high = firstIds.count
+        var low = 0
+        var high = firstIds.count
         while low < high {
             let mid = (low + high) / 2
             if firstIds[mid] <= id { low = mid + 1 } else { high = mid }

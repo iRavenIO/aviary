@@ -21,12 +21,17 @@ import Testing
         let rows = SubagentList.rows(events: [
             Self.event(
                 1, .tool, use: "a",
-                ["tool": .string("Agent"), "phase": .string("call"),
-                 "input": .string(#"{"subagent_type":"Explore","description":"Find it","model":"haiku"}"#)]),
+                [
+                    "tool": .string("Agent"), "phase": .string("call"),
+                    "input": .string(
+                        #"{"subagent_type":"Explore","description":"Find it","model":"haiku"}"#),
+                ]),
             Self.event(
                 2, .tool, use: "b",
-                ["tool": .string("Task"), "phase": .string("call"),
-                 "input": .string(#"{"description":"Build it","prompt":"long text cut"#)]),
+                [
+                    "tool": .string("Task"), "phase": .string("call"),
+                    "input": .string(#"{"description":"Build it","prompt":"long text cut"#),
+                ]),
             Self.event(
                 3, .context,
                 ["requestClass": .string("subagent"), "model": .string("claude-sonnet-5-5")]),

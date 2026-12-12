@@ -45,7 +45,7 @@ func TestRootCommandRefusals(t *testing.T) {
 		{"/bin"}, {"/etc/hosts"},
 		{"/bin/echo", "a b"}, {"/bin/echo", "a\tb"}, {"/bin/echo", ""}, {"/bin/echo", "*"},
 		{"/bin/echo", "a?"}, {"/bin/echo", "[a]"}, {"/bin/echo", `a\b`}, {"/bin/echo", `"x"`},
-		{"/bin/echo", "^x", "y$"}, {"/bin/echo", "a‮b"}, {"/bin/echo", "a​b"},
+		{"/bin/echo", "^x", "y$"}, {"/bin/echo", "a\u202eb"}, {"/bin/echo", "a\u200bb"},
 		{"/bin/echo", "a\x00b"}, {"/bin/echo", "a\xffb"}, {"/bin/echo", "a b"},
 		{"sudo"}, {"/usr/bin/sudo", "-i"}, {"sudoedit", "/etc/shadow"},
 	} {

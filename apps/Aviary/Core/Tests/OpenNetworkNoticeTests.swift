@@ -22,7 +22,9 @@ import Testing
         #expect(
             OpenNetworkNotice.blockListSentence(hosts: 1, countries: 1)
                 == "The network is open, except for the block list (1 host, 1 country).")
-        #expect(OpenNetworkNotice.blockListSentence(hosts: -2, countries: 0).contains("(0 hosts, 0 countries)"))
+        #expect(
+            OpenNetworkNotice.blockListSentence(hosts: -2, countries: 0).contains(
+                "(0 hosts, 0 countries)"))
         #expect(!OpenNetworkNotice.body(hosts: 2, countries: 0).contains("\u{2014}"))
     }
 

@@ -77,15 +77,16 @@ struct DiffFileView: View {
                 }
                 .accessibilityLabel("Changed lines"))
         }
-        return AnyView(AvScroll([.vertical, .horizontal]) {
-            // A snapshot draws only the lazy rows it has met, so it gets a plain stack.
-            if staticLayout {
-                hunkRows(width: width)
-            } else {
-                LazyVStack(alignment: .leading, spacing: 0) { hunkRows(width: width) }
+        return AnyView(
+            AvScroll([.vertical, .horizontal]) {
+                // A snapshot draws only the lazy rows it has met, so it gets a plain stack.
+                if staticLayout {
+                    hunkRows(width: width)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 0) { hunkRows(width: width) }
+                }
             }
-        }
-        .accessibilityLabel("Changed lines"))
+            .accessibilityLabel("Changed lines"))
     }
 
     @ViewBuilder private func hunkRows(width: CGFloat) -> some View {

@@ -53,7 +53,8 @@ import Testing
     }
 
     @Test func aGoodRequestToAnotherHostDoesNotClearIt() {
-        let events = Self.blocks(2) + [Self.good(3, host: "registry.npmjs.org")]
+        let events =
+            Self.blocks(2) + [Self.good(3, host: "registry.npmjs.org")]
             + Self.blocks(2, from: 4) + [Self.good(6, host: "github.com")]
         #expect(StuckRunNotice.latest(in: events)?.count == 4)
     }
@@ -66,7 +67,8 @@ import Testing
     }
 
     @Test func mixedReasonsWithinTheNewestFourIsNil() {
-        let events = Self.blocks(3) + [Self.blocked(4, reason: "not on the allowlist")]
+        let events =
+            Self.blocks(3) + [Self.blocked(4, reason: "not on the allowlist")]
             + Self.blocks(3, from: 5)
         #expect(StuckRunNotice.latest(in: events) == nil)
         let newestOther = Self.blocks(4) + [Self.blocked(5, reason: "not on the allowlist")]
@@ -81,7 +83,8 @@ import Testing
     }
 
     @Test func shuffledOrderGivesTheSameAnswer() {
-        let events = Self.blocks(2) + [Self.good(3)] + Self.blocks(4, from: 4)
+        let events =
+            Self.blocks(2) + [Self.good(3)] + Self.blocks(4, from: 4)
             + [Self.good(8, host: "github.com")]
         let expected = StuckRunNotice.latest(in: events)
         #expect(expected?.count == 4)
@@ -102,11 +105,13 @@ import Testing
                 attrs: ["host": .string(Self.host), "reason": .string(Self.reason)], at: $0)
         }
         #expect(StuckRunNotice.latest(in: dns) == nil)
-        let mixed = Self.blocks(3) + dns.map {
-            Event(
-                runId: $0.runId, id: $0.id + 10, ts: $0.ts, kind: .dns, source: $0.source,
-                trust: $0.trust, summary: $0.summary, status: .blocked, attrs: $0.attrs)
-        }
+        let mixed =
+            Self.blocks(3)
+            + dns.map {
+                Event(
+                    runId: $0.runId, id: $0.id + 10, ts: $0.ts, kind: .dns, source: $0.source,
+                    trust: $0.trust, summary: $0.summary, status: .blocked, attrs: $0.attrs)
+            }
         #expect(StuckRunNotice.latest(in: mixed) == nil)
     }
 

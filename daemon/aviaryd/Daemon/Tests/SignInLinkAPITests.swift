@@ -246,7 +246,8 @@ private final class RecordingCredentials: CredentialManaging {
         if let auth {
             let file = codex.appendingPathComponent("auth.json")
             try Data(auth.utf8).write(to: file)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
         return url
     }
@@ -269,7 +270,8 @@ private final class RecordingCredentials: CredentialManaging {
         let fixture = try ServeFixture()
         defer { fixture.remove() }
         let home = try Self.home(
-            auth: #"{"tokens":{"access_token":"\#(Self.fileToken)","refresh_token":"\#(Self.refresh)","account_id":"acc-1"}}"#
+            auth:
+                #"{"tokens":{"access_token":"\#(Self.fileToken)","refresh_token":"\#(Self.refresh)","account_id":"acc-1"}}"#
         )
         defer { try? FileManager.default.removeItem(at: home) }
         let store = RecordingCredentials()

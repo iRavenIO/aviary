@@ -73,7 +73,8 @@ extension RunSettingKey {
                 title: "Memory", group: .virtualMachine, kind: .text, accepts: "a size")
         case .networkMode:
             return RunSettingInfo(
-                title: "Mode", group: .network, kind: .choice, accepts: "Allow list, or Open, with a block list")
+                title: "Mode", group: .network, kind: .choice,
+                accepts: "Allow list, or Open, with a block list")
         case .networkAllow:
             return RunSettingInfo(
                 title: "Allowed hosts", group: .network, kind: .list, accepts: "")

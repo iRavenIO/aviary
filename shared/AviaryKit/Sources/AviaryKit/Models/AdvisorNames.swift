@@ -54,4 +54,3 @@ public enum SuggestionID: String, Sendable, Codable, CaseIterable {
     /// `reportAdviceStep` refuses it.
     public var isDaemonAct: Bool { self == .passedActMark || self == .modelAtStart }
 }
-

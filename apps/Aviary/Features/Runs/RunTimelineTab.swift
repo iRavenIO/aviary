@@ -230,10 +230,11 @@ struct RunTimelineTab: View {
         } else {
             // Newest first (ruling L13): the list follows at the top, and the note of the
             // dropped oldest events stands at the bottom, the oldest end.
-            let repeated = TimeRail.repeatedTimes(model.shownItems.compactMap {
-                if case .row(let row) = $0 { return (id: row.id, time: row.time) }
-                return nil
-            })
+            let repeated = TimeRail.repeatedTimes(
+                model.shownItems.compactMap {
+                    if case .row(let row) = $0 { return (id: row.id, time: row.time) }
+                    return nil
+                })
             FollowingList(
                 newestId: model.rows.first?.id, newCount: model.newEventCount,
                 scrollRequest: scrollRequest, follows: trace.timeRange == nil,
