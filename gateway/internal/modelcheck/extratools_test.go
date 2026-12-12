@@ -247,3 +247,42 @@ func TestNamespaceDenied(t *testing.T) {
 		sameResult(t, s.Schema(sc), []byte(body))
 	}
 }
+
+// Amendment C89: configuration_update is a plain Codex context item under the
+// openai-chatgpt schema. Its members are not read; the generic item checks
+// (file keys, duplicate keys, limits) still apply.
+func TestConfigurationUpdate(t *testing.T) {
+	s := loadShipped(t)
+	const item = `{"type":"configuration_update","developer_instructions":"Be brief.","base_instructions":"You are Codex.","provenance":{"source":"config"}`
+	allowed := map[string]string{
+		"instructions":     itemBody(item + `}`),
+		"tools ignored":    itemBody(item + `,"tools":[{"type":"mcp"}]}`),
+		"between messages": `{"model":"m","input":[{"type":"message","role":"developer","content":"d"},` + item + `},{"role":"user","content":"hi"}]}`,
+	}
+	for name, body := range allowed {
+		if r := s.Check(chatgpt, bearer(), cred, []byte(body)); !r.Allowed {
+			t.Errorf("%s: denied %+v", name, r)
+		}
+		sameResult(t, s.Schema(chatgpt), []byte(body))
+	}
+	cases := []struct {
+		name, schema, body string
+		reason             Reason
+		field              string
+	}{
+		{"file_id", chatgpt, itemBody(item + `,"file_id":"file-1"}`), ReasonFileReference, "input[0].file_id"},
+		{"duplicate key", chatgpt, itemBody(item + `,"provenance":1}`), ReasonDuplicateKey, "provenance"},
+		{"item_reference still denied", chatgpt, itemBody(`{"type":"item_reference","id":"x"}`), ReasonServerSideBlock, "input[0].type"},
+		{"api.openai.com schema", responses, itemBody(item + `}`), ReasonUnknownBlock, "input[0].type"},
+		{"as a content part", chatgpt, partBody(`{"type":"configuration_update"}`), ReasonUnknownBlock, "input[0].content[0].type"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := s.Check(tc.schema, bearer(), cred, []byte(tc.body))
+			if r.Allowed || r.Reason != tc.reason || r.Field != tc.field {
+				t.Fatalf("got %+v, want deny %q field %q", r, tc.reason, tc.field)
+			}
+			sameResult(t, s.Schema(tc.schema), []byte(tc.body))
+		})
+	}
+}

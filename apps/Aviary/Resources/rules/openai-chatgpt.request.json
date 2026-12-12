@@ -32,7 +32,8 @@
       "local_shell_call",
       "local_shell_call_output",
       "reasoning",
-      "additional_tools"
+      "additional_tools",
+      "configuration_update"
     ],
     "deniedItemTypes": [
       "item_reference",

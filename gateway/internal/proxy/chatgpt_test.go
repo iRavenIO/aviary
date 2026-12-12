@@ -284,3 +284,23 @@ func TestChatGPTNamespaceAllowed(t *testing.T) {
 		t.Fatalf("%d requests reached the injector", n)
 	}
 }
+
+// Amendment C89: a configuration_update context item between the messages
+// passes under the ChatGPT schema.
+func TestChatGPTConfigurationUpdateAllowed(t *testing.T) {
+	h := chatgptHarness(t)
+	sse := openaiTestdata(t, "turn1_response.sse")
+	h.script(chunkedAnswer("Content-Type: text/event-stream\r\n", splitEvents(sse)...))
+	body := `{"model":"gpt-5.1-codex","instructions":"You are Codex.","input":[` +
+		`{"type":"message","role":"developer","content":[{"type":"input_text","text":"<permissions>"}]},` +
+		`{"type":"configuration_update","developer_instructions":"Be brief.","base_instructions":"You are Codex."},` +
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}],` +
+		`"tools":[],"store":false,"stream":true}`
+	resp, _, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, []byte(body)))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if n := len(h.inj.requests()); n != 1 {
+		t.Fatalf("%d requests reached the injector", n)
+	}
+}

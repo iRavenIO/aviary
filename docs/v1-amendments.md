@@ -1975,3 +1975,6 @@ not captured from a real body.
 schema (only) allows it, one level deep: each inner tool gets the same check as a top-level tool, a
 namespace inside a namespace and a namespace without a `tools` array are refused. Shape inferred.
 
+(5) Codex also sends an input item of type `configuration_update` (instruction text). The ChatGPT
+schema (only) allows it as an ordinary item with the generic checks. Shape inferred.
+
