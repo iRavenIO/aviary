@@ -1,7 +1,7 @@
 # Remaining tasks (written 11 December 2026, at commit `9fcd436`)
 
 Status 12 December 2026: group L and tasks V1 to V5, V7, V8 are done (`ce91092`, `f76d00e`,
-`a0ff8f1`, and the commit of this change). V6 waits for the owner's yes. Groups C, K, S, H, G are open.
+`a0ff8f1`, and the commit of this change). V6 waits for the owner's yes. C1 is done (`docs/reviews/chain-rule-review.md`). Groups K, S, H, G are open.
 
 This file turns the open list of `docs/HANDOVER.md` (section 14, "Resume point, 11 December
 2026 evening") into tasks a smaller model can build one at a time. It adds detail to
@@ -40,7 +40,8 @@ This file turns the open list of `docs/HANDOVER.md` (section 14, "Resume point, 
 | 6 | H: the run in herdr | SH-1, H1 to H6, H2b | mixed | spike SH-1 |
 | 7 | G: gate, screenshots, release | G1 to G4 | manager | all above |
 
-Groups V, L and C touch different files and may run side by side. Stage G of the next version
+Groups V, L and C touch different files and may run side by side. Owner's decision (12 December 2026):
+release 0.2.0 only after groups K, S and H are built, not after F. Stage G of the next version
 plan (the agent browser) is not here: it gets its own plan and the owner's approval first.
 
 A task marked "(spike)" in K, S and H depends on a fact the spike must prove. Where a name
