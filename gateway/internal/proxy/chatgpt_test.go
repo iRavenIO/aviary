@@ -319,3 +319,19 @@ func TestChatGPTClientMetadataAllowed(t *testing.T) {
 		t.Fatalf("%d requests reached the injector", n)
 	}
 }
+
+// Amendment C89: a request with every ChatGPT-only field of Codex passes.
+func TestChatGPTAllFieldsAllowed(t *testing.T) {
+	h := chatgptHarness(t)
+	sse := openaiTestdata(t, "turn1_response.sse")
+	h.script(chunkedAnswer("Content-Type: text/event-stream\r\n", splitEvents(sse)...))
+	body := strings.Replace(chatgptExtraTools, `"store":false`, `"client_metadata":{},"access_programs":[],`+
+		`"request_country":"DE","stream_options":{"include_usage":true},"prompt_cache_options":null,"store":false`, 1)
+	resp, _, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, []byte(body)))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if n := len(h.inj.requests()); n != 1 {
+		t.Fatalf("%d requests reached the injector", n)
+	}
+}

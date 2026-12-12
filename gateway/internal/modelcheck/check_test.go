@@ -105,11 +105,17 @@ func TestShippedFiles(t *testing.T) {
 }
 
 // TestChatGPTSchemaFollowsResponses: the openai-chatgpt schema is the
-// openai-responses schema with its own id, date and path, the field
-// client_metadata, the item types additional_tools and configuration_update
+// openai-responses schema with its own id, date and path, the fields of
+// chatgptOnlyFields, the item types additional_tools and configuration_update
 // and the tool type namespace (amendment C89), so a body the
 // one refuses the other refuses too unless it holds one of those, whose tools
 // are checked as tools.
+// chatgptOnlyFields are the top-level fields of Codex's request in ChatGPT
+// mode that the api.openai.com schema does not list (amendment C89).
+var chatgptOnlyFields = []string{
+	"client_metadata", "access_programs", "request_country", "stream_options", "prompt_cache_options",
+}
+
 func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 	read := func(name string) map[string]any {
 		data, err := os.ReadFile(filepath.Join(rulesDir, name))
@@ -143,10 +149,12 @@ func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 	}
 	in["itemTypes"] = types
 	fields := chatgpt["fields"].(map[string]any)
-	if _, ok := fields["client_metadata"]; !ok {
-		t.Fatal("openai-chatgpt.request.json does not list the field client_metadata")
+	for _, f := range chatgptOnlyFields {
+		if _, ok := fields[f]; !ok {
+			t.Fatalf("openai-chatgpt.request.json does not list the field %s", f)
+		}
+		delete(fields, f)
 	}
-	delete(fields, "client_metadata")
 	rt := chatgpt["responsesTools"].(map[string]any)
 	var tools []any
 	for _, v := range rt["types"].([]any) {
@@ -159,7 +167,7 @@ func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 	}
 	rt["types"] = tools
 	if !reflect.DeepEqual(read("openai-responses.request.json"), chatgpt) {
-		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn, path, client_metadata, additional_tools, configuration_update and namespace")
+		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn, path, the ChatGPT-only fields, additional_tools, configuration_update and namespace")
 	}
 }
 

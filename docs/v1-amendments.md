@@ -1981,3 +1981,8 @@ schema (only) allows it as an ordinary item with the generic checks. Shape infer
 (6) Codex sends a top-level `client_metadata` object. The ChatGPT schema (only) allows it, typed as
 an object like `metadata`.
 
+(7) Codex sends the top-level fields `access_programs`, `request_country`, `stream_options` and
+`prompt_cache_options` as well (field list read from the Codex binary). The ChatGPT schema (only)
+allows them with tolerant types. Their values are read past, not checked, like `metadata`; the
+parser's size, depth and duplicate-key limits still apply. The shapes are inferred.
+

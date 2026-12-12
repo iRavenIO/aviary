@@ -317,3 +317,50 @@ func TestClientMetadata(t *testing.T) {
 		})
 	}
 }
+
+// Amendment C89: the other fields of Codex's ResponsesApiRequest in ChatGPT
+// mode, with tolerant types because their shapes are unknown. Their values
+// are not read; the parser still refuses duplicate keys and bodies past the
+// depth and size limits in them.
+func TestChatGPTOnlyFields(t *testing.T) {
+	s := loadShipped(t)
+	good := map[string][]string{
+		"access_programs":      {`[]`, `["a"]`, `{}`, `"a"`, `null`},
+		"request_country":      {`"DE"`, `null`},
+		"stream_options":       {`{"include_usage":true}`, `null`},
+		"prompt_cache_options": {`{}`, `null`},
+	}
+	bad := map[string][]string{
+		"access_programs":      {`1`, `true`},
+		"request_country":      {`1`, `true`, `{}`, `[]`},
+		"stream_options":       {`1`, `true`, `"x"`, `[]`},
+		"prompt_cache_options": {`1`, `false`, `"x"`, `[]`},
+	}
+	for f, values := range good {
+		for _, v := range values {
+			body := respBody(`,"` + f + `":` + v)
+			if r := s.Check(chatgpt, bearer(), cred, []byte(body)); !r.Allowed {
+				t.Errorf("%s=%s denied: %+v", f, v, r)
+			}
+			sameResult(t, s.Schema(chatgpt), []byte(body))
+			if r := s.Check(responses, bearer(), cred, []byte(body)); r.Allowed || r.Reason != ReasonUnknownField || r.Field != f {
+				t.Errorf("%s under openai-responses: %+v", f, r)
+			}
+		}
+		for _, v := range bad[f] {
+			body := respBody(`,"` + f + `":` + v)
+			if r := s.Check(chatgpt, bearer(), cred, []byte(body)); r.Allowed || r.Reason != ReasonWrongType || r.Field != f {
+				t.Errorf("%s=%s: %+v", f, v, r)
+			}
+			sameResult(t, s.Schema(chatgpt), []byte(body))
+		}
+		dup := respBody(`,"` + f + `":null,"` + f + `":null`)
+		if r := s.Check(chatgpt, bearer(), cred, []byte(dup)); r.Allowed || r.Reason != ReasonDuplicateKey {
+			t.Errorf("%s twice: %+v", f, r)
+		}
+		inner := respBody(`,"` + f + `":{"a":1,"a":2}`)
+		if r := s.Check(chatgpt, bearer(), cred, []byte(inner)); r.Allowed || r.Reason != ReasonDuplicateKey {
+			t.Errorf("%s with a duplicate inner key: %+v", f, r)
+		}
+	}
+}
