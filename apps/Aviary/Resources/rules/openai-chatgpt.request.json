@@ -31,7 +31,8 @@
       "custom_tool_call_output",
       "local_shell_call",
       "local_shell_call_output",
-      "reasoning"
+      "reasoning",
+      "additional_tools"
     ],
     "deniedItemTypes": [
       "item_reference",

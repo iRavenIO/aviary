@@ -330,6 +330,14 @@ func (sc *Schema) refCheckInput(name string, v *value) Result {
 			if r := sc.refCheckParts(at, it, "output"); !r.Allowed {
 				return r
 			}
+		case t.extraTools:
+			tv, ok := it.field("tools")
+			if !ok {
+				return deny(ReasonMissingField, at+".tools")
+			}
+			if r := sc.refCheckResponseTools(at+".tools", tv); !r.Allowed {
+				return r
+			}
 		}
 	}
 	return allow()

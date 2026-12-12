@@ -227,3 +227,42 @@ func TestChatGPTForeignJWTRefused(t *testing.T) {
 		})
 	}
 }
+
+// Amendment C89: Codex in ChatGPT mode sends its tools as an input item of
+// type additional_tools. The item passes with function and custom tools; a
+// server-side or unknown tool inside it is refused before the injector.
+const chatgptExtraTools = `{"model":"gpt-5.1-codex","instructions":"You are Codex.","input":[` +
+	`{"type":"message","role":"developer","content":[{"type":"input_text","text":"<permissions>"}]},` +
+	`{"type":"additional_tools","tools":[{"type":"function","name":"shell","parameters":{"type":"object"}},` +
+	`{"type":"custom","name":"apply_patch"}]},` +
+	`{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}],` +
+	`"tools":[],"store":false,"stream":true}`
+
+func TestChatGPTAdditionalToolsAllowed(t *testing.T) {
+	h := chatgptHarness(t)
+	sse := openaiTestdata(t, "turn1_response.sse")
+	h.script(chunkedAnswer("Content-Type: text/event-stream\r\n", splitEvents(sse)...))
+	resp, _, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, []byte(chatgptExtraTools)))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if n := len(h.inj.requests()); n != 1 {
+		t.Fatalf("%d requests reached the injector", n)
+	}
+}
+
+func TestChatGPTAdditionalToolsServerSideRefused(t *testing.T) {
+	for _, typ := range []string{"web_search", "mcp", "file_search", "code_interpreter", "image_generation", "computer_use_preview", "unknown_tool"} {
+		t.Run(typ, func(t *testing.T) {
+			h := chatgptHarness(t)
+			body := strings.Replace(chatgptExtraTools, `{"type":"custom","name":"apply_patch"}`, `{"type":"`+typ+`"}`, 1)
+			resp, msg, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, []byte(body)))
+			if resp.StatusCode != 403 || !strings.Contains(string(msg), "input[1].tools[1].type") {
+				t.Fatalf("status %d, body %q", resp.StatusCode, msg)
+			}
+			if n := len(h.inj.requests()); n != 0 {
+				t.Fatalf("%d requests reached the injector", n)
+			}
+		})
+	}
+}

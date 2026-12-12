@@ -1966,3 +1966,8 @@ letters, digits, `_` and `-` only; the ChatGPT placeholder is shaped like a JWT
 (`<minted>.<payload>.<signature>`), so after the run's `avx_ph_` prefix a `.` is now allowed too.
 The prefix, the 128 byte limit and the injector's exact match are unchanged.
 
+(3) Codex in ChatGPT mode sends its tool definitions as an input item of type `additional_tools`.
+The ChatGPT schema (only) allows that item type, and the tools inside it go through the same check
+as the top-level `tools`: server-side and unknown tool types are refused. The shape is inferred,
+not captured from a real body.
+

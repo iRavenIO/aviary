@@ -24,6 +24,7 @@ const (
 // Item and part shapes the code knows. The lists that allow them are data.
 const (
 	itemMessage      = "message"
+	itemExtraTools   = "additional_tools" // tools sent as an input item (amendment C89)
 	callOutputSuffix = "_call_output"
 	partInputImage   = "input_image"
 )
@@ -139,6 +140,7 @@ type typeInfo struct {
 	denied, allowed   bool
 	message, output   bool
 	image             bool
+	extraTools        bool
 }
 
 // urlInfo is what the part check needs to know of an image_url member.
@@ -162,7 +164,8 @@ func typeInfoOf(isString bool, s string, denied, allowed map[string]bool) typeIn
 		present: true, isString: true,
 		denied: denied[s], allowed: allowed[s],
 		message: s == itemMessage, output: strings.HasSuffix(s, callOutputSuffix),
-		image: s == partInputImage,
+		image:      s == partInputImage,
+		extraTools: s == itemExtraTools,
 	}
 }
 
@@ -180,13 +183,16 @@ func (f *fileKeys) seeFileKey(index map[string]int, key []byte) {
 // inputItem checks one item of input. An item without a type is a message,
 // as the Responses API reads it. Content and output are checked as parts
 // while they are read, because the type may come after them; the result is
-// used only for a message (content) or a call output (output).
+// used only for a message (content) or a call output (output). The tools
+// member is checked as the top-level tools are, and its result is used only
+// for an additional_tools item, which must have one (amendment C89).
 func (c *checker) inputItem() (Result, error) {
 	in := &c.sc.input
 	t := typeInfo{}
 	roleOK, rolePresent, roleString := false, false, false
 	fk := fileKeys{first: -1}
 	content, output := allow(), allow()
+	tools, toolsSeen := allow(), false
 	empty, err := c.openObject()
 	for more := !empty; more && err == nil; more, err = c.after(err, '}') {
 		var key []byte
@@ -206,6 +212,9 @@ func (c *checker) inputItem() (Result, error) {
 			content, err = c.parts("content")
 		case "output":
 			output, err = c.parts("output")
+		case "tools":
+			tools, err = c.itemTools()
+			toolsSeen = true
 		default:
 			err = c.skip()
 		}
@@ -216,7 +225,29 @@ func (c *checker) inputItem() (Result, error) {
 	if !t.present {
 		t = typeInfoOf(true, itemMessage, in.itemsDenied, in.items)
 	}
-	return c.decideItem(t, rolePresent && roleString, roleOK, fk, content, output), nil
+	if res := c.decideItem(t, rolePresent && roleString, roleOK, fk, content, output); !res.Allowed || !t.extraTools {
+		return res, nil
+	}
+	if !toolsSeen {
+		return c.deny(ReasonMissingField, ".tools"), nil
+	}
+	return tools, nil
+}
+
+// itemTools checks the tools member of an input item with the check of the
+// top-level tools (responses-tools): an array of tools, each of an allowed
+// type and none server-side.
+func (c *checker) itemTools() (Result, error) {
+	k, err := c.peek()
+	if err != nil {
+		return Result{}, err
+	}
+	c.pushName("tools")
+	defer c.pop()
+	if k != kindArray {
+		return c.deny(ReasonWrongType, ""), c.skip()
+	}
+	return c.list(roleResponseTool, nil, 0, false)
 }
 
 func (c *checker) decideItem(t typeInfo, roleString, roleOK bool, fk fileKeys, content, output Result) Result {
