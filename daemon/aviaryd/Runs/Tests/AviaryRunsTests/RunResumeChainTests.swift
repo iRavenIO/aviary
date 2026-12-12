@@ -118,4 +118,24 @@ import Testing
         let y = row(x, .failed, started: false, session: nil)
         #expect(RunCoordinator.resumeTarget([x, y], requested: y).id == x.id)
     }
+
+    /// A start that is refused after the chain's reservation (the image is missing) releases the
+    /// reservation: the next resume starts a run; it neither attaches nor is refused.
+    /// `chainStarts` is private to the coordinator, so the release is seen through that resume.
+    @Test func aRefusedStartReleasesTheChainReservation() async throws {
+        let w = R.world()
+        let a = try await R.firstRun(w, files: [".claude/projects/-work/\(R.session).jsonl"])
+        let before = w.records.runs.count
+        w.images.decide(.fail("No base image is built."))
+        await #expect(throws: AviaryError.self) {
+            _ = try await w.coordinator.start(R.resuming(w, a.rawValue))
+        }
+        #expect(w.records.runs.count == before)
+        w.images.decide(.boot(FakeImages.image, warning: nil))
+        let answer = try await w.coordinator.start(R.resuming(w, a.rawValue))
+        #expect(!answer.liveRun)
+        #expect(w.records.runs.count == before + 1)
+        w.agentExits()
+        _ = await w.coordinator.end(of: answer.runId)
+    }
 }
