@@ -22,6 +22,8 @@ struct AccessRequestSheet: View {
         case .port: return "Port"
         case .folder: return "Folder"
         case .root: return "Command"
+        // The daemon refuses this kind until stage S is built (it cannot reach the dialog).
+        case .ssh: return "SSH key"
         }
     }
 
