@@ -19,6 +19,8 @@ const (
 	chatgptRule        = "openai-chatgpt"
 	chatgptSlot        = "openai-chatgpt"
 	chatgptPath        = "/backend-api/codex/responses"
+	chatgptModelsRule  = "openai-chatgpt-models"
+	chatgptModels      = "/backend-api/codex/models"
 	chatgptPlaceholder = "avx_ph_chatgpt_0123456789abcdef"
 	// chatgptSecret holds secretMarker, so checkNoSecret looks for it in
 	// every log line, record, error and answer to av-proxy.
@@ -52,6 +54,8 @@ func chatgptEnv(t *testing.T) *env {
 				{ID: chatgptRule, Protocol: "http", Host: chatgptHost, Port: 443, Methods: []string{"POST"},
 					Paths: []string{chatgptPath}, Credential: chatgptSlot, MaxRequestBytes: 32 << 20,
 					Schema: chatgptRule},
+				{ID: chatgptModelsRule, Protocol: "http", Host: chatgptHost, Port: 443, Methods: []string{"GET"},
+					Paths: []string{chatgptModels}, Credential: chatgptSlot, MaxRequestBytes: 0},
 				{ID: ruleOpen, Protocol: "http", Host: plainHost, Methods: []string{"GET", "POST"},
 					MaxRequestBytes: 1 << 20},
 			},
@@ -138,4 +142,48 @@ func TestChatGPTRenewalWithoutRule(t *testing.T) {
 	e := chatgptEnv(t)
 	out := e.do(header("https", renewHost, 443, "", ""), chatgptPost(renewHost, "/oauth/token"))
 	refused(t, e, out, 403, 0, "")
+}
+
+func chatgptGet(host, path string) string {
+	return "GET " + path + " HTTP/1.1\r\nhost: " + host + "\r\nauthorization: Bearer " + chatgptPlaceholder +
+		"\r\nchatgpt-account-id: " + accountID + "\r\n\r\n"
+}
+
+// Amendment C88: the token goes in on the GET of the model list too.
+func TestChatGPTModelListSwapsTheToken(t *testing.T) {
+	e := chatgptEnv(t)
+	out := e.do(header("https", chatgptHost, 443, chatgptModelsRule, chatgptSlot), chatgptGet(chatgptHost, chatgptModels+"?client_version=1"))
+	if status(t, out) != 200 {
+		t.Fatalf("answer: %q", out)
+	}
+	if err := e.stop(); err != nil {
+		t.Fatal(err)
+	}
+	got := e.up.got()
+	if !strings.Contains(got, "authorization: Bearer "+chatgptSecret+"\r\n") || strings.Contains(got, chatgptPlaceholder) {
+		t.Fatalf("token not swapped in: %q", got)
+	}
+}
+
+// Security (C88): the injector decides again. A near miss of the model list,
+// or another path Codex calls first, is refused even when av-proxy's header
+// names the models rule and the slot; nothing is dialled, no token leaves.
+func TestChatGPTModelListNearMissesRefused(t *testing.T) {
+	for name, raw := range map[string][2]string{
+		"sub path":       {chatgptHost, chatgptGet(chatgptHost, chatgptModels+"/x")},
+		"longer segment": {chatgptHost, chatgptGet(chatgptHost, chatgptModels+"X")},
+		"POST":           {chatgptHost, chatgptPost(chatgptHost, chatgptModels)},
+		"accounts check": {chatgptHost, chatgptGet(chatgptHost, "/backend-api/wham/accounts/check")},
+		"mcp":            {chatgptHost, chatgptPost(chatgptHost, "/backend-api/ps/mcp")},
+		"renewal host":   {renewHost, chatgptGet(renewHost, chatgptModels)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := chatgptEnv(t)
+			out := e.do(header("https", raw[0], 443, chatgptModelsRule, chatgptSlot), raw[1])
+			refused(t, e, out, 403, 0, "")
+			if strings.Contains(e.up.got(), chatgptPlaceholder) {
+				t.Fatal("the placeholder left the Mac")
+			}
+		})
+	}
 }

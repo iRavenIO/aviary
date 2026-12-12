@@ -106,3 +106,69 @@ func TestChatGPTBodyIsChecked(t *testing.T) {
 		t.Fatalf("%d requests reached the injector", n)
 	}
 }
+
+// Amendment C88: Codex reads the model list before its first call. The rule
+// is GET only, with no schema and no body, so the proxy sends it to the
+// injector with the slot, and no decoder reads it as a Responses call.
+const chatgptModels = "/backend-api/codex/models"
+
+func chatgptModelsHarness(t *testing.T) *harness {
+	t.Helper()
+	r := schemaRule("openai-chatgpt", "chatgpt.com", openai.ChatGPTSchema, "POST", chatgptPath)
+	r.Credential = "openai-chatgpt"
+	r.MaxRequestBytes = openai.MaxRequestBytes
+	m := rule("openai-chatgpt-models", "chatgpt.com")
+	m.Port, m.Methods, m.Paths, m.Credential, m.MaxRequestBytes = 443, []string{"GET"}, []string{chatgptModels}, "openai-chatgpt", 0
+	return newHarness(t, allowlist(r, m))
+}
+
+func chatgptGet(path string) string {
+	return "GET " + path + " HTTP/1.1\r\nHost: chatgpt.com\r\n" + chatgptHead + "\r\n"
+}
+
+func TestChatGPTModelListIsForwardedNotDecoded(t *testing.T) {
+	h := chatgptModelsHarness(t)
+	list := []byte(`{"models":[]}`)
+	h.script(rawAnswer("200 OK", "Content-Type: application/json\r\n", list))
+	resp, body, _ := h.call("chatgpt.com", chatgptGet(chatgptModels+"?client_version=0.177.1"))
+	if resp.StatusCode != 200 || !bytes.Equal(body, list) {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+	reqs := h.inj.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("%d requests reached the injector", len(reqs))
+	}
+	if got := reqs[0].head; got.RuleID != "openai-chatgpt-models" || got.Slot != "openai-chatgpt" || got.Host != "chatgpt.com" {
+		t.Errorf("injector header %+v", got)
+	}
+	if n := len(h.events()); n != 0 {
+		t.Errorf("the model list was decoded: %d events", n)
+	}
+}
+
+// Security (C88): only GET on the exact path. A sub path, a longer segment,
+// another method, and the other paths Codex calls first are blocked before
+// the injector, so the token goes on none of them.
+func TestChatGPTModelListNearMissesBlocked(t *testing.T) {
+	for name, raw := range map[string]string{
+		"sub path":       chatgptGet(chatgptModels + "/x"),
+		"longer segment": chatgptGet(chatgptModels + "X"),
+		"POST":           post("chatgpt.com", chatgptModels, chatgptHead, []byte("{}")),
+		"accounts check": chatgptGet("/backend-api/wham/accounts/check"),
+		"user settings":  chatgptGet("/backend-api/wham/settings/user"),
+		"plugins":        chatgptGet("/backend-api/ps/plugins/installed"),
+		"mcp":            post("chatgpt.com", "/backend-api/ps/mcp", chatgptHead, []byte("{}")),
+		"GET responses":  chatgptGet(chatgptPath),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := chatgptModelsHarness(t)
+			resp, _, _ := h.call("chatgpt.com", raw)
+			if resp.StatusCode != 403 {
+				t.Fatalf("status %d, want 403", resp.StatusCode)
+			}
+			if n := len(h.inj.requests()); n != 0 {
+				t.Fatalf("%d requests reached the injector", n)
+			}
+		})
+	}
+}

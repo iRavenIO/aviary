@@ -70,3 +70,54 @@ func TestChatGPTRuleOpenMode(t *testing.T) {
 		t.Errorf("renewal host got a credential: %+v", d)
 	}
 }
+
+// chatgptModelsRule is the second rule of the set (amendment C88): the model
+// list Codex reads before its first call. GET only, no body, no schema.
+func chatgptModelsRule() Rule {
+	return Rule{
+		ID: "openai-chatgpt-models", Host: "chatgpt.com", Port: 443,
+		Methods: []string{"GET"}, Paths: []string{"/backend-api/codex/models"},
+		Credential: "openai-chatgpt", MaxRequestBytes: i64(0),
+	}
+}
+
+// Security (C88): the model list widens the token by one read-only path.
+// Every near miss, and every other path Codex calls first, stays blocked in
+// both modes; a query string is no part of the match.
+func TestChatGPTModelListRule(t *testing.T) {
+	for _, mode := range []Mode{ModeAllowlist, ModeOpen} {
+		p := Policy{Mode: mode, Rules: []Rule{chatgptRule(), chatgptModelsRule()}}
+		get := req("GET", "chatgpt.com", "/backend-api/codex/models?client_version=1")
+		get.BodyBytes = 0
+		d := Decide(p, get)
+		if !d.Allowed || d.RuleID != "openai-chatgpt-models" || d.Credential != "openai-chatgpt" || d.Schema != "" {
+			t.Fatalf("mode %s: got %+v", mode, d)
+		}
+		if d := Decide(p, req("GET", "chatgpt.com", "/backend-api/codex/models")); d.Allowed {
+			t.Errorf("mode %s: a GET with a body was allowed: %+v", mode, d)
+		}
+		for name, r := range map[string]Request{
+			"sub path":        req("GET", "chatgpt.com", "/backend-api/codex/models/x"),
+			"longer segment":  req("GET", "chatgpt.com", "/backend-api/codex/modelsX"),
+			"POST":            req("POST", "chatgpt.com", "/backend-api/codex/models"),
+			"HEAD":            req("HEAD", "chatgpt.com", "/backend-api/codex/models"),
+			"accounts check":  req("GET", "chatgpt.com", "/backend-api/wham/accounts/check"),
+			"user settings":   req("GET", "chatgpt.com", "/backend-api/wham/settings/user"),
+			"plugins":         req("GET", "chatgpt.com", "/backend-api/ps/plugins/suggested/codex"),
+			"mcp":             req("POST", "chatgpt.com", "/backend-api/ps/mcp"),
+			"GET responses":   req("GET", "chatgpt.com", "/backend-api/codex/responses"),
+			"dot segments":    req("GET", "chatgpt.com", "/backend-api/codex/models/../../wham/accounts/check"),
+			"look-alike host": req("GET", "chatgpt.com.evil.com", "/backend-api/codex/models"),
+			"sub domain":      req("GET", "api.chatgpt.com", "/backend-api/codex/models"),
+			"sign-in host":    req("GET", "auth.openai.com", "/backend-api/codex/models"),
+		} {
+			r.BodyBytes = 0
+			if d := Decide(p, r); d.Credential != "" || (d.Allowed && d.Reason != ReasonOpenMode) {
+				t.Errorf("mode %s, %s: got %+v", mode, name, d)
+			}
+			if d := Decide(p, r); r.Host == "chatgpt.com" && d.Allowed {
+				t.Errorf("mode %s, %s: a chatgpt.com near miss was allowed: %+v", mode, name, d)
+			}
+		}
+	}
+}

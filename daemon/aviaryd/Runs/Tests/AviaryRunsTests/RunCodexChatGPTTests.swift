@@ -19,6 +19,8 @@ import Testing
 struct RunCodexChatGPTTests {
     static let host = "chatgpt.com"
     static let path = "/backend-api/codex/responses"
+    static let models = "/backend-api/codex/models"
+    static let ids = ["openai-chatgpt", "openai-chatgpt-models"]
     static let handlers = RunGatewayHandlers(stopped: { _ in }, alert: { _ in })
 
     static func exact(id: String = "mine") -> ConfigRule {
@@ -43,7 +45,7 @@ struct RunCodexChatGPTTests {
 
     @Test func theChatGPTRuleIsTheOneEndpoint() throws {
         let rules = AgentRules.builtIn(try AgentRulesCodexTests.codex().rules)
-        #expect(rules.map(\.id) == ["openai-responses", "openai-chatgpt"])
+        #expect(rules.map(\.id) == ["openai-responses"] + Self.ids)
         let rule = rules[1]
         #expect(rule.host == Self.host && rule.port == 443)
         #expect(rule.methods == ["POST"] && rule.paths == [Self.path])
@@ -51,10 +53,99 @@ struct RunCodexChatGPTTests {
         #expect(!rule.websocket)
         #expect(AgentRules.schemaDecoders["openai-chatgpt"] == "openai-responses")
         #expect(AgentRules.credentialSchemas["openai-chatgpt"] == "openai-chatgpt")
-        #expect(AgentRules.credentialEndpoints["openai-chatgpt"] == rule)
+        #expect(AgentRules.credentialEndpoints["openai-chatgpt"] == Array(rules[1...]))
         try AgentRules.checkDecoder(AgentRulesCodexTests.codex())
         // Open mode keeps the rule as it is: the token never rides on another path.
         #expect(AgentRules.opened([rule]) == [rule])
+    }
+
+    /// Amendment C88: the model list is the one read-only endpoint beside the Responses call.
+    /// GET only, no body, no schema (so it is neither checked nor decoded as a Responses call),
+    /// no WebSocket, and open mode keeps it as it is.
+    @Test func theModelListRuleIsOneReadOnlyEndpoint() throws {
+        let rules = AgentRules.builtIn(try AgentRulesCodexTests.codex().rules)
+        let rule = rules[2]
+        #expect(rule.id == "openai-chatgpt-models")
+        #expect(rule.host == Self.host && rule.port == 443 && rule.networkProtocol == "http")
+        #expect(rule.methods == ["GET"] && rule.paths == [Self.models])
+        #expect(rule.credential == "openai-chatgpt" && rule.schema == nil)
+        #expect(rule.maxRequestBytes == 0 && !rule.websocket)
+        #expect(AgentRules.opened([rule]) == [rule])
+        #expect(AgentRules.credentialEndpoints.count == 1)
+        #expect(AgentRules.credentialEndpoints["openai-chatgpt"]?.count == 2)
+    }
+
+    /// Security (C88): a rule naming the slot on the model list is taken only when exact;
+    /// a near copy (sub path, longer segment, other method, a schema, a WebSocket, another
+    /// port, a wildcard, a look-alike host, a sub domain, the sign-in host) is refused.
+    @Test func aRuleThatWidensTheModelListIsRefused() {
+        func rule(
+            host: String = Self.host, port: Int? = nil, methods: [String] = ["GET"],
+            paths: [String] = [Self.models], schema: String? = nil, websocket: Bool? = nil
+        ) -> ConfigRule {
+            ConfigRule(
+                credential: "openai-chatgpt", host: host, methods: methods, paths: paths,
+                port: port, schema: schema, websocket: websocket)
+        }
+        let wide: [ConfigRule] = [
+            rule(paths: [Self.models + "/x"]),
+            rule(paths: [Self.models + "X"]),
+            rule(paths: [Self.models + "/*"]),
+            rule(paths: ["/backend-api/codex/*"]),
+            rule(paths: ["/backend-api/wham/accounts/check"]),
+            rule(methods: ["POST"], paths: ["/backend-api/ps/mcp"]),
+            rule(paths: [Self.models, "/backend-api/wham/settings/user"]),
+            rule(paths: []),
+            rule(methods: ["POST"]),
+            rule(methods: ["GET", "POST"]),
+            rule(methods: []),
+            rule(methods: ["HEAD"]),
+            rule(schema: "openai-chatgpt"),
+            rule(websocket: true),
+            rule(port: 8443),
+            rule(host: "chatgpt.com.evil.example"),
+            rule(host: "chatgpt.co"),
+            rule(host: "api.chatgpt.com"),
+            rule(host: "*.chatgpt.com"),
+            rule(host: "auth.openai.com"),
+            rule(methods: ["GET"], paths: [Self.path]),
+        ]
+        for rule in wide {
+            for mode in [ConfigNetworkMode.allowlist, .open] {
+                let error = Self.refusal(rule, mode: mode)
+                #expect(error?.code == .configInvalid, "\(rule)")
+                #expect(error?.message.contains(Self.models) == true)
+                #expect(error?.message.contains(Self.path) == true)
+            }
+        }
+        #expect(Self.refusal(rule()) == nil)
+        #expect(Self.refusal(rule(), mode: .open) == nil)
+    }
+
+    /// Security (C88): an agent rule or a live rule that puts the slot on the model list with
+    /// another method or a sub path is refused, and nothing reaches the gateway.
+    @Test func anAgentOrLiveRuleThatWidensTheModelListIsRefused() async throws {
+        for (methods, path) in [(["POST"], Self.models), (["GET"], Self.models + "/x")] {
+            let wide = GatewayRule(
+                id: "openai-chatgpt-models", host: Self.host, port: 443, methods: methods,
+                paths: [path], credential: "openai-chatgpt", maxRequestBytes: 0)
+            #expect(throws: AviaryError.self) {
+                _ = try RunNetworkPlan.make(ConfigRun.Network(mode: .allowlist), agentRules: [wide])
+            }
+        }
+        let rig = try await GatewayRig()
+        defer { Task { await rig.remove() } }
+        rig.configure()
+        let launch = try await rig.world.startRunning()
+        let wide = GatewayRule(
+            id: "allow-1", host: Self.host, port: 443, methods: ["GET"],
+            paths: ["/backend-api/wham/accounts/check"], credential: "openai-chatgpt")
+        await #expect(throws: AviaryError.self) {
+            try await rig.gateways.push(allowRule: wide, run: launch.runId)
+        }
+        #expect(rig.fake.pushed.withLock { $0.isEmpty })
+        rig.world.agentExits()
+        _ = await rig.world.coordinator.end(of: launch.runId)
     }
 
     // MARK: Review S1
@@ -235,9 +326,9 @@ struct RunCodexChatGPTTests {
         #expect(!text.contains("SIGNATURE-PART"))
 
         let entry = try #require(r.entry(run.run))
-        #expect(entry.rules.map(\.id) == ["openai-chatgpt"])
-        #expect(entry.modeRules.allowlist.map(\.id) == ["openai-chatgpt"])
-        #expect(entry.modeRules.open.map(\.id) == ["openai-chatgpt"])
+        #expect(entry.rules.map(\.id) == Self.ids)
+        #expect(entry.modeRules.allowlist.map(\.id) == Self.ids)
+        #expect(entry.modeRules.open.map(\.id) == Self.ids)
         let credential = try #require(entry.credentials.first)
         #expect(entry.credentials.count == 1)
         #expect(credential.slot == "openai-chatgpt")
@@ -279,7 +370,7 @@ struct RunCodexChatGPTTests {
         try await r.storeKey()
         try await r.linkChatGPT()
         let chatgpt = try await r.prepare(signIn: "chatgpt-mac")
-        #expect(r.entry(chatgpt.run)?.rules.map(\.id) == ["openai-chatgpt"])
+        #expect(r.entry(chatgpt.run)?.rules.map(\.id) == Self.ids)
         let key = try await r.prepare(signIn: "api-key")
         #expect(r.entry(key.run)?.rules.map(\.id) == ["openai-responses"])
         let first = try await r.prepare()

@@ -448,12 +448,9 @@ public enum AgentRules {
                 credential: "openai")
         ],
         // Next version plan, F4 (spike SF-1): Codex with a ChatGPT subscription. The token is the
-        // person's ChatGPT session, so its rule is this one endpoint only (review S1).
-        "openai-chatgpt": [
-            model(
-                id: "openai-chatgpt", host: "chatgpt.com", path: "/backend-api/codex/responses",
-                credential: "openai-chatgpt")
-        ],
+        // person's ChatGPT session, so its rules are the endpoints of `credentialEndpoints` only
+        // (review S1; amendment C88 adds the model list Codex reads before its first call).
+        "openai-chatgpt": chatGPTEndpoints,
     ]
 
     /// The decoder the gateway uses for each request schema that has one (amendment C59). A
@@ -507,22 +504,37 @@ public enum AgentRules {
         "openai-chatgpt": "openai-chatgpt",
     ]
 
-    /// The credential slots whose secret is a person's session rather than an API key (review
-    /// of stages E6 to F3, S1). A rule that names one must be exactly this endpoint: the
-    /// ChatGPT token opens the person's chats, memory and account settings on any other path
-    /// of chatgpt.com.
-    public static let credentialEndpoints: [String: GatewayRule] = [
-        "openai-chatgpt": model(
+    /// The two endpoints of the ChatGPT sign-in (spike SF-1, run F5): the Responses call, and
+    /// the model list Codex reads first (amendment C88). The list is read only: GET, no body,
+    /// no request schema, so the gateway neither checks nor decodes it as a Responses request.
+    static let chatGPTEndpoints: [GatewayRule] = [
+        model(
             id: "openai-chatgpt", host: "chatgpt.com", path: "/backend-api/codex/responses",
-            credential: "openai-chatgpt")
+            credential: "openai-chatgpt"),
+        GatewayRule(
+            id: "openai-chatgpt-models", host: "chatgpt.com", port: 443, methods: ["GET"],
+            paths: ["/backend-api/codex/models"], credential: "openai-chatgpt",
+            maxRequestBytes: 0, websocket: false, schema: nil),
+    ]
+
+    /// The credential slots whose secret is a person's session rather than an API key (review
+    /// of stages E6 to F3, S1; amendment C88). A rule that names one must be exactly one of
+    /// these endpoints: the ChatGPT token opens the person's chats, memory and account settings
+    /// on any other path of chatgpt.com.
+    public static let credentialEndpoints: [String: [GatewayRule]] = [
+        "openai-chatgpt": chatGPTEndpoints
     ]
 
     /// Refuses a rule that would attach a slot of `credentialSchemas` without that slot's
-    /// schema (review F7a, S1). `where` names the rule for the message.
+    /// schema (review F7a, S1). `where` names the rule for the message. A slot of
+    /// `credentialEndpoints` is held to its endpoints instead, each of which fixes its schema.
     static func checkCredentialSchema(
         _ rule: GatewayRule, where place: String
     ) throws(AviaryError) {
-        try checkCredentialEndpoint(rule, where: place)
+        if let slot = rule.credential, credentialEndpoints[slot] != nil {
+            try checkCredentialEndpoint(rule, where: place)
+            return
+        }
         guard let slot = rule.credential, let wanted = credentialSchemas[slot],
             rule.schema != wanted
         else { return }
@@ -533,25 +545,30 @@ public enum AgentRules {
                 + "the credential from the rule, or add schema: \(wanted).")
     }
 
-    /// Refuses a rule that names a slot of `credentialEndpoints` unless it is exactly that
-    /// endpoint: host, port, protocol, method, path and schema, with no WebSocket (review S1).
-    /// Applies to the agent's rules, project and global rules, and a rule added live.
+    /// Refuses a rule that names a slot of `credentialEndpoints` unless it is exactly one of
+    /// that slot's endpoints: host, port, protocol, method, path and schema, with no WebSocket
+    /// (review S1; amendment C88). Applies to the agent's rules, project and global rules, and
+    /// a rule added live.
     static func checkCredentialEndpoint(
         _ rule: GatewayRule, where place: String
     ) throws(AviaryError) {
-        guard let slot = rule.credential, let wanted = credentialEndpoints[slot] else { return }
-        let exact =
+        guard let slot = rule.credential, let endpoints = credentialEndpoints[slot] else { return }
+        let exact = endpoints.contains { wanted in
             rule.host.lowercased() == wanted.host && (rule.port ?? 443) == 443
-            && rule.networkProtocol == wanted.networkProtocol
-            && rule.methods.map { $0.uppercased() } == wanted.methods
-            && rule.paths == wanted.paths && rule.schema == wanted.schema && !rule.websocket
+                && rule.networkProtocol == wanted.networkProtocol
+                && rule.methods.map { $0.uppercased() } == wanted.methods
+                && rule.paths == wanted.paths && rule.schema == wanted.schema && !rule.websocket
+        }
         guard !exact else { return }
+        let named = endpoints.map { wanted in
+            "\(wanted.methods.joined()) https://\(wanted.host)\(wanted.paths.joined())"
+                + (wanted.schema.map { " with schema \($0)" } ?? " with no schema")
+        }
         throw AviaryError(
             .configInvalid,
-            message: "\(place) puts the \(slot) credential on a rule that is not exactly POST "
-                + "https://\(wanted.host)\(wanted.paths.joined()) with schema "
-                + "\(wanted.schema ?? ""). That sign-in may ride only on that one endpoint. "
-                + "Remove the credential from the rule.")
+            message: "\(place) puts the \(slot) credential on a rule that is not exactly "
+                + named.joined(separator: " or ") + ". That sign-in may ride only on those "
+                + "endpoints. Remove the credential from the rule.")
     }
 
     /// The methods an opened rule names. A rule with no method takes only the default ones.
@@ -570,7 +587,11 @@ public enum AgentRules {
     public static func opened(_ rules: [GatewayRule]) -> [GatewayRule] {
         rules.map { rule in
             guard rule.schema != nil || rule.credential != nil else { return rule }
-            if let slot = rule.credential, credentialSchemas[slot] != nil { return rule }
+            if let slot = rule.credential,
+                credentialSchemas[slot] != nil || credentialEndpoints[slot] != nil
+            {
+                return rule
+            }
             var open = rule
             open.methods = everyMethod
             open.paths = []
