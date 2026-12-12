@@ -1978,3 +1978,6 @@ namespace inside a namespace and a namespace without a `tools` array are refused
 (5) Codex also sends an input item of type `configuration_update` (instruction text). The ChatGPT
 schema (only) allows it as an ordinary item with the generic checks. Shape inferred.
 
+(6) Codex sends a top-level `client_metadata` object. The ChatGPT schema (only) allows it, typed as
+an object like `metadata`.
+

@@ -286,3 +286,34 @@ func TestConfigurationUpdate(t *testing.T) {
 		})
 	}
 }
+
+// Amendment C89: client_metadata is an optional object field under the
+// openai-chatgpt schema only, declared as metadata is.
+func TestClientMetadata(t *testing.T) {
+	s := loadShipped(t)
+	body := respBody(`,"client_metadata":{"x-codex-turn":"1","nested":{"a":[1]}}`)
+	if r := s.Check(chatgpt, bearer(), cred, []byte(body)); !r.Allowed {
+		t.Errorf("object denied: %+v", r)
+	}
+	sameResult(t, s.Schema(chatgpt), []byte(body))
+	cases := []struct {
+		name, schema, body string
+		reason             Reason
+		field              string
+	}{
+		{"string", chatgpt, respBody(`,"client_metadata":"x"`), ReasonWrongType, "client_metadata"},
+		{"array", chatgpt, respBody(`,"client_metadata":[]`), ReasonWrongType, "client_metadata"},
+		{"null", chatgpt, respBody(`,"client_metadata":null`), ReasonWrongType, "client_metadata"},
+		{"duplicate", chatgpt, respBody(`,"client_metadata":{},"client_metadata":{}`), ReasonDuplicateKey, "client_metadata"},
+		{"api.openai.com schema", responses, respBody(`,"client_metadata":{}`), ReasonUnknownField, "client_metadata"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := s.Check(tc.schema, bearer(), cred, []byte(tc.body))
+			if r.Allowed || r.Reason != tc.reason || r.Field != tc.field {
+				t.Fatalf("got %+v, want deny %q field %q", r, tc.reason, tc.field)
+			}
+			sameResult(t, s.Schema(tc.schema), []byte(tc.body))
+		})
+	}
+}

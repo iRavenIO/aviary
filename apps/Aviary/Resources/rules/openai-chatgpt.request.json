@@ -18,6 +18,7 @@
     "text": { "type": ["object"] },
     "service_tier": { "type": ["string"] },
     "metadata": { "type": ["object"] },
+    "client_metadata": { "type": ["object"] },
     "previous_response_id": { "type": ["string", "null"] },
     "max_output_tokens": { "type": ["number", "null"] }
   },
