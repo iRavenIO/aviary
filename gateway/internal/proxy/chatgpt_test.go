@@ -266,3 +266,21 @@ func TestChatGPTAdditionalToolsServerSideRefused(t *testing.T) {
 		})
 	}
 }
+
+// Amendment C89: Codex groups deferred tools in a namespace inside the
+// additional_tools item. Function tools in a namespace pass.
+func TestChatGPTNamespaceAllowed(t *testing.T) {
+	h := chatgptHarness(t)
+	sse := openaiTestdata(t, "turn1_response.sse")
+	h.script(chunkedAnswer("Content-Type: text/event-stream\r\n", splitEvents(sse)...))
+	body := strings.Replace(chatgptExtraTools, `{"type":"custom","name":"apply_patch"}`,
+		`{"type":"namespace","name":"mcp__docs","description":"Docs","tools":[`+
+			`{"type":"function","name":"search","parameters":{"type":"object"}},{"type":"function","name":"fetch"}]}`, 1)
+	resp, _, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, chatgptHead, []byte(body)))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if n := len(h.inj.requests()); n != 1 {
+		t.Fatalf("%d requests reached the injector", n)
+	}
+}

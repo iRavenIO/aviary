@@ -105,9 +105,10 @@ func TestShippedFiles(t *testing.T) {
 }
 
 // TestChatGPTSchemaFollowsResponses: the openai-chatgpt schema is the
-// openai-responses schema with its own id, date and path, and the one item
-// type additional_tools (amendment C89), so a body the one refuses the other
-// refuses too unless it holds that item, whose tools are checked as tools.
+// openai-responses schema with its own id, date and path, the item type
+// additional_tools and the tool type namespace (amendment C89), so a body the
+// one refuses the other refuses too unless it holds one of those, whose tools
+// are checked as tools.
 func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 	read := func(name string) map[string]any {
 		data, err := os.ReadFile(filepath.Join(rulesDir, name))
@@ -138,8 +139,19 @@ func TestChatGPTSchemaFollowsResponses(t *testing.T) {
 		t.Fatal("openai-chatgpt.request.json does not list additional_tools")
 	}
 	in["itemTypes"] = types
+	rt := chatgpt["responsesTools"].(map[string]any)
+	var tools []any
+	for _, v := range rt["types"].([]any) {
+		if v != "namespace" {
+			tools = append(tools, v)
+		}
+	}
+	if len(tools) != len(rt["types"].([]any))-1 {
+		t.Fatal("openai-chatgpt.request.json does not list the tool type namespace")
+	}
+	rt["types"] = tools
 	if !reflect.DeepEqual(read("openai-responses.request.json"), chatgpt) {
-		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn, path and additional_tools")
+		t.Fatal("openai-chatgpt.request.json differs from openai-responses.request.json beyond id, checkedOn, path, additional_tools and namespace")
 	}
 }
 

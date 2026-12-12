@@ -25,6 +25,7 @@ const (
 const (
 	itemMessage      = "message"
 	itemExtraTools   = "additional_tools" // tools sent as an input item (amendment C89)
+	toolNamespace    = "namespace"        // a group of tools (amendment C89)
 	callOutputSuffix = "_call_output"
 	partInputImage   = "input_image"
 )
@@ -343,23 +344,31 @@ func (c *checker) decidePart(t typeInfo, u urlInfo, fk fileKeys) Result {
 
 // responseTool checks one tool of a Responses request. Every tool has a type;
 // a denied prefix is a server-side tool and any type outside the list is
-// denied too.
+// denied too. A namespace (allowed only where the schema lists it, amendment
+// C89) must hold a tools array whose entries pass this same check; a
+// namespace inside a namespace is denied, so the nesting is one level only.
 func (c *checker) responseTool() (Result, error) {
 	rt := &c.sc.responseTools
 	var t typeField
-	var denied, allowed bool
+	var denied, allowed, namespace bool
+	inner, innerSeen := allow(), false
 	empty, err := c.openObject()
 	for more := !empty; more && err == nil; more, err = c.after(err, '}') {
 		var key []byte
 		if key, err = c.key(); err != nil {
 			return Result{}, err
 		}
-		if string(key) != "type" {
+		switch {
+		case string(key) == "type":
+			if t, err = c.readType(); err == nil && t.kind == kindString {
+				denied, allowed = hasPrefix(rt.denied, t.s), rt.types[string(t.s)]
+				namespace = string(t.s) == toolNamespace
+			}
+		case string(key) == "tools" && !c.inNamespace:
+			inner, err = c.namespaceTools()
+			innerSeen = true
+		default:
 			err = c.skip()
-			continue
-		}
-		if t, err = c.readType(); err == nil && t.kind == kindString {
-			denied, allowed = hasPrefix(rt.denied, t.s), rt.types[string(t.s)]
 		}
 	}
 	if err != nil {
@@ -370,8 +379,29 @@ func (c *checker) responseTool() (Result, error) {
 		return c.deny(ReasonWrongType, ".type"), nil
 	case denied:
 		return c.deny(ReasonServerSideTool, ".type"), nil
-	case !allowed:
+	case !allowed || (namespace && c.inNamespace):
 		return c.deny(ReasonUnknownTool, ".type"), nil
+	case namespace && !innerSeen:
+		return c.deny(ReasonMissingField, ".tools"), nil
+	case namespace:
+		return inner, nil
 	}
 	return allow(), nil
+}
+
+// namespaceTools checks the tools member of a tool. Its result is used only
+// when the tool is a namespace.
+func (c *checker) namespaceTools() (Result, error) {
+	k, err := c.peek()
+	if err != nil {
+		return Result{}, err
+	}
+	c.pushName("tools")
+	defer c.pop()
+	if k != kindArray {
+		return c.deny(ReasonWrongType, ""), c.skip()
+	}
+	c.inNamespace = true
+	defer func() { c.inNamespace = false }()
+	return c.list(roleResponseTool, nil, 0, false)
 }

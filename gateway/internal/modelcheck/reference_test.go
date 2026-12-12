@@ -395,6 +395,10 @@ func (sc *Schema) refCheckParts(at string, o *value, key string) Result {
 }
 
 func (sc *Schema) refCheckResponseTools(name string, v *value) Result {
+	return sc.refCheckToolList(name, v, false)
+}
+
+func (sc *Schema) refCheckToolList(name string, v *value, inNamespace bool) Result {
 	if v.kind != kindArray {
 		return deny(ReasonWrongType, name)
 	}
@@ -411,8 +415,18 @@ func (sc *Schema) refCheckResponseTools(name string, v *value) Result {
 			return deny(ReasonWrongType, at+".type")
 		case hasPrefix(rt.denied, []byte(t.s)):
 			return deny(ReasonServerSideTool, at+".type")
-		case !rt.types[t.s]:
+		case !rt.types[t.s] || (t.s == toolNamespace && inNamespace):
 			return deny(ReasonUnknownTool, at+".type")
+		}
+		if t.s != toolNamespace {
+			continue
+		}
+		inner, ok := tool.field("tools")
+		if !ok {
+			return deny(ReasonMissingField, at+".tools")
+		}
+		if r := sc.refCheckToolList(at+".tools", inner, true); !r.Allowed {
+			return r
 		}
 	}
 	return allow()

@@ -54,7 +54,7 @@
     "imageURLSchemes": ["data"]
   },
   "responsesTools": {
-    "types": ["function", "custom", "local_shell"],
+    "types": ["function", "custom", "local_shell", "namespace"],
     "deniedPrefixes": [
       "web_search",
       "file_search",

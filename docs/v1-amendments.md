@@ -1971,3 +1971,7 @@ The ChatGPT schema (only) allows that item type, and the tools inside it go thro
 as the top-level `tools`: server-side and unknown tool types are refused. The shape is inferred,
 not captured from a real body.
 
+(4) Codex groups deferred tools as a tool of type `namespace` with its own `tools` list. The ChatGPT
+schema (only) allows it, one level deep: each inner tool gets the same check as a top-level tool, a
+namespace inside a namespace and a namespace without a `tools` array are refused. Shape inferred.
+

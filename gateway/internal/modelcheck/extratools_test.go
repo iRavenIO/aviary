@@ -117,40 +117,133 @@ func FuzzExtraTools(f *testing.F) {
 	f.Add([]byte(chatgptRequest))
 	f.Add([]byte(itemBody(extraTools(`[{"type":"mcp"}]`))))
 	f.Add([]byte(itemBody(`{"tools":[{"type":"web_search"}],"type":"additional_tools"}`)))
+	f.Add([]byte(itemBody(extraTools(`[{"type":"namespace","tools":[{"type":"function"},{"type":"mcp"}]}]`))))
 	sc := s.Schema(chatgpt)
 	f.Fuzz(func(t *testing.T, body []byte) {
 		sameResult(t, sc, body)
-		if r := s.Check(chatgpt, bearer(), cred, body); r.Allowed && strings.Contains(string(body), "additional_tools") {
+		if r := s.Check(chatgpt, bearer(), cred, body); r.Allowed && strings.Contains(string(body), "tools") {
 			assertToolsAllowed(t, body)
 		}
 	})
 }
 
-// assertToolsAllowed fails when an allowed body holds, in an additional_tools
-// item, a tool whose type is not function, custom or local_shell.
+// assertToolsAllowed fails when an allowed body holds, at the top or in an
+// additional_tools item, a tool that is not function, custom or local_shell,
+// or a namespace of those one level deep.
 func assertToolsAllowed(t *testing.T, body []byte) {
 	t.Helper()
+	type tool struct {
+		Type  string            `json:"type"`
+		Tools []json.RawMessage `json:"tools"`
+	}
 	var top struct {
 		Input []struct {
-			Type  string `json:"type"`
-			Tools []struct {
-				Type string `json:"type"`
-			} `json:"tools"`
+			Type  string            `json:"type"`
+			Tools []json.RawMessage `json:"tools"`
 		} `json:"input"`
+		Tools []json.RawMessage `json:"tools"`
 	}
 	if json.Unmarshal(body, &top) != nil {
 		return
 	}
-	for _, it := range top.Input {
-		if it.Type != "additional_tools" {
-			continue
-		}
-		for _, tool := range it.Tools {
-			switch tool.Type {
+	var walk func(list []json.RawMessage, depth int)
+	walk = func(list []json.RawMessage, depth int) {
+		for _, raw := range list {
+			var tl tool
+			if json.Unmarshal(raw, &tl) != nil {
+				t.Fatalf("allowed a tool that is not an object: %s", raw)
+			}
+			switch tl.Type {
 			case "function", "custom", "local_shell":
+			case "namespace":
+				if depth > 0 {
+					t.Fatalf("allowed a nested namespace: %s", raw)
+				}
+				walk(tl.Tools, depth+1)
 			default:
-				t.Fatalf("allowed additional tool type %q", tool.Type)
+				t.Fatalf("allowed tool type %q", tl.Type)
 			}
 		}
+	}
+	walk(top.Tools, 0)
+	for _, it := range top.Input {
+		if it.Type == "additional_tools" {
+			walk(it.Tools, 0)
+		}
+	}
+}
+
+func namespace(tools string) string {
+	return `{"type":"namespace","name":"mcp__docs","description":"Docs tools","tools":` + tools + `}`
+}
+
+// Amendment C89: a namespace groups function tools. Its tools are checked
+// with the same tool check, one level deep, at the top and in an
+// additional_tools item, under the openai-chatgpt schema only.
+func TestNamespaceAllowed(t *testing.T) {
+	s := loadShipped(t)
+	two := namespace(`[{"type":"function","name":"a","parameters":{"type":"object"}},{"type":"function","name":"b"}]`)
+	for name, body := range map[string]string{
+		"in additional_tools": itemBody(extraTools(`[` + two + `,{"type":"custom","name":"c"}]`)),
+		"at the top":          respToolBody(two),
+		"empty tools":         itemBody(extraTools(`[` + namespace(`[]`) + `]`)),
+		"tools before type":   respToolBody(`{"tools":[{"type":"function","name":"a"}],"type":"namespace"}`),
+	} {
+		if r := s.Check(chatgpt, bearer(), cred, []byte(body)); !r.Allowed {
+			t.Errorf("%s: denied %+v", name, r)
+		}
+		sameResult(t, s.Schema(chatgpt), []byte(body))
+	}
+}
+
+// Security (C89): a namespace opens no server-side tool, no unknown tool, no
+// second level, and no other shape; it is unknown to the api.openai.com
+// schema.
+func TestNamespaceDenied(t *testing.T) {
+	s := loadShipped(t)
+	in := func(typ string) string {
+		return itemBody(extraTools(`[` + namespace(`[{"type":"function","name":"a"},{"type":"`+typ+`"}]`) + `]`))
+	}
+	const at = "input[0].tools[0].tools[1].type"
+	cases := []struct {
+		name, schema, body string
+		reason             Reason
+		field              string
+	}{
+		{"web_search", chatgpt, in("web_search"), ReasonServerSideTool, at},
+		{"mcp", chatgpt, in("mcp"), ReasonServerSideTool, at},
+		{"file_search", chatgpt, in("file_search"), ReasonServerSideTool, at},
+		{"code_interpreter", chatgpt, in("code_interpreter"), ReasonServerSideTool, at},
+		{"image_generation", chatgpt, in("image_generation"), ReasonServerSideTool, at},
+		{"computer_use", chatgpt, in("computer_use_preview"), ReasonServerSideTool, at},
+		{"unknown inner", chatgpt, in("shell_server"), ReasonUnknownTool, at},
+		{"nested namespace", chatgpt, itemBody(extraTools(`[` + namespace(`[`+namespace(`[]`)+`]`) + `]`)), ReasonUnknownTool, "input[0].tools[0].tools[0].type"},
+		{"nested at the top", chatgpt, respToolBody(namespace(`[` + namespace(`[{"type":"mcp"}]`) + `]`)), ReasonUnknownTool, "tools[0].tools[0].type"},
+		{"server tool at the top", chatgpt, respToolBody(namespace(`[{"type":"web_search"}]`)), ReasonServerSideTool, "tools[0].tools[0].type"},
+		{"missing tools", chatgpt, respToolBody(`{"type":"namespace","name":"x"}`), ReasonMissingField, "tools[0].tools"},
+		{"tools as string", chatgpt, respToolBody(namespace(`"web_search"`)), ReasonWrongType, "tools[0].tools"},
+		{"tools as object", chatgpt, respToolBody(namespace(`{"type":"function"}`)), ReasonWrongType, "tools[0].tools"},
+		{"tools null", chatgpt, respToolBody(namespace(`null`)), ReasonWrongType, "tools[0].tools"},
+		{"inner not an object", chatgpt, respToolBody(namespace(`["function"]`)), ReasonWrongType, "tools[0].tools[0]"},
+		{"inner without type", chatgpt, respToolBody(namespace(`[{"name":"a"}]`)), ReasonWrongType, "tools[0].tools[0].type"},
+		{"duplicate tools", chatgpt, respToolBody(`{"type":"namespace","tools":[],"tools":[{"type":"mcp"}]}`), ReasonDuplicateKey, "tools"},
+		{"api.openai.com schema", responses, respToolBody(namespace(`[]`)), ReasonUnknownTool, "tools[0].type"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := s.Check(tc.schema, bearer(), cred, []byte(tc.body))
+			if r.Allowed || r.Reason != tc.reason || r.Field != tc.field {
+				t.Fatalf("got %+v, want deny %q field %q", r, tc.reason, tc.field)
+			}
+			sameResult(t, s.Schema(tc.schema), []byte(tc.body))
+		})
+	}
+	// A tools member on a tool that is not a namespace is not read (as before).
+	body := respToolBody(`{"type":"function","name":"a","tools":[{"type":"mcp"}]}`)
+	for _, sc := range []string{chatgpt, responses} {
+		if r := s.Check(sc, bearer(), cred, []byte(body)); !r.Allowed {
+			t.Errorf("%s: tools on a function: %+v", sc, r)
+		}
+		sameResult(t, s.Schema(sc), []byte(body))
 	}
 }

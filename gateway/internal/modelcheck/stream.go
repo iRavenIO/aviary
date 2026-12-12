@@ -63,6 +63,9 @@ type checker struct {
 	sc    *Schema
 	path  []seg
 	types [][]byte // per depth: buffer for a "type" string with an escape
+	// inNamespace is set while the tools of a namespace tool are checked
+	// (amendment C89), so a namespace inside one is denied.
+	inNamespace bool
 }
 
 // seg is one step of the path to the current value: a name, or an index
