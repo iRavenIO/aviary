@@ -20,7 +20,8 @@ struct RunCodexChatGPTTests {
     static let host = "chatgpt.com"
     static let path = "/backend-api/codex/responses"
     static let models = "/backend-api/codex/models"
-    static let ids = ["openai-chatgpt", "openai-chatgpt-models"]
+    static let accounts = "/backend-api/wham/accounts/check"
+    static let ids = ["openai-chatgpt", "openai-chatgpt-models", "openai-chatgpt-accounts"]
     static let handlers = RunGatewayHandlers(stopped: { _ in }, alert: { _ in })
 
     static func exact(id: String = "mine") -> ConfigRule {
@@ -72,7 +73,15 @@ struct RunCodexChatGPTTests {
         #expect(rule.maxRequestBytes == 0 && !rule.websocket)
         #expect(AgentRules.opened([rule]) == [rule])
         #expect(AgentRules.credentialEndpoints.count == 1)
-        #expect(AgentRules.credentialEndpoints["openai-chatgpt"]?.count == 2)
+        #expect(AgentRules.credentialEndpoints["openai-chatgpt"]?.count == 3)
+        let check = rules[3]
+        #expect(check.id == "openai-chatgpt-accounts")
+        #expect(check.host == Self.host && check.port == 443 && check.networkProtocol == "http")
+        #expect(check.methods == ["GET"] && check.paths == [Self.accounts])
+        #expect(check.credential == "openai-chatgpt" && check.schema == nil)
+        #expect(check.maxRequestBytes == 0 && !check.websocket)
+        #expect(AgentRules.opened([check]) == [check])
+        #expect(rules.count == 4)
     }
 
     /// Security (C88): a rule naming the slot on the model list is taken only when exact;
@@ -92,7 +101,17 @@ struct RunCodexChatGPTTests {
             rule(paths: [Self.models + "X"]),
             rule(paths: [Self.models + "/*"]),
             rule(paths: ["/backend-api/codex/*"]),
-            rule(paths: ["/backend-api/wham/accounts/check"]),
+            rule(paths: [Self.accounts + "/x"]),
+            rule(paths: [Self.accounts + "X"]),
+            rule(methods: ["POST"], paths: [Self.accounts]),
+            rule(paths: [Self.accounts], schema: "openai-chatgpt"),
+            rule(paths: [Self.accounts], websocket: true),
+            rule(host: "api.chatgpt.com", paths: [Self.accounts]),
+            rule(paths: ["/backend-api/wham/settings/user"]),
+            rule(paths: ["/backend-api/wham/accounts"]),
+            rule(paths: ["/backend-api/wham/*"]),
+            rule(paths: ["/backend-api/ps/plugins/installed"]),
+            rule(paths: [Self.models, Self.accounts]),
             rule(methods: ["POST"], paths: ["/backend-api/ps/mcp"]),
             rule(paths: [Self.models, "/backend-api/wham/settings/user"]),
             rule(paths: []),
@@ -116,16 +135,22 @@ struct RunCodexChatGPTTests {
                 #expect(error?.code == .configInvalid, "\(rule)")
                 #expect(error?.message.contains(Self.models) == true)
                 #expect(error?.message.contains(Self.path) == true)
+                #expect(error?.message.contains(Self.accounts) == true)
             }
         }
         #expect(Self.refusal(rule()) == nil)
         #expect(Self.refusal(rule(), mode: .open) == nil)
+        #expect(Self.refusal(rule(paths: [Self.accounts])) == nil)
+        #expect(Self.refusal(rule(paths: [Self.accounts]), mode: .open) == nil)
     }
 
     /// Security (C88): an agent rule or a live rule that puts the slot on the model list with
     /// another method or a sub path is refused, and nothing reaches the gateway.
     @Test func anAgentOrLiveRuleThatWidensTheModelListIsRefused() async throws {
-        for (methods, path) in [(["POST"], Self.models), (["GET"], Self.models + "/x")] {
+        for (methods, path) in [
+            (["POST"], Self.models), (["GET"], Self.models + "/x"), (["POST"], Self.accounts),
+            (["GET"], Self.accounts + "/x"),
+        ] {
             let wide = GatewayRule(
                 id: "openai-chatgpt-models", host: Self.host, port: 443, methods: methods,
                 paths: [path], credential: "openai-chatgpt", maxRequestBytes: 0)
@@ -139,7 +164,7 @@ struct RunCodexChatGPTTests {
         let launch = try await rig.world.startRunning()
         let wide = GatewayRule(
             id: "allow-1", host: Self.host, port: 443, methods: ["GET"],
-            paths: ["/backend-api/wham/accounts/check"], credential: "openai-chatgpt")
+            paths: ["/backend-api/wham/settings/user"], credential: "openai-chatgpt")
         await #expect(throws: AviaryError.self) {
             try await rig.gateways.push(allowRule: wide, run: launch.runId)
         }

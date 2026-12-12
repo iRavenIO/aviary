@@ -504,9 +504,10 @@ public enum AgentRules {
         "openai-chatgpt": "openai-chatgpt",
     ]
 
-    /// The two endpoints of the ChatGPT sign-in (spike SF-1, run F5): the Responses call, and
-    /// the model list Codex reads first (amendment C88). The list is read only: GET, no body,
-    /// no request schema, so the gateway neither checks nor decodes it as a Responses request.
+    /// The three endpoints of the ChatGPT sign-in (spike SF-1, run F5): the Responses call, and
+    /// two reads Codex makes first (amendment C88): the model list and the account check of
+    /// its workspace routing. The reads are GET only, no body, no request schema, so the
+    /// gateway neither checks nor decodes them as a Responses request.
     static let chatGPTEndpoints: [GatewayRule] = [
         model(
             id: "openai-chatgpt", host: "chatgpt.com", path: "/backend-api/codex/responses",
@@ -514,6 +515,10 @@ public enum AgentRules {
         GatewayRule(
             id: "openai-chatgpt-models", host: "chatgpt.com", port: 443, methods: ["GET"],
             paths: ["/backend-api/codex/models"], credential: "openai-chatgpt",
+            maxRequestBytes: 0, websocket: false, schema: nil),
+        GatewayRule(
+            id: "openai-chatgpt-accounts", host: "chatgpt.com", port: 443, methods: ["GET"],
+            paths: ["/backend-api/wham/accounts/check"], credential: "openai-chatgpt",
             maxRequestBytes: 0, websocket: false, schema: nil),
     ]
 

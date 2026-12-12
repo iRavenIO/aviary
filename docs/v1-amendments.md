@@ -1945,14 +1945,16 @@ chain hands it on. A run cannot be deleted while a resume is built from it. H36 
 Reason: the owner wants to go on where a run stopped (review in
 `docs/reviews/resume-carry-review.md`).
 
-### C88. ChatGPT sign-in: the model list (12 December 2026, stage F, run F5)
+### C88. ChatGPT sign-in: two read-only endpoints (12 December 2026, stage F, run F5)
 
-Codex with the Mac's ChatGPT sign-in reads `GET /backend-api/codex/models` before its first model
-call; without it the run keeps retrying and never ends. The `openai-chatgpt` set gains one rule,
-`openai-chatgpt-models`: GET only, host `chatgpt.com`, port 443, path `/backend-api/codex/models`
-(query ignored), no body, no schema (so it is neither checked nor decoded as a Responses request),
-no WebSocket, same credential slot. A rule that names the slot must equal one of the two
-endpoints exactly; anything else is refused at plan time and live, in both modes. Every other
-path of `chatgpt.com` (the `wham` and `ps` paths and the rest) and `auth.openai.com` stay
-blocked and never get the token. This narrows review S1 (one endpoint) to two. Read by the
-managing session; the builder's negative tests were run, the independent review was not.
+Codex with the Mac's ChatGPT sign-in reads two endpoints before its first model call; without
+them the run retries and never ends ("workspace routing discovery failed"). The `openai-chatgpt`
+set gains two rules with the same credential slot: `openai-chatgpt-models` (`GET
+/backend-api/codex/models`) and `openai-chatgpt-accounts` (`GET /backend-api/wham/accounts/check`,
+account and workspace metadata, no chats). Both: GET only, host `chatgpt.com`, port 443, query
+ignored, no body, no schema (so neither is checked nor decoded as a Responses request), no
+WebSocket. A rule that names the slot must equal one of the three endpoints exactly (the two
+above and the Responses call); anything else is refused at plan time and live, in both modes.
+Every other path of `chatgpt.com` (the other `wham` paths such as `settings/user`, the `ps`
+paths) and `auth.openai.com` stay blocked and never get the token. This widens review S1 (one
+endpoint) to three. Read by the managing session; the independent review is still open.

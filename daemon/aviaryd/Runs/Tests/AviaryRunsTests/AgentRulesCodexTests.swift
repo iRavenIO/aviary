@@ -67,12 +67,13 @@ struct AgentRulesCodexTests {
     }
 
     /// The table names providers, never an agent, and every rule is POST only without a
-    /// WebSocket. The one exception is the ChatGPT model list, a GET with no body and no
-    /// schema (amendment C88), which has its own test in `RunCodexChatGPTTests`.
+    /// WebSocket. The exceptions are the two ChatGPT reads, GETs with no body and no schema
+    /// (amendment C88), which have their own test in `RunCodexChatGPTTests`.
     @Test func everyTableRuleIsPostOnlyWithASchemaAndACredential() {
         for (id, rules) in AgentRules.table {
             #expect(!id.contains("claude") && !id.contains("codex"))
-            for rule in rules where rule.id != "openai-chatgpt-models" {
+            for rule in rules
+            where !["openai-chatgpt-models", "openai-chatgpt-accounts"].contains(rule.id) {
                 #expect(rule.methods == ["POST"] && !rule.websocket && rule.port == 443)
                 #expect(rule.schema == rule.id && rule.credential != nil)
                 #expect(rule.maxRequestBytes == AgentRules.modelRequestBytes)

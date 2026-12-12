@@ -81,12 +81,25 @@ func chatgptModelsRule() Rule {
 	}
 }
 
-// Security (C88): the model list widens the token by one read-only path.
+// chatgptAccountsRule is the third rule of the set (amendment C88): the
+// account check of Codex's workspace routing. GET only, no body, no schema.
+func chatgptAccountsRule() Rule {
+	r := chatgptModelsRule()
+	r.ID, r.Paths = "openai-chatgpt-accounts", []string{"/backend-api/wham/accounts/check"}
+	return r
+}
+
+// Security (C88): the two reads widen the token by one read-only path.
 // Every near miss, and every other path Codex calls first, stays blocked in
 // both modes; a query string is no part of the match.
 func TestChatGPTModelListRule(t *testing.T) {
 	for _, mode := range []Mode{ModeAllowlist, ModeOpen} {
-		p := Policy{Mode: mode, Rules: []Rule{chatgptRule(), chatgptModelsRule()}}
+		p := Policy{Mode: mode, Rules: []Rule{chatgptRule(), chatgptModelsRule(), chatgptAccountsRule()}}
+		check := req("GET", "chatgpt.com", "/backend-api/wham/accounts/check?x=1")
+		check.BodyBytes = 0
+		if d := Decide(p, check); !d.Allowed || d.RuleID != "openai-chatgpt-accounts" || d.Credential != "openai-chatgpt" || d.Schema != "" {
+			t.Fatalf("mode %s: accounts check: %+v", mode, d)
+		}
 		get := req("GET", "chatgpt.com", "/backend-api/codex/models?client_version=1")
 		get.BodyBytes = 0
 		d := Decide(p, get)
@@ -97,19 +110,23 @@ func TestChatGPTModelListRule(t *testing.T) {
 			t.Errorf("mode %s: a GET with a body was allowed: %+v", mode, d)
 		}
 		for name, r := range map[string]Request{
-			"sub path":        req("GET", "chatgpt.com", "/backend-api/codex/models/x"),
-			"longer segment":  req("GET", "chatgpt.com", "/backend-api/codex/modelsX"),
-			"POST":            req("POST", "chatgpt.com", "/backend-api/codex/models"),
-			"HEAD":            req("HEAD", "chatgpt.com", "/backend-api/codex/models"),
-			"accounts check":  req("GET", "chatgpt.com", "/backend-api/wham/accounts/check"),
-			"user settings":   req("GET", "chatgpt.com", "/backend-api/wham/settings/user"),
-			"plugins":         req("GET", "chatgpt.com", "/backend-api/ps/plugins/suggested/codex"),
-			"mcp":             req("POST", "chatgpt.com", "/backend-api/ps/mcp"),
-			"GET responses":   req("GET", "chatgpt.com", "/backend-api/codex/responses"),
-			"dot segments":    req("GET", "chatgpt.com", "/backend-api/codex/models/../../wham/accounts/check"),
-			"look-alike host": req("GET", "chatgpt.com.evil.com", "/backend-api/codex/models"),
-			"sub domain":      req("GET", "api.chatgpt.com", "/backend-api/codex/models"),
-			"sign-in host":    req("GET", "auth.openai.com", "/backend-api/codex/models"),
+			"sub path":         req("GET", "chatgpt.com", "/backend-api/codex/models/x"),
+			"longer segment":   req("GET", "chatgpt.com", "/backend-api/codex/modelsX"),
+			"POST":             req("POST", "chatgpt.com", "/backend-api/codex/models"),
+			"HEAD":             req("HEAD", "chatgpt.com", "/backend-api/codex/models"),
+			"check sub path":   req("GET", "chatgpt.com", "/backend-api/wham/accounts/check/x"),
+			"check longer":     req("GET", "chatgpt.com", "/backend-api/wham/accounts/checkX"),
+			"POST check":       req("POST", "chatgpt.com", "/backend-api/wham/accounts/check"),
+			"wham accounts":    req("GET", "chatgpt.com", "/backend-api/wham/accounts"),
+			"check sub domain": req("GET", "api.chatgpt.com", "/backend-api/wham/accounts/check"),
+			"user settings":    req("GET", "chatgpt.com", "/backend-api/wham/settings/user"),
+			"plugins":          req("GET", "chatgpt.com", "/backend-api/ps/plugins/suggested/codex"),
+			"mcp":              req("POST", "chatgpt.com", "/backend-api/ps/mcp"),
+			"GET responses":    req("GET", "chatgpt.com", "/backend-api/codex/responses"),
+			"dot segments":     req("GET", "chatgpt.com", "/backend-api/codex/models/../../wham/settings/user"),
+			"look-alike host":  req("GET", "chatgpt.com.evil.com", "/backend-api/codex/models"),
+			"sub domain":       req("GET", "api.chatgpt.com", "/backend-api/codex/models"),
+			"sign-in host":     req("GET", "auth.openai.com", "/backend-api/codex/models"),
 		} {
 			r.BodyBytes = 0
 			if d := Decide(p, r); d.Credential != "" || (d.Allowed && d.Reason != ReasonOpenMode) {

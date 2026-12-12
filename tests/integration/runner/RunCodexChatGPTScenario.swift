@@ -74,7 +74,9 @@ struct CodexChatGPTScenario: HostScenario {
         let scanner = Task.detached {
             let vms = dataRoot.appendingPathComponent("vms")
             while !stop.withLock({ $0 }) {
-                if (try? Self.search(marker: marker, in: vms)) == true {
+                // Review of the first real runs: a VM disk is a large sparse file, and a search
+                // of it can take minutes. The search ends as soon as the run does.
+                if (try? Self.search(marker: marker, in: vms, until: stop)) == true {
                     live.withLock { $0 = true }
                 }
                 try? await Task.sleep(for: .seconds(10))
@@ -82,10 +84,13 @@ struct CodexChatGPTScenario: HostScenario {
         }
         let exit: ProgramExit
         do {
-            exit = try await run.waitForExit(timeout: .seconds(3600))
+            exit = try await run.waitForExit(timeout: .seconds(600))
         } catch {
             stop.withLock { $0 = true }
             await scanner.value
+            // What the run printed so far, so a hang can be told from a refusal.
+            print("  info F5: the run did not end; stdout tail: \(String(run.text.suffix(600)))")
+            print("  info F5: stderr tail: \(String(run.errorText.suffix(600)))")
             throw error
         }
         stop.withLock { $0 = true }
@@ -181,7 +186,34 @@ struct CodexChatGPTScenario: HostScenario {
     /// True when a file below `folder` holds `marker`. The marker goes to grep through standard
     /// input; the output is file names only and is never printed.
     static func search(marker: String, in folder: URL) throws -> Bool {
-        guard FileManager.default.fileExists(atPath: folder.path) else { return false }
+        guard let process = try start(marker: marker, in: folder) else { return false }
+        let data = process.output.fileHandleForReading.readDataToEndOfFile()
+        process.process.waitUntilExit()
+        return !data.isEmpty
+    }
+
+    /// The same search, ended at once when `stop` is set (a VM disk is a large sparse file and a
+    /// search of it can take minutes; the run must not wait for it). Only file names reach the
+    /// pipe, so it never fills before grep ends.
+    static func search(marker: String, in folder: URL, until stop: borrowing Mutex<Bool>) throws
+        -> Bool
+    {
+        guard let process = try start(marker: marker, in: folder) else { return false }
+        while process.process.isRunning {
+            if stop.withLock({ $0 }) {
+                process.process.terminate()
+                process.process.waitUntilExit()
+                return false
+            }
+            usleep(500_000)
+        }
+        return !process.output.fileHandleForReading.readDataToEndOfFile().isEmpty
+    }
+
+    private static func start(marker: String, in folder: URL) throws
+        -> (process: Process, output: Pipe)?
+    {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return nil }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/grep")
         process.arguments = ["-r", "-a", "-F", "-l", "-f", "-", folder.path]
@@ -193,8 +225,6 @@ struct CodexChatGPTScenario: HostScenario {
         try process.run()
         input.fileHandleForWriting.write(Data((marker + "\n").utf8))
         try input.fileHandleForWriting.close()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return !data.isEmpty
+        return (process, output)
     }
 }

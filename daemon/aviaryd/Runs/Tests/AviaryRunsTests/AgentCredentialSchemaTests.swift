@@ -73,7 +73,8 @@ struct AgentCredentialSchemaTests {
             Self.network(.allowlist, allow: [rule]), agentRules: try Self.codexRules())
         #expect(
             plan.rules.map(\.id) == [
-                "openai-responses", "openai-chatgpt", "openai-chatgpt-models", "mine",
+                "openai-responses", "openai-chatgpt", "openai-chatgpt-models",
+                "openai-chatgpt-accounts", "mine",
             ])
     }
 
@@ -109,8 +110,8 @@ struct AgentCredentialSchemaTests {
         for rules in [plan.rules, plan.modeRules.open, plan.modeRules.allowlist] {
             let keyed = rules.filter { $0.credential == "openai" }
             #expect(keyed.count == 1)
-            // The key rule and the two ChatGPT rules (amendment C88).
-            #expect(rules.filter { $0.credential != nil }.count == 3)
+            // The key rule and the three ChatGPT rules (amendment C88).
+            #expect(rules.filter { $0.credential != nil }.count == 4)
             for rule in keyed {
                 #expect(rule.credential == "openai")
                 #expect(rule.host == "api.openai.com")

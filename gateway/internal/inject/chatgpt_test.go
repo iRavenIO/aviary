@@ -15,13 +15,15 @@ import (
 // no secret and passes unchanged; the token renewal of auth.openai.com is
 // refused.
 const (
-	chatgptHost        = "chatgpt.com"
-	chatgptRule        = "openai-chatgpt"
-	chatgptSlot        = "openai-chatgpt"
-	chatgptPath        = "/backend-api/codex/responses"
-	chatgptModelsRule  = "openai-chatgpt-models"
-	chatgptModels      = "/backend-api/codex/models"
-	chatgptPlaceholder = "avx_ph_chatgpt_0123456789abcdef"
+	chatgptHost         = "chatgpt.com"
+	chatgptRule         = "openai-chatgpt"
+	chatgptSlot         = "openai-chatgpt"
+	chatgptPath         = "/backend-api/codex/responses"
+	chatgptModelsRule   = "openai-chatgpt-models"
+	chatgptModels       = "/backend-api/codex/models"
+	chatgptAccountsRule = "openai-chatgpt-accounts"
+	chatgptAccounts     = "/backend-api/wham/accounts/check"
+	chatgptPlaceholder  = "avx_ph_chatgpt_0123456789abcdef"
 	// chatgptSecret holds secretMarker, so checkNoSecret looks for it in
 	// every log line, record, error and answer to av-proxy.
 	chatgptSecret = secretMarker + "-chatgpt-access-token"
@@ -56,6 +58,8 @@ func chatgptEnv(t *testing.T) *env {
 					Schema: chatgptRule},
 				{ID: chatgptModelsRule, Protocol: "http", Host: chatgptHost, Port: 443, Methods: []string{"GET"},
 					Paths: []string{chatgptModels}, Credential: chatgptSlot, MaxRequestBytes: 0},
+				{ID: chatgptAccountsRule, Protocol: "http", Host: chatgptHost, Port: 443, Methods: []string{"GET"},
+					Paths: []string{chatgptAccounts}, Credential: chatgptSlot, MaxRequestBytes: 0},
 				{ID: ruleOpen, Protocol: "http", Host: plainHost, Methods: []string{"GET", "POST"},
 					MaxRequestBytes: 1 << 20},
 			},
@@ -173,7 +177,7 @@ func TestChatGPTModelListNearMissesRefused(t *testing.T) {
 		"sub path":       {chatgptHost, chatgptGet(chatgptHost, chatgptModels+"/x")},
 		"longer segment": {chatgptHost, chatgptGet(chatgptHost, chatgptModels+"X")},
 		"POST":           {chatgptHost, chatgptPost(chatgptHost, chatgptModels)},
-		"accounts check": {chatgptHost, chatgptGet(chatgptHost, "/backend-api/wham/accounts/check")},
+		"settings user":  {chatgptHost, chatgptGet(chatgptHost, "/backend-api/wham/settings/user")},
 		"mcp":            {chatgptHost, chatgptPost(chatgptHost, "/backend-api/ps/mcp")},
 		"renewal host":   {renewHost, chatgptGet(renewHost, chatgptModels)},
 	} {
@@ -186,4 +190,32 @@ func TestChatGPTModelListNearMissesRefused(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Amendment C88: the token goes in on the account check, and only there.
+func TestChatGPTAccountCheck(t *testing.T) {
+	e := chatgptEnv(t)
+	out := e.do(header("https", chatgptHost, 443, chatgptAccountsRule, chatgptSlot), chatgptGet(chatgptHost, chatgptAccounts))
+	if status(t, out) != 200 {
+		t.Fatalf("answer: %q", out)
+	}
+	if err := e.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.up.got(); !strings.Contains(got, "authorization: Bearer "+chatgptSecret+"\r\n") {
+		t.Fatalf("token not swapped in: %q", got)
+	}
+	for name, path := range map[string]string{
+		"sub path": chatgptAccounts + "/x", "longer": chatgptAccounts + "X",
+		"wham accounts": "/backend-api/wham/accounts", "settings": "/backend-api/wham/settings/user",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := chatgptEnv(t)
+			out := e.do(header("https", chatgptHost, 443, chatgptAccountsRule, chatgptSlot), chatgptGet(chatgptHost, path))
+			refused(t, e, out, 403, 0, "")
+		})
+	}
+	e = chatgptEnv(t)
+	out = e.do(header("https", chatgptHost, 443, chatgptAccountsRule, chatgptSlot), chatgptPost(chatgptHost, chatgptAccounts))
+	refused(t, e, out, 403, 0, "")
 }

@@ -110,7 +110,10 @@ func TestChatGPTBodyIsChecked(t *testing.T) {
 // Amendment C88: Codex reads the model list before its first call. The rule
 // is GET only, with no schema and no body, so the proxy sends it to the
 // injector with the slot, and no decoder reads it as a Responses call.
-const chatgptModels = "/backend-api/codex/models"
+const (
+	chatgptModels   = "/backend-api/codex/models"
+	chatgptAccounts = "/backend-api/wham/accounts/check"
+)
 
 func chatgptModelsHarness(t *testing.T) *harness {
 	t.Helper()
@@ -119,7 +122,9 @@ func chatgptModelsHarness(t *testing.T) *harness {
 	r.MaxRequestBytes = openai.MaxRequestBytes
 	m := rule("openai-chatgpt-models", "chatgpt.com")
 	m.Port, m.Methods, m.Paths, m.Credential, m.MaxRequestBytes = 443, []string{"GET"}, []string{chatgptModels}, "openai-chatgpt", 0
-	return newHarness(t, allowlist(r, m))
+	a := m
+	a.ID, a.Name, a.Paths = "openai-chatgpt-accounts", "openai-chatgpt-accounts", []string{chatgptAccounts}
+	return newHarness(t, allowlist(r, m, a))
 }
 
 func chatgptGet(path string) string {
@@ -146,6 +151,23 @@ func TestChatGPTModelListIsForwardedNotDecoded(t *testing.T) {
 	}
 }
 
+// The account check is forwarded with the slot and not decoded.
+func TestChatGPTAccountCheckIsForwardedNotDecoded(t *testing.T) {
+	h := chatgptModelsHarness(t)
+	h.script(rawAnswer("200 OK", "Content-Type: application/json\r\n", []byte(`{}`)))
+	resp, _, _ := h.call("chatgpt.com", chatgptGet(chatgptAccounts+"?x=1"))
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	reqs := h.inj.requests()
+	if len(reqs) != 1 || reqs[0].head.RuleID != "openai-chatgpt-accounts" || reqs[0].head.Slot != "openai-chatgpt" {
+		t.Fatalf("injector requests %+v", reqs)
+	}
+	if n := len(h.events()); n != 0 {
+		t.Errorf("the account check was decoded: %d events", n)
+	}
+}
+
 // Security (C88): only GET on the exact path. A sub path, a longer segment,
 // another method, and the other paths Codex calls first are blocked before
 // the injector, so the token goes on none of them.
@@ -154,7 +176,10 @@ func TestChatGPTModelListNearMissesBlocked(t *testing.T) {
 		"sub path":       chatgptGet(chatgptModels + "/x"),
 		"longer segment": chatgptGet(chatgptModels + "X"),
 		"POST":           post("chatgpt.com", chatgptModels, chatgptHead, []byte("{}")),
-		"accounts check": chatgptGet("/backend-api/wham/accounts/check"),
+		"check sub path": chatgptGet(chatgptAccounts + "/x"),
+		"check longer":   chatgptGet(chatgptAccounts + "X"),
+		"POST check":     post("chatgpt.com", chatgptAccounts, chatgptHead, []byte("{}")),
+		"wham accounts":  chatgptGet("/backend-api/wham/accounts"),
 		"user settings":  chatgptGet("/backend-api/wham/settings/user"),
 		"plugins":        chatgptGet("/backend-api/ps/plugins/installed"),
 		"mcp":            post("chatgpt.com", "/backend-api/ps/mcp", chatgptHead, []byte("{}")),
