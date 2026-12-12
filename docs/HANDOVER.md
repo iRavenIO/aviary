@@ -912,3 +912,6 @@ the managing session may take "Weekly, Fable" to about 94%. Reading at this poin
   "First test fixes: state on 6 December 2026" above still holds for the live apply.
 - Usage at the close: about 81% of "Weekly, all models", 95% of "Weekly, Fable"; reset on
   11 December 2026 06:00 UTC. Next work waits for the owner's test.
+
+Release 0.2.0 (12 December 2026): tag `v0.2.0`, signed, notarized and stapled `Aviary-0.2.0.dmg` (110611483 bytes, SHA-256 06045a25705d80465df42cf32a1368898562c0714ea250e61bd5953dba89be64). Groups K, S and H go in the next version (0.3.0, set in `project.yml`).
+
