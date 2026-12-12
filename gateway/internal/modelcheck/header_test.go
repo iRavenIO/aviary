@@ -136,3 +136,62 @@ func TestEncodedBodyDenied(t *testing.T) {
 		}
 	}
 }
+
+// jwtPlaceholder has the shape of the ChatGPT sign-in placeholder
+// (RunCodexSignInFile.accessPlaceholder): "<minted>.<payload>.<signature>".
+const jwtPlaceholder = "avx_ph_abc.eyJleHAiOjQxMDI0NDQ4MDB9.YXZpYXJ5LXVuc2lnbmVk"
+
+// Amendment C88: a JWT-shaped placeholder is a placeholder; a '.' is allowed
+// after the prefix only.
+func TestJWTShapedPlaceholderAccepted(t *testing.T) {
+	for _, v := range []string{jwtPlaceholder, "Bearer " + jwtPlaceholder} {
+		if r := CheckHeaders(map[string][]string{"Authorization": {v}}, cred); !r.Allowed {
+			t.Errorf("%q denied: %+v", v, r)
+		}
+	}
+	long := "avx_ph_" + strings.Repeat("a.", 57) + "abcdefg"
+	if len(long) != MaxPlaceholderBytes {
+		t.Fatalf("length %d", len(long))
+	}
+	if r := CheckHeaders(map[string][]string{"Authorization": {"Bearer " + long}}, cred); !r.Allowed {
+		t.Errorf("128-byte token denied: %+v", r)
+	}
+}
+
+// Security (C88): the dot opens nothing else. A real JWT, a space, '/', '=',
+// '+', '%', ';', a quote, a control character, an over-long token, a dot
+// before or inside the prefix, an empty token, a foreign second value, and a
+// dotted x-api-key without the prefix are all foreign credentials.
+func TestJWTShapedForeignCredentialDenied(t *testing.T) {
+	over := "avx_ph_" + strings.Repeat("a.", 57) + "abcdefgh"
+	if len(over) != MaxPlaceholderBytes+1 {
+		t.Fatalf("length %d", len(over))
+	}
+	cases := map[string]map[string][]string{
+		"real JWT":           {"Authorization": {"Bearer eyJhbGciOi.x.y"}},
+		"space":              {"Authorization": {"Bearer avx_ph_a.b c"}},
+		"slash":              {"Authorization": {"Bearer avx_ph_a.b/c"}},
+		"equals":             {"Authorization": {"Bearer avx_ph_a.b="}},
+		"plus":               {"Authorization": {"Bearer avx_ph_a.b+c"}},
+		"percent":            {"Authorization": {"Bearer avx_ph_a.b%2e"}},
+		"semicolon":          {"Authorization": {"Bearer avx_ph_a.b;c"}},
+		"quote":              {"Authorization": {"Bearer avx_ph_a.\"b\""}},
+		"control":            {"Authorization": {"Bearer avx_ph_a.b\x01"}},
+		"129 bytes":          {"Authorization": {"Bearer " + over}},
+		"dot before prefix":  {"Authorization": {".avx_ph_a"}},
+		"text before prefix": {"Authorization": {"Bearer x.avx_ph_a"}},
+		"dot in prefix":      {"Authorization": {"Bearer avx.ph_a"}},
+		"empty token":        {"Authorization": {"Bearer "}},
+		"prefix and dot":     {"Authorization": {"Bearer ." + "avx_ph_"}},
+		"two values":         {"Authorization": {"Bearer " + jwtPlaceholder, "Bearer eyJhbGciOi.x.y"}},
+		"x-api-key dotted":   {"X-Api-Key": {"sk.abc.def"}},
+		"marker after":       {"Authorization": {"Bearer " + jwtPlaceholder + "." + marker + "+"}},
+	}
+	for name, h := range cases {
+		r := CheckHeaders(h, cred)
+		if r.Allowed || r.Reason != ReasonForeignCredential {
+			t.Errorf("%s: got %+v", name, r)
+		}
+		assertNoMarker(t, r)
+	}
+}

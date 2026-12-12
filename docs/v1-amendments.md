@@ -1958,3 +1958,11 @@ above and the Responses call); anything else is refused at plan time and live, i
 Every other path of `chatgpt.com` (the other `wham` paths such as `settings/user`, the `ps`
 paths) and `auth.openai.com` stay blocked and never get the token. This widens review S1 (one
 endpoint) to three. Read by the managing session; the independent review is still open.
+
+Two more findings of run F5, part of C88. (1) Codex compresses its request body, which the gateway
+cannot check; the ChatGPT way starts Codex with `features.enable_request_compression=false`
+(`launchArgs` of the choice in `codex.json`). (2) The model check accepted a placeholder of
+letters, digits, `_` and `-` only; the ChatGPT placeholder is shaped like a JWT
+(`<minted>.<payload>.<signature>`), so after the run's `avx_ph_` prefix a `.` is now allowed too.
+The prefix, the 128 byte limit and the injector's exact match are unchanged.
+

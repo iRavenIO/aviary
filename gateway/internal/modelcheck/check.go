@@ -160,7 +160,10 @@ func isCredentialHeader(name string, names []string) bool {
 
 // isPlaceholderValue accepts "<placeholder>" or "<scheme> <placeholder>",
 // where the scheme is letters only (Bearer) and the placeholder starts with
-// prefix and holds only letters, digits, _ and -.
+// prefix and holds only letters, digits, _ and -. After the prefix a '.' is
+// allowed too: the placeholder of the ChatGPT sign-in is shaped like a JWT,
+// "<minted>.<payload>.<signature>" in base64url (amendment C88). The
+// injector's exact match of the placeholder stays the second check.
 //
 // Spec is silent: on the form of the scheme. A slot's header format is
 // <prefix>{secret} (review A-9), so one word before one space is accepted.
@@ -175,7 +178,16 @@ func isPlaceholderValue(v, prefix string) bool {
 		}
 	}
 	return len(token) > len(prefix) && len(token) <= MaxPlaceholderBytes &&
-		strings.HasPrefix(token, prefix) && tokenChars(token)
+		strings.HasPrefix(token, prefix) && tokenOrDotChars(token[len(prefix):])
+}
+
+func tokenOrDotChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '.' && !tokenChars(s[i:i+1]) {
+			return false
+		}
+	}
+	return true
 }
 
 func letters(s string) bool {

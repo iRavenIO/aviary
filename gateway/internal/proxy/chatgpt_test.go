@@ -16,8 +16,10 @@ import (
 // decoder reads them, the account id header passes, and no other endpoint of
 // the host is open.
 const (
-	chatgptPath        = "/backend-api/codex/responses"
-	chatgptPlaceholder = "avx_ph_chatgpt_0123456789abcdef"
+	chatgptPath = "/backend-api/codex/responses"
+	// The placeholder has the JWT shape of RunCodexSignInFile.accessPlaceholder:
+	// "<minted>.<base64url payload>.<signature>" (amendment C88).
+	chatgptPlaceholder = "avx_ph_openai-chatgpt-chatgpt-mac_0123456789abcdef.eyJleHAiOjQxMDI0NDQ4MDB9.YXZpYXJ5LXVuc2lnbmVk"
 	chatgptAccount     = "acct-0000-1111-2222-333344445555"
 )
 
@@ -55,6 +57,11 @@ func TestChatGPTCallIsCheckedAndDecoded(t *testing.T) {
 	got := reqs[0]
 	if got.head.RuleID != "openai-chatgpt" || got.head.Slot != "openai-chatgpt" || got.head.Host != "chatgpt.com" {
 		t.Errorf("injector header %+v", got.head)
+	}
+	// The JWT-shaped placeholder passes the model API check (C88) and reaches
+	// the injector unchanged, which puts the secret in its place.
+	if v := got.req.Header.Values("Authorization"); len(v) != 1 || v[0] != "Bearer "+chatgptPlaceholder {
+		t.Errorf("authorization %q", v)
 	}
 	if v := got.req.Header.Get("Chatgpt-Account-Id"); v != chatgptAccount {
 		t.Errorf("account id header %q", v)
@@ -188,6 +195,29 @@ func TestChatGPTModelListNearMissesBlocked(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			h := chatgptModelsHarness(t)
 			resp, _, _ := h.call("chatgpt.com", raw)
+			if resp.StatusCode != 403 {
+				t.Fatalf("status %d, want 403", resp.StatusCode)
+			}
+			if n := len(h.inj.requests()); n != 0 {
+				t.Fatalf("%d requests reached the injector", n)
+			}
+		})
+	}
+}
+
+// Security (C88): a real JWT in place of the placeholder is a foreign
+// credential, refused before the injector.
+func TestChatGPTForeignJWTRefused(t *testing.T) {
+	for name, head := range map[string]string{
+		"real JWT":       "Authorization: Bearer eyJhbGciOi.x.y\r\n",
+		"dot before":     "Authorization: Bearer x." + chatgptPlaceholder + "\r\n",
+		"slash in token": "Authorization: Bearer " + chatgptPlaceholder + "/x\r\n",
+		"second foreign": "Authorization: Bearer " + chatgptPlaceholder + "\r\nAuthorization: Bearer eyJhbGciOi.x.y\r\n",
+		"dotted api key": "Authorization: Bearer " + chatgptPlaceholder + "\r\nX-Api-Key: sk.abc.def\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := chatgptHarness(t)
+			resp, _, _ := h.call("chatgpt.com", post("chatgpt.com", chatgptPath, head, openaiTestdata(t, "turn1_request.json")))
 			if resp.StatusCode != 403 {
 				t.Fatalf("status %d, want 403", resp.StatusCode)
 			}

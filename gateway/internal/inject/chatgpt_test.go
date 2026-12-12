@@ -23,7 +23,9 @@ const (
 	chatgptModels       = "/backend-api/codex/models"
 	chatgptAccountsRule = "openai-chatgpt-accounts"
 	chatgptAccounts     = "/backend-api/wham/accounts/check"
-	chatgptPlaceholder  = "avx_ph_chatgpt_0123456789abcdef"
+	// The placeholder has the JWT shape of RunCodexSignInFile.accessPlaceholder:
+	// "<minted>.<base64url payload>.<signature>" (amendment C88).
+	chatgptPlaceholder = "avx_ph_openai-chatgpt-chatgpt-mac_0123456789abcdef.eyJleHAiOjQxMDI0NDQ4MDB9.YXZpYXJ5LXVuc2lnbmVk"
 	// chatgptSecret holds secretMarker, so checkNoSecret looks for it in
 	// every log line, record, error and answer to av-proxy.
 	chatgptSecret = secretMarker + "-chatgpt-access-token"
@@ -218,4 +220,14 @@ func TestChatGPTAccountCheck(t *testing.T) {
 	e = chatgptEnv(t)
 	out = e.do(header("https", chatgptHost, 443, chatgptAccountsRule, chatgptSlot), chatgptPost(chatgptHost, chatgptAccounts))
 	refused(t, e, out, 403, 0, "")
+}
+
+// Security (C88): two Authorization headers, each the JWT-shaped placeholder,
+// are refused by the injector; nothing is dialled.
+func TestChatGPTTwoAuthorizationHeadersRefused(t *testing.T) {
+	e := chatgptEnv(t)
+	raw := "POST " + chatgptPath + " HTTP/1.1\r\nhost: " + chatgptHost + "\r\nauthorization: Bearer " + chatgptPlaceholder +
+		"\r\nauthorization: Bearer " + chatgptPlaceholder + "\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}"
+	out := e.do(header("https", chatgptHost, 443, chatgptRule, chatgptSlot), raw)
+	refused(t, e, out, 403, 0, wire.AlertForeignCredential)
 }
