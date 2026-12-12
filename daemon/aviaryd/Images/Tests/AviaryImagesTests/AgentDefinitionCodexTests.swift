@@ -105,7 +105,8 @@ import Testing
         #expect(
             file.setup
                 == .hostFile(AgentDefinition.allowedHostFiles[0], tokenPrefix: "eyJ"))
-        #expect(file.launchArgs.isEmpty)
+        // Run F5: the gateway cannot check a compressed request body, so Codex sends it plain.
+        #expect(file.launchArgs == ["-c", "features.enable_request_compression=false"])
         let raw = try String(contentsOf: Self.codexURL, encoding: .utf8)
         for word in ["hostKeychain", "hostCommand", "importFromHost", "refresh"] {
             #expect(!raw.contains(word), "codex.json names \(word)")

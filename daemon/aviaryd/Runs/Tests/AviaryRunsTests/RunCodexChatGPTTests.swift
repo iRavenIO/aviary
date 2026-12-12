@@ -339,7 +339,7 @@ struct RunCodexChatGPTTests {
         let run = try await r.prepare()
         #expect(run.environment.isEmpty)
         let start = r.gateways.signInStart(run: run.run)
-        #expect(start.launchArgs.isEmpty)
+        #expect(start.launchArgs == ["-c", "features.enable_request_compression=false"])
         let file = try #require(start.homeFiles.first)
         #expect(start.homeFiles.count == 1)
         let text = String(decoding: file.data, as: UTF8.self)

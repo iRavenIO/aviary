@@ -41,7 +41,8 @@
             { "id": "chatgpt-mac", "title": "Codex on this Mac (ChatGPT subscription)", "env": "AVIARY_CODEX_CHATGPT_PLACEHOLDER",
               "header": "Authorization", "format": "Bearer {secret}",
               "setup": { "hostFile": "~/.codex/auth.json", "tokenPath": "tokens.access_token", "accountPath": "tokens.account_id", "tokenPrefix": "eyJ" },
-              "hint": "Use the Codex sign-in of this Mac; Aviary reads it at each run start and keeps no copy." }
+              "hint": "Use the Codex sign-in of this Mac; Aviary reads it at each run start and keeps no copy.",
+              "launchArgs": ["-c", "features.enable_request_compression=false"] }
         ] }
     ],
     "rules": ["openai-responses", "openai-chatgpt"],
