@@ -664,6 +664,10 @@ no subcommands, so the events of one run are an option of the command that exist
 
 ### G3. Release 0.2.0 (manager, only after the owner's OK)
 
+- Owner decision (12 December 2026, replaces "release after K, S, H"): release 0.2.0 now, with
+  what is built, a signed and notarized installer for iRaven to publish on the web. K, S and H
+  follow and go out in the next version.
+
 - Every repository touched has nothing uncommitted and nothing unpushed. Tag `v0.2.0`, push
   the tag, `make release` (signed with the Developer ID and notarized), raise `project.yml`
   to the next number, hand the image to the iRaven session with its path, size and SHA-256.
