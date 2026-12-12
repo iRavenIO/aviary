@@ -361,7 +361,7 @@ struct SignInCommand: ContextCommand {
 
     /// What a successful link prints.
     static let linkedText =
-        "Aviary now uses the Claude Code sign-in of this Mac. It reads it at each run start and "
+        "Aviary now uses the sign-in of this Mac. It reads it at each run start and "
         + "keeps no copy."
 
     /// Chooses a link way: the request carries its id, the daemon reads the item once (macOS

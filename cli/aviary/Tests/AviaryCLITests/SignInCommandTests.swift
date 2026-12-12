@@ -288,7 +288,7 @@ extension RunWorld {
         #expect(sets(world).isEmpty)
         #expect(
             world.stdout.contains(
-                "Aviary now uses the Claude Code sign-in of this Mac. It reads it at each run "
+                "Aviary now uses the sign-in of this Mac. It reads it at each run "
                     + "start and keeps no copy."))
         #expect(!world.stderr.contains("Which way"))
     }

@@ -2342,8 +2342,12 @@ Also changed: the integration runner's check of the real folders now compares `~
 because `~/.aviary/bin` (your shims) exists.
 
 Not verified:
-- `f5-codex-chatgpt` was not run: it sends a prompt with your ChatGPT sign-in, and waits for your
-  yes.
+- `f5-codex-chatgpt` PASSED on 12 December 2026 (after your yes), with your ChatGPT sign-in: sign-in
+  ends 0, the Codex run ends 0 and answers "ready", `POST /backend-api/codex/responses` answered
+  200, no exchange with auth.openai.com succeeded, no VM disk file holds the access token. It took
+  fifteen runs: Codex needed three endpoints, uncompressed bodies, a dotted placeholder, and the
+  input items, tools and request fields it sends (amendment C88). The shapes of those items were
+  inferred from the Codex binary, not captured from a real body; Codex updates may add more.
 - `check 6` of `e7-mac-sync` does not check that `notes.txt` ends as the Mac's version after apply.
 - `make lint` fails with 62 swift format errors in 20 files that this work did not touch (listed
   in `.build/test-logs/lint.log` on the managing session's disk).
