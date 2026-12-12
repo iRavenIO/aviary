@@ -9,6 +9,9 @@ struct PsCommand: ContextCommand {
     static let configuration = CommandConfiguration(
         commandName: "ps", abstract: "List the active runs.")
 
+    @Flag(help: "Print JSON in place of the table.")
+    var json = false
+
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))
     }
@@ -27,6 +30,15 @@ struct PsCommand: ContextCommand {
         do {
             let live: [RunState] = [.queued, .starting, .running, .paused]
             let runs = try await connection.listRuns(RunListRequest(states: live))
+            if json {
+                do {
+                    context.print(try ListSupport.json(runs.map(RunJSON.init)))
+                } catch {
+                    context.printError(RunText.prefix + "the runs could not be written as JSON.")
+                    return ExitStatus.failure
+                }
+                return ExitStatus.valid
+            }
             context.print(Self.table(runs))
             return ExitStatus.valid
         } catch let error as AviaryError {
@@ -35,6 +47,30 @@ struct PsCommand: ContextCommand {
         } catch {
             context.printError(RunText.prefix + "the runs could not be listed.")
             return ExitStatus.failure
+        }
+    }
+
+    /// One run in the JSON form: the raw values, escaped by the encoder. The table shows no
+    /// token counts and `RunSummary` carries none, so there are none here.
+    struct RunJSON: Encodable, Equatable {
+        var id: String
+        var name: String?
+        var agent: String
+        var project: String
+        var state: String
+        var started: EpochMicroseconds?
+        var posture: String
+        var folder: String
+
+        init(_ run: RunSummary) {
+            id = run.id
+            name = run.title
+            agent = run.agentId
+            project = run.projectId
+            state = run.state.rawValue
+            started = run.startedAt
+            posture = run.profile
+            folder = run.cwd
         }
     }
 

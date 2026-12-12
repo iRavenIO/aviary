@@ -34,11 +34,41 @@ struct NetworkCommand: ContextCommand {
             "The most network events to read, 1 to 2000 (default 2000).", valueName: "n"))
     var limit: String?
 
+    @Option(
+        help: ArgumentHelp(
+            "With --follow, only the network events of this run.", valueName: "run"),
+        completion: .runIds)
+    var run: String?
+
+    @Flag(
+        help:
+            "With --json and --run, print each network event as one JSON line, oldest first, until the run has ended."
+    )
+    var follow = false
+
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))
     }
 
-    func perform(in context: CLIContext, services: ListServices) async -> Int32 {
+    func perform(
+        in context: CLIContext, services: ListServices, pollInterval: Duration = .seconds(1)
+    ) async -> Int32 {
+        if follow || run != nil {
+            guard follow, run != nil, filters.json else {
+                context.printError(
+                    "aviary: --follow needs --run and --json, and --run needs --follow.")
+                return ExitStatus.usage
+            }
+            guard filters.agent == nil, filters.project == nil, filters.since == nil, limit == nil,
+                !blocked
+            else {
+                context.printError(
+                    "aviary: --follow takes no --agent, --project, --since, --limit or --blocked.")
+                return ExitStatus.usage
+            }
+            return await followRun(
+                run ?? "", in: context, services: services, pollInterval: pollInterval)
+        }
         var request: AllEventsRequest
         switch filters.request(now: services.now()) {
         case .success(let made): request = made
@@ -91,6 +121,67 @@ struct NetworkCommand: ContextCommand {
             }
         }
         return ExitStatus.valid
+    }
+
+    /// `--follow`: one compact JSON line per network event of the run, oldest first, flushed per
+    /// line by the print. It polls `events` from the last id read every `pollInterval` and ends
+    /// when the run's state is an end state and no event is left.
+    func followRun(
+        _ runId: String, in context: CLIContext, services: ListServices, pollInterval: Duration
+    ) async -> Int32 {
+        let connection: DaemonConnection
+        switch await ListSupport.connect(services.launcher, context: context) {
+        case .success(let made): connection = made
+        case .failure(let failure): return failure.status
+        }
+        defer { connection.close() }
+        var after = 0
+        do {
+            while true {
+                let page = try await connection.events(
+                    EventsRequest(
+                        runId: runId, afterId: after, limit: EventsRequest.maxLimit,
+                        kinds: AllEventsRequest.networkKinds))
+                for event in page.events where event.id > after {
+                    after = event.id
+                    context.print(try Self.jsonLine(event))
+                }
+                after = max(after, page.lastId)
+                if page.hasMore { continue }
+                switch page.state {
+                case .completed, .failed, .interrupted: return ExitStatus.valid
+                default: break
+                }
+                try await Task.sleep(for: pollInterval)
+            }
+        } catch is CancellationError {
+            return ExitStatus.failure
+        } catch is EncodingError {
+            context.printError(RunText.prefix + "an event could not be written as JSON.")
+            return ExitStatus.failure
+        } catch {
+            return ListSupport.report(
+                error, what: "the network events could not be read.", context: context)
+        }
+    }
+
+    /// One value as one line of JSON, with the escapes of `ListSupport.json` for the characters
+    /// a terminal could act on.
+    static func jsonLine(_ value: some Encodable) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let text = String(decoding: try encoder.encode(value), as: UTF8.self)
+        var out = ""
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x7F...0x9F, 0x061C, 0x200E, 0x200F, 0x2028, 0x2029, 0x202A...0x202E,
+                0x2066...0x2069:
+                out += String(format: "\\u%04x", scalar.value)
+            default:
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
     }
 
     /// One host: its requests over the events read.

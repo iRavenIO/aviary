@@ -11,11 +11,16 @@ public enum AccessRequestKind: String, Codable, Sendable, Equatable, CaseIterabl
     /// Root in the run's VM, for one command (stage R). The target is always `rootTarget`; the
     /// reason is the command text. It is about the VM only, so no project answer is offered.
     case root
+    /// The Mac's SSH key for one signing (stage S). The target is the key's comment (cleaned, at
+    /// most `AccessRequest.maxSSHTargetBytes` bytes); the reason is the host the VM is connected
+    /// to on port 22. It is about this run only, so no project answer is offered.
+    case ssh
 
     /// The answers the person may give to a request of this kind, in the order the dialog
-    /// shows them. A root request has no `project` answer (stage R).
+    /// shows them. A root or ssh request has no `project` answer (stages R and S).
     public var answers: [AccessAnswer] {
-        self == .root ? [.deny, .once, .session] : [.deny, .once, .session, .project]
+        self == .root || self == .ssh
+            ? [.deny, .once, .session] : [.deny, .once, .session, .project]
     }
 }
 
@@ -39,6 +44,8 @@ public struct AccessRequest: Codable, Sendable, Equatable {
     public static let maxReasonBytes = 500
     /// The target of every `root` request (stage R).
     public static let rootTarget = "root"
+    /// The longest target of an `ssh` request, in bytes of UTF-8 (stage S).
+    public static let maxSSHTargetBytes = 256
 
     /// A UUID string.
     public var id: String

@@ -482,9 +482,10 @@ OPTIONS:
 ```text
 OVERVIEW: List the active runs.
 
-USAGE: aviary ps
+USAGE: aviary ps [--json]
 
 OPTIONS:
+  --json                  Print JSON in place of the table.
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -810,7 +811,7 @@ OPTIONS:
 ```text
 OVERVIEW: List the events of all runs, newest first.
 
-USAGE: aviary activity [--agent <id>] [--project <id>] [--since <duration>] [--json] [--limit <n>]
+USAGE: aviary activity [--agent <id>] [--project <id>] [--since <duration>] [--json] [--limit <n>] [--run <run>] [--follow]
 
 OPTIONS:
   --agent <id>            Only the runs of this agent.
@@ -818,6 +819,9 @@ OPTIONS:
   --since <duration>      Only events of this recent time: a number and m, h or d, as 1h, 24h or 7d.
   --json                  Print JSON in place of the table.
   --limit <n>             The most events to list, 1 to 500 (default 50).
+  --run <run>             Only the events of this run, oldest first. With --follow --json: one JSON
+                          line per event.
+  --follow                With --run and --json: keep printing new events until the run has ended.
   --version               Show the version.
   -h, --help              Show help information.
 ```
@@ -831,7 +835,7 @@ OVERVIEW: List the hosts the runs of all agents reached.
 run may never reach, in either network mode. A change is saved for the project and holds from the
 next start or Resume.
 
-USAGE: aviary network [--agent <id>] [--project <id>] [--since <duration>] [--json] [--blocked] [--limit <n>] <subcommand>
+USAGE: aviary network [--agent <id>] [--project <id>] [--since <duration>] [--json] [--blocked] [--limit <n>] [--run <run>] [--follow] <subcommand>
 
 OPTIONS:
   --agent <id>            Only the runs of this agent.
@@ -840,6 +844,9 @@ OPTIONS:
   --json                  Print JSON in place of the table.
   --blocked               Only the hosts with at least one blocked request.
   --limit <n>             The most network events to read, 1 to 2000 (default 2000).
+  --run <run>             With --follow, only the network events of this run.
+  --follow                With --json and --run, print each network event as one JSON line, oldest
+                          first, until the run has ended.
   --version               Show the version.
   -h, --help              Show help information.
 

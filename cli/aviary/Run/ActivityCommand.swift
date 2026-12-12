@@ -58,11 +58,34 @@ struct ActivityCommand: ContextCommand {
         help: ArgumentHelp("The most events to list, 1 to 500 (default 50).", valueName: "n"))
     var limit: String?
 
+    @Option(
+        help: ArgumentHelp(
+            "Only the events of this run, oldest first. With --follow --json: one JSON line "
+                + "per event.", valueName: "run"),
+        completion: .runIds)
+    var run: String?
+
+    @Flag(help: "With --run and --json: keep printing new events until the run has ended.")
+    var follow = false
+
     func perform(in context: CLIContext) async -> Int32 {
         await perform(in: context, services: .live(context: context))
     }
 
-    func perform(in context: CLIContext, services: ListServices) async -> Int32 {
+    func perform(
+        in context: CLIContext, services: ListServices,
+        pageSize: Int = EventsRequest.maxLimit,
+        pause: @Sendable () async -> Void = { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+    ) async -> Int32 {
+        if follow && (!filters.json || run == nil) {
+            return ListSupport.refuse(
+                ListRefusal("--follow needs --run and --json."), context: context)
+        }
+        if let run {
+            return await Self.events(
+                ofRun: run, follow: follow, json: filters.json, pageSize: pageSize, pause: pause,
+                in: context, services: services)
+        }
         var request: AllEventsRequest
         switch filters.request(now: services.now()) {
         case .success(let made): request = made
@@ -97,6 +120,76 @@ struct ActivityCommand: ContextCommand {
             context.print(Self.text(page, timeZone: services.timeZone))
         }
         return ExitStatus.valid
+    }
+
+    /// The events of one run, oldest first, from the run's own `events` call. A page that says
+    /// `hasMore` is followed at once. With `follow` the command then polls every second and ends
+    /// when the run has ended and a poll finds nothing; without it, when the events are read.
+    /// Each event is one line, written (and so flushed) at once; an id is never printed twice.
+    static func events(
+        ofRun runText: String, follow: Bool, json: Bool, pageSize: Int,
+        pause: @Sendable () async -> Void, in context: CLIContext, services: ListServices
+    ) async -> Int32 {
+        guard RunID(rawValue: runText) != nil else {
+            return ListSupport.refuse(ListRefusal("The run id is not valid."), context: context)
+        }
+        let connection: DaemonConnection
+        switch await ListSupport.connect(services.launcher, context: context) {
+        case .success(let made): connection = made
+        case .failure(let failure): return failure.status
+        }
+        defer { connection.close() }
+        var last = 0
+        while true {
+            let page: EventsPage
+            do {
+                page = try await connection.events(
+                    EventsRequest(runId: runText, afterId: last, limit: pageSize))
+            } catch {
+                return ListSupport.report(
+                    error, what: "the events could not be read.", context: context)
+            }
+            var printed = false
+            for event in page.events where event.id > last {
+                guard let line = line(event, json: json, timeZone: services.timeZone) else {
+                    context.printError(
+                        RunText.prefix + "the events could not be written as JSON.")
+                    return ExitStatus.failure
+                }
+                context.print(line)
+                last = event.id
+                printed = true
+            }
+            if page.hasMore && printed { continue }
+            if !follow { return ExitStatus.valid }
+            let ended = [RunState.completed, .failed, .interrupted].contains(page.state)
+            if ended && !printed { return ExitStatus.valid }
+            await pause()
+        }
+    }
+
+    /// One event as a single line: compact JSON, or the time, kind and cleaned text.
+    static func line(_ event: Event, json: Bool, timeZone: TimeZone) -> String? {
+        guard json else {
+            return [
+                ListSupport.timeText(event.ts, timeZone: timeZone), event.kind.rawValue,
+                ListSupport.cell(event.summary, limit: 120),
+            ].joined(separator: "  ")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(event) else { return nil }
+        var out = ""
+        for scalar in String(decoding: data, as: UTF8.self).unicodeScalars {
+            switch scalar.value {
+            case 0x7F...0x9F, 0x061C, 0x200E, 0x200F, 0x2028, 0x2029, 0x202A...0x202E,
+                0x2066...0x2069:
+                out += String(format: "\\u%04x", scalar.value)
+            default:
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
     }
 
     /// The totals table, a blank line and the events table. Every value from the daemon is

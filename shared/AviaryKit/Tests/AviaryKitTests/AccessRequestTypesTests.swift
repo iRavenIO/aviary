@@ -55,6 +55,21 @@ import Testing
         }
     }
 
+    /// Stage S: an ssh request round trips and offers no project answer.
+    @Test func sshRoundTripsAndOffersNoProject() throws {
+        var ssh = sample
+        ssh.kind = .ssh
+        ssh.target = "work key"
+        ssh.port = nil
+        ssh.reason = "github.com"
+        let data = try JSONEncoder().encode(ssh)
+        #expect(String(decoding: data, as: UTF8.self).contains("\"kind\":\"ssh\""))
+        #expect(try JSONDecoder().decode(AccessRequest.self, from: data) == ssh)
+        #expect(AccessRequestKind.ssh.answers == [.deny, .once, .session])
+        #expect(ssh.answers == [.deny, .once, .session])
+        #expect(AccessRequestKind.allCases.contains(.ssh))
+    }
+
     @Test func callTypesRoundTrip() throws {
         let a = AccessRequestsRequest(runId: nil)
         let b = AnswerAccessRequestRequest(runId: "run-1", id: sample.id, answer: .session)

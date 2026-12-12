@@ -236,6 +236,9 @@ public final class AccessRequests: Sendable {
             request.target = AccessRequest.rootTarget
             guard request.reason != nil else { return "a root request names no command" }
             return nil
+        case .ssh:
+            // Stage S, S1: the kind exists in the Kit; no behaviour is built yet.
+            return "an ssh request is not supported yet"
         }
     }
 
@@ -323,6 +326,7 @@ public final class AccessRequests: Sendable {
         case .host, .port: "net|\(request.target)"
         case .folder: "folder|\(request.target)"
         case .root: "root"
+        case .ssh: "ssh|\(request.target)"
         }
     }
 
@@ -332,6 +336,7 @@ public final class AccessRequests: Sendable {
         case .host, .port: "net|\(request.target)|\(request.port ?? 443)"
         case .folder: "folder|\(request.target)"
         case .root: "root"
+        case .ssh: "ssh|\(request.target)"
         }
     }
 
