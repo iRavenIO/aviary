@@ -57,8 +57,10 @@ struct NewRunSheet: View {
                 .foregroundStyle(Color.av.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             folderRow
-            Grid(alignment: .leading, horizontalSpacing: Tokens.Spacing.m,
-                verticalSpacing: Tokens.Spacing.s) {
+            Grid(
+                alignment: .leading, horizontalSpacing: Tokens.Spacing.m,
+                verticalSpacing: Tokens.Spacing.s
+            ) {
                 GridRow {
                     label("Agent")
                     Picker("Agent", selection: agentBinding) {
@@ -110,7 +112,8 @@ struct NewRunSheet: View {
             Text(verbatim: choice.folder ?? "No folder chosen")
                 .avStyle("mono")
                 .foregroundStyle(
-                    choice.folder == nil ? Color.av.textTertiary : Color.av.textPrimary)
+                    choice.folder == nil ? Color.av.textTertiary : Color.av.textPrimary
+                )
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -136,8 +139,10 @@ struct NewRunSheet: View {
     }
 
     private var more: some View {
-        Grid(alignment: .leading, horizontalSpacing: Tokens.Spacing.m,
-            verticalSpacing: Tokens.Spacing.s) {
+        Grid(
+            alignment: .leading, horizontalSpacing: Tokens.Spacing.m,
+            verticalSpacing: Tokens.Spacing.s
+        ) {
             GridRow {
                 label("Network")
                 optionPicker(
@@ -163,7 +168,8 @@ struct NewRunSheet: View {
             GridRow {
                 label("Files")
                 optionPicker(
-                    "Files", FilesystemMode.allCases.map { ($0, SessionSettingsText.filesystemMode($0)) },
+                    "Files",
+                    FilesystemMode.allCases.map { ($0, SessionSettingsText.filesystemMode($0)) },
                     selection: $choice.filesystemMode)
             }
             GridRow {

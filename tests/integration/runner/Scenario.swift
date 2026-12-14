@@ -70,6 +70,7 @@ enum Catalog {
         RootDenyScenario(),
         CodexChatGPTScenario(),
         MacSyncScenario(),
+        PodmanSpikeScenario(),
     ]
 
     /// The names plan task 20 lists, which the listing must hold.

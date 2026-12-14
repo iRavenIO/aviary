@@ -113,9 +113,10 @@ enum SelfTest {
                 // One that boots nothing, the M2, M2b and M3 scenarios, and the owner's
                 // hands-on set-up, the M4 run-checkpoint, run-apply-undo and run-hostile-workspace
                 // scenarios, and the eight of the next version plan (se1-share-visibility, two
-                // c9, three r-root, f5-codex-chatgpt, e7-mac-sync).
+                // c9, three r-root, f5-codex-chatgpt, e7-mac-sync), and the temporary
+                // sk1-podman-spike.
                 names.count == Catalog.plannedNames.count + 1 + Catalog.m2Names.count
-                    + Catalog.m2bNames.count + Catalog.m3Names.count + 1 + 1 + 2 + 8,
+                    + Catalog.m2bNames.count + Catalog.m3Names.count + 1 + 1 + 2 + 8 + 1,
                 "\(names.count) scenarios")
         },
         Case(name: "the task numbers follow plan tasks 29 to 32") {
