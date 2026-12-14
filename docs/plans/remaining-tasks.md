@@ -321,7 +321,7 @@ Never use Docker Desktop or `docker` on the Mac.
    `/etc/subgid` lines for `agent`; the storage driver in use; memory use at idle.
 7. Write `docs/spikes/sk1-podman-compose.md` and fill "Result of SK-1" below.
 
-Result of SK-1: (to be filled: package list, Compose source, socket path, CA path, subuid lines)
+Result of SK-1 (14 December 2026, `docs/spikes/sk1-podman-compose.md`): Ubuntu packages podman 4.9.3, podman-docker, uidmap, slirp4netns, fuse-overlayfs and docker-compose-v2 2.40.3; socket `/run/user/1000/podman/podman.sock` after `loginctl enable-linger agent`; the system CA store is enough; subuid and subgid lines already exist.
 
 ### SK-2. Spike: the pull-through cache on the Mac (manager, uses the network)
 
