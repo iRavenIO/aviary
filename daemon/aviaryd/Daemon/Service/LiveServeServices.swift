@@ -698,6 +698,8 @@ enum LiveServeServices {
                 return await coordinator.activeRuns.contains(id)
             },
             watchers: macCopy)
+        // Next version plan, K5: a run's containers and the Mac's image cache of K3.
+        services.containers = LiveContainers(coordinator: coordinator, store: registryStore)
         // Design C72. Spec is silent: the overview lists the bundled agents only.
         services.memory = LiveMemory(
             database: database, dataRoot: memoryRoot, agentIds: V1Defaults.bundledAgentIDs,

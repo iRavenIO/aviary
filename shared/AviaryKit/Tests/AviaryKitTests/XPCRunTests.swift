@@ -195,6 +195,75 @@ final class FakeDaemon: NSObject, AviaryDaemonProtocol, @unchecked Sendable {
         reply(made.payload, made.error)
     }
 
+    // K5: each container call echoes its request.
+    func containers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(ContainersRequest.self, from: request)
+        let result: Result<ContainersReply, AviaryError> =
+            decoded.map {
+                .success(
+                    ContainersReply(
+                        runId: $0.runId, supported: true,
+                        containers: [
+                            ContainerRow(
+                                id: "abcdef012345", name: "db", image: "postgres:16",
+                                ports: "5432/tcp", project: "app", state: .running, exitCode: -1,
+                                startedAt: 7)
+                        ], listedAt: 9))
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func containerLog(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(ContainerLogRequest.self, from: request)
+        let result: Result<ContainerLogReply, AviaryError> =
+            decoded.map {
+                .success(
+                    ContainerLogReply(
+                        runId: $0.runId, id: $0.id, supported: true, data: Data("hi\n".utf8),
+                        next: $0.after + 1, missed: false))
+            } ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func containerAction(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(ContainerActionRequest.self, from: request)
+        let result: Result<ContainerActionReply, AviaryError> =
+            decoded.map { .success(ContainerActionReply(runId: $0.runId, id: $0.id, action: $0.action)) }
+            ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func containerImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<ContainerImagesReply, AviaryError>.success(
+                ContainerImagesReply(
+                    images: [
+                        ContainerImage(
+                            repository: "library/python", tag: "3.12", digest: "sha256:aa",
+                            sizeBytes: 10, lastUsed: 3)
+                    ], totalBytes: 10)))
+        reply(made.payload, made.error)
+    }
+
+    func removeContainerImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let decoded = try? XPCEnvelope.decode(RemoveContainerImageRequest.self, from: request)
+        let result: Result<ContainerImagesReply, AviaryError> =
+            decoded.map { _ in .success(ContainerImagesReply(images: [], totalBytes: 0)) }
+            ?? .failure(AviaryError(.invalidState, message: "bad request"))
+        let made = XPCEnvelope.reply(result)
+        reply(made.payload, made.error)
+    }
+
+    func clearContainerImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let made = XPCEnvelope.reply(
+            Result<ContainerImagesReply, AviaryError>.success(
+                ContainerImagesReply(images: [], totalBytes: 0)))
+        reply(made.payload, made.error)
+    }
+
     func takeMacVersion(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try? XPCEnvelope.decode(TakeMacVersionRequest.self, from: request)
         let result: Result<TakeMacVersionReply, AviaryError> =
@@ -521,6 +590,32 @@ final class XPCRunTests: XCTestCase {
             TakeMacVersionRequest(runId: "run-9", path: "/Users/me/project/a.txt"))
         XCTAssertEqual(done.runId, "run-9")
         XCTAssertEqual(done.path, "/Users/me/project/a.txt")
+    }
+
+    func testContainerCallsRoundTrip() async throws {
+        let (listener, connection) = try make(FakeDaemon())
+        defer {
+            connection.close()
+            listener.invalidate()
+        }
+        let list = try await connection.containers(ContainersRequest(runId: "run-9"))
+        XCTAssertEqual(list.runId, "run-9")
+        XCTAssertEqual(list.containers.map(\.state), [.running])
+        XCTAssertEqual(list.listedAt, 9)
+        let log = try await connection.containerLog(
+            ContainerLogRequest(runId: "run-9", id: "abcdef012345", after: 4))
+        XCTAssertEqual(log.data, Data("hi\n".utf8))
+        XCTAssertEqual(log.next, 5)
+        let done = try await connection.containerAction(
+            ContainerActionRequest(runId: "run-9", id: "abcdef012345", action: .restart))
+        XCTAssertEqual(done.action, .restart)
+        let images = try await connection.containerImages()
+        XCTAssertEqual(images.images.map(\.tag), ["3.12"])
+        let removed = try await connection.removeContainerImage(
+            RemoveContainerImageRequest(repository: "library/python", tag: "3.12"))
+        XCTAssertEqual(removed.images, [])
+        let cleared = try await connection.clearContainerImages()
+        XCTAssertEqual(cleared.totalBytes, 0)
     }
 
     func testRoundTripOfEveryMethod() async throws {

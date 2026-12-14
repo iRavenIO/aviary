@@ -564,6 +564,42 @@ public protocol AviaryDaemonProtocol {
         request: Data,
         reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
     )
+
+    // MARK: Containers (next version plan, K5). Protocol 43.
+
+    /// `containers(ContainersRequest) -> ContainersReply`: the last container list of a run.
+    /// A call keeps the list coming from the run's VM for about ten seconds.
+    func containers(
+        request: Data,
+        reply: @escaping @Sendable (_ containers: Data?, _ error: Data?) -> Void
+    )
+
+    /// `containerLog(ContainerLogRequest) -> ContainerLogReply`: at most 256 KiB of a
+    /// container's log after a sequence. A call keeps the log coming for about ten seconds.
+    func containerLog(
+        request: Data,
+        reply: @escaping @Sendable (_ log: Data?, _ error: Data?) -> Void
+    )
+
+    /// `containerAction(ContainerActionRequest) -> ContainerActionReply`: start, stop,
+    /// restart or remove a container of the last list.
+    func containerAction(
+        request: Data,
+        reply: @escaping @Sendable (_ done: Data?, _ error: Data?) -> Void
+    )
+
+    /// `containerImages() -> ContainerImagesReply`: the Mac's container image cache.
+    func containerImages(reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void)
+
+    /// `removeContainerImage(RemoveContainerImageRequest) -> ContainerImagesReply`.
+    func removeContainerImage(
+        request: Data,
+        reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void
+    )
+
+    /// `clearContainerImages() -> ContainerImagesReply`: empties the cache.
+    func clearContainerImages(
+        reply: @escaping @Sendable (_ images: Data?, _ error: Data?) -> Void)
 }
 
 /// How a credential reaches a request (spec 10.6, amendment B3).

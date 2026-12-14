@@ -1702,6 +1702,8 @@ public actor RunCoordinator {
         failedRestores.remove(s.id)
         setAsideRestores.remove(s.id)
         guestProtocols[s.id] = nil
+        s.containerTicker?.cancel()
+        s.containerTicker = nil
         accessInFlight[s.id] = nil
         endContextReads(s.id)
         remember(
@@ -2029,8 +2031,12 @@ public actor RunCoordinator {
     private func startPump(_ s: RunSession, channels: any RunGuestChannels) {
         let id = s.id
         let inbox = s.inbox
+        let containers = s.containers
         s.pump = Task {
             for await message in channels.inbound {
+                // K4 review SF-3: container frames go to their own bounded buffer, never to
+                // the inbox, so a log flood cannot end the run.
+                if containers.receive(message, at: Date().epochMicroseconds) { continue }
                 // Rulings S6, S9: a context answer goes to the call that waits for it, never
                 // to the run's events.
                 switch message {
@@ -3432,5 +3438,141 @@ extension RunCoordinator {
         s.permissionModeAsked = target
         s.permissionModeAskedTurns = s.standby?.turnsEnded
         return (target, nil)
+    }
+}
+
+// MARK: Containers of a run (next version plan, K5)
+
+extension RunCoordinator {
+    static let oldGuestContainersMessage =
+        "This run's image is older than containers. Start the run again to use them."
+
+    /// The session of a Running run with a VM. Its container calls need nothing more; a send
+    /// to the guest also needs `canSendContainers`.
+    private func containerSession(_ id: RunID) throws(AviaryError) -> RunSession {
+        guard let s = sessions[id] else {
+            if reports[id] != nil {
+                throw AviaryError(
+                    .invalidState, message: "The run has ended. Its VM and containers are gone.")
+            }
+            throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
+        }
+        guard s.phase == .running, !s.vmStopped, s.vm != nil else {
+            throw AviaryError(.invalidState, message: "The run has no running VM: it is not Running.")
+        }
+        return s
+    }
+
+    private func containersSupported(_ id: RunID) -> Bool {
+        (guestProtocols[id] ?? 0) >= GuestProtocol.firstContainersProtocol
+    }
+
+    private func canSendContainers(_ s: RunSession) -> Bool {
+        !stoppingRuns.contains(s.id) && !endWorkRuns.contains(s.id) && !s.onStandby
+            && s.standbyPause == nil && !pausedRuns.contains(s.id) && !s.vmStopped
+    }
+
+    /// The last container list of the run. The call keeps the list watched for
+    /// `ContainerDemand.window`. A guest below protocol 10 answers `supported: false`.
+    public func containers(runId id: RunID) throws(AviaryError) -> ContainersReply {
+        let s = try containerSession(id)
+        guard containersSupported(id) else {
+            return ContainersReply(
+                runId: id.rawValue, supported: false, containers: [], listedAt: nil)
+        }
+        s.containerDemand.askList(at: .now)
+        watchContainers(s)
+        let list = s.containers.list
+        return ContainersReply(
+            runId: id.rawValue, supported: true,
+            containers: (list?.rows ?? []).map(ContainerRow.init), listedAt: list?.at)
+    }
+
+    /// The kept log of container `container` after `after`. Only an id of the last list is
+    /// watched; the id is not echoed in an error.
+    public func containerLog(
+        runId id: RunID, container: String, after: Int
+    ) throws(AviaryError) -> ContainerLogReply {
+        let s = try containerSession(id)
+        guard containersSupported(id) else {
+            return ContainerLogReply(
+                runId: id.rawValue, id: container, supported: false, data: Data(),
+                next: max(after, 0), missed: false)
+        }
+        guard s.containers.isListed(container) else { throw Self.unknownContainer }
+        s.containerDemand.askLog(container, at: .now)
+        watchContainers(s)
+        let read = s.containers.read(container, after: after)
+        return ContainerLogReply(
+            runId: id.rawValue, id: container, supported: true, data: Data(read.data),
+            next: read.next, missed: read.missed)
+    }
+
+    /// Sends the action to the guest, only for an id of the last list. The outcome shows in
+    /// the next list.
+    public func containerAction(
+        runId id: RunID, container: String, action: ContainerActionKind
+    ) async throws(AviaryError) -> ContainerActionReply {
+        let s = try containerSession(id)
+        guard containersSupported(id) else {
+            throw AviaryError(.invalidState, message: Self.oldGuestContainersMessage)
+        }
+        guard canSendContainers(s), let channels = s.vm?.channels else {
+            throw AviaryError(
+                .invalidState, message: "The run is paused. Wake it, then try again.")
+        }
+        guard s.containers.isListed(container),
+            let kind = GuestContainerActionKind(rawValue: action.rawValue)
+        else { throw Self.unknownContainer }
+        try await channels.send(.containerAction(GuestContainerAction(id: container, action: kind)))
+        if let s = sessions[id] {
+            s.containerDemand.askList(at: .now)
+            watchContainers(s)
+        }
+        return ContainerActionReply(runId: id.rawValue, id: container, action: action)
+    }
+
+    private static var unknownContainer: AviaryError {
+        AviaryError(.notFound, message: "The run has no container with that id.")
+    }
+
+    /// Sends the frames due now and keeps a ticker that sends them again every
+    /// `ContainerDemand.resend` until nothing is wanted or on.
+    private func watchContainers(_ s: RunSession) {
+        sendContainerFrames(s)
+        guard s.containerTicker == nil, !s.containerDemand.idle else { return }
+        let id = s.id
+        let every = s.containerDemand.resend
+        s.containerTicker = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: every)
+                guard !Task.isCancelled, self.containerTick(id) else { return }
+            }
+        }
+    }
+
+    /// One tick of the ticker; false when it should stop.
+    private func containerTick(_ id: RunID) -> Bool {
+        guard let s = sessions[id], s.phase == .running else { return false }
+        sendContainerFrames(s)
+        guard !s.containerDemand.idle else {
+            s.containerTicker = nil
+            return false
+        }
+        return true
+    }
+
+    /// The frames go out in order, one send after the other, so an off never passes an on.
+    private func sendContainerFrames(_ s: RunSession) {
+        guard canSendContainers(s), let channels = s.vm?.channels else { return }
+        let containers = s.containers
+        let frames = s.containerDemand.due(at: .now, listed: { containers.isListed($0) })
+        containers.setWatched(s.containerDemand.watchedLogs)
+        guard !frames.isEmpty else { return }
+        let previous = s.containerSend
+        s.containerSend = Task {
+            await previous?.value
+            for frame in frames { try? await channels.send(frame) }
+        }
     }
 }

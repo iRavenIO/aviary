@@ -1290,6 +1290,71 @@ final class DaemonAPI: NSObject, AviaryDaemonProtocol, ConnectionLifecycleObserv
         }
     }
 
+    // MARK: Containers (next version plan, K5). Protocol 43.
+
+    func containers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContainersReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let parsed = try ContainerRequests.decode(ContainersRequest.self, request)
+            return try await services.containers.containers(run: try Self.runID(parsed.runId))
+        }
+    }
+
+    func containerLog(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContainerLogReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let parsed = try ContainerRequests.decode(ContainerLogRequest.self, request)
+            let run = try Self.runID(parsed.runId)
+            try ContainerRequests.checkId(parsed.id)
+            try ContainerRequests.checkAfter(parsed.after)
+            return try await services.containers.log(run: run, id: parsed.id, after: parsed.after)
+        }
+    }
+
+    func containerAction(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContainerActionReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let parsed = try ContainerRequests.decode(ContainerActionRequest.self, request)
+            let run = try Self.runID(parsed.runId)
+            try ContainerRequests.checkId(parsed.id)
+            return try await services.containers.action(
+                run: run, id: parsed.id, action: parsed.action)
+        }
+    }
+
+    func containerImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        respond(reply) { () async throws(AviaryError) -> ContainerImagesReply in
+            try await services.containers.images()
+        }
+    }
+
+    func removeContainerImage(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContainerImagesReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            let parsed = try ContainerRequests.decode(RemoveContainerImageRequest.self, request)
+            return try await services.containers.removeImage(
+                repository: parsed.repository, tag: parsed.tag)
+        }
+    }
+
+    func clearContainerImages(reply: @escaping @Sendable (Data?, Data?) -> Void) {
+        let services = services
+        let state = state
+        respond(reply) { () async throws(AviaryError) -> ContainerImagesReply in
+            guard !state.isStopping else { throw AviaryError.daemonStopping }
+            return try await services.containers.clearImages()
+        }
+    }
+
     // MARK: Context commands (amendment C47). Protocol 20.
 
     func signInWays(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {

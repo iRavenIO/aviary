@@ -164,6 +164,13 @@ final class RunSession {
     let workingFolder: String
     let progress: @Sendable (RunProgress) -> Void
     let inbox: RunInbox
+    /// The container frames (K5): kept apart from `inbox`, so they never count as a flood.
+    let containers = RunContainers()
+    /// Which container watches the clients want (K5), and the task that sends them.
+    var containerDemand = ContainerDemand()
+    var containerTicker: Task<Void, Never>?
+    /// The last send of container watch frames; the next one waits for it.
+    var containerSend: Task<Void, Never>?
 
     var phase: Phase
     /// Amendment C66, tier 2: the agent's permission mode as its last hook reported it, and

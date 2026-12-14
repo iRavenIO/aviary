@@ -709,6 +709,68 @@ public final class DaemonConnection: @unchecked Sendable {
         }
     }
 
+    /// The last container list of a run (K5).
+    public func containers(_ request: ContainersRequest) async throws -> ContainersReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.containers(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// A container's log after a sequence (K5).
+    public func containerLog(_ request: ContainerLogRequest) async throws -> ContainerLogReply {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.containerLog(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Start, stop, restart or remove a container of the last list (K5).
+    public func containerAction(_ request: ContainerActionRequest) async throws
+        -> ContainerActionReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.containerAction(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// The Mac's container image cache (K5).
+    public func containerImages() async throws -> ContainerImagesReply {
+        try await call { proxy, call in
+            proxy.containerImages { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Removes one image of the cache and returns what is left (K5).
+    public func removeContainerImage(_ request: RemoveContainerImageRequest) async throws
+        -> ContainerImagesReply
+    {
+        let data = try XPCEnvelope.encode(request)
+        return try await call { proxy, call in
+            proxy.removeContainerImage(request: data) { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
+    /// Empties the cache (K5).
+    public func clearContainerImages() async throws -> ContainerImagesReply {
+        try await call { proxy, call in
+            proxy.clearContainerImages { payload, error in
+                call.finish(payload: payload, error: error)
+            }
+        }
+    }
+
     /// Copies the files behind `files` into the inbox of a Running run (ruling I2). `files[i]`
     /// goes with `request.names[i]`. The handles stay the caller's to close.
     public func importFiles(_ request: ImportFilesRequest, files: [FileHandle]) async throws

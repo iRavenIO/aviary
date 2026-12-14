@@ -496,6 +496,8 @@ struct ServeServices: Sendable {
     var accessRequests: any AccessRequestServing = NoAccessRequests()
     /// Takes the Mac's version of a conflicting file (next version plan, E6, protocol 40).
     var macSync: any MacSyncServing = UnavailableMacSync()
+    /// The container calls of next version plan K5. The default answers "not available".
+    var containers: any ContainerServing = UnavailableContainers()
     /// The MCP calls of amendment C71 (task J7). The default answers "not available".
     var mcp: any McpServing = UnavailableMcp()
     /// The memory calls of design C72 (task K4). The default answers "not available".
