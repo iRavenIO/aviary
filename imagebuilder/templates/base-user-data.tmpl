@@ -98,6 +98,30 @@ write_files:
     permissions: '0755'
     content: |
 {{include "sudo-front" . | indent 6}}
+  # Containers in the run (next version plan, stage K; spikes SK-1 and SK-2). Pulls from Docker
+  # Hub go to the Mac's registry cache first. Podman falls back to docker.io when the mirror
+  # does not answer, so a run without the cache still pulls.
+  - path: /etc/containers/registries.conf.d/50-aviary-mirror.conf
+    owner: root:root
+    permissions: '0644'
+    content: |
+      unqualified-search-registries = ["docker.io"]
+      [[registry]]
+      prefix = "docker.io"
+      location = "docker.io"
+      [[registry.mirror]]
+      location = "registry.aviary.internal"
+      insecure = true
+  # The agent's rootless Podman socket, for `docker` and Compose (SK-1). uid 1000 is agent's
+  # uid, set in users above. Login shells read this file.
+  - path: /etc/profile.d/aviary-containers.sh
+    owner: root:root
+    permissions: '0644'
+    content: |
+      if [ "$(id -u)" = 1000 ]; then
+        export XDG_RUNTIME_DIR=/run/user/1000
+        export DOCKER_HOST=unix:///run/user/1000/podman/podman.sock
+      fi
 
 runcmd:
   - [/usr/local/libexec/aviary-base-build]
@@ -222,7 +246,20 @@ export DEBIAN_FRONTEND=noninteractive
 # Spec is silent: no upgrade of the stock packages and no recommended packages.
 step "packages"
 apt-get update
-apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo
+apt-get install -y --no-install-recommends git build-essential curl ca-certificates python3 python3-venv python3-pip unzip jq ripgrep sudo podman podman-docker uidmap slirp4netns fuse-overlayfs docker-compose-v2
+
+step "rootless containers"
+# Rootless Podman for agent (SK-1). useradd gave agent its subordinate ids; check them.
+grep -q '^agent:' /etc/subuid
+grep -q '^agent:' /etc/subgid
+# Linger keeps agent's user manager running without a login, so its socket is there. The
+# file is what `loginctl enable-linger agent` writes; logind does not run at this point.
+install -d -o root -g root -m 0755 /var/lib/systemd/linger
+install -o root -g root -m 0644 /dev/null /var/lib/systemd/linger/agent
+test -f /usr/lib/systemd/user/podman.socket
+install -d -o agent -g agent -m 0755 /home/agent/.config /home/agent/.config/systemd /home/agent/.config/systemd/user /home/agent/.config/systemd/user/sockets.target.wants
+ln -sfn /usr/lib/systemd/user/podman.socket /home/agent/.config/systemd/user/sockets.target.wants/podman.socket
+chown -h agent:agent /home/agent/.config/systemd/user/sockets.target.wants/podman.socket
 
 # Node.js and the agent are not installed here. Their downloads are HTTPS, and the build
 # gateway answers HTTPS with its own CA, which the host sends only once aviary-guest runs.

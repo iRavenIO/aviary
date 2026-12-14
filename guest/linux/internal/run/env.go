@@ -35,6 +35,15 @@ func agentEnvironment(u proto.GuestUser, given map[string]string, term string, t
 	if tty {
 		env["TERM"] = term
 	}
+	// Group K: rootless Podman of the image listens on the user's runtime
+	// folder; docker and docker compose find it through DOCKER_HOST. Root uses
+	// Podman's own system socket, so nothing is set for it. The run's own
+	// variables may still replace both.
+	if u.UID > 0 {
+		runtime := "/run/user/" + strconv.FormatInt(u.UID, 10)
+		env["XDG_RUNTIME_DIR"] = runtime
+		env["DOCKER_HOST"] = "unix://" + runtime + "/podman/podman.sock"
+	}
 	for k, v := range given {
 		env[k] = v
 	}

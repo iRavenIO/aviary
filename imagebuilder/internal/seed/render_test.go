@@ -529,14 +529,14 @@ func TestAgentDefinitionCallsTheInstallScript(t *testing.T) {
 
 // TestUserDataIsYAML parses the output with a YAML parser when the Mac has one.
 func TestUserDataIsYAML(t *testing.T) {
-	// A Claude Code seed has nine write_files entries, a Codex seed eight: no managed
+	// A Claude Code seed has eleven write_files entries, a Codex seed ten: no managed
 	// settings, and the Codex install script in place of the Claude Code one. Both have the
-	// sudo front.
+	// sudo front, the registry mirror and the container environment (stage K).
 	for _, c := range []struct {
 		name  string
 		v     Values
 		files string
-	}{{"claude-code", fixtureValues(), "9"}, {"codex", codexValues(), "8"}} {
+	}{{"claude-code", fixtureValues(), "11"}, {"codex", codexValues(), "10"}} {
 		t.Run(c.name, func(t *testing.T) { userDataIsYAML(t, c.v, c.files) })
 	}
 }

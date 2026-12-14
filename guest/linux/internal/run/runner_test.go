@@ -516,8 +516,9 @@ func TestSpecOfTheAgentProcess(t *testing.T) {
 		t.Fatalf("setctty %v ctty %d", spec.Setctty, spec.Ctty)
 	}
 	want := []string{
-		"AN_API_KEY=placeholder", "HOME=" + e.home, "LOGNAME=agent", "PATH=/opt/x/bin",
-		"SHELL=/bin/bash", "TERM=xterm-256color", "USER=agent",
+		"AN_API_KEY=placeholder", "DOCKER_HOST=unix:///run/user/1000/podman/podman.sock",
+		"HOME=" + e.home, "LOGNAME=agent", "PATH=/opt/x/bin",
+		"SHELL=/bin/bash", "TERM=xterm-256color", "USER=agent", "XDG_RUNTIME_DIR=/run/user/1000",
 	}
 	if fmt.Sprint(spec.Env) != fmt.Sprint(want) {
 		t.Fatalf("environment\n%q\nwant\n%q", spec.Env, want)
@@ -542,7 +543,13 @@ func TestEnvironmentIsExactlyTheGivenOneAndNothingInherited(t *testing.T) {
 		t.Fatalf("exit %+v", exit)
 	}
 	got := strings.Split(strings.TrimSpace(data), "\n")
-	want := []string{"A=1", "HOME=/given/home", "LOGNAME=agent", "PATH=" + DefaultPath, "SHELL=/bin/bash", "USER=agent"}
+	// The test runs the agent as the current user, so the runtime folder uses its uid.
+	runtime := fmt.Sprintf("/run/user/%d", os.Getuid())
+	want := []string{
+		"A=1", "DOCKER_HOST=unix://" + runtime + "/podman/podman.sock", "HOME=/given/home",
+		"LOGNAME=agent", "PATH=" + DefaultPath, "SHELL=/bin/bash", "USER=agent",
+		"XDG_RUNTIME_DIR=" + runtime,
+	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("environment\n%q\nwant\n%q", got, want)
 	}
