@@ -2272,7 +2272,8 @@ public actor RunCoordinator {
                 workspaceIsCopy: s.config.filesystemMode == .isolated,
                 projectPath: s.project.path, forwardedPorts: portList(s), furtherFolders: folders,
                 hasRequestCommand: (guestProtocol ?? 0) >= GuestProtocol.firstAccessRequestProtocol,
-                filesSyncFromMac: syncsFromMac(s)
+                filesSyncFromMac: syncsFromMac(s),
+                hasContainers: (guestProtocol ?? 0) >= GuestProtocol.firstContainersProtocol
             ))
     }
 
@@ -3458,7 +3459,8 @@ extension RunCoordinator {
             throw AviaryError(.notFound, message: "The run \(id.rawValue) does not exist.")
         }
         guard s.phase == .running, !s.vmStopped, s.vm != nil else {
-            throw AviaryError(.invalidState, message: "The run has no running VM: it is not Running.")
+            throw AviaryError(
+                .invalidState, message: "The run has no running VM: it is not Running.")
         }
         return s
     }

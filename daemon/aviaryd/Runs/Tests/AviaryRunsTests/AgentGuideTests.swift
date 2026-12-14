@@ -95,12 +95,29 @@ import Testing
         #expect(!AgentGuide.text(Self.facts()).contains("forwarded"))
     }
 
+    /// Stage K: a guest of protocol 10 or later has `docker` and `docker compose`.
+    @Test func aGuestWithContainersSaysDockerWorks() {
+        var facts = Self.facts(ports: [8080])
+        facts.hasContainers = true
+        let text = AgentGuide.text(facts)
+        #expect(text.contains("`docker` and `docker compose` work here (Podman, no root needed)."))
+        #expect(
+            text.contains(
+                "Published ports are reached from the Mac through the run's port forwarding."))
+    }
+
+    @Test func anOlderGuestSaysNothingOfDocker() {
+        let text = AgentGuide.text(Self.facts())
+        #expect(!text.contains("docker"))
+        #expect(!text.contains("Podman"))
+    }
+
     @Test func theTextKeepsToItsLimits() {
         let all = AgentGuide.text(
             AgentGuide.Facts(
                 network: .allowList, workspaceIsCopy: true, projectPath: "/work/proj",
                 forwardedPorts: [1, 2, 3], furtherFolders: ["/a", "/b", "/c"],
-                hasRequestCommand: true, filesSyncFromMac: true))
+                hasRequestCommand: true, filesSyncFromMac: true, hasContainers: true))
         for text in [all, AgentGuide.text(Self.facts(.blocked, copy: false))] {
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
             #expect(lines.count <= 61)

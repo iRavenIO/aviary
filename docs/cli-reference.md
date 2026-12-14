@@ -44,6 +44,7 @@ SUBCOMMANDS:
                           proposals.
   access                  List the open access requests of runs and answer them.
   completion              Print or install the shell completion script for zsh, bash or fish.
+  containers              List the containers of a run, or print a container's log.
 
   See 'aviary help <subcommand>' for detailed help.
 ```
@@ -1227,6 +1228,63 @@ USAGE: aviary completion install [--shell <shell>]
 
 OPTIONS:
   --shell <shell>         The shell: zsh, bash or fish. Default: the one $SHELL names.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary containers
+
+```text
+OVERVIEW: List the containers of a run, or print a container's log.
+
+The run's VM has docker and docker compose (Podman, no root needed). The list is the last one the
+VM sent. A run whose image is older than containers support has none.
+
+USAGE: aviary containers <subcommand>
+
+OPTIONS:
+  --version               Show the version.
+  -h, --help              Show help information.
+
+SUBCOMMANDS:
+  list (default)          List the containers of a run: name, id, image, state, ports and project.
+  logs                    Print the log of a container of a run.
+
+  See 'aviary help containers <subcommand>' for detailed help.
+```
+
+## aviary containers list
+
+```text
+OVERVIEW: List the containers of a run: name, id, image, state, ports and project.
+
+USAGE: aviary containers list <run> [--json]
+
+ARGUMENTS:
+  <run>                   The id of the run.
+
+OPTIONS:
+  --json                  Print JSON in place of the table.
+  --version               Show the version.
+  -h, --help              Show help information.
+```
+
+## aviary containers logs
+
+```text
+OVERVIEW: Print the log of a container of a run.
+
+The daemon keeps the newest 256 KiB of a container's log. With --follow the log goes on printing
+until the container is gone or you press Control-C.
+
+USAGE: aviary containers logs <run> <name> [--follow]
+
+ARGUMENTS:
+  <run>                   The id of the run.
+  <name>                  The container's name, or its id or the start of its id.
+
+OPTIONS:
+  --follow                Keep printing new log lines until the container is gone.
   --version               Show the version.
   -h, --help              Show help information.
 ```

@@ -1,9 +1,28 @@
 import AviaryKit
 import Foundation
+import Synchronization
 
-/// The container calls of protocol 43 (K5). The CLI does not use them yet (K8); the fake
-/// answers an empty list.
+/// The container answers and record of one fake daemon (K8).
+struct ContainerFake {
+    var supported = true
+    var containers: [ContainerRow] = []
+    /// The log of each container id, whole; a call gets the bytes after `after`.
+    var logs: [String: Data] = [:]
+    /// Ids whose next log call answers `missed` once, from the start.
+    var missOnce: Set<String> = []
+    var listCalls = 0
+    var logAfters: [Int] = []
+}
+
+/// The container calls of protocol 43 (K5), answered from `containerFake`.
 extension FakeDaemon {
+    private static let containerFakes = Mutex<[ObjectIdentifier: ContainerFake]>([:])
+
+    /// Reads or changes this daemon's container answers.
+    func containerFake<T>(_ body: (inout ContainerFake) -> T) -> T {
+        Self.containerFakes.withLock { body(&$0[ObjectIdentifier(self), default: ContainerFake()]) }
+    }
+
     private static func answer<T: Encodable>(
         _ value: T, _ reply: @escaping @Sendable (Data?, Data?) -> Void
     ) {
@@ -12,17 +31,30 @@ extension FakeDaemon {
 
     func containers(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try! XPCEnvelope.decode(ContainersRequest.self, from: request)
+        let fake = containerFake { fake -> ContainerFake in
+            fake.listCalls += 1
+            return fake
+        }
         Self.answer(
-            ContainersReply(runId: decoded.runId, supported: true, containers: [], listedAt: nil),
+            ContainersReply(
+                runId: decoded.runId, supported: fake.supported,
+                containers: fake.supported ? fake.containers : [], listedAt: nil),
             reply)
     }
 
     func containerLog(request: Data, reply: @escaping @Sendable (Data?, Data?) -> Void) {
         let decoded = try! XPCEnvelope.decode(ContainerLogRequest.self, from: request)
+        let (fake, missed) = containerFake { fake -> (ContainerFake, Bool) in
+            fake.logAfters.append(decoded.after)
+            return (fake, fake.missOnce.remove(decoded.id) != nil)
+        }
+        let log = fake.logs[decoded.id] ?? Data()
+        let from = missed ? 0 : min(decoded.after, log.count)
+        let data = log.subdata(in: from..<min(log.count, from + ContainerLimits.logReplyBytes))
         Self.answer(
             ContainerLogReply(
-                runId: decoded.runId, id: decoded.id, supported: true, data: Data(),
-                next: decoded.after, missed: false),
+                runId: decoded.runId, id: decoded.id, supported: fake.supported, data: data,
+                next: from + data.count, missed: missed),
             reply)
     }
 

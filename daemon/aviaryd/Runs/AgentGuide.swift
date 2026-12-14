@@ -49,11 +49,15 @@ public enum AgentGuide {
         public var hasRequestCommand: Bool
         /// True when files the person changes on the Mac appear in the copy (stage E).
         public var filesSyncFromMac: Bool
+        /// True when `docker` and `docker compose` work in the VM (guest protocol 10 or more;
+        /// stage K).
+        public var hasContainers: Bool
 
         public init(
             network: Network, workspaceIsCopy: Bool, projectPath: String,
             forwardedPorts: [Int] = [], furtherFolders: [String] = [],
-            hasRequestCommand: Bool = false, filesSyncFromMac: Bool = false
+            hasRequestCommand: Bool = false, filesSyncFromMac: Bool = false,
+            hasContainers: Bool = false
         ) {
             self.network = network
             self.workspaceIsCopy = workspaceIsCopy
@@ -62,6 +66,7 @@ public enum AgentGuide {
             self.furtherFolders = furtherFolders
             self.hasRequestCommand = hasRequestCommand
             self.filesSyncFromMac = filesSyncFromMac
+            self.hasContainers = hasContainers
         }
     }
 
@@ -105,6 +110,12 @@ public enum AgentGuide {
         if !facts.forwardedPorts.isEmpty {
             let ports = facts.forwardedPorts.map(String.init).joined(separator: ", ")
             lines.append("Ports \(ports) of this VM are forwarded to the Mac.")
+        }
+        if facts.hasContainers {
+            // Stage K: the guest of protocol 10 runs rootless Podman with `docker` and Compose.
+            lines.append("`docker` and `docker compose` work here (Podman, no root needed).")
+            lines.append(
+                "Published ports are reached from the Mac through the run's port forwarding.")
         }
         lines.append("")
         switch facts.network {

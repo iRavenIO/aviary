@@ -151,7 +151,7 @@ struct AviaryCommand: ParsableCommand {
             ReviewCommand.self, SettingsCommand.self, ContextUseCommand.self,
             SignInCommand.self, ReferenceCommand.self, ActivityCommand.self,
             NetworkCommand.self, McpCommand.self, MemoryCommand.self, AccessCommand.self,
-            CompletionCommand.self,
+            CompletionCommand.self, ContainersCommand.self,
         ])
 }
 
