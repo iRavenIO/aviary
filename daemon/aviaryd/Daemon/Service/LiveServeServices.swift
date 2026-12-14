@@ -2114,8 +2114,10 @@ struct RegistryCacheLimitAtRunEnd: RunCleaning {
     private func enforce() -> [String] {
         let removed = store.enforce(limit: limit())
         return removed > 0
-            ? ["Removed \(removed) bytes of container images, the oldest used, to keep the cache "
-                + "within its limit."] : []
+            ? [
+                "Removed \(removed) bytes of container images, the oldest used, to keep the cache "
+                    + "within its limit."
+            ] : []
     }
 }
 
