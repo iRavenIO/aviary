@@ -30,6 +30,8 @@ struct RunListColumn: View {
     var diskUse: (RunSummary) async -> Int64? = { _ in nil }
     /// How many runs the chain of resumes of a row's run holds (amendment C60); 1 for none.
     var chainCount: (RunSummary) -> Int = { _ in 1 }
+    /// Opens the New Run sheet (group N); nil shows no New Run button.
+    var onNewRun: (() -> Void)?
     /// Where the sort choice is kept.
     var defaults: UserDefaults = .standard
     /// The open run's details start closed, and close again when another run is opened; the
@@ -56,6 +58,7 @@ struct RunListColumn: View {
         onDelete: @escaping (RunSummary) -> Void = { _ in },
         diskUse: @escaping (RunSummary) async -> Int64? = { _ in nil },
         chainCount: @escaping (RunSummary) -> Int = { _ in 1 },
+        onNewRun: (() -> Void)? = nil,
         defaults: UserDefaults = .standard
     ) {
         self.runs = runs
@@ -74,6 +77,7 @@ struct RunListColumn: View {
         self.onDelete = onDelete
         self.diskUse = diskUse
         self.chainCount = chainCount
+        self.onNewRun = onNewRun
         self.defaults = defaults
         _sort = State(initialValue: RunSort.stored(in: defaults))
     }
@@ -149,6 +153,16 @@ struct RunListColumn: View {
             .fieldFrame(focused: searchFocused)
             .accessibilityLabel("Search runs")
             sortMenu
+            if let onNewRun {
+                Button(action: onNewRun) {
+                    Image(systemName: "plus")
+                        .foregroundStyle(Color.av.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .iconChipFrame()
+                .help("New Run (\u{2318}N)")
+                .accessibilityLabel("New Run")
+            }
         }
         .padding(.trailing, Tokens.Spacing.m)
     }

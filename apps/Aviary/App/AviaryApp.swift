@@ -68,6 +68,15 @@ struct AviaryApp: App {
         .defaultSize(width: SetupWindowSize.width, height: SetupWindowSize.height)
         .commands {
             CommandGroup(after: .appInfo) { SetupMenuItem() }
+            // Group N: File > New Run opens the Runs page with the New Run sheet.
+            CommandGroup(replacing: .newItem) {
+                Button("New Run\u{2026}") {
+                    navigation.page = .runs
+                    model.newRunShown = true
+                    MainWindowOpener.shared.show()
+                }
+                .keyboardShortcut("n", modifiers: .command)
+            }
         }
 
         // The Review window (spec 5.12), one per run.

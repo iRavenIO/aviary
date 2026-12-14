@@ -7,7 +7,7 @@ import SwiftUI
 /// The session page (ruling E67): the run list column, with search and filters at its top, the
 /// open run's page, and the right panel (ruling H1). The run list and the right panel open and
 /// close from the window's top row; both start at the same height. The newest run is open when
-/// none is selected. No New Run button: a run starts in a terminal.
+/// none is selected. New Run (group N) opens the New Run sheet; a run also starts in a terminal.
 struct RunsPage: View {
     @Bindable var model: AppModel
     /// The clock for the row times. Tests pass a fixed one.
@@ -87,6 +87,12 @@ struct RunsPage: View {
         .task(id: model.runs) { await model.changes.refresh(runs: model.runs) }
         // A run that ended closes its shell terminals (ruling J3).
         .onChange(of: model.runs) { model.shells.sync(runs: model.runs) }
+        .sheet(isPresented: $model.newRunShown, onDismiss: { model.clearNewRunError() }) {
+            NewRunSheet(
+                agents: Self.newRunAgents, errorText: model.newRunError,
+                busy: model.isStartingNewRun,
+                onStart: { startNewRun($0) }, onCancel: { model.newRunShown = false })
+        }
         .alert(
             "Stop this run?", isPresented: stopAlertShown, presenting: stopping
         ) { run in
@@ -156,7 +162,8 @@ struct RunsPage: View {
             onPin: { run, pinned in Task { await model.setPinned(run.id, pinned) } },
             onDelete: { run in Task { await model.delete(run: run.id) } },
             diskUse: { await model.diskUse(of: $0.id) },
-            chainCount: { counts[$0.id] ?? 1 }
+            chainCount: { counts[$0.id] ?? 1 },
+            onNewRun: { model.newRunShown = true }
         )
     }
 
@@ -258,6 +265,17 @@ struct RunsPage: View {
     private func resume(_ run: RunSummary) {
         Task {
             if await model.resume(run: run.id) != nil { traceTab = .terminal }
+        }
+    }
+
+    /// The agents the New Run sheet offers, from the bundled definitions.
+    static let newRunAgents = NewRunAgent.builtIn()
+
+    /// Start in the New Run sheet (group N): the new run opens on its Terminal tab. A refusal
+    /// shows in the sheet, which stays open.
+    private func startNewRun(_ choice: NewRunChoice) {
+        Task {
+            if await model.startNewRun(choice) != nil { traceTab = .terminal }
         }
     }
 

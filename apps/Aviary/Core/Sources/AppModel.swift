@@ -718,6 +718,50 @@ public final class AppModel {
         return newID
     }
 
+    /// Whether the New Run sheet shows (group N). The menu bar panel, the app menu and the Runs
+    /// page set it; the Runs page shows the sheet.
+    public var newRunShown = false
+
+    /// The New Run sheet's error: the daemon's refusal of the last Start, or nil.
+    public private(set) var newRunError: String? {
+        didSet { AppLog.showed(newRunError, on: "NewRun") }
+    }
+
+    /// Whether a Start of the New Run sheet waits for the daemon.
+    public private(set) var isStartingNewRun = false
+
+    public func clearNewRunError() { newRunError = nil }
+
+    /// Starts a new run from the New Run sheet (group N). On success the choice is kept for its
+    /// folder in `defaults`, the new run is selected and the sheet closes; the caller opens its
+    /// Terminal tab. The daemon's refusal goes to `newRunError` and the sheet stays open.
+    /// Returns the new run's id, or nil.
+    @discardableResult
+    public func startNewRun(_ choice: NewRunChoice, defaults: UserDefaults = .standard) async
+        -> String?
+    {
+        guard canPoll, !isStartingNewRun else { return nil }
+        newRunError = nil
+        if let blocker = choice.startBlocker {
+            newRunError = blocker
+            return nil
+        }
+        isStartingNewRun = true
+        defer { isStartingNewRun = false }
+        let newID: String
+        do {
+            newID = try await client.startRun(choice)
+        } catch {
+            newRunError = Self.describe(error)
+            return nil
+        }
+        choice.remember(in: defaults)
+        newRunShown = false
+        selectedRunID = newID
+        await refresh()
+        return newID
+    }
+
     private func label(_ runID: String, title: String?, pinned: Bool?) async {
         guard canPoll else { return }
         actionError = nil

@@ -139,10 +139,10 @@ struct MenuBarPopover: View {
     private var actions: some View {
         VStack(spacing: Tokens.Spacing.s) {
             HStack(spacing: Tokens.Spacing.s) {
-                // A run starts in a terminal, so the window has no new-run flow: New Run opens
-                // the Runs page, which says how to start one.
+                // Group N: New Run opens the window's Runs page with the New Run sheet.
                 Button {
                     show(.runs)
+                    model.newRunShown = true
                 } label: {
                     actionLabel("New Run", symbol: "plus", key: "N")
                 }

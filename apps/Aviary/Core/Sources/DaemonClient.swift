@@ -29,6 +29,8 @@ public protocol DaemonClient: Sendable {
     /// id. The daemon refuses a live run, a run with undecided changes and a run with no saved
     /// agent state.
     func resumeRun(_ run: RunSummary) async throws -> String
+    /// Starts a new run from the New Run sheet (remaining tasks, group N) and returns its id.
+    func startRun(_ choice: NewRunChoice) async throws -> String
     /// Measures an ended run's real size, stores it and returns it (ruling E93).
     func runDiskUse(_ runId: String) async throws -> RunDiskUseReply
     /// The sign-in ways of an agent with their state (wave 14, protocol 21). Never a secret.
@@ -76,6 +78,11 @@ extension DaemonClient {
     /// A client that does not support resume refuses the call.
     public func resumeRun(_ run: RunSummary) async throws -> String {
         throw AviaryError(.internal, message: "This client cannot resume runs.")
+    }
+
+    /// A client that does not support new runs refuses the call.
+    public func startRun(_ choice: NewRunChoice) async throws -> String {
+        throw AviaryError(.internal, message: "This client cannot start runs.")
     }
 
     /// A client that does not list sign-in ways refuses the call.
@@ -193,6 +200,21 @@ public final class LiveDaemonClient: DaemonClient, @unchecked Sendable {
         let request = StartRunRequest(
             agentId: run.agentId, projectRoot: run.cwd, workingFolder: run.cwd, detached: true,
             resumeOf: run.id)
+        return try await perform(limit: Self.writeLimit, retry: false) { connection in
+            let started = try await connection.startRun(request)
+            try? started.terminal?.close()
+            return started.reply.runId
+        }
+    }
+
+    /// A new run from the New Run sheet (group N), detached as `resumeRun` (ruling E77). Not
+    /// sent again after a failure: a second send could start a second run. A choice whose Start
+    /// is off is refused here and never sent.
+    public func startRun(_ choice: NewRunChoice) async throws -> String {
+        guard let request = choice.request() else {
+            throw AviaryError(
+                .configInvalid, message: choice.startBlocker ?? "The run cannot start.")
+        }
         return try await perform(limit: Self.writeLimit, retry: false) { connection in
             let started = try await connection.startRun(request)
             try? started.terminal?.close()
